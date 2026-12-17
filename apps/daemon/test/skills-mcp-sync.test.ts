@@ -1297,60 +1297,63 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(edited?.files?.length).toBe(2);
   });
 
-  it('preserves POSIX executable bit on discovery/materialization and updates fingerprint on chmod', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-'));
-    const skillDir = join(homeDir, '.claude', 'skills', 'exec-skill');
-    mkdirSync(join(skillDir, 'scripts'), { recursive: true });
-    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: exec-skill\n---\n# Exec\n', 'utf8');
-    const scriptPath = join(skillDir, 'scripts', 'run.sh');
-    writeFileSync(scriptPath, '#!/bin/sh\necho ok\n', 'utf8');
-    chmodSync(scriptPath, 0o755);
+  it.skipIf(process.platform === 'win32')(
+    'preserves POSIX executable bit on discovery/materialization and updates fingerprint on chmod',
+    async () => {
+      const mod = await import('../src/skills-mcp-sync.js');
+      const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-'));
+      const skillDir = join(homeDir, '.claude', 'skills', 'exec-skill');
+      mkdirSync(join(skillDir, 'scripts'), { recursive: true });
+      writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: exec-skill\n---\n# Exec\n', 'utf8');
+      const scriptPath = join(skillDir, 'scripts', 'run.sh');
+      writeFileSync(scriptPath, '#!/bin/sh\necho ok\n', 'utf8');
+      chmodSync(scriptPath, 0o755);
 
-    const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, harnesses: ['claude'] });
-    const sk = discovered.skills.find((s) => s.slug === 'exec-skill');
-    expect(sk?.files?.find((f) => f.path === 'scripts/run.sh')?.executable).toBe(true);
-    expect(sk?.files?.find((f) => f.path === 'SKILL.md')?.executable).toBeUndefined();
+      const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, harnesses: ['claude'] });
+      const sk = discovered.skills.find((s) => s.slug === 'exec-skill');
+      expect(sk?.files?.find((f) => f.path === 'scripts/run.sh')?.executable).toBe(true);
+      expect(sk?.files?.find((f) => f.path === 'SKILL.md')?.executable).toBeUndefined();
 
-    const fpBefore = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
-    chmodSync(scriptPath, 0o644);
-    const fpAfter = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
-    expect(fpAfter).not.toBe(fpBefore);
+      const fpBefore = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+      chmodSync(scriptPath, 0o644);
+      const fpAfter = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
+      expect(fpAfter).not.toBe(fpBefore);
 
-    const targetHome = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-dst-'));
-    mkdirSync(join(targetHome, '.claude'), { recursive: true });
-    await mod.convergeSkillsAndMcp({
-      homeDir: targetHome,
-      machineId: 'm-dst',
-      harnesses: ['claude'],
-      skills: [
-        {
-          id: 'exec-skill',
-          slug: 'exec-skill',
-          name: 'exec-skill',
-          content: '# Exec\n',
-          files: [
-            { path: 'SKILL.md', content: '# Exec\n' },
-            { path: 'scripts/run.sh', content: '#!/bin/sh\necho ok\n', executable: true },
-          ],
-          enabled: true,
-        },
-      ],
-      mcpServers: [],
-    });
+      const targetHome = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-dst-'));
+      mkdirSync(join(targetHome, '.claude'), { recursive: true });
+      await mod.convergeSkillsAndMcp({
+        homeDir: targetHome,
+        machineId: 'm-dst',
+        harnesses: ['claude'],
+        skills: [
+          {
+            id: 'exec-skill',
+            slug: 'exec-skill',
+            name: 'exec-skill',
+            content: '# Exec\n',
+            files: [
+              { path: 'SKILL.md', content: '# Exec\n' },
+              { path: 'scripts/run.sh', content: '#!/bin/sh\necho ok\n', executable: true },
+            ],
+            enabled: true,
+          },
+        ],
+        mcpServers: [],
+      });
 
-    const materializedScript = join(
-      targetHome,
-      '.agents',
-      'skills',
-      'exec-skill',
-      'scripts',
-      'run.sh',
-    );
-    const materializedMd = join(targetHome, '.agents', 'skills', 'exec-skill', 'SKILL.md');
-    expect((statSync(materializedScript).mode & 0o111) !== 0).toBe(true);
-    expect((statSync(materializedMd).mode & 0o111) !== 0).toBe(false);
-  });
+      const materializedScript = join(
+        targetHome,
+        '.agents',
+        'skills',
+        'exec-skill',
+        'scripts',
+        'run.sh',
+      );
+      const materializedMd = join(targetHome, '.agents', 'skills', 'exec-skill', 'SKILL.md');
+      expect((statSync(materializedScript).mode & 0o111) !== 0).toBe(true);
+      expect((statSync(materializedMd).mode & 0o111) !== 0).toBe(false);
+    },
+  );
 
   it('discovers symlinked global instructions, refuses conflicting overwrite, backs up before forceApply, projects across installed harnesses without phantom dirs, and scans broken symlinks', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
