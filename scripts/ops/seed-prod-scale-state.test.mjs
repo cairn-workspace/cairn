@@ -54,7 +54,7 @@ describe('prod-scale state seeder (s233)', () => {
       CREATE TABLE build (
         id TEXT PRIMARY KEY, todoId TEXT NOT NULL, withPlan INTEGER NOT NULL,
         triggerSource TEXT NOT NULL, errorMessage TEXT, retryAttempt INTEGER NOT NULL,
-        retryStreak INTEGER NOT NULL, createdAt INTEGER NOT NULL
+        createdAt INTEGER NOT NULL
       );
       CREATE TABLE session (
         id TEXT PRIMARY KEY, teamId TEXT NOT NULL, kind TEXT NOT NULL,

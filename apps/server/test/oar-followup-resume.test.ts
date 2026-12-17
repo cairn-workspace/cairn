@@ -14,6 +14,8 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { listReclaimableMachineWorkspaces } from '../src/services/machine-workspaces.js';
+import { relayOarWorkerInput } from '../src/services/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/services/oar-worker-dispatch-context.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-resume';
@@ -1683,6 +1685,42 @@ describe('oar follow-up resume lifecycle', () => {
       expect(epochs).toEqual([2]);
       await postPresence(ctx.s, ctx.token, []);
       expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(1);
+    });
+
+    test('a failure that will be retried wakes nothing and the stop wakes once', async () => {
+      const ctx = await openSettledSession('quiet-retry');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-quiet-retry');
+      const wakes: number[] = [];
+      for (const epoch of [2, 3, 4]) {
+        await appendRecords(ctx.s, ctx.sessionId, ctx.token, epoch, [
+          { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason: 'Connection closed' } },
+        ]);
+        await setStatus(ctx.s, ctx.sessionId, ctx.token, 'failed', epoch);
+        wakes.push(coordinatorWakes(ctx.s));
+      }
+
+      expect(wakes).toEqual([0, 0, 1]);
+    });
+
+    test('a Coordinator steer after the stop does not reset the retry budget', async () => {
+      const ctx = await openSettledSession('steer-budget');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-steer-budget');
+      expect(await failEveryStart(ctx, 'Connection closed')).toEqual([2, 3, 4]);
+
+      await relayOarWorkerInput(
+        oarWorkerDispatchOf(ctx.s.ctx),
+        ctx.sessionId,
+        { text: 'try again', clientMessageId: 'cm-steer-budget-2' },
+        { origin: 'coordinator' },
+      );
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(4);
+      await appendRecords(ctx.s, ctx.sessionId, ctx.token, 5, [
+        { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason: 'Connection closed' } },
+      ]);
+      await setStatus(ctx.s, ctx.sessionId, ctx.token, 'failed', 5);
+
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(4);
+      expect(coordinatorWakes(ctx.s)).toBe(1);
     });
 
     test('one failed start wakes the Coordinator exactly once', async () => {

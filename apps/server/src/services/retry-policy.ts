@@ -4,7 +4,6 @@ import {
   classifyRetryFailureWithCode,
   RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
-  RETRY_STREAK_LIMIT,
   type RetryFailureClass,
   type RetryFailureClassification,
   type RetryReasonCode,
@@ -23,7 +22,7 @@ import { nowMs } from '../lib/ids.js';
 import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-export { RETRY_PARKED_MARK, RETRY_STREAK_LIMIT };
+export { RETRY_PARKED_MARK };
 export const AUTOMATIC_RETRY_BASE_MS = 60_000;
 export const AUTOMATIC_RETRY_CAP_MS = 30 * 60_000;
 
@@ -70,9 +69,6 @@ export interface RetryBuildSlice {
   retryClass?: RetryFailureClass | null;
   retryNextAt?: number | null;
   retryParkReason?: RetryReasonCode | null;
-  retryStreak?: number;
-  retryStreakCode?: RetryReasonCode | null;
-  retryStreakDone?: number;
 }
 
 const OAR_FAILURE_REASON_CODE: Readonly<Record<FailureClass, RetryReasonCode>> = {
@@ -150,43 +146,6 @@ export function nextRetryAttempt(previousAttempt: number, continuesEpisode: bool
   return continuesEpisode ? previousAttempt + 1 : 0;
 }
 
-export interface RetryStreak {
-  retryStreak: number;
-  retryStreakCode: RetryReasonCode | null;
-  retryStreakDone: number;
-}
-
-export function carriedRetryStreak(
-  previous: Partial<RetryStreak> | undefined,
-  continuesEpisode: boolean,
-): RetryStreak {
-  if (!continuesEpisode || previous === undefined) {
-    return { retryStreak: 0, retryStreakCode: null, retryStreakDone: 0 };
-  }
-  return {
-    retryStreak: previous.retryStreak ?? 0,
-    retryStreakCode: previous.retryStreakCode ?? null,
-    retryStreakDone: previous.retryStreakDone ?? 0,
-  };
-}
-
-export function doneStepCount(db: Db, todoId: string): number {
-  const ids = db
-    .select({ id: build.id })
-    .from(build)
-    .where(eq(build.todoId, todoId))
-    .all()
-    .map((row) => row.id);
-  const latest = db.select().from(todo).where(eq(todo.id, todoId)).get()?.latestBuildId;
-  if (latest != null) ids.push(latest);
-  if (ids.length === 0) return 0;
-  return db
-    .select({ id: session.id })
-    .from(session)
-    .where(and(inArray(session.id, [...new Set(ids)]), eq(session.status, 'completed')))
-    .all().length;
-}
-
 export function retryIsParked(error: string, failureCode?: StepFailureCode | null): boolean {
   if (error.startsWith(RETRY_PARKED_MARK)) return true;
   if (error.startsWith('PR Auto-fix needs you:')) return false;
@@ -220,15 +179,6 @@ export function nominalDelayForClass(
     return Math.max(RETRY_AFTER_MIN_MS, Math.min(retryAfterMs, AUTOMATIC_RETRY_CAP_MS));
   }
   return Math.min(AUTOMATIC_RETRY_BASE_MS * 2 ** retryAttempt, AUTOMATIC_RETRY_CAP_MS);
-}
-
-export function jitteredRetryDelayMs(
-  nominalMs: number,
-  fraction = 0.2,
-  random: () => number = Math.random,
-): number {
-  const sample = Math.min(Math.max(random(), 0), 1);
-  return Math.max(1_000, Math.round(nominalMs * (1 - sample * fraction)));
 }
 
 export function automaticRetryDelayMs(

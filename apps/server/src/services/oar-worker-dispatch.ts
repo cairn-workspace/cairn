@@ -3916,36 +3916,71 @@ function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): 
  * Boundary race: a follow-up relayed into a turn that ended (or was refused) is still
  * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it.
  */
-export async function resumeRelayedFollowupsOnTerminalStatus(
+interface TerminalFollowupPlan {
+  followup: FollowupRow;
+  delivered: boolean;
+  streak?: { failureStreak: number; failureCause: string | null };
+  retry: boolean;
+}
+
+function planTerminalFollowups(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; runEpoch: number; status: string },
-): Promise<void> {
-  if (!isSettledOarFollowupStatus(input.status)) return;
+): TerminalFollowupPlan[] {
   const hadProgress = epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch);
   const failure =
     input.status === 'failed' && !hadProgress
       ? epochFailure(deps.store, input.sessionId, input.runEpoch)
       : null;
-  let retry = false;
+  const plans: TerminalFollowupPlan[] = [];
   for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
     if (followup.targetEpoch !== input.runEpoch) continue;
     if (followup.state === 'resuming' && hadProgress) {
-      updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
-      continue;
+      plans.push({ followup, delivered: true, retry: false });
+    } else if (failure === null) {
+      plans.push({
+        followup,
+        delivered: false,
+        ...(input.status === 'failed' ? { streak: { failureStreak: 0, failureCause: null } } : {}),
+        retry: true,
+      });
+    } else {
+      const failureStreak =
+        followup.failureCause === failure.cause ? followup.failureStreak + 1 : 1;
+      plans.push({
+        followup,
+        delivered: false,
+        streak: { failureStreak, failureCause: failure.cause },
+        retry: !failure.deterministic && failureStreak < RETRY_STREAK_LIMIT,
+      });
     }
-    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-    if (failure === null) {
-      if (input.status === 'failed') {
-        updateFollowup(deps.db, followup.id, { failureStreak: 0, failureCause: null });
-      }
-      retry = true;
-      continue;
-    }
-    const streak = followup.failureCause === failure.cause ? followup.failureStreak + 1 : 1;
-    updateFollowup(deps.db, followup.id, { failureStreak: streak, failureCause: failure.cause });
-    if (!failure.deterministic && streak < RETRY_STREAK_LIMIT) retry = true;
   }
-  if (retry) await drainOarSessionFollowups(deps, input.sessionId);
+  return plans;
+}
+
+export function failedEpochRetryOwed(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; runEpoch: number },
+): boolean {
+  return planTerminalFollowups(deps, { ...input, status: 'failed' }).some((plan) => plan.retry);
+}
+
+export async function resumeRelayedFollowupsOnTerminalStatus(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; runEpoch: number; status: string },
+): Promise<void> {
+  if (!isSettledOarFollowupStatus(input.status)) return;
+  const plans = planTerminalFollowups(deps, input);
+  for (const plan of plans) {
+    updateFollowup(
+      deps.db,
+      plan.followup.id,
+      plan.delivered
+        ? { state: 'delivered', userRecordEmitted: 1 }
+        : { state: 'queued_offline', targetEpoch: null, ...plan.streak },
+    );
+  }
+  if (plans.some((plan) => plan.retry)) await drainOarSessionFollowups(deps, input.sessionId);
 }
 
 /** Presence drain: every queued/unconfirmed follow-up for a reconnecting runner. */
@@ -4011,7 +4046,7 @@ export async function relayOarWorkerInput(
     row.machineId ??
     (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
-  if (row.status === 'failed') {
+  if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
     }

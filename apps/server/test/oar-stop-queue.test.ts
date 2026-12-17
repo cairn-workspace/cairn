@@ -770,9 +770,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
               retryNextAt: nowMs() + 60_000,
               retryParkReason: 'retries_exhausted',
               retryAttempt: 2,
-              retryStreak: 3,
-              retryStreakCode: 'network',
-              retryStreakDone: 1,
             })
             .where(eq(buildTable.id, buildId))
             .run();
@@ -843,9 +840,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
                 retryNextAt: null,
                 retryParkReason: null,
                 retryAttempt: 0,
-                retryStreak: 0,
-                retryStreakCode: null,
-                retryStreakDone: 0,
               })
             : undefined,
         );

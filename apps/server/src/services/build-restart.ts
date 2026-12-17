@@ -25,12 +25,7 @@ import { rewatchCreatingThread } from './chief.js';
 import { claimClientMessage, completeClientMessage } from './client-message.js';
 import { dispatchOarWorkerSession, externalClientMessageId } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
-import {
-  assertPermanentRefusalCleared,
-  carriedRetryStreak,
-  nextRetryAttempt,
-  retryIsParked,
-} from './retry-policy.js';
+import { assertPermanentRefusalCleared, nextRetryAttempt, retryIsParked } from './retry-policy.js';
 import { runReflexionCycle } from './skill-lifecycle.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
@@ -81,7 +76,6 @@ export async function restartFailedBuild(
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
   const continuesEpisode = origin !== 'person' && !resuming;
   const retryAttempt = nextRetryAttempt(row.retryAttempt, continuesEpisode);
-  const retryStreak = carriedRetryStreak(row, continuesEpisode);
   // Reusable delivery evidence now comes from the latest PR build record.
   const reworkTarget = latestPrBuild(deps.db, row.todoId);
   const prClosed: 'merged' | 'closed' | null =
@@ -197,7 +191,6 @@ export async function restartFailedBuild(
           failureDetail: null,
           prevPhase: 'failed',
           retryAttempt,
-          ...retryStreak,
           retryClass: null,
           retryNextAt: null,
           retryParkReason: null,
@@ -251,7 +244,6 @@ export async function restartFailedBuild(
         prevPhase: todoRecord.phase,
         triggerSource: RESTART_TRIGGER_SOURCE[origin],
         retryAttempt,
-        ...retryStreak,
         retryClass: null,
         retryNextAt: null,
         retryParkReason: null,

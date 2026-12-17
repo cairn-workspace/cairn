@@ -31,7 +31,7 @@ import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner } from './oar-worker-dispatch.js';
+import { disposeWarmWorkersWithoutRunner, failedEpochRetryOwed } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
@@ -751,6 +751,14 @@ async function syncOarWorkerTodoStatusInner(
     return getTodo(deps, record.id);
   }
 
+  if (
+    status === 'failed' &&
+    targetEpoch !== undefined &&
+    deps.dispatchDeps !== undefined &&
+    failedEpochRetryOwed(deps.dispatchDeps, { sessionId: sessionRow.id, runEpoch: targetEpoch })
+  ) {
+    return getTodo(deps, record.id);
+  }
   const failure =
     status === 'rate_limited'
       ? failureTextOf(records, sessionRow.id, targetEpoch) ||

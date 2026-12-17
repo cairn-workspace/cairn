@@ -96,9 +96,6 @@ test('cutover preserves exact label identities and metadata, moved origins and s
         retryClass: null,
         retryNextAt: null,
         retryParkReason: null,
-        retryStreak: 0,
-        retryStreakCode: null,
-        retryStreakDone: 0,
         quotaResumeArmed: 0,
       })),
     );

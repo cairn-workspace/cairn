@@ -18,11 +18,7 @@ import { reconcileOwners } from './owner.js';
 import {
   assertPermanentRefusalCleared,
   automaticRetryOwed,
-  doneStepCount,
   ERROR_SCAN_LIMIT,
-  jitteredRetryDelayMs,
-  nominalDelayForClass,
-  RETRY_STREAK_LIMIT,
   resolvedClassFor,
   retryIsParked,
   runtimeUpdateReason,
@@ -36,11 +32,9 @@ export {
   AUTOMATIC_RETRY_CAP_MS,
   assertPermanentRefusalCleared,
   automaticRestartBlocked,
-  automaticRetryDelayMs,
   automaticRetryDueAt,
   automaticRetryOwed,
   failureNeedsHuman,
-  jitteredRetryDelayMs,
   RETRY_PARKED_MARK,
   type RetryBuildSlice,
   retryIsParked,
@@ -154,21 +148,16 @@ function formatParkedMessage(input: {
   return `${RETRY_PARKED_MARK}: automatic retries stopped. Last error: ${error}`;
 }
 
-export function parkFailedBuild(
-  deps: BuildDeps,
-  buildId: string,
-  now = nowMs(),
-  exhaustedReason?: RetryReasonCode,
-): boolean {
+export function parkFailedBuild(deps: BuildDeps, buildId: string, now = nowMs()): boolean {
   const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (!row || workflowPushRefused(row.errorMessage ?? '')) return false;
   const owner = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
   if (!owner || owner.latestBuildId !== buildId || owner.archivedAt !== null) return false;
   const error = row.errorMessage ?? '';
-  if (exhaustedReason === undefined && !retryIsParked(error, row.failureCode)) return false;
+  if (!retryIsParked(error, row.failureCode)) return false;
   const { classified } = resolvedClassFor(row, now);
 
-  const reasonCode: RetryReasonCode = exhaustedReason ?? classified.reasonCode;
+  const reasonCode: RetryReasonCode = classified.reasonCode;
   const parkedClass: RetryFailureClass = 'permanent';
   const modelUnavailable = reasonCode === 'model_unavailable';
   const rejectedModel = modelUnavailable ? rejectedModelOf(deps.db, owner, error) : null;
@@ -257,77 +246,4 @@ export function parkFailedBuild(
   }
   reconcileOwners(deps, [owner.id]);
   return true;
-}
-
-export function scheduleOrParkFailedBuild(
-  deps: BuildDeps,
-  buildId: string,
-  now = nowMs(),
-  random: () => number = Math.random,
-): { parked: boolean; nextRetryAt: number | null } {
-  if (parkFailedBuild(deps, buildId, now)) return { parked: true, nextRetryAt: null };
-  const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!row) return { parked: false, nextRetryAt: null };
-  const owner = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-  if (!owner || owner.latestBuildId !== buildId || owner.archivedAt !== null) {
-    return { parked: false, nextRetryAt: null };
-  }
-  const classified = classifyRetryFailureWithCode(row.errorMessage ?? '', row.failureCode, now);
-  if (classified.failureClass === 'permanent') {
-    deps.db
-      .update(build)
-      .set({
-        retryClass: 'permanent',
-        retryNextAt: null,
-        retryParkReason: classified.reasonCode,
-      })
-      .where(eq(build.id, buildId))
-      .run();
-    return { parked: true, nextRetryAt: null };
-  }
-  if (!automaticRetryOwed(deps.db, row)) {
-    deps.db
-      .update(build)
-      .set({ retryClass: classified.failureClass, retryNextAt: null })
-      .where(eq(build.id, buildId))
-      .run();
-    return { parked: false, nextRetryAt: null };
-  }
-  const failureClass = classified.failureClass;
-  if (failureClass !== 'rate_limit' || classified.retryAfterMs === null) {
-    const done = doneStepCount(deps.db, row.todoId);
-    const continues =
-      row.retryStreak > 0 &&
-      row.retryStreakCode === classified.reasonCode &&
-      done <= row.retryStreakDone;
-    const retryStreak = continues ? row.retryStreak + 1 : 1;
-    deps.db
-      .update(build)
-      .set({
-        retryStreak,
-        retryStreakCode: classified.reasonCode,
-        retryStreakDone: done,
-      })
-      .where(eq(build.id, buildId))
-      .run();
-    if (retryStreak >= RETRY_STREAK_LIMIT) {
-      parkFailedBuild(deps, buildId, now, 'retries_exhausted');
-      return { parked: true, nextRetryAt: null };
-    }
-  }
-  const nominal = nominalDelayForClass(failureClass, row.retryAttempt, classified.retryAfterMs);
-  const nextRetryAt =
-    failureClass === 'rate_limit' && classified.retryAfterMs !== null
-      ? now + nominal
-      : now + jitteredRetryDelayMs(nominal, 0.2, random);
-  deps.db
-    .update(build)
-    .set({
-      retryClass: failureClass,
-      retryNextAt: nextRetryAt,
-      retryParkReason: null,
-    })
-    .where(eq(build.id, buildId))
-    .run();
-  return { parked: false, nextRetryAt };
 }

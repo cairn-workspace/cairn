@@ -773,7 +773,6 @@ function seedProdScaleWorkspace(scratchDir: string): {
             triggerSource: 'user',
             errorMessage: `Simulated failure ${i}`,
             retryAttempt: 1,
-            retryStreak: 1,
             createdAt: now - 3 * 86_400_000 - i * 1000,
           })
           .run();

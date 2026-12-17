@@ -53,7 +53,7 @@ import {
   workerSessionForBuild,
 } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
-import { carriedRetryStreak, nextRetryAttempt } from './retry-policy.js';
+import { nextRetryAttempt } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 import { cancelPendingWorkerQuestions } from './worker-question-store.js';
@@ -202,7 +202,6 @@ async function relayLiveOarSteer(
           .get();
         const keepRetryEpisode = human !== true && task.phase === 'failed';
         const retryAttempt = nextRetryAttempt(previousBuild?.retryAttempt ?? 0, keepRetryEpisode);
-        const retryStreak = carriedRetryStreak(previousBuild, keepRetryEpisode);
         const priorStopOrError =
           previousBuild === undefined
             ? null
@@ -236,7 +235,6 @@ async function relayLiveOarSteer(
             failureDetail: null,
             stop: null,
             retryAttempt,
-            ...retryStreak,
             retryClass: null,
             retryNextAt: null,
             retryParkReason: null,
@@ -408,7 +406,6 @@ export async function sendBuildSteer(
       };
       const keepRetryEpisode = human !== true && todoRow?.phase === 'failed';
       const retryAttempt = nextRetryAttempt(buildRow.retryAttempt, keepRetryEpisode);
-      const retryStreak = carriedRetryStreak(buildRow, keepRetryEpisode);
       if (targetBuildId !== conversationId) {
         fencedDeps.db
           .insert(build)
@@ -419,7 +416,6 @@ export async function sendBuildSteer(
             prevPhase: todoRow?.phase ?? 'done',
             triggerSource: 'user',
             retryAttempt,
-            ...retryStreak,
             retryClass: null,
             retryNextAt: null,
             retryParkReason: null,
@@ -472,7 +468,6 @@ export async function sendBuildSteer(
             stop: null,
             prevPhase: todoRow?.phase ?? 'done',
             retryAttempt,
-            ...retryStreak,
             retryClass: null,
             retryNextAt: null,
             retryParkReason: null,

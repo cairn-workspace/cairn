@@ -229,8 +229,8 @@ export function seedProdScaleState({
       );
       const insertBuild = db.prepare(
         `INSERT INTO build (
-          id, todoId, withPlan, triggerSource, errorMessage, retryAttempt, retryStreak, createdAt
-        ) VALUES (?, ?, 0, 'user', ?, ?, ?, ?)`,
+          id, todoId, withPlan, triggerSource, errorMessage, retryAttempt, createdAt
+        ) VALUES (?, ?, 0, 'user', ?, ?, ?)`,
       );
       const insertSession = db.prepare(
         `INSERT INTO session (
@@ -254,7 +254,7 @@ export function seedProdScaleState({
         null,
         null,
       );
-      insertBuild.run(streamingBuildId, streamingTodoId, null, 0, 0, now - 600_000);
+      insertBuild.run(streamingBuildId, streamingTodoId, null, 0, now - 600_000);
       const totalStreamingRecords = turns * (1 + deltasPerTurn);
       db.prepare(
         `INSERT INTO session (
@@ -348,7 +348,7 @@ export function seedProdScaleState({
         null,
         null,
       );
-      insertBuild.run(divergedBuildId, divergedTodoId, null, 0, 0, now - 30_000);
+      insertBuild.run(divergedBuildId, divergedTodoId, null, 0, now - 30_000);
       insertSession.run(
         divergedBuildId,
         teamId,
@@ -385,7 +385,6 @@ export function seedProdScaleState({
           tid,
           `Transient runner failure on attempt #${attempt}`,
           attempt,
-          attempt,
           ts - 5_000,
         );
         insertSession.run(bid, teamId, projectId, 'failed', ts - 5_000, ts, ts);
@@ -411,7 +410,6 @@ export function seedProdScaleState({
         activeRetryTodoId,
         null,
         failedRetryCount + 1,
-        0,
         now - 2_000,
       );
       insertSession.run(
