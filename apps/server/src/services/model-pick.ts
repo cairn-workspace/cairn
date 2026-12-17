@@ -8,33 +8,30 @@ import {
   type PickModelBody,
   type RetryReasonCode,
   type StepFailureCode,
+  stepFailureCodeSchema,
   type TopModel,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   UNAVAILABLE_FAVORITES_MAX,
   type UsableFavorite,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build } from '../db/schema.js';
+import { build, chiefMessage, provider, session } from '../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../lib/errors.js';
-import { type ChiefDeps, getChiefThread, rewindChiefThread, turnErrorOf } from './chief.js';
+import {
+  type ChiefDeps,
+  getChiefThread,
+  latestThreadTurnError,
+  rewindChiefThread,
+} from './chief.js';
 import { saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { taskRunnableSources } from './providers.js';
+import { readWaitingQuotaWait } from './quota-classifier.js';
 import { releaseParkedSteps } from './quota-wait.js';
 import { coordinatorProfile } from './routing-rules.js';
-import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { getTodo } from './todos.js';
 import { readTopModels } from './top-models.js';
-
-/** Fields stop detection reads from a turn row; the dropped `step` table no longer supplies rows. */
-type StepRow = {
-  id: string;
-  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
-  holdReason: string | null;
-  holdUntil: number | null;
-  failureCode: StepFailureCode | null;
-  ownerMessageIds: string[] | null;
-};
 
 interface UnavailableModel {
   provider: string | null;
@@ -56,13 +53,19 @@ function usableFavoriteModels(
 ): UsableFavorite[] {
   const usable: UsableFavorite[] = [];
   const seen = new Set<string>();
+  const appendCandidate = (candidate: TopModel, displayName: string, wire: string): boolean => {
+    if (isUnavailable(candidate, wire, out)) return false;
+    const key = `${candidate.provider}/${wire}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    usable.push({ ...candidate, name: displayName, wireModelId: wire });
+    return usable.length >= limit;
+  };
+
   for (const favorite of favorites) {
     const wire =
       devinWireModelAtEffort(favorite.provider, favorite.modelId, favorite.thinkingLevel) ??
       favorite.modelId;
-    if (isUnavailable(favorite, wire, out)) continue;
-    const key = `${favorite.provider}/${wire}`;
-    if (seen.has(key)) continue;
     const runnable = sources
       .filter(
         (source) =>
@@ -78,10 +81,25 @@ function usableFavoriteModels(
           model.updateRequired === undefined,
       );
     if (runnable === undefined) continue;
-    seen.add(key);
-    usable.push({ ...favorite, name: runnable.name, wireModelId: wire });
-    if (usable.length === limit) break;
+    if (appendCandidate(favorite, runnable.name, wire)) return usable;
   }
+
+  if (usable.length === 0) {
+    for (const source of sources) {
+      if (!source.installed || source.auth?.state === 'not-logged-in') continue;
+      const sourceProvider = source.provider ?? source.runtime;
+      for (const model of source.models) {
+        if (model.liveness === 'dead' || model.updateRequired !== undefined) continue;
+        const candidate: TopModel = {
+          provider: sourceProvider,
+          modelId: model.id,
+          thinkingLevel: null,
+        };
+        if (appendCandidate(candidate, model.name, model.id)) return usable;
+      }
+    }
+  }
+
   return usable;
 }
 
@@ -101,46 +119,69 @@ function stopReason(code: RetryReasonCode | null): ConversationModelOut['reason'
   return 'unavailable';
 }
 
-function parkedStop(row: StepRow, quota: StepQuota): Pick<StoppedTurn, 'reason' | 'resumesAt'> {
-  if (row.status === 'waiting_quota') {
-    return {
-      reason: quota.quotaBlock?.kind === 'capacity' ? 'rate_limit' : 'quota',
-      resumesAt: quota.quotaBlock?.probeAt ?? null,
-    };
-  }
-  return { reason: 'quota', resumesAt: row.holdUntil ?? null };
-}
-
 function modelStopCode(
   errorMessage: string | null,
   failureCode: StepFailureCode | null,
 ): RetryReasonCode | null {
   const reason = classifyRetryFailureWithCode(errorMessage ?? '', failureCode).reasonCode;
-  return isModelStop(reason) ? reason : null;
+  if (isModelStop(reason)) return reason;
+  if (errorMessage != null && /rate.?limit|quota|usage limit|credit balance/i.test(errorMessage)) {
+    return 'quota';
+  }
+  return null;
 }
 
-function isParked(row: Pick<StepRow, 'status' | 'holdReason'>): boolean {
-  return row.status === 'waiting_quota' || (row.status === 'pending' && row.holdReason === 'quota');
-}
-
-/** No turn row is available because the backing table is dropped. */
-function noTurnRow(): StepRow | undefined {
-  return undefined;
-}
-
-function outOf(
+function resolveErrorProviderId(
   db: Db,
-  row: StepRow,
-  stopCode: RetryReasonCode | null,
-  configured: ModelRef | null,
-): UnavailableModel {
-  const quota = readQuota(db, row.id);
-  const ran = quota.ranModel ?? quota.fallback?.model ?? configured;
-  return {
-    provider: ran?.provider ?? quota.quotaBlock?.providerId ?? null,
-    modelId: ran?.modelId ?? null,
-    wholeProvider: isParked(row) || stopCode !== 'model_unavailable',
-  };
+  teamId: string,
+  error: { providerId?: string; provider?: string },
+  fallback: string | null,
+): string | null {
+  if (error.providerId !== undefined) {
+    const byId = db
+      .select({ providerId: provider.providerId })
+      .from(provider)
+      .where(and(eq(provider.id, error.providerId), eq(provider.teamId, teamId)))
+      .get();
+    if (byId !== undefined) return byId.providerId;
+  }
+  if (error.provider !== undefined && error.provider.trim() !== '') {
+    const trimmed = error.provider.trim();
+    const byProvider = db
+      .select({ providerId: provider.providerId })
+      .from(provider)
+      .where(
+        and(
+          eq(provider.teamId, teamId),
+          or(eq(provider.providerId, trimmed), eq(provider.label, trimmed)),
+        ),
+      )
+      .get();
+    if (byProvider !== undefined) return byProvider.providerId;
+    if (fallback !== null && fallback.toLowerCase() === trimmed.toLowerCase()) return fallback;
+    return trimmed;
+  }
+  return fallback;
+}
+
+function latestUserMessageBefore(db: Db, threadId: string, createdAt: number): string | null {
+  return (
+    db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, threadId),
+          eq(chiefMessage.role, 'user'),
+          or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
+          notLike(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`),
+          sql`${chiefMessage.createdAt} <= ${createdAt}`,
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+      .limit(1)
+      .get()?.id ?? null
+  );
 }
 
 function usableFavorites(db: Db, stopped: StoppedTurn, limit?: number): UsableFavorite[] {
@@ -165,69 +206,95 @@ function requireUsableFavorite(db: Db, stopped: StoppedTurn, body: PickModelBody
   return { provider: picked.provider, modelId: picked.wireModelId };
 }
 
+function stoppedOarSession(
+  db: Db,
+  teamId: string,
+  sessionId: string,
+  configured: ModelRef | null,
+): StoppedTurn | null {
+  const row = db
+    .select({ id: session.id, runtime: session.runtime, status: session.status })
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.teamId, teamId)))
+    .get();
+  if (row === undefined || row.status !== 'rate_limited') return null;
+  const quota = readWaitingQuotaWait(db, sessionId);
+  const runtimeProvider = row.runtime === 'claude' ? 'claude-code' : row.runtime;
+  const providerId = quota?.providerId ?? configured?.provider ?? runtimeProvider;
+  return {
+    teamId,
+    stepIds: [sessionId],
+    parked: true,
+    out: {
+      provider: providerId,
+      modelId: quota?.modelId ?? configured?.modelId ?? null,
+      wholeProvider: true,
+    },
+    reason: quota?.kind === 'capacity' ? 'rate_limit' : 'quota',
+    resumesAt: quota?.probeAt ?? null,
+    ownerMessageId: null,
+  };
+}
+
 function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
   const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!row) throw notFound(`build ${buildId}`);
+  if (!row) {
+    const sess = deps.db
+      .select({ teamId: session.teamId })
+      .from(session)
+      .where(eq(session.id, buildId))
+      .get();
+    if (sess === undefined) throw notFound(`build ${buildId}`);
+    return stoppedOarSession(deps.db, sess.teamId, buildId, null);
+  }
   const todoRecord = getTodo(deps, row.todoId);
   if (!todoRecord) throw notFound(`todo ${row.todoId}`);
   if (todoRecord.archivedAt != null) throw taskArchived();
   if (todoRecord.latestBuildId !== buildId) return null;
-  // Stop detection read the build's `step` rows; that table is dropped, so no turn is observable.
-  const steps: StepRow[] = [];
-  const parked = steps.filter(isParked);
-  const [newestParked] = parked;
-  if (newestParked !== undefined) {
-    return {
-      teamId: todoRecord.teamId,
-      stepIds: parked.map((p) => p.id),
-      parked: true,
-      out: outOf(deps.db, newestParked, null, null),
-      ...parkedStop(newestParked, readQuota(deps.db, newestParked.id)),
-      ownerMessageId: null,
-    };
-  }
-  const last = steps[0];
-  if (todoRecord.phase !== 'failed' || last === undefined) return null;
-  const failureCode = modelStopCode(row.errorMessage, row.failureCode ?? last.failureCode);
-  if (failureCode === null) return null;
-  return {
-    teamId: todoRecord.teamId,
-    stepIds: [last.id],
-    parked: false,
-    out: outOf(deps.db, last, failureCode, null),
-    reason: stopReason(failureCode),
-    resumesAt: null,
-    ownerMessageId: null,
-  };
+  return stoppedOarSession(deps.db, todoRecord.teamId, buildId, null);
 }
 
 function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): StoppedTurn | null {
   const thread = getChiefThread(deps, threadId);
   if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
-  const latest = noTurnRow();
-  if (latest === undefined) return null;
-  const parked = isParked(latest);
-  const failureCode = parked
-    ? null
-    : modelStopCode(turnErrorOf(deps.db, latest.id), latest.failureCode);
-  if (!parked && (latest.status !== 'failed' || failureCode === null)) return null;
+  if (thread.activeRun !== null) return null;
+  const latestError = latestThreadTurnError(deps.db, threadId);
+  if (latestError === null) return null;
+  const parsedCode = stepFailureCodeSchema.safeParse(latestError.error.failureCode);
+  const typedFailureCode = parsedCode.success ? parsedCode.data : null;
+  const failureCode = modelStopCode(latestError.error.message, typedFailureCode);
+  if (failureCode === null) return null;
   const configured = coordinatorProfile(deps.db, teamId, thread.projectId, threadId);
+  const failedProvider = resolveErrorProviderId(
+    deps.db,
+    teamId,
+    latestError.error,
+    configured?.provider ?? null,
+  );
+  const failedModelId = latestError.error.model ?? configured?.modelId ?? null;
+  const wholeProvider = failureCode !== 'model_unavailable';
+  if (configured?.provider != null && failedProvider !== null) {
+    if (configured.provider !== failedProvider) return null;
+    if (!wholeProvider && configured.modelId != null && configured.modelId !== failedModelId) {
+      return null;
+    }
+  }
+  const classified = classifyRetryFailureWithCode(latestError.error.message, typedFailureCode);
+  const ownerMessageId =
+    latestError.ownerMessageIds.at(-1) ??
+    latestUserMessageBefore(deps.db, threadId, latestError.createdAt);
   return {
     teamId,
-    stepIds: [latest.id],
-    parked,
-    out: outOf(
-      deps.db,
-      latest,
-      failureCode,
-      configured?.provider != null && configured.modelId != null
-        ? { provider: configured.provider, modelId: configured.modelId }
-        : null,
-    ),
-    ...(parked
-      ? parkedStop(latest, readQuota(deps.db, latest.id))
-      : { reason: stopReason(failureCode), resumesAt: null }),
-    ownerMessageId: latest.ownerMessageIds?.at(-1) ?? null,
+    stepIds: [latestError.stepId],
+    parked: false,
+    out: {
+      provider: failedProvider,
+      modelId: failedModelId,
+      wholeProvider,
+    },
+    reason: stopReason(failureCode),
+    resumesAt: classified.resetAt,
+    ownerMessageId,
   };
 }
 
@@ -254,6 +321,15 @@ export function stoppedBuildModel(db: Db, buildId: string): ConversationModelOut
   return outOfStop(stoppedBuild({ db }, buildId));
 }
 
+export function stoppedWorkerSessionModel(
+  db: Db,
+  teamId: string,
+  sessionId: string,
+  configured: ModelRef | null,
+): ConversationModelOut | null {
+  return outOfStop(stoppedOarSession(db, teamId, sessionId, configured));
+}
+
 function chosenModel(body: PickModelBody): TopModel {
   return { provider: body.provider, modelId: body.modelId, thinkingLevel: body.thinkingLevel };
 }
@@ -272,12 +348,18 @@ export function rerunProviderFailedChiefTurn(
   teamId: string,
   threadId: string,
 ): void {
-  const latest = noTurnRow();
-  const ownerMessageId = latest?.ownerMessageIds?.at(-1);
-  if (latest?.status !== 'failed' || ownerMessageId === undefined) return;
+  const thread = getChiefThread(deps, threadId);
+  if (thread === undefined || thread.teamId !== teamId || thread.activeRun !== null) return;
+  const latestError = latestThreadTurnError(deps.db, threadId);
+  if (latestError === null) return;
+  const ownerMessageId =
+    latestError.ownerMessageIds.at(-1) ??
+    latestUserMessageBefore(deps.db, threadId, latestError.createdAt);
+  if (ownerMessageId === null) return;
+  const parsedCode = stepFailureCodeSchema.safeParse(latestError.error.failureCode);
   const reason = classifyRetryFailureWithCode(
-    turnErrorOf(deps.db, latest.id) ?? '',
-    latest.failureCode,
+    latestError.error.message,
+    parsedCode.success ? parsedCode.data : null,
   ).reasonCode;
   if (reason !== 'network' && !isModelStop(reason)) return;
   rewindChiefThread(deps, teamId, threadId, { messageId: ownerMessageId });

@@ -243,6 +243,7 @@ pub(crate) fn focus_main_window(app: &AppHandle) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        crate::presence::set_main_window_state(app, true, true);
     }
 }
 

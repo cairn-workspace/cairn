@@ -20,6 +20,7 @@ const SUBSCRIPTION_RUNTIME_TO_VENDOR: Readonly<Record<string, AccountVendor>> = 
   antigravity: 'antigravity',
   claude: 'claude',
   'claude-code': 'claude',
+  codebuddy: 'codebuddy',
   codex: 'codex',
   devin: 'devin',
   opencode: 'opencode',

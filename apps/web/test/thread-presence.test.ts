@@ -152,3 +152,46 @@ test('a desktop bridge without an OS idle value never reports fresh activity', a
   expect(latest?.kind).toBe('desktop');
   expect(Number(latest?.systemIdleSec)).toBeGreaterThanOrEqual(600);
 });
+
+test('desktop presence refreshes live focus on blur and propagates OS canNotify=false', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host, win } = installPresenceDom({ hasFocus: () => true });
+  let desktopState = {
+    clientId: 'tauri-mac-book',
+    mainWindowOpen: true,
+    windowFocused: true,
+    screenLocked: false,
+    systemIdleSec: 1,
+    canNotify: true,
+  };
+  let seq = 1000;
+  (win as Record<string, unknown>).cairnDesktop = {
+    presence: {
+      state: async () => ({ ...desktopState }),
+      subscribe: () => () => {},
+      nextSeq: () => {
+        seq += 1;
+        return seq;
+      },
+    },
+  };
+  await mountPresence(host);
+  expect(postedPayloads().at(-1)).toMatchObject({
+    clientId: 'tauri-mac-book',
+    focused: true,
+    canNotify: true,
+  });
+
+  desktopState = { ...desktopState, windowFocused: false, canNotify: false, systemIdleSec: 4 };
+  await act(async () => {
+    win.dispatchEvent({ type: 'blur' });
+  });
+  expect(postedPayloads().at(-1)).toMatchObject({
+    clientId: 'tauri-mac-book',
+    focused: false,
+    canNotify: false,
+    systemIdleSec: 4,
+  });
+});

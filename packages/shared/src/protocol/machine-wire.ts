@@ -18,6 +18,7 @@ import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/m
 import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
+import { accountVendorSchema } from '../records/runner-accounts.js';
 import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
@@ -769,7 +770,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('machine.account.login.start'),
     loginId: z.string().min(1).max(64),
-    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    vendor: accountVendorSchema,
     label: z.string().min(1).max(120).optional(),
     accountId: z.string().min(1).max(64).optional(),
   }),
@@ -815,12 +816,12 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   z.object({
     type: z.literal('machine.account.set_active'),
-    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    vendor: accountVendorSchema,
     accountId: z.string().min(1).max(64),
   }),
   z.object({
     type: z.literal('machine.account.patch'),
-    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    vendor: accountVendorSchema,
     accountId: z.string().min(1).max(64),
     label: z.string().min(1).max(120).optional(),
     paused: z.boolean().optional(),
@@ -829,12 +830,12 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('machine.account.order'),
-    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    vendor: accountVendorSchema,
     accountIds: z.array(z.string().min(1).max(64)).max(32),
   }),
   z.object({
     type: z.literal('machine.account.delete'),
-    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    vendor: accountVendorSchema,
     accountId: z.string().min(1).max(64),
   }),
   z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
@@ -843,7 +844,7 @@ export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 
 export const machineAccountLoginEventBodySchema = z.object({
   loginId: z.string().min(1).max(64),
-  vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+  vendor: accountVendorSchema,
   state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
   url: z.string().min(1).max(4096).optional(),
   userCode: z.string().min(1).max(256).optional(),

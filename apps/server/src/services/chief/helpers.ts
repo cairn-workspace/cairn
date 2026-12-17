@@ -1,4 +1,4 @@
-import type { AgentRecord, ChiefGetResponse } from '@cairn/shared';
+import type { AgentRecord, ChiefGetResponse, ChiefTurnErrorContent } from '@cairn/shared';
 import {
   CHANNEL_GREETING_OPEN,
   COORDINATOR_NOT_READY,
@@ -140,15 +140,85 @@ export function coordinatorRecordOf(row: RouteProfile): AgentRecord {
   };
 }
 
-export function turnErrorOf(db: Db, stepId: string): string | null {
-  const error = db
-    .select()
+export interface ThreadTurnErrorRecord {
+  stepId: string;
+  createdAt: number;
+  ownerMessageIds: string[];
+  error: ChiefTurnErrorContent;
+}
+
+export function turnErrorRecordOf(
+  db: Db,
+  stepId: string,
+): { createdAt: number; error: ChiefTurnErrorContent } | null {
+  const row = db
+    .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
     .from(chiefMessage)
     .where(eq(chiefMessage.id, `chief-err-${stepId}`))
     .get();
-  const content = typeof error?.content === 'string' ? JSON.parse(error.content) : error?.content;
+  if (row === undefined) return null;
+  let content: unknown = row.content;
+  if (typeof content === 'string') {
+    try {
+      content = JSON.parse(content);
+    } catch {
+      return null;
+    }
+  }
   const parsed = chiefTurnErrorContentSchema.safeParse(content);
-  return parsed.success ? parsed.data.message : null;
+  return parsed.success ? { createdAt: row.createdAt, error: parsed.data } : null;
+}
+
+export function turnErrorOf(db: Db, stepId: string): string | null {
+  return turnErrorRecordOf(db, stepId)?.error.message ?? null;
+}
+
+export function latestThreadTurnError(db: Db, threadId: string): ThreadTurnErrorRecord | null {
+  const latestInput = db
+    .select({
+      stepId: coordinatorInput.stepId,
+      ownerMessageIds: coordinatorInput.ownerMessageIds,
+      state: coordinatorInput.state,
+    })
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, threadId))
+    .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`)
+    .limit(1)
+    .get();
+  const candidates: Array<{ stepId: string; ownerMessageIds: string[] }> = [];
+  if (latestInput !== undefined) {
+    if (latestInput.state === 'pending') return null;
+    candidates.push({
+      stepId: latestInput.stepId,
+      ownerMessageIds: latestInput.ownerMessageIds ?? [],
+    });
+  }
+  candidates.push({ stepId: threadId, ownerMessageIds: [] });
+
+  for (const candidate of candidates) {
+    const found = turnErrorRecordOf(db, candidate.stepId);
+    if (found === null) continue;
+    const newerAssistant = db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, threadId),
+          eq(chiefMessage.role, 'assistant'),
+          sql`${chiefMessage.createdAt} > ${found.createdAt}`,
+        ),
+      )
+      .limit(1)
+      .get();
+    if (newerAssistant !== undefined) return null;
+    return {
+      stepId: candidate.stepId,
+      createdAt: found.createdAt,
+      ownerMessageIds: candidate.ownerMessageIds,
+      error: found.error,
+    };
+  }
+  return null;
 }
 
 export function dropUnstartedGreeting(db: Db, threadId: string): void {

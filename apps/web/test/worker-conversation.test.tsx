@@ -328,6 +328,51 @@ describe('task conversation notices', () => {
     expect(running).not.toContain('旁路提问');
     expect(running).not.toContain('data-testid="oar-worker-notices"');
   });
+
+  test('rate-limited worker notices expose SwitchModelAction when model control is present', () => {
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
+          children: createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(WorkerConversationView, {
+                sessionId: 'session-1',
+                draftScope: 'todo:task-1',
+                stream: {
+                  state: streamState(),
+                  sendInput: async () => {},
+                  loadOlder: async () => {},
+                },
+                rateLimited: true,
+                model: {
+                  model: {
+                    choice: null,
+                    next: { provider: 'claude-code', modelId: 'claude-sonnet' },
+                    projectDefault: { provider: 'claude-code', modelId: 'claude-sonnet' },
+                    fromNextTurn: false,
+                    out: {
+                      provider: 'claude-code',
+                      modelId: 'claude-sonnet',
+                      wholeProvider: true,
+                      reason: 'quota',
+                      resumesAt: null,
+                    },
+                  },
+                  noModel: false,
+                  choose: () => undefined,
+                },
+              }),
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(html).toContain('data-testid="oar-worker-rate-limited"');
+    expect(html).toContain('data-testid="quota-limit-switch-model"');
+    expect(html).toContain('切换模型');
+  });
 });
 
 describe('task conversation capability gating', () => {

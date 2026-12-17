@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
 static FALLBACK_NOTIFICATION_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -40,6 +40,12 @@ pub(crate) fn is_macos_app_bundle_info(
     valid_id && valid_bundle
 }
 
+fn emit_delivery_failed(app: &AppHandle, delivery_id: Option<&str>) {
+    if let Some(id) = delivery_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = app.emit("cairn:notify-failed", id.to_owned());
+    }
+}
+
 fn send_via_plugin(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
     app.notification()
         .builder()
@@ -51,17 +57,21 @@ fn send_via_plugin(app: &AppHandle, title: &str, body: &str) -> Result<(), Strin
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{is_macos_app_bundle_info, notification_identifier, sanitize_navigation_href};
+    use super::{
+        emit_delivery_failed, is_macos_app_bundle_info, notification_identifier,
+        sanitize_navigation_href,
+    };
     use block2::{DynBlock, RcBlock};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
-    use objc2_foundation::{NSBundle, NSDictionary, NSError, NSObject, NSString};
+    use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSError, NSObject, NSString};
     use std::sync::OnceLock;
     use tauri::{AppHandle, Emitter};
 
     const UN_AUTHORIZATION_OPTIONS: usize = (1 << 0) | (1 << 1) | (1 << 2);
     const UN_PRESENTATION_OPTIONS: usize = (1 << 1) | (1 << 3) | (1 << 4);
+    const UN_AUTHORIZATION_STATUS_DENIED: isize = 1;
 
     struct SendRetained(Retained<AnyObject>);
     unsafe impl Send for SendRetained {}
@@ -119,6 +129,14 @@ mod macos {
 
     static DELEGATE: OnceLock<DelegateSlot> = OnceLock::new();
 
+    unsafe fn describe_ns_error(err: *mut NSError) -> String {
+        if let Some(err_ref) = err.as_ref() {
+            err_ref.localizedDescription().to_string()
+        } else {
+            "unknown error".to_owned()
+        }
+    }
+
     unsafe fn extract_href_from_response(response: &AnyObject) -> Option<String> {
         let notification: *const AnyObject = msg_send![response, notification];
         let notification = notification.as_ref()?;
@@ -160,14 +178,84 @@ mod macos {
         }
     }
 
+    pub(super) fn request_authorization_on_startup(app: &AppHandle) {
+        if !has_macos_app_bundle() {
+            return;
+        }
+        let app_clone = app.clone();
+        unsafe {
+            let Ok(center) = current_center() else {
+                return;
+            };
+            let auth_block = RcBlock::new(move |granted: Bool, err: *mut NSError| {
+                if !err.is_null() {
+                    let msg = describe_ns_error(err);
+                    eprintln!("[cairn-tauri] notification authorization request failed: {msg}");
+                    return;
+                }
+                crate::presence::set_can_notify(&app_clone, granted.as_bool());
+            });
+            let _: () = msg_send![
+                &*center,
+                requestAuthorizationWithOptions: UN_AUTHORIZATION_OPTIONS,
+                completionHandler: &*auth_block
+            ];
+        }
+    }
+
+    pub(super) fn refresh_authorization_status(app: &AppHandle) {
+        if !has_macos_app_bundle() {
+            return;
+        }
+        let app_clone = app.clone();
+        unsafe {
+            let Ok(center) = current_center() else {
+                return;
+            };
+            let settings_block = RcBlock::new(move |settings: *const AnyObject| {
+                if let Some(settings_ref) = settings.as_ref() {
+                    let status: isize = msg_send![settings_ref, authorizationStatus];
+                    crate::presence::set_can_notify(
+                        &app_clone,
+                        status != UN_AUTHORIZATION_STATUS_DENIED,
+                    );
+                }
+            });
+            let _: () = msg_send![
+                &*center,
+                getNotificationSettingsWithCompletionHandler: &*settings_block
+            ];
+        }
+    }
+
+    pub(super) fn dismiss_native(tag: &str) {
+        let trimmed = tag.trim();
+        if trimmed.is_empty() || !has_macos_app_bundle() {
+            return;
+        }
+        unsafe {
+            if let Ok(center) = current_center() {
+                let id = NSString::from_str(trimmed);
+                let ids = NSArray::from_slice(&[&*id]);
+                let _: () = msg_send![&*center, removeDeliveredNotificationsWithIdentifiers: &*ids];
+            }
+        }
+    }
+
     pub(super) fn send_native(
         app: &AppHandle,
         title: &str,
         body: &str,
         tag: Option<&str>,
         href: Option<&str>,
+        delivery_id: Option<&str>,
     ) -> Result<(), String> {
         ensure_delegate(app);
+        let id_str = notification_identifier(tag);
+        let delivery_id_owned = delivery_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
         unsafe {
             let center = current_center()?;
             let content_cls = AnyClass::get(c"UNMutableNotificationContent")
@@ -197,7 +285,7 @@ mod macos {
 
             let req_cls = AnyClass::get(c"UNNotificationRequest")
                 .ok_or_else(|| "UNNotificationRequest class unavailable".to_owned())?;
-            let id = NSString::from_str(&notification_identifier(tag));
+            let id = NSString::from_str(&id_str);
             let request: Option<Retained<AnyObject>> = msg_send![
                 req_cls,
                 requestWithIdentifier: &*id,
@@ -209,11 +297,37 @@ mod macos {
 
             let center_for_block = SendRetained(center.clone());
             let request_for_block = SendRetained(request);
+            let app_for_block = app.clone();
+            let id_for_block = id_str;
             let auth_block = RcBlock::new(move |granted: Bool, err: *mut NSError| {
-                if !err.is_null() || !granted.as_bool() {
+                if !err.is_null() {
+                    let msg = describe_ns_error(err);
+                    eprintln!("[cairn-tauri] notification authorization error: {msg}");
+                    emit_delivery_failed(&app_for_block, delivery_id_owned.as_deref());
                     return;
                 }
-                let add_block = RcBlock::new(|_add_err: *mut NSError| {});
+                if !granted.as_bool() {
+                    eprintln!("[cairn-tauri] notification permission denied by macOS");
+                    crate::presence::set_can_notify(&app_for_block, false);
+                    emit_delivery_failed(&app_for_block, delivery_id_owned.as_deref());
+                    return;
+                }
+                crate::presence::set_can_notify(&app_for_block, true);
+                let ns_id = NSString::from_str(&id_for_block);
+                let ids = NSArray::from_slice(&[&*ns_id]);
+                let _: () = msg_send![
+                    &*center_for_block.0,
+                    removeDeliveredNotificationsWithIdentifiers: &*ids
+                ];
+                let app_for_add = app_for_block.clone();
+                let delivery_for_add = delivery_id_owned.clone();
+                let add_block = RcBlock::new(move |add_err: *mut NSError| {
+                    if !add_err.is_null() {
+                        let msg = describe_ns_error(add_err);
+                        eprintln!("[cairn-tauri] notification delivery failed: {msg}");
+                        emit_delivery_failed(&app_for_add, delivery_for_add.as_deref());
+                    }
+                });
                 let _: () = msg_send![
                     &*center_for_block.0,
                     addNotificationRequest: &*request_for_block.0,
@@ -232,9 +346,27 @@ mod macos {
 
 pub fn setup(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    macos::ensure_delegate(app);
+    {
+        macos::ensure_delegate(app);
+        macos::request_authorization_on_startup(app);
+    }
     #[cfg(not(target_os = "macos"))]
     let _ = app;
+}
+
+pub fn refresh_authorization_status(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    macos::refresh_authorization_status(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+pub fn dismiss(app: &AppHandle, tag: &str) {
+    let _ = app;
+    #[cfg(target_os = "macos")]
+    macos::dismiss_native(tag);
+    #[cfg(not(target_os = "macos"))]
+    let _ = tag;
 }
 
 pub fn send(
@@ -243,13 +375,18 @@ pub fn send(
     body: &str,
     tag: Option<&str>,
     href: Option<&str>,
+    delivery_id: Option<&str>,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     if macos::has_macos_app_bundle() {
-        return macos::send_native(app, title, body, tag, href);
+        return macos::send_native(app, title, body, tag, href, delivery_id);
     }
     let _ = (tag, href);
-    send_via_plugin(app, title, body)
+    let result = send_via_plugin(app, title, body);
+    if result.is_err() {
+        emit_delivery_failed(app, delivery_id);
+    }
+    result
 }
 
 #[cfg(test)]

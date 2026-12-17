@@ -21,6 +21,7 @@ import {
   latestAccountSwitch,
   limitResetsAt,
   limitUnsettled,
+  SwitchModelAction,
   type TaskAccount,
 } from '../components/accounts/task-account.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
@@ -449,6 +450,7 @@ export function WorkerConversationView({
             rateLimited={rateLimited}
             switching={switching}
             resetsAt={resetsAt}
+            model={model}
           />
         )
       : rateLimited && (
@@ -460,6 +462,7 @@ export function WorkerConversationView({
             label={
               <span data-testid="oar-worker-rate-limited-label">{t('已限流，请稍后重试。')}</span>
             }
+            actions={<SwitchModelAction model={model} />}
           />
         ),
     state.controlRejection != null && (

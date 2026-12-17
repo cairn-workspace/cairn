@@ -251,6 +251,7 @@ test('dragging a subscription row moves it, preserves API key order, and survive
     'account:devin',
     'account:opencode',
     'account:antigravity',
+    'account:codebuddy',
   ]);
 
   const target = await page.locator('[data-instance-id="account:claude"]').boundingBox();
@@ -268,6 +269,7 @@ test('dragging a subscription row moves it, preserves API key order, and survive
     'account:devin',
     'account:opencode',
     'account:antigravity',
+    'account:codebuddy',
   ];
   await expect.poll(() => leadNames(page)).toEqual(movedLead);
   expect(saved).toEqual([[...movedLead, ...DEFAULT]]);
@@ -300,6 +302,7 @@ test('A10: keyboard Space + arrow moves a subscription row', async ({ page }) =>
     'account:devin',
     'account:opencode',
     'account:antigravity',
+    'account:codebuddy',
   ]);
   expect(saved).toHaveLength(1);
 });
@@ -317,6 +320,7 @@ test('C24: post-drop 500ms rAF frames have zero snap-back bounce on API key and 
     'account:devin',
     'account:opencode',
     'account:antigravity',
+    'account:codebuddy',
   ]);
 
   const measureZeroSnapBack = async (draggedSelector: string, targetSelector: string) => {

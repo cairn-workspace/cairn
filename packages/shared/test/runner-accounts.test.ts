@@ -28,6 +28,9 @@ describe('runner-accounts', () => {
     expect(accountVendorScope('antigravity')).toBe('single_account');
     expect(accountVendorScope('claude')).toBe('multi_account');
     expect(accountVendorScope('codex')).toBe('multi_account');
+    expect(accountVendorScope('codebuddy')).toBe('multi_account');
+    expect(isAccountVendor('codebuddy')).toBe(true);
+    expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
   });
 

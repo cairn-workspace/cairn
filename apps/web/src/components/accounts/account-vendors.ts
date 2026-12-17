@@ -17,6 +17,7 @@ import type { TFunc } from '../../i18n/translate.js';
 import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
 import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
 import type { ProviderMark } from '../providers/provider-panel.js';
+import { runtimeBrandMarkFor } from '../runtime-brand-icon.js';
 
 export const SUBSCRIPTION_VENDORS: readonly AccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
 const SERVER_ONLY_VENDORS: readonly AccountVendor[] = OAR_SERVER_ONLY_ACCOUNT_VENDORS;
@@ -27,6 +28,7 @@ const MARKS: Record<AccountVendor, ProviderMark> = {
   devin: DevinMark,
   opencode: createColoredLobeMark('opencode'),
   antigravity: AntigravityMark,
+  codebuddy: runtimeBrandMarkFor('codebuddy') ?? OpenAIMark,
   xai: createColoredLobeMark('xai'),
   copilot: createColoredLobeMark('github-copilot'),
 };
@@ -288,6 +290,8 @@ export function providerMatchesVendor(
       return id.includes('opencode');
     case 'antigravity':
       return id.includes('gemini') || id.includes('google') || id.includes('antigravity');
+    case 'codebuddy':
+      return id.includes('codebuddy') || lbl.includes('codebuddy');
     case 'xai':
       return id === 'xai' || id.includes('grok');
     case 'copilot':

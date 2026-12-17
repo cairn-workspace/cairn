@@ -8,6 +8,7 @@ import {
 } from '@cairn/shared';
 import {
   CLAUDE_STRIPPED_ENV_KEYS,
+  CODEBUDDY_STRIPPED_ENV_KEYS,
   isRunnerAccountVendor,
   type RunnerAccountsManager,
 } from './runtime/oar/runner-accounts.js';
@@ -84,6 +85,13 @@ export function createRuntimeEnvResolver(
       if (input.runtime === 'claude') {
         for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
           env[key] = '';
+        }
+      }
+      if (input.runtime === 'codebuddy') {
+        for (const key of CODEBUDDY_STRIPPED_ENV_KEYS) {
+          if (input.dispatchedEnv?.[key] === undefined) {
+            env[key] = '';
+          }
         }
       }
       if (input.runtime === 'opencode') {

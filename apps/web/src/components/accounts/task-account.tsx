@@ -6,6 +6,8 @@ import {
   accountSwitchRecordSchema,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { type ModelControl, useModelCatalog } from '../../api/conversation-model.js';
 import { useMachines } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -14,6 +16,7 @@ import {
   useAccountHosts,
   useAccountSwitchSettings,
 } from '../../api/runner-accounts.js';
+import { ModelPanes, type PaneColumn, PaneFooter } from '../../chief/model-panes.js';
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -21,6 +24,7 @@ import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { Button } from '../ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.js';
 import { openAccountDialog } from './account-actions.js';
 import { HostAccountsMenu } from './account-switch-menu.js';
 import { useResetClock } from './account-usage.js';
@@ -190,6 +194,55 @@ function SwitchAccountAction({ host, vendor }: { host: AccountHost; vendor: Acco
   );
 }
 
+export function SwitchModelAction({ model }: { model: ModelControl | null }) {
+  const { t } = useI18n();
+  const { options, favorites, loading } = useModelCatalog();
+  const [open, setOpen] = useState(false);
+  const [column, setColumn] = useState<PaneColumn>('provider');
+  if (model === null || model.model === null || model.noModel) return null;
+  const currentModel = model.model;
+  const handleOpenChange = (next: boolean) => {
+    if (!next) setColumn('provider');
+    setOpen(next);
+  };
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        data-testid="quota-limit-switch-model"
+        render={<Button variant="ghost" size="sm" className={NOTICE_ACTION_CLS} />}
+      >
+        {t('切换模型')}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        sideOffset={6}
+        collisionPadding={16}
+        data-testid="quota-limit-switch-model-picker"
+        aria-label={t('切换模型')}
+        className="max-h-(--available-height) w-130 max-w-(--available-width) gap-0 overflow-hidden p-0"
+      >
+        <ModelPanes
+          key={loading ? 'loading' : 'ready'}
+          model={currentModel}
+          options={options}
+          favorites={favorites}
+          loading={loading}
+          column={column}
+          onColumnChange={setColumn}
+          sheet={false}
+          onChoose={(choice) => {
+            model.choose(choice);
+            handleOpenChange(false);
+          }}
+          onLeave={() => handleOpenChange(false)}
+        />
+        <PaneFooter onLeave={() => handleOpenChange(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /**
  * A task out of quota on its account: when it can go on, and the way out — switch account, add one, or wait. While an
  * automatic switch waits for the turn to end it says so instead.
@@ -200,6 +253,7 @@ export function AccountLimitNotice({
   rateLimited,
   switching,
   resetsAt,
+  model = null,
 }: {
   account: TaskAccount;
   /** The stream's latest account switch. */
@@ -209,6 +263,7 @@ export function AccountLimitNotice({
   switching: boolean;
   /** When the limit resets, from the limit record itself. */
   resetsAt: number | null;
+  model?: ModelControl | null;
 }) {
   const { t } = useI18n();
   const clock = useResetClock();
@@ -251,15 +306,18 @@ export function AccountLimitNotice({
           when,
         })}
         actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="account-limit-add"
-            className={NOTICE_ACTION_CLS}
-            onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
-          >
-            {t('添加账号')}
-          </Button>
+          <>
+            <SwitchModelAction model={model} />
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="account-limit-add"
+              className={NOTICE_ACTION_CLS}
+              onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
+            >
+              {t('添加账号')}
+            </Button>
+          </>
         }
       />
     );
@@ -270,6 +328,7 @@ export function AccountLimitNotice({
         data-variant="history"
         tone="waiting"
         label={t('{from} 额度用完，这个任务的对话无法转到其他账号，{when}', { from, when })}
+        actions={<SwitchModelAction model={model} />}
       />
     );
   return (
@@ -278,7 +337,12 @@ export function AccountLimitNotice({
       data-variant="waiting"
       tone="waiting"
       label={t('{from} 额度用完，{when}', { from, when })}
-      actions={<SwitchAccountAction host={host} vendor={vendor} />}
+      actions={
+        <>
+          <SwitchModelAction model={model} />
+          <SwitchAccountAction host={host} vendor={vendor} />
+        </>
+      }
     />
   );
 }

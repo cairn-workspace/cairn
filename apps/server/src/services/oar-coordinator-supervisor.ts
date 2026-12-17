@@ -18,6 +18,7 @@ import {
 import {
   cacheTtlMsFor,
   canonicalHarnessWireModel,
+  type OarManagedHarnessRuntime,
   redactSecrets,
   resolveCacheRetentionTier,
   type SecretBox,
@@ -1488,7 +1489,11 @@ export class OarCoordinatorSupervisor {
 
   async switchModelOrEffort(
     threadId: string,
-    opts: { readonly model?: string; readonly effort?: string },
+    opts: {
+      readonly runtime?: OarManagedHarnessRuntime;
+      readonly model?: string;
+      readonly effort?: string;
+    },
   ): Promise<{
     readonly ok: boolean;
     readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
@@ -1498,6 +1503,10 @@ export class OarCoordinatorSupervisor {
     if (!managed) return { ok: true, mode: 'unchanged' };
     if (managed.inFlight !== null || managed.processingQueue) {
       throw new HttpError(409, 'chief thread turn in flight');
+    }
+    if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
+      await this.disposeThreadSession(threadId);
+      return { ok: true, mode: 'cold_reopen' };
     }
     managed.processingQueue = true;
     try {

@@ -110,6 +110,8 @@ export function useThreadModelControl(
       qc.setQueryData<ChiefGetResponse>(key, (prior) =>
         prior === undefined ? prior : { ...prior, conversationModel: saved },
       );
+      void qc.invalidateQueries({ queryKey: ['chief', teamId] });
+      void qc.invalidateQueries({ queryKey: ['model-choices'] });
     },
   });
   if (!live) {
@@ -175,7 +177,11 @@ function useScopedModelControl(
     onError: (_error, _choice, context) => {
       if (context?.prior !== undefined) qc.setQueryData(key, context.prior);
     },
-    onSuccess: (saved) => qc.setQueryData(key, saved),
+    onSuccess: (saved) => {
+      qc.setQueryData(key, saved);
+      void qc.invalidateQueries({ queryKey: ['oar-session'] });
+      void qc.invalidateQueries({ queryKey: ['todos', teamId] });
+    },
   });
   if (id === null) return null;
   if (!live) return { model: fixture.model, noModel: false, choose: fixture.choose };

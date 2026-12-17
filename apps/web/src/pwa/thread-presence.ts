@@ -125,7 +125,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
           activeThreadId: focused ? currentActiveThreadId : null,
           screenLocked: latestDesktop.screenLocked ?? false,
           systemIdleSec: desktopIdleSeconds(latestDesktop),
-          canNotify: notifyEnabled,
+          canNotify: notifyEnabled && latestDesktop.canNotify !== false,
         };
       }
       const focused =
@@ -201,11 +201,17 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
     };
     const onFocus = () => {
       markActivity();
-      sendPresence();
+      if (bridge !== null) refreshDesktopAndSend();
+      else sendPresence();
+    };
+    const onBlur = () => {
+      if (bridge !== null) refreshDesktopAndSend();
+      else sendPresence();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') markActivity();
-      sendPresence();
+      if (bridge !== null) refreshDesktopAndSend();
+      else sendPresence();
     };
     const onPageHide = () => sendDelete(true);
 
@@ -215,7 +221,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
     activeThreadListeners.add(sendPresence);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onFocus);
-    window.addEventListener('blur', sendPresence);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('storage', sendPresence);
     window.addEventListener('pointerdown', markActivity, true);
     window.addEventListener('input', markActivity, true);
@@ -240,7 +246,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
       activeThreadListeners.delete(sendPresence);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onFocus);
-      window.removeEventListener('blur', sendPresence);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('storage', sendPresence);
       window.removeEventListener('pointerdown', markActivity, true);
       window.removeEventListener('input', markActivity, true);

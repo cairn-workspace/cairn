@@ -130,4 +130,44 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
     expect(outB.cred).toBe('secret-token-B');
     expect(outA.dir).not.toBe(outB.dir);
   });
+
+  test('codebuddy resolves isolated CODEBUDDY_CONFIG_DIR per account and strips inherited API key env vars', async () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('codebuddy', 'cb-a', 'CodeBuddy A');
+    accounts.ensureAccount('codebuddy', 'cb-b', 'CodeBuddy B');
+    accounts.setActive('codebuddy', 'cb-a');
+
+    const resolveEnv = createRuntimeEnvResolver({
+      home,
+      accounts,
+      fetchCredential: async () => ({ env: {} }),
+    });
+    const envA = await resolveEnv({
+      sessionId: 'sess-cb-a',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-a',
+    });
+    const envB = await resolveEnv({
+      sessionId: 'sess-cb-b',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-b',
+    });
+    expect(envA.CODEBUDDY_CONFIG_DIR).toBe(accountDirFor(home, 'codebuddy', 'cb-a'));
+    expect(envB.CODEBUDDY_CONFIG_DIR).toBe(accountDirFor(home, 'codebuddy', 'cb-b'));
+    expect(envA.CODEBUDDY_API_KEY).toBe('');
+    expect(envA.CODEBUDDY_AUTH_TOKEN).toBe('');
+
+    const envExplicit = await resolveEnv({
+      sessionId: 'sess-cb-explicit',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-a',
+      dispatchedEnv: { CODEBUDDY_API_KEY: 'granted-key' },
+    });
+    expect(envExplicit.CODEBUDDY_API_KEY).toBeUndefined();
+    expect(envExplicit.CODEBUDDY_AUTH_TOKEN).toBe('');
+  });
 });

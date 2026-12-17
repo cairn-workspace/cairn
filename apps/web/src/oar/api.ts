@@ -9,6 +9,7 @@ import {
   type StreamViewCheckpoint,
   streamReadResponseSchema,
   streamRecordDetailResponseSchema,
+  type TopModel,
 } from '@cairn/shared';
 import { fetchWithSession } from '../api/auth.js';
 
@@ -287,6 +288,34 @@ export async function stopOarWorker(
     throw new Error('Malformed OAR worker stop response');
   }
   return { aborted: record.aborted, status: record.status };
+}
+
+export interface HandoffOarSessionOptions {
+  machineId?: string;
+  model?: TopModel | null;
+}
+
+export interface HandoffOarSessionResponse {
+  sessionId: string;
+  runEpoch: number;
+  machineId: string;
+  status: OarSessionStatus;
+  summaryKind: 'compaction_model' | 'deterministic';
+  brief: string;
+}
+
+export async function handoffOarSession(
+  sessionId: string,
+  options: HandoffOarSessionOptions = {},
+  fetcher: FetchWithSession = fetchWithSession,
+): Promise<HandoffOarSessionResponse> {
+  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`;
+  const body = await responseJson(path, fetcher, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(options),
+  });
+  return body as HandoffOarSessionResponse;
 }
 
 export interface ContextBreakdownCategory {

@@ -8,10 +8,13 @@ export {
   coordinatorRecordOf,
   extractText,
   getChiefThread,
+  latestThreadTurnError,
   pickedProjectOf,
   requireUnarchivedProject,
+  type ThreadTurnErrorRecord,
   taskLink,
   turnErrorOf,
+  turnErrorRecordOf,
 } from './chief/helpers.js';
 export {
   answerChiefQuestion,

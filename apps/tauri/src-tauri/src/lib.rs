@@ -34,8 +34,21 @@ fn send_notification(
     body: String,
     tag: Option<String>,
     href: Option<String>,
+    delivery_id: Option<String>,
 ) -> Result<(), String> {
-    notifications::send(&app, &title, &body, tag.as_deref(), href.as_deref())
+    notifications::send(
+        &app,
+        &title,
+        &body,
+        tag.as_deref(),
+        href.as_deref(),
+        delivery_id.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn dismiss_notification(app: tauri::AppHandle, tag: String) {
+    notifications::dismiss(&app, &tag);
 }
 
 #[tauri::command]
@@ -93,6 +106,7 @@ fn reveal_main(window: &tauri::WebviewWindow) {
         if bring_to_front {
             let _ = window.set_focus();
         }
+        presence::set_main_window_state(window.app_handle(), true, bring_to_front);
         let _ = startup.hide();
         let _ = startup.destroy();
     }
@@ -190,6 +204,7 @@ pub fn run() {
             updater::install_update,
             updater::report_ui_busy_state,
             send_notification,
+            dismiss_notification,
             get_boot_error,
             retry_boot,
             finish_startup,
@@ -274,9 +289,9 @@ pub fn run() {
             style_startup_window(&startup)?;
 
             menu::rebuild(app.handle());
+            presence::start_listener(app.handle().clone());
             notifications::setup(app.handle());
             tray::setup_tray(app)?;
-            presence::start_listener(app.handle().clone());
             updater::start_background_loop(app.handle().clone());
 
             let handle = app.handle().clone();
@@ -301,6 +316,17 @@ pub fn run() {
                 api.prevent_close();
                 if let Some(win) = app_handle.get_webview_window("main") {
                     let _ = win.hide();
+                }
+                presence::set_main_window_state(app_handle, false, false);
+            }
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Focused(focused),
+                ..
+            } if label == "main" => {
+                presence::set_window_focused(app_handle, focused);
+                if focused {
+                    notifications::refresh_authorization_status(app_handle);
                 }
             }
             #[cfg(target_os = "macos")]
