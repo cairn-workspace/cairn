@@ -34,6 +34,19 @@ export const RUNNER_ALREADY_SERVING_CODE = 'runner-already-serving';
 export const RUNNER_ALREADY_SERVING_REFUSAL =
   'this computer is already served by a running Cairn runner; stop that runner before enrolling it again';
 
+export const GLOBAL_INSTRUCTIONS_SYNC_STATUSES = ['synced', 'conflict', 'none'] as const;
+export type GlobalInstructionsSyncStatus = (typeof GLOBAL_INSTRUCTIONS_SYNC_STATUSES)[number];
+
+export const machineSyncHealthSchema = z.object({
+  syncedAt: epochMs,
+  syncedSkillsCount: z.number().int().nonnegative(),
+  syncedMcpCount: z.number().int().nonnegative(),
+  globalInstructionsStatus: z.enum(GLOBAL_INSTRUCTIONS_SYNC_STATUSES),
+  warnings: z.array(z.string().max(500)).max(50),
+  brokenSymlinks: z.array(z.string().max(500)).max(100),
+});
+export type MachineSyncHealth = z.infer<typeof machineSyncHealthSchema>;
+
 export const machineRecordSchema = z.object({
   id: recordId,
   name: z.string(),
@@ -52,6 +65,7 @@ export const machineRecordSchema = z.object({
   capabilities: machineCapabilitiesSchema.nullish(),
   harnessDrift: z.array(harnessDriftEntrySchema).optional(),
   claudeLogin: claudeLoginSchema.optional(),
+  syncHealth: machineSyncHealthSchema.nullish(),
 });
 export type MachineRecord = z.infer<typeof machineRecordSchema>;
 

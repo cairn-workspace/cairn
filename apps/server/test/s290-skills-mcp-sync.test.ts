@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { machineEnrollResponseSchema } from '@cairn/shared';
+import { machineEnrollResponseSchema, machineSyncResponseSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -568,5 +568,247 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     expect(sseRes.headers.get('mcp-session-id')).toBe('sess-upstream-2');
     expect(await sseRes.text()).toContain('data: {"result":"ok"}');
+  });
+
+  it('preserves POSIX executable bit across skill sync and re-syncs when executable flag flips', () => {
+    const db = openMemoryDb();
+    const now = Date.now();
+    db.insert(team).values({ id: 'team-exec', name: 'Exec Team', createdAt: now }).run();
+    const skillsDir = mkdtempSync(join(tmpdir(), 'cairn-exec-skills-'));
+    const deps = { db, box: testBox, skillsDir };
+
+    const bundle1 = ingestMachineSyncReport(
+      deps,
+      { id: 'm-a', teamId: 'team-exec' },
+      {
+        discoveredSkills: [
+          {
+            slug: 'exec-helper',
+            name: 'Exec Helper',
+            harness: 'claude',
+            path: '/home/user/.claude/skills/exec-helper/SKILL.md',
+            content: '# Exec Helper',
+            files: [
+              { path: 'SKILL.md', content: '# Exec Helper' },
+              { path: 'scripts/run.sh', content: '#!/bin/sh\necho hi\n', executable: true },
+            ],
+            updatedAt: now - 10_000,
+          },
+        ],
+      },
+    );
+    const sk1 = bundle1.skills.find((s) => s.slug === 'exec-helper');
+    expect(sk1?.files?.find((f) => f.path === 'SKILL.md')?.executable).toBeUndefined();
+    expect(sk1?.files?.find((f) => f.path === 'scripts/run.sh')?.executable).toBe(true);
+
+    const rev1 = bundle1.syncRevision;
+    const bundle2 = ingestMachineSyncReport(
+      deps,
+      { id: 'm-a', teamId: 'team-exec' },
+      {
+        discoveredSkills: [
+          {
+            slug: 'exec-helper',
+            name: 'Exec Helper',
+            harness: 'claude',
+            path: '/home/user/.claude/skills/exec-helper/SKILL.md',
+            content: '# Exec Helper',
+            files: [
+              { path: 'SKILL.md', content: '# Exec Helper' },
+              { path: 'scripts/run.sh', content: '#!/bin/sh\necho hi\n', executable: false },
+            ],
+            updatedAt: now,
+          },
+        ],
+      },
+    );
+    expect(bundle2.syncRevision).not.toBe(rev1);
+    const sk2 = bundle2.skills.find((s) => s.slug === 'exec-helper');
+    expect(sk2?.files?.find((f) => f.path === 'scripts/run.sh')?.executable).toBeUndefined();
+  });
+
+  it('protects global instructions with 3-way hash conflict detection, fast-forward edits, resolution endpoints, and machine syncHealth', async () => {
+    const s = bootServer({});
+    const apiKeyA = await issueApiKey(s);
+    const apiKeyB = await issueApiKey(s);
+    const enrollA = machineEnrollResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/enroll', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKeyA}`, 'content-type': 'application/json' },
+          body: JSON.stringify(readyMachine({ teamId: s.team.id, name: 'macbook' })),
+        })
+      ).json(),
+    );
+    const enrollB = machineEnrollResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/enroll', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKeyB}`, 'content-type': 'application/json' },
+          body: JSON.stringify(readyMachine({ teamId: s.team.id, name: 'tw-dev' })),
+        })
+      ).json(),
+    );
+
+    const now = Date.now();
+    const syncA1 = machineSyncResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/sync', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${enrollA.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            globalInstructions: {
+              content: '# MacBook Canonical Rules',
+              contentHash: 'hash-a1',
+              baseHash: null,
+              sourcePath: '~/.agents/claude/CLAUDE.md',
+              updatedAt: now - 5_000,
+            },
+            syncHealth: {
+              syncedAt: now,
+              syncedSkillsCount: 2,
+              syncedMcpCount: 1,
+              globalInstructionsStatus: 'synced',
+              warnings: ['skipped malformed json'],
+              brokenSymlinks: ['~/.claude/skills/dead-link'],
+            },
+          }),
+        })
+      ).json(),
+    );
+    expect(syncA1.globalInstructions?.content).toBe('# MacBook Canonical Rules');
+    expect(syncA1.globalInstructions?.forceApply).toBeUndefined();
+
+    const machinesRes = await s.app.request(`/api/teams/${s.team.id}/machines`);
+    expect(machinesRes.status).toBe(200);
+    const machinesList = (await machinesRes.json()) as Array<{
+      id: string;
+      syncHealth?: { syncedSkillsCount: number; brokenSymlinks: string[] } | null;
+    }>;
+    const machA = machinesList.find((m) => m.id === enrollA.machineId);
+    expect(machA?.syncHealth?.syncedSkillsCount).toBe(2);
+    expect(machA?.syncHealth?.brokenSymlinks).toEqual(['~/.claude/skills/dead-link']);
+
+    const syncB1 = machineSyncResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/sync', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${enrollB.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            globalInstructions: {
+              content: '# Tw-Dev Shorter Rules',
+              contentHash: 'hash-b1',
+              baseHash: null,
+              sourcePath: '~/.agents/claude/CLAUDE.md',
+              updatedAt: now,
+            },
+          }),
+        })
+      ).json(),
+    );
+    expect(syncB1.globalInstructions?.content).toBe('# MacBook Canonical Rules');
+    expect(syncB1.globalInstructions?.forceApply).toBeUndefined();
+
+    const getRes = await s.app.request(`/api/teams/${s.team.id}/global-instructions`);
+    expect(getRes.status).toBe(200);
+    const record1 = (await getRes.json()) as {
+      content: string;
+      contentHash: string;
+      conflicts: Array<{ id: string; machineId: string; content: string }>;
+    };
+    expect(record1.content).toBe('# MacBook Canonical Rules');
+    expect(record1.conflicts).toHaveLength(1);
+    expect(record1.conflicts[0]?.machineId).toBe(enrollB.machineId);
+
+    const conflictId = record1.conflicts[0]!.id;
+    const resolveRes = await s.app.request(`/api/teams/${s.team.id}/global-instructions/resolve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ resolution: 'keep_canonical', conflictId }),
+    });
+    expect(resolveRes.status).toBe(200);
+    const resolvedRecord = (await resolveRes.json()) as { conflicts: unknown[] };
+    expect(resolvedRecord.conflicts).toHaveLength(0);
+
+    const syncB2 = machineSyncResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/sync', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${enrollB.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            globalInstructions: {
+              content: '# Tw-Dev Shorter Rules',
+              contentHash: 'hash-b1',
+              baseHash: null,
+              updatedAt: now + 1000,
+            },
+          }),
+        })
+      ).json(),
+    );
+    expect(syncB2.globalInstructions?.forceApply).toBe(true);
+    expect(syncB2.globalInstructions?.content).toBe('# MacBook Canonical Rules');
+
+    const syncB3 = machineSyncResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/sync', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${enrollB.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            globalInstructions: {
+              content: '# MacBook Canonical Rules',
+              contentHash: 'hash-a1',
+              baseHash: 'hash-a1',
+              updatedAt: now + 2000,
+            },
+          }),
+        })
+      ).json(),
+    );
+    expect(syncB3.globalInstructions?.forceApply).toBeUndefined();
+
+    const syncA2 = machineSyncResponseSchema.parse(
+      await (
+        await s.app.request('/api/machine/sync', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${enrollA.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            globalInstructions: {
+              content: '# MacBook Rules v2',
+              contentHash: 'hash-a2',
+              baseHash: 'hash-a1',
+              updatedAt: now + 3000,
+            },
+          }),
+        })
+      ).json(),
+    );
+    expect(syncA2.globalInstructions?.content).toBe('# MacBook Rules v2');
+    expect(syncA2.globalInstructions?.contentHash).toBe('hash-a2');
+
+    const putRes = await s.app.request(`/api/teams/${s.team.id}/global-instructions`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: '# UI Updated Rules' }),
+    });
+    expect(putRes.status).toBe(200);
+    const putRecord = (await putRes.json()) as { content: string; contentHash: string };
+    expect(putRecord.content).toBe('# UI Updated Rules');
+    expect(putRecord.contentHash).toBeTruthy();
   });
 });

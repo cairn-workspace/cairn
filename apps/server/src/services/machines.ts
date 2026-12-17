@@ -160,6 +160,7 @@ export function toMachineRecord(
     capabilities: parsedCapabilities,
     ...(harnessDrift !== undefined ? { harnessDrift } : {}),
     ...(login.success ? { claudeLogin: login.data } : {}),
+    syncHealth: row.syncHealth ?? null,
   });
 }
 

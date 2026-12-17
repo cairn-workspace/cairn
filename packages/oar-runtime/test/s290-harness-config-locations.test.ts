@@ -1,7 +1,9 @@
 import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
+  HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
 } from '../src/harness-config-locations.js';
 import * as oarRuntime from '../src/index.js';
@@ -15,7 +17,34 @@ describe('s290 harness config locations', () => {
       expect(loc, `missing config locations for harness ${id}`).toBeDefined();
       expect(loc.skillDirs.length).toBeGreaterThan(0);
       expect(loc.mcpConfigPaths.length).toBeGreaterThan(0);
+      expect(loc.globalInstructionPaths.length).toBeGreaterThan(0);
     }
+  });
+
+  it('exports global instruction canonical constants and harness paths', () => {
+    expect(CANONICAL_GLOBAL_INSTRUCTIONS_PATH).toBe('~/.agents/AGENTS.md');
+    expect(HOME_GLOBAL_INSTRUCTIONS_PATH).toBe('~/AGENTS.md');
+    expect((oarRuntime as Record<string, unknown>).CANONICAL_GLOBAL_INSTRUCTIONS_PATH).toBe(
+      '~/.agents/AGENTS.md',
+    );
+    expect((oarRuntime as Record<string, unknown>).HOME_GLOBAL_INSTRUCTIONS_PATH).toBe(
+      '~/AGENTS.md',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.claude.globalInstructionPaths).toContain(
+      '~/.claude/CLAUDE.md',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.codex.globalInstructionPaths).toContain(
+      '~/.codex/AGENTS.md',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.antigravity.globalInstructionPaths).toContain(
+      '~/.gemini/GEMINI.md',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.opencode.globalInstructionPaths).toContain(
+      '~/.config/opencode/AGENTS.md',
+    );
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.pi.globalInstructionPaths).toContain(
+      '~/.pi/agent/AGENTS.md',
+    );
   });
 
   it('exports CANONICAL_GLOBAL_SKILL_DIR and includes antigravity ~/.gemini/skills and opencode jsonc paths before json', () => {

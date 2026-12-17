@@ -74,6 +74,7 @@ export function mapMachines(
       ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
       ...(m.harnessDrift !== undefined ? { harnessDrift: m.harnessDrift } : {}),
       ...(m.claudeLogin !== undefined ? { claudeLogin: m.claudeLogin } : {}),
+      ...(m.syncHealth !== undefined ? { syncHealth: m.syncHealth } : {}),
       ...(m.providers !== undefined ? { providers: m.providers } : {}),
     };
   });

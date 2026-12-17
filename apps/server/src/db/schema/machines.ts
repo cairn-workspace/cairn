@@ -6,7 +6,9 @@ import type {
   ComputerImage,
   ComputerState,
   ComputerTool,
+  GlobalInstructionConflict,
   MachineCapabilities,
+  MachineSyncHealth,
   McpConnectorAuthKind,
   McpConnectorOAuthMeta,
   McpConnectorStatus,
@@ -44,6 +46,7 @@ export const machine = sqliteTable(
     hostKey: text('hostKey'),
     devicePublicKey: text('devicePublicKey'),
     retiredAt: epochMs('retiredAt'),
+    syncHealth: json<MachineSyncHealth | null>('syncHealth'),
   },
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),
@@ -436,3 +439,15 @@ export const githubConnection = sqliteTable(
   },
   (t) => [uniqueIndex('github_connection_webhookTokenHash_unique').on(t.webhookTokenHash)],
 );
+
+export const teamGlobalInstructions = sqliteTable('team_global_instructions', {
+  teamId: text('teamId')
+    .primaryKey()
+    .references(() => team.id, { onDelete: 'cascade' }),
+  content: text('content'),
+  contentHash: text('contentHash'),
+  updatedAt: epochMs('updatedAt'),
+  updatedByMachineId: text('updatedByMachineId'),
+  conflicts: json<GlobalInstructionConflict[]>('conflicts').notNull().default(sql`'[]'`),
+  forceApplyMachineIds: json<string[]>('forceApplyMachineIds').notNull().default(sql`'[]'`),
+});

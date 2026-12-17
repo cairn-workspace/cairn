@@ -345,6 +345,7 @@ export interface MachineRow {
   } | null;
   harnessDrift?: HarnessDriftEntry[];
   claudeLogin?: ClaudeLogin;
+  syncHealth?: import('@cairn/shared').MachineSyncHealth | null;
   providers?: MachineProvider[];
 }
 

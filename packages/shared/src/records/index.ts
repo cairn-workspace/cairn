@@ -40,6 +40,7 @@ export * from './diff-glance.js';
 export * from './document-diff.js';
 export * from './github.js';
 export * from './github-label.js';
+export * from './global-instructions.js';
 export * from './host-migration.js';
 export * from './local-api.js';
 export * from './machine.js';

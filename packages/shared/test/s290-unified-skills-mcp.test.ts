@@ -133,4 +133,93 @@ describe('s290 unified skills & mcp shared contracts', () => {
     expect(desiredResponse.mcpServers[0]?.originalName).toBe('iphone_use');
     expect(desiredResponse.mcpServers[1]?.oauthProxied).toBe(true);
   });
+
+  it('supports executable skill bit, global instructions 3-way conflict protection, and machine syncHealth contracts', () => {
+    const execFile = shared.machineSyncSkillFileSchema.parse({
+      path: 'scripts/run.sh',
+      content: '#!/bin/sh\necho ok\n',
+      executable: true,
+    });
+    expect(execFile.executable).toBe(true);
+
+    const payload = shared.machineSyncPayloadSchema.parse({
+      machineId: 'm-1',
+      globalInstructions: {
+        contentHash: 'abc123',
+        content: '# Global rules',
+        baseHash: 'base000',
+        sourcePath: '~/.agents/AGENTS.md',
+        updatedAt: 1_700_000_000_000,
+      },
+      syncHealth: {
+        syncedAt: 1_700_000_005_000,
+        syncedSkillsCount: 3,
+        syncedMcpCount: 4,
+        globalInstructionsStatus: 'synced',
+        warnings: ['skipped corrupt json'],
+        brokenSymlinks: ['~/.claude/skills/broken-link'],
+      },
+    });
+    expect(payload.globalInstructions?.baseHash).toBe('base000');
+    expect(payload.syncHealth?.brokenSymlinks).toEqual(['~/.claude/skills/broken-link']);
+
+    const response = shared.machineSyncResponseSchema.parse({
+      syncRevision: 'rev-2',
+      skills: [],
+      mcpServers: [],
+      globalInstructions: {
+        content: '# Canonical rules',
+        contentHash: 'hash-canonical',
+        updatedAt: 1_700_000_010_000,
+        forceApply: true,
+      },
+    });
+    expect(response.globalInstructions?.forceApply).toBe(true);
+
+    const machine = shared.machineRecordSchema.parse({
+      id: 'm-1',
+      name: 'MacBook',
+      teamId: 't-1',
+      online: true,
+      latestCliVersion: '0.1.1362',
+      kind: 'local',
+      enabledRuntimes: ['claude'],
+      syncHealth: {
+        syncedAt: 1_700_000_005_000,
+        syncedSkillsCount: 3,
+        syncedMcpCount: 4,
+        globalInstructionsStatus: 'conflict',
+        warnings: [],
+        brokenSymlinks: [],
+      },
+    });
+    expect(machine.syncHealth?.globalInstructionsStatus).toBe('conflict');
+
+    const record = shared.teamGlobalInstructionsRecordSchema.parse({
+      teamId: 't-1',
+      content: '# Rules',
+      contentHash: 'hash-1',
+      updatedAt: 1_700_000_010_000,
+      updatedByMachineId: 'm-1',
+      conflicts: [
+        {
+          id: 'c-1',
+          machineId: 'm-2',
+          machineName: 'tw-dev',
+          sourcePath: '~/.agents/claude/CLAUDE.md',
+          content: '# Tw rules',
+          contentHash: 'hash-2',
+          baseHash: null,
+          detectedAt: 1_700_000_012_000,
+        },
+      ],
+    });
+    expect(record.conflicts).toHaveLength(1);
+
+    const resolveBody = shared.resolveGlobalInstructionsConflictBodySchema.parse({
+      resolution: 'use_machine',
+      conflictId: 'c-1',
+    });
+    expect(resolveBody.resolution).toBe('use_machine');
+  });
 });
