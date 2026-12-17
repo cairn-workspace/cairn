@@ -612,6 +612,87 @@ describe('worker header status and context-shaped usage', () => {
     expect(streamBadgeStatusOf({ items: [], connection: 'error' })).toBe('failed');
     expect(streamBadgeStatusOf({ items: [], connection: 'loading' })).toBeNull();
   });
+
+  it('clears a completed badge when a same-epoch warm_idle follow-up resumes execution', () => {
+    const turnEnded = (seq: number) =>
+      displayItemOfStreamRecord(record('lifecycle', { event: 'turn_ended', outcome: 'completed' }, seq));
+    const gitReceipt = (seq: number) =>
+      displayItemOfStreamRecord(
+        record(
+          'tool',
+          {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: 'cairn/task-1',
+              headSha: 'a'.repeat(40),
+              ahead: 0,
+              files: [],
+              pushed: false,
+              reason: 'no_changes',
+            },
+          },
+          seq,
+        ),
+      );
+    const userFollowup = (seq: number) =>
+      displayItemOfStreamRecord(record('user', { text: 'Continue please', clientMessageId: 'cm-1' }, seq));
+    const inputDelivered = (seq: number, outcome: 'landed' | 'queued' | 'rejected' = 'landed') =>
+      displayItemOfStreamRecord(
+        record('lifecycle', { event: 'input_delivery', clientMessageId: 'cm-1', outcome }, seq),
+      );
+    const offlineWaiting = (seq: number) =>
+      displayItemOfStreamRecord(
+        record('lifecycle', { event: 'followup_waiting_for_runner', clientMessageId: 'cm-1' }, seq),
+      );
+    const thinking = (seq: number) =>
+      displayItemOfStreamRecord(record('thinking', { text: 'Inspecting state' }, seq));
+    const subagentThinking = (seq: number) =>
+      displayItemOfStreamRecord(
+        record('thinking', { text: 'Subagent trailing', agentPath: ['sub-1'] }, seq),
+      );
+
+    expect(streamBadgeStatusOf({ items: [turnEnded(1), gitReceipt(2)] })).toBe('done');
+    expect(streamBadgeStatusOf({ items: [turnEnded(1), userFollowup(2), offlineWaiting(3)] })).toBe(
+      'done',
+    );
+    expect(streamBadgeStatusOf({ items: [turnEnded(1), subagentThinking(2)] })).toBe('done');
+    expect(
+      streamBadgeStatusOf({
+        items: [turnEnded(1), gitReceipt(2), userFollowup(3), inputDelivered(4, 'landed')],
+      }),
+    ).toBe('running');
+    expect(
+      streamBadgeStatusOf({
+        items: [turnEnded(1), userFollowup(2), inputDelivered(3, 'queued')],
+      }),
+    ).toBe('running');
+    expect(
+      streamBadgeStatusOf({
+        items: [turnEnded(1), userFollowup(2), inputDelivered(3, 'rejected')],
+      }),
+    ).toBe('done');
+    expect(
+      streamBadgeStatusOf({
+        items: [turnEnded(1), userFollowup(2), thinking(3)],
+      }),
+    ).toBe('running');
+    expect(
+      streamBadgeStatusOf({
+        items: [turnEnded(1), userFollowup(2), inputDelivered(3), thinking(4), turnEnded(5)],
+      }),
+    ).toBe('done');
+    expect(
+      streamBadgeStatusOf({
+        items: [
+          displayItemOfStreamRecord(record('error', { code: 'rate_limited' }, 1)),
+          thinking(2),
+        ],
+      }),
+    ).toBe('limited');
+  });
 });
 
 describe('displayItemOfStreamRecord OAR observe parity', () => {

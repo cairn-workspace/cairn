@@ -71,6 +71,7 @@ import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
+import { getTodo } from './todo-read.js';
 import {
   listAvailableTopModels,
   listLiveModelCatalog,
@@ -2568,7 +2569,7 @@ export function redispatchCompletedWorkerWithPrompt(
     ...(model !== undefined ? { model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
   });
-  deps.db
+  const claimed = deps.db
     .update(session)
     .set({
       status: 'opening',
@@ -2581,7 +2582,12 @@ export function redispatchCompletedWorkerWithPrompt(
     })
     .where(and(eq(session.id, row.id), eq(session.status, 'completed')))
     .run();
+  if (claimed.changes !== 1) {
+    throw new HttpError(409, 'OAR session status changed before resume.');
+  }
   eventPlan.recordMetadata();
+  reopenTodoForFollowup(deps, row.id);
+  restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: row.id });
   deps.machineHub.sendToMachine(runner.id, eventPlan.event);
   return { runEpoch };
 }
@@ -3398,27 +3404,44 @@ async function queueFollowupOffline(
 }
 
 /** Reopen the task the worker runs so the Coordinator hears the follow-up's result too. */
-async function reopenTodoForFollowup(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub'>,
+export function reopenTodoForFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'homeDir'>,
   sessionId: string,
-): Promise<void> {
+): TodoRecord | null {
   const linked = deps.db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
-  if (!linked) return;
-  if (linked.phase === 'building') return;
+  if (
+    !linked ||
+    linked.phase === 'building' ||
+    linked.phase === 'planning' ||
+    linked.phase === 'closed' ||
+    linked.archivedAt !== null
+  ) {
+    return null;
+  }
+  if (linked.phase === 'queued') {
+    const currentSession = deps.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .get();
+    if (currentSession?.status === 'opening') return null;
+  }
   const ts = nowMs();
   deps.db
     .update(todo)
-    .set({ phase: 'building', phaseAt: ts, v: linked.v + 1 })
+    .set({ phase: 'building', phaseAt: ts, lastRunAt: ts, v: linked.v + 1 })
     .where(eq(todo.id, linked.id))
     .run();
-  const updated = deps.db.select().from(todo).where(eq(todo.id, linked.id)).get();
-  if (updated && deps.hub) {
+  const updated = getTodo(
+    { db: deps.db, ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}) },
+    linked.id,
+  );
+  if (updated !== null && deps.hub) {
     try {
-      deps.hub.publishTodoDoc(updated.teamId, updated as unknown as TodoRecord);
-    } catch {
-      // Realtime fan-out is best-effort; the row is already committed.
-    }
+      deps.hub.publishTodoDoc(updated.teamId, updated);
+    } catch {}
   }
+  return updated;
 }
 
 function followupStartEventPlan(
@@ -3531,7 +3554,7 @@ async function resumeSettledSessionWithFollowup(
   const fresh = sessionRow(deps.db, row.id);
   if (!fresh || fresh.teamId !== deps.teamId) throw notFound(`OAR session ${row.id}`);
   if (isLiveOarInputStatus(fresh.status)) {
-    return relayFollowupToLiveSession(deps, fresh, followup);
+    return relayFollowupToLiveSession(deps, fresh, followup, options);
   }
   if (!isSettledOarFollowupStatus(fresh.status)) {
     return queueFollowupOffline(deps, fresh, followup);
@@ -3551,9 +3574,6 @@ async function resumeSettledSessionWithFollowup(
   const isShipFollowup =
     priorMetaForShip?.pendingShip != null &&
     followup.clientMessageId === `ship-${priorMetaForShip.pendingShip.shipId}`;
-  if (!isShipFollowup && options.reopenTodo !== false) {
-    await reopenTodoForFollowup(deps, fresh.id);
-  }
 
   const nextEpoch = fresh.runEpoch + 1;
   const plan = followupStartEventPlan(
@@ -3602,7 +3622,10 @@ async function resumeSettledSessionWithFollowup(
     { behavior: 'immediate' },
   );
   if (claimLost) return { ok: true };
-  if (!isShipFollowup && options.reopenTodo !== false) {
+  if (!isShipFollowup) {
+    if (options.reopenTodo !== false) {
+      reopenTodoForFollowup(deps, fresh.id);
+    }
     restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: fresh.id });
   }
   plan.recordMetadata();
@@ -3616,6 +3639,7 @@ async function relayFollowupToLiveSession(
   deps: OarWorkerDispatchDeps,
   row: SessionRow,
   followup: FollowupRow,
+  options: { reopenTodo?: boolean } = {},
 ): Promise<{ ok: true; queued?: boolean }> {
   const machineId = row.machineId;
   if (machineId === null || !deps.machineHub.isConnected(machineId)) {
@@ -3656,8 +3680,23 @@ async function relayFollowupToLiveSession(
     text: followup.text,
   });
   if (row.status !== 'active' && row.status !== 'opening') {
-    await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
+    const promoted = deps.db
+      .update(session)
+      .set({ status: 'active', closedAt: null, updatedAt: nowMs() })
+      .where(
+        and(
+          eq(session.id, row.id),
+          eq(session.runEpoch, row.runEpoch),
+          eq(session.status, row.status),
+        ),
+      )
+      .run();
+    if (promoted.changes !== 1) return { ok: true };
   }
+  if (options.reopenTodo !== false) {
+    reopenTodoForFollowup(deps, row.id);
+  }
+  restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: row.id });
   return { ok: true };
 }
 
@@ -3770,7 +3809,7 @@ export async function drainOarSessionFollowups(
         }
         return;
       }
-      await relayFollowupToLiveSession(deps, row, followup);
+      await relayFollowupToLiveSession(deps, row, followup, { reopenTodo: options.reopenTodo });
     }
   }
 }

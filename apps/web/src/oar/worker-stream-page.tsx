@@ -16,7 +16,7 @@ import type {
   OarWorkerStreamController,
   OarWorkerStreamControllerOptions,
 } from './stream-controller.js';
-import type { OarWorkerTerminalStatus } from './stream-model.js';
+import type { OarStreamBadgeStatus, OarWorkerTerminalStatus } from './stream-model.js';
 import { WorkerConversation } from './worker-conversation.js';
 
 /** Session metadata is terminal only when the run cannot continue on its own. */
@@ -277,6 +277,10 @@ export function OarWorkerStreamPageView({
     sessionId: string;
     status: OarWorkerTerminalStatus | null;
   } | null>(null);
+  const [streamBadgeState, setStreamBadgeState] = useState<{
+    sessionId: string;
+    status: OarStreamBadgeStatus | null;
+  } | null>(null);
   const [streamRecordsState, setStreamRecordsState] = useState<{
     sessionId: string;
     records: readonly StreamRecord[];
@@ -284,6 +288,16 @@ export function OarWorkerStreamPageView({
   const handleTerminalStatus = useCallback(
     (status: OarWorkerTerminalStatus | null) => {
       setStreamTerminalState((prev) =>
+        prev !== null && prev.sessionId === sessionId && prev.status === status
+          ? prev
+          : { sessionId, status },
+      );
+    },
+    [sessionId],
+  );
+  const handleStreamStatus = useCallback(
+    (status: OarStreamBadgeStatus | null) => {
+      setStreamBadgeState((prev) =>
         prev !== null && prev.sessionId === sessionId && prev.status === status
           ? prev
           : { sessionId, status },
@@ -304,13 +318,15 @@ export function OarWorkerStreamPageView({
   );
   const streamTerminal =
     streamTerminalState?.sessionId === sessionId ? streamTerminalState.status : null;
+  const streamBadge = streamBadgeState?.sessionId === sessionId ? streamBadgeState.status : null;
   const streamRecords =
     streamRecordsState.sessionId === sessionId ? streamRecordsState.records : [];
   const diffFiles = useMemo(() => sessionDiffFilesOf(streamRecords), [streamRecords]);
   // Closed by default so the conversation keeps the page's focus and its whole width.
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const inspectorId = useId();
-  const terminalStatus = streamTerminal ?? terminalStatusOf(sessionStatus);
+  const terminalStatus =
+    streamBadge === 'running' ? null : (streamTerminal ?? terminalStatusOf(sessionStatus));
   const badgeLabel =
     terminalStatus === 'completed'
       ? t('已完成')
@@ -368,6 +384,7 @@ export function OarWorkerStreamPageView({
               createController={createController}
               createClientMessageId={createClientMessageId}
               onTerminalStatus={handleTerminalStatus}
+              onStreamStatus={handleStreamStatus}
               onRecordsChange={handleRecordsChange}
               rateLimited={terminalStatus === 'rate_limited'}
             />

@@ -18,6 +18,7 @@ export interface OarWorkerDispatchDeps {
   store: OarStreamStore;
   teamId: string;
   secretBox: SecretBox;
+  homeDir?: string | undefined;
   dataDir?: string | undefined;
   hub?: OarWorkerTeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;

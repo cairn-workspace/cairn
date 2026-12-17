@@ -73,7 +73,7 @@ export function terminalStatusOfRecords(
   let latest: OarWorkerTerminalStatus | null = null;
   let latestEpoch = 0;
   for (const record of records) {
-    if (latest !== null && outlivesOutcome(record, latestEpoch)) latest = null;
+    if (latest !== null && outlivesOutcome(record, latestEpoch, latest)) latest = null;
     const found = recordTerminalStatus(record);
     if (found !== null) {
       latest = found;

@@ -13,6 +13,7 @@ import type {
   OarWorkerStreamControllerOptions,
   OarWorkerStreamState,
 } from '../src/oar/stream-controller.js';
+import { displayItemOfStreamRecord } from '../src/oar/stream-model.js';
 import {
   OarWorkerStreamPageView,
   type OarWorkerStreamPageViewProps,
@@ -148,7 +149,7 @@ function fakeStreamController(sessionId = 'session-1') {
   return {
     controller,
     emit: (records: StreamRecord[]) => {
-      current = { ...current, records, items: [] };
+      current = { ...current, records, items: records.map(displayItemOfStreamRecord) };
       for (const listener of [...listeners]) listener(current);
     },
   };
@@ -390,5 +391,55 @@ describe('OarWorkerStreamPageView live terminal status', () => {
       )?.textContent ?? '';
     expect(sectionText).not.toContain('No changed files');
     expect(sectionText).toContain('worker-stream-page.tsx');
+  });
+
+  test('clears a stale mount-time completed badge when a same-epoch follow-up resumes', async () => {
+    const { host } = installDom();
+    const fake = fakeStreamController();
+    root = mountHost(host);
+
+    await act(async () => {
+      root?.render(
+        withQueries(
+          createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(OarWorkerStreamPageView, {
+                sessionId: 'session-1',
+                sessionStatus: 'completed',
+                createController: () => fake.controller,
+              }),
+            }),
+          }),
+        ),
+      );
+    });
+
+    expect(
+      descendants(host).some(
+        (node) => node.getAttribute('data-testid') === 'oar-worker-session-status',
+      ),
+    ).toBe(true);
+
+    await act(async () => {
+      fake.emit([
+        terminalRecord('completed', 1),
+        {
+          sessionId: 'session-1',
+          runEpoch: 1,
+          oarSeq: 1,
+          at: 2,
+          globalSeq: 2,
+          kind: 'lifecycle',
+          payload: { event: 'input_delivery', clientMessageId: 'cm-1', outcome: 'landed' },
+        },
+      ]);
+    });
+
+    expect(
+      descendants(host).some(
+        (node) => node.getAttribute('data-testid') === 'oar-worker-session-status',
+      ),
+    ).toBe(false);
   });
 });

@@ -116,7 +116,7 @@ async function relayLiveOarSteer(
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
   if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
-  let drainFollowup: { sessionId: string } | undefined;
+  let drainFollowup: { sessionId: string; reopenTodo: boolean } | undefined;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
       continuationOptions.replacing?.commit();
@@ -172,7 +172,7 @@ async function relayLiveOarSteer(
         clientMessageId: inputClientMessageId,
         text: body.content,
       });
-      drainFollowup = { sessionId: sessionRow.id };
+      drainFollowup = { sessionId: sessionRow.id, reopenTodo: liveInput };
       if (!liveInput) {
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
           setTodoPhase(fencedDeps, task.id, 'queued', {
@@ -249,7 +249,9 @@ async function relayLiveOarSteer(
       if (dispatchDeps === undefined) {
         throw new HttpError(503, 'OAR worker dispatch is unavailable.');
       }
-      await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, { reopenTodo: false });
+      await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, {
+        reopenTodo: drainFollowup.reopenTodo,
+      });
     }
   } catch (error) {
     return replayAfterConflict<BuildSteerResult>(

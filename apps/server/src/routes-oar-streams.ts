@@ -105,6 +105,7 @@ import {
   providerIdOfModel,
   recordDeterministicDispatchFailure,
   relayOarWorkerInput,
+  reopenTodoForFollowup,
   resolveWorkerRoute,
   resumeRelayedFollowupsOnTerminalStatus,
 } from './services/oar-worker-dispatch.js';
@@ -757,11 +758,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     if (resolved.kind === 'answered') {
       const text = oarQuestionAnswerText(resolved.content);
       // The runner is still holding the tool call; resume active so the session is runnable.
-      ctx.db
+      const resumed = ctx.db
         .update(session)
         .set({ status: 'active', updatedAt: Date.now() })
         .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_question')))
         .run();
+      if (resumed.changes > 0) {
+        reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+      }
       return c.json({ requestId: forwarded.requestId, answer: text });
     }
     if (resolved.kind === 'cancelled') {
@@ -809,19 +813,25 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           (candidate) => candidate.label === choice,
         );
         const approved = option?.decision === 'allow-once' || choice === 'Approve';
-        ctx.db
+        const resumed = ctx.db
           .update(session)
           .set({ status: 'active', updatedAt: Date.now() })
           .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
           .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+        }
         return c.json({ requestId: body.requestId, approved });
       }
       if (content?.status === 'cancelled') {
-        ctx.db
+        const resumed = ctx.db
           .update(session)
           .set({ status: 'active', updatedAt: Date.now() })
           .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
           .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+        }
         return c.json({ requestId: body.requestId, approved: false, cancelled: true });
       }
       const row = ctx.db
@@ -1331,6 +1341,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               machineHub: ctx.machineHub,
               ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
               store: oarStreamStoreOf(ctx),
+              homeDir: ctx.homeDir,
               dataDir: ctx.dataDir,
             },
             { ...autoSwitched.session, kind: 'worker' },
@@ -1512,7 +1523,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     }
     if (
       updated.kind === 'worker' &&
-      row.status !== updated.status &&
+      (row.status !== updated.status || updated.status === 'active') &&
       todoPhaseForWorkerSessionStatus(updated.status) !== null
     ) {
       try {
@@ -1524,6 +1535,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             machineHub: ctx.machineHub,
             ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
             store: oarStreamStoreOf(ctx),
+            homeDir: ctx.homeDir,
             dataDir: ctx.dataDir,
             dispatchDeps: oarWorkerDispatchOf(ctx),
           },
