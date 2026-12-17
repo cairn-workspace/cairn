@@ -1103,3 +1103,36 @@ test('claimed Coordinator activeRun with claimedAt still blocks precheck and dep
     f.close();
   }
 });
+
+test('deploy reads MIN_SUPPORTED_RUNNER_PROTOCOL from runner-protocol.ts when machine-capabilities.ts re-exports it', async () => {
+  const f = await fixture();
+  try {
+    const recent = Date.now() - 60 * 60 * 1000;
+    const splitFiles = {
+      'packages/shared/src/records/runner-protocol.ts':
+        'export const RUNNER_PROTOCOL_VERSION = 6;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;\n',
+      'packages/shared/src/records/machine-capabilities.ts':
+        "export { MIN_SUPPORTED_RUNNER_PROTOCOL, RUNNER_PROTOCOL_VERSION } from './runner-protocol.js';\n",
+    };
+
+    sqlite(
+      f.db,
+      `update machine set lastSeenAt=${recent}, online=1, capabilities='{"runnerProtocolVersion":4}' where id='m1'`,
+    );
+    const refusedTarget = pushTarget(f, 'split-floor-refused', splitFiles);
+    const refused = await f.run(DEPLOY, [refusedTarget]);
+    assert.equal(refused.status, 2, refused.stderr + refused.stdout);
+    assert.match(refused.stderr + refused.stdout, /MIN_SUPPORTED_RUNNER_PROTOCOL=5/);
+
+    sqlite(
+      f.db,
+      `update machine set lastSeenAt=${recent}, online=1, capabilities='{"runnerProtocolVersion":5}' where id='m1'`,
+    );
+    const okTarget = pushTarget(f, 'split-floor-ok', splitFiles);
+    const ok = await f.run(DEPLOY, [okTarget]);
+    assert.equal(ok.status, 0, ok.stderr + ok.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), okTarget);
+  } finally {
+    f.close();
+  }
+});

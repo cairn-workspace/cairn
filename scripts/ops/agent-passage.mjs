@@ -1357,17 +1357,18 @@ async function readRunnerLatestVersion(env, fetchImpl) {
   return manifest?.version ?? null;
 }
 
-function readRunnerProtocolFloor(repoRoot) {
-  try {
-    const source = readFileSync(
-      join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts'),
-      'utf8',
-    );
-    const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
-    return match ? Number.parseInt(match[1], 10) : 0;
-  } catch {
-    return 0;
+export function readRunnerProtocolFloor(repoRoot) {
+  for (const rel of [
+    'packages/shared/src/records/runner-protocol.ts',
+    'packages/shared/src/records/machine-capabilities.ts',
+  ]) {
+    try {
+      const source = readFileSync(join(repoRoot, rel), 'utf8');
+      const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+      if (match) return Number.parseInt(match[1], 10);
+    } catch {}
   }
+  return 0;
 }
 
 async function readOptionalRunnerLatest(client) {

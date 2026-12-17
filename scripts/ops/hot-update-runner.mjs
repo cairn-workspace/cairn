@@ -379,13 +379,25 @@ function readOwnerToken(fs, tokenFile) {
 }
 
 function readRunnerProtocolWindow(fs, repoRoot) {
-  const capabilitiesPath = resolve(repoRoot, 'packages/shared/src/records/machine-capabilities.ts');
+  const candidatePaths = [
+    resolve(repoRoot, 'packages/shared/src/records/runner-protocol.ts'),
+    resolve(repoRoot, 'packages/shared/src/records/machine-capabilities.ts'),
+  ];
+  let chosenPath = candidatePaths[0];
   let source;
-  try {
-    source = fs.readFileSync(capabilitiesPath, 'utf8');
-  } catch (error) {
+  let lastError;
+  for (const candidatePath of candidatePaths) {
+    try {
+      source = fs.readFileSync(candidatePath, 'utf8');
+      chosenPath = candidatePath;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (source === undefined) {
     throw new Error(
-      `Unable to read runner protocol constants from ${capabilitiesPath}: ${error.message}`,
+      `Unable to read runner protocol constants from ${candidatePaths[0]}: ${lastError?.message ?? 'missing'}`,
     );
   }
   const constantOf = (name) => {
@@ -394,7 +406,7 @@ function readRunnerProtocolWindow(fs, repoRoot) {
     );
     if (match === null) {
       throw new Error(
-        `Unable to read ${name} from ${capabilitiesPath}; expected export const ${name} = <int>;`,
+        `Unable to read ${name} from ${chosenPath}; expected export const ${name} = <int>;`,
       );
     }
     return Number(match[1]);

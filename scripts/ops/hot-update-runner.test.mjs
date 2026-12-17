@@ -38,7 +38,11 @@ function machineCapabilitiesPath(repoRoot) {
   return posix.join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts');
 }
 
-const MACHINE_CAPABILITIES_SOURCE = realReadFileSync(machineCapabilitiesPath(REPO_ROOT), 'utf8');
+function runnerProtocolPath(repoRoot) {
+  return posix.join(repoRoot, 'packages/shared/src/records/runner-protocol.ts');
+}
+
+const RUNNER_PROTOCOL_SOURCE = realReadFileSync(runnerProtocolPath(REPO_ROOT), 'utf8');
 
 function protocolWindowFromSource(source) {
   const constantValue = (name) => {
@@ -52,7 +56,7 @@ function protocolWindowFromSource(source) {
   };
 }
 
-const CURRENT_PROTOCOL_WINDOW = protocolWindowFromSource(MACHINE_CAPABILITIES_SOURCE);
+const CURRENT_PROTOCOL_WINDOW = protocolWindowFromSource(RUNNER_PROTOCOL_SOURCE);
 
 function installCapabilities(protocolVersion = CURRENT_PROTOCOL_WINDOW.min) {
   return { runnerReleaseVersion: STAMP, runnerProtocolVersion: protocolVersion };
@@ -276,8 +280,8 @@ function makeHarness({
   );
   fs.mkdirSync('/', { recursive: true });
   fs.writeFileSync('/token', `CAIRN_TOKEN="${TOKEN}"\n`);
-  fs.mkdirSync(posix.dirname(machineCapabilitiesPath(REPO_ROOT)), { recursive: true });
-  fs.writeFileSync(machineCapabilitiesPath(REPO_ROOT), MACHINE_CAPABILITIES_SOURCE);
+  fs.mkdirSync(posix.dirname(runnerProtocolPath(REPO_ROOT)), { recursive: true });
+  fs.writeFileSync(runnerProtocolPath(REPO_ROOT), RUNNER_PROTOCOL_SOURCE);
   effects.length = 0;
 
   const silently = (fn) => {
@@ -1910,6 +1914,49 @@ test('install readiness reads the protocol window from deps repoRoot', async () 
     assert.equal(result.rolledBack, true);
     assert.match(result.error, /protocol=2/);
     assert.match(result.error, /window=\[3,4\]/);
+  } finally {
+    realRmSync(tempRepoRoot, { recursive: true, force: true });
+  }
+});
+
+test('install readiness reads the protocol window from runner-protocol.ts when re-exported', async () => {
+  const tempRepoRoot = realMkdtempSync(posix.join(tmpdir(), 'hot-update-repo-'));
+  try {
+    const recordsDir = posix.join(tempRepoRoot, 'packages/shared/src/records');
+    realMkdirSync(recordsDir, { recursive: true });
+    realWriteFileSync(
+      posix.join(recordsDir, 'runner-protocol.ts'),
+      'export const RUNNER_PROTOCOL_VERSION = 6;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;\n',
+    );
+    realWriteFileSync(
+      posix.join(recordsDir, 'machine-capabilities.ts'),
+      "export { MIN_SUPPORTED_RUNNER_PROTOCOL, RUNNER_PROTOCOL_VERSION } from './runner-protocol.js';\n",
+    );
+    const harness = makeHarness({ target: 'tw-dev', stagedProtocolVersion: 4 });
+    harness.fs.mkdirSync(recordsDir, { recursive: true });
+    harness.fs.writeFileSync(
+      runnerProtocolPath(tempRepoRoot),
+      'export const RUNNER_PROTOCOL_VERSION = 6;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;\n',
+    );
+    harness.fs.writeFileSync(
+      machineCapabilitiesPath(tempRepoRoot),
+      "export { MIN_SUPPORTED_RUNNER_PROTOCOL, RUNNER_PROTOCOL_VERSION } from './runner-protocol.js';\n",
+    );
+    harness.effects.length = 0;
+    const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+    let result;
+    try {
+      result = await runHotUpdate(
+        baseOpts('tw-dev', api.url, { readyTimeoutSec: 0.01 }),
+        hotDeps(harness, { repoRoot: tempRepoRoot }),
+      );
+    } finally {
+      await api.close();
+    }
+    assert.equal(result.ok, false);
+    assert.equal(result.rolledBack, true);
+    assert.match(result.error, /protocol=4/);
+    assert.match(result.error, /window=\[5,6\]/);
   } finally {
     realRmSync(tempRepoRoot, { recursive: true, force: true });
   }

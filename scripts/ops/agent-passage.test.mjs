@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
@@ -18,6 +25,7 @@ import {
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
+  readRunnerProtocolFloor,
   redactReport,
   runApi,
   runCli,
@@ -2043,4 +2051,31 @@ test('evaluateDeployAlignment resolves official runner release SHA from runnerLa
   });
   assert.equal(alignment.ok, true, alignment.errors.join('; '));
   assert.equal(alignment.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+});
+
+test('readRunnerProtocolFloor reads runner-protocol.ts and falls back to legacy machine-capabilities.ts', () => {
+  const realRoot = join(import.meta.dirname, '../..');
+  assert.ok(readRunnerProtocolFloor(realRoot) >= 5);
+
+  const splitRoot = makeTempDir('protocol-split-');
+  const splitRecords = join(splitRoot, 'packages/shared/src/records');
+  mkdirSync(splitRecords, { recursive: true });
+  writeFileSync(
+    join(splitRecords, 'runner-protocol.ts'),
+    'export const RUNNER_PROTOCOL_VERSION = 6;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;\n',
+  );
+  writeFileSync(
+    join(splitRecords, 'machine-capabilities.ts'),
+    "export { RUNNER_PROTOCOL_VERSION, MIN_SUPPORTED_RUNNER_PROTOCOL } from './runner-protocol.js';\n",
+  );
+  assert.equal(readRunnerProtocolFloor(splitRoot), 6);
+
+  const legacyRoot = makeTempDir('protocol-legacy-');
+  const legacyRecords = join(legacyRoot, 'packages/shared/src/records');
+  mkdirSync(legacyRecords, { recursive: true });
+  writeFileSync(
+    join(legacyRecords, 'machine-capabilities.ts'),
+    'export const RUNNER_PROTOCOL_VERSION = 4;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 3;\n',
+  );
+  assert.equal(readRunnerProtocolFloor(legacyRoot), 4);
 });

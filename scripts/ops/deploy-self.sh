@@ -498,11 +498,19 @@ deployed_sha() {
 }
 
 candidate_protocol_floor() {
-  local src
-  src="$(git -C "$BUILD_CHECKOUT" show "$TARGET:packages/shared/src/records/machine-capabilities.ts" 2>/dev/null)" ||
-    refuse "cannot read MIN_SUPPORTED_RUNNER_PROTOCOL from the candidate"
-  printf '%s\n' "$src" | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const m=s.match(/export const MIN_SUPPORTED_RUNNER_PROTOCOL\s*=\s*(\d+)/);if(!m)process.exit(2);process.stdout.write(m[1]);});" 2>/dev/null ||
-    refuse "cannot read MIN_SUPPORTED_RUNNER_PROTOCOL from the candidate"
+  local rel src val
+  for rel in \
+    packages/shared/src/records/runner-protocol.ts \
+    packages/shared/src/records/machine-capabilities.ts; do
+    src="$(git -C "$BUILD_CHECKOUT" show "$TARGET:$rel" 2>/dev/null || true)"
+    [ -n "$src" ] || continue
+    val="$(printf '%s\n' "$src" | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const m=s.match(/export const MIN_SUPPORTED_RUNNER_PROTOCOL\s*=\s*(\d+)/);if(!m)process.exit(2);process.stdout.write(m[1]);});" 2>/dev/null || true)"
+    if [ -n "$val" ]; then
+      printf '%s\n' "$val"
+      return 0
+    fi
+  done
+  refuse "cannot read MIN_SUPPORTED_RUNNER_PROTOCOL from the candidate"
 }
 
 check_protocol_floor() {
