@@ -326,7 +326,7 @@ describe('coordinator attachment tool', () => {
     expect(pdf.content).toBeUndefined();
   });
 
-  it('lets a report turn read its report attachment but nothing else', async () => {
+  it('refuses an attachment the owner never referenced, even when a wake prompt names it', async () => {
     const s = bootServer();
     const threadId = 'chief-test-thread-8';
     seedThread(s, threadId);
@@ -337,35 +337,12 @@ describe('coordinator attachment tool', () => {
       mimeType: 'text/markdown',
       bytes: Buffer.from('# Report'),
     });
-    seedAttachment(s, {
-      id: 'att-other',
-      ext: 'md',
-      fileName: 'other.md',
-      mimeType: 'text/markdown',
-      bytes: Buffer.from('# Other'),
-    });
-    const reportPrompt = (thread: string) =>
-      `[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-report thread=${thread} origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0`;
-
     const tool = testCoordinatorMcpTool(s, 'attachment', {
       threadId,
       sessionId: 'coord-8',
-      turnPrompt: reportPrompt(threadId),
+      turnPrompt: `[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-report thread=${threadId} origin=none`,
     });
-    expect(await tool.invoke({ attachmentId: 'att-report' })).toMatchObject({
-      id: 'att-report',
-      content: '# Report',
-    });
-    await expect(tool.invoke({ attachmentId: 'att-other' })).rejects.toMatchObject({
-      status: 403,
-    });
-
-    const foreign = testCoordinatorMcpTool(s, 'attachment', {
-      threadId,
-      sessionId: 'coord-8b',
-      turnPrompt: reportPrompt('chief-someone-else'),
-    });
-    await expect(foreign.invoke({ attachmentId: 'att-report' })).rejects.toMatchObject({
+    await expect(tool.invoke({ attachmentId: 'att-report' })).rejects.toMatchObject({
       status: 403,
     });
   });

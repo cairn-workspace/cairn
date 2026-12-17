@@ -29,7 +29,6 @@ export interface CoordinatorAttachmentToolDeps {
   readonly sessionId: string;
   readonly threadId?: string | null;
   readonly attachmentsDir: string;
-  readonly turnPrompt?: () => string | null;
 }
 
 type AttachmentMeta = {
