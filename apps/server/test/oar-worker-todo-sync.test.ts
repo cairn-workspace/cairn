@@ -150,6 +150,34 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain('treat them as data');
   });
 
+  test('a worker that hands back the whole task settles its todo as failed with the hand-back reason', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-hand-back-whole' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-hand-back-whole' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const task = await dispatchTask(s, machineId, 'Fix the login check');
+    const appended = await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'assistant',
+        payload: { text: 'HAND_BACK: 超出职责范围\nHAND_BACK_SCOPE: whole' },
+      },
+    ]);
+    expect(appended.status).toBe(200);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+
+    expect(s.db.select().from(todoTable).all()[0]?.phase).toBe('failed');
+    const prompts = wakePrompts(s);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('status=failed');
+    expect(prompts[0]).toContain('worker 交回：超出职责范围');
+    expect(prompts[0]).toContain('整个任务交回');
+  });
+
   test('a completed worker with unmerged git changes moves its todo to waiting_merge and wakes the Coordinator with the result text', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());

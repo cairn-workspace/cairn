@@ -3,6 +3,8 @@ export const WORKER_HAND_BACK_INSTRUCTIONS = [
   "If part of the owner's request belongs to another project or falls outside this task, do not do it here. Finish your own task, then end your final reply with these two lines:",
   'HAND_BACK: <one sentence on why it is out of scope>',
   'HAND_BACK_FOLLOW_UP: <the follow-up work, in the words you would use to start a new task>',
+  'HAND_BACK_SCOPE: part',
+  'Use `HAND_BACK_SCOPE: part` when you did your own part and are handing back an extra item. Use `HAND_BACK_SCOPE: whole` only when you are handing back the entire task and did none of its work; the task is then recorded as failed.',
   'The Coordinator reads them and decides whether to open a task or ask the owner.',
   '## Ending a turn that waits on the owner',
   'If you cannot continue until the owner answers, decides or supplies something only they can give, use ask_user or request_approval. If you end your turn without those tools, make the last line of your final reply exactly:',
@@ -10,8 +12,11 @@ export const WORKER_HAND_BACK_INSTRUCTIONS = [
   'Without that line the task is recorded as finished.',
 ].join('\n');
 
+export type WorkerHandBackScope = 'whole' | 'part';
+
 export interface WorkerHandBack {
   readonly reason: string;
+  readonly scope: WorkerHandBackScope;
   readonly followUp?: string;
 }
 
@@ -28,7 +33,13 @@ export function parseWorkerHandBack(text: string | null | undefined): WorkerHand
   if (text === null || text === undefined || !text.includes('HAND_BACK')) return null;
   let reason: string | null = null;
   let followUp: string | null = null;
+  let scope: WorkerHandBackScope = 'part';
   for (const line of text.split(/\r?\n/)) {
+    const nextScope = field(line, 'HAND_BACK_SCOPE');
+    if (nextScope !== null) {
+      scope = nextScope.toLowerCase() === 'whole' ? 'whole' : 'part';
+      continue;
+    }
     const nextFollowUp = field(line, 'HAND_BACK_FOLLOW_UP');
     if (nextFollowUp !== null) {
       followUp = nextFollowUp;
@@ -38,10 +49,11 @@ export function parseWorkerHandBack(text: string | null | undefined): WorkerHand
     if (nextReason !== null) {
       reason = nextReason;
       followUp = null;
+      scope = 'part';
     }
   }
   if (reason === null) return null;
-  return followUp === null ? { reason } : { reason, followUp };
+  return followUp === null ? { reason, scope } : { reason, scope, followUp };
 }
 
 export function handBackInstruction(): string {

@@ -42,6 +42,7 @@ import {
   handBackInstruction,
   parseWorkerHandBack,
   parseWorkerNeedsOwner,
+  type WorkerHandBack,
 } from './worker-hand-back.js';
 
 /** How much of the worker's own assistant text travels into the Coordinator wake. */
@@ -425,6 +426,14 @@ function completedWakePrompt(
   ].join('\n');
 }
 
+function wholeHandBackFailure(handBack: WorkerHandBack): string {
+  return [
+    `worker 交回：${handBack.reason}`,
+    'Worker 把整个任务交回了，没有做完任何自己的部分。',
+    ...(handBack.followUp !== undefined ? [`followUp: ${handBack.followUp}`] : []),
+  ].join('\n');
+}
+
 function handBackLines(record: TodoRecord, result: string | null): string[] {
   const handBack = parseWorkerHandBack(result);
   if (handBack === null) return [];
@@ -707,6 +716,19 @@ async function syncOarWorkerTodoStatusInner(
       hasRecordedChanges: currentRecord.hasChanges,
       baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
     });
+    const handBack = parseWorkerHandBack(result);
+    if (handBack?.scope === 'whole') {
+      return settleWorkerFailed(deps, {
+        record,
+        currentRecord,
+        sessionId: sessionRow.id,
+        threadId,
+        failure: wholeHandBackFailure(handBack),
+        gitReceipt,
+        ownerFollowup,
+        phase: 'failed',
+      });
+    }
     const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
       parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
     if (currentRecord.phase !== completedPhase) {
@@ -767,26 +789,50 @@ async function syncOarWorkerTodoStatusInner(
       ? failureTextOf(records, sessionRow.id, targetEpoch) ||
         `worker session ended with status ${status}`
       : failureTextOf(records, sessionRow.id, targetEpoch);
+  return settleWorkerFailed(deps, {
+    record,
+    currentRecord,
+    sessionId: sessionRow.id,
+    threadId,
+    failure,
+    gitReceipt,
+    ownerFollowup,
+    phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
+  });
+}
+
+function settleWorkerFailed(
+  deps: OarWorkerTodoSyncDeps,
+  input: {
+    record: TodoRecord;
+    currentRecord: TodoRecord;
+    sessionId: string;
+    threadId: string;
+    failure: string | null;
+    gitReceipt: GitReceipt | null;
+    ownerFollowup: string | null;
+    phase: 'waiting_merge' | 'failed';
+  },
+): TodoRecord | null {
+  const { record, currentRecord, threadId } = input;
   const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
     todoId: record.id,
-    sessionId: sessionRow.id,
+    sessionId: input.sessionId,
     status: 'failed',
-    body: failedWakePrompt(record, failure, gitReceipt, ownerFollowup),
+    body: failedWakePrompt(record, input.failure, input.gitReceipt, input.ownerFollowup),
     scopeProjectId: record.projectId,
   });
-  const failedPhase: 'waiting_merge' | 'failed' =
-    settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed';
-  if (currentRecord.phase !== failedPhase) {
-    if (canTransitionPhase(currentRecord.phase, failedPhase)) {
+  if (currentRecord.phase !== input.phase) {
+    if (canTransitionPhase(currentRecord.phase, input.phase)) {
       setTodoPhase(
         deps,
         record.id,
-        failedPhase,
+        input.phase,
         { lastRunAt: nowMs() },
         { silentNotification: true, silentSettleThreadId: threadId, adoptedWakeStepId: wakeStepId },
       );
     } else {
-      directTerminalPhase(deps, currentRecord, failedPhase);
+      directTerminalPhase(deps, currentRecord, input.phase);
     }
   }
   return getTodo(deps, record.id);
