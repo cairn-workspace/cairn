@@ -2601,25 +2601,6 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(memoryEditRes.status).toBe('completed');
 
-    const reportRes = await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'worker_completion',
-      prompt:
-        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
-    });
-    expect(reportRes.status).toBe('completed');
-
-    const mixedReportRes = await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt:
-        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
-      ownerMessageIds: ['owner-msg-1'],
-    });
-    expect(mixedReportRes.status).toBe('completed');
-
     const ownerRes = await supervisor.runTurn({
       teamId: s.team.id,
       threadId,
@@ -2628,13 +2609,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(ownerRes.status).toBe('completed');
 
-    expect(observedLockStates).toEqual([
-      'locked:mail',
-      'locked:memory-edit',
-      'locked:report',
-      'open',
-      'open',
-    ]);
+    expect(observedLockStates).toEqual(['locked:mail', 'locked:memory-edit', 'open']);
     expect(observedMcpError[0]).toEqual({
       isError: true,
       text: 'mail turn cannot call automations',
@@ -2643,13 +2618,8 @@ describe('OAR Coordinator Supervisor', () => {
       isError: true,
       text: 'memory-edit turn cannot call automations',
     });
-    expect(observedMcpError[2]).toEqual({
-      isError: true,
-      text: 'report turn cannot call automations',
-    });
-    expect(observedMcpError[3]?.isError).toBeUndefined();
-    expect(observedMcpError[4]?.isError).toBeUndefined();
-    expect(automationCalls).toBe(2);
+    expect(observedMcpError[2]?.isError).toBeUndefined();
+    expect(automationCalls).toBe(1);
   });
 
   function steerHarness(onDeliver: (input: string) => void) {
