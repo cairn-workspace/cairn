@@ -1,6 +1,7 @@
 import {
   BRAND,
   type MemoryRecord,
+  nonBlankText,
   phaseSchema,
   routeOverrideInputSchema,
   SECRET_NAME_PATTERN,
@@ -15,7 +16,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { type agentMemory, project, team } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
-import { notFound, parseWith } from './lib/errors.js';
+import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
 import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { assertDeviceActive } from './services/paired-devices.js';
@@ -54,12 +55,12 @@ export function requireProject(ctx: AppContext, id: string): typeof project.$inf
 }
 
 export const patchTodoBodySchema = z.object({
-  title: z.string().optional(),
+  title: nonBlankText.optional(),
   spec: z.string().optional(),
   phase: phaseSchema.optional(),
   orderIndex: z.number().optional(),
-  projectId: z.string().min(1).optional(),
-  blockedBy: z.array(z.string().min(1)).optional(),
+  projectId: nonBlankText.optional(),
+  blockedBy: z.array(nonBlankText).optional(),
   assignment: z.unknown().optional(),
   routeOverride: routeOverrideInputSchema.nullable().optional(),
 });
@@ -110,6 +111,37 @@ export function zodJson<T extends z.ZodType>(schema: T) {
 
 export function zodQuery<T extends z.ZodType>(schema: T) {
   return validator('query', (value): z.output<T> => parseWith(schema, value, 'query'));
+}
+
+export const integerQuery = (bounds: { min: number; max: number }) =>
+  z
+    .string()
+    .trim()
+    .regex(/^-?\d+$/, 'must be an integer')
+    .transform(Number)
+    .pipe(z.number().int().min(bounds.min).max(bounds.max))
+    .optional();
+
+export async function optionalJsonBody(c: Context): Promise<unknown> {
+  const raw = await c.req.text();
+  if (raw.trim() === '') return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, 'invalid JSON body');
+  }
+}
+
+export async function formDataBody(c: Context): Promise<FormData> {
+  const type = c.req.header('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (type !== 'multipart/form-data' && type !== 'application/x-www-form-urlencoded') {
+    throw new HttpError(400, 'expected a multipart/form-data body');
+  }
+  try {
+    return await c.req.formData();
+  } catch {
+    throw new HttpError(400, 'invalid multipart/form-data body');
+  }
 }
 
 export function requestOrigin(c: Context): string {

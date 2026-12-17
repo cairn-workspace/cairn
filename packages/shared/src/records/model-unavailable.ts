@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
+import { nonBlankText } from './common.js';
 import type { TopModel } from './top-models.js';
 
 export const UNAVAILABLE_FAVORITES_MAX = 3;
@@ -18,8 +19,8 @@ export function isModelStop(code: string | null | undefined): boolean {
 }
 
 export const pickModelBodySchema = z.object({
-  provider: z.string().min(1),
-  modelId: z.string().min(1),
+  provider: nonBlankText,
+  modelId: nonBlankText,
   thinkingLevel: thinkingLevelSchema.nullable(),
 });
 export type PickModelBody = z.infer<typeof pickModelBodySchema>;

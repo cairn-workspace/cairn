@@ -16,7 +16,7 @@ import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
 
@@ -323,7 +323,7 @@ export const runnerOfflineContentSchema = z.object({
 });
 export type RunnerOfflineContent = z.infer<typeof runnerOfflineContentSchema>;
 
-export const runTodoOnBodySchema = z.object({ machineId: recordId });
+export const runTodoOnBodySchema = z.object({ machineId: nonBlankText });
 export type RunTodoOnBody = z.infer<typeof runTodoOnBodySchema>;
 
 export const ASK_USER_QUESTION_KIND = 'ask_user_question';

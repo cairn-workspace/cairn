@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { RETRY_FAILURE_CLASSES, RETRY_REASON_CODES } from '../task-failure.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { deliverablesMessageSchema } from './report.js';
@@ -184,10 +184,10 @@ export type TodoOwner = TodoRecord['owner'];
 export type TodoWaitingOn = NonNullable<TodoRecord['waitingOn']>;
 
 export const createTodoBodySchema = z.object({
-  title: z.string(),
+  title: nonBlankText,
   spec: z.string(),
   output: todoOutputSchema.optional(),
-  machineId: recordId.optional(),
+  machineId: nonBlankText.optional(),
   start: z.boolean().optional(),
 });
 export type CreateTodoBody = z.infer<typeof createTodoBodySchema>;

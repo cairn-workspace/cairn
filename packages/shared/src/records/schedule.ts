@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { automationFilterSchema, automationWaitSpecSchema } from '../automations.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 
 export const scheduleKindSchema = z.enum([
   'once',
@@ -45,10 +45,10 @@ export const scheduleThreadEmbedSchema = z.object({
 });
 
 const scheduleInputSchema = z.object({
-  todoId: recordId.optional(),
-  chiefThreadId: recordId.optional(),
-  projectId: recordId.nullable().optional(),
-  tz: z.string().optional(),
+  todoId: nonBlankText.optional(),
+  chiefThreadId: nonBlankText.optional(),
+  projectId: nonBlankText.nullable().optional(),
+  tz: nonBlankText.optional(),
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
   missedRunWindowMs: z.number().int().positive().optional(),
@@ -61,7 +61,7 @@ export const createScheduleBodySchema = z
   .discriminatedUnion('kind', [
     scheduleInputSchema.extend({
       kind: scheduleKindSchema.exclude(['cron', 'event', 'webhook']),
-      at: epochMs,
+      at: dateRangeEpochMs,
       cron: z.never().optional(),
       triggerSpec: z.never().optional(),
     }),
@@ -116,7 +116,7 @@ export const updateScheduleBodySchema = z
   .discriminatedUnion('kind', [
     updateScheduleInputSchema.extend({
       kind: scheduleKindSchema.exclude(['cron', 'event', 'webhook']),
-      at: epochMs,
+      at: dateRangeEpochMs,
       cron: z.never().optional(),
       triggerSpec: z.never().optional(),
       rotateWebhook: z.never().optional(),

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { attachmentDownloadDisposition } from './lib/attachment-disposition.js';
 import { HttpError } from './lib/errors.js';
-import { zodJson } from './routes-helpers.js';
+import { formDataBody, zodJson } from './routes-helpers.js';
 import {
   grantUpload as grantAttachmentUpload,
   readAttachment,
@@ -151,7 +151,7 @@ export function createUploadRoutes(ctx: AppContext) {
       return c.json(out, 200);
     })
     .post('/api/uploads/upload', async (c) => {
-      const form = await c.req.formData();
+      const form = await formDataBody(c);
       const grant = form.get('grant');
       const file = form.get('file');
       if (typeof grant !== 'string' || grant === '') {

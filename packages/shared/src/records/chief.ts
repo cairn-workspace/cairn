@@ -3,7 +3,7 @@ import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attach
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { replyQuoteText } from '../reply-quote.js';
 import { agentRecordSchema } from './agent.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { conversationModelSchema } from './conversation-model.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { MEMORY_WRITE_CRITERION } from './memory.js';
@@ -241,15 +241,13 @@ export const chiefThreadSchema = z.object({
 });
 export type ChiefThread = z.infer<typeof chiefThreadSchema>;
 
-export const chiefSendMessageBodySchema = z
-  .object({
-    threadId: z.string().nullable(),
-    content: z.string(),
-    projectId: z.string().min(1).nullish(),
-    clientMessageId: z.string().min(1).max(200),
-    tz: z.string().min(1).max(64).optional(),
-  })
-  .refine((body) => body.content.length > 0, 'content is required');
+export const chiefSendMessageBodySchema = z.object({
+  threadId: z.string().nullable(),
+  content: nonBlankText,
+  projectId: nonBlankText.nullish(),
+  clientMessageId: nonBlankText.max(200),
+  tz: nonBlankText.max(64).optional(),
+});
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 
 export const chiefChannelOpenBodySchema = z.object({

@@ -15,7 +15,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { conflict, HttpError, notFound, taskArchived } from './lib/errors.js';
+import { conflict, HttpError, notFound } from './lib/errors.js';
 import {
   patchTodoBodySchema,
   requireProject,
@@ -38,7 +38,7 @@ import { handoffOarSession } from './services/oar-session-handoff.js';
 import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
-import { assertProjectWritable } from './services/project-writable.js';
+import { assertProjectWritable, assertTodoWritable } from './services/project-writable.js';
 import { setQuotaResume } from './services/quota-wait.js';
 import { assertPlatformUnlocked } from './services/routing-rules.js';
 import { moveTaskToMachine } from './services/task-move.js';
@@ -93,11 +93,10 @@ export function createTodoRoutes(ctx: AppContext) {
     .post('/api/todos/:id/resume', zodJson(resumedAtBodySchema), (c) => {
       const id = c.req.param('id');
       const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      assertTodoWritable(svc.db, prior);
       const body = c.req.valid('json');
       const record = getTodo(svc, id);
       if (!record) throw notFound(`todo ${id}`);
-      if (record.archivedAt != null) throw taskArchived();
       const result =
         record.latestBuildId == null
           ? null
@@ -112,7 +111,7 @@ export function createTodoRoutes(ctx: AppContext) {
       const id = c.req.param('id');
       const body = c.req.valid('json');
       const prior = requireTeamTodo(svc.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      assertTodoWritable(svc.db, prior);
       const result = setTaskModel(svc, ctx.team.id, id, body.model);
       if (prior.latestBuildId) {
         const synced = syncWorkerSessionModel(
@@ -174,11 +173,11 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .patch('/api/todos/:id', zodJson(patchTodoBodySchema), (c) => {
       const id = c.req.param('id');
-      requireTeamTodo(ctx.db, id, ctx.team.id);
+      const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
       const body = c.req.valid('json');
       if (body.assignment != null) throw new HttpError(410, AGENTS_REMOVED_MESSAGE);
+      assertTodoWritable(svc.db, teamTodo);
       const prior = getTodo(svc, id);
-      if (prior !== null) assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       if (
         prior !== null &&
         body.routeOverride !== undefined &&
@@ -230,7 +229,7 @@ export function createTodoRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       const prior = getTodo(svc, id);
       if (prior === null || prior.teamId !== ctx.team.id) throw notFound(`todo ${id}`);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      assertTodoWritable(svc.db, prior);
       await moveTaskToMachine(svc, requireTeamTodo(svc.db, id, ctx.team.id), body.machineId);
       const record = getTodo(svc, id);
       if (!record) throw notFound(`todo ${id}`);
@@ -259,7 +258,7 @@ export function createTodoRoutes(ctx: AppContext) {
     .post('/api/todos/:id/stop-and-done', async (c) => {
       const id = c.req.param('id');
       const teamTodo = requireTeamTodo(ctx.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
+      assertTodoWritable(svc.db, teamTodo);
       const prior = getTodo(svc, id);
       if (!prior) throw notFound(`todo ${id}`);
       let prep: ReturnType<typeof prepareStopForDone>;

@@ -17,6 +17,7 @@ import {
   managedUpdateRuntimeSchema,
   mcpOAuthRelayCancelBodySchema,
   mcpOAuthRelayCompleteBodySchema,
+  nonBlankText,
   PHASE_VALUES,
   patchMachineBodySchema,
   patchMcpConnectorBodySchema,
@@ -64,7 +65,9 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
   githubAppOf,
+  integerQuery,
   jsonBody,
+  optionalJsonBody,
   patchSecretBodySchema,
   requestOrigin,
   requireTeam,
@@ -187,7 +190,10 @@ import {
   updateProvider,
   writeProviderOrder,
 } from './services/providers.js';
-import { runHoldoutGatedPrune } from './services/reflexion-holdout-prune.js';
+import {
+  loadLockedHoldoutCases,
+  runHoldoutGatedPrune,
+} from './services/reflexion-holdout-prune.js';
 import { clearTeamRuleMachinePins } from './services/routing-rules.js';
 import { runScheduleNow } from './services/schedule-run.js';
 import {
@@ -290,15 +296,18 @@ export function createResourceRoutes(ctx: AppContext) {
       },
     )
 
-    .get('/api/documents/:id/diff', (c) => {
-      const against = c.req.query('againstVersion');
-      const diff = planDocumentDiff(
-        ctx.db,
-        c.req.param('id'),
-        against !== undefined && against !== '' ? Number(against) : undefined,
-      );
-      return c.json(diff);
-    })
+    .get(
+      '/api/documents/:id/diff',
+      zodQuery(z.object({ againstVersion: integerQuery({ min: 1, max: 2_147_483_647 }) })),
+      (c) => {
+        const diff = planDocumentDiff(
+          ctx.db,
+          c.req.param('id'),
+          c.req.valid('query').againstVersion,
+        );
+        return c.json(diff);
+      },
+    )
 
     .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
       const teamId = requireTeam(ctx, c.req.valid('query').team ?? ctx.team.id);
@@ -362,13 +371,16 @@ export function createResourceRoutes(ctx: AppContext) {
       c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
     )
 
-    .get('/api/schedules/:id/runs', zodQuery(z.object({ limit: z.string().optional() })), (c) => {
-      const id = c.req.param('id');
-      const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
-      if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
-      const limit = Number(c.req.valid('query').limit ?? '20');
-      return c.json(listAutomationRuns(ctx.db, id, Number.isFinite(limit) ? limit : 20));
-    })
+    .get(
+      '/api/schedules/:id/runs',
+      zodQuery(z.object({ limit: integerQuery({ min: 1, max: 100 }) })),
+      (c) => {
+        const id = c.req.param('id');
+        const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
+        if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
+        return c.json(listAutomationRuns(ctx.db, id, c.req.valid('query').limit ?? 20));
+      },
+    )
 
     .get('/api/search', zodQuery(z.object({ q: z.string().optional() })), (c) =>
       c.json(
@@ -742,29 +754,40 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .post('/api/teams/:id/skills/prune', async (c) => {
       requireTeam(ctx, c.req.param('id'));
-      const raw = await c.req.text();
-      const body = raw.trim()
-        ? parseWith(
-            z.object({
-              staleAfterMs: z.number().int().positive().optional(),
-              holdoutAudit: z.boolean().optional(),
-              repoRoot: z.string().min(1).optional(),
-              evalResults: z
-                .record(
-                  z.string(),
-                  z.object({
-                    beforePassRate: z.number().min(0).max(1),
-                    afterPassRate: z.number().min(0).max(1),
-                    preventedRecurrence: z.boolean(),
-                  }),
-                )
-                .optional(),
-            }),
-            JSON.parse(raw),
-            'body',
-          )
-        : {};
+      const rawBody = await optionalJsonBody(c);
+      const body =
+        rawBody !== undefined
+          ? parseWith(
+              z.object({
+                staleAfterMs: z.number().int().positive().optional(),
+                holdoutAudit: z.boolean().optional(),
+                repoRoot: nonBlankText.optional(),
+                evalResults: z
+                  .record(
+                    z.string(),
+                    z.object({
+                      beforePassRate: z.number().min(0).max(1),
+                      afterPassRate: z.number().min(0).max(1),
+                      preventedRecurrence: z.boolean(),
+                    }),
+                  )
+                  .optional(),
+              }),
+              rawBody,
+              'body',
+            )
+          : {};
       if (body.holdoutAudit === true) {
+        if (body.repoRoot !== undefined) {
+          try {
+            loadLockedHoldoutCases(body.repoRoot);
+          } catch (error) {
+            throw new HttpError(
+              400,
+              `invalid body at repoRoot: ${error instanceof Error ? error.message : 'holdout cases unreadable'}`,
+            );
+          }
+        }
         const report = runHoldoutGatedPrune({
           db: ctx.db,
           skillsDir: ctx.skillsDir,
@@ -1098,15 +1121,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .post('/api/teams/:id/providers/runtimes/check-updates', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const rawBody = await c.req.text();
-      let bodyValue: unknown = {};
-      if (rawBody.trim() !== '') {
-        try {
-          bodyValue = JSON.parse(rawBody);
-        } catch {
-          throw new HttpError(400, 'Invalid JSON body');
-        }
-      }
+      const bodyValue = (await optionalJsonBody(c)) ?? {};
       const parsed = parseWith(
         z
           .object({
@@ -1159,15 +1174,9 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const parsed = managedUpdateRuntimeSchema.safeParse(c.req.param('runtime'));
       if (!parsed.success) throw notFound(`runtime ${c.req.param('runtime')}`);
-      const rawBody = await c.req.text();
+      const bodyValue = await optionalJsonBody(c);
       let machineId: string | undefined;
-      if (rawBody.trim() !== '') {
-        let bodyValue: unknown;
-        try {
-          bodyValue = JSON.parse(rawBody);
-        } catch {
-          throw new HttpError(400, 'Invalid JSON body');
-        }
+      if (bodyValue !== undefined) {
         const bodyParsed = parseWith(
           z.object({ machineId: z.string().min(1).max(128).optional() }).strict(),
           bodyValue,

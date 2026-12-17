@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
 import { modelSourceRuntimeSchema } from './model-source.js';
 import type { StepKind } from './step.js';
@@ -56,10 +56,10 @@ export type RoutingRuleRecord = z.infer<typeof routingRuleRecordSchema>;
 
 export const patchRoutingRuleBodySchema = z
   .object({
-    provider: z.string().min(1).optional(),
-    modelId: z.string().min(1).optional(),
+    provider: nonBlankText.optional(),
+    modelId: nonBlankText.optional(),
     thinkingLevel: thinkingLevelSchema.nullable().optional(),
-    machineId: recordId.nullable().optional(),
+    machineId: nonBlankText.nullable().optional(),
     requiredCapabilities: requiredCapabilitiesSchema.nullable().optional(),
     expectedUpdatedAt: epochMs.optional(),
   })

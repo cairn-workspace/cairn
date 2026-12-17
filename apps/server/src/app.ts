@@ -1,6 +1,7 @@
 import { hasOwnerPassword } from '@cairn/shared/owner-password';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
+import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'pino';
 import type { AppContext } from './context.js';
 import { HttpError } from './lib/errors.js';
@@ -93,6 +94,9 @@ export function createApp(ctx: AppContext, logger?: Logger) {
         },
         err.status as 400,
       );
+    }
+    if (err instanceof HTTPException) {
+      return c.json({ error: err.message }, err.status as 400);
     }
     if (err instanceof NotFoundError) {
       return c.json({ error: err.message }, 404);

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
+import { nonBlankText } from './common.js';
 import { modelRefSchema } from './model-source.js';
 
 export const topModelSchema = modelRefSchema.extend({
-  provider: z.string().min(1),
-  modelId: z.string().min(1),
+  provider: nonBlankText,
+  modelId: nonBlankText,
   thinkingLevel: thinkingLevelSchema.nullable(),
 });
 export type TopModel = z.infer<typeof topModelSchema>;

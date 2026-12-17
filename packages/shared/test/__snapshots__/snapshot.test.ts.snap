@@ -8389,6 +8389,7 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       ],
     },
     "name": {
+      "minLength": 1,
       "type": "string",
     },
     "repoKind": {
@@ -8418,11 +8419,12 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
       "additionalProperties": false,
       "properties": {
         "at": {
-          "maximum": 9007199254740991,
-          "minimum": -9007199254740991,
+          "maximum": 8640000000000000,
+          "minimum": -8640000000000000,
           "type": "integer",
         },
         "chiefThreadId": {
+          "minLength": 1,
           "type": "string",
         },
         "cron": {
@@ -8463,9 +8465,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "integer",
         },
         "projectId": {
-          "type": [
-            "string",
-            "null",
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
           ],
         },
         "prompt": {
@@ -8475,12 +8482,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "boolean",
         },
         "todoId": {
+          "minLength": 1,
           "type": "string",
         },
         "triggerSpec": {
           "not": {},
         },
         "tz": {
+          "minLength": 1,
           "type": "string",
         },
       },
@@ -8497,6 +8506,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "null",
         },
         "chiefThreadId": {
+          "minLength": 1,
           "type": "string",
         },
         "cron": {
@@ -8533,9 +8543,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "integer",
         },
         "projectId": {
-          "type": [
-            "string",
-            "null",
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
           ],
         },
         "prompt": {
@@ -8545,12 +8560,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "boolean",
         },
         "todoId": {
+          "minLength": 1,
           "type": "string",
         },
         "triggerSpec": {
           "not": {},
         },
         "tz": {
+          "minLength": 1,
           "type": "string",
         },
       },
@@ -8567,6 +8584,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "null",
         },
         "chiefThreadId": {
+          "minLength": 1,
           "type": "string",
         },
         "cron": {
@@ -8602,9 +8620,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "integer",
         },
         "projectId": {
-          "type": [
-            "string",
-            "null",
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
           ],
         },
         "prompt": {
@@ -8614,6 +8637,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "boolean",
         },
         "todoId": {
+          "minLength": 1,
           "type": "string",
         },
         "triggerSpec": {
@@ -8713,6 +8737,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "object",
         },
         "tz": {
+          "minLength": 1,
           "type": "string",
         },
       },
@@ -8729,6 +8754,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "null",
         },
         "chiefThreadId": {
+          "minLength": 1,
           "type": "string",
         },
         "cron": {
@@ -8764,9 +8790,14 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "integer",
         },
         "projectId": {
-          "type": [
-            "string",
-            "null",
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
           ],
         },
         "prompt": {
@@ -8776,6 +8807,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "boolean",
         },
         "todoId": {
+          "minLength": 1,
           "type": "string",
         },
         "triggerSpec": {
@@ -8875,6 +8907,7 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "object",
         },
         "tz": {
+          "minLength": 1,
           "type": "string",
         },
       },
@@ -8893,6 +8926,7 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
   "additionalProperties": false,
   "properties": {
     "machineId": {
+      "minLength": 1,
       "type": "string",
     },
     "output": {
@@ -8912,6 +8946,7 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
       "type": "boolean",
     },
     "title": {
+      "minLength": 1,
       "type": "string",
     },
   },

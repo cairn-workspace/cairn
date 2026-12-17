@@ -291,7 +291,11 @@ async function writeTarGz(root: string, outPath: string): Promise<void> {
 
 async function extractTarGz(bundlePath: string, outDir: string): Promise<void> {
   ensureDir(outDir);
-  await tar.extract({ file: bundlePath, cwd: outDir, strict: true });
+  try {
+    await tar.extract({ file: bundlePath, cwd: outDir, strict: true });
+  } catch {
+    throw new HttpError(400, 'migration bundle is not a valid tar.gz archive');
+  }
 }
 
 function sqlQuotePath(p: string): string {
@@ -349,10 +353,12 @@ export async function exportHostMigrationBundle(ctx: HostMigrationCtx): Promise<
 }
 
 function assertIntegrity(sqlite: SqliteDb): void {
-  const row = sqlite.prepare('PRAGMA integrity_check').get() as
-    | { integrity_check?: string }
-    | Record<string, string>
-    | undefined;
+  let row: { integrity_check?: string } | Record<string, string> | undefined;
+  try {
+    row = sqlite.prepare('PRAGMA integrity_check').get() as typeof row;
+  } catch {
+    throw new HttpError(400, 'migration bundle server.db is not a readable sqlite database');
+  }
   const value = row ? (Object.values(row)[0] as string) : undefined;
   if (value !== 'ok') {
     throw new HttpError(
@@ -611,6 +617,7 @@ export async function importHostMigrationBundle(
   counts: HostMigrationCounts;
   runner?: { machineId: string; token: string; teamId: string };
 }> {
+  if (bundleBytes.length === 0) throw new HttpError(400, 'migration bundle is empty');
   const status = hostMigrationStatus(ctx);
   if (!status.empty) {
     throw new HttpError(409, 'target host already has data', undefined, {

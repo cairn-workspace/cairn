@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 import { workerBriefTextSchema } from './worker-brief-text.js';
 
 export const PROJECT_REPO_KINDS = ['hosted', 'github', 'local'] as const;
@@ -333,7 +333,7 @@ export function githubRepoInputToRef(value: string): string | null {
 
 export const createProjectBodySchema = z
   .object({
-    name: z.string(),
+    name: nonBlankText,
     teamId: z.string().optional(),
     kind: projectRepoKindSchema.optional(),
     repoKind: projectRepoKindSchema.optional(),
@@ -356,7 +356,7 @@ export const PROJECT_MAX_CONCURRENT = 16;
 
 export const patchProjectBodySchema = z
   .object({
-    name: z.string().optional(),
+    name: nonBlankText.optional(),
     group: z.string().trim().min(1).nullable().optional(),
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),

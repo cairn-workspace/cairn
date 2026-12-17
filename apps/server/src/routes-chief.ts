@@ -11,6 +11,7 @@ import {
   conversationModelBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
+  nonBlankText,
   pickModelBodySchema,
 } from '@cairn/shared';
 import { and, eq, or } from 'drizzle-orm';
@@ -251,7 +252,7 @@ export function createChiefRoutes(ctx: AppContext) {
     })
     .post(
       '/api/teams/:id/chief/threads/:tid/side-question',
-      zodJson(z.object({ question: z.string().min(1), model: z.string().min(1).optional() })),
+      zodJson(z.object({ question: nonBlankText, model: nonBlankText.optional() })),
       async (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
         const tid = c.req.param('tid');
