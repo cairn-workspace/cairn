@@ -430,7 +430,7 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
 
     const convEvents: Array<Record<string, unknown>> = [];
     s.ctx.convHub?.subscribe(threadId, {
-      send(event) {
+      async send(event) {
         convEvents.push(event as Record<string, unknown>);
       },
     });
