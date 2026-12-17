@@ -17,6 +17,7 @@ import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
 import { SettingsCard } from '../components/settings-list.js';
+import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -25,7 +26,7 @@ import type { ModelOption } from '../fixtures/records.js';
 import { LOCALE_NAMES, LOCALES } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { AddProviderFlow, type AddProviderView } from '../resources/add-provider-flow.js';
+import type { AddProviderView } from '../resources/add-provider-flow.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
 import {
   canSelectSetupStep,
@@ -39,6 +40,10 @@ import { failureCopy, ProviderCheckList } from './first-run-provider-check.js';
 
 const LocalProviderImportCard = lazy(() =>
   import('./local-provider-import.js').then((m) => ({ default: m.LocalProviderImportCard })),
+);
+const AddProviderFlow = retryableLazy(
+  () => import('../resources/add-provider-flow.js').then((m) => ({ default: m.AddProviderFlow })),
+  { warmup: false },
 );
 
 import type { MacPermissionsStep } from './mac-permissions-step.js';
@@ -163,21 +168,23 @@ function ModelsBody({
           )}
         </p>
       )}
-      <AddProviderFlow
-        inline
-        testId="first-run-add-provider"
-        teamId={setup.teamId}
-        live={live}
-        view={addView}
-        onViewChange={setAddView}
-        connectError={connectError}
-        onConnectError={setConnectError}
-        lead={
-          <Suspense fallback={null}>
-            <LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />
-          </Suspense>
-        }
-      />
+      <Suspense fallback={null}>
+        <AddProviderFlow
+          inline
+          testId="first-run-add-provider"
+          teamId={setup.teamId}
+          live={live}
+          view={addView}
+          onViewChange={setAddView}
+          connectError={connectError}
+          onConnectError={setConnectError}
+          lead={
+            <Suspense fallback={null}>
+              <LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />
+            </Suspense>
+          }
+        />
+      </Suspense>
     </>
   );
 }

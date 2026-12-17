@@ -5,6 +5,7 @@
  */
 import { Parser } from 'acorn';
 import jsx from 'acorn-jsx';
+import { cleanJsxText } from '../jsx-text.js';
 import { GenuiError } from './errors.js';
 import type { AstNode } from './evaluate.js';
 
@@ -86,34 +87,6 @@ function convertNode(node: AstNode): UiNode | undefined {
     default:
       return undefined;
   }
-}
-
-/**
- * Standard JSX literal child whitespace normalization (React/Babel
- * `cleanJSXElementLiteralChild`): tabs become spaces, leading spaces on lines
- * after a newline and trailing spaces on lines before a newline are trimmed,
- * empty lines drop, and remaining lines join with a single space. Inline
- * spaces on a single line (e.g. around `{expr}`) are preserved.
- */
-export function cleanJsxText(raw: string): string | undefined {
-  const lines = raw.split(/\r\n|\n|\r/);
-  let lastNonEmptyLine = 0;
-  for (let i = 0; i < lines.length; i++) {
-    if (/[^ \t]/.test(lines[i] ?? '')) {
-      lastNonEmptyLine = i;
-    }
-  }
-  let out = '';
-  for (let i = 0; i < lines.length; i++) {
-    let line = (lines[i] ?? '').replace(/\t/g, ' ');
-    if (i > 0) line = line.replace(/^ +/, '');
-    if (i < lines.length - 1) line = line.replace(/ +$/, '');
-    if (line) {
-      if (i !== lastNonEmptyLine) line += ' ';
-      out += line;
-    }
-  }
-  return out === '' ? undefined : out;
 }
 
 export function convertText(raw: string): UiText | undefined {

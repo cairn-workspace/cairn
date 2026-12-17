@@ -1,6 +1,8 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
 @import "./shadcn.css";
 @import "tw-animate-css";
+
+@source not "../i18n/en.ts";
 
 @custom-variant dark (&:where(:not(.light):not(.light *)));
 @custom-variant data-horizontal (&[data-orientation="horizontal"]);

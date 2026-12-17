@@ -11,7 +11,7 @@ import {
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   type ProvidersEnvelope,
@@ -33,13 +33,14 @@ import {
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
+import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { AddProviderFlow, type AddProviderView } from './add-provider-flow.js';
+import type { AddProviderView } from './add-provider-flow.js';
 import {
   applyListResponse,
   initialProviderRefresh,
@@ -57,6 +58,15 @@ import {
   TeamProviderEditor,
 } from './provider-editors.js';
 import { providerRowStatus, teamProviderStatusView } from './subscription-detail.js';
+
+const loadAddProviderFlow = () =>
+  import('./add-provider-flow.js').then((m) => ({ default: m.AddProviderFlow }));
+const AddProviderFlow = retryableLazy(loadAddProviderFlow, { warmup: false });
+const preloadAddProviderFlow = () => {
+  void loadAddProviderFlow().catch((error) =>
+    console.debug('cairn: recoverable operation failed', error),
+  );
+};
 
 interface Entry {
   item: ProviderItem;
@@ -141,6 +151,11 @@ export function ProvidersSection() {
   const [addView, setAddView] = useState<AddProviderView>(() =>
     searchParams.get('oauth') === 'error' ? 'picker' : 'closed',
   );
+  const [addFlowMounted, setAddFlowMounted] = useState(() => searchParams.get('oauth') === 'error');
+  const updateAddView = (next: AddProviderView) => {
+    if (next !== 'closed') setAddFlowMounted(true);
+    setAddView(next);
+  };
   const [connectError, setConnectError] = useState<string | null>(() =>
     searchParams.get('oauth') === 'error' ? oauthReasonCopy(searchParams.get('reason'), t) : null,
   );
@@ -166,6 +181,7 @@ export function ProvidersSection() {
     if (oauth === 'connected' && live && (providersQ.isPending || providersQ.isFetching)) return;
     if (oauth === 'error') {
       setConnectError(oauthReasonCopy(searchParams.get('reason'), t));
+      setAddFlowMounted(true);
       setAddView('picker');
     } else if (
       oauth === 'connected' &&
@@ -330,7 +346,7 @@ export function ProvidersSection() {
             status: 'ok' as const,
             models: record.models.map((model) => ({ id: model.id, name: model.name })),
           }),
-        ...(needsOAuthSignIn ? { onSignInAgain: () => setAddView('picker') } : {}),
+        ...(needsOAuthSignIn ? { onSignInAgain: () => updateAddView('picker') } : {}),
         remove: () => Promise.resolve(undefined),
       };
     }
@@ -362,7 +378,7 @@ export function ProvidersSection() {
         ? {
             onSignInAgain: () => {
               if (record.providerId === PROVIDER_CODEX_PRESET.id) {
-                setAddView('codex-sign-in');
+                updateAddView('codex-sign-in');
                 return;
               }
               setConnectError(null);
@@ -416,7 +432,7 @@ export function ProvidersSection() {
           accountHosts={accountHosts}
           providers={providers}
           onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
-          onAddProvider={() => setAddView('picker')}
+          onAddProvider={() => updateAddView('picker')}
         />
       ),
     })),
@@ -476,7 +492,9 @@ export function ProvidersSection() {
               size="sm"
               className="w-full justify-start gap-2 text-content-secondary hover:text-foreground pointer-coarse:h-11 pointer-coarse:min-h-11"
               data-testid="routing-add-provider"
-              onClick={() => setAddView('picker')}
+              onMouseEnter={preloadAddProviderFlow}
+              onFocus={preloadAddProviderFlow}
+              onClick={() => updateAddView('picker')}
             >
               <Plus aria-hidden className="size-4" />
               {t('添加服务商')}
@@ -499,15 +517,19 @@ export function ProvidersSection() {
         </ProviderPanel>
       </div>
       <AccountDialogsHost />
-      <AddProviderFlow
-        teamId={teamId}
-        live={live}
-        view={addView}
-        onViewChange={setAddView}
-        {...(live ? { found: foundImport } : {})}
-        connectError={connectError}
-        onConnectError={setConnectError}
-      />
+      {addFlowMounted && (
+        <Suspense fallback={null}>
+          <AddProviderFlow
+            teamId={teamId}
+            live={live}
+            view={addView}
+            onViewChange={updateAddView}
+            {...(live ? { found: foundImport } : {})}
+            connectError={connectError}
+            onConnectError={setConnectError}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

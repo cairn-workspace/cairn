@@ -62,6 +62,7 @@ export * from './provider.js';
 export * from './provider-model-input.js';
 export * from './provider-preset-data.js';
 export * from './provider-preset-labels.js';
+export { PROVIDER_PRESET_META, type ProviderPresetMeta } from './provider-preset-meta.js';
 export * from './provider-presets.js';
 export * from './push.js';
 export * from './quick-replies.js';

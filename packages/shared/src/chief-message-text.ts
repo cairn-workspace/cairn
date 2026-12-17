@@ -1,5 +1,5 @@
 import { type ChiefNoticeContent, chiefNoticeContentSchema } from './records/message.js';
-import { orchestratedTodoIdOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './records/prompts.js';
+import { orchestratedTodoIdOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './records/prompt-markers.js';
 import { stripSkillRouteSection } from './skill-route.js';
 import { stripTurnContext } from './turn-context.js';
 

@@ -1,8 +1,7 @@
-import { findBracketLinks } from '../linear-text.js';
-import { chiefThreadTitle } from './chief.js';
 import { findHistoryMarker } from './history-marker.js';
 import { PLAN_FILE_NAME } from './plan.js';
 import { parseGithubIssueSourceRef } from './project.js';
+import { TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './prompt-markers.js';
 import type { StepKind } from './step.js';
 import {
   renderTaskText,
@@ -205,7 +204,7 @@ export function appendDecisionsNote(
 export const ANSWERS_CONTINUE_PROMPT =
   'Your questions have been answered; the answers are in this message. Continue the task with them.';
 
-export const TRANSCRIPT_PROMPT_ROW_ID_PREFIX = 'user-';
+export * from './prompt-markers.js';
 
 export function transcriptPromptRowId(stepId: string): string {
   return `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}${stepId}`;
@@ -579,28 +578,6 @@ export function buildOrchestratePrompt(
       ? `\n\n模型：${todo.pinnedModel}（用户指定本任务使用该模型执行，派发时保持钉选）`
       : '';
   return `开始任务 #${todo.seqNum}\n\n编排请求：[#${todo.seqNum}](todo:${todo.id}) —— ${intent}\n\n${source}${machine}${model}`;
-}
-
-export function orchestratedTodoIdOf(prompt: string | null): string | null {
-  const [request] = findBracketLinks(
-    prompt ?? '',
-    {
-      opener: /(?:^|\n)编排请求：\[/,
-      labelEnd: /\]/,
-      head: '](todo:',
-      targetEnd: /[)\s]/,
-    },
-    (label, target) => label !== '' && target !== '',
-  );
-  return request?.target ?? null;
-}
-
-export function orchestrateThreadTitle(title: string): string {
-  return chiefThreadTitle(title);
-}
-
-export function legacyOrchestrateThreadTitle(seqNum: number): string {
-  return chiefThreadTitle(`开始任务 #${seqNum}`);
 }
 
 export function wrappedBy(text: string, head: string, tail: string): boolean {

@@ -9,7 +9,7 @@ export {
   isEvaluatedElement,
   isInterpretedFunction,
 } from './evaluate.js';
-export { parseView, type UiElement, type UiNode, type UiText, type UiValue } from './jsx.js';
+export type { UiElement, UiNode, UiText, UiValue } from './jsx.js';
 export type { PartialView } from './jsx-partial.js';
 export { type StateDeclaration, SurfaceState } from './state.js';
 export {

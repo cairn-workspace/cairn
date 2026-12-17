@@ -11,61 +11,109 @@
  */
 import type { Token } from 'marked';
 import type { DocSegment } from '../fixtures/records.js';
-import { GENUI_INLINE_TAGS } from './catalog.js';
-import { parseView, type UiElement, type UiNode } from './engine/index.js';
+import { GENUI_INLINE_TAGS } from './inline-tags.js';
+import { cleanJsxText } from './jsx-text.js';
 
-function singleInlineElement(node: UiNode): UiElement | undefined {
-  if (node.kind !== 'element' || node.tag !== '#fragment') return undefined;
-  const elements = node.children.filter((child) => child.kind === 'element');
-  if (elements.length !== 1) return undefined;
-  const only = elements[0];
-  return only?.kind === 'element' ? only : undefined;
+const TAG_NAME_RE = /[a-zA-Z][\w.:-]*/y;
+const ATTR_NAME_RE = /[a-zA-Z_$][\w$-]*(?::[a-zA-Z_$][\w$-]*)?/y;
+const WHITESPACE_RE = /\s*/y;
+
+function createEntityLookup(entries: Record<string, string>): Readonly<Record<string, string>> {
+  return Object.freeze(Object.assign(Object.create(null), entries));
 }
 
-function literalProps(element: UiElement): Record<string, unknown> | undefined {
-  if (!GENUI_INLINE_TAGS.has(element.tag)) return undefined;
+const NAMED_ENTITIES: Readonly<Record<string, string>> = createEntityLookup({
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  rarr: '\u2192',
+  larr: '\u2190',
+  copy: '\u00a9',
+  times: '\u00d7',
+});
+
+interface ScannedOpenTag {
+  tag: string;
+  props: Record<string, unknown>;
+  selfClosing: boolean;
+  end: number;
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(
+    /&(?:(amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip|rarr|larr|copy|times)|#(\d+)|#x([0-9a-fA-F]+));/g,
+    (match, named: string | undefined, dec: string | undefined, hex: string | undefined) => {
+      if (named !== undefined) {
+        return Object.hasOwn(NAMED_ENTITIES, named) ? (NAMED_ENTITIES[named] ?? match) : match;
+      }
+      const codePoint =
+        dec !== undefined ? Number.parseInt(dec, 10) : Number.parseInt(hex ?? '', 16);
+      if (!Number.isFinite(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return match;
+      return String.fromCodePoint(codePoint);
+    },
+  );
+}
+
+function scanOpenTag(trimmed: string): ScannedOpenTag | undefined {
+  if (trimmed[0] !== '<') return undefined;
+  TAG_NAME_RE.lastIndex = 1;
+  const tag = TAG_NAME_RE.exec(trimmed)?.[0];
+  if (!tag || !GENUI_INLINE_TAGS.has(tag)) return undefined;
+
+  let i = 1 + tag.length;
   const props: Record<string, unknown> = {};
-  for (const prop of element.props) {
-    if (prop.spread || prop.value.kind !== 'literal') return undefined;
-    props[prop.name] = prop.value.value;
-  }
-  return props;
-}
+  let needSpace = true;
 
-function plainChildrenText(element: UiElement): string | undefined {
-  let out = '';
-  for (const child of element.children) {
-    if (child.kind !== 'text') return undefined;
-    for (const part of child.parts) {
-      if (typeof part !== 'string') return undefined;
-      out += part;
+  while (i < trimmed.length) {
+    WHITESPACE_RE.lastIndex = i;
+    const ws = WHITESPACE_RE.exec(trimmed)?.[0] ?? '';
+    const hadSpace = ws.length > 0;
+    i += ws.length;
+
+    if (trimmed[i] === '/' && trimmed[i + 1] === '>') {
+      return { tag, props, selfClosing: true, end: i + 2 };
     }
-  }
-  return out;
-}
+    if (trimmed[i] === '>') {
+      return { tag, props, selfClosing: false, end: i + 1 };
+    }
+    if (needSpace && !hadSpace) return undefined;
 
-export function parseGenuiInlineTag(
-  source: string,
-): { tag: string; props: Record<string, unknown>; text?: string } | undefined {
-  let element: UiElement | undefined;
-  try {
-    element = singleInlineElement(parseView(source));
-  } catch {
-    element = undefined;
-  }
-  if (!element) return undefined;
-  const props = literalProps(element);
-  if (!props) return undefined;
-  const text = plainChildrenText(element);
-  if (text === undefined) return undefined;
-  return element.children.length > 0
-    ? { tag: element.tag, props, text }
-    : { tag: element.tag, props };
-}
+    ATTR_NAME_RE.lastIndex = i;
+    const attr = ATTR_NAME_RE.exec(trimmed)?.[0];
+    if (!attr) return undefined;
+    i += attr.length;
 
-function parseOpenTag(source: string): { tag: string; props: Record<string, unknown> } | undefined {
-  if (source.includes('/>')) return undefined;
-  return parseGenuiInlineTag(source.replace(/>\s*$/, '/>'));
+    const attrEnd = i;
+    WHITESPACE_RE.lastIndex = attrEnd;
+    const afterAttr = attrEnd + (WHITESPACE_RE.exec(trimmed)?.[0] ?? '').length;
+
+    if (trimmed[afterAttr] !== '=') {
+      props[attr] = true;
+      needSpace = true;
+      continue;
+    }
+    i = afterAttr + 1;
+
+    WHITESPACE_RE.lastIndex = i;
+    i += (WHITESPACE_RE.exec(trimmed)?.[0] ?? '').length;
+
+    const quote = trimmed[i];
+    if (quote !== '"' && quote !== "'") return undefined;
+    const close = trimmed.indexOf(quote, i + 1);
+    if (close === -1) return undefined;
+
+    props[attr] = decodeHtmlEntities(trimmed.slice(i + 1, close));
+    i = close + 1;
+    needSpace = false;
+  }
+
+  return undefined;
 }
 
 function parseCloseTag(source: string): string | undefined {
@@ -73,12 +121,38 @@ function parseCloseTag(source: string): string | undefined {
   return match?.[1];
 }
 
+export function parseGenuiInlineTag(
+  source: string,
+): { tag: string; props: Record<string, unknown>; text?: string } | undefined {
+  const trimmed = source.trim();
+  const open = scanOpenTag(trimmed);
+  if (!open) return undefined;
+  if (open.selfClosing) {
+    return open.end === trimmed.length ? { tag: open.tag, props: open.props } : undefined;
+  }
+  const closeStart = trimmed.indexOf('<', open.end);
+  if (closeStart === -1) return undefined;
+  const rawBody = trimmed.slice(open.end, closeStart);
+  if (/[>{}]/.test(rawBody)) return undefined;
+  if (parseCloseTag(trimmed.slice(closeStart)) !== open.tag) return undefined;
+  const text = cleanJsxText(decodeHtmlEntities(rawBody));
+  if (text === undefined) return { tag: open.tag, props: open.props };
+  return { tag: open.tag, props: open.props, text };
+}
+
+function parseOpenTag(source: string): { tag: string; props: Record<string, unknown> } | undefined {
+  const trimmed = source.trim();
+  const open = scanOpenTag(trimmed);
+  if (!open || open.selfClosing || open.end !== trimmed.length) return undefined;
+  return { tag: open.tag, props: open.props };
+}
+
 export function matchGenuiInlineTokens(
   tokens: readonly Token[],
   index: number,
 ): { segment: DocSegment; consumed: number } | undefined {
   const token = tokens[index];
-  if (!token || token.type !== 'html') return undefined;
+  if (token?.type !== 'html') return undefined;
 
   const selfOrComplete = parseGenuiInlineTag(token.raw);
   if (selfOrComplete) {

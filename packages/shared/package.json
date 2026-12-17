@@ -19,6 +19,7 @@
     "./local-api-command": "./src/node/local-api-command.ts",
     "./github-create-gate": "./src/github-create-gate.ts",
     "./merge-gate": "./src/records/merge-gate.ts",
+    "./provider-preset-meta": "./src/records/provider-preset-meta.ts",
     "./skill-frontmatter": "./src/records/skill-frontmatter.ts",
     "./loopback": "./src/loopback.ts",
     "./otel": "./src/otel.ts",

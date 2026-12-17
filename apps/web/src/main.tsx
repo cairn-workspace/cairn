@@ -77,61 +77,124 @@ function scheduleDeferredBoot(): void {
   );
 }
 
-function mount(): void {
-  void Promise.all([import('react'), import('react-dom/client')]).then(() => {
-    window.setTimeout(() => {
-      void Promise.all([import('react-router'), import('@tanstack/react-query')]).then(() => {
-        window.setTimeout(() => {
-          void import('./api/provider.js').then(() => {
-            window.setTimeout(() => {
-              void Promise.all([import('./App.js'), import('./desktop-shell.js')]).then(
-                ([{ mountApp, router }, desktopShell]) => {
-                  if (
-                    desktopShell.markDesktopShell(
-                      document.documentElement,
-                      navigator.userAgent,
-                      window.location.pathname,
-                    )
-                  ) {
-                    desktopShell.syncDesktopFullScreen(document.documentElement);
-                  }
-                  desktopShell.followDesktopNavigation((path) => void router.navigate(path));
-                  void desktopShell.showPendingRollbackNotice();
-                  window.setTimeout(() => {
-                    void import('./components/ui/button.js').then(() => {
-                      window.setTimeout(() => {
-                        mountApp(rootContainer);
-                        window.setTimeout(scheduleDeferredBoot, 50);
-                        requestAnimationFrame(() => {
-                          requestAnimationFrame(() => {
-                            const boot = document.getElementById('boot');
-                            if (boot === null) return;
-                            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                              boot.remove();
-                              return;
-                            }
-                            boot.style.pointerEvents = 'none';
-                            boot.style.opacity = '0';
-                            window.setTimeout(() => boot.remove(), 240);
-                          });
-                        });
-                      }, 0);
-                    });
-                  }, 0);
-                },
-              );
-            }, 0);
-          });
-        }, 0);
-      });
-    }, 0);
+function dismissBootOverlay(): void {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const boot = document.getElementById('boot');
+      if (boot === null) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        boot.remove();
+        return;
+      }
+      boot.style.pointerEvents = 'none';
+      boot.style.opacity = '0';
+      window.setTimeout(() => boot.remove(), 240);
+    });
   });
 }
 
-if (readStoredLocale(bootStorage) === 'en') {
-  void loadEnDict()
-    .catch((error) => console.debug('cairn: recoverable operation failed', error))
-    .finally(() => window.setTimeout(mount, 0));
-} else {
-  window.setTimeout(mount, 0);
+function isBoardEntryPath(pathname: string): boolean {
+  return (
+    pathname === '/' ||
+    pathname === '/app' ||
+    pathname === '/app/' ||
+    pathname.startsWith('/app/todo')
+  );
 }
+
+function isSettingsEntryPath(pathname: string): boolean {
+  return pathname.startsWith('/app/settings');
+}
+
+function preloadRouteChunks(metaName: string): void {
+  const content = document
+    .querySelector<HTMLMetaElement>(`meta[name="${metaName}"]`)
+    ?.getAttribute('content');
+  if (!content) return;
+  const existing = new Set<string>();
+  for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
+    const href = link.getAttribute('href');
+    if (href) existing.add(href);
+  }
+  for (const href of content.split(',')) {
+    const trimmed = href.trim();
+    if (!trimmed || existing.has(trimmed)) continue;
+    existing.add(trimmed);
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.crossOrigin = '';
+    link.href = trimmed;
+    document.head.appendChild(link);
+  }
+}
+
+function warmRouteModules(): Promise<void> {
+  const pathname = window.location.pathname;
+  if (isBoardEntryPath(pathname)) {
+    return Promise.all([
+      import('./chief/chief-root.js').catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      ),
+      import('./routes/board-page.js').catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      ),
+    ]).then(() => undefined);
+  }
+  if (isSettingsEntryPath(pathname)) {
+    return Promise.all([
+      import('./chief/chief-root.js').catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      ),
+      import('./settings/settings-page.js').catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      ),
+    ]).then(() => undefined);
+  }
+  return Promise.resolve();
+}
+
+function hasPersistedQueryCache(storage: Storage | null): boolean {
+  if (storage === null) return false;
+  try {
+    const raw = storage.getItem('cairn.query-cache.v1');
+    return typeof raw === 'string' && raw.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function mount(): void {
+  const pathname = window.location.pathname;
+  if (isBoardEntryPath(pathname)) {
+    preloadRouteChunks('cairn-preload-board');
+  } else if (isSettingsEntryPath(pathname)) {
+    preloadRouteChunks('cairn-preload-settings');
+  }
+  const enDictReady =
+    readStoredLocale(bootStorage) === 'en'
+      ? loadEnDict().catch((error) => console.debug('cairn: recoverable operation failed', error))
+      : Promise.resolve();
+  const appReady = Promise.all([import('./App.js'), import('./desktop-shell.js'), enDictReady]);
+  const routeReady = warmRouteModules();
+  const bootReady = hasPersistedQueryCache(bootStorage)
+    ? Promise.all([appReady, routeReady]).then(([ready]) => ready)
+    : appReady;
+  void bootReady.then(([{ mountApp, router }, desktopShell]) => {
+    if (
+      desktopShell.markDesktopShell(
+        document.documentElement,
+        navigator.userAgent,
+        window.location.pathname,
+      )
+    ) {
+      desktopShell.syncDesktopFullScreen(document.documentElement);
+    }
+    desktopShell.followDesktopNavigation((path) => void router.navigate(path));
+    void desktopShell.showPendingRollbackNotice();
+    mountApp(rootContainer);
+    window.setTimeout(scheduleDeferredBoot, 1_500);
+    dismissBootOverlay();
+  });
+}
+
+mount();

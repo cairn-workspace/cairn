@@ -9,8 +9,9 @@
  * synchronous, single-stepped and budgeted, so a hostile or broken program
  * fails with a diagnostic instead of hanging the renderer.
  */
+import { cleanJsxText } from '../jsx-text.js';
 import { GenuiError } from './errors.js';
-import { cleanJsxText, jsxName } from './jsx.js';
+import { jsxName } from './jsx.js';
 
 /** Loose ESTree node; field access goes through the `field()` helper. */
 export interface AstNode {

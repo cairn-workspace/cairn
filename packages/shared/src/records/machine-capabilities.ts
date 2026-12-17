@@ -1,6 +1,4 @@
-import semver from 'semver';
 import { z } from 'zod';
-import { isHotStampRunnerVersion } from '../desktop-shell.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
@@ -577,72 +575,8 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   };
 }
 
-/**
- * Bump both together whenever the machine wire changes: the server then refuses new work
- * for older runners instead of letting them drop frames they do not understand.
- */
-export const RUNNER_PROTOCOL_VERSION = 6;
-/**
- * Protocol 5 runners follow the server-owned run epoch and send `runEpoch` and `requestId` on
- * every session report; a protocol 4 runner bumps epochs itself and omits both, so the server
- * would reject its reports. The floor is 5: such a runner is told to update instead of taking
- * work it cannot finish.
- */
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;
-/** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
-export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
-
-export function runnerProtocolOf(
-  capabilities: Pick<MachineCapabilities, 'runnerProtocolVersion'> | null | undefined,
-): number {
-  return capabilities?.runnerProtocolVersion ?? 0;
-}
-
-export function runnerOutOfWindow(
-  capabilities: MachineCapabilities | null | undefined,
-  floor: number,
-): boolean {
-  return runnerProtocolOf(capabilities) < floor;
-}
-
-export function runnerNeedsUpdate(capabilities: MachineCapabilities | null | undefined): boolean {
-  return capabilities != null && runnerProtocolOf(capabilities) < RUNNER_PROTOCOL_VERSION;
-}
-
-export function runnerNeedsVersionUpdate(
-  capabilities:
-    | Pick<
-        MachineCapabilities,
-        'runnerProtocolVersion' | 'runnerReleaseVersion' | 'runnerAutoUpdate'
-      >
-    | null
-    | undefined,
-  targetVersion: string | null | undefined,
-): boolean {
-  if (capabilities == null) return false;
-  if (runnerProtocolOf(capabilities) < RUNNER_PROTOCOL_VERSION) return true;
-  if (targetVersion == null) return false;
-  const parsedTarget = semver.valid(targetVersion);
-  if (parsedTarget === null || parsedTarget === '0.0.0') return false;
-  const current = capabilities.runnerReleaseVersion;
-  if (current === undefined) {
-    return (
-      capabilities.runnerAutoUpdate?.supported === true &&
-      capabilities.runnerAutoUpdate.state !== 'unsupported'
-    );
-  }
-  const parsedCurrent = semver.valid(current);
-  if (parsedCurrent === null || parsedCurrent === '0.0.0') {
-    return (
-      capabilities.runnerAutoUpdate?.supported === true &&
-      capabilities.runnerAutoUpdate.state !== 'unsupported'
-    );
-  }
-  if (isHotStampRunnerVersion(parsedCurrent) && !isHotStampRunnerVersion(parsedTarget)) {
-    return true;
-  }
-  return semver.lt(parsedCurrent, parsedTarget);
-}
+export * from './runner-protocol.js';
+export * from './runner-version.js';
 
 export function runsLegacyMacSandbox(
   capabilities: Pick<MachineCapabilities, 'osPlatform' | 'confinement'> | null | undefined,

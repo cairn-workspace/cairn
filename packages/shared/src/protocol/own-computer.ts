@@ -4,17 +4,7 @@ import { OWN_BROWSER_TOOL, OWN_BROWSER_TOOL_DEF } from './own-browser.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
 import { WORKSPACE_FILE_CWD } from './workspace-file.js';
 
-export const OWN_COMPUTER_TOOL_NAMES = [
-  'user_computer_shell',
-  'user_computer_observe',
-  'user_computer_act',
-  OWN_BROWSER_TOOL,
-] as const;
-export type OwnComputerTool = (typeof OWN_COMPUTER_TOOL_NAMES)[number];
-
-export function isOwnComputerTool(tool: string): tool is OwnComputerTool {
-  return (OWN_COMPUTER_TOOL_NAMES as readonly string[]).includes(tool);
-}
+export * from './own-computer-names.js';
 
 const RM_TARGET = String.raw`(?:\/|\/\*|~|~\/|~\/\*|\$HOME|\$HOME\/|\$HOME\/\*|\$\{HOME\}|\$\{HOME\}\/|\$\{HOME\}\/\*|\/Users|\/Users\/|\/Users\/\*|\/Users\/[^\/\s;&|]+\/?\*?|\/System|\/System\/|\/Library|\/Library\/|\/Applications\/?)`;
 

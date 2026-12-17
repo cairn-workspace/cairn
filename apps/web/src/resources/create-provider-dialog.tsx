@@ -1,20 +1,22 @@
 import {
   type AccountVendor,
   isValidProviderBaseUrl,
+  type ProbeProviderModelsRequest,
+  type ProbeProviderModelsResult,
+  type ProviderFailure,
+} from '@cairn/shared';
+import {
   OAUTH_FAMILIES,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
-  PROVIDER_PRESET_DEFAULTS,
   PROVIDER_PRESET_GROUP,
   PROVIDER_PRESET_IDS,
   PROVIDER_PRESET_LABELS,
+  PROVIDER_PRESET_META,
   PROVIDER_XAI_PRESET,
-  type ProbeProviderModelsRequest,
-  type ProbeProviderModelsResult,
   type ProviderApi,
-  type ProviderFailure,
   type ProviderModel,
-} from '@cairn/shared';
+} from '@cairn/shared/provider-preset-meta';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
@@ -125,14 +127,23 @@ type ProbeState =
 
 const PROBE_DEBOUNCE_MS = 500;
 
+const presetMetaOf = (id: string) =>
+  Object.hasOwn(PROVIDER_PRESET_META, id) ? PROVIDER_PRESET_META[id] : undefined;
+
 function simulateProbe(presetId: string, apiKey: string): ProbeProviderModelsResult {
   if (apiKey.length < 8) {
     return { status: 'failed', failure: 'auth', httpStatus: 401, detail: 'Invalid API key' };
   }
-  const known = PROVIDER_PRESET_DEFAULTS[presetId]?.models ?? [];
+  const preset = presetMetaOf(presetId);
+  const models =
+    preset === undefined
+      ? []
+      : preset.picks.length > 0
+        ? preset.picks.map((id) => ({ id, name: id }))
+        : [{ id: `${presetId}-default`, name: `${presetId}-default` }];
   return {
     status: 'ok',
-    models: known.map((model) => ({ id: model.id, name: model.name })),
+    models,
     detail: null,
   };
 }
@@ -271,7 +282,7 @@ export function CreateProviderDialog({
   const baseUrlHasPlaceholder = BASE_URL_PLACEHOLDER.test(baseUrl);
   const baseUrlValid = isValidProviderBaseUrl(baseUrl);
   const baseUrlInvalid = baseUrl.trim() !== '' && !baseUrlHasPlaceholder && !baseUrlValid;
-  const presetDefaults = preset === null ? undefined : PROVIDER_PRESET_DEFAULTS[preset.id];
+  const presetDefaults = preset === null ? undefined : presetMetaOf(preset.id);
   const ready =
     preset !== null
       ? label.trim() !== '' && baseUrlValid && probe.phase === 'ok' && modelIds.length > 0
@@ -342,7 +353,7 @@ export function CreateProviderDialog({
   );
 
   const enterForm = (entry: { id: string; label: string } | null) => {
-    const defaults = entry === null ? undefined : PROVIDER_PRESET_DEFAULTS[entry.id];
+    const defaults = entry === null ? undefined : presetMetaOf(entry.id);
     setPreset(entry);
     setProviderId(entry?.id ?? '');
     setIdEdited(entry !== null);
@@ -351,7 +362,7 @@ export function CreateProviderDialog({
     setApi(defaults?.api ?? 'openai-completions');
     setApiKey('');
     setAuthHeader(defaults?.authHeader ?? true);
-    setCatalog(defaults?.models ?? []);
+    setCatalog([]);
     setModelIds([]);
     setConnectionOpen(false);
     setProbe({ phase: 'idle' });
@@ -392,7 +403,7 @@ export function CreateProviderDialog({
             setModelIds([]);
             return;
           }
-          const models = mergeProbeModels(answer.models, presetDefaults?.models ?? []);
+          const models = mergeProbeModels(answer.models, []);
           setCatalog(models);
           setModelIds(autoSelectedModelIds(models, presetDefaults?.picks ?? []));
           setProbe({

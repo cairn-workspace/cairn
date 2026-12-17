@@ -5,67 +5,8 @@
  */
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { cn } from 'cn';
-import {
-  AlertCircle,
-  AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Bell,
-  Calendar,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  CircleCheck,
-  CircleX,
-  Clock,
-  Code,
-  Copy,
-  Download,
-  ExternalLink,
-  File,
-  FileText,
-  Folder,
-  Globe,
-  HelpCircle,
-  Info,
-  Link,
-  Loader2,
-  type LucideIcon,
-  Mail,
-  MessageSquare,
-  Minus,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  Settings,
-  Sparkles,
-  Square,
-  Star,
-  Terminal,
-  Trash2,
-  Upload,
-  User,
-  Wrench,
-  X,
-  Zap,
-} from 'lucide-react';
-import dynamicIconImports from 'lucide-react/dynamicIconImports.mjs';
-import {
-  type ComponentType,
-  createElement,
-  Fragment,
-  lazy,
-  type ReactNode,
-  Suspense,
-  type SVGProps,
-  useId,
-} from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { createElement, Fragment, type ReactNode, type SVGProps, useId } from 'react';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Card } from '../components/ui/card.js';
@@ -82,6 +23,7 @@ import { Separator } from '../components/ui/separator.js';
 import { Switch } from '../components/ui/switch.js';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 import { useI18n } from '../i18n/provider.js';
+import { SYNC_ICONS } from './icons.js';
 
 export type GenuiProps = Record<string, unknown> & { children?: ReactNode };
 export type GenuiRenderer = (props: GenuiProps) => ReactNode;
@@ -94,60 +36,7 @@ const fn =
   (...args: unknown[]) =>
     typeof v === 'function' ? (v as (...a: unknown[]) => unknown)(...args) : undefined;
 
-type DynamicIconName = keyof typeof dynamicIconImports;
-type ResolvedIcon = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
-
-const SYNC_ICONS: Record<string, LucideIcon> = {
-  'alert-circle': AlertCircle,
-  'alert-triangle': AlertTriangle,
-  'arrow-down': ArrowDown,
-  'arrow-left': ArrowLeft,
-  'arrow-right': ArrowRight,
-  'arrow-up': ArrowUp,
-  bell: Bell,
-  calendar: Calendar,
-  check: Check,
-  'check-circle-2': CheckCircle2,
-  'chevron-down': ChevronDown,
-  'chevron-left': ChevronLeft,
-  'chevron-right': ChevronRight,
-  'chevron-up': ChevronUp,
-  'circle-check': CircleCheck,
-  'circle-x': CircleX,
-  clock: Clock,
-  code: Code,
-  copy: Copy,
-  download: Download,
-  'external-link': ExternalLink,
-  file: File,
-  'file-text': FileText,
-  folder: Folder,
-  globe: Globe,
-  'help-circle': HelpCircle,
-  info: Info,
-  link: Link,
-  'loader-2': Loader2,
-  mail: Mail,
-  'message-square': MessageSquare,
-  minus: Minus,
-  play: Play,
-  plus: Plus,
-  'refresh-cw': RefreshCw,
-  search: Search,
-  settings: Settings,
-  sparkles: Sparkles,
-  square: Square,
-  star: Star,
-  terminal: Terminal,
-  'trash-2': Trash2,
-  upload: Upload,
-  user: User,
-  wrench: Wrench,
-  x: X,
-  zap: Zap,
-};
-
-const lazyIconCache = new Map<string, ResolvedIcon>();
+type ResolvedIcon = LucideIcon;
 
 function candidateKeys(name: string): string[] {
   const normalized = name.trim().toLowerCase();
@@ -163,19 +52,11 @@ function candidateKeys(name: string): string[] {
 // lucide-react 1.x dropped deprecated aliases like `x-circle` (now `circle-x`);
 // models still write the old kebab names, so retry with rotated segments.
 export function resolveIcon(name: string): ResolvedIcon | undefined {
-  const keys = candidateKeys(name);
-  for (const key of keys) {
-    const sync = SYNC_ICONS[key];
-    if (sync) return sync;
-  }
-  for (const key of keys) {
-    if (!Object.hasOwn(dynamicIconImports, key)) continue;
-    const cached = lazyIconCache.get(key);
-    if (cached) return cached;
-    const loader = dynamicIconImports[key as DynamicIconName];
-    const LazyIcon = lazy(loader);
-    lazyIconCache.set(key, LazyIcon);
-    return LazyIcon;
+  for (const key of candidateKeys(name)) {
+    if (Object.hasOwn(SYNC_ICONS, key)) {
+      const sync = SYNC_ICONS[key];
+      if (sync) return sync;
+    }
   }
   return undefined;
 }
@@ -768,9 +649,7 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
                 : 'text-muted-foreground';
     return Icon ? (
       <span className={cn('inline-flex shrink-0 align-[-0.125em]', toneCls)}>
-        <Suspense fallback={<span className="inline-block" style={{ width: px, height: px }} />}>
-          <Icon size={px} aria-hidden />
-        </Suspense>
+        <Icon size={px} aria-hidden />
       </span>
     ) : null;
   },
@@ -836,9 +715,3 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
   'svg:text': svgElement('text', SVG_TEXT),
   'svg:tspan': svgElement('tspan', SVG_TEXT),
 };
-
-/**
- * Tags allowed outside a `genui` fence as inline markdown elements. They are
- * leaf, presentational, and take literal props only — no state, no events.
- */
-export const GENUI_INLINE_TAGS: ReadonlySet<string> = new Set(['Icon', 'Badge']);
