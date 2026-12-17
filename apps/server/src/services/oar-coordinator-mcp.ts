@@ -1291,8 +1291,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'start: false records a new task; this todo already exists. Call dispatch_task with its todoId and no start flag to run it.',
             );
           }
+          const recordPrompt = rawPrompt ?? rawBriefing;
+          if (recordPrompt === undefined) {
+            throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
+          }
           return recordTodoWithoutStarting(deps, {
-            prompt,
+            prompt: recordPrompt,
             title,
             projectId: str(args, 'projectId'),
           });

@@ -361,7 +361,7 @@ describe('coordinator list_tasks', () => {
       }).find((entry) => entry.name === 'machine_browser_navigate')?.description;
     const before = describe();
     expect(before).toBe(
-      'Open a URL. Machines: laptop. Call list_tasks to see which are online now.',
+      'ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). Open a URL. Machines: laptop. Call list_tasks to see which are online now.',
     );
     h.s.db.update(machine).set({ online: false }).where(eq(machine.id, h.laptop)).run();
     expect(describe()).toBe(before);
