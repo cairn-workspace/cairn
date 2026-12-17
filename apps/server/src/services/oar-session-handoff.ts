@@ -7,7 +7,6 @@ import {
   redactSecrets,
   type SecretBox,
   type StreamRecord,
-  type TodoRecord,
   type TopModel,
   thinkingLevelSchema,
   topModelSchema,
@@ -38,6 +37,7 @@ import {
 import { getModelSources } from './providers.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { profileForStep } from './routing-rules.js';
+import { getTodo } from './todo-read.js';
 
 export const oarHandoffRequestSchema = z.object({
   /** Optional runner retarget (another configured runtime/profile); defaults to the session's runner. */
@@ -586,9 +586,9 @@ export async function handoffOarSession(
     pendingModelSwitchEpoch: undefined,
   });
   if (linkedTodoRow !== undefined) {
-    const refreshedTodo = deps.db.select().from(todo).where(eq(todo.id, linkedTodoRow.id)).get();
-    if (refreshedTodo !== undefined) {
-      deps.hub.publishTodoDoc(deps.teamId, refreshedTodo as unknown as TodoRecord);
+    const refreshedTodo = getTodo({ db: deps.db }, linkedTodoRow.id);
+    if (refreshedTodo !== null) {
+      deps.hub.publishTodoDoc(deps.teamId, refreshedTodo);
     }
   }
   deps.machineHub.sendToMachine(runner.id, committed.eventPlan.event);

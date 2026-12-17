@@ -1,9 +1,11 @@
+import { join } from 'node:path';
 import type { MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { chiefThread, machine, provider } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import type { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
+import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () => {
@@ -75,11 +77,20 @@ describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () 
       })
       .run();
 
-    const switchModelOrEffort = vi.fn(async () => ({ mode: 'restarted' as const }));
-    s.ctx.oarCoordinatorSupervisor = {
-      hasSession: (tid: string) => tid === threadId,
-      switchModelOrEffort,
-    } as unknown as OarCoordinatorSupervisor;
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store: oarStreamStoreOf(s.ctx),
+      streamsDir: join(s.homeDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      dataDir: s.dataDir,
+      machineHub: s.machineHub,
+    });
+    vi.spyOn(supervisor, 'hasSession').mockImplementation((tid) => tid === threadId);
+    const switchModelOrEffort = vi
+      .spyOn(supervisor, 'switchModelOrEffort')
+      .mockResolvedValue({ ok: true, mode: 'cold_reopen' });
+    s.ctx.oarCoordinatorSupervisor = supervisor;
 
     const nativeRes = await req(
       s.app,
@@ -90,7 +101,7 @@ describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () 
       },
     );
     expect(nativeRes.status).toBe(200);
-    expect(await nativeRes.json()).toMatchObject({ switchMode: 'restarted' });
+    expect(await nativeRes.json()).toMatchObject({ switchMode: 'cold_reopen' });
     expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
       runtime: 'codebuddy',
       model: 'codebuddy/hy4flash-free',
@@ -108,7 +119,7 @@ describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () 
       },
     );
     expect(piRes.status).toBe(200);
-    expect(await piRes.json()).toMatchObject({ switchMode: 'restarted' });
+    expect(await piRes.json()).toMatchObject({ switchMode: 'cold_reopen' });
     expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
       runtime: 'pi',
       model: 'relay-acp/gpt-custom',
