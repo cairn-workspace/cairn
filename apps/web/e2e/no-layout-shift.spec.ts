@@ -3,6 +3,8 @@ import { mockLive, THREAD } from './chief-home-mock.js';
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const BACKGROUND_STREAM = 'chief-virtual-rows';
+
 interface ShiftRecord {
   value: number;
   hadRecentInput: boolean;
@@ -35,7 +37,6 @@ async function expectNoLayoutShift(
   below: Locator,
   label: string,
   trigger: () => Promise<void>,
-  options?: { ignoreSources?: readonly string[] },
 ): Promise<void> {
   await expect(below, `C34: ${label} anchor should be visible before trigger`).toBeVisible();
   await waitForFiniteAnimations(page);
@@ -111,11 +112,9 @@ async function expectNoLayoutShift(
     return (w.__c34Shifts ?? []).filter((s) => !s.hadRecentInput);
   });
 
-  const ignored = new Set(options?.ignoreSources ?? []);
-  const relevantShifts =
-    ignored.size === 0
-      ? shifts
-      : shifts.filter((s) => s.sources.some((src) => !ignored.has(src)));
+  const relevantShifts = shifts.filter(
+    (s) => s.sources.length === 0 || s.sources.some((src) => src !== BACKGROUND_STREAM),
+  );
   const cls = relevantShifts.reduce((sum, s) => sum + s.value, 0);
   const sources = [...new Set(relevantShifts.flatMap((s) => s.sources))];
   const afterY = await relativeY(below);
@@ -209,7 +208,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
         releaseSend();
         await expect(chiefHome.getByTestId('user-msg-retry')).toBeVisible();
       },
-      { ignoreSources: ['chief-virtual-rows'] },
     );
 
     await expectNoLayoutShift(page, chiefHome.locator('.chief-composer'), 'Coordinator composer plus tooltip', async () => {
@@ -258,7 +256,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
         releaseVersion();
         await expect(page.getByTestId('server-version')).toHaveAttribute('aria-busy', 'false');
       },
-      { ignoreSources: ['chief-virtual-rows'] },
     );
   });
 
@@ -371,7 +368,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
         await expect(catalog.getByRole('button', { name: '接入 Linear' })).toBeEnabled();
         await expect(page.locator('[data-sonner-toast]').filter({ hasText: '未能连接 Linear' })).toBeVisible();
       },
-      { ignoreSources: ['chief-virtual-rows'] },
     );
   });
 

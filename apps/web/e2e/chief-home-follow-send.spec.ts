@@ -123,6 +123,21 @@ test('messages show their actions on hover, including the newest reply', async (
 
 const gapToBottom = (page: Page) =>
   viewport(page).evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
+const heightSettled = (page: Page) =>
+  viewport(page).evaluate(
+    (node) =>
+      new Promise<void>((resolve) => {
+        let last = -1;
+        let still = 0;
+        const tick = () => {
+          still = node.scrollHeight === last ? still + 1 : 0;
+          last = node.scrollHeight;
+          if (still >= 3) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
 const streamUrl = `/api/conversations/${THREAD.id}/stream`;
 const emit = (page: Page, ev: unknown) =>
   page.evaluate(
@@ -185,6 +200,7 @@ test('scrolling up stops following, and the jump button resumes it', async ({ pa
   await viewport(page).hover();
   await page.mouse.wheel(0, -700);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
+  await heightSettled(page);
   const parked = await gapToBottom(page);
   for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
@@ -200,6 +216,7 @@ test('scrolling up stops following, and the jump button resumes it', async ({ pa
   await viewport(page).hover();
   await page.mouse.wheel(0, -700);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
+  await heightSettled(page);
   const parkedAfterJump = await gapToBottom(page);
   await landReply(page, history, paragraph(5));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parkedAfterJump);
@@ -232,9 +249,7 @@ test.describe('touch', () => {
     for (let step = 1; step <= 10; step++) await touch('touchMove', x, y + step * 30);
     await touch('touchEnd');
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(100);
-    await viewport(page).evaluate(
-      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
-    );
+    await heightSettled(page);
     const parked = await gapToBottom(page);
     for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
@@ -250,21 +265,20 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
   await viewport(page).evaluate(
-    async (node, [u, message]) => {
-      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    (node, [u, message]) => {
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
       window.__es.find((es) => es.url.includes(u))?.emit({ type: 'message', message });
-      await frame();
-      await frame();
-      node.scrollTop -= 700;
-      node.dispatchEvent(new Event('scroll'));
     },
     [streamUrl, { id: 'reply-race', role: 'assistant', content: paragraph(1), createdAt: 20_000 }] as const,
   );
+  await expect(row(page, paragraph(1).trim())).toBeVisible();
+  await heightSettled(page);
+  await viewport(page).evaluate((node) => {
+    node.scrollTop -= 700;
+    node.dispatchEvent(new Event('scroll'));
+  });
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
-  await viewport(page).evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
-  );
+  await heightSettled(page);
   const parked = await gapToBottom(page);
   for (let n = 2; n < 5; n++) await landReply(page, history, paragraph(n));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);

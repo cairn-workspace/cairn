@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
 
@@ -20,6 +20,16 @@ async function dropFiles(page: Page, selector: string, files: { name: string; ty
     },
     { selector, files },
   );
+}
+
+async function expectInsideRight(inner: Locator, outer: Locator) {
+  await expect
+    .poll(async () => {
+      const box = await inner.boundingBox();
+      const outerBox = await outer.boundingBox();
+      return (box?.x ?? 0) + (box?.width ?? 0) - ((outerBox?.x ?? 0) + (outerBox?.width ?? 0));
+    })
+    .toBeLessThanOrEqual(0);
 }
 
 test('a sent attachment is a 122px card with its type icon that opens the artifact panel', async ({
@@ -88,11 +98,7 @@ test('the artifact panel deep-links, copies the text, downloads with the name an
   const viewer = panel.getByTestId('file-preview-text');
   await expect(viewer.locator('[data-slot="file-line"]')).toHaveCount(240);
   await expect(viewer).toContainText('expected 112, received 122');
-  const box = await viewer.boundingBox();
-  const panelBox = await panel.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-    (panelBox?.x ?? 0) + (panelBox?.width ?? 0),
-  );
+  await expectInsideRight(viewer, panel);
 
   const copy = panel.getByTestId('artifact-copy');
   await copy.hover();
@@ -129,11 +135,7 @@ test('a Markdown file renders as a document, the toggle shows the source and cop
   const link = rendered.getByRole('link', { name: '发布流程' });
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(panel.getByTestId('file-preview-text')).toHaveCount(0);
-  const box = await rendered.boundingBox();
-  const panelBox = await panel.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-    (panelBox?.x ?? 0) + (panelBox?.width ?? 0),
-  );
+  await expectInsideRight(rendered, panel);
 
   await panel.getByTestId('artifact-copy').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -168,10 +170,16 @@ test('the artifact panel shows images fitted and a quiet download state for othe
   const image = panel.getByTestId('file-preview-image');
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(960);
-  const imageBox = await image.boundingBox();
-  const panelBox = await panel.boundingBox();
-  expect(imageBox?.width ?? 0).toBeLessThanOrEqual(panelBox?.width ?? 0);
-  expect(imageBox?.height ?? 0).toBeLessThanOrEqual(panelBox?.height ?? 0);
+  await expect
+    .poll(async () => {
+      const imageBox = await image.boundingBox();
+      const panelBox = await panel.boundingBox();
+      return (
+        (imageBox?.width ?? 0) <= (panelBox?.width ?? 0) &&
+        (imageBox?.height ?? 0) <= (panelBox?.height ?? 0)
+      );
+    })
+    .toBe(true);
   await expect(page.getByTestId('artifact-copy')).toHaveCount(0);
 
   await page.goto(
