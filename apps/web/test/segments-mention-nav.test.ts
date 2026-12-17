@@ -189,4 +189,70 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       expect(markup, text).not.toContain('task-mention');
     }
   });
+
+  test('quoted or bold exact task titles in prose link straight to that task', () => {
+    const glances = new Map<string, TodoGlance>([
+      ['t-fix', { phase: 'building', phaseAt: 200, seq: 12, title: '排查并修复登录弹窗闪烁' }],
+      ['t-short', { phase: 'building', phaseAt: 100, seq: 13, title: '测试' }],
+      ['t-ci', { phase: 'building', phaseAt: 100, seq: 15, title: 'CI' }],
+      ['t-internal', { phase: 'building', phaseAt: 300, seq: 14, title: '内部研究卡顿', internal: true }],
+    ]);
+
+    for (const text of [
+      '已派发「排查并修复登录弹窗闪烁」，正在排查。',
+      '已派发“排查并修复登录弹窗闪烁”，正在排查。',
+      '已派发"排查并修复登录弹窗闪烁"，正在排查。',
+      '已派发《排查并修复登录弹窗闪烁》，正在排查。',
+      '已派发 **排查并修复登录弹窗闪烁**，正在排查。',
+      '已派发 **「排查并修复登录弹窗闪烁」**，正在排查。',
+      '已派发 **任务 #12**，正在排查。',
+    ]) {
+      const markup = page(createElement(ChatMarkdown, { text }), glances);
+      expect(markup, text).toContain('data-slot="task-mention"');
+      expect(markup, text).toMatch(/<a [^>]*href="\/app\?thread=t-fix"/);
+    }
+
+    for (const text of [
+      '未加引号的 排查并修复登录弹窗闪烁 不强行替换。',
+      '短中文词「测试」和 **测试** 不自动关联。',
+      '短英文词 "CI" 和 **CI** 不自动关联。',
+      '内部任务「内部研究卡顿」不自动关联。',
+      '「不存在的任务标题」保持纯文本。',
+    ]) {
+      const markup = page(createElement(ChatMarkdown, { text }), glances);
+      expect(markup, text).not.toContain('task-mention');
+    }
+  });
+
+  test('duplicate task titles resolve to the most recently active task', () => {
+    const glances = new Map<string, TodoGlance>([
+      ['t-old', { phase: 'failed', phaseAt: 100, seq: 1, title: '排查并修复' }],
+      ['t-new', { phase: 'building', phaseAt: 500, seq: 2, title: '排查并修复' }],
+    ]);
+    const markup = page(createElement(ChatMarkdown, { text: '正在处理「排查并修复」。' }), glances);
+    expect(markup).toMatch(/<a [^>]*href="\/app\?thread=t-new"/);
+    expect(markup).toMatch(/<a [^>]*data-phase="building"/);
+  });
+
+  test('internal markdown links targeting a task thread or task pane render as task mentions', () => {
+    for (const text of [
+      '查看 [排查并修复](/app?thread=t7) 的进度。',
+      '查看 [排查并修复](/app?pane=tasks&task=t7) 的进度。',
+    ]) {
+      const markup = page(createElement(ChatMarkdown, { text }), KNOWN);
+      expect(markup, text).toContain('data-slot="task-mention"');
+      expect(markup, text).toMatch(/<a [^>]*href="\/app\?thread=t7"/);
+      expect(plain(markup)).toContain('查看 排查并修复 的进度。');
+    }
+
+    for (const text of [
+      '打开 [报告](/app?thread=t7&artifact=report.html)。',
+      '查看 [执行机](/app?pane=machines&thread=t7)。',
+      '查看 [改动](/app?thread=t7&view=changes)。',
+    ]) {
+      const markup = page(createElement(ChatMarkdown, { text }), KNOWN);
+      expect(markup, text).not.toContain('data-slot="task-mention"');
+      expect(markup, text).toContain('<a ');
+    }
+  });
 });

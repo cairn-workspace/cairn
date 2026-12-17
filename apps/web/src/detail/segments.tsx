@@ -95,6 +95,104 @@ const TASK_NUMBER = /((?:任务|\btask)\s*)?#(\d+)/gi;
 const NOT_A_TASK_NUMBER = /(?:[\w/]|\b(?:PR|issue|pull)\s*)$/i;
 const TITLE_QUOTES: Record<string, string> = { '「': '」', '“': '”', '"': '"', '《': '》' };
 const PAREN_CLOSE: Record<string, string> = { '（': '）', '(': ')' };
+const QUOTED_TITLE =
+  /「([^「」\n]{2,120})」|“([^“”\n]{2,120})”|"([^"\n]{2,120})"|《([^《》\n]{2,120})》/g;
+const HAS_TITLE_QUOTE = /[「“"《]/;
+const HAS_CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const TASK_ID_RE = /^[A-Za-z0-9_-]+$/;
+const NON_TASK_HREF_PARAMS = ['artifact', 'view', 'trace', 'run', 'step', 'jump', 'message'];
+const ACTIVE_PHASES: ReadonlySet<Phase> = new Set([
+  'todo',
+  'queued',
+  'planning',
+  'building',
+  'confirm',
+  'needs_input',
+]);
+const titleIndexCache = new WeakMap<
+  ReadonlyMap<string, TodoGlance>,
+  Map<string, [string, TodoGlance]>
+>();
+
+function normalizeTaskTitle(title: string): string {
+  return title.trim().toLowerCase();
+}
+
+function isAutoLinkableTitle(key: string): boolean {
+  return HAS_CJK.test(key) ? [...key].length >= 3 : key.length >= 4;
+}
+
+function isPreferredGlance(candidate: TodoGlance, existing: TodoGlance): boolean {
+  const candidateAt = candidate.phaseAt ?? 0;
+  const existingAt = existing.phaseAt ?? 0;
+  if (candidateAt !== existingAt) return candidateAt > existingAt;
+  return ACTIVE_PHASES.has(candidate.phase) && !ACTIVE_PHASES.has(existing.phase);
+}
+
+function taskTitleIndex(
+  glances: ReadonlyMap<string, TodoGlance>,
+): Map<string, [string, TodoGlance]> {
+  const cached = titleIndexCache.get(glances);
+  if (cached !== undefined) return cached;
+  const byTitle = new Map<string, [string, TodoGlance]>();
+  for (const entry of glances) {
+    const [, glance] = entry;
+    if (glance.internal === true || glance.title === undefined) continue;
+    const key = normalizeTaskTitle(glance.title);
+    if (!isAutoLinkableTitle(key)) continue;
+    const existing = byTitle.get(key);
+    if (existing === undefined || isPreferredGlance(glance, existing[1])) {
+      byTitle.set(key, entry);
+    }
+  }
+  titleIndexCache.set(glances, byTitle);
+  return byTitle;
+}
+
+function linkQuotedTitlesInText(
+  text: string,
+  byTitle: ReadonlyMap<string, [string, TodoGlance]>,
+): DocSegment[] | null {
+  if (byTitle.size === 0) return null;
+  const out: DocSegment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(QUOTED_TITLE)) {
+    const inner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
+    const known = byTitle.get(inner.toLowerCase());
+    if (known === undefined || match.index < cursor) continue;
+    const [todoId, glance] = known;
+    if (match.index > cursor) out.push({ text: text.slice(cursor, match.index) });
+    out.push({
+      text: glance.title ?? inner,
+      style: 'mention',
+      mentionKind: 'todo',
+      mentionId: todoId,
+    });
+    cursor = match.index + match[0].length;
+  }
+  if (out.length === 0) return null;
+  if (cursor < text.length) out.push({ text: text.slice(cursor) });
+  return out;
+}
+
+function todoIdFromInternalHref(href: string | undefined): string | null {
+  if (href === undefined || !href.startsWith('/app')) return null;
+  try {
+    const parsed = new URL(href, 'http://cairn.local');
+    if (parsed.pathname !== '/app') return null;
+    for (const param of NON_TASK_HREF_PARAMS) {
+      if (parsed.searchParams.has(param)) return null;
+    }
+    const pane = parsed.searchParams.get('pane');
+    if (pane !== null && pane !== 'tasks') return null;
+    const thread = parsed.searchParams.get('thread');
+    const task = pane === 'tasks' ? parsed.searchParams.get('task') : null;
+    const candidate = thread ?? task;
+    return candidate !== null && TASK_ID_RE.test(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
 
 function titleAfter(text: string, title: string): number | null {
   const lead = /^\s*/.exec(text)?.[0].length ?? 0;
@@ -403,14 +501,60 @@ function breakTokens(text: string): ReactNode {
   );
 }
 
+function linkTaskReferences(
+  text: string,
+  glances: ReadonlyMap<string, TodoGlance>,
+  matchBareTitle: boolean,
+): DocSegment[] | null {
+  if (matchBareTitle) {
+    const trimmed = text.trim();
+    const exact = taskTitleIndex(glances).get(trimmed.toLowerCase());
+    if (exact !== undefined) {
+      const lead = text.indexOf(trimmed);
+      const trail = lead + trimmed.length;
+      const out: DocSegment[] = [];
+      if (lead > 0) out.push({ text: text.slice(0, lead) });
+      out.push({
+        text: exact[1].title ?? trimmed,
+        style: 'mention',
+        mentionKind: 'todo',
+        mentionId: exact[0],
+      });
+      if (trail < text.length) out.push({ text: text.slice(trail) });
+      return out;
+    }
+  }
+  const byNumber = linkTaskNumbers(text, glances);
+  if (!HAS_TITLE_QUOTE.test(text)) return byNumber;
+  const byTitle = taskTitleIndex(glances);
+  const base: DocSegment[] = byNumber ?? [{ text }];
+  let changed = byNumber !== null;
+  const out: DocSegment[] = [];
+  for (const part of base) {
+    if (part.style === 'mention') {
+      out.push(part);
+      continue;
+    }
+    const quoted = linkQuotedTitlesInText(part.text, byTitle);
+    if (quoted !== null) {
+      changed = true;
+      out.push(...quoted);
+    } else {
+      out.push(part);
+    }
+  }
+  return changed ? out : null;
+}
+
 function withTaskLinks(
   text: string,
   glances: ReadonlyMap<string, TodoGlance> | null,
   breakable: boolean,
+  matchBareTitle = false,
 ): ReactNode {
   const leaf = (piece: string) => (breakable ? breakTokens(piece) : piece);
   return (
-    (glances === null ? null : linkTaskNumbers(text, glances))?.map((part, n) =>
+    (glances === null ? null : linkTaskReferences(text, glances, matchBareTitle))?.map((part, n) =>
       part.style === 'mention' ? <MentionChip key={n} seg={part} /> : leaf(part.text),
     ) ?? leaf(text)
   );
@@ -496,16 +640,34 @@ export function Segments({
             />
           ) : seg.style === 'anchor' ? (
             seg.internal === true ? (
-              <Link
-                key={j}
-                to={seg.href ?? ''}
-                className={cn(
-                  codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
-                  seg.strong === true && 'font-semibold',
-                )}
-              >
-                {leafText(seg.text)}
-              </Link>
+              (() => {
+                const linkedTodoId = todoIdFromInternalHref(seg.href);
+                if (linkedTodoId !== null) {
+                  return (
+                    <MentionChip
+                      key={j}
+                      seg={{
+                        text: seg.text,
+                        style: 'mention',
+                        mentionKind: 'todo',
+                        mentionId: linkedTodoId,
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <Link
+                    key={j}
+                    to={seg.href ?? ''}
+                    className={cn(
+                      codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
+                      seg.strong === true && 'font-semibold',
+                    )}
+                  >
+                    {leafText(seg.text)}
+                  </Link>
+                );
+              })()
             ) : (
               <a
                 key={j}
@@ -523,7 +685,7 @@ export function Segments({
             )
           ) : seg.style === 'strong' ? (
             <strong key={j}>
-              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable))}
+              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable, true))}
             </strong>
           ) : seg.style != null ? (
             <code

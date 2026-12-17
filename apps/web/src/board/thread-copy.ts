@@ -38,6 +38,11 @@ export const VIEW_PARAM = 'view';
 export function withThread(search: string | URLSearchParams, id: string): URLSearchParams {
   const params = new URLSearchParams(search);
   params.set(THREAD_PARAM, id);
+  params.delete('task');
+  params.delete('tab');
+  if (params.get('pane') !== null && params.get('pane') !== 'tasks') {
+    params.delete('pane');
+  }
   params.delete(VIEW_PARAM);
   params.delete(ARTIFACT_PARAM);
   params.delete(ARTIFACT_NAME_PARAM);

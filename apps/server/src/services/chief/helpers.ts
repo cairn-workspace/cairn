@@ -4,8 +4,10 @@ import {
   COORDINATOR_NOT_READY,
   chiefTurnErrorContentSchema,
   redactSecrets,
+  type TaskSource,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   threadMessageContentSchema,
+  titleAuthor,
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNull, like, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -37,6 +39,19 @@ export function taskLink(todoId: string, title: string): string {
   const clean = title.replace(/[\r\n]+/g, ' ').trim();
   const label = clean !== '' ? clean : '任务';
   return `[${label.replace(/[\\[\]]/g, '\\$&')}](todo:${todoId})`;
+}
+
+export function safeTaskLink(
+  row: {
+    id: string;
+    title: string;
+    seqNum?: number | null;
+  } & TaskSource,
+): string {
+  if (titleAuthor(row) === 'third-party') {
+    return taskLink(row.id, row.seqNum != null ? `#${row.seqNum}` : '任务');
+  }
+  return taskLink(row.id, row.title);
 }
 
 export function promptProjectName(name: string): string {

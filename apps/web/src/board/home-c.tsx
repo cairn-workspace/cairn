@@ -25,7 +25,8 @@ import {
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useModelCatalog, useThreadModelControl } from '../api/conversation-model.js';
 import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
-import { useApiMutations, useMemories, useProjects } from '../api/hooks.js';
+import { useApiMutations, useArchivedTodos, useMemories, useProjects } from '../api/hooks.js';
+import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import {
   ChiefConversation,
@@ -169,6 +170,7 @@ import {
   type TasksView,
   tasksForArchivedProject,
 } from './tasks-sections.js';
+import { THREAD_PARAM } from './thread-copy.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
@@ -486,8 +488,14 @@ export const HomeC = memo(function HomeC({
   const [searchParams, setSearchParams] = useSearchParams();
   const activeScenarioFixture = resolveScenario(searchParams);
   const dockedBaseWidth = useSidePanelWidth();
-  const urlPane = paneOf(searchParams.get(PANE_PARAM));
   const urlArtifact = artifactTargetOf(searchParams);
+  const rawThreadParam = searchParams.get(THREAD_PARAM);
+  const urlThreadId =
+    rawThreadParam !== null && rawThreadParam.trim() !== '' ? rawThreadParam : null;
+  const rawTaskParam = searchParams.get(TASK_PARAM);
+  const urlTaskId = rawTaskParam !== null && rawTaskParam.trim() !== '' ? rawTaskParam : null;
+  const urlPane =
+    urlArtifact === null && urlThreadId !== null ? 'tasks' : paneOf(searchParams.get(PANE_PARAM));
   const convKey = conversationPanelKey(projectId);
   const convPanel = useSyncExternalStore(
     sidePanelStore.subscribe,
@@ -635,7 +643,14 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
-  const openedTaskId = activePane === 'tasks' ? searchParams.get(TASK_PARAM) : null;
+  const openedTaskId = activePane === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
+  const needsArchivedOpenedTask =
+    live && openedTaskId !== null && !todos.some((item) => item.id === openedTaskId);
+  const archivedOpenedQ = useArchivedTodos(teamId, needsArchivedOpenedTask);
+  const archivedOpenedTodos = useMemo(
+    () => (archivedOpenedQ.data ?? []).map(toDisplayTodo),
+    [archivedOpenedQ.data],
+  );
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
@@ -662,6 +677,9 @@ export const HomeC = memo(function HomeC({
       options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
     ) => {
       const params = new URLSearchParams(searchParams);
+      if (options.keepThread !== true) {
+        params.delete(THREAD_PARAM);
+      }
       params.delete(TASKS_TAB_PARAM);
       params.delete(ARTIFACT_PARAM);
       params.delete(ARTIFACT_NAME_PARAM);
@@ -793,7 +811,8 @@ export const HomeC = memo(function HomeC({
     (key: string) => {
       const updated = sidePanelStore.closeFile(convKey, key, { lifecycle: lifecycleCtx });
       if (updated.selected === null) {
-        navigateToPanelState({ pane: null, file: null }, { replace: true });
+        const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
+        navigateToPanelState({ pane: null, file: null }, { replace: true, keepThread });
         return;
       }
       if (updated.selected === 'artifact') {
@@ -804,7 +823,7 @@ export const HomeC = memo(function HomeC({
       }
       navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
     },
-    [convKey, lifecycleCtx, navigateToPanelState],
+    [activePane, convKey, lifecycleCtx, navigateToPanelState, searchParams],
   );
   const closeOtherTabs = useCallback(
     (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
@@ -1955,6 +1974,7 @@ export const HomeC = memo(function HomeC({
         ) : (
           <OpenedTaskDrawer
             todos={todos}
+            archivedTodos={archivedOpenedTodos}
             openedTaskId={openedTaskId}
             onOpenTask={openTaskView}
             onClose={collapsePanel}

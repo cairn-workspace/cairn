@@ -62,11 +62,13 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('(todo:');
   });
 
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/verify/i);
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('(todo:');
   });
 });

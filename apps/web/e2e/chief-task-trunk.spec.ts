@@ -291,3 +291,56 @@ test('task branches surface model and harness inline and show structured executi
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Pi');
   await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
 });
+
+test('quoted task title in a reply and ?thread= deep link both open that Worker directly', async ({
+  page,
+}) => {
+  const issueTask = {
+    ...TASK,
+    id: 'todo-issue-fix',
+    seqNum: 31,
+    title: '排查并修复登录弹窗闪烁',
+    phase: 'building',
+    latestBuildId: 'worker-sess-issue-31',
+  };
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [
+      { id: 'u1', role: 'user', content: '看看那个登录弹窗 issue 的进度', createdAt: 10 },
+      {
+        id: 'r1',
+        role: 'assistant',
+        content: '已经在跑「排查并修复登录弹窗闪烁」，你可以直接点进去跟它对话。',
+        createdAt: 20,
+      },
+    ],
+    todos: [issueTask],
+    tasks: [],
+  });
+  await page.goto('/app');
+  const mention = page.getByTestId('chief-stream').getByTestId('task-mention');
+  await expect(mention).toHaveCount(1);
+  await expect(mention).toContainText('排查并修复登录弹窗闪烁');
+  await mention.click();
+
+  const streamView = page.getByTestId('task-stream-view');
+  await expect(streamView).toBeVisible();
+  await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
+  await expect(page.getByTestId('task-stream-title')).toContainText('排查并修复登录弹窗闪烁');
+
+  await page.goto(`/app?thread=${issueTask.id}`);
+  await expect(streamView).toBeVisible();
+  await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
+
+  await page.goto(`/app?pane=tasks&task=todo-stale&thread=${issueTask.id}`);
+  await expect(streamView).toBeVisible();
+  await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
+
+  await page.goto(`/app?pane=memory&tab=scheduled&thread=${issueTask.id}`);
+  await expect(streamView).toBeVisible();
+  await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
+
+  await page.getByTestId('task-stream-back').click();
+  await expect(streamView).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]thread=/);
+});

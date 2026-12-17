@@ -398,6 +398,7 @@ export function TaskStreamView({
 
 export interface OpenedTaskDrawerProps extends StreamDependencies {
   todos: readonly TodoRecord[];
+  archivedTodos?: readonly TodoRecord[] | undefined;
   openedTaskId: string | null;
   onOpenTask: (id: string | null) => void;
   onClose: () => void;
@@ -412,6 +413,7 @@ export interface OpenedTaskDrawerProps extends StreamDependencies {
  */
 export function OpenedTaskDrawer({
   todos,
+  archivedTodos,
   openedTaskId,
   onOpenTask,
   onClose,
@@ -422,7 +424,11 @@ export function OpenedTaskDrawer({
   capabilities,
 }: OpenedTaskDrawerProps) {
   const openedTodo =
-    openedTaskId === null ? null : (todos.find((item) => item.id === openedTaskId) ?? null);
+    openedTaskId === null
+      ? null
+      : (todos.find((item) => item.id === openedTaskId) ??
+        archivedTodos?.find((item) => item.id === openedTaskId) ??
+        null);
   if (openedTodo === null) return children;
   return (
     <TaskStreamView

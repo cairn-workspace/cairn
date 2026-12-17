@@ -52,7 +52,7 @@ import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-brow
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
-import { addChiefWatch, taskLink } from './chief.js';
+import { addChiefWatch, safeTaskLink } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
@@ -65,6 +65,7 @@ import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {
+  linkedTaskRefForSession,
   listCoordinatorTasks,
   resolveTaskSessionId,
   TASK_LIST_MAX_LIMIT,
@@ -825,7 +826,7 @@ function recordTodoWithoutStarting(
         : {}),
     },
   );
-  const link = taskLink(created.id, created.title);
+  const link = safeTaskLink(created);
   return {
     ok: true,
     started: false,
@@ -1179,31 +1180,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   };
 
-  const todoLinkInfoForSession = (
-    sessionId: string,
-    explicitTodoId?: string,
-  ): { todoId: string; title: string; link: string } | null => {
-    const linked =
-      (explicitTodoId !== undefined
-        ? deps.db
-            .select({ id: todo.id, title: todo.title })
-            .from(todo)
-            .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, explicitTodoId)))
-            .get()
-        : undefined) ??
-      deps.db
-        .select({ id: todo.id, title: todo.title })
-        .from(todo)
-        .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, sessionId)))
-        .get();
-    if (!linked) return null;
-    return {
-      todoId: linked.id,
-      title: linked.title,
-      link: taskLink(linked.id, linked.title),
-    };
-  };
-
   const reopenSteeredTodo = (sessionId: string): void => {
     const linked = deps.db
       .select()
@@ -1242,7 +1218,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: {
         type: 'object',
         properties: {
-          title: { type: 'string' },
+          title: {
+            type: 'string',
+            description:
+              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+          },
           briefing: {
             type: 'string',
             description:
@@ -1507,7 +1487,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 todoId: linkedTodo.id,
                 seqNum: linkedTodo.seqNum,
                 title: linkedTodo.title,
-                link: taskLink(linkedTodo.id, linkedTodo.title),
+                link: safeTaskLink(linkedTodo),
                 projectId: linkedTodo.projectId,
                 record: { projectId: linkedTodo.projectId },
               }
@@ -1627,7 +1607,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           )
           .get();
         reopenSteeredTodo(targetSessionId);
-        const taskRef = todoLinkInfoForSession(targetSessionId, target.todoId);
+        const linkedTask = linkedTaskRefForSession(
+          deps.db,
+          deps.teamId,
+          targetSessionId,
+          target.todoId,
+        );
         const machineId = freshRow?.machineId ?? row.machineId;
         if (
           liveBefore &&
@@ -1638,7 +1623,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ok: true,
             mode: 'live_steer',
             sessionId: targetSessionId,
-            ...(taskRef ?? {}),
+            ...(linkedTask ?? {}),
             summary: describeSteerOutcome({
               mode: 'live_steer',
               machineName: machineNameOf(machineId),
@@ -1655,8 +1640,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             ok: true,
             mode: 'followup_resume',
             sessionId: row.id,
+            ...(linkedTask ?? {}),
             runEpoch: freshRow.runEpoch,
-            ...(taskRef ?? {}),
             ...(machineId !== null ? { machineId } : {}),
             summary: describeSteerOutcome({
               mode: 'followup_resume',
@@ -1668,7 +1653,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ok: true,
           mode: 'followup_queued',
           sessionId: row.id,
-          ...(taskRef ?? {}),
+          ...(linkedTask ?? {}),
           ...(machineId !== null ? { machineId } : {}),
           summary: describeSteerOutcome({
             mode: 'followup_queued',
@@ -1698,13 +1683,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           { db: deps.db },
           { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
         );
-        const taskRef = todoLinkInfoForSession(targetSessionId);
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId);
         return {
           ok: true,
           shipId: result.shipId,
           sessionId: targetSessionId,
-          ...(taskRef ?? {}),
-          summary: `Started ship/merge turn (${result.shipId}) for ${taskRef?.link ?? `worker session ${targetSessionId}`}; end your turn to wait for completion.`,
+          ...(linkedTask ?? {}),
+          summary: `Started ship/merge turn (${result.shipId}) for ${linkedTask?.link ?? `worker session ${targetSessionId}`}; end your turn to wait for completion.`,
         };
       },
     },
@@ -1735,11 +1720,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           row,
           reason,
         );
-        const taskRef = todoLinkInfoForSession(row.id, target.todoId);
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
         return {
           ok: true,
           sessionId: row.id,
-          ...(taskRef ?? {}),
+          ...(linkedTask ?? {}),
           delivered: stopped.delivered,
           status: stopped.status,
           summary: describeStopOutcome({
@@ -1785,9 +1770,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(afterSeq !== undefined ? { afterSeq: Math.trunc(afterSeq) } : {}),
         });
         const metadata = deps.store.readSessionMetadata(row.id);
-        const taskRef = todoLinkInfoForSession(row.id, target.todoId);
+        const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
         return {
-          ...(taskRef ?? {}),
+          ...(linkedTask ?? {}),
           summary: describeInspectStatus({
             status: row.status,
             machineName: machineNameOf(row.machineId),
@@ -1928,7 +1913,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               .run();
           }
           const finalTitle = updated?.title ?? row.title;
-          archived.push({ id: row.id, title: finalTitle, link: taskLink(row.id, finalTitle) });
+          archived.push({
+            id: row.id,
+            title: finalTitle,
+            link: safeTaskLink({ ...row, title: finalTitle }),
+          });
         }
         return { ok: true, archived, missing };
       },
@@ -1972,7 +1961,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           }
           const updated = setTodoArchived(archiveDeps, row.id, false);
           const finalTitle = updated?.title ?? row.title;
-          unarchived.push({ id: row.id, title: finalTitle, link: taskLink(row.id, finalTitle) });
+          unarchived.push({
+            id: row.id,
+            title: finalTitle,
+            link: safeTaskLink({ ...row, title: finalTitle }),
+          });
         }
         return { ok: true, unarchived, missing };
       },

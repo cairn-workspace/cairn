@@ -14,4 +14,19 @@ describe('the changes view is a one-shot choice, not a property of the thread UR
     const href = threadHrefFrom('todo-2', `scenario=x&${VIEW_PARAM}=changes`);
     expect(href).toBe('/app?scenario=x&thread=todo-2');
   });
+
+  test('opening a thread clears stale task, tab and non-tasks pane params', () => {
+    const fromTask = new URL(threadHref('todo-2', 'pane=tasks&task=todo-1'), 'http://x').searchParams;
+    expect(fromTask.get('thread')).toBe('todo-2');
+    expect(fromTask.get('task')).toBeNull();
+    expect(fromTask.get('pane')).toBe('tasks');
+
+    const fromSchedule = new URL(
+      threadHref('todo-2', 'pane=memory&tab=scheduled'),
+      'http://x',
+    ).searchParams;
+    expect(fromSchedule.get('thread')).toBe('todo-2');
+    expect(fromSchedule.get('pane')).toBeNull();
+    expect(fromSchedule.get('tab')).toBeNull();
+  });
 });

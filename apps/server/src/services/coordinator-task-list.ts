@@ -8,7 +8,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { taskLink } from './chief/helpers.js';
+import { safeTaskLink } from './chief/helpers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -263,7 +263,7 @@ export async function listCoordinatorTasks(
       todoId: row.todo.id,
       sessionId,
       title: row.todo.title,
-      link: taskLink(row.todo.id, row.todo.title),
+      link: safeTaskLink(row.todo),
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
@@ -311,6 +311,47 @@ export function resolveTaskSessionId(
   return row.latestBuildId;
 }
 
+export interface LinkedTaskRef {
+  readonly todoId: string;
+  readonly title: string;
+  readonly link: string;
+}
+
+export function linkedTaskRefForSession(
+  db: Db,
+  teamId: string,
+  sessionId: string,
+  explicitTodoId?: string,
+): LinkedTaskRef | null {
+  const selectFields = {
+    id: todo.id,
+    title: todo.title,
+    seqNum: todo.seqNum,
+    sourceKind: todo.sourceKind,
+    sourceRef: todo.sourceRef,
+    request: todo.request,
+  };
+  const row =
+    (explicitTodoId !== undefined
+      ? db
+          .select(selectFields)
+          .from(todo)
+          .where(and(eq(todo.teamId, teamId), eq(todo.id, explicitTodoId)))
+          .get()
+      : undefined) ??
+    db
+      .select(selectFields)
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), eq(todo.latestBuildId, sessionId)))
+      .get();
+  if (row === undefined) return null;
+  return {
+    todoId: row.id,
+    title: row.title,
+    link: safeTaskLink(row),
+  };
+}
+
 const TASK_REQUEST_MAX_CHARS = 2000;
 
 export function undispatchedTaskView(
@@ -332,6 +373,10 @@ export function undispatchedTaskView(
     .select({
       id: todo.id,
       title: todo.title,
+      seqNum: todo.seqNum,
+      sourceKind: todo.sourceKind,
+      sourceRef: todo.sourceRef,
+      request: todo.request,
       spec: todo.spec,
       phase: todo.phase,
       supersededBy: todo.supersededBy,
@@ -346,7 +391,7 @@ export function undispatchedTaskView(
     row.spec.length <= TASK_REQUEST_MAX_CHARS
       ? row.spec
       : `${row.spec.slice(0, TASK_REQUEST_MAX_CHARS)}…`;
-  const link = taskLink(row.id, row.title);
+  const link = safeTaskLink(row);
   return {
     summary: `Task ${link} has no Worker session; this is the recorded request.`,
     task: {
