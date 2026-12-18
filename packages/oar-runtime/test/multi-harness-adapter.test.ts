@@ -245,6 +245,8 @@ describe('multi-harness OAR adapter', () => {
           : 'api_key_pool';
       expect(entry.credentialStorage, `${entry.id} credentialStorage`).toBe(expectedStorage);
     }
+    const antigravityStores = resolveOarHarnessRuntime('antigravity').credentials?.stores ?? [];
+    expect(antigravityStores.map((store) => store.directoryEnv)).toContain('GEMINI_HOME');
     expect(OAR_MANAGED_HARNESSES.map((entry) => entry.id)).toEqual([
       'claude',
       'codex',

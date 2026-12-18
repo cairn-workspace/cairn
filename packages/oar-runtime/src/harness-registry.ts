@@ -33,8 +33,24 @@ import {
 
 type StaticHarnessRuntime = Exclude<OarManagedHarnessRuntime, 'pi'>;
 
+const antigravityPerAccountRuntime: Runtime = {
+  ...antigravityRuntime,
+  credentials: {
+    ...antigravityRuntime.credentials,
+    stores: [
+      { kind: 'keychain' },
+      {
+        kind: 'file',
+        directoryEnv: 'GEMINI_HOME',
+        defaultDirectory: '.gemini',
+        path: 'antigravity-cli/antigravity-oauth-token',
+      },
+    ],
+  },
+};
+
 const STATIC_HARNESS_RUNTIMES: Readonly<Record<StaticHarnessRuntime, Runtime>> = Object.freeze({
-  antigravity: antigravityRuntime,
+  antigravity: antigravityPerAccountRuntime,
   bottega: bottegaRuntime,
   bub: bubRuntime,
   claude: claudeRuntime,
