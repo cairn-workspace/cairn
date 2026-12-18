@@ -104,24 +104,27 @@ function findWindowsPosixShell(
   env: NodeJS.ProcessEnv = process.env,
   exists: (p: string) => boolean = existsSync,
 ): string | null {
-  const programBases = [
+  const searchGitInstalls = (bases: readonly (string | undefined)[]): string | null => {
+    for (const base of bases) {
+      if (base === undefined || base === '') continue;
+      for (const rel of [
+        ['Git', 'bin', 'sh.exe'],
+        ['Git', 'usr', 'bin', 'sh.exe'],
+        ['Git', 'bin', 'bash.exe'],
+      ]) {
+        const candidate = join(base, ...rel);
+        if (exists(candidate)) return candidate;
+      }
+    }
+    return null;
+  };
+  const fromEnvBases = searchGitInstalls([
     env.ProgramW6432,
     env.ProgramFiles,
     env['ProgramFiles(x86)'],
     env.LocalAppData !== undefined ? join(env.LocalAppData, 'Programs') : undefined,
-    'C:\\Program Files',
-    'C:\\Program Files (x86)',
-  ].filter((v): v is string => v !== undefined && v !== '');
-  for (const base of programBases) {
-    for (const rel of [
-      ['Git', 'bin', 'sh.exe'],
-      ['Git', 'usr', 'bin', 'sh.exe'],
-      ['Git', 'bin', 'bash.exe'],
-    ]) {
-      const candidate = join(base, ...rel);
-      if (exists(candidate)) return candidate;
-    }
-  }
+  ]);
+  if (fromEnvBases !== null) return fromEnvBases;
   const gitExe = findExecutableOnPath(['git.exe', 'git.cmd'], env, exists);
   if (gitExe !== null) {
     const gitRoot = dirname(dirname(gitExe));
@@ -134,6 +137,8 @@ function findWindowsPosixShell(
       if (exists(candidate)) return candidate;
     }
   }
+  const fromDefaultBases = searchGitInstalls(['C:\\Program Files', 'C:\\Program Files (x86)']);
+  if (fromDefaultBases !== null) return fromDefaultBases;
   return findExecutableOnPath(['sh.exe'], env, exists);
 }
 
