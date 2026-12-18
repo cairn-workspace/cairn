@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router';
 import { NeedsYouCount } from '../components/shell/needs-you-count.js';
 import { useI18n } from '../i18n/provider.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
-import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
+import { PANE_PARAM, TASK_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
 
 export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--popover-edge)';
 
@@ -86,6 +86,7 @@ export function PhoneTabs({
   const withSection = (section: DrawerSection | null) => {
     const params = new URLSearchParams(search);
     params.delete(THREAD_PARAM);
+    params.delete(TASK_PARAM);
     params.delete(VIEW_PARAM);
     params.delete(TASKS_TAB_PARAM);
     params.delete('memories');
