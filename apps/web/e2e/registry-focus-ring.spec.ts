@@ -95,6 +95,27 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.boxShadow).toContain('0px 0px 0px 2px');
 }
 
+async function messageTextPoint(chatBody: Locator): Promise<{ x: number; y: number }> {
+  const point = await chatBody.evaluate((body) => {
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const owner = node.parentElement;
+      if (owner === null || node.textContent?.trim() === '') continue;
+      if (owner.closest('a, button, [role="button"], [contenteditable], pre, code') !== null) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getClientRects()[0];
+      if (rect === undefined || rect.width < 8) continue;
+      const x = rect.left + Math.min(rect.width / 2, 24);
+      const y = rect.top + rect.height / 2;
+      if (document.elementFromPoint(x, y) === owner) return { x, y };
+    }
+    return null;
+  });
+  if (point === null) throw new Error('no message text in the thread');
+  return point;
+}
+
 async function themed(page: Page, theme: 'dark' | 'light', url: string) {
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
   await page.goto(url);
@@ -265,10 +286,10 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     );
 
     const chatBody = page.getByTestId('chief-body');
-    const chatBox = await chatBody.boundingBox();
-    expect(chatBox).not.toBeNull();
-    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    const text = await messageTextPoint(chatBody);
+    await page.mouse.click(text.x, text.y);
     await settleTransitions(page);
+    await expect(input).not.toBeFocused();
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
 
     const surfaceBox = await surface.boundingBox();
@@ -285,7 +306,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await settleTransitions(page);
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
     expect(await plus.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
-    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    await page.mouse.click(text.x, text.y);
     await settleTransitions(page);
 
     await page.keyboard.press('x');
