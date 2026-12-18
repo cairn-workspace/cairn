@@ -65,6 +65,8 @@ export function handBackInstruction(): string {
   ].join(' ');
 }
 
+const NO_NEED = /^(?:none|n\/a|nothing|nil|无|没有|不需要)(?![\p{L}\p{N}_-])/iu;
+
 export function parseWorkerNeedsOwner(text: string | null | undefined): string | null {
   if (text === null || text === undefined || !text.includes('NEEDS_OWNER')) return null;
   let need: string | null = null;
@@ -72,5 +74,5 @@ export function parseWorkerNeedsOwner(text: string | null | undefined): string |
     const next = field(unwrapNeedsOwnerLine(line), 'NEEDS_OWNER');
     if (next !== null) need = next;
   }
-  return need;
+  return need === null || NO_NEED.test(need) ? null : need;
 }

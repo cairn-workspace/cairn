@@ -110,6 +110,23 @@ describe('worker hand-back', () => {
     expect(parseWorkerHandBack('示例：\n```\nHAND_BACK: fake example\n```\n全部完成。')).toBeNull();
   });
 
+  test('a NEEDS_OWNER line that says nothing is needed does not wait on the owner', () => {
+    expect(
+      parseWorkerNeedsOwner(
+        '已合并 main 并推送。\nNEEDS_OWNER: none (effect superseded by main removing the Shipped column; no decision required).',
+      ),
+    ).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: N/A')).toBeNull();
+    expect(parseWorkerNeedsOwner('**NEEDS_OWNER:** 无')).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: 没有。')).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: 无法判断用哪个名字，请选 Inbox 或 待办')).toBe(
+      '无法判断用哪个名字，请选 Inbox 或 待办',
+    );
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: Nothing-heavy mode or full mode?')).toBe(
+      'Nothing-heavy mode or full mode?',
+    );
+  });
+
   test('hand-back wakes carry their own provenance so their reply is shown', () => {
     expect(isHandBackPrompt(`[wake:wake] provenance=${handBackProvenance('todo-1')}\nx`)).toBe(
       true,
