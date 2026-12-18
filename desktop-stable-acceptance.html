@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌面端 stable 自动发版 + 历史 Draft 清理 · 验收报告</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6573; --line:#d8dee6; --bg:#f7f9fb; --ok:#0a7d4f; --bad:#b3261e; --warn:#8a5a00; --code:#0f172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:.2px; }
+  h2 { font-size:20px; margin:34px 0 12px; padding-bottom:8px; border-bottom:2px solid var(--line); }
+  h3 { font-size:16px; margin:22px 0 8px; }
+  p { margin:8px 0; }
+  .meta { color:var(--muted); font-size:13px; margin-bottom:24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin:12px 0; }
+  .ok { color:var(--ok); font-weight:600; }
+  .bad { color:var(--bad); font-weight:600; }
+  .warn { color:var(--warn); font-weight:600; }
+  table { border-collapse:collapse; width:100%; margin:12px 0; font-size:13.5px; background:#fff; }
+  th,td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#eef2f6; font-weight:600; white-space:nowrap; }
+  code { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:12.5px; background:#eef2f6; padding:1px 5px; border-radius:4px; }
+  pre { background:var(--code); color:#e6edf3; padding:14px 16px; border-radius:8px; overflow:auto; font-size:12.5px; line-height:1.55; margin:10px 0; }
+  pre code { background:none; color:inherit; padding:0; font-size:inherit; }
+  .tag { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; margin-right:6px; }
+  .tag.g { background:#dcfce7; color:#166534; }
+  .tag.r { background:#fee2e2; color:#991b1b; }
+  .tag.n { background:#fef3c7; color:#92400e; }
+  ul { margin:8px 0 8px 20px; padding:0; }
+  li { margin:5px 0; }
+  .scenario { border-left:4px solid var(--line); padding-left:14px; margin:14px 0; }
+  .scenario.before { border-left-color:var(--bad); }
+  .scenario.after { border-left-color:var(--ok); }
+  .small { font-size:12.5px; color:var(--muted); }
+  footer { margin-top:40px; padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>桌面端 stable 自动发版机制固化 + 历史 Draft 清理</h1>
+<div class="meta">
+  验收时间：2026-12-18（UTC 12:17） · 仓库：xiechimon/cairn · 分支：<code>cairn/task-nlTR4IGUKeNWme_EPwR8f</code> · 基线 HEAD <code>e45fc5ef2</code><br>
+  来源：todo:M35CWHSN8ja70dnaolWyR 核查结论，owner 确认「全部做」；本任务只负责两项，代码改动<strong>未合并</strong>。
+</div>
+
+<div class="card">
+  <p><span class="tag g">结论</span> 两项均完成：</p>
+  <ul>
+    <li><strong>① desktop-stable 自动发版</strong>：Mac / Windows 工作流新增每日 stable 定时发布，渠道由 cron 解析而非硬编码 preview；stable 以非 prerelease 发布，成为 GitHub Latest，并向 <code>desktop-stable</code> 的 updater 端点写入 <code>latest.json</code> 与 per-target manifest。改前红、改后绿，27 项测试全过。</li>
+    <li><strong>② 历史 Draft 清理</strong>：精确删除 12 个 <code>desktop-v0.1.1293</code>～<code>desktop-v0.1.1304</code> 空 Draft，删除后目标剩余 0，邻近草稿与其它 release 未受影响，未留下孤立 tag。</li>
+  </ul>
+</div>
+
+<h2>一、desktop-stable 自动发版</h2>
+
+<h3>1.1 改前 / 改后行为对照</h3>
+
+<div class="scenario before">
+  <p><span class="tag r">改前·实测</span> <strong>场景：每天定时任务触发桌面构建</strong></p>
+  <ul>
+    <li>两个工作流只有 <code>cron: 0 */6 * * *</code>，decide 步骤写死 <code>DESKTOP_CHANNEL: inputs.channel || 'preview'</code>；定时事件没有 inputs，因此<strong>永远走 preview</strong>。</p>
+    <li>线上实测：<code>desktop-preview</code> 存在且活跃（<code>latest.json</code> version <code>0.1.8554</code>，pub_date <code>2026-12-18T12:07:10Z</code>，含 darwin-aarch64 + windows-x86_64）。</li>
+    <li>线上实测：<code>gh release view desktop-stable</code> 返回 <code>release not found</code>；<code>updater.rs</code> 的 stable 端点指向<strong>不存在的发布</strong>。</li>
+    <li>线上实测：仓库<strong>零个非 Draft release</strong> → <code>/repos/.../releases/latest</code> 无结果 → <code>/api/release/desktop</code> 返回 <code>available=false</code>（代理字段为 fallback 的 releases/latest URL）。</li>
+    <li>workflow_dispatch 虽有 <code>stable</code> 选项，但注释写明 "stable is configuration-only later"，没有自动路径。</li>
+  </ul>
+</div>
+
+<div class="scenario after">
+  <p><span class="tag g">改后·已实现并通过测试</span> <strong>同一场景：定时触发桌面构建</strong></p>
+  <ul>
+    <li>新增每日 <code>cron: 0 3 * * *</code>（03:00 UTC）stable 周期；原 6 小时 preview 周期保持不变。</li>
+    <li>decide 步骤把 <code>github.event_name</code> / <code>github.event.schedule</code> / 显式 input 交给 <code>resolveReleaseChannel()</code>：stable cron → <code>stable</code>，preview cron → <code>preview</code>，手动指定 input 优先。</li>
+    <li>channel 一经解析即通过既有 <code>needs.decide.outputs.channel/tag</code> 贯穿构建、打戳、soak 门禁与发布；tag 变为 <code>desktop-stable</code>，无需第二套发布链路。</li>
+    <li>并发组按 channel 分离，stable 与 preview 定时运行互不排队阻塞。</li>
+    <li><code>publish-release</code> 对所有 schedule 运行发布；仅 preview 加 <code>--prerelease</code>，因此 stable 发布成为 Latest，修复更新源与 <code>/api/release/desktop</code> 的数据来源。</li>
+    <li>发布时同时写 <code>latest.json</code> 与 <code>latest-{platform_key}.json</code>，对齐 updater.rs 的 <code>{{target}}-{{arch}}</code> 解析。</li>
+  </ul>
+</div>
+
+<h3>1.2 端点对齐核对（逐条：源码 → 产物 → 结论）</h3>
+<table>
+  <thead><tr><th>updater.rs 端点（stable）</th><th>工作流上传产物</th><th>核对结论</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>.../download/desktop-stable/latest-{{target}}-{{arch}}.json</code><br><span class="small">apps/tauri/src-tauri/src/updater.rs:114</span></td>
+      <td>Mac：<code>latest-darwin-aarch64.json</code> / <code>latest-darwin-x86_64.json</code><br>Win：<code>latest-windows-x86_64.json</code><br><span class="small">tauri-mac-build.yml:326-328；tauri-win-build.yml:500-503</span></td>
+      <td class="ok">一致：Tauri 把 target/arch 解析为上述键，文件由发布步骤生成并上传。</td>
+    </tr>
+    <tr>
+      <td><code>.../download/desktop-stable/latest.json</code><br><span class="small">updater.rs:116</span></td>
+      <td>Mac / Win 均用 <code>mergePlatformIntoManifest</code> 合并后写 <code>latest.json</code> 并上传。<br><span class="small">tauri-mac-build.yml:317；tauri-win-build.yml:492</span></td>
+      <td class="ok">一致：两个平台写入同一 tag 的同一个 manifest。</td>
+    </tr>
+    <tr>
+      <td>默认 channel 仍为 <code>preview</code><br><span class="small">updater.rs:11</span></td>
+      <td>构建时用 <code>BUILD_CHANNEL</code> 覆写 tauri.conf.json 的 endpoints。</td>
+      <td class="ok">不改默认：仅 stable 构建产物指向 desktop-stable，preview 行为不变。</td>
+    </tr>
+  </tbody>
+</table>
+<p class="small">额外实测：线上 preview 的 <code>latest.json</code> 已同时含 windows-x86_64 与 darwin-aarch64，且文件名 <code>latest-windows-x86_64.json</code> / <code>latest-darwin-aarch64.json</code> 与端点命名规则吻合，可作为 stable 路径的同类对照。</p>
+
+<h3>1.3 代码改动与定位</h3>
+<table>
+  <thead><tr><th>文件</th><th>改动</th><th>位置</th></tr></thead>
+  <tbody>
+    <tr><td><code>.github/workflows/tauri-mac-build.yml</code></td><td>新增 stable cron；channel 描述改为「stable 也由定时发布」；并发组按 channel 分离；decide 传入事件名与 cron。</td><td><span class="small">:8-10, :21, :49, :78-85</span></td></tr>
+    <tr><td><code>.github/workflows/tauri-win-build.yml</code></td><td>同上（Windows 侧）。</td><td><span class="small">:8-10, :18, :41, :70-77</span></td></tr>
+    <tr><td><code>scripts/ops/desktop-preview-decide.mjs</code></td><td>新增 <code>PREVIEW_SCHEDULE_CRON</code> / <code>STABLE_SCHEDULE_CRON</code> 与 <code>resolveReleaseChannel()</code>；main() 改用该函数解析渠道。</td><td><span class="small">:8-9, :35-44, :327-331</span></td></tr>
+    <tr><td><code>scripts/ops/desktop-stable-release.test.mjs</code></td><td>新增回归测试：cron 解析、显式 input 优先、两工作流配置、非 prerelease 发布、端点/产物对齐。</td><td><span class="small">全文（新增文件）</span></td></tr>
+  </tbody>
+</table>
+<p class="small">diff 规模：3 个既有文件 +36/-9 行，1 个新增测试文件；未改动 <code>updater.rs</code>、发布脚本与 server 代码。</p>
+
+<h3>1.4 验证证据</h3>
+<table>
+  <thead><tr><th>检查</th><th>命令</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>改前红</td><td><code>node --test scripts/ops/desktop-stable-release.test.mjs</code>（父源码，未实现时）</td><td class="bad">FAIL：模块未提供 <code>PREVIEW_SCHEDULE_CRON</code> 导出</td></tr>
+    <tr><td>官方红闸门</td><td><code>node scripts/red-on-parent.mjs -- node --test scripts/ops/desktop-stable-release.test.mjs</code></td><td class="bad">RED（base e45fc5ef2cbf，搁置 3 个非测试文件；测试在父源码上失败）</td></tr>
+    <tr><td>改后绿</td><td><code>node --test scripts/ops/desktop-stable-release.test.mjs scripts/ops/desktop-preview-decide.test.mjs</code></td><td class="ok">27/27 通过（新增 9 项 + 既有 18 项）</td></tr>
+    <tr><td>既有 UI/API 测试</td><td><code>pnpm exec vitest run apps/server/test/desktop-release.test.ts</code></td><td class="ok">6/6 通过</td></tr>
+    <tr><td>静态检查</td><td><code>pnpm exec biome check &lt;改动的 4 个文件&gt;</code></td><td class="ok">通过，无错误无警告</td></tr>
+  </tbody>
+</table>
+
+<div class="card">
+  <p><span class="tag n">未覆盖 / 依赖</span> 按 owner 要求<strong>未合并代码改动</strong>，因此本轮没有产生线上 <code>desktop-stable</code> release，也没有观察到 GitHub Latest 真正前进。合并上线后，首次真实 stable 发布发生在下一个 03:00 UTC 定时窗口（仍受绿色 CI 与 bundle 变更判定约束）。</p>
+  <p>另外，Mac 发布链上的 clean-profile onboarding soak 门禁仍会执行；连续两次拦截 Mac 桌面包发布的问题属于另一任务范围，本任务未改动该门禁。stable Mac 包的首次真实发布依赖该门禁恢复放行。</p>
+  <p class="small">本轮 Mac 定时构建沿用既有 <code>inputs.arch || 'arm64'</code>；x64 Mac 仍通过手动 dispatch 指定。为避免引入矩阵发布与双架构合并的额外风险，本次未扩大该范围。</p>
+</div>
+
+<h2>二、清理 12 个历史 Draft</h2>
+
+<h3>2.1 改前 / 改后行为对照</h3>
+<div class="scenario before">
+  <p><span class="tag r">改前·实测</span> 仓库存在 12 个 12-10～12-13 遗留的 <code>desktop-v0.1.1293</code>～<code>1304</code> Draft，全部 <code>draft=true</code>、0 个 asset、从未发布；这些 tag 没有对应的 git tag（<code>reserveDraft</code> 创建前要求 tag 未被占用）。</p>
+</div>
+<div class="scenario after">
+  <p><span class="tag g">改后·实测</span> 12 个 Draft 全部删除；再次列举目标 tag 返回空；邻近草稿 <code>desktop-v0.1.1292 / 1291 / 1283</code> 仍在且仍为 Draft；<code>desktop-v0.1.129*</code> git tag 列表为空；<code>desktop-preview</code> 保持 draft=false / prerelease=true / publishedAt 2026-12-13T19:06:19Z 不变。</p>
+</div>
+
+<h3>2.2 删除清单（按 release id 精确删除）</h3>
+<table>
+  <thead><tr><th>Tag</th><th>Release ID</th><th>创建时间 (UTC)</th><th>守卫条件</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>desktop-v0.1.1293</td><td>476269772</td><td>2026-12-10T06:43:12Z</td><td>draft=true / asset=0 / 12 月窗口</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1294</td><td>476306446</td><td>2026-12-10T07:27:35Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1295</td><td>476345644</td><td>2026-12-10T08:10:03Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1296</td><td>476349853</td><td>2026-12-10T08:13:56Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1297</td><td>476425142</td><td>2026-12-10T09:24:05Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1298</td><td>476444161</td><td>2026-12-10T09:41:18Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1299</td><td>476472503</td><td>2026-12-10T10:05:12Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1300</td><td>477169608</td><td>2026-12-10T19:11:58Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1301</td><td>477966258</td><td>2026-12-11T09:45:04Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1302</td><td>479106056</td><td>2026-12-12T02:55:49Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1303</td><td>479688541</td><td>2026-12-12T17:42:17Z</td><td>同上</td><td class="ok">已删除</td></tr>
+    <tr><td>desktop-v0.1.1304</td><td>480171489</td><td>2026-12-13T07:05:01Z</td><td>同上</td><td class="ok">已删除</td></tr>
+  </tbody>
+</table>
+<p class="small">脚本自报 <code>MATCHED=12</code>、12 条 <code>DELETED</code>、0 条 <code>SKIPPED</code>。一次尝试用 <code>GET /releases/tags/&lt;tag&gt;</code> 取草稿 ID 返回 404（该端点不含 Draft），当次全部跳过、<strong>未删除任何内容</strong>；随后改用 <code>GET /releases</code> 列表取 ID，按 ID 删除。未使用 <code>--cleanup-tag</code>（无需清理的 git tag）。</p>
+
+<h2>三、自主决定与撤回方式</h2>
+<table>
+  <thead><tr><th>决定</th><th>理由</th><th>撤回方式</th></tr></thead>
+  <tbody>
+    <tr><td>stable 用每日 03:00 UTC cron，另起一条 schedule 而非新工作流文件</td><td>满足「按周期」要求；复用现有构建/门禁/发布路径，避免复制 300+ 行产生漂移。</td><td>删除两个工作流中的 stable cron 条目即可恢复定时行为。</td></tr>
+    <tr><td>在 decide 脚本内解析渠道，工作流只传事件信号</td><td>GitHub 定时事件不能带 dispatch inputs；把判断放进已可单测的脚本，渠道输出自然贯穿所有下游步骤。</td><td>恢复 <code>DESKTOP_CHANNEL: inputs.channel || 'preview'</code> 并删除 resolver。</td></tr>
+    <tr><td>stable 发布保持非 prerelease</td><td>既有逻辑仅对 preview 加 <code>--prerelease</code>；这是让 GitHub Latest 前进、修复 <code>/api/release/desktop</code> 的最小改动。</td><td>对 stable 也加 <code>--prerelease</code>（不推荐，会重新打断 Latest）。</td></tr>
+    <tr><td>按 release ID 删除、带三重守卫、不动 tag</td><td>草稿仓库里同时存在大量其它历史 Draft；按 ID + draft/asset/时间窗守卫确保只删目标 12 个。</td><td>删除不可撤回；如需恢复须重建草稿（本任务未保留备份，因 0 asset 且从未发布）。</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  本报告为自包含 HTML，无外部依赖；证据来自本轮真实仓库文件读取、本地测试运行与GitHub API 实测。代码改动保留在工作区，未提交、未合并。
+</footer>
+
+</div>
+</body>
+</html>
