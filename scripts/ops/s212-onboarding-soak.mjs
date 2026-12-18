@@ -50,6 +50,12 @@ function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The clean server and the freshly spawned runner must report the same release version.
+// Otherwise presenceUpdateFor() falls back to the server package version and offers a
+// bogus self-update to the version-less CI runner (#5552, #5581), which can restart it
+// mid-step or leave it staging against the offline feed while the gate waits for online.
+const SOAK_RELEASE_VERSION = '0.1.2';
+
 export function cleanEnv(cleanHome, cairnHome) {
   const nodeBin = dirname(process.execPath);
   const basePath = ['/usr/local/bin', '/usr/bin', '/bin'];
@@ -69,6 +75,8 @@ export function cleanEnv(cleanHome, cairnHome) {
     XDG_CACHE_HOME: join(cleanHome, '.cache'),
     CAIRN_HOME: cairnHome,
     CAIRN_UPDATE_FEED_URL: 'http://127.0.0.1:9/soak-offline-feed',
+    CAIRN_SERVER_VERSION: SOAK_RELEASE_VERSION,
+    CAIRN_RUNNER_RELEASE_VERSION: SOAK_RELEASE_VERSION,
     NO_COLOR: '1',
   };
   return env;
@@ -760,25 +768,50 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       assert.ok(cr.status() < 300, `UI enroll confirm failed: ${cr.status()}`);
 
       await page.keyboard.press('Escape');
+      await page
+        .getByRole('dialog', { name: '添加执行机' })
+        .waitFor({ state: 'hidden', timeout: 10_000 });
+
+      // Presence on the server is the source of truth; the two independent global
+      // getByText() probes used here before could match unrelated name/status nodes.
+      const machineId = cliOut.match(/Enrolled in team \S+ \(machine ([^)]+)\)/)?.[1] ?? null;
       const onlineDeadline = Date.now() + 25_000;
-      let seenOnline = false;
+      let lastMachines = null;
+      let serverOnline = false;
       while (Date.now() < onlineDeadline) {
-        const hasName = await page
-          .getByText('clean-stranger-mac')
-          .isVisible()
-          .catch(() => false);
-        const hasOnline = await page
-          .getByText('在线')
-          .first()
-          .isVisible()
-          .catch(() => false);
-        if (hasName && hasOnline) {
-          seenOnline = true;
-          break;
-        }
+        try {
+          const res = await fetch(`${serverBase}/api/teams/${teamId}/machines`, {
+            signal: AbortSignal.timeout(2_000),
+          });
+          if (res.ok) {
+            lastMachines = await res.json();
+            const target = lastMachines.find(
+              (m) =>
+                (machineId !== null && m.id === machineId) ||
+                m.name === 'clean-stranger-mac' ||
+                m.displayName === 'clean-stranger-mac',
+            );
+            if (target?.online === true) {
+              serverOnline = true;
+              break;
+            }
+          }
+        } catch {}
         await sleep(500);
       }
-      assert.ok(seenOnline, `clean-stranger-mac did not come online in UI; cliOut=${cliOut}`);
+      assert.ok(
+        serverOnline,
+        `clean-stranger-mac did not come online on the server; cliOut=${cliOut}; machines=${JSON.stringify(lastMachines)}`,
+      );
+
+      const runnerRow = page
+        .getByTestId('machine-item')
+        .filter({ hasText: 'clean-stranger-mac' });
+      await runnerRow.waitFor({ state: 'visible', timeout: 15_000 });
+      await runnerRow.getByTestId('machine-item-status').getByText('在线').waitFor({
+        state: 'visible',
+        timeout: 15_000,
+      });
       await shot('05-runner-online.png');
       await page.getByRole('button', { name: '关闭设置' }).click();
       await page
