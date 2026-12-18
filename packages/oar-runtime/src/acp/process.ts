@@ -134,6 +134,7 @@ export class AcpProcess {
   private exitInfo: AcpExitInfo | undefined;
   private exitResolved = false;
   private readonly exitPromise: Promise<AcpExitInfo>;
+  private disposePromise: Promise<AcpExitInfo> | undefined;
 
   constructor(spec: AcpSpawnSpec, handlers: AcpProcessHandlers = {}) {
     this.spec = spec;
@@ -363,12 +364,15 @@ export class AcpProcess {
   }
 
   async dispose(graceMs = 3000): Promise<AcpExitInfo> {
-    if (!this.exitResolved) {
+    if (this.exitResolved) return this.exitInfo ?? { code: null, signal: null };
+    if (this.disposePromise !== undefined) return this.disposePromise;
+    this.disposePromise = (async () => {
       await terminateChildProcessTree(this.child, graceMs, {
         isExited: () => this.exitResolved,
         onExited: this.exitPromise,
       });
-    }
-    return this.exitInfo ?? { code: null, signal: null };
+      return this.exitInfo ?? { code: null, signal: null };
+    })();
+    return this.disposePromise;
   }
 }
