@@ -23,6 +23,7 @@ describe('tray runner tile and quote box use shared primitives', () => {
     expect(source('components/settings/settings-search.tsx')).toContain(
       "closest<HTMLElement>('[role=\"dialog\"]')",
     );
-    expect(source('settings/settings-page.tsx')).toContain(':not([data-closed])');
+    expect(source('settings/settings-page.tsx')).toContain('hasFloatingLayerAbove');
+    expect(source('overlay/hotkeys.ts')).toContain(':not([data-closed])');
   });
 });

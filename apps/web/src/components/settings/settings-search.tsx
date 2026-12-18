@@ -151,6 +151,7 @@ export function SettingsSearch({
           onKeyDown={(event) => {
             if (isImeComposing(event)) return;
             if (event.key === 'Escape') {
+              if (query === '' && !showPopover) return;
               event.stopPropagation();
               close();
               event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();

@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button.js';
 import { DialogClose, DialogTitle } from '../components/ui/dialog.js';
 import { DialogShell, dialogWidth } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { keepDialogOnEscape } from './hotkeys.js';
+import { cancelDialogEscape, hasFloatingLayerAbove, keepDialogOnEscape } from './hotkeys.js';
 
 const RouteDialogClose = createContext<() => void>(() => undefined);
 
@@ -66,8 +66,13 @@ export function RouteDialog({
       bare
       title={title}
       onClose={(details) => {
-        if (details?.reason === 'escape-key' && keepDialogOnEscape(details, bodyRef.current))
-          return;
+        if (details?.reason === 'escape-key') {
+          if (hasFloatingLayerAbove(bodyRef.current?.closest('[role="dialog"]') ?? null)) {
+            cancelDialogEscape(details);
+            return;
+          }
+          if (keepDialogOnEscape(details, bodyRef.current)) return;
+        }
         onClose();
       }}
       zIndex="calc(var(--z-narrow-chrome) + 2)"

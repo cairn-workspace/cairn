@@ -176,6 +176,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
 
     const hoverCardSrc = readFileSync(resolve(WEB_ROOT, 'src/detail/task-hover-card.tsx'), 'utf8');
     expect(hoverCardSrc).toContain('w-66');
+    expect(hoverCardSrc).not.toContain('hover.root.open &&');
     expect(hoverCardSrc).not.toContain('打开任务');
 
     const appCss = readFileSync(resolve(WEB_ROOT, 'src/styles/app.css'), 'utf8');
@@ -186,6 +187,8 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(appCss).toContain('@keyframes task-hover-card-in');
     expect(appCss).toContain('@keyframes task-hover-item-in');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card]');
+    expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed])');
+    expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-closed]');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-side="left"]');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-side="right"]');
   });
@@ -374,6 +377,13 @@ describe('createWarmHoverCardController', () => {
 
     dismissTaskHoverCard();
     expect(openB).toBe(false);
+
+    vi.advanceTimersByTime(500);
+    cardA.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(100);
+    cardA.onScroll();
+    vi.advanceTimersByTime(300);
+    expect(openA).toBe(false);
 
     cardA.dispose();
     cardB.dispose();

@@ -1581,6 +1581,114 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   expect(animDur).toBeLessThanOrEqual(0.001);
 });
 
+test('rapidly sweeping and scrolling across task rows never leaves blank shells or semi-transparent closing ghosts', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const tasks = Array.from({ length: 14 }, (_, idx) =>
+    taskEntry({
+      id: `todo-sweep-${idx}`,
+      seqNum: 100 + idx,
+      title: `快速掠过验证任务 ${idx + 1}`,
+      phase: idx % 3 === 0 ? 'waiting_merge' : idx % 3 === 1 ? 'building' : 'failed',
+      phaseAt: now - (idx + 1) * 60_000,
+      section: idx % 3 === 1 ? 'working' : idx % 3 === 0 ? 'needs_input' : 'failed',
+      ...(idx % 3 === 2 ? { failureCode: 'model_unavailable' } : {}),
+    }),
+  );
+  await mockLive(page, { threads: [THREAD], messages: [], tasks });
+  await page.goto('/app?pane=tasks');
+
+  const rows = panel(page).locator('[data-slot="task-row"]');
+  await expect(rows).toHaveCount(14);
+
+  await page.evaluate(() => {
+    const anomalies: Array<Record<string, unknown>> = [];
+    const inspect = () => {
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-task-hover-card]')];
+      const visible = cards.filter((c) => getComputedStyle(c).visibility !== 'hidden');
+      if (visible.length > 1) {
+        anomalies.push({ type: 'multiple-visible', count: visible.length });
+      }
+      for (const c of cards) {
+        const cs = getComputedStyle(c);
+        if (c.children.length === 0) {
+          anomalies.push({
+            type: 'empty-shell',
+            closed: c.hasAttribute('data-closed'),
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+          });
+        }
+        if (c.hasAttribute('data-closed') && cs.visibility !== 'hidden') {
+          anomalies.push({
+            type: 'visible-closed-ghost',
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+          });
+        }
+      }
+    };
+    const mo = new MutationObserver(inspect);
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-open', 'data-closed'],
+    });
+    const tick = () => {
+      inspect();
+      if (!(window as unknown as { __stopHoverCheck?: boolean }).__stopHoverCheck) {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+    (window as unknown as { __hoverAnomalies: typeof anomalies; __stopHoverObserver: () => void }).__hoverAnomalies =
+      anomalies;
+    (window as unknown as { __stopHoverObserver: () => void }).__stopHoverObserver = () => {
+      (window as unknown as { __stopHoverCheck?: boolean }).__stopHoverCheck = true;
+      mo.disconnect();
+    };
+  });
+
+  const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (let i = 0; i < 10; i++) {
+    const box = await rows.nth(i).boundingBox();
+    if (box) boxes.push(box);
+  }
+  await page.mouse.move(boxes[0].x + boxes[0].width / 2, boxes[0].y + boxes[0].height / 2);
+  await expect(page.getByTestId('task-row-hover-card')).toBeVisible();
+
+  for (let round = 0; round < 3; round++) {
+    for (const box of boxes) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
+      await page.waitForTimeout(16);
+    }
+    for (const box of [...boxes].reverse()) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
+      await page.waitForTimeout(16);
+    }
+  }
+  await page.mouse.move(10, 10, { steps: 3 });
+  await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
+
+  await page.mouse.move(boxes[1].x + boxes[1].width / 2, boxes[1].y + boxes[1].height / 2);
+  await page.waitForTimeout(80);
+  await page.getByTestId('side-panel-scroll').evaluate((el) => el.scrollBy(0, 120));
+  await page.waitForTimeout(260);
+  await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
+
+  const anomalies = await page.evaluate(() => {
+    const w = window as unknown as {
+      __hoverAnomalies: Array<Record<string, unknown>>;
+      __stopHoverObserver: () => void;
+    };
+    w.__stopHoverObserver();
+    return w.__hoverAnomalies;
+  });
+  expect(anomalies).toEqual([]);
+});
+
 test.describe('mobile 390px TaskRow touch safety', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
