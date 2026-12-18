@@ -7,6 +7,7 @@ import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
+import { inputOriginSchema } from '../records/input-record.js';
 import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
 import { antigravityModelSchema, GITHUB_PUSH_MAX_REPOS } from '../records/machine-capabilities.js';
 import {
@@ -28,7 +29,6 @@ import {
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
 } from '../records/stream.js';
-import { inputOriginSchema } from '../records/system-input.js';
 import { verifyVerdictSchema } from '../records/verify.js';
 import { skillInjectionFactsSchema } from '../skill-injection-check.js';
 import {

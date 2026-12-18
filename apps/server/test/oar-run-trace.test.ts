@@ -367,7 +367,10 @@ describe('readRunTrace on an OAR worker session', () => {
           origin: { kind: 'automation', source: 'worktree-boundary' },
         },
       },
-      { kind: 'user', payload: { control: 'steer', input: 'Use staging.', origin: { kind: 'user' } } },
+      {
+        kind: 'user',
+        payload: { control: 'steer', input: 'Use staging.', origin: { kind: 'user' } },
+      },
     ]);
     await w.store.updateSessionStatus({ sessionId: stream, status: 'completed' });
 
@@ -379,6 +382,39 @@ describe('readRunTrace on an OAR worker session', () => {
       systemSource: 'worktree-boundary',
       text: steer,
     });
+  });
+
+  test('shows each input once, so a runtime echo or its copy of 合并 never reads as the owner', async () => {
+    const w = world();
+    const stream = await workerSession(w, 2_000);
+    const steer = '[Workspace boundary violation] Stop accessing external checkouts.';
+    const ship = 'Ship the changes on branch cairn/task-x into main.';
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run it' } },
+      { kind: 'user', payload: { event: 'user_message', input: 'Run it' } },
+      {
+        kind: 'user',
+        payload: {
+          control: 'queue',
+          input: steer,
+          origin: { kind: 'automation', source: 'worktree-boundary' },
+        },
+      },
+      { kind: 'user', payload: { event: 'user_message', input: steer } },
+      { kind: 'user', payload: { clientMessageId: 'ship-s1', text: ship } },
+      { kind: 'user', payload: { control: 'prompt', input: ship } },
+      { kind: 'user', payload: { event: 'user_message', input: ship } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'completed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, true, { streamsDir: w.streamsDir });
+    expect(
+      trace.items.map((item) => [item.kind, item.kind === 'note' ? item.systemSource : null]),
+    ).toEqual([
+      ['prompt', null],
+      ['note', 'worktree-boundary'],
+      ['note', 'ship'],
+    ]);
   });
 
   test('caps tool values in preview but returns them in full, and redacts secrets', async () => {

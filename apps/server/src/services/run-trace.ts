@@ -11,6 +11,7 @@ import {
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
   imPlatformOfTranscriptRow,
+  inputRepeatFilter,
   type LinkedRun,
   modelCallRowSchema,
   orchestrationSourceRef,
@@ -503,6 +504,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
   let lastErrorText: string | null = null;
   let ownerStopped = false;
   let sawPrompt = false;
+  const repeatsShownInput = inputRepeatFilter();
   let lastTextKind: 'reply' | 'thinking' | null = null;
 
   const push = (item: RunTraceItem): void => {
@@ -527,6 +529,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
     if (model !== null) models.add(model);
     switch (record.kind) {
       case 'user': {
+        if (repeatsShownInput(payload)) break;
         const text = fieldText(payload, ['input', 'text', 'message', 'content', 'prompt']);
         if (text === null) break;
         const trimmed = text.trim();
