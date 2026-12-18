@@ -22,6 +22,50 @@ const DESKTOP_USER_AGENT: &str =
 #[tauri::command]
 fn set_window_controls_visible(_app: tauri::AppHandle, _visible: bool) {}
 
+/// Start a window drag from the pointer's current position.
+///
+/// The JS drag handler runs over IPC, so by the time this command executes the mouse-down
+/// NSEvent that started the gesture is no longer `NSApp.currentEvent`; tao's `drag_window`
+/// then bails out and the window stays put. Synthesizing a left mouse-down here - the same
+/// workaround tao uses for pressure events - makes `performWindowDragWithEvent` start the
+/// drag with a valid event even though the original one has already been dispatched.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn cairn_start_window_drag(window: tauri::WebviewWindow) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSApp, NSGraphicsContext, NSWindow};
+    use objc2_foundation::MainThreadMarker;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Ok(handle) = window.ns_window() else {
+        return;
+    };
+    let ns_window = unsafe { &*handle.cast::<NSWindow>() };
+    let current = NSApp(mtm).currentEvent();
+    let modifiers = current
+        .as_ref()
+        .map(|event| event.modifierFlags())
+        .unwrap_or_else(NSEventModifierFlags::empty);
+    let timestamp = current.as_ref().map(|event| event.timestamp()).unwrap_or(0.0);
+    let location = NSEvent::mouseLocation();
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseDown,
+            location,
+            modifiers,
+            timestamp,
+            ns_window.windowNumber(),
+            None::<&NSGraphicsContext>,
+            0,
+            1,
+            1.0,
+        );
+    let Some(event) = event else {
+        return;
+    };
+    ns_window.performWindowDragWithEvent(&event);
+}
+
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -209,6 +253,8 @@ pub fn run() {
             retry_boot,
             finish_startup,
             set_window_controls_visible,
+            #[cfg(target_os = "macos")]
+            cairn_start_window_drag,
             tray::get_tray_state,
             tray::set_tray_menu,
             sidecar::set_runner_enabled,

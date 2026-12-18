@@ -218,6 +218,7 @@ describe('installWindowDrag', () => {
 
     const startDragging = vi.fn().mockResolvedValue(undefined);
     let onMouseDown: ((event: Record<string, unknown>) => void) | undefined;
+    let mouseDownCapture = false;
     const html = new MockElement('HTML');
     const htmlWithDataset = Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
     const mockWindow = {
@@ -231,12 +232,21 @@ describe('installWindowDrag', () => {
     const doc = {
       documentElement: htmlWithDataset,
       defaultView: mockWindow,
-      addEventListener: (type: string, handler: (event: Record<string, unknown>) => void) => {
-        if (type === 'mousedown') onMouseDown = handler;
+      addEventListener: (
+        type: string,
+        handler: (event: Record<string, unknown>) => void,
+        capture?: boolean,
+      ) => {
+        if (type === 'mousedown') {
+          onMouseDown = handler;
+          mouseDownCapture = capture === true;
+        }
       },
     };
     installWindowDrag(doc as unknown as Document);
     expect(onMouseDown).toBeTypeOf('function');
+    // Must run before Tauri's built-in drag-region script, which stops immediate propagation.
+    expect(mouseDownCapture).toBe(true);
 
     const header = new MockElement('HEADER');
     header.attrs.set('data-tauri-drag-region', 'deep');
@@ -267,6 +277,61 @@ describe('installWindowDrag', () => {
     html.attrs.set('data-fullscreen', '');
     onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: header });
     expect(startDragging).toHaveBeenCalledTimes(3);
+  });
+
+  test('uses the native windowDrag bridge when available instead of the async startDragging IPC', () => {
+    class MockNode {
+      parentElement: MockElement | null = null;
+    }
+    class MockElement extends MockNode {
+      attrs = new Map<string, string>();
+      region = '';
+      constructor(public tagName: string) {
+        super();
+      }
+      getAttribute(name: string) {
+        return this.attrs.get(name) ?? null;
+      }
+      hasAttribute(name: string) {
+        return this.attrs.has(name);
+      }
+      getBoundingClientRect() {
+        return { top: 0 };
+      }
+    }
+    vi.stubGlobal('Node', MockNode);
+    vi.stubGlobal('Element', MockElement);
+
+    const windowDrag = vi.fn();
+    const startDragging = vi.fn().mockResolvedValue(undefined);
+    let onMouseDown: ((event: Record<string, unknown>) => void) | undefined;
+    const html = new MockElement('HTML');
+    Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
+    const mockWindow = {
+      cairnDesktop: { windowDrag },
+      __TAURI__: { window: { getCurrentWindow: () => ({ startDragging }) } },
+      getComputedStyle: (el: MockElement) => ({
+        getPropertyValue: (prop: string) =>
+          prop === '--app-region' ? el.region : '',
+        height: '40px',
+      }),
+    };
+    const doc = {
+      documentElement: html,
+      defaultView: mockWindow,
+      addEventListener: (type: string, handler: (event: Record<string, unknown>) => void) => {
+        if (type === 'mousedown') onMouseDown = handler;
+      },
+    };
+    installWindowDrag(doc as unknown as Document);
+
+    const header = new MockElement('HEADER');
+    header.attrs.set('data-tauri-drag-region', 'deep');
+    header.region = 'drag';
+    onMouseDown?.({ button: 0, detail: 1, defaultPrevented: false, clientY: 20, target: header });
+
+    expect(windowDrag).toHaveBeenCalledTimes(1);
+    expect(startDragging).not.toHaveBeenCalled();
   });
 
   test('app.css uses --app-region for all shared desktop topbars with zero dead -webkit-app-region rules', () => {
