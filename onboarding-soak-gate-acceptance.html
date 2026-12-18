@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>onboarding-soak-gate 修复验收报告</title>
+<style>
+  :root {
+    --ink: #1c2024; --muted: #5c6672; --line: #dfe4ea; --bg: #f6f8fa;
+    --card: #ffffff; --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: .2px; }
+  h2 { font-size: 17px; margin: 30px 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+  h3 { font-size: 14px; margin: 20px 0 8px; color: var(--muted); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 20px; margin: 12px 0; box-shadow: 0 1px 2px rgba(27,31,36,.04); }
+  .grid { display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; }
+  .grid dt { color: var(--muted); }
+  .grid dd { margin: 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+  th { background: #f0f3f6; font-weight: 600; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+    background: #f0f3f6; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #0d1117; color: #e6edf3; padding: 14px 16px; border-radius: 8px;
+    overflow-x: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-right: 6px; }
+  .t-ok { color: var(--ok); background: #dafbe1; }
+  .t-warn { color: var(--warn); background: #fff8c5; }
+  .t-bad { color: var(--bad); background: #ffebe9; }
+  .muted { color: var(--muted); }
+  .quote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--muted); }
+  ol, ul { padding-left: 22px; }
+  li { margin: 5px 0; }
+  a { color: var(--accent); }
+  .foot { margin-top: 36px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>onboarding-soak-gate 修复验收报告</h1>
+<p class="sub">任务来源：todo:M35CWHSN8ja70dnaolWyR · owner 确认「全部做」中的「优先排查 Mac 发版前置门禁阻塞」 · 报告时间：2026-12-18</p>
+
+<div class="card">
+<dl class="grid">
+  <dt>状态</dt><dd><span class="tag t-ok">根因已定位并修复</span><span class="tag t-warn">运行态验证待 CI / 本机执行</span><span class="tag t-bad">未合并</span></dd>
+  <dt>范围</dt><dd>仅改 soak 清理环境与上线断言，未改产品运行逻辑，未关闭 issue，未触发发版</dd>
+  <dt>改动文件</dt><dd><code>scripts/ops/s212-onboarding-soak.mjs</code>、<code>scripts/ops/s212-onboarding-soak.test.mjs</code></dd>
+  <dt>关联</dt><dd>#5552（已关闭）、#5581（仍 open）、CI run #28 / #29（失败）、#30（通过）</dd>
+</dl>
+</div>
+
+<h2>1. 证据链（实测 / 推断标注）</h2>
+<table>
+<tr><th>证据</th><th>内容</th><th>性质</th></tr>
+<tr>
+  <td>#5552 issue + owner 评论</td>
+  <td>失败 cliOut 含 <code>runner self-update swapping to 0.1.1385</code> 两次；评论写明「实测自 run 50164425177：soak server 轮询真实生产更新源，中途给新 runner 推 0.1.1385，runner 在 gate 等待 25s 时完成 staging 并 swap（重启）」。通过用例约 5s 完成该步，早于 release watcher 30s 首次轮询。</td>
+  <td>实测（owner 已测得）</td>
+</tr>
+<tr>
+  <td>#5581 issue</td>
+  <td>feed 已 pin 到 loopback 后仍失败；cliOut 明确出现 <code>[machine] runner online (machineId=…)</code>，随后 <code>self-update stage failed for 0.1.2: fetch failed</code>，无第二次 online——说明 runner 没有重启，但仍收到一次伪自更新提议。</td>
+  <td>实测（CI 自动落库的原始 cliOut）</td>
+</tr>
+<tr>
+  <td>CI run #28/#29/#30</td>
+  <td>#28（50164425177）、#29（50218154862）在 <code>onboarding-soak-gate</code> 失败；#30（50289451780，SHA a110f01）同关卡通过，gate 耗时 1m24s vs 失败时 1m39s。失败 job 原始日志下载返回 403（需 admin），故以自动落库 issue 中逐字 cliOut 为准。</td>
+  <td>实测（run 页面 + 自动 issue）</td>
+</tr>
+<tr>
+  <td>代码链路</td>
+  <td>见第 2 节。</td>
+  <td>推断（由实测代码逐行推出，可复核）</td>
+</tr>
+</table>
+
+<h2>2. 根因（行为链）</h2>
+<div class="card">
+<ol>
+  <li>soak 的干净 server 用 <code>cleanEnv()</code> 启动，更新源已 pin 到 <code>127.0.0.1:9</code>，release watcher 拿不到 runner release，<code>latestRunnerRelease()</code> 为 null。<br>
+    <span class="muted">证据：<code>scripts/ops/s212-onboarding-soak.mjs:77</code>、<code>apps/server/src/services/release-watcher.ts:53-75</code></span></li>
+  <li><code>presenceUpdateFor()</code> 因此回退到「server 自身版本」作为 runner 的更新目标：<code>targetVersion = resolvePresenceTargetVersion(null, serverVersion)</code>。<br>
+    <span class="muted">证据：<code>apps/server/src/routes-machine.ts:132-147</code></span></li>
+  <li>干净 server 没有 <code>CAIRN_SERVER_VERSION</code>，<code>readServerVersionInfo()</code> 最终读 <code>apps/server/package.json</code> 的 <code>0.1.2</code>。<br>
+    <span class="muted">证据：<code>apps/server/src/services/server-version.ts:158-162</code>、<code>apps/server/package.json:3</code></span></li>
+  <li>CI 里现编的 runner 没有注入发布版本（<code>DAEMON_BUILD_RELEASE_VERSION = null</code> 且无 <code>CAIRN_RUNNER_RELEASE_VERSION</code>），上报的 <code>runnerReleaseVersion</code> 为空；<code>runnerNeedsVersionUpdate()</code> 对「无版本且支持自更新」直接返回 true。<br>
+    <span class="muted">证据：<code>apps/daemon/src/self-update.ts:77-87</code>、<code>apps/daemon/src/build-info.ts:1</code>、<code>packages/shared/src/records/runner-version.ts:20-26</code></span></li>
+  <li>server 于是在 runner 上线瞬间通过 presence 推送 <code>update.targetVersion = 0.1.2</code>；runner 调 <code>notifyUpdateAvailable()</code> 去离线 feed staging。
+    <br>#5552（pin 之前）拿到的是真实 <code>0.1.1385</code>，staging 成功并 swap 重启，UI 在 25s 内没等到它上线；#5581（pin 之后）拿到 <code>0.1.2</code>，staging 失败。</li>
+  <li>旧断言本身也不合格：用两个互不相关的全局 locator——<code>getByText('clean-stranger-mac')</code> 与 <code>getByText('在线').first()</code>——再各自 <code>.isVisible().catch(() =&gt; false)</code>。前者多匹配会抛 strict 错误被吞成 false，后者可能命中无关节点的「在线」，既不指向被批准的那台机器，也掩盖真实状态。<br>
+    <span class="muted">证据：修复前 <code>s212-onboarding-soak.mjs:763-781</code></span></li>
+</ol>
+</div>
+
+<h2>3. 修复内容与改前/改后对照</h2>
+<table>
+<tr><th style="width:150px">场景</th><th>改前</th><th>改后</th></tr>
+<tr>
+  <td>干净环境版本</td>
+  <td>server 版本回退到包版本 <code>0.1.2</code>，runner 无版本 → 立刻被要求自更新</td>
+  <td><code>CAIRN_SERVER_VERSION</code> 与 <code>CAIRN_RUNNER_RELEASE_VERSION</code> 同钉为 <code>SOAK_RELEASE_VERSION = 0.1.2</code>（<code>s212-onboarding-soak.mjs:57,78-79</code>）。<code>presenceUpdateFor()</code> 命中 <code>runnerReleaseVersion === targetVersion</code> 直接返回 undefined，不再下发更新提议</td>
+</tr>
+<tr>
+  <td>runner 上线断言</td>
+  <td>两个全局文本探针 + 吞异常的 isVisible 轮询；只说「did not come online in UI」，无法区分 server 未上线和 UI 没刷新</td>
+  <td>先轮询 <code>GET /api/teams/:id/machines</code>，按批准码解析出的 machineId 或名字确认 <code>online === true</code>（source of truth）；再定位 <code>[data-testid=machine-item]</code> 中含机器名的那一行，断言其 <code>[data-testid=machine-item-status]</code> 显示「在线」（<code>s212-onboarding-soak.mjs:770-815</code>）。失败信息带 cliOut 与最后一次 machines 响应</td>
+</tr>
+<tr>
+  <td>诊断信息</td>
+  <td>只有 cliOut</td>
+  <td>增加 <code>machines=…</code> 与解析出的 machineId，便于下一次失败直接判断是 server presence 问题还是 UI 刷新问题</td>
+</tr>
+</table>
+
+<h3>回归测试（red-on-parent 依据）</h3>
+<ul>
+  <li><code>clean server and runner report the same release version…</code>：旧代码没有这两个 env，必红；现断言两者存在、相等且为合法 semver。</li>
+  <li><code>the gate observes presence on the enrolled machine row…</code>：旧代码没有 presence API 轮询、没有 <code>machine-item</code> / <code>machine-item-status</code> 作用域，且含 <code>getByText('在线').first()</code>，必红。</li>
+  <li>保留原有 feed pin 测试（<code>CAIRN_UPDATE_FEED_URL</code> 主机名必须是 127.0.0.1）。</li>
+</ul>
+<p class="muted">文件：<code>scripts/ops/s212-onboarding-soak.test.mjs</code>。未新增产品代码注释；soak 脚本里的三行说明属于外部约束 why，符合注释例外条件。</p>
+
+<h2>4. 验证状态</h2>
+<div class="card">
+<p><span class="tag t-ok">静态核对通过</span> 逐项确认：env 键名与 <code>readServerVersionInfo()</code> / <code>readRunnerReleaseVersion()</code> 读取的键一致；<code>machine-item</code> / <code>machine-item-name</code> / <code>machine-item-status</code> 与 <code>apps/web/src/resources/machine-row.tsx:276,291,325-328</code> 一致；<code>/api/teams/:id/machines</code> 与 <code>useMachines()</code> 的 queryFn 一致；未新增 <code>page.goto()</code> / <code>page.reload()</code>，不破坏 SPA 导航不变量。</p>
+<p><span class="tag t-warn">运行态未执行</span> 本会话环境无法起命令：Bash 工具对任何命令返回 <code>spawn … ENOENT</code>；Browser MCP 报「No browser is connected」；Playwright 通道缺少 <code>/opt/google/chrome/chrome</code>；GitHub job 日志 API 需 admin（403）。因此未跑单测、未跑完整 soak、未触发 CI。报告中的「通过」仅指静态核对，不冒充运行验证。</p>
+<p><strong>待执行（owner / CI 任一）</strong></p>
+<pre>node --test scripts/ops/s212-onboarding-soak.test.mjs
+pnpm exec biome check scripts/ops/s212-onboarding-soak.mjs scripts/ops/s212-onboarding-soak.test.mjs
+node scripts/red-on-parent.mjs -- node --test scripts/ops/s212-onboarding-soak.test.mjs
+node scripts/ops/desktop-preview-onboarding-gate.mjs --out-dir /tmp/cairn-preview-gate --skip-pack</pre>
+<p class="muted">完成线：最后一条在本地/独立 worktree 跑绿后，再按仓库落地流程合并；下一次 <code>tauri-mac-build</code> 定时运行在真实 macOS 产物上确认 gate 转绿，才算真正解除发版阻塞。</p>
+</div>
+
+<h2>5. 未覆盖与后续</h2>
+<ul>
+  <li>未关闭 #5581：关闭 issue 属于对外状态写入，本任务未获授权；建议在 gate 连续两次转绿后关闭。</li>
+  <li>未改产品逻辑：<code>presenceUpdateFor()</code> 用 server 版本兜底 runner 目标版本，在真实环境有语义（让无版本 runner 追上 server），直接改会影响所有用户，故本次只在 soak 边界钉版本。若后续要根治，另开产品任务评估。</li>
+  <li>CI job 原始日志因权限未取到；本报告以自动落库 issue 中逐字 cliOut 与 owner 在 #5552 的实测评论为日志证据，并明确标注了这一限制。</li>
+  <li>未自动合并、未触发 release、未清理历史 Draft 草稿（属于 owner「全部做」中的其他两项，由各自任务处理）。</li>
+</ul>
+
+<div class="foot">交付物：本报告为唯一交付文件，自包含 HTML，无外部资源；未附截图。改动停留在工作树，未提交、未合并。</div>
+
+</div>
+</body>
+</html>
