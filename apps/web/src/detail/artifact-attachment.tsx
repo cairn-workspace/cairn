@@ -30,50 +30,138 @@ export function isVideoAttachmentKey(key: string, name = ''): boolean {
   return isVideoExt(attachmentDisplayExt(key, name));
 }
 
-function PrototypeCardButton({
-  title,
-  subtitle,
+function formatAttachmentTypeLabel(ext: string, fallback: string): string {
+  if (ext === '') return fallback;
+  if (ext === 'md' || ext === 'markdown') return 'Markdown';
+  return ext.toUpperCase();
+}
+
+function AttachmentFileCard({
+  name,
+  attachmentKey,
   active,
+  openFile,
+  forceHtml = false,
   wrapperTestId,
   buttonTestId,
-  onOpen,
+  titleTestId,
+  metaTestId,
 }: {
-  title: string;
-  subtitle: string;
+  name: string;
+  attachmentKey: string;
   active: boolean;
+  openFile: ((target: { name: string; key: string }) => void) | undefined;
+  forceHtml?: boolean;
   wrapperTestId?: string;
   buttonTestId: string;
-  onOpen: (() => void) | undefined;
+  titleTestId: string;
+  metaTestId?: string;
 }) {
-  const button = (
-    <Button
-      variant="ghost"
-      data-testid={buttonTestId}
-      data-active={active || undefined}
-      disabled={onOpen === undefined}
-      onClick={onOpen}
-      className={cn(
-        'flex h-auto min-h-11 w-fit max-w-[min(100%,32rem)] items-center justify-start gap-3 rounded-(--radius-control) bg-group px-3.5 py-2 text-left font-normal whitespace-normal hover:bg-(--hover-1) dark:hover:bg-(--hover-1)',
-        active && 'ring-1 ring-(--text-secondary)',
+  const { t } = useI18n();
+  const { live } = useLiveData();
+  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
+  const displayFileName = artifact?.fileName ?? name;
+  const rawExt = attachmentDisplayExt(attachmentKey, displayFileName);
+  const isHtml = forceHtml || isHtmlAttachmentKey(attachmentKey, displayFileName);
+  const pdf = !isHtml && rawExt === 'pdf';
+  const kind = isHtml ? 'html' : pdf ? 'pdf' : 'file';
+  const glyphName = attachmentExtOf(attachmentKey) === '' ? displayFileName : attachmentKey;
+  const targetName = isHtml ? ensureHtmlFileName(displayFileName, attachmentKey) : displayFileName;
+  const onOpen =
+    openFile === undefined ? undefined : () => openFile({ name: targetName, key: attachmentKey });
+  const [pages, setPages] = useState<number | null>(null);
+  const onPages = useCallback((n: number) => setPages(n), []);
+  const versionPart =
+    artifact != null && artifact.versionSeq > 1 ? t('第 {n} 版', { n: artifact.versionSeq }) : '';
+  const subtitle = isHtml
+    ? [t('HTML · 在面板预览'), versionPart].filter((part) => part !== '').join(' · ')
+    : [
+        formatAttachmentTypeLabel(rawExt, t('文件附件')),
+        pages === null ? '' : t('{n} 页', { n: pages }),
+        versionPart,
+      ]
+        .filter((part) => part !== '')
+        .join(' · ');
+  const body = (
+    <>
+      {pdf ? (
+        <span className="flex h-16 w-12 flex-none items-start overflow-hidden rounded-(--radius-tile) bg-(--page-preview) shadow-(--e1)">
+          <PdfCover src={attachmentUrl(attachmentKey)} width={48} onPages={onPages} />
+        </span>
+      ) : (
+        <span
+          data-slot="attachment-card-icon"
+          className="flex size-9 flex-none items-center justify-center rounded-(--radius-control) bg-group"
+        >
+          {isHtml ? (
+            <Globe aria-hidden="true" className="size-4 text-content-secondary" />
+          ) : (
+            <FileGlyph name={glyphName} />
+          )}
+        </span>
       )}
-    >
-      <Globe aria-hidden="true" className="size-4 flex-none text-content-secondary" />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span
-          data-testid="chat-prototype-title"
+          data-testid={titleTestId}
+          title={displayFileName}
           className="truncate text-ui font-medium text-foreground"
         >
-          {title}
+          {stripExt(displayFileName)}
         </span>
-        <span className="truncate text-caption text-content-secondary">{subtitle}</span>
+        <span
+          data-testid={metaTestId}
+          className="truncate text-caption text-content-secondary tabular-nums"
+        >
+          {subtitle}
+        </span>
       </span>
-      <ArrowUpRight aria-hidden="true" className="size-4 flex-none text-content-secondary" />
-    </Button>
+      <ArrowUpRight
+        aria-hidden="true"
+        data-slot="attachment-card-arrow"
+        className={cn(
+          'size-4 flex-none transition-colors duration-(--dur-fast) ease-(--ease-standard)',
+          active
+            ? 'text-content-secondary'
+            : 'text-content-faint group-hover/card:text-content-secondary',
+        )}
+      />
+    </>
   );
-  if (wrapperTestId === undefined) return button;
+  const frame = cn(
+    'group/card flex w-fit max-w-[min(100%,32rem)] min-w-0 items-center justify-start gap-3 rounded-(--radius-card) border-0 bg-card px-3 text-left font-normal whitespace-normal shadow-(--e1) transition-colors duration-(--dur-fast) ease-(--ease-standard)',
+    pdf ? 'h-auto py-3' : 'h-auto min-h-14 py-2',
+  );
+  const control =
+    onOpen === undefined && !isHtml ? (
+      <a
+        data-testid={buttonTestId}
+        data-attachment-card="true"
+        data-attachment-kind={kind}
+        href={`${attachmentUrl(attachmentKey)}?download=1`}
+        download={displayFileName}
+        className={cn(frame, 'no-underline')}
+      >
+        {body}
+      </a>
+    ) : (
+      <Button
+        variant="ghost"
+        data-testid={buttonTestId}
+        data-attachment-card="true"
+        data-attachment-kind={kind}
+        data-active={active || undefined}
+        aria-label={t('打开 {name}', { name: displayFileName })}
+        disabled={onOpen === undefined}
+        onClick={onOpen}
+        className={frame}
+      >
+        {body}
+      </Button>
+    );
+  if (wrapperTestId === undefined) return control;
   return (
     <div data-testid={wrapperTestId} data-active={active || undefined}>
-      {button}
+      {control}
     </div>
   );
 }
@@ -89,27 +177,17 @@ function HtmlPrototypeCard({
   active: boolean;
   openFile: ((target: { name: string; key: string }) => void) | undefined;
 }) {
-  const { t } = useI18n();
-  const { live } = useLiveData();
-  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
-  const displayFileName = artifact?.fileName ?? name;
-  const targetName = ensureHtmlFileName(displayFileName, attachmentKey);
-  const subtitle =
-    artifact != null && artifact.versionSeq > 1
-      ? `${t('交互原型 · 在面板预览')} · ${t('第 {n} 版', { n: artifact.versionSeq })}`
-      : t('交互原型 · 在面板预览');
   return (
-    <PrototypeCardButton
-      title={stripExt(displayFileName)}
-      subtitle={subtitle}
+    <AttachmentFileCard
+      name={name}
+      attachmentKey={attachmentKey}
       active={active}
+      openFile={openFile}
+      forceHtml
       wrapperTestId="chat-artifact-html"
       buttonTestId="chat-artifact-html-open"
-      onOpen={
-        openFile === undefined
-          ? undefined
-          : () => openFile({ name: targetName, key: attachmentKey })
-      }
+      titleTestId="chat-prototype-title"
+      metaTestId="chat-artifact-meta"
     />
   );
 }
@@ -141,11 +219,11 @@ function HtmlInlinePreview({
 
   if (files.text.isError) {
     return (
-      <ArtifactCard
-        name={displayFileName}
+      <HtmlPrototypeCard
+        name={name}
         attachmentKey={attachmentKey}
         active={active}
-        onOpen={open}
+        openFile={openFile}
       />
     );
   }
@@ -323,25 +401,19 @@ export function PrototypeEntryRow({
   name: string;
   attachmentKey: string;
 }) {
-  const { t } = useI18n();
-  const { live } = useLiveData();
   const openFile = useContext(OpenFileContext);
   const { search } = useLocation();
-  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
-  const displayTitle = stripExt(artifact?.fileName ?? name);
-  const targetName = ensureHtmlFileName(artifact?.fileName ?? name, attachmentKey);
   const active = artifactTargetOf(new URLSearchParams(search))?.key === attachmentKey;
   return (
-    <PrototypeCardButton
-      title={displayTitle}
-      subtitle={t('交互原型 · 在面板预览')}
+    <AttachmentFileCard
+      name={name}
+      attachmentKey={attachmentKey}
       active={active}
+      openFile={openFile}
+      forceHtml
       buttonTestId="chat-prototype-entry"
-      onOpen={
-        openFile === undefined
-          ? undefined
-          : () => openFile({ name: targetName, key: attachmentKey })
-      }
+      titleTestId="chat-prototype-title"
+      metaTestId="chat-artifact-meta"
     />
   );
 }
@@ -389,93 +461,15 @@ export function ArtifactAttachment({
       />
     );
   }
-  return <ArtifactCard name={name} attachmentKey={attachmentKey} active={active} onOpen={open} />;
-}
-
-function ArtifactCard({
-  name,
-  attachmentKey,
-  active,
-  onOpen,
-}: {
-  name: string;
-  attachmentKey: string;
-  active: boolean;
-  onOpen: (() => void) | undefined;
-}) {
-  const { t } = useI18n();
-  const { live } = useLiveData();
-  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
-  const displayFileName = artifact?.fileName ?? name;
-  const ext = attachmentDisplayExt(attachmentKey, displayFileName).toUpperCase();
-  const glyphName = attachmentExtOf(attachmentKey) === '' ? displayFileName : attachmentKey;
-  const pdf = ext === 'PDF';
-  const [pages, setPages] = useState<number | null>(null);
-  const onPages = useCallback((n: number) => setPages(n), []);
-  const meta = [
-    t('文件 · {ext}', { ext }),
-    pages === null ? '' : t('{n} 页', { n: pages }),
-    artifact != null && artifact.versionSeq > 1 ? t('第 {n} 版', { n: artifact.versionSeq }) : '',
-  ]
-    .filter((part) => part !== '')
-    .join(' · ');
-  const body = (
-    <>
-      {pdf ? (
-        <span className="flex h-16 w-12 flex-none items-start overflow-hidden rounded-(--radius-tile) bg-(--page-preview) shadow-(--e1)">
-          <PdfCover src={attachmentUrl(attachmentKey)} width={48} onPages={onPages} />
-        </span>
-      ) : (
-        <span className="flex size-8 flex-none items-center justify-center rounded-(--radius-control) bg-(--surface-1) shadow-(--e1)">
-          <FileGlyph name={glyphName} />
-        </span>
-      )}
-      <span className="flex min-w-0 flex-1 flex-col text-left">
-        <span
-          data-testid="chat-artifact-title"
-          className="truncate text-ui font-medium text-foreground"
-        >
-          {stripExt(name)}
-        </span>
-        <span
-          data-testid="chat-artifact-meta"
-          className="truncate text-caption text-content-secondary tabular-nums"
-        >
-          {meta}
-        </span>
-      </span>
-    </>
-  );
-  const frame = cn(
-    'flex w-fit max-w-[min(100%,32rem)] items-center gap-3 rounded-(--radius-card) border border-border bg-card px-4 text-left transition-colors duration-(--dur-fast) ease-(--ease-standard)',
-    pdf ? 'h-auto py-3' : 'h-16',
-    active && 'border-(--text-secondary)',
-  );
-  if (onOpen === undefined) {
-    return (
-      <a
-        data-testid="chat-artifact-card"
-        href={`${attachmentUrl(attachmentKey)}?download=1`}
-        download={name}
-        className={cn(frame, 'no-underline hover:bg-(--hover-1)')}
-      >
-        {body}
-      </a>
-    );
-  }
   return (
-    <Button
-      variant="ghost"
-      data-testid="chat-artifact-card"
-      data-active={active || undefined}
-      aria-label={t('打开 {name}', { name })}
-      onClick={onOpen}
-      className={cn(
-        frame,
-        'justify-start text-left font-normal whitespace-normal hover:bg-(--hover-1) dark:hover:bg-(--hover-1)',
-      )}
-    >
-      {body}
-    </Button>
+    <AttachmentFileCard
+      name={name}
+      attachmentKey={attachmentKey}
+      active={active}
+      openFile={openFile}
+      buttonTestId="chat-artifact-card"
+      titleTestId="chat-artifact-title"
+      metaTestId="chat-artifact-meta"
+    />
   );
 }
