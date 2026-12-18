@@ -232,6 +232,8 @@ test('resizing the window mid-reply never leaves a blank screen or an oversized 
     });
     await p.context().close();
     return { 'resize.reserveOverViewportPx': m.reserve, 'resize.blankScreen': m.visible > 0 ? 0 : 1 };
+  });
+});
 
 test('open a long conversation cold: no blank band above the composer, pinned to the bottom', async () => {
   const history = longHistory(400);
