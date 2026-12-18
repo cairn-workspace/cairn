@@ -15,7 +15,7 @@ import {
 import type BetterSqlite from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { afterAll, afterEach, beforeEach, onTestFinished } from 'vitest';
+import { onTestFinished } from 'vitest';
 import webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
@@ -55,6 +55,7 @@ import {
 } from '../src/services/server-host-accounts.js';
 import { writeTopModels } from '../src/services/top-models.js';
 import { rejectingGithubFetch } from './network-guard.js';
+import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 warmMemoryDbImage();
 
@@ -97,20 +98,21 @@ function removeRecreatedTempDirs(): void {
 // The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
 // vitest has no runner and registering a hook throws; it disposes its servers itself.
 if (process.env.VITEST !== undefined) {
-  beforeEach(() => {
-    cleanupsAtTestStart = new Set(liveCleanups);
-  });
-
-  afterEach(async () => {
-    for (const cleanup of [...liveCleanups]) {
-      if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
-    }
-  });
-
-  afterAll(async () => {
-    for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
-    liveCleanups.clear();
-    removeRecreatedTempDirs();
+  registerServerFileHooks({
+    beforeEach: () => {
+      cleanupsAtTestStart = new Set(liveCleanups);
+    },
+    afterEach: async () => {
+      for (const cleanup of [...liveCleanups]) {
+        if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
+      }
+    },
+    afterAll: async () => {
+      for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
+      liveCleanups.clear();
+      removeRecreatedTempDirs();
+      allOwnedDirs.clear();
+    },
   });
 }
 

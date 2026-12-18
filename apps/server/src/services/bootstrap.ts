@@ -9,7 +9,7 @@ import {
   type TodoSection,
   tasksQuerySchema,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import {
@@ -267,7 +267,7 @@ export async function buildBootstrapPayload(
     .select()
     .from(provider)
     .where(eq(provider.teamId, teamId))
-    .orderBy(asc(provider.createdAt))
+    .orderBy(asc(provider.createdAt), sql`rowid`)
     .all();
   const teamProvidersForRouting = [...teamProviders].sort(
     (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),

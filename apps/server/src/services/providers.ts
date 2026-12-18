@@ -26,7 +26,7 @@ import {
   type ProviderRecord,
   topModelsSchema,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build,
@@ -99,7 +99,7 @@ export function listProviders(deps: CatalogDeps, teamId: string): ProviderRecord
     .select()
     .from(provider)
     .where(eq(provider.teamId, teamId))
-    .orderBy(asc(provider.createdAt))
+    .orderBy(asc(provider.createdAt), sql`rowid`)
     .all()
     .map(toProviderRecord);
 }
@@ -376,7 +376,7 @@ export function getModelSources(
       .select()
       .from(provider)
       .where(eq(provider.teamId, teamId))
-      .orderBy(asc(provider.createdAt))
+      .orderBy(asc(provider.createdAt), sql`rowid`)
       .all();
   const allProviders = providerRows.map(toProviderRecord);
   const devinStaticKeyed = providerRows.some(

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeEach } from 'vitest';
+import { beforeEach } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chief as chiefTable, chiefThread, machine as machineTable } from '../src/db/schema.js';
@@ -17,6 +17,7 @@ import {
 } from './helpers.js';
 import { rejectingGithubFetch } from './network-guard.js';
 import { ownerTodoParams } from './owner-message.js';
+import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 export const AGENT_ID = 'agent-chief-1';
 export const AGENT2_ID = 'agent-chief-2';
@@ -162,8 +163,10 @@ export function claudeHome(settingsJson?: string): string {
   }
   return dir;
 }
-afterAll(() => {
-  for (const dir of claudeHomes.splice(0)) releaseTestTempDir(dir);
+registerServerFileHooks({
+  afterAll: () => {
+    for (const dir of claudeHomes.splice(0)) releaseTestTempDir(dir);
+  },
 });
 
 export function seedChiefThread(): void {
