@@ -179,8 +179,6 @@ export interface VirtuosoStreamHandle {
     index: number,
     options?: { align?: 'start' | 'center' | 'end'; behavior?: 'auto' | 'smooth' },
   ) => void;
-  releaseBottomPin: () => void;
-  cancelPendingScrollTo: () => void;
 }
 
 export interface VirtuosoStreamProps {
@@ -192,8 +190,6 @@ export interface VirtuosoStreamProps {
   hasEarlier?: boolean;
   initialScroll?: 'bottom' | 'top';
   followOutput?: boolean;
-  suppressTailAnchor?: boolean;
-  onAnchoredLayoutChange?: (() => void) | undefined;
   overscan?: number;
   defaultItemHeight?: number;
   listTestId?: string;
@@ -413,8 +409,6 @@ export function VirtuosoStream({
   hasEarlier = false,
   initialScroll = 'bottom',
   followOutput = false,
-  suppressTailAnchor = false,
-  onAnchoredLayoutChange,
   overscan = 4,
   defaultItemHeight = DEFAULT_ITEM_HEIGHT,
   listTestId,
@@ -423,10 +417,6 @@ export function VirtuosoStream({
   renderRow,
 }: VirtuosoStreamProps) {
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
-  const suppressTailAnchorRef = useRef(suppressTailAnchor);
-  suppressTailAnchorRef.current = suppressTailAnchor;
-  const onAnchoredLayoutChangeRef = useRef(onAnchoredLayoutChange);
-  onAnchoredLayoutChangeRef.current = onAnchoredLayoutChange;
   const committedLayoutRef = useRef<CommittedStreamLayout>({
     cacheKey,
     keys,
@@ -435,9 +425,7 @@ export function VirtuosoStream({
     layoutVersion: 0,
   });
   const readerGesturesRef = useRef(0);
-  const pinBottomRef = useRef(
-    initialScroll === 'bottom' && focusIndex === null && !suppressTailAnchor,
-  );
+  const pinBottomRef = useRef(initialScroll === 'bottom' && focusIndex === null);
   const settledRef = useRef(false);
   const justPinnedRef = useRef(false);
   const userLeftBottomRef = useRef(false);
@@ -493,14 +481,14 @@ export function VirtuosoStream({
   const cacheChanged = committed.cacheKey !== cacheKey;
   const keysChanged = !cacheChanged && !areKeysEqual(committed.keys, keys);
   const headShift = keysChanged ? computeHeadShift(committed.keys, keys) : 0;
-  const droppedUnderFollow = headShift < 0 && (pinBottomRef.current || suppressTailAnchor);
+  const droppedUnderFollow = headShift < 0 && pinBottomRef.current;
   const firstItemIndex =
     cacheChanged || keys.length === 0
       ? BASE_FIRST_ITEM_INDEX
       : Math.max(0, committed.firstItemIndex - (droppedUnderFollow ? 0 : headShift));
   const layoutVersion = committed.layoutVersion + (cacheChanged || keysChanged ? 1 : 0);
   const anchorHold =
-    keysChanged && !pinBottomRef.current && !suppressTailAnchor
+    keysChanged && !pinBottomRef.current
       ? headShift > 0
         ? { untilMs: 1500, appendOnly: false }
         : keys.length > 0 && settledRef.current
@@ -520,8 +508,7 @@ export function VirtuosoStream({
   useInsertionEffect(() => {
     const previous = committedLayoutRef.current;
     if (previous.cacheKey !== cacheKey) {
-      pinBottomRef.current =
-        initialScroll === 'bottom' && focusIndex === null && !suppressTailAnchor;
+      pinBottomRef.current = initialScroll === 'bottom' && focusIndex === null;
       settledRef.current = false;
       pendingAnchorRef.current = null;
       justPinnedRef.current = false;
@@ -551,10 +538,7 @@ export function VirtuosoStream({
       }
       allowScrollerShrinkRef.current = keys.length < previous.keys.length;
     }
-    if (suppressTailAnchor) {
-      pendingAnchorRef.current = null;
-    }
-    if (focusIndex !== null || suppressTailAnchor) {
+    if (focusIndex !== null) {
       pinBottomRef.current = false;
       justPinnedRef.current = false;
       clearScrollerHeightClamp(listElementRef.current);
@@ -567,12 +551,7 @@ export function VirtuosoStream({
       pinBottomRef.current = false;
       justPinnedRef.current = false;
       clearScrollerHeightClamp(listElementRef.current);
-    } else if (
-      !previous.followOutput &&
-      followOutput &&
-      initialScroll === 'bottom' &&
-      !suppressTailAnchor
-    ) {
+    } else if (!previous.followOutput && followOutput && initialScroll === 'bottom') {
       pinBottomRef.current = true;
       justPinnedRef.current = true;
       userLeftBottomRef.current = false;
@@ -705,7 +684,7 @@ export function VirtuosoStream({
       }
       return;
     }
-    if (suppressTailAnchor || pendingAnchorRef.current === null) return;
+    if (pendingAnchorRef.current === null) return;
     alignAnchor();
     const frame = requestAnimationFrame(alignAnchor);
     return () => cancelAnimationFrame(frame);
@@ -829,10 +808,6 @@ export function VirtuosoStream({
           }
           return;
         }
-        if (suppressTailAnchorRef.current) {
-          onAnchoredLayoutChangeRef.current?.();
-          return;
-        }
         scheduleSnapOrAlign();
       });
       observer.observe(el);
@@ -858,11 +833,7 @@ export function VirtuosoStream({
 
   const handleListLayout = useCallback(
     (el: HTMLDivElement) => {
-      if (!pinBottomRef.current) {
-        if (suppressTailAnchorRef.current) onAnchoredLayoutChangeRef.current?.();
-        return;
-      }
-      if (!settledRef.current || scrollParent === null) return;
+      if (!pinBottomRef.current || !settledRef.current || scrollParent === null) return;
       recordObservedScrollHeight(scrollParent.scrollHeight);
       const declaredHeight = syncScrollerMinHeight(
         el,
@@ -882,11 +853,12 @@ export function VirtuosoStream({
 
   const handleScrollerLayout = useCallback(
     (scrollerHeight: string | number) => {
-      if (!pinBottomRef.current) {
-        if (suppressTailAnchorRef.current) onAnchoredLayoutChangeRef.current?.();
-        return;
-      }
-      if (listElementRef.current === null || !settledRef.current || scrollParent === null) {
+      if (
+        listElementRef.current === null ||
+        !pinBottomRef.current ||
+        !settledRef.current ||
+        scrollParent === null
+      ) {
         return;
       }
       const parsed =
@@ -979,11 +951,7 @@ export function VirtuosoStream({
       if (pendingAnchorRef.current?.appendOnly && prevTop !== null && currentTop < prevTop - 300) {
         pendingAnchorRef.current = null;
       }
-      if (
-        !pinBottomRef.current &&
-        !suppressTailAnchorRef.current &&
-        pendingAnchorRef.current !== null
-      ) {
+      if (!pinBottomRef.current && pendingAnchorRef.current !== null) {
         alignAnchor();
       }
       const needsScrollUpCheck =
@@ -1043,7 +1011,7 @@ export function VirtuosoStream({
         typeof options === 'object' && options !== null ? options.behavior : undefined;
       if (
         !pinBottomRef.current &&
-        (userLeftBottomRef.current || suppressTailAnchorRef.current) &&
+        userLeftBottomRef.current &&
         focusIndexRef.current === null &&
         behavior !== 'instant' &&
         Date.now() > imperativeScrollToUntilRef.current
@@ -1083,34 +1051,6 @@ export function VirtuosoStream({
       configurable: true,
       writable: true,
     });
-    const prevScrollByDesc = Object.getOwnPropertyDescriptor(scrollParent, 'scrollBy');
-    const baseScrollBy =
-      typeof scrollParent.scrollBy === 'function'
-        ? scrollParent.scrollBy.bind(scrollParent)
-        : undefined;
-    if (baseScrollBy !== undefined) {
-      const guardedScrollBy = (options?: ScrollToOptions | number, y?: number) => {
-        if (
-          !pinBottomRef.current &&
-          suppressTailAnchorRef.current &&
-          focusIndexRef.current === null &&
-          Date.now() > imperativeScrollToUntilRef.current
-        ) {
-          onAnchoredLayoutChangeRef.current?.();
-          return;
-        }
-        if (typeof options === 'number') {
-          baseScrollBy(options, y ?? 0);
-        } else {
-          baseScrollBy(options);
-        }
-      };
-      Object.defineProperty(scrollParent, 'scrollBy', {
-        value: guardedScrollBy,
-        configurable: true,
-        writable: true,
-      });
-    }
     scrollParent.addEventListener('wheel', onWheel, { passive: true });
     scrollParent.addEventListener('touchmove', onTouchMove, { passive: true });
     scrollParent.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -1122,13 +1062,6 @@ export function VirtuosoStream({
         Object.defineProperty(scrollParent, 'scrollTo', prevScrollToDesc);
       } else {
         Reflect.deleteProperty(scrollParent, 'scrollTo');
-      }
-      if (baseScrollBy !== undefined) {
-        if (prevScrollByDesc !== undefined) {
-          Object.defineProperty(scrollParent, 'scrollBy', prevScrollByDesc);
-        } else {
-          Reflect.deleteProperty(scrollParent, 'scrollBy');
-        }
       }
       scrollParent.removeEventListener('wheel', onWheel);
       scrollParent.removeEventListener('touchmove', onTouchMove);
@@ -1157,25 +1090,6 @@ export function VirtuosoStream({
           align: options?.align ?? 'center',
           behavior: options?.behavior ?? 'auto',
         });
-      },
-      releaseBottomPin: () => {
-        pinBottomRef.current = false;
-        justPinnedRef.current = false;
-        settledRef.current = true;
-        userLeftBottomRef.current = false;
-        pendingAnchorRef.current = null;
-        imperativeScrollToUntilRef.current = 0;
-        wheelUpGuardRef.current.clear();
-        if (snapFrameRef.current !== 0) {
-          cancelAnimationFrame(snapFrameRef.current);
-          snapFrameRef.current = 0;
-        }
-        clearScrollerHeightClamp(listElementRef.current);
-        setInitialJumpDone(true);
-      },
-      cancelPendingScrollTo: () => {
-        imperativeScrollToUntilRef.current = 0;
-        pendingAnchorRef.current = null;
       },
     }),
     [],
@@ -1299,8 +1213,7 @@ export function VirtuosoStream({
       }
     } else {
       clearScrollerHeightClamp(listElementRef.current);
-      if (suppressTailAnchorRef.current) onAnchoredLayoutChangeRef.current?.();
-      else alignAnchor();
+      alignAnchor();
     }
   }, [scrollParent, snapToBottom, alignAnchor, recordObservedScrollHeight]);
 

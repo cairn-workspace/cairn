@@ -40,7 +40,6 @@ import {
   FOLLOW_THRESHOLD,
   JumpToLatestButton,
   ReaderFollowContext,
-  realGapOf,
   useReaderFollow,
 } from '../components/chat/jump-to-latest.js';
 import { NarrowColumnProvider } from '../components/chat/message-press-menu.js';
@@ -116,24 +115,12 @@ import {
   type StreamRow,
 } from './thread-activity.js';
 import { streamDividers } from './time-dividers.js';
-import {
-  computeClampedSpacerHeight,
-  computeTurnAnchorLayout,
-  easeOutExpo,
-  measureTurnAnchorMetrics,
-  prefersReducedMotion,
-  shortTurnStillHasRoom,
-  TURN_ANCHOR_GLIDE_MS,
-  TURN_ANCHOR_KEY_ATTR,
-  TURN_ANCHOR_SMOOTH_MAX_RATIO,
-  TURN_ANCHOR_SPACER_SLOT,
-} from './turn-anchor.js';
 import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failure.js';
 
 const SCROLLER_ROOT_CLS =
   'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]';
 const SCROLLER_CONTENT_CLS =
-  '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4';
+  '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4';
 const SCROLLER_CONTENT_IMMERSIVE_CLS = `${SCROLLER_CONTENT_CLS} [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]`;
 
 const VISIBLE_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
@@ -269,14 +256,10 @@ export function ChiefFollowArmed({ onAtBottom }: { onAtBottom: (atBottom: boolea
 export function ChiefScrollProvider({ children }: { children: React.ReactNode }) {
   const [atBottom, setAtBottom] = useState(true);
   const [readerLeft, setReaderLeft] = useState(false);
-  const [turnAnchored, setTurnAnchored] = useState(false);
-  const readerFollow = useMemo(
-    () => ({ readerLeft, setReaderLeft, turnAnchored, setTurnAnchored }),
-    [readerLeft, turnAnchored],
-  );
+  const readerFollow = useMemo(() => ({ readerLeft, setReaderLeft }), [readerLeft]);
   return (
     <MessageScrollerProvider
-      autoScroll={atBottom && !readerLeft && !turnAnchored}
+      autoScroll={atBottom && !readerLeft}
       scrollEdgeThreshold={FOLLOW_THRESHOLD}
       defaultScrollPosition="end"
     >
@@ -478,94 +461,15 @@ export const ChiefConversation = memo(function ChiefConversation({
         : undefined,
     [hasOnSend, attachBlocked, t],
   );
-  const { scrollToMessage } = useMessageScroller();
-  const readerFollowCtx = useContext(ReaderFollowContext);
-  const { readerLeft, setReaderLeft, setTurnAnchored: setCtxTurnAnchored } = readerFollowCtx;
-  const [fallbackTurnAnchored, setFallbackTurnAnchored] = useState(false);
-  const turnAnchored =
-    setCtxTurnAnchored !== undefined
-      ? (readerFollowCtx.turnAnchored ?? false)
-      : fallbackTurnAnchored;
-  const setTurnAnchored = useCallback(
-    (next: boolean) => {
-      if (setCtxTurnAnchored !== undefined) {
-        setCtxTurnAnchored(next);
-      } else {
-        setFallbackTurnAnchored(next);
-      }
-    },
-    [setCtxTurnAnchored],
-  );
+  const { scrollToEnd, scrollToMessage } = useMessageScroller();
+  const { readerLeft, setReaderLeft } = useContext(ReaderFollowContext);
   const reader = useReaderFollow();
   const onFocusMessageRef = useRef(onFocusMessage);
   onFocusMessageRef.current = onFocusMessage;
   const followSentRef = useRef(false);
   const [enteringKey, setEnteringKey] = useState<string | number | null>(null);
-  const [retryNonce, setRetryNonce] = useState(0);
   const latestUserKeyRef = useRef<string | number | null>(null);
   const userKeyAtSendRef = useRef<string | number | null>(null);
-  const spacerRef = useRef<HTMLDivElement | null>(null);
-  const spacerHeightRef = useRef(0);
-  const anchoredKeyRef = useRef<string | null>(null);
-  const anchorModeRef = useRef<'idle' | 'pending-mount' | 'gliding' | 'locked' | 'shrinking'>(
-    'idle',
-  );
-  const wasShortWaitRef = useRef(false);
-  const glideStateRef = useRef<{
-    startTop: number;
-    prevTargetTop: number;
-    startedAt: number;
-    anchorKey: string;
-  } | null>(null);
-  const glideFrameRef = useRef(0);
-  const pendingMountFrameRef = useRef(0);
-  const streamKeysRef = useRef<readonly (string | number)[]>([]);
-  const applySpacerHeight = useCallback((nextHeight: number) => {
-    const clamped = Math.min(
-      Math.max(0, Math.round(nextHeight)),
-      viewportRef.current?.clientHeight ?? Number.POSITIVE_INFINITY,
-    );
-    if (
-      spacerHeightRef.current === clamped &&
-      (spacerRef.current === null || spacerRef.current.style.height === `${clamped}px`)
-    ) {
-      return;
-    }
-    spacerHeightRef.current = clamped;
-    if (spacerRef.current !== null) {
-      spacerRef.current.style.height = `${clamped}px`;
-    }
-  }, []);
-  const cancelAnchorAnimations = useCallback(() => {
-    glideStateRef.current = null;
-    if (glideFrameRef.current !== 0) {
-      cancelAnimationFrame(glideFrameRef.current);
-      glideFrameRef.current = 0;
-    }
-    if (pendingMountFrameRef.current !== 0) {
-      cancelAnimationFrame(pendingMountFrameRef.current);
-      pendingMountFrameRef.current = 0;
-    }
-  }, []);
-  const clearTurnAnchor = useCallback(() => {
-    cancelAnchorAnimations();
-    anchorModeRef.current = 'idle';
-    anchoredKeyRef.current = null;
-    wasShortWaitRef.current = false;
-    applySpacerHeight(0);
-    setTurnAnchored(false);
-  }, [cancelAnchorAnimations, applySpacerHeight, setTurnAnchored]);
-  const armTurnAnchor = useCallback(
-    (keyAtSendValue: string | number | null) => {
-      cancelAnchorAnimations();
-      followSentRef.current = true;
-      userKeyAtSendRef.current = keyAtSendValue;
-      setTurnAnchored(true);
-      setReaderLeft(false);
-      virtuosoRef.current?.releaseBottomPin();
-    },
-    [cancelAnchorAnimations, setTurnAnchored, setReaderLeft],
-  );
   const prevStreamKeyRef = useRef(streamKey);
   useEffect(() => {
     const prevKey = prevStreamKeyRef.current;
@@ -580,13 +484,13 @@ export const ChiefConversation = memo(function ChiefConversation({
     setRetryingFailure(null);
     retryingRef.current = null;
     if (!claimedEmptyThread) {
+      followSentRef.current = false;
+      userKeyAtSendRef.current = null;
       setEnteringKey(null);
     }
     if (focusMessageId !== null) return;
-    if (!claimedEmptyThread) {
-      reader.follow();
-    }
-  }, [streamKey, reader, focusMessageId, clearTurnAnchor]);
+    reader.follow();
+  }, [streamKey, reader, focusMessageId]);
   const [liveDraft, setLiveDraft] = useServerDraft({
     teamId,
     scope: draftScope,
@@ -614,13 +518,13 @@ export const ChiefConversation = memo(function ChiefConversation({
     () => serverDraftBinding(boundDraft, hasOnSend ? boundSetDraft : undefined),
     [boundDraft, hasOnSend, boundSetDraft],
   );
-  const runAnchoredSend = useCallback(
+  const runFollowedSend = useCallback(
     (sendFn: () => void | Promise<void>, onPromiseResolved?: () => void) => {
       const rollback = () => {
         followSentRef.current = false;
-        if (anchoredKeyRef.current === null) clearTurnAnchor();
       };
-      armTurnAnchor(latestUserKeyRef.current);
+      followSentRef.current = true;
+      userKeyAtSendRef.current = latestUserKeyRef.current;
       let sent: ReturnType<typeof sendFn>;
       try {
         sent = sendFn();
@@ -637,7 +541,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       }
       return sent;
     },
-    [armTurnAnchor, clearTurnAnchor],
+    [],
   );
   const sendQuoted = useMemo(
     () =>
@@ -648,12 +552,12 @@ export const ChiefConversation = memo(function ChiefConversation({
             if (sendFn == null) return undefined;
             const clearSent = () =>
               setReplyQuotes((current) => current.filter((quote) => !quoted.includes(quote)));
-            return runAnchoredSend(
+            return runFollowedSend(
               () => sendFn(quoted.length === 0 ? text : encodeReplyQuotes(quoted, text)),
               clearSent,
             );
           },
-    [hasOnSend, runAnchoredSend],
+    [hasOnSend, runFollowedSend],
   );
   const sendFromComposer = useMemo(
     () =>
@@ -702,8 +606,6 @@ export const ChiefConversation = memo(function ChiefConversation({
   const virtuosoRef = useRef<VirtuosoStreamHandle | null>(null);
   const readerLeftRef = useRef(readerLeft);
   readerLeftRef.current = readerLeft;
-  const turnAnchoredRef = useRef(turnAnchored);
-  turnAnchoredRef.current = turnAnchored;
   useLayoutEffect(() => {
     const stage = chatStageRef.current;
     const dock = composerDockRef.current;
@@ -715,7 +617,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       if (prevH === nextH) return;
       const vp = viewportRef.current;
       const wasPinned =
-        vp !== null && !readerLeftRef.current && !turnAnchoredRef.current && realGapOf(vp) <= 4;
+        vp !== null && !readerLeftRef.current && vp.scrollHeight - vp.scrollTop - vp.clientHeight <= 4;
       stage.style.setProperty('--composer-dock-h', `${nextH}px`);
       if (wasPinned && vp !== null) {
         vp.scrollTop = vp.scrollHeight - vp.clientHeight;
@@ -731,7 +633,6 @@ export const ChiefConversation = memo(function ChiefConversation({
   const outage = useConnectionOutage();
   const restoreSent = (text: string) => {
     followSentRef.current = false;
-    clearTurnAnchor();
     const { quotes, body } = draftFromSent(text);
     if (quotes.length > 0) setReplyQuotes((current) => [...current, ...quotes]);
     if (body !== '') restoreToThread((cur) => (cur === '' ? body : `${cur}\n${body}`));
@@ -848,397 +749,10 @@ export const ChiefConversation = memo(function ChiefConversation({
     latestUserPosition > sentRowPosition;
   const activeEnteringKey = isNewSentRow ? latestUserKey : enteringKey;
 
-  const findAnchorElement = useCallback((vp: HTMLElement, key: string) => {
-    return vp.querySelector<HTMLElement>(`[${TURN_ANCHOR_KEY_ATTR}="${CSS.escape(key)}"]`);
-  }, []);
-
-  const syncLockedAnchor = useCallback(() => {
-    const mode = anchorModeRef.current;
-    if (mode !== 'locked' && mode !== 'gliding') return;
-    const vp = viewportRef.current;
-    const stream = streamRef.current;
-    const key = anchoredKeyRef.current;
-    if (vp === null || stream === null || key === null) return;
-    const anchorItem = findAnchorElement(vp, key);
-    if (anchorItem === null) return;
-    if (mode === 'gliding') {
-      const glideState = glideStateRef.current;
-      if (glideState === null || glideState.anchorKey !== key) return;
-      const metrics = measureTurnAnchorMetrics(vp, stream, spacerRef.current, anchorItem);
-      const layout = computeTurnAnchorLayout(metrics);
-      if (!layout.overflows) {
-        cancelAnchorAnimations();
-        applySpacerHeight(0);
-        wasShortWaitRef.current = true;
-        anchorModeRef.current = 'locked';
-        return;
-      }
-      const targetShift = layout.targetScrollTop - glideState.prevTargetTop;
-      if (Math.abs(targetShift) > 0.5) {
-        glideState.startTop += targetShift;
-        glideState.prevTargetTop = layout.targetScrollTop;
-      }
-      applySpacerHeight(layout.spacerHeight);
-      const elapsed = performance.now() - glideState.startedAt;
-      const progress = easeOutExpo(Math.min(1, elapsed / TURN_ANCHOR_GLIDE_MS));
-      const desiredTop = Math.round(
-        glideState.startTop + (layout.targetScrollTop - glideState.startTop) * progress,
-      );
-      if (Math.abs(vp.scrollTop - desiredTop) > 0.5) {
-        vp.scrollTop = desiredTop;
-      }
-      return;
-    }
-    const metrics = measureTurnAnchorMetrics(vp, stream, spacerRef.current, anchorItem);
-    if (wasShortWaitRef.current) {
-      if (shortTurnStillHasRoom(metrics)) {
-        applySpacerHeight(0);
-        if (vp.scrollTop !== 0) vp.scrollTop = 0;
-        return;
-      }
-      wasShortWaitRef.current = false;
-    }
-    const layout = computeTurnAnchorLayout(metrics);
-    if (!layout.overflows) {
-      applySpacerHeight(0);
-      wasShortWaitRef.current = true;
-      return;
-    }
-    applySpacerHeight(layout.spacerHeight);
-    if (Math.abs(vp.scrollTop - layout.targetScrollTop) > 0.5) {
-      vp.scrollTop = layout.targetScrollTop;
-    }
-  }, [applySpacerHeight, cancelAnchorAnimations, findAnchorElement]);
-
-  const startTurnAnchor = useCallback(
-    (anchorKey: string) => {
-      cancelAnchorAnimations();
-      virtuosoRef.current?.releaseBottomPin();
-      setTurnAnchored(true);
-      setReaderLeft(false);
-      anchoredKeyRef.current = anchorKey;
-      const vp = viewportRef.current;
-      const stream = streamRef.current;
-      if (vp === null || stream === null) {
-        anchorModeRef.current = 'idle';
-        return;
-      }
-      const anchorItem = findAnchorElement(vp, anchorKey);
-      if (anchorItem === null) {
-        const sentIndex = streamKeysRef.current.findIndex((k) => String(k) === anchorKey);
-        if (sentIndex < 0) {
-          clearTurnAnchor();
-          return;
-        }
-        anchorModeRef.current = 'pending-mount';
-        virtuosoRef.current?.scrollToIndex(sentIndex, { align: 'start', behavior: 'auto' });
-        let attempts = 0;
-        let stableCount = 0;
-        let prevAnchorTop: number | null = null;
-        const pollMount = () => {
-          if (anchorModeRef.current !== 'pending-mount' || anchoredKeyRef.current !== anchorKey) {
-            pendingMountFrameRef.current = 0;
-            return;
-          }
-          const curVp = viewportRef.current;
-          const curStream = streamRef.current;
-          if (curVp === null || curStream === null) {
-            pendingMountFrameRef.current = 0;
-            anchorModeRef.current = 'idle';
-            return;
-          }
-          const item = findAnchorElement(curVp, anchorKey);
-          attempts += 1;
-          if (item === null) {
-            if (attempts >= 24) {
-              pendingMountFrameRef.current = 0;
-              clearTurnAnchor();
-              return;
-            }
-            pendingMountFrameRef.current = requestAnimationFrame(pollMount);
-            return;
-          }
-          virtuosoRef.current?.cancelPendingScrollTo();
-          const metrics = measureTurnAnchorMetrics(curVp, curStream, spacerRef.current, item);
-          const layout = computeTurnAnchorLayout(metrics);
-          if (!layout.overflows) {
-            applySpacerHeight(0);
-            wasShortWaitRef.current = true;
-            pendingMountFrameRef.current = 0;
-            anchorModeRef.current = 'locked';
-            syncLockedAnchor();
-            return;
-          }
-          wasShortWaitRef.current = false;
-          applySpacerHeight(layout.spacerHeight);
-          curVp.scrollTop = layout.targetScrollTop;
-          if (prevAnchorTop !== null && Math.abs(metrics.anchorTopInScroll - prevAnchorTop) <= 1) {
-            stableCount += 1;
-          } else {
-            stableCount = 0;
-          }
-          prevAnchorTop = metrics.anchorTopInScroll;
-          if (stableCount < 2 && attempts < 24) {
-            pendingMountFrameRef.current = requestAnimationFrame(pollMount);
-            return;
-          }
-          pendingMountFrameRef.current = 0;
-          anchorModeRef.current = 'locked';
-          syncLockedAnchor();
-        };
-        pendingMountFrameRef.current = requestAnimationFrame(pollMount);
-        return;
-      }
-
-      const metrics = measureTurnAnchorMetrics(vp, stream, spacerRef.current, anchorItem);
-      const layout = computeTurnAnchorLayout(metrics);
-      if (!layout.overflows) {
-        applySpacerHeight(0);
-        wasShortWaitRef.current = true;
-        anchorModeRef.current = 'locked';
-        return;
-      }
-      wasShortWaitRef.current = false;
-      applySpacerHeight(layout.spacerHeight);
-      const startTop = vp.scrollTop;
-      const distance = Math.abs(layout.targetScrollTop - startTop);
-      if (
-        prefersReducedMotion() ||
-        distance <= 2 ||
-        distance > metrics.viewportHeight * TURN_ANCHOR_SMOOTH_MAX_RATIO
-      ) {
-        vp.scrollTop = layout.targetScrollTop;
-        anchorModeRef.current = 'locked';
-        syncLockedAnchor();
-        return;
-      }
-      anchorModeRef.current = 'gliding';
-      const startedAt = performance.now();
-      glideStateRef.current = {
-        startTop,
-        prevTargetTop: layout.targetScrollTop,
-        startedAt,
-        anchorKey,
-      };
-      const glide = (now: number) => {
-        const glideState = glideStateRef.current;
-        if (
-          anchorModeRef.current !== 'gliding' ||
-          anchoredKeyRef.current !== anchorKey ||
-          glideState === null ||
-          glideState.anchorKey !== anchorKey
-        ) {
-          glideFrameRef.current = 0;
-          return;
-        }
-        const curVp = viewportRef.current;
-        const curStream = streamRef.current;
-        if (curVp === null || curStream === null) {
-          glideFrameRef.current = 0;
-          glideStateRef.current = null;
-          anchorModeRef.current = 'idle';
-          return;
-        }
-        const curItem = findAnchorElement(curVp, anchorKey);
-        if (curItem === null) {
-          glideFrameRef.current = 0;
-          clearTurnAnchor();
-          return;
-        }
-        const liveMetrics = measureTurnAnchorMetrics(curVp, curStream, spacerRef.current, curItem);
-        const liveLayout = computeTurnAnchorLayout(liveMetrics);
-        if (!liveLayout.overflows) {
-          applySpacerHeight(0);
-          wasShortWaitRef.current = true;
-          glideFrameRef.current = 0;
-          glideStateRef.current = null;
-          anchorModeRef.current = 'locked';
-          return;
-        }
-        const targetShift = liveLayout.targetScrollTop - glideState.prevTargetTop;
-        if (Math.abs(targetShift) > 0.5) {
-          glideState.startTop += targetShift;
-          glideState.prevTargetTop = liveLayout.targetScrollTop;
-        }
-        applySpacerHeight(liveLayout.spacerHeight);
-        const elapsed = now - startedAt;
-        const progress = easeOutExpo(Math.min(1, elapsed / TURN_ANCHOR_GLIDE_MS));
-        curVp.scrollTop = Math.round(
-          glideState.startTop + (liveLayout.targetScrollTop - glideState.startTop) * progress,
-        );
-        if (elapsed < TURN_ANCHOR_GLIDE_MS) {
-          glideFrameRef.current = requestAnimationFrame(glide);
-        } else {
-          curVp.scrollTop = liveLayout.targetScrollTop;
-          glideFrameRef.current = 0;
-          glideStateRef.current = null;
-          anchorModeRef.current = 'locked';
-          syncLockedAnchor();
-        }
-      };
-      glideFrameRef.current = requestAnimationFrame(glide);
-    },
-    [
-      applySpacerHeight,
-      cancelAnchorAnimations,
-      clearTurnAnchor,
-      findAnchorElement,
-      setReaderLeft,
-      setTurnAnchored,
-      syncLockedAnchor,
-    ],
-  );
-
-  const interruptAnchorForUserScroll = useCallback(
-    (direction: 'up' | 'down' | 'any') => {
-      if (anchorModeRef.current === 'idle' || anchorModeRef.current === 'shrinking') return;
-      const vp = viewportRef.current;
-      if (
-        direction === 'down' &&
-        spacerHeightRef.current > 0 &&
-        vp !== null &&
-        realGapOf(vp) <= FOLLOW_THRESHOLD
-      ) {
-        return;
-      }
-      cancelAnchorAnimations();
-      wasShortWaitRef.current = false;
-      if (spacerHeightRef.current > 0) {
-        anchorModeRef.current = 'shrinking';
-        setReaderLeft(true);
-        setTurnAnchored(false);
-        return;
-      }
-      if (vp !== null && (direction === 'up' || realGapOf(vp) > FOLLOW_THRESHOLD)) {
-        anchorModeRef.current = 'idle';
-        anchoredKeyRef.current = null;
-        setReaderLeft(true);
-        setTurnAnchored(false);
-        return;
-      }
-      anchorModeRef.current = 'idle';
-      anchoredKeyRef.current = null;
-      setTurnAnchored(false);
-    },
-    [cancelAnchorAnimations, setReaderLeft, setTurnAnchored],
-  );
-
-  const clampShrinkingSpacer = useCallback(
-    (vp: HTMLElement) => {
-      if (anchorModeRef.current !== 'shrinking' || spacerHeightRef.current <= 0) return;
-      const curSpacer = spacerHeightRef.current;
-      const realContentHeight = Math.max(0, vp.scrollHeight - curSpacer);
-      const nextSpacer = computeClampedSpacerHeight({
-        currentSpacerHeight: curSpacer,
-        scrollTop: vp.scrollTop,
-        viewportHeight: vp.clientHeight,
-        realContentHeight,
-      });
-      applySpacerHeight(nextSpacer);
-      if (nextSpacer === 0) {
-        anchorModeRef.current = 'idle';
-        anchoredKeyRef.current = null;
-        setTurnAnchored(false);
-      }
-    },
-    [applySpacerHeight, setTurnAnchored],
-  );
-
-  useEffect(() => {
-    const vp = viewportElement;
-    if (vp === null) return;
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) interruptAnchorForUserScroll('up');
-      else if (event.deltaY > 0) interruptAnchorForUserScroll('down');
-    };
-    const onTouchMove = () => {
-      interruptAnchorForUserScroll('any');
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const targetEl = event.target instanceof Element ? event.target : null;
-      if (
-        event.defaultPrevented ||
-        isEditableFocusTarget(event.target) ||
-        targetEl?.closest('button, a, [role="button"], [role="radio"], [role="option"]') !== null
-      ) {
-        return;
-      }
-      if (event.key === 'PageUp' || event.key === 'Home' || event.key === 'ArrowUp') {
-        interruptAnchorForUserScroll('up');
-      } else if (
-        event.key === 'PageDown' ||
-        event.key === 'End' ||
-        event.key === 'ArrowDown' ||
-        event.key === ' '
-      ) {
-        interruptAnchorForUserScroll('down');
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (
-        event.target === vp &&
-        (event.offsetX >= vp.clientWidth ||
-          event.offsetX < 0 ||
-          (vp.scrollHeight > vp.clientHeight &&
-            event.clientX >= vp.getBoundingClientRect().right - 16))
-      ) {
-        interruptAnchorForUserScroll('any');
-      }
-    };
-    const onScroll = () => {
-      clampShrinkingSpacer(vp);
-    };
-    vp.addEventListener('wheel', onWheel, { passive: true });
-    vp.addEventListener('touchmove', onTouchMove, { passive: true });
-    vp.addEventListener('keydown', onKeyDown);
-    vp.addEventListener('pointerdown', onPointerDown, { passive: true });
-    vp.addEventListener('scroll', onScroll, { passive: true });
-    const ro =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(() => {
-            if (anchorModeRef.current === 'locked' || anchorModeRef.current === 'gliding') {
-              syncLockedAnchor();
-            } else if (anchorModeRef.current === 'shrinking') {
-              clampShrinkingSpacer(vp);
-            }
-          });
-    ro?.observe(vp);
-    if (streamRef.current !== null) ro?.observe(streamRef.current);
-    return () => {
-      vp.removeEventListener('wheel', onWheel);
-      vp.removeEventListener('touchmove', onTouchMove);
-      vp.removeEventListener('keydown', onKeyDown);
-      vp.removeEventListener('pointerdown', onPointerDown);
-      vp.removeEventListener('scroll', onScroll);
-      ro?.disconnect();
-    };
-  }, [viewportElement, clampShrinkingSpacer, interruptAnchorForUserScroll, syncLockedAnchor]);
-
-  useLayoutEffect(() => {
-    if (turnAnchored) return;
-    const mode = anchorModeRef.current;
-    if (mode !== 'pending-mount' && mode !== 'gliding' && mode !== 'locked') return;
-    cancelAnchorAnimations();
-    wasShortWaitRef.current = false;
-    const vp = viewportRef.current;
-    if (spacerHeightRef.current > 0 && vp !== null) {
-      anchorModeRef.current = 'shrinking';
-      clampShrinkingSpacer(vp);
-    } else {
-      applySpacerHeight(0);
-      anchorModeRef.current = 'idle';
-      anchoredKeyRef.current = null;
-    }
-  }, [turnAnchored, applySpacerHeight, cancelAnchorAnimations, clampShrinkingSpacer]);
-
-  useEffect(() => () => cancelAnchorAnimations(), [cancelAnchorAnimations]);
-
   useLayoutEffect(() => {
     if (!followSentRef.current) return;
     if (keyAtSend != null && sentRowPosition < 0 && latestUserPosition >= 0) {
       followSentRef.current = false;
-      clearTurnAnchor();
       return;
     }
     if (latestUserPosition < 0 || (keyAtSend != null && latestUserPosition <= sentRowPosition)) {
@@ -1249,25 +763,19 @@ export const ChiefConversation = memo(function ChiefConversation({
       ) {
         followSentRef.current = false;
         userKeyAtSendRef.current = null;
-        if (anchoredKeyRef.current === null) clearTurnAnchor();
       }
       return;
     }
     followSentRef.current = false;
     setEnteringKey(latestUserKey);
-    if (latestUserKey !== null) {
-      startTurnAnchor(String(latestUserKey));
+    const vp = viewportRef.current;
+    reader.follow();
+    scrollToEnd();
+    if (vp) {
+      const targetMax = Math.max(0, vp.scrollHeight - vp.clientHeight);
+      if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
     }
-  }, [
-    allRows,
-    latestUserKey,
-    keyAtSend,
-    sentRowPosition,
-    latestUserPosition,
-    retryNonce,
-    startTurnAnchor,
-    clearTurnAnchor,
-  ]);
+  }, [allRows, latestUserKey, keyAtSend, sentRowPosition, latestUserPosition, scrollToEnd, reader]);
   const allRowsRef = useRef(allRows);
   allRowsRef.current = allRows;
   const queuedMessages = useMemo<QueuedMessage[]>(() => {
@@ -1337,11 +845,18 @@ export const ChiefConversation = memo(function ChiefConversation({
       onRewind == null || lastUserId === null
         ? undefined
         : () => {
-            armTurnAnchor(null);
-            setRetryNonce((n) => n + 1);
+            followSentRef.current = true;
+            userKeyAtSendRef.current = null;
+            reader.follow();
+            scrollToEnd();
+            const vp = viewportRef.current;
+            if (vp) {
+              const targetMax = Math.max(0, vp.scrollHeight - vp.clientHeight);
+              if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
+            }
             return onRewind(lastUserId);
           },
-    [onRewind, lastUserId, armTurnAnchor],
+    [onRewind, lastUserId, reader, scrollToEnd],
   );
   const [dismissedFailure, setDismissedFailure] = useState<string | null>(null);
   const retryingRef = useRef<string | null>(null);
@@ -1471,32 +986,6 @@ export const ChiefConversation = memo(function ChiefConversation({
     stepStreamStatus,
     turnTracker,
   ]);
-  streamKeysRef.current = streamLayout.keys;
-  const prevAnchorStreamKeyRef = useRef(streamKey);
-  useLayoutEffect(() => {
-    const prevKey = prevAnchorStreamKeyRef.current;
-    if (prevKey !== streamKey) {
-      prevAnchorStreamKeyRef.current = streamKey;
-      const claimedEmptyThread = prevKey === '' && streamKey !== '';
-      if (!claimedEmptyThread) {
-        followSentRef.current = false;
-        userKeyAtSendRef.current = null;
-        clearTurnAnchor();
-      }
-    }
-    if (anchorModeRef.current === 'locked' || anchorModeRef.current === 'gliding') {
-      syncLockedAnchor();
-    } else if (anchorModeRef.current === 'shrinking' && viewportRef.current !== null) {
-      clampShrinkingSpacer(viewportRef.current);
-    }
-  }, [
-    streamKey,
-    streamLayout.keys,
-    chief.running,
-    syncLockedAnchor,
-    clampShrinkingSpacer,
-    clearTurnAnchor,
-  ]);
   const latestInlineHtml = useMemo(() => {
     const combined =
       day == null ? streamLayout.grouped : [...earlierLayout.grouped, ...streamLayout.grouped];
@@ -1578,7 +1067,6 @@ export const ChiefConversation = memo(function ChiefConversation({
       onFocusMessageRef.current?.(false);
       return;
     }
-    clearTurnAnchor();
     flushSync(() => setReaderLeft(true));
     const selector = `[data-message-id="${CSS.escape(focusMessageId)}"]`;
     let frame = 0;
@@ -1635,7 +1123,6 @@ export const ChiefConversation = memo(function ChiefConversation({
     earlierLayout.grouped,
     setReaderLeft,
     scrollToMessage,
-    clearTurnAnchor,
   ]);
   const quickAfter = useMemo(() => {
     const lastRobotIndex = rows.findLastIndex(({ item }) => item.kind === 'robot');
@@ -1654,9 +1141,9 @@ export const ChiefConversation = memo(function ChiefConversation({
     (text: string) => {
       const sendFn = onSendRef.current;
       if (sendFn == null) return undefined;
-      return runAnchoredSend(() => sendFn(text));
+      return runFollowedSend(() => sendFn(text));
     },
-    [runAnchoredSend],
+    [runFollowedSend],
   );
   const quickRepliesElement = useMemo(
     () => (
@@ -1693,7 +1180,6 @@ export const ChiefConversation = memo(function ChiefConversation({
           )}
           <ChiefStreamRow
             item={entry.item}
-            turnAnchorKey={layout.keys[n]}
             entering={
               (activeEnteringKey !== null && rowKey === activeEnteringKey) ||
               (entry.item.kind === 'robot' &&
@@ -1774,14 +1260,10 @@ export const ChiefConversation = memo(function ChiefConversation({
     if (userShort === tailLen && tailLen >= 4) return 40;
     return 64;
   }, [chief.stream]);
-  const hasUserMessage = (chief.stream ?? []).some((entry) => entry.kind === 'user');
-  const baseStreamClassName =
+  const streamClassName =
     hasNonBlockedStreamingItem || (chief.stream ?? []).some((entry) => entry.kind === 'robot')
       ? SCROLLER_CONTENT_IMMERSIVE_CLS
       : SCROLLER_CONTENT_CLS;
-  const streamClassName = hasUserMessage
-    ? baseStreamClassName
-    : `${baseStreamClassName} justify-end`;
   const composerDockContent = (
     <>
       {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (
@@ -1873,8 +1355,8 @@ export const ChiefConversation = memo(function ChiefConversation({
                   data-testid="chief-body"
                   className={
                     hideComposer
-                      ? 'pb-8 [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0'
-                      : 'pb-[calc(var(--composer-dock-h,62px)+var(--chat-end-space))] [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0'
+                      ? 'pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0'
+                      : 'pb-[calc(var(--composer-dock-h,62px)+var(--chat-end-space))] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0'
                   }
                 >
                   <MessageScrollerContent
@@ -1900,9 +1382,7 @@ export const ChiefConversation = memo(function ChiefConversation({
                                     earlier={earlier}
                                     hasEarlier={chief.hasEarlier === true}
                                     initialScroll="bottom"
-                                    followOutput={!readerLeft && !turnAnchored}
-                                    suppressTailAnchor={turnAnchored}
-                                    onAnchoredLayoutChange={syncLockedAnchor}
+                                    followOutput={!readerLeft}
                                     defaultItemHeight={estimatedItemHeight}
                                     listTestId="chief-virtual-rows"
                                     handleRef={virtuosoRef}
@@ -1926,13 +1406,6 @@ export const ChiefConversation = memo(function ChiefConversation({
                         </ReplySourceHighlightContext.Provider>
                       </ThreadUnreadContext.Provider>
                     </NarrowColumnProvider>
-                    <div
-                      ref={spacerRef}
-                      data-slot={TURN_ANCHOR_SPACER_SLOT}
-                      aria-hidden="true"
-                      className="w-full shrink-0"
-                      style={{ height: 0 }}
-                    />
                   </MessageScrollerContent>
                 </FadeScrollerViewport>
                 <JumpToLatestButton
@@ -1940,10 +1413,6 @@ export const ChiefConversation = memo(function ChiefConversation({
                   className={
                     hideComposer ? undefined : 'bottom-[calc(var(--composer-dock-h,62px)+0.75rem)]'
                   }
-                  onClick={() => {
-                    clearTurnAnchor();
-                    reader.follow();
-                  }}
                 >
                   <ArrowDown className="size-4" />
                 </JumpToLatestButton>

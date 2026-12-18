@@ -108,21 +108,9 @@ async function clearance(page: Page, scope: ReturnType<Surface['scope']>) {
 }
 
 async function expectClear(page: Page, scope: ReturnType<Surface['scope']>) {
-  const spacerPresent = await scope.evaluate((root) => {
-    const spacer = root.querySelector<HTMLElement>('[data-slot="turn-anchor-spacer"]');
-    return (spacer?.offsetHeight ?? 0) > 0;
-  });
-  if (spacerPresent) {
-    const body = scope.getByTestId('chief-body');
-    await body.hover();
-    await page.mouse.wheel(0, -1200);
-    const jump = scope.getByTestId('jump-to-latest');
-    await expect(jump).toHaveAttribute('data-active', 'true');
-    await jump.click();
-  }
   await expect.poll(async () => (await clearance(page, scope)).gap).toBeLessThanOrEqual(2);
   await expect.poll(async () => (await clearance(page, scope)).room).toBeGreaterThanOrEqual(0);
-  await expect.poll(async () => (await clearance(page, scope)).room).toBeLessThanOrEqual(40);
+  expect((await clearance(page, scope)).room).toBeLessThanOrEqual(40);
 }
 
 for (const viewport of VIEWPORTS) {
@@ -160,7 +148,7 @@ for (const viewport of VIEWPORTS) {
         await expectClear(page, scope);
       });
 
-      test('a long landed reply keeps the reply start above the composer fade and ends clear after jumping', async ({
+      test('a long landed reply keeps following and ends clear of the composer fade', async ({
         page,
       }) => {
         const { state, scope } = await open(page, surface, true);
@@ -172,11 +160,6 @@ for (const viewport of VIEWPORTS) {
             window.__es.find((es) => es.url.includes(u as string))?.emit({ type: 'message', message }),
           [STREAM, row] as const,
         );
-        await expect(scope.getByText('第 0 段', { exact: false })).toBeInViewport();
-        await expect(scope.getByText('第 23 段', { exact: false })).not.toBeInViewport();
-        const jump = scope.getByTestId('jump-to-latest');
-        await expect(jump).toHaveAttribute('data-active', 'true');
-        await jump.click();
         await expect(scope.getByText('第 23 段', { exact: false })).toBeVisible();
         await expectClear(page, scope);
       });
@@ -208,14 +191,23 @@ for (const mask of MASK_CASES) {
           content.style.paddingBottom = '600px';
         });
         const edge = scope.locator('[data-slot="scroll-edge-fade"]');
-        await body.evaluate((node) => {
-          node.scrollTop = 0;
-        });
-        await expect.poll(() => edge.evaluate((node) => getComputedStyle(node).opacity)).toBe('0');
-        await body.evaluate((node) => {
-          node.scrollTop = 300;
-        });
-        await expect.poll(() => edge.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
+        await expect
+          .poll(async () => {
+            await body.evaluate((node) => {
+              node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
+              node.scrollTop = 0;
+            });
+            return edge.evaluate((node) => getComputedStyle(node).opacity);
+          })
+          .toBe('0');
+        await expect
+          .poll(async () => {
+            await body.evaluate((node) => {
+              node.scrollTop = 300;
+            });
+            return edge.evaluate((node) => getComputedStyle(node).opacity);
+          })
+          .toBe('1');
         const read = await scope.evaluate((root) => {
           const body = root.querySelector('[data-testid="chief-body"]') as HTMLElement;
           const edge = root.querySelector('[data-slot="scroll-edge-fade"]') as HTMLElement;
