@@ -617,13 +617,7 @@ export function VirtuosoStream({
     window.clearTimeout(settleReleaseRef.current);
     settleReleaseRef.current = window.setTimeout(() => {
       const list = listElementRef.current;
-      if (
-        list === null ||
-        scrollParent === null ||
-        !pinBottomRef.current ||
-        !settledRef.current ||
-        suppressTailAnchorRef.current
-      ) {
+      if (list === null || scrollParent === null || !pinBottomRef.current || !settledRef.current) {
         return;
       }
       clearScrollerHeightClamp(list);
@@ -858,7 +852,13 @@ export function VirtuosoStream({
         snapToBottom();
       }
     },
-    [attachResizeObserver, scrollParent, snapToBottom, recordObservedScrollHeight, armSettleRelease],
+    [
+      attachResizeObserver,
+      scrollParent,
+      snapToBottom,
+      recordObservedScrollHeight,
+      armSettleRelease,
+    ],
   );
 
   const handleListLayout = useCallback(
