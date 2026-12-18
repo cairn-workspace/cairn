@@ -612,7 +612,7 @@ export function VirtuosoStream({
     return moved;
   }, [scrollParent]);
 
-  const settleReleaseRef = useRef(0);
+  const settleReleaseRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const armSettleRelease = useCallback(() => {
     clearTimeout(settleReleaseRef.current);
     settleReleaseRef.current = setTimeout(() => {
