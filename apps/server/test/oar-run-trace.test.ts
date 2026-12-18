@@ -290,7 +290,7 @@ describe('readRunTrace on an OAR worker session', () => {
     expect(trace.finishedAt).toBeGreaterThanOrEqual(1_000);
     expect(trace.models).toContain('claude-sonnet-4');
     expect(trace.usage).toEqual({
-      input: 100,
+      input: 40,
       output: 20,
       cacheRead: 50,
       cacheWrite: 10,

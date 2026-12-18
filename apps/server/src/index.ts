@@ -114,6 +114,7 @@ import {
 } from './services/memory/reflexion-holdout-prune.js';
 import { registerNotificationDelivery } from './services/notifications/notification-router.js';
 import { loadOrCreateVapidKeys } from './services/notifications/push.js';
+import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
 import { killInFlightPick } from './services/projects/fs-pick.js';
@@ -247,6 +248,7 @@ runDataMigrationOnce(db, 'token-usage-cost-catalog-backfill', () => backfillToke
 runDataMigrationOnce(db, 'token-usage-cost-chief-and-oar-backfill', () =>
   backfillTokenUsageCost(db),
 );
+runDataMigrationOnce(db, 'oar-input-rebase-to-uncached', () => rebaseOarInputToUncached(db));
 const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', () =>
   backfillTranscriptOrigins(db),
 );

@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
@@ -58,12 +59,22 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
     WHERE ct.createdAt >= ${from} AND ct.createdAt <= ${to}
     GROUP BY 2, 3, 4
     UNION ALL
+    SELECT 0, s.createdAt / ${SLOT_MS}, tu.model, coalesce(td.projectId, s.projectId), td.id,
+      ${sums((type) => `tu.${type}`)}
+    FROM token_usage tu
+    JOIN session s ON s.id = tu.buildId AND s.teamId = ${teamId} AND s.kind = 'worker'
+    LEFT JOIN ${TASK_USAGE_OWNERS} o ON o.ownerId = s.id
+    LEFT JOIN todo td ON td.id = o.todoId AND td.teamId = ${teamId}
+    WHERE s.createdAt >= ${from} AND s.createdAt <= ${to}
+    GROUP BY 2, 3, 4, 5
+    UNION ALL
     SELECT 0, b.createdAt / ${SLOT_MS}, tu.model, td.projectId, td.id,
       ${sums((type) => `tu.${type}`)}
     FROM token_usage tu
     JOIN build b ON b.id = tu.buildId
     JOIN todo td ON td.id = b.todoId AND td.teamId = ${teamId}
-    WHERE b.createdAt >= ${from} AND b.createdAt <= ${to}
+    WHERE NOT EXISTS (SELECT 1 FROM session s WHERE s.id = tu.buildId)
+      AND b.createdAt >= ${from} AND b.createdAt <= ${to}
     GROUP BY 2, 3, 4, 5
   `);
 }
