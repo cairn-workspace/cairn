@@ -7,6 +7,7 @@ import { createChiefRoutes } from './routes-chief.js';
 import { createConversationRoutes } from './routes-conversations.js';
 import { createCoreRoutes } from './routes-core.js';
 import { createDeployRoutes } from './routes-deploy.js';
+import { createDesktopPerfRoutes } from './routes-desktop-perf.js';
 import { createDraftRoutes } from './routes-drafts.js';
 import { createImRoutes } from './routes-im.js';
 import { createMemoryRoutes } from './routes-memories.js';
@@ -26,6 +27,7 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createBootstrapRoutes(ctx))
     .route('/', createCoreRoutes(ctx))
     .route('/', createDeployRoutes(ctx))
+    .route('/', createDesktopPerfRoutes(ctx))
     .route('/', createBrowserRoutes(ctx))
     .route('/', createProjectRoutes(ctx))
     .route('/', createTodoRoutes(ctx))

@@ -33,6 +33,7 @@ export * from './coordinator-identity.js';
 export * from './coordinator-responsiveness.js';
 export * from './desktop-local-credentials.js';
 export * from './desktop-shell.js';
+export * from './desktop-perf.js';
 export * from './devin-local.js';
 export * from './devin-subscription.js';
 export * from './genai-conventions.js';

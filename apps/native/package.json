@@ -1,0 +1,17 @@
+{
+  "name": "@cairn/native",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Cairn desktop app on Native Shell (NSH): shell, API layer, web view host and the perf gate",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "gen:theme": "node scripts/gen-theme.mjs"
+  },
+  "dependencies": {
+    "@cairn/shared": "workspace:*"
+  }
+}
