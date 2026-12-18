@@ -45,6 +45,7 @@ const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
+export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const RUNNER_DISK_FLOOR_MB = 5120;
 
@@ -96,7 +97,7 @@ Commands:
 Options:
   --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
   --expect-sha <sha>      Require deployed SHA to contain <sha> as an ancestor
-  --wait-deploy           With health --expect-sha: re-check every 60s until <sha> is deployed or
+  --wait-deploy           With health --expect-sha: re-check every 60s until <sha> is deployed, runners finish self-updating (PENDING) or
                           --timeout-ms passes (default 45 min); exit code is the final verdict
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
@@ -412,6 +413,15 @@ export function gitChangedPaths(from, to, repoRoot = REPO_ROOT, exec = execFileS
   }
 }
 
+function runnerReleaseAgeMs(publishedAt, now) {
+  const published = typeof publishedAt === 'string' ? Date.parse(publishedAt) : Number.NaN;
+  return Number.isFinite(published) ? Math.max(0, now - published) : null;
+}
+
+function runnerLagLabel(ageMs) {
+  return ageMs === null ? '' : ` behind latestRelease for ${Math.floor(ageMs / 60_000)} min`;
+}
+
 function compareRunnerVersions(left, right) {
   if (!isValidSemver(left) || !isValidSemver(right)) return null;
   return compareSemver(left, right);
@@ -428,6 +438,7 @@ export function evaluateDeployAlignment({
   machinesOk = true,
   localHeadSha = null,
   runnerLatest = null,
+  now = Date.now(),
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
   changedPaths = (from, to) => gitChangedPaths(from, to),
 }) {
@@ -486,6 +497,13 @@ export function evaluateDeployAlignment({
             : null;
         const stampSha = stampedSha ?? manifestSha;
         const online = machine?.online === true;
+        const releaseBehindLatest =
+          runnerLatest?.version && release !== 'missing release'
+            ? compareRunnerVersions(release, runnerLatest.version) === -1
+            : false;
+        const lagMs = runnerReleaseAgeMs(runnerLatest?.publishedAt, now);
+        const catchingUp =
+          releaseBehindLatest && lagMs !== null && lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
         let ok = true;
         let failureNote = null;
         if (online) {
@@ -522,13 +540,18 @@ export function evaluateDeployAlignment({
             ok = prefixMatch || runnerAhead || matchesExpect || runnerInputsUnchanged;
           }
         }
-        return { name, release, online, ok, failureNote };
+        const pending = online && !ok && catchingUp;
+        if (online && !ok && releaseBehindLatest && !catchingUp) {
+          failureNote = `${failureNote ? `${failureNote}; ` : ''}${runnerLagLabel(lagMs).trim()}`;
+        }
+        return { name, release, online, ok: ok || pending, pending, failureNote };
       });
       const onlineEntries = runnerEntries.filter((entry) => entry.online);
       const failingEntries = onlineEntries.filter((entry) => !entry.ok);
+      const pendingEntries = onlineEntries.filter((entry) => entry.pending);
       const runnerMatches = failingEntries.length === 0;
       const entryDetails = runnerEntries.map((entry) => {
-        const verdict = entry.online && !entry.ok ? 'FAIL' : 'ok';
+        const verdict = entry.pending ? 'PENDING' : entry.online && !entry.ok ? 'FAIL' : 'ok';
         const note = entry.failureNote
           ? ` (${entry.failureNote})`
           : entry.online
@@ -539,6 +562,7 @@ export function evaluateDeployAlignment({
       checks.push({
         id: 'runner-sha-match',
         ok: runnerMatches,
+        ...(pendingEntries.length > 0 ? { pending: true } : {}),
         detail:
           runnerEntries.length === 0
             ? 'no online runners'
@@ -630,8 +654,9 @@ export function evaluateHealth({
   machines = [],
   deployAlignment,
   realMacRunner = false,
-  runnerFloor = { protocol: 0, latestRelease: null },
+  runnerFloor = { protocol: 0, latestRelease: null, latestPublishedAt: null },
   hostDisk = null,
+  now = Date.now(),
 }) {
   const checks = [];
   const errors = [];
@@ -687,17 +712,34 @@ export function evaluateHealth({
       runnerFloor.latestRelease === null
         ? null
         : compareRunnerVersions(release, runnerFloor.latestRelease);
+    const protocolShort = protocol < runnerFloor.protocol;
     const stale =
-      protocol < runnerFloor.protocol ||
+      protocolShort ||
       (runnerFloor.latestRelease !== null &&
         (release === null || releaseComparison === null || releaseComparison < 0));
-    const detail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    const lagMs = runnerReleaseAgeMs(runnerFloor.latestPublishedAt, now);
+    const catchingUp =
+      stale &&
+      !protocolShort &&
+      releaseComparison !== null &&
+      releaseComparison < 0 &&
+      lagMs !== null &&
+      lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
+    const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    const lagNote =
+      stale && !protocolShort && releaseComparison !== null && releaseComparison < 0
+        ? runnerLagLabel(lagMs)
+        : '';
+    const detail = catchingUp
+      ? `PENDING self-update (release published ${Math.floor(lagMs / 60_000)} min ago, window ${RUNNER_SELF_UPDATE_WINDOW_MS / 60_000} min): ${baseDetail}`
+      : `${baseDetail}${lagNote}`;
     checks.push({
       id: `runner-current:${machineName}`,
-      ok: !stale,
+      ok: !stale || catchingUp,
+      ...(catchingUp ? { pending: true } : {}),
       detail,
     });
-    if (stale) {
+    if (stale && !catchingUp) {
       errors.push(`Runner stale on ${machineName}: ${detail}`);
     }
   }
@@ -782,6 +824,7 @@ export function evaluateHealth({
 
   return {
     ok: errors.length === 0,
+    pending: checks.some((c) => c.pending === true),
     target,
     teamId,
     checks,
@@ -1347,7 +1390,11 @@ async function readRunnerLatestManifest(env, fetchImpl) {
       typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
     if (!version) return null;
     const sha = typeof data?.sha === 'string' && data.sha.length > 0 ? data.sha : null;
-    return { version, sha };
+    const publishedAt =
+      typeof data?.publishedAt === 'string' && Number.isFinite(Date.parse(data.publishedAt))
+        ? data.publishedAt
+        : null;
+    return { version, sha, publishedAt };
   } catch {
     return null;
   }
@@ -1379,7 +1426,9 @@ async function readOptionalRunnerLatest(client) {
       if (meta && typeof meta.version === 'string' && meta.version.length > 0) return meta;
     }
     const version = (await client.readRunnerLatest?.()) ?? null;
-    return typeof version === 'string' && version.length > 0 ? { version, sha: null } : null;
+    return typeof version === 'string' && version.length > 0
+      ? { version, sha: null, publishedAt: null }
+      : null;
   } catch {
     return null;
   }
@@ -1628,7 +1677,7 @@ function shortHostName(value) {
   );
 }
 
-export async function runHealth(client, opts) {
+export async function runHealth(client, opts, { now = Date.now } = {}) {
   const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
@@ -1665,6 +1714,7 @@ export async function runHealth(client, opts) {
     machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
     runnerLatest: runnerLatestMeta,
+    now: now(),
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
     changedPaths: (from, to) =>
       client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
@@ -1682,8 +1732,10 @@ export async function runHealth(client, opts) {
     runnerFloor: {
       protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
       latestRelease: runnerLatestRelease,
+      latestPublishedAt: runnerLatestMeta?.publishedAt ?? null,
     },
     hostDisk,
+    now: now(),
   });
 
   if (
@@ -1795,14 +1847,17 @@ async function waitForDeploy(client, opts, deps = {}) {
   const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
   const deadline = now() + (opts.timeoutSet ? opts.timeoutMs : DEFAULT_DEPLOY_WAIT_MS);
   for (;;) {
-    const report = await runHealth(client, opts);
+    const report = await runHealth(client, opts, { now });
     const deployed = report.checks.some((c) => c.id === 'expect-sha-ancestor' && c.ok);
     const recording = report.checks.some((c) => c.id === 'deploy-record-match' && !c.ok);
-    if ((deployed && !recording) || now() >= deadline) return report;
+    const runnersPending = report.pending === true;
+    if ((deployed && !recording && !runnersPending) || now() >= deadline) return report;
     console.log(
-      recording
-        ? `waiting: prod switched to ${report.effectiveSha ?? 'unknown'} and has not recorded the deploy yet`
-        : `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
+      runnersPending && deployed && !recording
+        ? 'waiting: runners are still self-updating to the latest release'
+        : recording
+          ? `waiting: prod switched to ${report.effectiveSha ?? 'unknown'} and has not recorded the deploy yet`
+          : `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
     );
     await sleep(DEPLOY_POLL_MS);
   }
@@ -2499,11 +2554,15 @@ export async function runTopJourneys(client, opts) {
 function printHumanSummary(report) {
   if (report.command === 'health') {
     for (const c of report.checks ?? []) {
-      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
+      console.log(`${c.pending ? 'PENDING' : c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
     }
     for (const err of report.errors ?? []) console.log(`ERROR ${err}`);
     console.log(
-      report.ok ? 'RESULT PASS' : `RESULT FAIL (${(report.errors ?? []).length} error(s))`,
+      report.ok
+        ? report.pending
+          ? 'RESULT PENDING (runners are still self-updating; re-run or pass --wait-deploy)'
+          : 'RESULT PASS'
+        : `RESULT FAIL (${(report.errors ?? []).length} error(s))`,
     );
     return;
   }

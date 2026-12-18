@@ -25,6 +25,7 @@ import {
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
+  RUNNER_SELF_UPDATE_WINDOW_MS,
   readRunnerProtocolFloor,
   redactReport,
   runApi,
@@ -814,6 +815,186 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
     runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
   });
   assert.equal(runnerCheck(prerelease)?.ok, false);
+});
+
+const MAC_MINI_SWAP_LAG_P95_MIN_MEASURED_2026_12_17_OVER_11_SWAPS = 31.4;
+const RUNNER_WINDOW_MIN = 45;
+
+test('the runner self-update window is the measured p95 plus margin', () => {
+  assert.ok(RUNNER_WINDOW_MIN > MAC_MINI_SWAP_LAG_P95_MIN_MEASURED_2026_12_17_OVER_11_SWAPS + 10);
+  assert.equal(RUNNER_SELF_UPDATE_WINDOW_MS, RUNNER_WINDOW_MIN * 60_000);
+});
+
+test('runner self-update grace: a runner behind a young release is PENDING, past 45 minutes it FAILs naming the lag', () => {
+  const now = Date.parse('2026-12-18T01:00:00Z');
+  const minutesAgo = (m) => new Date(now - m * 60_000).toISOString();
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 1, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+    now,
+  };
+  const machine = (protocol, release) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online: true,
+    capabilities: { runnerProtocolVersion: protocol, runnerReleaseVersion: release },
+  });
+  const runnerCheck = (report) => report.checks.find((c) => c.id === 'runner-current:Mac mini');
+  const floor = (publishedMinutesAgo) => ({
+    protocol: 1,
+    latestRelease: '0.1.1388',
+    latestPublishedAt: minutesAgo(publishedMinutesAgo),
+  });
+
+  const young = evaluateHealth({
+    ...baseInput,
+    machines: [machine(1, '0.1.1387')],
+    runnerFloor: floor(RUNNER_WINDOW_MIN - 1),
+  });
+  assert.equal(runnerCheck(young)?.pending, true);
+  assert.equal(runnerCheck(young)?.ok, true);
+  assert.match(runnerCheck(young)?.detail ?? '', /PENDING/);
+  assert.deepEqual(young.errors, []);
+  assert.equal(young.ok, true);
+  assert.equal(young.pending, true);
+
+  const old = evaluateHealth({
+    ...baseInput,
+    machines: [machine(1, '0.1.1387')],
+    runnerFloor: floor(RUNNER_WINDOW_MIN + 1),
+  });
+  assert.equal(runnerCheck(old)?.ok, false);
+  assert.notEqual(runnerCheck(old)?.pending, true);
+  assert.equal(old.ok, false);
+  assert.match(old.errors.join('\n'), /behind latestRelease for 46 min/);
+
+  const protocolShort = evaluateHealth({
+    ...baseInput,
+    machines: [machine(0, '0.1.1387')],
+    runnerFloor: floor(1),
+  });
+  assert.equal(runnerCheck(protocolShort)?.ok, false);
+
+  const caughtUp = evaluateHealth({
+    ...baseInput,
+    machines: [machine(1, '0.1.1388')],
+    runnerFloor: floor(1),
+  });
+  assert.equal(runnerCheck(caughtUp)?.pending, undefined);
+  assert.equal(caughtUp.pending, false);
+});
+
+test('runner self-update grace: runner-sha-match is PENDING while the runner chases a young release and FAILs after the window', () => {
+  const now = Date.parse('2026-12-18T01:00:00Z');
+  const deploySha = '222222222222';
+  const machines = [
+    {
+      id: 'm1',
+      name: 'Mac mini',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1387' },
+    },
+  ];
+  const evaluate = (publishedMinutesAgo) =>
+    evaluateDeployAlignment({
+      target: 'prod',
+      deploySha,
+      deployRecordSha: deploySha,
+      versionCommit: deploySha.slice(0, 7),
+      machines,
+      runnerLatest: {
+        version: '0.1.1388',
+        sha: deploySha,
+        publishedAt: new Date(now - publishedMinutesAgo * 60_000).toISOString(),
+      },
+      now,
+      isAncestor: () => false,
+      changedPaths: () => ['apps/daemon/src/x.ts'],
+    });
+  const check = (r) => r.checks.find((c) => c.id === 'runner-sha-match');
+
+  const young = evaluate(RUNNER_WINDOW_MIN - 1);
+  assert.equal(check(young).pending, true);
+  assert.equal(check(young).ok, true);
+  assert.deepEqual(young.errors, []);
+
+  const old = evaluate(RUNNER_WINDOW_MIN + 1);
+  assert.equal(check(old).ok, false);
+  assert.match(old.errors.join('\n'), /behind latestRelease for 46 min/);
+});
+
+test('health --wait-deploy waits for runner PENDING to clear and then exits by the final verdict', async () => {
+  const SHA = '5555666677778888';
+  const base = Date.parse('2026-12-18T01:00:00Z');
+  let clock = 0;
+  let polls = 0;
+  const mock = createMockClient({ target: 'prod', deploySha: SHA, runnerSha: SHA });
+  const releaseOf = () => (polls < 3 ? '0.1.1387' : '0.1.1388');
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: async (method, path, body) => {
+      if (method === 'GET' && path === '/api/teams/team-1/machines') {
+        polls += 1;
+        return {
+          status: 200,
+          text: '[]',
+          data: [
+            {
+              id: 'm1',
+              name: 'Mac mini',
+              kind: 'local',
+              online: true,
+              capabilities: { runnerProtocolVersion: 99, runnerReleaseVersion: releaseOf() },
+            },
+          ],
+        };
+      }
+      return mock.requestJson(method, path, body);
+    },
+    readRunnerLatestMeta: async () => ({
+      version: '0.1.1388',
+      sha: SHA,
+      publishedAt: new Date(base - 60_000).toISOString(),
+    }),
+    readDeployArtifacts: () => mock.readDeployArtifacts(),
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    async cleanup() {},
+  };
+  const deps = {
+    createClient: async () => client,
+    now: () => base + clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  };
+  const cleared = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', SHA, '--wait-deploy'],
+    deps,
+  );
+  assert.equal(cleared.exitCode, 0);
+  assert.equal(cleared.report.pending, false);
+  assert.equal(polls, 3);
+
+  polls = -1000;
+  clock = 0;
+  const stuck = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', SHA, '--wait-deploy', '--timeout-ms', '7200000'],
+    deps,
+  );
+  assert.equal(stuck.exitCode, 1);
+  assert.match(stuck.report.errors.join('\n'), /behind latestRelease for/);
 });
 
 test('runHealth fails when the published runner release is newer than an enrolled runner', async () => {
