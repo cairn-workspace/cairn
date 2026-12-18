@@ -21,8 +21,8 @@ import {
   type AntigravityReport,
   type DevinReport,
   type MachineCapabilities,
+  normalizeThinkingLevels,
   type OarRuntimeInventoryEntry,
-  THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
 import type { AcpAgentCatalogEntry } from '../acp/catalog.js';
@@ -168,18 +168,9 @@ async function withAbortableTimeout<T>(
 function mapThinkingLevels(
   effortLevels: readonly string[] | undefined,
 ): ThinkingLevel[] | undefined {
-  if (effortLevels === undefined || effortLevels.length === 0) return undefined;
-  const seen = new Set<ThinkingLevel>();
-  const mapped: ThinkingLevel[] = [];
-  for (const level of effortLevels) {
-    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
-      const thinkingLevel = level as ThinkingLevel;
-      if (!seen.has(thinkingLevel)) {
-        seen.add(thinkingLevel);
-        mapped.push(thinkingLevel);
-      }
-    }
-  }
+  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
+  // normalizeThinkingLevels maps aliases while keeping vendor order.
+  const mapped = effortLevels === undefined ? [] : normalizeThinkingLevels(effortLevels);
   return mapped.length > 0 ? mapped : undefined;
 }
 

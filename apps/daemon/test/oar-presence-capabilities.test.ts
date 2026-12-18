@@ -549,6 +549,28 @@ describe('OAR presence capabilities collector', () => {
     ]);
   });
 
+  test('normalizes ACP effort alias none to off in reported models', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'agy-1', displayName: 'AGY 1', effortLevels: ['none', 'high'] },
+            { id: 'agy-2', displayName: 'AGY 2', effortLevels: ['none'] },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const result = await collector();
+    const models = antigravityReportSchema.parse(result.antigravity).models ?? [];
+    expect(models.find((m) => m.id === 'agy-1')?.thinkingLevels).toEqual(['off', 'high']);
+    expect(models.find((m) => m.id === 'agy-2')?.thinkingLevels).toEqual(['off']);
+  });
+
   test('surfaces probeRuntimes and runtime probe errors via log instead of swallowing silently', async () => {
     const logs: string[] = [];
     const collector = createOarPresenceCapabilitiesCollector({

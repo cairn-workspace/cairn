@@ -13,6 +13,7 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
@@ -21,7 +22,6 @@ import {
   type OarRuntimeInventoryEntry,
   type OarRuntimeModel,
   redactText,
-  THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
@@ -252,18 +252,9 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
 }
 
 function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel[] | undefined {
-  if (levels === undefined || levels.length === 0) return undefined;
-  const out: ThinkingLevel[] = [];
-  const seen = new Set<ThinkingLevel>();
-  for (const level of levels) {
-    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
-      const typed = level as ThinkingLevel;
-      if (!seen.has(typed)) {
-        seen.add(typed);
-        out.push(typed);
-      }
-    }
-  }
+  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
+  // normalizeThinkingLevels maps aliases while keeping vendor order.
+  const out = levels === undefined ? [] : normalizeThinkingLevels(levels);
   return out.length > 0 ? out : undefined;
 }
 

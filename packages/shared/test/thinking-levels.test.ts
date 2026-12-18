@@ -11,7 +11,7 @@ import {
   devinWireModel,
   devinWireModelAtEffort,
   distinctThinkingLevels,
-  oarInferredThinking,
+  normalizeThinkingLevels,
 } from '../src/thinking-levels.js';
 
 const FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -102,23 +102,6 @@ describe('claudeCodeThinkingDefault', () => {
   });
 });
 
-describe('oarInferredThinking', () => {
-  it('infers Hy4 flash effort when the harness reports no effort levels', () => {
-    for (const id of ['hy4flash-free', 'hy4flash', 'hy4std', 'hy4-flash', 'hy4-flash-free']) {
-      expect(oarInferredThinking(id)).toEqual({
-        thinkingLevels: ['off', 'low', 'medium', 'high'],
-        thinkingDefault: 'high',
-      });
-    }
-  });
-
-  it('does not infer effort for unrelated models or blank ids', () => {
-    for (const id of ['', 'deepseek-v4.1-flash', 'hy4unknown', 'glm-5.4', 'step-5']) {
-      expect(oarInferredThinking(id)).toEqual({});
-    }
-  });
-});
-
 describe('devinWireModel', () => {
   it.each([
     ['swe-2', 'high', 'swe-2-high'],
@@ -181,6 +164,16 @@ describe('acpThoughtLevels and distinctThinkingLevels', () => {
     expect(acpThoughtLevel('high')).toBe('high');
     expect(acpThoughtLevel('unknown')).toBeUndefined();
     expect(acpThoughtLevels(['high', 'none', 'low', 'invalid'])).toEqual(['off', 'low', 'high']);
+  });
+
+  it('normalizes vendor ACP effort aliases while keeping first-occurrence order', () => {
+    expect(normalizeThinkingLevels(['high', 'none', 'low', 'unknown-effort'])).toEqual([
+      'high',
+      'off',
+      'low',
+    ]);
+    expect(normalizeThinkingLevels(['none'])).toEqual(['off']);
+    expect(normalizeThinkingLevels(['high', 'high', 'low'])).toEqual(['high', 'low']);
   });
 
   it('drops levels whose wire alias collides with another supported level while keeping unique aliases', () => {

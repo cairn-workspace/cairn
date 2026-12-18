@@ -85,6 +85,21 @@ export function acpThoughtLevels(values: Iterable<string>): ThinkingLevel[] {
   return THINKING_LEVELS.filter((level) => offered.has(level === 'off' ? ACP_OFF : level));
 }
 
+// Vendors report the "off" level as ACP `none` alongside canonical names. Keep
+// the vendor's first-occurrence order (the selector renders levels in this
+// order) while normalizing aliases; unknown names are dropped.
+export function normalizeThinkingLevels(values: Iterable<string>): ThinkingLevel[] {
+  const out: ThinkingLevel[] = [];
+  const seen = new Set<ThinkingLevel>();
+  for (const value of values) {
+    const level = acpThoughtLevel(value);
+    if (level === undefined || seen.has(level)) continue;
+    seen.add(level);
+    out.push(level);
+  }
+  return out;
+}
+
 export function distinctThinkingLevels(
   supported: readonly ThinkingLevel[],
   sentAs: Partial<Record<ThinkingLevel, string | null>>,
@@ -202,25 +217,6 @@ export function devinCatalogFamilies<
     });
   }
   return [...families.values()];
-}
-
-// OAR harnesses report effort levels per model, but a newly added or free-tier
-// variant is often advertised without them. The Hy4 family is known to accept
-// thinking effort on CodeBuddy and on OpenCode relays, so fall back to the
-// family's levels when the harness reports none. A model's own reported levels
-// always win — callers apply this only when `thinkingLevels` is absent.
-const HY4_EFFORT_LEVELS: readonly ThinkingLevel[] = ['off', 'low', 'medium', 'high'];
-const HY4_MODEL_ID = /^hy4(?:flash|std)?(?:-|$)/;
-
-export function oarInferredThinking(modelId: string): {
-  thinkingLevels?: ThinkingLevel[];
-  thinkingDefault?: ThinkingLevel;
-} {
-  const id = modelId.trim().toLowerCase();
-  if (HY4_MODEL_ID.test(id)) {
-    return { thinkingLevels: [...HY4_EFFORT_LEVELS], thinkingDefault: 'high' };
-  }
-  return {};
 }
 
 export function devinInferredThinking(modelId: string): {

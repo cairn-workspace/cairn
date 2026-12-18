@@ -4,7 +4,6 @@ import {
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
   type ModelSourceRuntime,
-  oarInferredThinking,
   type SkillRecord,
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
@@ -136,6 +135,31 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       : `${provider}/${id}`;
   };
   const livenessByKey = new Map<string, 'alive' | 'dead' | 'unknown'>();
+  // The same model can be reported by several sources (a configured provider,
+  // an ACP relay, an OAR harness). One of them may declare effort levels while
+  // another omits them; the model would otherwise show a dead "—" selector.
+  // Collect the declared capability by bare model id and lend it to any source
+  // that reports the same model without it.
+  const bareId = (id: string) => {
+    const slash = id.lastIndexOf('/');
+    return (slash === -1 ? id : id.slice(slash + 1)).toLowerCase();
+  };
+  const thinkingByBareId = new Map<
+    string,
+    Pick<ModelOption, 'thinkingLevels' | 'thinkingDefault'>
+  >();
+  for (const source of sources) {
+    for (const m of source.models) {
+      if (m.id === '' || m.thinkingLevels === undefined || m.thinkingLevels.length === 0) continue;
+      const key = bareId(m.id);
+      if (!thinkingByBareId.has(key)) {
+        thinkingByBareId.set(key, {
+          thinkingLevels: m.thinkingLevels,
+          ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
+        });
+      }
+    }
+  }
   for (const source of sources) {
     for (const m of source.models) {
       if (m.id === '') continue;
@@ -165,8 +189,15 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       seen.add(key);
       const lv = livenessByKey.get(key);
       const thinking = thinkingOf(m);
-      const inferred =
-        thinking.thinkingLevels === undefined ? oarInferredThinking(m.id) : undefined;
+      if (thinking.thinkingLevels === undefined) {
+        const borrowed = thinkingByBareId.get(bareId(m.id));
+        if (borrowed !== undefined) {
+          thinking.thinkingLevels = borrowed.thinkingLevels;
+          if (thinking.thinkingDefault === undefined && borrowed.thinkingDefault !== undefined) {
+            thinking.thinkingDefault = borrowed.thinkingDefault;
+          }
+        }
+      }
       options.push({
         runtime: source.runtime,
         provider,
@@ -177,12 +208,6 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),
         ...thinking,
-        ...(inferred?.thinkingLevels !== undefined
-          ? {
-              thinkingLevels: inferred.thinkingLevels,
-              thinkingDefault: inferred.thinkingDefault,
-            }
-          : {}),
       });
     }
   }
