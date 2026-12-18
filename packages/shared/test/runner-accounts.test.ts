@@ -144,4 +144,22 @@ describe('runner-accounts', () => {
     expect(quotaResetsAtOf({ retry_at: 1700000000999 })).toBe(1700000000999);
     expect(quotaResetsAtOf({ resetsAt: 'invalid-date' })).toBeNull();
   });
+
+  it('reads a relative reset duration out of the provider text', () => {
+    const now = Date.UTC(2026, 11, 18, 6, 0, 0);
+    const day = 24 * 60 * 60_000;
+    const hour = 60 * 60_000;
+    const monthly = (when: string) =>
+      `429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (monthly, resets in ${when}). To keep going now, turn on Use balance."}`;
+
+    expect(quotaResetsAtOf({ failure: 'quota', reason: monthly('10d 2h') }, now)).toBe(
+      now + 10 * day + 2 * hour,
+    );
+    expect(quotaResetsAtOf({ message: monthly('3h 20m') }, now)).toBe(now + 3 * hour + 20 * 60_000);
+    expect(quotaResetsAtOf({ reason: monthly('45m') }, now)).toBe(now + 45 * 60_000);
+    expect(quotaResetsAtOf({ reason: monthly('10d 2h'), resetsAt: now + hour }, now)).toBe(
+      now + hour,
+    );
+    expect(quotaResetsAtOf({ reason: 'usage limit reached, try again later' }, now)).toBeNull();
+  });
 });

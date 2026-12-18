@@ -160,14 +160,36 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
   return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
 }
 
-/** Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record. */
-export function quotaResetsAtOf(payload: unknown): number | null {
+const RELATIVE_RESET_TEXT = /resets? in\s+((?:\d+\s*[dhm]\s*)+)/i;
+const RELATIVE_RESET_UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 } as const;
+
+function relativeResetAt(payload: Record<string, unknown>, now: number): number | null {
+  for (const key of ['reason', 'message', 'error']) {
+    const value = ownField(payload, key);
+    const match = typeof value === 'string' ? RELATIVE_RESET_TEXT.exec(value) : null;
+    if (match?.[1] === undefined) continue;
+    let offset = 0;
+    for (const part of match[1].matchAll(/(\d+)\s*([dhm])/gi)) {
+      const unit = part[2]?.toLowerCase() as keyof typeof RELATIVE_RESET_UNIT_MS;
+      offset += Number(part[1]) * RELATIVE_RESET_UNIT_MS[unit];
+    }
+    if (offset > 0) return now + offset;
+  }
+  return null;
+}
+
+/**
+ * Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record: an explicit
+ * timestamp field, else the provider's own "resets in 10d 2h" wording counted from `now`.
+ */
+export function quotaResetsAtOf(payload: unknown, now: number = Date.now()): number | null {
   if (!isPlainRecord(payload)) return null;
   return (
     epochOf(ownField(payload, 'resetsAt')) ??
     epochOf(ownField(payload, 'retryAt')) ??
     epochOf(ownField(payload, 'resumesAt')) ??
     epochOf(ownField(payload, 'resetAt')) ??
-    epochOf(ownField(payload, 'retry_at'))
+    epochOf(ownField(payload, 'retry_at')) ??
+    relativeResetAt(payload, now)
   );
 }
