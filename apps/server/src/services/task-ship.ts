@@ -400,6 +400,19 @@ export async function continueMergeAfterCatchUp(
   await relayShipTurn(deps.dispatchDeps, sessionId, null);
 }
 
+export function endMergeStoppedByOwner(
+  deps: { db: Db; store: OarStreamStore; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+  runEpoch: number,
+): void {
+  if (mergeConflictOf(deps.db, sessionId)?.state === 'handing_back') {
+    clearMainCatchUp(deps, sessionId);
+    endMerge(deps, sessionId);
+    return;
+  }
+  settleOarSessionShipIfPending({ ...deps, sessionId, runEpoch, terminalStatus: 'disposed' });
+}
+
 export function settleOarSessionShipIfPending(input: {
   db: Db;
   store: OarStreamStore;

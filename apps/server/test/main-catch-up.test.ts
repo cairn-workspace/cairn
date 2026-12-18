@@ -192,6 +192,8 @@ async function board(opts: { repoKind?: 'github' | 'local' } = {}) {
   };
   const pressMerge = async (key = 'box') =>
     srv.app.request(`/api/oar/sessions/sess_${key}/ship`, { method: 'POST' });
+  const pressStop = async (key = 'box') =>
+    srv.app.request(`/api/oar/sessions/sess_${key}/stop`, { method: 'POST' });
   const postStatus = async (runEpoch: number, status: string, key = 'box') => {
     const res = await srv.app.request(`/api/machine/oar/sessions/sess_${key}/status`, {
       method: 'POST',
@@ -293,6 +295,8 @@ async function board(opts: { repoKind?: 'github' | 'local' } = {}) {
     seedTask,
     answerTestMerge,
     pressMerge,
+    pressStop,
+    postStatus,
     frameAt,
     finishTurn,
     finishShip,
@@ -447,13 +451,29 @@ describe('pressing 合并 tests against main at that moment', () => {
     expect(t.catchUps()).toHaveLength(1);
   });
 
-  test('stopping the catch-up clears the mark and ends the merge', async () => {
+  test('the owner stopping the catch-up clears the mark and ends the merge', async () => {
     const t = await board();
     await t.catchUpThenAnswer();
-    await t.finishTurn(2, '', 'disposed');
+    await t.postStatus(2, 'active');
+    expect((await t.pressStop()).status).toBe(200);
+    expect(t.task()).toMatchObject({ phase: 'waiting_merge' });
     expect(t.task().mergeConflict).toBeUndefined();
     expect(t.sessionRow()?.ship).toBeNull();
     expect(t.stuckNotices()).toHaveLength(0);
+    expect((await t.pressMerge()).status).toBe(202);
+  });
+
+  test('the owner stopping the merge turn ends the merge so it can be pressed again', async () => {
+    const t = await board();
+    const from = t.sent.length;
+    expect((await t.pressMerge()).status).toBe(202);
+    await t.answerTestMerge(CLEAN_A, from);
+    await expect.poll(() => t.frameAt(2)?.clientMessageId).toMatch(/^ship-/);
+    await t.postStatus(2, 'active');
+    expect((await t.pressStop()).status).toBe(200);
+    expect(t.sessionRow()?.ship?.state).toBe('failed');
+    expect(t.task().phase).toBe('waiting_merge');
+    expect((await t.pressMerge()).status).toBe(202);
   });
 
   test('a local project is tested against and caught up from the owner’s checkout', async () => {

@@ -151,7 +151,11 @@ import {
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
 import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
-import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
+import {
+  endMergeStoppedByOwner,
+  settleOarSessionShipIfPending,
+  startOarSessionShip,
+} from './services/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
@@ -2311,6 +2315,11 @@ export async function stopOarSessionByOwner(
         kind: 'worker',
       });
     } catch {}
+    endMergeStoppedByOwner(
+      { db: ctx.db, store: oarStreamStoreOf(ctx), hub: ctx.hub },
+      sessionId,
+      row.runEpoch,
+    );
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
