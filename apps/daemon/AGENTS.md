@@ -34,6 +34,8 @@ Repository execution happens in isolated worktrees or task-specific workspaces. 
 
 Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
 
+A custom ship command's verdict comes from the command itself, not from the end of the worker's turn. `scripts/ops/ship-outcome.mjs` writes a running marker (pid) into the git dir at start and the exit code at the end; the turn-end git receipt waits while that pid lives, then reports the recorded result (`s133-task-ship.test.ts`, "outlives the turn").
+
 ## Self-update and lifecycle
 
 Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). While draining, new worker turns are held (`holdNewWork`, reported in presence `held`) so the in-flight count only falls; the server redispatches them to the new boot, and a drain deferral releases them. Process cleanup must use the process-tree helpers.

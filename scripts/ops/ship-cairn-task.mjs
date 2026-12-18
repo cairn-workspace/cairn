@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { refusalMessage, repairTaskCommits, taskCommitViolations } from './commit-hygiene.mjs';
 import { resolveEvidenceDir, runGit } from './integrate-slice.mjs';
 import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
-import { recordShipOutcome } from './ship-outcome.mjs';
+import { recordShipOutcome, recordShipStarted } from './ship-outcome.mjs';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
@@ -208,6 +208,7 @@ function main() {
 
   const worktreeDir = args.worktree || process.cwd();
   outcomeWorktree = worktreeDir;
+  recordShipStarted(worktreeDir);
   const baseBranch = args.base || BASE_BRANCH;
   const localOnly = process.env.CAIRN_INTEGRATE_LOCAL_ONLY === '1';
 
