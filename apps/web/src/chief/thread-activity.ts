@@ -136,3 +136,41 @@ export function collapseThinkingRuns(rows: readonly GroupedRow[]): GroupedRow[] 
   flush();
   return collapsed;
 }
+
+const LIVE_TURN_KEY = 'live-turn';
+
+export function chiefStreamRowKey(item: GroupedRow['item'], index: number): string | number {
+  switch (item.kind) {
+    case 'user':
+      return item.outboxKey != null ? `outbox-${item.outboxKey}` : (item.id ?? index);
+    case 'streaming':
+      return item.blocked === true || item.queueWait !== undefined
+        ? `streaming-wait-${index}`
+        : LIVE_TURN_KEY;
+    case 'robot':
+      return item.id ?? index;
+    case 'step':
+    case 'step-group':
+      return item.id;
+    case 'thinking':
+    case 'thinking-group':
+    case 'chat-block':
+    case 'question':
+    case 'handoff':
+    case 'takeover':
+    case 'browser-entry':
+    case 'own-browser-setup':
+    case 'secret-request':
+    case 'task-card':
+    case 'runner-offline':
+    case 'stopped':
+    case 'error':
+    case 'note':
+    case 'thread-report':
+    case 'thread-message':
+    case 'channel-mirror':
+      return item.id ?? index;
+    default:
+      return index;
+  }
+}

@@ -34,6 +34,11 @@ import {
 } from '../api/hooks.js';
 import { liveTextStore } from '../api/live-thinking.js';
 import { useLiveData } from '../api/provider.js';
+import {
+  extractChiefStreamMedia,
+  MediaGalleryScope,
+  MediaItemScope,
+} from '../board/artifact/media-gallery.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import {
@@ -1001,6 +1006,17 @@ export const ChiefConversation = memo(function ChiefConversation({
       })),
     );
   }, [day, earlierLayout.grouped, streamLayout.grouped]);
+  const mediaConversationId = chief.threadId ?? null;
+  const mediaConversationIdRef = useRef(mediaConversationId);
+  mediaConversationIdRef.current = mediaConversationId;
+  const mediaRows =
+    day == null ? streamLayout.grouped : [...earlierLayout.grouped, ...streamLayout.grouped];
+  const mediaRowsRef = useRef(mediaRows);
+  mediaRowsRef.current = mediaRows;
+  const getConversationMedia = useCallback(
+    () => extractChiefStreamMedia(mediaRowsRef.current, mediaConversationIdRef.current),
+    [],
+  );
   const currentLiveStreamingIndex = streamLayout.grouped.findIndex(
     ({ item }) => item.kind === 'streaming' && item.blocked !== true,
   );
@@ -1180,25 +1196,27 @@ export const ChiefConversation = memo(function ChiefConversation({
               <TimeDivider at={at} className="mt-5" />
             </MessageScrollerItem>
           )}
-          <ChiefStreamRow
-            item={entry.item}
-            entering={
-              (activeEnteringKey !== null && rowKey === activeEnteringKey) ||
-              (entry.item.kind === 'robot' &&
-                entry.item.id !== undefined &&
-                arrivedReplies.has(entry.item.id))
-            }
-            animateStatusEnter={entry.item.kind === 'streaming' ? animateLiveStatusEnter : true}
-            onWithdraw={withdrawOnRow}
-            {...(unsentActionsOnRow !== undefined ? { unsentActions: unsentActionsOnRow } : {})}
-            joinsPrev={run?.joinsPrev === true}
-            joinsNext={run?.joinsNext === true}
-            blockGap={run?.blockGap === true}
-            continuesChannel={run?.continuesChannel === true}
-            {...(started !== undefined ? { started } : {})}
-            inlineHtmlKey={inlineHtmlKey}
-            glancesReady={glancesReady}
-          />
+          <MediaItemScope scopeId={rowKeyStr}>
+            <ChiefStreamRow
+              item={entry.item}
+              entering={
+                (activeEnteringKey !== null && rowKey === activeEnteringKey) ||
+                (entry.item.kind === 'robot' &&
+                  entry.item.id !== undefined &&
+                  arrivedReplies.has(entry.item.id))
+              }
+              animateStatusEnter={entry.item.kind === 'streaming' ? animateLiveStatusEnter : true}
+              onWithdraw={withdrawOnRow}
+              {...(unsentActionsOnRow !== undefined ? { unsentActions: unsentActionsOnRow } : {})}
+              joinsPrev={run?.joinsPrev === true}
+              joinsNext={run?.joinsNext === true}
+              blockGap={run?.blockGap === true}
+              continuesChannel={run?.continuesChannel === true}
+              {...(started !== undefined ? { started } : {})}
+              inlineHtmlKey={inlineHtmlKey}
+              glancesReady={glancesReady}
+            />
+          </MediaItemScope>
           {quickAfter !== undefined && entry.item === quickAfter && quickRepliesElement}
         </>
       );
@@ -1373,36 +1391,38 @@ export const ChiefConversation = memo(function ChiefConversation({
                             <WorkspaceFileConversationContext.Provider
                               value={chief.threadId ?? null}
                             >
-                              <ChiefLiveStreamContext.Provider value={liveStreamValue}>
-                                {lead}
-                                {day == null ? (
-                                  <VirtuosoStream
-                                    cacheKey={streamKey}
-                                    keys={streamLayout.keys}
-                                    scrollParent={viewportElement}
-                                    focusIndex={focusStreamIndex}
-                                    earlier={earlier}
-                                    hasEarlier={chief.hasEarlier === true}
-                                    initialScroll="bottom"
-                                    followOutput={!readerLeft}
-                                    defaultItemHeight={estimatedItemHeight}
-                                    listTestId="chief-virtual-rows"
-                                    handleRef={virtuosoRef}
-                                    renderRow={renderStreamRow}
-                                  />
-                                ) : (
-                                  <>
-                                    <div
-                                      data-testid="chief-earlier"
-                                      className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
-                                    >
-                                      {renderRows(earlierLayout)}
-                                    </div>
-                                    {day.today}
-                                    {renderRows(streamLayout)}
-                                  </>
-                                )}
-                              </ChiefLiveStreamContext.Provider>
+                              <MediaGalleryScope mode="replace" getItems={getConversationMedia}>
+                                <ChiefLiveStreamContext.Provider value={liveStreamValue}>
+                                  {lead}
+                                  {day == null ? (
+                                    <VirtuosoStream
+                                      cacheKey={streamKey}
+                                      keys={streamLayout.keys}
+                                      scrollParent={viewportElement}
+                                      focusIndex={focusStreamIndex}
+                                      earlier={earlier}
+                                      hasEarlier={chief.hasEarlier === true}
+                                      initialScroll="bottom"
+                                      followOutput={!readerLeft}
+                                      defaultItemHeight={estimatedItemHeight}
+                                      listTestId="chief-virtual-rows"
+                                      handleRef={virtuosoRef}
+                                      renderRow={renderStreamRow}
+                                    />
+                                  ) : (
+                                    <>
+                                      <div
+                                        data-testid="chief-earlier"
+                                        className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                      >
+                                        {renderRows(earlierLayout)}
+                                      </div>
+                                      {day.today}
+                                      {renderRows(streamLayout)}
+                                    </>
+                                  )}
+                                </ChiefLiveStreamContext.Provider>
+                              </MediaGalleryScope>
                             </WorkspaceFileConversationContext.Provider>
                           </CardFailureContext.Provider>
                         </ReplySourceHighlightContext.Provider>

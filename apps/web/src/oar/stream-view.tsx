@@ -12,6 +12,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  extractMarkdownListMedia,
+  MediaGalleryScope,
+  MediaItemScope,
+} from '../board/artifact/media-gallery.js';
 import { ApprovalCard, ApprovalHistoryLine } from '../chief/approval-card.js';
 import { approvalCardOf, approvalChoiceLabel } from '../chief/approval-card-model.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
@@ -1104,6 +1109,23 @@ export function OarStreamView({
       ),
     [entries],
   );
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const getStreamMedia = useCallback(
+    () =>
+      extractMarkdownListMedia(
+        entriesRef.current.flatMap((entry) => {
+          if (entry.kind !== 'row' || !isObject(entry.row.item)) return [];
+          const kind = stringValue(safeGet(entry.row.item, 'kind'));
+          if (kind !== 'user' && kind !== 'assistant') return [];
+          const markdown =
+            stringValue(safeGet(entry.row.item, 'markdown')) ??
+            stringValue(safeGet(entry.row.item, 'text'));
+          return markdown === null ? [] : [{ scopeId: String(entry.row.index), markdown }];
+        }),
+      ),
+    [],
+  );
   const inlineHtmlKeyForEntry = (entry: StreamEntry): string | undefined =>
     latestInlineHtml !== null &&
     entry.kind === 'row' &&
@@ -1140,44 +1162,56 @@ export function OarStreamView({
           </Button>
         </div>
       ) : null}
-      {scrollElement !== null ? (
-        <VirtuosoStream
-          cacheKey="oar-stream"
-          keys={entryKeys}
-          scrollParent={scrollElement}
-          initialScroll="top"
-          overscan={6}
-          listTestId="oar-stream-virtual-list"
-          listClassName={cn('flex flex-col', displayMode === 'worker' ? 'gap-2' : 'gap-4')}
-          renderRow={(index) => {
-            const entry = entries[index];
-            if (entry === undefined) return null;
-            return (
-              <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
-                {renderStreamEntry(
-                  entry,
-                  handlers,
-                  entry.kind === 'steps'
-                    ? entryTraceState(entries, index, streamStatus)
-                    : undefined,
-                  inlineHtmlKeyForEntry(entry),
-                )}
-              </div>
-            );
-          }}
-        />
-      ) : (
-        entries.map((entry, index) => (
-          <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
-            {renderStreamEntry(
+      <MediaGalleryScope mode="replace" getItems={getStreamMedia}>
+        {scrollElement !== null ? (
+          <VirtuosoStream
+            cacheKey="oar-stream"
+            keys={entryKeys}
+            scrollParent={scrollElement}
+            initialScroll="top"
+            overscan={6}
+            listTestId="oar-stream-virtual-list"
+            listClassName={cn('flex flex-col', displayMode === 'worker' ? 'gap-2' : 'gap-4')}
+            renderRow={(index) => {
+              const entry = entries[index];
+              if (entry === undefined) return null;
+              const node = renderStreamEntry(
+                entry,
+                handlers,
+                entry.kind === 'steps' ? entryTraceState(entries, index, streamStatus) : undefined,
+                inlineHtmlKeyForEntry(entry),
+              );
+              return (
+                <div data-oar-index={entryIndexOf(entry)} className="w-full min-w-0">
+                  {entry.kind === 'row' ? (
+                    <MediaItemScope scopeId={String(entry.row.index)}>{node}</MediaItemScope>
+                  ) : (
+                    node
+                  )}
+                </div>
+              );
+            }}
+          />
+        ) : (
+          entries.map((entry, index) => {
+            const node = renderStreamEntry(
               entry,
               handlers,
               entry.kind === 'steps' ? entryTraceState(entries, index, streamStatus) : undefined,
               inlineHtmlKeyForEntry(entry),
-            )}
-          </div>
-        ))
-      )}
+            );
+            return (
+              <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
+                {entry.kind === 'row' ? (
+                  <MediaItemScope scopeId={String(entry.row.index)}>{node}</MediaItemScope>
+                ) : (
+                  node
+                )}
+              </div>
+            );
+          })
+        )}
+      </MediaGalleryScope>
     </div>
   );
 }

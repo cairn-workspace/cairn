@@ -1,18 +1,24 @@
 import { type ArtifactOfAttachment, artifactScopeOf } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useState } from 'react';
 import { artifactOfQuery } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
+import { retryableLazy } from '../../components/subtree-error-boundary.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import {
-  type FileTarget,
   isStoredAttachmentKey,
+  type MediaGallery,
   mediaKindOf,
+  normalizeMediaGallery,
   type OpenFile,
   OpenFileContext,
 } from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
-import { MediaLightbox } from './viewers/media-lightbox.js';
+
+const LazyMediaLightbox = retryableLazy(
+  () => import('./viewers/media-lightbox.js').then((m) => ({ default: m.MediaLightbox })),
+  { warmup: false },
+);
 
 function sameArtifact(a: ArtifactOfAttachment | null | undefined, b: ArtifactOfAttachment | null) {
   return (
@@ -27,12 +33,22 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
   const { live } = useLiveData();
   const qc = useQueryClient();
   const { open, tabs } = useArtifactPanel();
-  const [media, setMedia] = useState<FileTarget | null>(null);
+  const [media, setMedia] = useState<MediaGallery | null>(null);
+  const [mediaMounted, setMediaMounted] = useState(false);
   const closeMedia = useCallback(() => setMedia(null), []);
+  const selectMedia = useCallback(
+    (index: number) =>
+      setMedia((current) => {
+        if (current === null || index < 0 || index >= current.items.length) return current;
+        return { ...current, index };
+      }),
+    [],
+  );
   const openFile = useCallback<OpenFile>(
-    (target, fromThreadId = null) => {
+    (target, fromThreadId = null, gallery) => {
       if (mediaKindOf(target) !== null) {
-        setMedia(target);
+        setMediaMounted(true);
+        setMedia(normalizeMediaGallery(gallery, target));
         return;
       }
       if (!live || !isStoredAttachmentKey(target.key)) {
@@ -59,7 +75,11 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
   return (
     <OpenFileContext.Provider value={openFile}>
       {children}
-      <MediaLightbox target={media} onClose={closeMedia} />
+      {mediaMounted && (
+        <Suspense fallback={null}>
+          <LazyMediaLightbox gallery={media} onSelect={selectMedia} onClose={closeMedia} />
+        </Suspense>
+      )}
     </OpenFileContext.Provider>
   );
 }

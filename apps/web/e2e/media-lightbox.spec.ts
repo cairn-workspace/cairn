@@ -195,6 +195,9 @@ test('a sent image opens in place over the whole window, zooms, pans, goes full 
   await expect(page).not.toHaveURL(/artifact=/);
   expect(await box.boundingBox()).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
   await expect(box.getByTestId('media-lightbox-name')).toHaveText('shot.png');
+  await expect(box.getByTestId('media-lightbox-prev')).toHaveCount(0);
+  await expect(box.getByTestId('media-lightbox-next')).toHaveCount(0);
+  await expect(box.getByTestId('media-lightbox-counter')).toHaveCount(0);
   const image = box.getByTestId('media-lightbox-image');
   await expect.poll(() => naturalWidth(image)).toBe(1600);
   await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(1000);
@@ -297,7 +300,12 @@ test('a video fills the window at 1440 and 390, and its controls step aside whil
     [390, 844],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await expect.poll(async () => (await videoFrame(video)).frame.width).toBeGreaterThan(width - 2 * EDGE);
+    await expect
+      .poll(async () => {
+        const { box: b, frame: f } = await videoFrame(video);
+        return f.width > width - 2 * EDGE && Math.abs(b.height - f.height) <= 1;
+      })
+      .toBe(true);
     const { box: element, frame } = await videoFrame(video);
     expectFills(frame, width, height);
     expect(Math.abs(element.width - frame.width)).toBeLessThanOrEqual(1);
@@ -621,4 +629,276 @@ test.describe('in the Mac desktop window', () => {
     await expect.poll(async () => (await videoFrame(video)).frame.width).toBeGreaterThan(600);
     expect((await videoFrame(video)).frame.y).toBeGreaterThanOrEqual(BAND);
   });
+});
+
+test('multi-media conversation steps across turns, skips documents, resets zoom, keeps fullscreen, and handles broken items', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const w = await world(
+    page,
+    [
+      sent(
+        'm9',
+        '![a.png](attachment:team-files/att-a.png)\n![b.png](attachment:team-files/att-b.png)\n![spec.pdf](attachment:team-files/att-doc.pdf)\nlook',
+      ),
+      reply(
+        'm10',
+        'Compare:\n\n![cmp1.png](attachment:team-files/att-c.png) ![cmp2.png](attachment:team-files/att-d.png)\n\n![gone](shots/gone.png)\n\n![live](shots/e.png)',
+        ['shots/gone.png', 'shots/e.png'],
+      ),
+    ],
+    {
+      '/api/attachments/att-a': svg,
+      '/api/attachments/att-b': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
+      '/api/attachments/att-c': svg,
+      '/api/attachments/att-d': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
+    },
+  );
+  w.raw.answer = (path) =>
+    path === 'shots/gone.png' ? { status: 404, contentType: 'application/json', body: '{"status":"gone"}' } : svg;
+  await page.goto('/app');
+  await tile(page, 'b.png').click();
+
+  const box = lightbox(page);
+  const prev = box.getByTestId('media-lightbox-prev');
+  const next = box.getByTestId('media-lightbox-next');
+  const counter = box.getByTestId('media-lightbox-counter');
+  const name = box.getByTestId('media-lightbox-name');
+  const fit = box.getByTestId('artifact-zoom-fit');
+
+  await expect(name).toHaveText('b.png');
+  await expect(counter).toHaveText('2 / 6');
+  await expect(prev).toBeEnabled();
+  await expect(next).toBeEnabled();
+
+  await fit.click();
+  await expect(fit).toHaveText('100%');
+  await box.getByTestId('media-lightbox-fullscreen').click();
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('data-testid')))
+    .toBe('media-lightbox');
+
+  await next.click();
+  await expect(name).toHaveText('cmp1.png');
+  await expect(counter).toHaveText('3 / 6');
+  await expect(fit).toHaveText('Fit');
+  await expect(box.getByTestId('media-lightbox-download')).toHaveAttribute('href', '/api/attachments/att-c?download=1');
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('data-testid')))
+    .toBe('media-lightbox');
+  await box.getByTestId('media-lightbox-fullscreen').click();
+
+  await next.click();
+  await expect(name).toHaveText('cmp2.png');
+  await expect(counter).toHaveText('4 / 6');
+
+  await next.click();
+  await expect(name).toHaveText('shots/gone.png');
+  await expect(counter).toHaveText('5 / 6');
+  await expect(box.getByTestId('media-lightbox-notice')).toHaveText('This file is no longer in the step’s workspace');
+  await expect(prev).toBeEnabled();
+  await expect(next).toBeEnabled();
+
+  await next.click();
+  await expect(name).toHaveText('shots/e.png');
+  await expect(counter).toHaveText('6 / 6');
+  await expect.poll(() => naturalWidth(box.getByTestId('media-lightbox-image'))).toBe(1600);
+  await expect(next).toBeDisabled();
+  await expect(prev).toBeEnabled();
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(counter).toHaveText('5 / 6');
+  await page.keyboard.press('Home');
+  await expect(name).toHaveText('a.png');
+  await expect(counter).toHaveText('1 / 6');
+  await expect(prev).toBeDisabled();
+  await expect(next).toBeEnabled();
+
+  await page.keyboard.press('End');
+  await expect(counter).toHaveText('6 / 6');
+  await expect(next).toBeDisabled();
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(counter).toHaveText('5 / 6');
+  await next.focus();
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(counter).toHaveText('6 / 6');
+  await expect(next).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(counter).toHaveText('5 / 6');
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+});
+
+test('composer attachment strip previews stay isolated from conversation history', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const png1px = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  let uploadSeq = 0;
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [
+        ...HISTORY,
+        sent('m9', '![hist-1.png](attachment:team-files/att-h1.png)\n![hist-2.png](attachment:team-files/att-h2.png)\nold'),
+      ],
+    },
+    (p, route, json) => {
+      if (p === '/api/uploads/grant') {
+        uploadSeq += 1;
+        return json({
+          uploadUrl: '/api/uploads',
+          grant: `grant-${uploadSeq}`,
+          key: `team-files/att-draft-${uploadSeq}.png`,
+          attachmentId: `att-draft-${uploadSeq}`,
+        });
+      }
+      if (p === '/api/uploads/upload') {
+        return json({ id: `x-${uploadSeq}`, key: `team-files/att-draft-${uploadSeq}.png`, sizeBytes: png1px.length });
+      }
+      if (p.startsWith('/api/attachments/')) {
+        return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg.body });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  const input = page.getByTestId('chief-composer-input');
+  await input.waitFor({ state: 'visible' });
+  await page.evaluate(
+    (b64) => {
+      const target = document.querySelector('[data-testid="chief-composer-input"]');
+      if (!(target instanceof HTMLElement)) throw new Error('missing composer');
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'draft-one.png', { type: 'image/png' }));
+      dt.items.add(new File([bytes], 'draft-two.png', { type: 'image/png' }));
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    },
+    png1px.toString('base64'),
+  );
+
+  const strip = page.getByTestId('composer-attachments');
+  const draftOne = strip.getByRole('button', { name: 'draft-one.png', exact: true });
+  await expect(draftOne).toBeVisible();
+  await draftOne.click();
+
+  const box = lightbox(page);
+  await expect(box.getByTestId('media-lightbox-name')).toHaveText('draft-one.png');
+  await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
+  await box.getByTestId('media-lightbox-next').click();
+  await expect(box.getByTestId('media-lightbox-name')).toHaveText('draft-two.png');
+  await expect(box.getByTestId('media-lightbox-counter')).toHaveText('2 / 2');
+  await expect(box.getByTestId('media-lightbox-next')).toBeDisabled();
+  await box.getByTestId('media-lightbox-close').click();
+
+  await tile(page, 'hist-1.png').click();
+  await expect(box.getByTestId('media-lightbox-name')).toHaveText('hist-1.png');
+  await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
+});
+
+test.describe('touch swipe at 390px', () => {
+  test.use({ hasTouch: true });
+
+  test('horizontal touch swipe switches fitted images and yields to pan when zoomed', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await world(page, [sent('m9', '![one.png](attachment:team-files/att-one.png)\n![two.png](attachment:team-files/att-two.png)\nlook')], {
+      '/api/attachments/att-one': svg,
+      '/api/attachments/att-two': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
+    });
+    await page.goto('/app');
+    await tile(page, 'one.png').click();
+
+    const box = lightbox(page);
+    await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
+    const prevRect = await box.getByTestId('media-lightbox-prev').boundingBox();
+    const nextRect = await box.getByTestId('media-lightbox-next').boundingBox();
+    expect((prevRect?.x ?? -1) >= 0).toBe(true);
+    expect((nextRect?.x ?? 0) + (nextRect?.width ?? 0) <= 390).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    const swipe = async (dx: number) => {
+      await page.evaluate(async (deltaX) => {
+        const el = document.querySelector('[data-testid="media-lightbox-stage"]');
+        if (!(el instanceof HTMLElement)) throw new Error('missing stage');
+        const rect = el.getBoundingClientRect();
+        const startX = rect.left + rect.width * 0.5;
+        const y = rect.top + rect.height * 0.5;
+        const fire = (type: string, x: number) =>
+          el.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 1,
+              pointerType: 'touch',
+              isPrimary: true,
+              clientX: x,
+              clientY: y,
+              buttons: type === 'pointerup' ? 0 : 1,
+            }),
+          );
+        fire('pointerdown', startX);
+        for (let step = 1; step <= 6; step += 1) {
+          fire('pointermove', startX + (deltaX * step) / 6);
+          await new Promise((r) => setTimeout(r, 12));
+        }
+        fire('pointerup', startX + deltaX);
+      }, dx);
+    };
+
+    await swipe(-140);
+    await expect(box.getByTestId('media-lightbox-name')).toHaveText('two.png');
+    await expect(box.getByTestId('media-lightbox-counter')).toHaveText('2 / 2');
+
+    await swipe(140);
+    await expect(box.getByTestId('media-lightbox-name')).toHaveText('one.png');
+    await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
+
+    await box.getByTestId('artifact-zoom-fit').click();
+    await expect(box.getByTestId('artifact-zoom-fit')).toHaveText('100%');
+    await swipe(-140);
+    await expect(box.getByTestId('media-lightbox-name')).toHaveText('one.png');
+    await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
+  });
+});
+
+test('prev/next navigation buttons fade out with top controls while idle and wake on key or hover', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await world(page, [sent('m9', '![one.png](attachment:team-files/att-one.png)\n![two.png](attachment:team-files/att-two.png)\nlook')], {
+    '/api/attachments/att-one': svg,
+    '/api/attachments/att-two': svg,
+  });
+  await page.clock.install();
+  await page.goto('/app');
+  await tile(page, 'one.png').click();
+
+  const box = lightbox(page);
+  const bar = controls(page);
+  const navs = box.locator('[data-slot="lightbox-nav"]');
+  await expect.poll(() => naturalWidth(box.getByTestId('media-lightbox-image'))).toBe(1600);
+  await page.mouse.move(700, 450);
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(navs.nth(0)).toHaveCSS('opacity', '1');
+  await expect(navs.nth(1)).toHaveCSS('opacity', '1');
+
+  await page.clock.runFor(IDLE);
+  await expect(bar).toHaveCSS('opacity', '0');
+  await expect(navs.nth(0)).toHaveCSS('opacity', '0');
+  await expect(navs.nth(1)).toHaveCSS('opacity', '0');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(box.getByTestId('media-lightbox-counter')).toHaveText('2 / 2');
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(navs.nth(0)).toHaveCSS('opacity', '1');
+
+  await expect.poll(() => naturalWidth(box.getByTestId('media-lightbox-image'))).toBe(1600);
+  await box.getByTestId('media-lightbox-prev').hover();
+  await page.clock.runFor(IDLE);
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(navs.nth(0)).toHaveCSS('opacity', '1');
 });

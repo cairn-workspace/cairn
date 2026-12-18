@@ -97,7 +97,7 @@ import { channelHref, useChannelOf } from './report-route.js';
 import { SecretRequestCard } from './secret-request-card.js';
 import { SentAttachments } from './sent-attachments.js';
 import { TakeoverCard } from './takeover-card.js';
-import type { ChannelMirror, GroupedRow } from './thread-activity.js';
+import { type ChannelMirror, chiefStreamRowKey, type GroupedRow } from './thread-activity.js';
 import { CardFailureContext, turnErrorDetail } from './turn-failure.js';
 
 function runAttr(joinsPrev: boolean, joinsNext: boolean): BubbleRun | undefined {
@@ -365,7 +365,7 @@ function ForwardedFrom({ todoId }: { todoId: string }) {
   );
 }
 
-const LIVE_TURN_KEY = 'live-turn';
+export { chiefStreamRowKey };
 
 type StreamRowRef = { item: GroupedRow['item']; i: number };
 
@@ -407,42 +407,6 @@ export class StreamTurnTracker {
     for (const key of userKeys) this.seen.add(key);
     this.live = rows.some(({ item }) => item.kind === 'streaming' && item.blocked !== true);
     return chiefStreamRowKeys(rows, this.absorbed);
-  }
-}
-
-export function chiefStreamRowKey(item: GroupedRow['item'], index: number): string | number {
-  switch (item.kind) {
-    case 'user':
-      return item.outboxKey != null ? `outbox-${item.outboxKey}` : (item.id ?? index);
-    case 'streaming':
-      return item.blocked === true || item.queueWait !== undefined
-        ? `streaming-wait-${index}`
-        : LIVE_TURN_KEY;
-    case 'robot':
-      return item.id ?? index;
-    case 'step':
-    case 'step-group':
-      return item.id;
-    case 'thinking':
-    case 'thinking-group':
-    case 'chat-block':
-    case 'question':
-    case 'handoff':
-    case 'takeover':
-    case 'browser-entry':
-    case 'own-browser-setup':
-    case 'secret-request':
-    case 'task-card':
-    case 'runner-offline':
-    case 'stopped':
-    case 'error':
-    case 'note':
-    case 'thread-report':
-    case 'thread-message':
-    case 'channel-mirror':
-      return item.id ?? index;
-    default:
-      return index;
   }
 }
 

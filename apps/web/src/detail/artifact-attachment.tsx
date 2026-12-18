@@ -6,10 +6,11 @@ import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { artifactTargetOf } from '../board/artifact/artifact-route.js';
+import { MediaGalleryScope } from '../board/artifact/media-gallery.js';
 import { PdfCover } from '../board/artifact/viewers/pdf-viewer.js';
 import { FRAME_SANDBOX, withPreviewCsp } from '../board/design/srcdoc.js';
 import { useAttachmentFiles } from '../board/file-data.js';
-import { attachmentUrl, OpenFileContext } from '../board/file-pane.js';
+import { attachmentUrl, mediaKindOf, OpenFileContext } from '../board/file-pane.js';
 import { FileGlyph } from '../components/file-glyph.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -349,11 +350,7 @@ function ImageAttachment({
   return <ChatImage src={src} alt={name} name={name} onOpen={onOpen} testId={testId} />;
 }
 
-export function ChatImageComparison({
-  items,
-}: {
-  items: readonly { name: string; key: string }[];
-}) {
+function ChatImageComparisonGrid({ items }: { items: readonly { name: string; key: string }[] }) {
   const openFile = useContext(OpenFileContext);
   return (
     <div data-testid="chat-image-compare" className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
@@ -384,6 +381,24 @@ export function ChatImageComparison({
         );
       })}
     </div>
+  );
+}
+
+export function ChatImageComparison({
+  items,
+}: {
+  items: readonly { name: string; key: string }[];
+}) {
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const getItems = useCallback(
+    () => itemsRef.current.filter((item) => mediaKindOf(item) !== null),
+    [],
+  );
+  return (
+    <MediaGalleryScope mode="fallback" getItems={getItems}>
+      <ChatImageComparisonGrid items={items} />
+    </MediaGalleryScope>
   );
 }
 
