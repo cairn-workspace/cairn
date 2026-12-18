@@ -191,6 +191,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly env?: Record<string, string | undefined>;
   readonly preTtlIdleLeadMs?: number;
   readonly preTtlIdleDelayOverrideMs?: number;
+  readonly askUserParkMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
@@ -245,6 +246,8 @@ interface ManagedThreadSession {
   readonly turnPromptRef: { current: string | null };
   readonly turnOwnerMessageIdsRef: { current: readonly string[] };
   readonly turnIdRef: { current: string | null };
+  readonly turnProjectIdRef: { current: string | null };
+  readonly turnAbortControllerRef: { current: AbortController | null };
   lastUsageTotals?: {
     input: number;
     output: number;
@@ -399,7 +402,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (owner text/files forwarded verbatim; optional `briefing`). Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
   'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
   'Verify proof (`steer_task` on gaps). Machine tools ONLY for computer/browser.',
-  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. GenUI: `skill://genui/SKILL.md` (`cairn.sendPrompt`).',
+  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (HTML prototypes via `attach_file` first; never nest).',
 ].join('\n');
 
 function toolSnapshotPath(streamsDir: string, sessionId: string): string {
@@ -768,6 +771,8 @@ export class OarCoordinatorSupervisor {
     const turnPromptRef: { current: string | null } = { current: null };
     const turnOwnerMessageIdsRef: { current: readonly string[] } = { current: [] };
     const turnIdRef: { current: string | null } = { current: null };
+    const turnProjectIdRef: { current: string | null } = { current: input.projectId ?? null };
+    const turnAbortControllerRef: { current: AbortController | null } = { current: null };
     const mcpMount = await mountCoordinatorMcpServers({
       db: this.deps.db,
       store: this.deps.store,
@@ -791,6 +796,9 @@ export class OarCoordinatorSupervisor {
       turnPrompt: () => turnPromptRef.current,
       turnOwnerMessageIds: () => turnOwnerMessageIdsRef.current,
       turnId: () => turnIdRef.current,
+      turnProjectId: () => turnProjectIdRef.current,
+      turnAbortSignal: () => turnAbortControllerRef.current?.signal,
+      ...(this.deps.askUserParkMs !== undefined ? { askUserParkMs: this.deps.askUserParkMs } : {}),
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
       ...(this.deps.connectorBroker !== undefined
@@ -863,6 +871,8 @@ export class OarCoordinatorSupervisor {
         turnPromptRef,
         turnOwnerMessageIdsRef,
         turnIdRef,
+        turnProjectIdRef,
+        turnAbortControllerRef,
         idleCompactTimer: null,
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
@@ -1341,9 +1351,12 @@ export class OarCoordinatorSupervisor {
     managed.rawEventListeners.add(onRaw);
     managed.providerFailureListeners.add(onFailure);
 
+    const turnAbortController = new AbortController();
+    managed.turnAbortControllerRef.current = turnAbortController;
     managed.inFlight = {
       messageId: input.messageId,
       abort: (reason) => {
+        turnAbortController.abort(reason);
         if (terminalStatus === undefined) {
           terminalStatus = 'aborted';
           terminalError = reason;
@@ -1366,6 +1379,7 @@ export class OarCoordinatorSupervisor {
     managed.turnPromptRef.current = input.prompt;
     managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
     managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
+    managed.turnProjectIdRef.current = input.projectId ?? managed.projectId ?? null;
     if (managed.turnLockFile !== undefined) {
       const restricted = restrictedTurnKind(this.deps.db, input.prompt);
       writeTurnLockFile(
@@ -1598,6 +1612,9 @@ export class OarCoordinatorSupervisor {
       throw error;
     } finally {
       // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.
+      if (managed.turnAbortControllerRef.current === turnAbortController) {
+        managed.turnAbortControllerRef.current = null;
+      }
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;

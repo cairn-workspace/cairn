@@ -152,8 +152,8 @@ describe('Coordinator MCP bridge serves team skills as resources', () => {
     const peer = await connectBridgePeer(mount.bridge.socketPath, 'test-client');
     const listed = await peer.listResources();
     const uris = listed.resources.map((r) => r.uri);
-    // includes genui builtin
-    expect(uris).toContain('skill://genui/SKILL.md');
+    expect(uris).toContain('skill://skill-creator/SKILL.md');
+    expect(uris).not.toContain('skill://genui/SKILL.md');
     // includes team skill SKILL.md
     expect(uris).toContain('skill://my-skill/SKILL.md');
     // includes extra reference file

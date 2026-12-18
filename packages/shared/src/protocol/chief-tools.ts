@@ -45,6 +45,46 @@ export type MachineToolRelayResponse = z.infer<typeof machineToolRelayResponseSc
 const idArr = (description: string) => arr({ type: 'string' }, description);
 const num = (description: string) => ({ type: 'number', description });
 
+export const ASK_USER_TOOL_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    questions: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 4,
+      items: {
+        type: 'object',
+        required: ['header', 'question', 'options'],
+        properties: {
+          header: { type: 'string', minLength: 1 },
+          question: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Concise plain/inline question text only; never embed attachment tokens, images, or HTML prototypes.',
+          },
+          options: {
+            type: 'array',
+            maxItems: 8,
+            items: {
+              type: 'object',
+              required: ['label'],
+              properties: {
+                label: { type: 'string', minLength: 1 },
+                description: { type: 'string' },
+                recommended: { type: 'boolean' },
+              },
+            },
+          },
+          multiSelect: { type: 'boolean' },
+        },
+      },
+    },
+    requestId: { type: 'string', minLength: 1 },
+  },
+  required: ['questions'],
+} as const satisfies Readonly<Record<string, unknown>>;
+
 export const GITHUB_READ_PER_PAGE_MAX = {
   issues: 30,
   pull_requests: 30,
@@ -719,7 +759,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'ask_user',
     description:
-      'Ask the user structured questions and block this turn until they answer a question card (same turn continues with their choices as the tool result). Keep question text concise plain or inline prose only: never embed ![...](attachment:...) tokens, images, HTML prototypes, GenUI blocks, or heavy cards inside ask_user (attach deliverables separately so they render in the chat above the card). The user states needs and makes architecture decisions; research and decide everything else yourself. Do not ask for facts you can find in the code, the docs or by research, or for implementation details. How to carry out a clear request is yours to decide, such as which items to include when a page has more or fewer than asked: pick the option you would recommend, carry on, and say what you chose. Ask only for real decisions: an ambiguous need, architecture or product direction, reversing a recorded decision, payments, credentials, irreversible or external actions, or what a team, project or repository rule routes to a person. Batch them into one call instead of asking one at a time; give each the evidence in its description, mark a recommendation only on safe internal choices, and never mark an external send, delete, payment, publish or approval action as recommended. Every card already offers a free-text answer, so list only real choices.',
+      'Ask the user structured questions and block this turn until they answer a question card (same turn continues with their choices as the tool result). Keep question text concise plain or inline prose only: never embed ![...](attachment:...) tokens, images, HTML prototypes, or heavy cards inside ask_user (attach deliverables separately so they render in the chat above the card). The user states needs and makes architecture decisions; research and decide everything else yourself. Do not ask for facts you can find in the code, the docs or by research, or for implementation details. How to carry out a clear request is yours to decide, such as which items to include when a page has more or fewer than asked: pick the option you would recommend, carry on, and say what you chose. Ask only for real decisions: an ambiguous need, architecture or product direction, reversing a recorded decision, payments, credentials, irreversible or external actions, or what a team, project or repository rule routes to a person. Batch them into one call instead of asking one at a time; give each the evidence in its description, mark a recommendation only on safe internal choices, and never mark an external send, delete, payment, publish or approval action as recommended. Every card already offers a free-text answer, so list only real choices.',
     parameters: obj(
       {
         questions: arr(
@@ -727,7 +767,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
             {
               header: str('Short label of the question block (<= 24 chars).'),
               question: str(
-                'Concise plain/inline question text only; never embed attachment tokens, images, prototypes, or GenUI.',
+                'Concise plain/inline question text only; never embed attachment tokens, images, or HTML prototypes.',
               ),
               options: arr(
                 obj(

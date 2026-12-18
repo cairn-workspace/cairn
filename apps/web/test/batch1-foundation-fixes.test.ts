@@ -6,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 import { AlertDialogActions } from '../src/components/ui/alert-dialog-shell.js';
 import { badgeVariants } from '../src/components/ui/badge.js';
 import { buttonVariants } from '../src/components/ui/button.js';
-import { GENUI_CATALOG } from '../src/genui/catalog.js';
 import { trackPointerFocus } from '../src/pointer-focus.js';
 
 const WEB = join(import.meta.dirname, '..');
@@ -235,20 +234,6 @@ describe('P0-03 unified soft-glow focus system', () => {
     const resizeHr = /<hr[\s\S]*?data-testid="side-panel-resize"[\s\S]*?\/>/.exec(sidePanel)?.[0];
     expect(resizeHr).toBeDefined();
     expect(resizeHr).not.toContain('outline-none');
-  });
-
-  test('GenuiSlider thumb exposes data-slot="slider-thumb" for soft-glow focus', () => {
-    const catalogSrc = readFileSync(join(SRC, 'genui/catalog.tsx'), 'utf8');
-    expect(catalogSrc).toContain('data-slot="slider-thumb"');
-    expect(APP_CSS).toContain(
-      'html:not([data-pointer-focus]) [data-slot="slider-thumb"]:has(input:focus-visible)',
-    );
-    expect(APP_CSS).toContain('[data-slot="slider-thumb"],');
-
-    const sliderHtml = renderToStaticMarkup(
-      createElement(() => GENUI_CATALOG.Slider!({ value: 40, min: 0, max: 100 })),
-    );
-    expect(sliderHtml).toMatch(/data-slot="slider-thumb"[^>]*>[\s\S]*?<input[^>]*type="range"/);
   });
 
   test('outline-none never pairs with focus-visible:outline-1 without focus-visible:outline-solid', () => {

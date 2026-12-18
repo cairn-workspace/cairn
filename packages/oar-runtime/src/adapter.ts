@@ -95,7 +95,7 @@ import {
   type VoyageRecorder,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
-import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
+import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/index.js';
 import {
   type StdioMcpProxy,
   type StdioMcpServerSpec,

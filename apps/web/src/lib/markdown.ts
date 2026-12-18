@@ -8,7 +8,6 @@ import {
 import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
-import { matchGenuiInlineTokens } from '../genui/inline.js';
 import { ATTACHMENT_LINE } from '../overlay/attachment-paste.js';
 import { citationLabel } from './truncate-middle.js';
 
@@ -271,14 +270,6 @@ function collectSegments(tokens: Token[], flags: Flags, out: DocSegment[]): void
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (!token) continue;
-    if (token.type === 'html') {
-      const matched = matchGenuiInlineTokens(tokens, i);
-      if (matched) {
-        out.push(withFlags(matched.segment, flags));
-        i += matched.consumed - 1;
-        continue;
-      }
-    }
     switch (token.type) {
       case 'strong':
         collectSegments((token as Tokens.Strong).tokens, { ...flags, strong: true }, out);
@@ -342,9 +333,7 @@ function mergeText(segments: DocSegment[]): DocSegment[] {
     }
     out.push({ ...seg });
   }
-  return out.filter(
-    (seg) => seg.text !== '' || seg.style === 'break' || seg.style === 'genui-inline',
-  );
+  return out.filter((seg) => seg.text !== '' || seg.style === 'break');
 }
 
 function segmentsOf(tokens: Token[] | undefined): DocSegment[] {
@@ -574,14 +563,8 @@ function blockOf(token: Token, offset?: number): ChatBlock[] {
     case 'space':
     case 'def':
       return [];
-    case 'html': {
-      const trimmed = token.raw.trim();
-      const segs = segmentsOf(Lexer.lexInline(trimmed, md.defaults));
-      if (segs.some((seg) => seg.style === 'genui-inline')) {
-        return [{ kind: 'para', segments: segs }];
-      }
-      return [{ kind: 'para', segments: [{ text: trimmed }] }];
-    }
+    case 'html':
+      return [{ kind: 'para', segments: [{ text: token.raw.trim() }] }];
     default:
       return [{ kind: 'para', segments: [{ text: token.raw }] }];
   }

@@ -38,7 +38,7 @@ import {
   CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
   CAIRN_BUILTIN_SKILL_RESOURCES,
   CAIRN_MCP_SERVER_NAME,
-} from './skills/genui/index.js';
+} from './skills/index.js';
 
 export interface CredentialFreeMcpServerSpec {
   readonly name: string;

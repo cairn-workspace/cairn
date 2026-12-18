@@ -367,15 +367,7 @@ export interface ResourcesContent {
 
 export interface DocSegment {
   text: string;
-  style?:
-    | 'code'
-    | 'link'
-    | 'mention'
-    | 'strong'
-    | 'anchor'
-    | 'attachment'
-    | 'break'
-    | 'genui-inline';
+  style?: 'code' | 'link' | 'mention' | 'strong' | 'anchor' | 'attachment' | 'break';
   href?: string;
   internal?: boolean;
   attachmentKey?: string;
@@ -386,9 +378,6 @@ export interface DocSegment {
   mentionId?: string;
   /** A file the reply names; `image` when the reply writes it as a Markdown image of a picture file. */
   workspaceFile?: { path: string; label: string; image?: true };
-  genuiTag?: string;
-  genuiProps?: Record<string, unknown>;
-  genuiText?: string;
 }
 
 export interface DocBlock {

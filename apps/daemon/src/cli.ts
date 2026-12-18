@@ -19,6 +19,7 @@ import {
 } from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
   askUserQuestionSchema,
   BRAND,
   machineOarWorkerCredentialResponseSchema,
@@ -379,46 +380,8 @@ export function createOarHostTools(
       name: 'ask_user',
       alwaysLoad: true,
       description:
-        'Ask the owner structured questions; delivered as a compact Needs You card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, HTML prototypes, or GenUI inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          questions: {
-            type: 'array',
-            minItems: 1,
-            maxItems: 4,
-            items: {
-              type: 'object',
-              required: ['header', 'question', 'options'],
-              properties: {
-                header: { type: 'string', minLength: 1 },
-                question: {
-                  type: 'string',
-                  minLength: 1,
-                  description:
-                    'Concise plain/inline question text only; never embed attachment tokens, images, prototypes, or GenUI.',
-                },
-                options: {
-                  type: 'array',
-                  maxItems: 8,
-                  items: {
-                    type: 'object',
-                    required: ['label'],
-                    properties: {
-                      label: { type: 'string', minLength: 1 },
-                      description: { type: 'string' },
-                      recommended: { type: 'boolean' },
-                    },
-                  },
-                },
-                multiSelect: { type: 'boolean' },
-              },
-            },
-          },
-          requestId: { type: 'string', minLength: 1 },
-        },
-        required: ['questions'],
-      },
+        'Ask the owner structured questions; delivered as a compact Needs You card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
+      inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
         const result = await transport.post<{

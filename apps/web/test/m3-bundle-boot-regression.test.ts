@@ -10,9 +10,6 @@ import {
 } from '@cairn/shared';
 import { parseSync } from 'oxc-parser';
 import { describe, expect, test } from 'vitest';
-import { GENUI_CATALOG, resolveIcon } from '../src/genui/catalog.js';
-import { SYNC_ICONS } from '../src/genui/icons.js';
-import { parseGenuiInlineTag } from '../src/genui/inline.js';
 import { pureSharedZodSchemas, transformSharedZodSource } from '../vite.config.js';
 
 const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -138,141 +135,6 @@ function countZodVendorCalls(file: string, code: string): number {
   return total;
 }
 
-describe('M3 F14: GenUI inline zero-dep scanner & static Lucide catalog', () => {
-  test('genui/inline.ts has zero static imports of catalog, engine, or acorn', () => {
-    const src = readFileSync(resolve(WEB_ROOT, 'src/genui/inline.ts'), 'utf8');
-    expect(src).not.toMatch(/from\s+['"]\.\/catalog(?:\.js)?['"]/);
-    expect(src).not.toMatch(/from\s+['"]\.\/engine(?:\/[^'"]+)?['"]/);
-    expect(src).not.toMatch(/acorn/);
-  });
-
-  test('parseGenuiInlineTag handles single-token pairs, entities, bare booleans, quotes, and rejects invalid shapes', () => {
-    expect(parseGenuiInlineTag('<Icon name="x-circle" color="danger" inline/>')).toEqual({
-      tag: 'Icon',
-      props: { name: 'x-circle', color: 'danger', inline: true },
-    });
-    expect(parseGenuiInlineTag('<Icon inline color="danger" name="check" />')).toEqual({
-      tag: 'Icon',
-      props: { inline: true, color: 'danger', name: 'check' },
-    });
-    expect(parseGenuiInlineTag('<Badge tone="success">ok</Badge>')).toEqual({
-      tag: 'Badge',
-      props: { tone: 'success' },
-      text: 'ok',
-    });
-    expect(parseGenuiInlineTag('<Badge></Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-    });
-    expect(parseGenuiInlineTag('<Badge>\n  \n</Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-    });
-    expect(parseGenuiInlineTag('<Badge>hello\n  world</Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-      text: 'hello world',
-    });
-    expect(
-      parseGenuiInlineTag('<Badge title="a &gt; b &amp; &#35;&#x26;">x &lt; y &quot;ok&quot;</Badge>'),
-    ).toEqual({
-      tag: 'Badge',
-      props: { title: 'a > b & #&' },
-      text: 'x < y "ok"',
-    });
-    expect(parseGenuiInlineTag('<Badge title="a > b">ok</Badge>')).toEqual({
-      tag: 'Badge',
-      props: { title: 'a > b' },
-      text: 'ok',
-    });
-    expect(parseGenuiInlineTag('<Icon name="a /> b"/>')).toEqual({
-      tag: 'Icon',
-      props: { name: 'a /> b' },
-    });
-    expect(parseGenuiInlineTag('<Badge>&#x999999;</Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-      text: '&#x999999;',
-    });
-    expect(parseGenuiInlineTag('<Badge>\n  &#32;\n</Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-    });
-    expect(parseGenuiInlineTag('<Badge>a&#10;  b</Badge>')).toEqual({
-      tag: 'Badge',
-      props: {},
-      text: 'a b',
-    });
-    expect(parseGenuiInlineTag('<Badge tone="info">a &mdash; b</Badge>')).toEqual({
-      tag: 'Badge',
-      props: { tone: 'info' },
-      text: 'a \u2014 b',
-    });
-    expect(parseGenuiInlineTag('<Badge tone="info">a &gt; b</Badge>')).toEqual({
-      tag: 'Badge',
-      props: { tone: 'info' },
-      text: 'a > b',
-    });
-    expect(
-      parseGenuiInlineTag(
-        '<Badge title="a&nbsp;b">&ndash;&hellip;&rarr;&larr;&copy;&times;</Badge>',
-      ),
-    ).toEqual({
-      tag: 'Badge',
-      props: { title: 'a\u00a0b' },
-      text: '\u2013\u2026\u2192\u2190\u00a9\u00d7',
-    });
-
-    expect(parseGenuiInlineTag('<Icon name={which}/>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Icon size={16}/>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Icon {...props}/>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Icon name=check/>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Icon name="check')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Badge>ok</Icon>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Badge><Icon name="check"/></Badge>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Badge>ok</Badge> extra')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Button label="go"/>')).toBeUndefined();
-    expect(parseGenuiInlineTag('<Badge>{expr}</Badge>')).toBeUndefined();
-  });
-
-  test('genui/catalog.tsx omits dynamicIconImports and resolves all documented GenUI icons synchronously', () => {
-    const src = readFileSync(resolve(WEB_ROOT, 'src/genui/catalog.tsx'), 'utf8');
-    expect(src).not.toContain('dynamicIconImports');
-    for (const name of [
-      'database',
-      'git-branch',
-      'circle-check',
-      'circle-x',
-      'triangle-alert',
-      'info',
-      'terminal',
-      'check',
-    ]) {
-      expect(resolveIcon(name), name).toBeDefined();
-    }
-    expect(resolveIcon('x-circle')).toBe(resolveIcon('circle-x'));
-    expect(Object.hasOwn(SYNC_ICONS, 'down-arrow')).toBe(false);
-    expect(resolveIcon('down-arrow')).toBe(resolveIcon('arrow-down'));
-    expect(resolveIcon('not-an-icon')).toBeUndefined();
-    expect(Object.getPrototypeOf(SYNC_ICONS)).toBeNull();
-    expect(Object.isFrozen(SYNC_ICONS)).toBe(true);
-    for (const key of [
-      'constructor',
-      'CONSTRUCTOR',
-      '  constructor  ',
-      '__proto__',
-      '__PROTO__',
-      'toString',
-      'valueOf',
-      'hasOwnProperty',
-    ]) {
-      expect(resolveIcon(key), key).toBeUndefined();
-    }
-    expect(GENUI_CATALOG.Icon?.({ name: 'constructor' })).toBeNull();
-    expect(GENUI_CATALOG.Icon?.({ name: '__proto__' })).toBeNull();
-  });
-});
-
 describe('M3 F15: browser provider preset decoupling & lazy AddProviderFlow', () => {
   test('create-provider-dialog uses PROVIDER_PRESET_META instead of PROVIDER_PRESET_DEFAULTS', () => {
     const src = readFileSync(resolve(WEB_ROOT, 'src/resources/create-provider-dialog.tsx'), 'utf8');
@@ -375,7 +237,7 @@ describe('M3 built dist/ bundle, chunking & modulepreload invariants', () => {
         expect(graph.length, routePrefix).toBeLessThan(25);
         if (routePrefix === 'board-page-' || routePrefix === 'skills-page-') {
           expect(graph.filter((file) => file.startsWith('catalog-'))).toEqual([]);
-          expect(graph.filter((file) => file.startsWith('genui-parser-'))).toEqual([]);
+          expect(graph.filter((file) => file.startsWith('acorn-parser-'))).toEqual([]);
         }
         if (routePrefix === 'model-routing-page-' || routePrefix === 'project-new-page-') {
           expect(graph.filter((file) => file.startsWith('add-provider-flow-'))).toEqual([]);
@@ -489,7 +351,7 @@ describe('M3 built dist/ bundle, chunking & modulepreload invariants', () => {
         'pdf-vendor-',
         'docx-vendor-',
         'novnc-vendor-',
-        'genui-parser-',
+        'acorn-parser-',
         'catalog-',
         'add-provider-flow-',
       ]) {
@@ -510,7 +372,7 @@ describe('M3 built dist/ bundle, chunking & modulepreload invariants', () => {
             'pdf-vendor-',
             'docx-vendor-',
             'novnc-vendor-',
-            'genui-parser-',
+            'acorn-parser-',
             'catalog-',
             'add-provider-flow-',
           ]) {

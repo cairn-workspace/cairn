@@ -118,7 +118,7 @@ describe('Coordinator archive_todos and unarchive_todos tools', () => {
     expect(restoredRow?.archivedAt).toBeNull();
   });
 
-  test('limits Tier-1 alwaysLoad Coordinator tools to the 12 core routing/memory/attachment tools', async () => {
+  test('limits Tier-1 alwaysLoad Coordinator tools to the 13 core ask/routing/memory/attachment tools', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     insertMachine(s, {
@@ -155,6 +155,7 @@ describe('Coordinator archive_todos and unarchive_todos tools', () => {
       .map((t) => t.name)
       .sort();
     expect(alwaysLoaded).toEqual([
+      'ask_user',
       'attach_file',
       'attachment',
       'automations',

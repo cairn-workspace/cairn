@@ -11,7 +11,7 @@ const insideClaudeDir = (file: string) =>
     : file.includes('/.claude/');
 
 const LAZY_HEAVY_PRELOAD_RE =
-  /(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|genui-parser)-/;
+  /(?:^|\/)(?:xterm-vendor|pdf-vendor|docx-vendor|novnc-vendor|acorn-parser)-/;
 const ROUTE_META_EXCLUDED_RE = /^(?:catalog|add-provider-flow|en)-/;
 const CORE_BOOT_PRELOAD_PREFIXES = [
   'rolldown-runtime-',
@@ -47,15 +47,15 @@ const DIALOGS_SHARED_RE =
 const QR_CODE_RE =
   /[\\/]apps[\\/]web[\\/]src[\\/](?:components[\\/]qr-code\.tsx$|lib[\\/]qr-code\.ts$)/;
 const MARKDOWN_KIT_RE =
-  /[\\/](?:node_modules[\\/](?:marked|marked-cjk-friendly|diff)[\\/]|apps[\\/]web[\\/]src[\\/](?:detail[\\/](?:chat-markdown|segments|artifact-attachment|attachment-chip|chat-image|docpane|word-diff|workspace-file-link)|lib[\\/](?:markdown|diff-format)|components[\\/]chat[\\/]diff-glance|genui[\\/]inline(?:-tags)?)\.(?:ts|tsx)$)/;
+  /[\\/](?:node_modules[\\/](?:marked|marked-cjk-friendly|diff)[\\/]|apps[\\/]web[\\/]src[\\/](?:detail[\\/](?:chat-markdown|segments|artifact-attachment|attachment-chip|chat-image|docpane|word-diff|workspace-file-link)|lib[\\/](?:markdown|diff-format)|components[\\/]chat[\\/]diff-glance)\.(?:ts|tsx)$)/;
 const PROVIDER_SHARED_RE =
   /[\\/]apps[\\/]web[\\/]src[\\/](?:components[\\/]providers[\\/]provider-panel\.tsx$|resources[\\/](?:provider-editors|routing-settings-page)\.tsx$)/;
 const BOARD_SHARED_RE =
-  /[\\/]apps[\\/]web[\\/]src[\\/](?:board[\\/](?:notify-banner|project-avatar|project-not-found|screen-control)\.(?:ts|tsx)$|chief[\\/](?:im-channel|memory-list|composer-surface)\.(?:ts|tsx)$|oar[\\/](?:session-link|api)\.ts$|runs[\\/](?:run-trace-api|trace-nav)\.ts$|pwa[\\/]push-device\.ts$|genui[\\/]capabilities-context\.tsx$|overlay[\\/]search-panel\.tsx$|api[\\/](?:conversation-model|attachments|use-computer-control|model-choices|drafts|compaction|host-permissions)\.ts$|fixtures[\\/](?:resources|unread)\.ts$|hooks[\\/](?:use-scroll-region|use-unsaved-draft-guard|use-minute-clock|use-interval-now)\.ts$|lib[\\/](?:message-time|report-failed-send)\.ts$|components[\\/]chat[\\/](?!chat-chart\.tsx$|diff-glance\.tsx$|jump-to-latest\.tsx$|notice-line\.tsx$)|components[\\/](?:composer-attachment-tile|logo-loader|status-glyph)\.tsx$|components[\\/]ui[\\/]trace\.tsx$)/;
+  /[\\/]apps[\\/]web[\\/]src[\\/](?:board[\\/](?:notify-banner|project-avatar|project-not-found|screen-control)\.(?:ts|tsx)$|chief[\\/](?:im-channel|memory-list|composer-surface)\.(?:ts|tsx)$|oar[\\/](?:session-link|api)\.ts$|runs[\\/](?:run-trace-api|trace-nav)\.ts$|pwa[\\/]push-device\.ts$|overlay[\\/]search-panel\.tsx$|api[\\/](?:conversation-model|attachments|use-computer-control|model-choices|drafts|compaction|host-permissions)\.ts$|fixtures[\\/](?:resources|unread)\.ts$|hooks[\\/](?:use-scroll-region|use-unsaved-draft-guard|use-minute-clock|use-interval-now)\.ts$|lib[\\/](?:message-time|report-failed-send)\.ts$|components[\\/]chat[\\/](?!chat-chart\.tsx$|diff-glance\.tsx$|jump-to-latest\.tsx$|notice-line\.tsx$)|components[\\/](?:composer-attachment-tile|logo-loader|status-glyph)\.tsx$|components[\\/]ui[\\/]trace\.tsx$)/;
 const BOARD_STREAM_RE =
   /[\\/]apps[\\/]web[\\/]src[\\/](?:oar[\\/](?:worker-conversation|stream-view|virtuoso-stream|stream-model)\.(?:ts|tsx)$|components[\\/]chat[\\/](?:chat-chart|jump-to-latest)\.tsx$|components[\\/]accounts[\\/]task-account\.tsx$)/;
 const LAZY_OR_ROUTE_EXCLUDED_RE =
-  /[\\/](?:packages[\\/]shared[\\/]src[\\/]records[\\/](?:provider-preset-data|skill-frontmatter)\.ts$|apps[\\/]web[\\/]src[\\/](?:main\.tsx|App\.tsx|i18n[\\/]en\.ts|genui[\\/](?:catalog\.tsx|icons\.ts|surface\.tsx|state-store\.ts|engine[\\/])|resources[\\/](?:add-provider-flow|create-provider-dialog|model-routing-page|skills-page|machines-page|mcp-servers-page|secrets-page)\.tsx|routes[\\/]|settings[\\/]settings-page\.tsx|pages[\\/](?:project-new-page|project-settings-page)\.tsx|detail[\\/](?:code-highlight\.ts|mermaid-block\.tsx)|board[\\/](?:desktop-live-view|browser-live-view)\.tsx|board[\\/]artifact[\\/]viewers[\\/]|chief[\\/]memory-panel\.tsx|oar[\\/](?:worker-conversation|stream-view|virtuoso-stream)\.tsx|resources[\\/]skill-detail-view\.tsx|design[\\/]))/;
+  /[\\/](?:packages[\\/]shared[\\/]src[\\/]records[\\/](?:provider-preset-data|skill-frontmatter)\.ts$|apps[\\/]web[\\/]src[\\/](?:main\.tsx|App\.tsx|i18n[\\/]en\.ts|resources[\\/](?:add-provider-flow|create-provider-dialog|model-routing-page|skills-page|machines-page|mcp-servers-page|secrets-page)\.tsx|routes[\\/]|settings[\\/]settings-page\.tsx|pages[\\/](?:project-new-page|project-settings-page)\.tsx|detail[\\/](?:code-highlight\.ts|mermaid-block\.tsx)|board[\\/](?:desktop-live-view|browser-live-view)\.tsx|board[\\/]artifact[\\/]viewers[\\/]|chief[\\/]memory-panel\.tsx|oar[\\/](?:worker-conversation|stream-view|virtuoso-stream)\.tsx|resources[\\/]skill-detail-view\.tsx|design[\\/]))/;
 
 const SHARED_ZOD_FILE_RE = /[\\/]packages[\\/]shared[\\/]src[\\/].*\.ts$/;
 const COMMON_ZOD_IMPORTS = new Set(['recordId', 'epochMs']);
@@ -879,7 +879,7 @@ export default defineConfig(({ mode }) => ({
               test: /[\\/]node_modules[\\/]@novnc[\\/]/,
             },
             {
-              name: 'genui-parser',
+              name: 'acorn-parser',
               priority: 65,
               test: /[\\/]node_modules[\\/]acorn(?:-jsx)?[\\/]/,
             },

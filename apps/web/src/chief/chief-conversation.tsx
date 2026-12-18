@@ -59,7 +59,6 @@ import {
 import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
-import { GenuiCapabilitiesProvider } from '../genui/capabilities-context.js';
 import { useI18n } from '../i18n/provider.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import {
@@ -550,9 +549,6 @@ export const ChiefConversation = memo(function ChiefConversation({
         : (text: string) => sendQuoted(replyQuotesRef.current, text),
     [sendQuoted],
   );
-  const sendGenuiPrompt = useCallback((prompt: string) => {
-    void onSendRef.current?.(prompt);
-  }, []);
   const stageQuote = useCallback((draft: ReplyQuoteDraft, reply: string) => {
     setReplyQuotes((current) => [...current, stagedQuote(draft, reply)]);
     surfaceRef.current?.focus({ preventScroll: true });
@@ -1204,39 +1200,34 @@ export const ChiefConversation = memo(function ChiefConversation({
                               value={chief.threadId ?? null}
                             >
                               <ChiefLiveStreamContext.Provider value={liveStreamValue}>
-                                <GenuiCapabilitiesProvider
-                                  sessionId={streamKey || 'chief'}
-                                  sendPrompt={hasOnSend ? sendGenuiPrompt : undefined}
-                                >
-                                  {lead}
-                                  {day == null ? (
-                                    <VirtuosoStream
-                                      cacheKey={streamKey}
-                                      keys={streamLayout.keys}
-                                      scrollParent={viewportElement}
-                                      focusIndex={focusStreamIndex}
-                                      earlier={earlier}
-                                      hasEarlier={chief.hasEarlier === true}
-                                      initialScroll="bottom"
-                                      followOutput={!readerLeft}
-                                      defaultItemHeight={estimatedItemHeight}
-                                      listTestId="chief-virtual-rows"
-                                      handleRef={virtuosoRef}
-                                      renderRow={renderStreamRow}
-                                    />
-                                  ) : (
-                                    <>
-                                      <div
-                                        data-testid="chief-earlier"
-                                        className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
-                                      >
-                                        {renderRows(earlierLayout)}
-                                      </div>
-                                      {day.today}
-                                      {renderRows(streamLayout)}
-                                    </>
-                                  )}
-                                </GenuiCapabilitiesProvider>
+                                {lead}
+                                {day == null ? (
+                                  <VirtuosoStream
+                                    cacheKey={streamKey}
+                                    keys={streamLayout.keys}
+                                    scrollParent={viewportElement}
+                                    focusIndex={focusStreamIndex}
+                                    earlier={earlier}
+                                    hasEarlier={chief.hasEarlier === true}
+                                    initialScroll="bottom"
+                                    followOutput={!readerLeft}
+                                    defaultItemHeight={estimatedItemHeight}
+                                    listTestId="chief-virtual-rows"
+                                    handleRef={virtuosoRef}
+                                    renderRow={renderStreamRow}
+                                  />
+                                ) : (
+                                  <>
+                                    <div
+                                      data-testid="chief-earlier"
+                                      className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                    >
+                                      {renderRows(earlierLayout)}
+                                    </div>
+                                    {day.today}
+                                    {renderRows(streamLayout)}
+                                  </>
+                                )}
                               </ChiefLiveStreamContext.Provider>
                             </WorkspaceFileConversationContext.Provider>
                           </CardFailureContext.Provider>

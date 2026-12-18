@@ -87,7 +87,7 @@ describe('question markdown rendering (dogfood)', () => {
     expect(html).not.toMatch(/<p\b[^>]*>(?:(?!<\/p>).)*<(?:div|p)\b/s);
   });
 
-  test('a pending question card never embeds attachment images, prototype cards, or genui blocks', () => {
+  test('a pending question card never embeds attachment images, prototype cards, or mermaid diagrams', () => {
     const item: ChiefQuestionItem = {
       ...questionItem('pending'),
       questions: [
@@ -100,8 +100,8 @@ describe('question markdown rendering (dogfood)', () => {
             '',
             '![交互原型](attachment:t1/proto.html)',
             '',
-            '```genui',
-            '<Card><Text>nested</Text></Card>',
+            '```mermaid',
+            'graph TD; A-->B;',
             '```',
           ].join('\n'),
           options: [{ label: '方案 A', description: '推荐方案', recommended: true }],

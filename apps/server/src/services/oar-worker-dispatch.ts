@@ -1062,11 +1062,9 @@ function recordDispatchMetadata(
 }
 
 const UI_PROTOTYPE_PROMPT_RE =
-  /html|prototype|mockup|wireframe|genui|原型|交互页|线框|布局方案|方案对比/i;
-const UI_PROTOTYPE_WORKER_NOTE = [
-  'For interactive wireframes, multi-option `<Tabs>` + `<Mock>` layout comparisons, or calculators, read `skill://genui/SKILL.md` (and needed `skill://genui/references/*.md`) from the `cairn` MCP server resources and emit a ```genui block in your reply.',
-  'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
-].join(' ');
+  /html|prototype|mockup|wireframe|原型|交互页|线框|布局方案|方案对比/i;
+const UI_PROTOTYPE_WORKER_NOTE =
+  'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.';
 
 function usableLocalPath(path: string | null | undefined): string | undefined {
   if (path === null || path === undefined) return undefined;

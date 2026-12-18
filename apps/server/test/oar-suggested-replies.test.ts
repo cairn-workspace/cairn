@@ -295,57 +295,6 @@ describe('oar post-turn suggested replies', () => {
     expect(openedOptions[0]?.env).toEqual({ PI_CODING_AGENT_DIR: '/tmp/test-pi-agent-dir' });
   });
 
-  test('suppresses post-turn suggested replies when assistantText embeds an interactive GenUI cairn.sendPrompt card', async () => {
-    const db = openMemoryDb();
-    const threadId = seedConversation(db);
-    const { runtime, openedOptions } = fakeNoToolsRuntime('["不应生成"]');
-
-    const interactiveGenui = [
-      '请对比两套方案并点击下方按钮应用：',
-      '```genui',
-      '() => <Card><Button onClick={() => cairn.sendPrompt("Apply A")}>应用</Button></Card>',
-      '```',
-    ].join('\n');
-
-    expect(
-      await generateAndStoreSuggestedReplies(
-        { db, runtimeOverride: runtime },
-        {
-          threadId,
-          stepId: 's-genui-interactive',
-          kind: 'user',
-          status: 'completed',
-          suppressNoop: false,
-          userPrompt: '给出方案对比',
-          assistantText: interactiveGenui,
-        },
-      ),
-    ).toEqual([]);
-    expect(openedOptions).toHaveLength(0);
-
-    const readonlyGenui = [
-      '下面是只读原型对比：',
-      '```genui',
-      '() => <Card><Text>Read-only preview</Text></Card>',
-      '```',
-    ].join('\n');
-
-    const readonlyReplies = await generateAndStoreSuggestedReplies(
-      { db, runtimeOverride: runtime },
-      {
-        threadId,
-        stepId: 's-genui-readonly',
-        kind: 'user',
-        status: 'completed',
-        suppressNoop: false,
-        userPrompt: '给我看原型',
-        assistantText: readonlyGenui,
-      },
-    );
-    expect(readonlyReplies).toEqual(['不应生成']);
-    expect(openedOptions).toHaveLength(1);
-  });
-
   test('caps parsed replies at QUICK_REPLIES_MAX, forwards cwd & registry, states <= max chars, and logs unusable non-empty output', async () => {
     const db = openMemoryDb();
     const threadId = seedConversation(db);

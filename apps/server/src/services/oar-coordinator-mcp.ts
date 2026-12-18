@@ -12,10 +12,13 @@ import {
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
 import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserQuestionSchema,
   chiefIdFormat,
   derivePlaceholderTitle,
   type GitIdentity,
   imPlatformOfTranscriptRow,
+  isChiefConversationId,
   latestGitReceipt,
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
@@ -44,7 +47,7 @@ import {
   todo,
   user,
 } from '../db/schema.js';
-import { HttpError, notFound, taskArchived } from '../lib/errors.js';
+import { HttpError, notFound, parseWith, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
@@ -55,7 +58,13 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch, safeTaskLink } from './chief.js';
-import { announceQuestion } from './chief-questions.js';
+import { ASK_PARKED_REASON } from './chief-question-store.js';
+import {
+  ASK_PARK_MS,
+  announceQuestion,
+  createOrGetQuestion,
+  holdForQuestion,
+} from './chief-questions.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
 import {
@@ -97,6 +106,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
+import { oarQuestionAnswerText } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
@@ -105,6 +115,7 @@ import {
   relayOarWorkerInput,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
+import type { VapidKeys } from './push.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import {
   createLocalSkill,
@@ -205,9 +216,14 @@ export interface CoordinatorMcpDeps {
   readonly turnPrompt?: () => string | null;
   readonly turnOwnerMessageIds?: () => readonly string[];
   readonly turnId?: () => string | null;
+  readonly turnProjectId?: () => string | null | undefined;
+  readonly turnAbortSignal?: () => AbortSignal | undefined;
+  readonly askUserParkMs?: number;
+  readonly vapidKeys?: VapidKeys | null;
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
+  'ask_user',
   'dispatch_task',
   'steer_task',
   'ship_task',
@@ -226,6 +242,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
 ] as const;
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'ask_user',
   'dispatch_task',
   'steer_task',
   'ship_task',
@@ -2359,6 +2376,78 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       },
     },
     coordinatorAttachmentTool(deps),
+    {
+      name: 'ask_user',
+      description:
+        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first so Cairn renders .html prototypes inline above the card).',
+      inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
+      invoke: async (args) => {
+        const questions = parseWith(
+          askUserQuestionSchema.array().min(1).max(4),
+          args.questions,
+          'questions',
+        );
+        const threadId = deps.threadId;
+        if (!threadId || !isChiefConversationId(threadId)) {
+          throw new HttpError(400, 'ask_user requires a Coordinator thread');
+        }
+        const requestId = str(args, 'requestId') ?? `ask-${newRecordId()}`;
+        const ownerIds = [...(deps.turnOwnerMessageIds?.() ?? [])];
+        const turnId = deps.turnId?.() ?? null;
+        const askedFor = ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [];
+        const rawProjectId = deps.turnProjectId?.();
+        const projectId = rawProjectId !== undefined ? rawProjectId : (deps.projectId ?? null);
+        const questionDeps = {
+          db: deps.db,
+          ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+          ...(deps.user !== undefined ? { user: deps.user } : {}),
+          ...(deps.vapidKeys !== undefined ? { vapidKeys: deps.vapidKeys } : {}),
+        };
+        createOrGetQuestion(questionDeps, {
+          threadId,
+          requestId,
+          questions,
+          askedFor,
+          projectId,
+        });
+        const parkMs = deps.askUserParkMs ?? ASK_PARK_MS;
+        const signal = deps.turnAbortSignal?.();
+        const held = await holdForQuestion(questionDeps, {
+          threadId,
+          requestId,
+          holdMs: parkMs + 1_000,
+          parkMs,
+          ...(signal !== undefined ? { signal } : {}),
+        });
+        if (signal?.aborted) {
+          return {
+            requestId,
+            cancelled: true,
+            reason: typeof signal.reason === 'string' ? signal.reason : 'Turn aborted',
+          };
+        }
+        if (held === null) {
+          return { requestId, cancelled: true, reason: 'Question hold timed out' };
+        }
+        if (held.status === 'cancelled') {
+          if (held.cancelReason === ASK_PARKED_REASON) {
+            return { requestId, parked: true, reason: held.cancelReason };
+          }
+          return {
+            requestId,
+            cancelled: true,
+            ...(held.cancelReason !== undefined ? { reason: held.cancelReason } : {}),
+          };
+        }
+        return {
+          requestId,
+          status: 'answered',
+          answer: oarQuestionAnswerText(held),
+          answers: held.answers ?? [],
+        };
+      },
+    },
     {
       name: 'create_skill',
       description:

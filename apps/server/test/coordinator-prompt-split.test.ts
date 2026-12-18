@@ -51,11 +51,13 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
 
   test('COORDINATOR_PROTOCOL_PROMPT enforces zero-preamble concise prose under 800 chars', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('skill://genui/SKILL.md');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('genui');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('cairn.sendPrompt');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('ask_user');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('attach_file');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('dispatch_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('list_tasks');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('steer_task');

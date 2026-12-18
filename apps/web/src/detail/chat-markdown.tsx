@@ -50,9 +50,6 @@ import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
 import { type CodeToken, highlightCode } from './code-highlight.js';
 import { Segments } from './segments.js';
 
-const LazyGenuiSurface = lazy(() =>
-  import('../genui/surface.js').then((m) => ({ default: m.GenuiSurface })),
-);
 const LazyMermaidBlock = lazy(() =>
   import('./mermaid-block.js').then((m) => ({ default: m.MermaidBlock })),
 );
@@ -650,7 +647,6 @@ const FLOW_GAP: Record<Flow, string> = {
 const BUBBLE_SPACED_GAP = 'mt-3';
 
 const ReplyContext = createContext(false);
-const GenuiMessageIdContext = createContext<string | undefined>(undefined);
 const InlineOnlyContext = createContext(false);
 
 const EMBEDDED_MEDIA_BLOCK_KINDS = new Set<ChatBlock['kind']>([
@@ -679,7 +675,7 @@ function visibleBlocksForMode(blocks: ChatBlock[], inlineOnly: boolean): ChatBlo
   const nonMedia = blocks.filter(
     (block) =>
       !EMBEDDED_MEDIA_BLOCK_KINDS.has(block.kind) &&
-      !(block.kind === 'code' && (block.lang === 'genui' || block.lang === 'mermaid')),
+      !(block.kind === 'code' && block.lang === 'mermaid'),
   );
   if (nonMedia.length > 0) return nonMedia;
   const labels = blocks
@@ -697,7 +693,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
   depth: number;
 }) {
   const reply = useContext(ReplyContext);
-  const messageId = useContext(GenuiMessageIdContext);
   const inlineOnly = useContext(InlineOnlyContext);
   if (inlineOnly) {
     switch (block.kind) {
@@ -707,7 +702,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
       case 'images':
         return null;
       case 'code':
-        if (block.lang === 'genui' || block.lang === 'mermaid') return null;
+        if (block.lang === 'mermaid') return null;
         return (
           <p className="chat-para m-0">
             <code translate="no" className={CODE_PILL_CLS}>
@@ -759,19 +754,6 @@ const MarkdownBlock = memo(function MarkdownBlock({
       );
       if (reply && (block.lang === 'diff' || block.lang === 'patch'))
         return <DiffFence text={block.text} fallback={code} />;
-      if (block.lang === 'genui') {
-        const surfaceId = messageId !== undefined ? `${messageId}:${block.offset ?? 0}` : undefined;
-        return (
-          <Suspense fallback={code}>
-            <LazyGenuiSurface
-              code={block.text}
-              {...(surfaceId !== undefined ? { surfaceId } : {})}
-              {...(block.incomplete ? { streaming: true } : {})}
-              fallback={code}
-            />
-          </Suspense>
-        );
-      }
       return block.lang === 'mermaid' ? (
         <Suspense fallback={code}>
           <LazyMermaidBlock text={block.text} source={code} />
@@ -1012,9 +994,7 @@ const REPLY_TEXT_CLS =
 const isFullWidthBlock = (group: ChatBubbleGroup) =>
   group.blocks.length === 1 &&
   ((group.blocks[0]?.kind === 'code' &&
-    (group.blocks[0].lang === 'diff' ||
-      group.blocks[0].lang === 'patch' ||
-      group.blocks[0].lang === 'genui')) ||
+    (group.blocks[0].lang === 'diff' || group.blocks[0].lang === 'patch')) ||
     group.blocks[0]?.kind === 'image-compare' ||
     (group.blocks[0]?.kind === 'attachment' &&
       isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
@@ -1166,11 +1146,9 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   return (
     <InlineOnlyContext.Provider value={inlineOnly}>
       <ReplyContext.Provider value={bubbles}>
-        <GenuiMessageIdContext.Provider value={fileMessageId}>
-          <WorkspaceFileSourceContext.Provider value={fileSource}>
-            {body}
-          </WorkspaceFileSourceContext.Provider>
-        </GenuiMessageIdContext.Provider>
+        <WorkspaceFileSourceContext.Provider value={fileSource}>
+          {body}
+        </WorkspaceFileSourceContext.Provider>
       </ReplyContext.Provider>
     </InlineOnlyContext.Provider>
   );

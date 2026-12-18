@@ -182,6 +182,7 @@ export function writeQuestion(
   requestId: string,
   content: AskUserQuestionContent,
   createdAt: number,
+  projectId?: string | null,
 ): void {
   db.insert(chiefMessage)
     .values({
@@ -189,7 +190,7 @@ export function writeQuestion(
       threadId,
       role: 'assistant',
       content: JSON.stringify(content),
-      projectId: askingTurnProjectId(db, threadId),
+      projectId: projectId !== undefined ? projectId : askingTurnProjectId(db, threadId),
       createdAt,
     })
     .onConflictDoUpdate({

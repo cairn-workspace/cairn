@@ -3102,8 +3102,6 @@ export const EN: Record<string, string> = {
   '正在排空回合…': 'Draining turn…',
   切到终端: 'Switch to Terminal',
   此会话当前已在终端中打开: 'This conversation is currently open in Terminal',
-  线框图: 'Wireframe',
-  '该模块无法渲染。': 'This block could not be rendered.',
   浏览器标签页: 'Browser tabs',
   关闭标签页: 'Close tab',
   新建标签页: 'New tab',

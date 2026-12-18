@@ -53,6 +53,7 @@ export function createOrGetQuestion(
     questions: AskUserQuestion[];
     provenance?: string;
     askedFor: string[];
+    projectId?: string | null;
   },
 ): { content: AskUserQuestionContent; created: boolean } {
   if (!isChiefConversationId(input.threadId)) {
@@ -71,7 +72,7 @@ export function createOrGetQuestion(
     askedFor: input.askedFor,
   };
   deps.db.transaction(() => {
-    writeQuestion(deps.db, input.threadId, input.requestId, content, nowMs());
+    writeQuestion(deps.db, input.threadId, input.requestId, content, nowMs(), input.projectId);
     notifyQuestion(deps, input.threadId, questions, input.requestId);
   });
   publishQuestion(deps, input.threadId, input.requestId);

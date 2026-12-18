@@ -82,7 +82,7 @@ export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,
   BuiltinSkillSummary,
-} from './skills/genui/index.js';
+} from './skills/index.js';
 export {
   BUILTIN_MCP_SKILLS,
   CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
@@ -90,7 +90,7 @@ export {
   CAIRN_MCP_SERVER_NAME,
   listBuiltinSkills,
   readBuiltinSkillResource,
-} from './skills/genui/index.js';
+} from './skills/index.js';
 export * from './stdio-mcp-proxy.js';
 export {
   classifyOarFailureClass,
