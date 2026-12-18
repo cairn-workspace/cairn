@@ -46,6 +46,7 @@ export const machine = sqliteTable(
     hostKey: text('hostKey'),
     devicePublicKey: text('devicePublicKey'),
     retiredAt: epochMs('retiredAt'),
+    acceptsAutoDispatch: bool('acceptsAutoDispatch').notNull().default(true),
     syncHealth: json<MachineSyncHealth | null>('syncHealth'),
   },
   (t) => [

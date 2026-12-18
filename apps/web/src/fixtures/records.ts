@@ -317,6 +317,7 @@ export interface MachineRow {
   enabledRuntimes?: string[];
   chiefHost?: boolean;
   isDefault?: boolean;
+  acceptsAutoDispatch?: boolean;
   runningSteps?: number;
   capabilities?: {
     mcpServers: string[];

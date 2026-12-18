@@ -58,6 +58,7 @@ export const machineRecordSchema = z.object({
   latestCliVersion: z.string().nullable(),
   kind: z.enum(['local', 'remote']),
   enabledRuntimes: z.array(z.string()),
+  acceptsAutoDispatch: z.boolean().optional(),
   runningSteps: z.number().int().optional(),
   running: z.array(machineRunningThreadSchema).optional(),
   queued: z.array(machineQueuedThreadSchema).optional(),
@@ -87,5 +88,6 @@ export const patchMachineBodySchema = z.object({
     .optional(),
   enabledRuntimes: z.array(z.enum(MACHINE_RUNTIMES)).optional(),
   isDefault: z.literal(true).optional(),
+  acceptsAutoDispatch: z.boolean().optional(),
 });
 export type PatchMachineBody = z.infer<typeof patchMachineBodySchema>;

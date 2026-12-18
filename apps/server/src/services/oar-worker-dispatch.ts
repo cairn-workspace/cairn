@@ -557,6 +557,7 @@ export interface WorkerRunnerSelectionOptions {
   explicitAccountId?: string | undefined;
   model?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
+  tieBreakMachineId?: string | undefined;
 }
 
 type FullMachineRow = typeof machine.$inferSelect;
@@ -825,7 +826,7 @@ function tryWorkerDispatchRunner(
       )
       .orderBy(asc(machine.id))
       .all()
-      .filter((row) => deps.machineHub.isConnected(row.id)),
+      .filter((row) => row.acceptsAutoDispatch && deps.machineHub.isConnected(row.id)),
   );
   if (connected.length === 0) return { kind: 'offline' };
 
@@ -927,14 +928,58 @@ function tryWorkerDispatchRunner(
       : eligible;
 
   const defaultMachineId =
+    options?.tieBreakMachineId ??
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
-      ?.id ?? null;
-  const first = preferred[0];
-  if (first === undefined) return { kind: 'offline' };
-  return {
-    kind: 'selected',
-    runner: preferred.find((row) => row.id === defaultMachineId) ?? first,
-  };
+      ?.id ??
+    null;
+  const runner = pickLeastBusyRunner(deps.db, deps.teamId, preferred, defaultMachineId);
+  if (runner === undefined) return { kind: 'offline' };
+  return { kind: 'selected', runner };
+}
+
+const MACHINE_HOLDING_SESSION_STATUSES: readonly (typeof session.$inferSelect)['status'][] = [
+  'opening',
+  'active',
+  'stopping',
+];
+
+function runningWorkerCountsByMachine(db: Db, teamId: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  const rows = db
+    .select({ machineId: session.machineId })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...MACHINE_HOLDING_SESSION_STATUSES]),
+      ),
+    )
+    .all();
+  for (const row of rows) {
+    if (row.machineId !== null) counts.set(row.machineId, (counts.get(row.machineId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function pickLeastBusyRunner(
+  db: Db,
+  teamId: string,
+  eligible: readonly FullMachineRow[],
+  defaultMachineId: string | null,
+): FullMachineRow | undefined {
+  const counts = runningWorkerCountsByMachine(db, teamId);
+  const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  let best: FullMachineRow | undefined;
+  for (const row of eligible) {
+    if (best === undefined) {
+      best = row;
+      continue;
+    }
+    const diff = load(row) - load(best);
+    if (diff < 0 || (diff === 0 && row.id === defaultMachineId)) best = row;
+  }
+  return best;
 }
 
 function isRunnerEligibleForDispatch(
@@ -1453,7 +1498,9 @@ async function resolveLocalProjectDispatchTarget(
         and(eq(machine.teamId, deps.teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)),
       )
       .all()
-      .find((row) => isRunnerEligibleForDispatch(deps, row, runnerOptions));
+      .find(
+        (row) => row.acceptsAutoDispatch && isRunnerEligibleForDispatch(deps, row, runnerOptions),
+      );
     if (localRunner !== undefined) {
       return { runner: localRunner };
     }
@@ -1480,8 +1527,31 @@ async function resolveLocalProjectDispatchTarget(
 
   let selection: WorkerRunnerSelectionResult;
   if (input.requestedMachineId === undefined) {
-    if (ownerRow !== undefined && isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)) {
-      return { runner: ownerRow };
+    if (
+      ownerRow !== undefined &&
+      ownerRow.acceptsAutoDispatch &&
+      isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)
+    ) {
+      const counts = runningWorkerCountsByMachine(deps.db, deps.teamId);
+      if ((counts.get(ownerRow.id) ?? 0) === 0) return { runner: ownerRow };
+      const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
+      if (originUrl === null) return { runner: ownerRow };
+      const leastBusy = tryWorkerDispatchRunner(deps, undefined, {
+        ...runnerOptions,
+        tieBreakMachineId: ownerRow.id,
+      });
+      if (leastBusy.kind !== 'selected' || leastBusy.runner.id === ownerRow.id) {
+        return { runner: ownerRow };
+      }
+      return {
+        runner: leastBusy.runner,
+        workspaceOverride: {
+          repoKind: 'github',
+          projectId: input.projectId,
+          cloneUrl: originUrl,
+          baseBranch: freshPlacement.workspace.baseBranch ?? null,
+        },
+      };
     }
     selection = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
   } else {

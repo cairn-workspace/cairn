@@ -72,6 +72,9 @@ export function mapMachines(
       ...(m.lastSeenAt !== undefined ? { lastSeenAt: m.lastSeenAt } : {}),
       ...(cliVersion != null && cliVersion !== '' ? { cliVersion } : {}),
       enabledRuntimes: m.enabledRuntimes,
+      ...(m.acceptsAutoDispatch !== undefined
+        ? { acceptsAutoDispatch: m.acceptsAutoDispatch }
+        : {}),
       ...(m.runningSteps !== undefined ? { runningSteps: m.runningSteps } : {}),
       ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
       ...(m.harnessDrift !== undefined ? { harnessDrift: m.harnessDrift } : {}),

@@ -458,6 +458,9 @@ export function createResourceRoutes(ctx: AppContext) {
       }
       const patch: Partial<typeof machine.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name;
+      if (body.acceptsAutoDispatch !== undefined) {
+        patch.acceptsAutoDispatch = body.acceptsAutoDispatch;
+      }
       ctx.db.transaction((tx) => {
         if (Object.keys(patch).length > 0) {
           tx.update(machine).set(patch).where(eq(machine.id, id)).run();
