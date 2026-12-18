@@ -247,10 +247,10 @@ import { getSubscriptionQuota } from './services/subscription-quota.js';
 
 const reflexionBodySchema = z.object({
   taskId: nonBlankText,
-  title: nonBlankText.optional(),
+  title: z.string().optional(),
   domain: z.string().optional(),
   failureTrace: z.string().optional(),
-  ownerCorrection: nonBlankText.optional(),
+  ownerCorrection: z.string().optional(),
   replay: z
     .object({
       beforePassRate: z.number().min(0).max(1),
