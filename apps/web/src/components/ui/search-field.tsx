@@ -42,12 +42,28 @@ export function SearchField({
   concealed,
   className,
   children,
+  onPointerDown,
   ...props
 }: SearchFieldProps) {
   return (
     <div
       data-slot="search-field"
       data-head={head ? '' : undefined}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        if (event.defaultPrevented || event.button !== 0) return;
+        const target = event.target;
+        if (
+          !(target instanceof Element) ||
+          target.closest('input, button, a, [role="button"]') !== null
+        ) {
+          return;
+        }
+        if (event.pointerType === 'mouse') event.preventDefault();
+        event.currentTarget
+          .querySelector<HTMLInputElement>('input:not(:disabled)')
+          ?.focus({ preventScroll: true });
+      }}
       className={cn(
         FIELD_CLS,
         size === 'sm' ? 'h-7' : 'h-8',

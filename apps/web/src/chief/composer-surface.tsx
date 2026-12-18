@@ -58,7 +58,6 @@ export const ROUND_HIT_CLS =
   'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
 export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
-// The composer's resting edge stays put while focused: focus shows the caret only (Rex's palette field).
 export const COMPOSER_FIELD_CLS = 'shadow-(--e1)';
 
 export function composerPlusVisible(input: {
@@ -339,6 +338,20 @@ export const ComposerSurface = memo(function ComposerSurface({
       {tab}
       <div
         data-drop-target={dropActive && active && attachBlocked === undefined ? '' : undefined}
+        onPointerDown={(event) => {
+          if (!editable || event.button !== 0) return;
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const onShellPadding = target === event.currentTarget;
+          const onInputRowSpace =
+            target.closest('[data-slot="composer-input-row"]') !== null &&
+            target.closest(
+              'button, a, input, textarea, [role="button"], [role="combobox"], [role="listbox"], [role="menu"], [data-compose-target], [data-slot="composer-status-pill"]',
+            ) === null;
+          if (!onShellPadding && !onInputRowSpace) return;
+          if (event.pointerType === 'mouse') event.preventDefault();
+          editorRef.current?.focus({ preventScroll: true });
+        }}
         className={cn(
           active && 'chief-composer',
           '@container/composer relative z-1',
@@ -357,14 +370,14 @@ export const ComposerSurface = memo(function ComposerSurface({
           seeded={seeded}
           onDismissSeeded={(index) => setSeeded((current) => current.filter((_, i) => i !== index))}
         />
-        <div className="flex items-end gap-2">
+        <div data-slot="composer-input-row" className="flex items-end gap-2">
           {showPlus && plusMenu}
           <div className="relative min-w-0 flex-1">
             <PlainEditor
               ref={attachComposer}
               data-testid={active ? (inputTestId ?? 'chief-composer-input') : undefined}
               data-compose-target=""
-              className={`min-h-7 max-h-30 overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums focus-visible:outline-none ${MENTION_EDITOR_CLS}`}
+              className={`min-h-7 max-h-30 overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums outline-none focus-visible:outline-none ${MENTION_EDITOR_CLS}`}
               readOnly={!editable}
               value={wire.draft}
               onValueChange={wire.handleValueChange}

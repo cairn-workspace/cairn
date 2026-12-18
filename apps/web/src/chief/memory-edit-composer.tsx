@@ -140,6 +140,7 @@ export function MemoryEditComposer({
     });
   };
   const restoredFor = useRef<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const working = edit?.status === 'working';
   const now = useIntervalNow(working);
   const elapsed =
@@ -202,6 +203,20 @@ export function MemoryEditComposer({
     >
       <div
         data-slot="memory-edit-composer"
+        onPointerDown={(event) => {
+          if (!connected || sending || event.button !== 0) return;
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const onShellPadding = target === event.currentTarget;
+          const onInputRowSpace =
+            target.closest('[data-slot="composer-input-row"]') !== null &&
+            target.closest(
+              'button, a, input, textarea, [role="button"], [role="combobox"], [role="listbox"], [role="menu"], [data-compose-target]',
+            ) === null;
+          if (!onShellPadding && !onInputRowSpace) return;
+          if (event.pointerType === 'mouse') event.preventDefault();
+          textareaRef.current?.focus({ preventScroll: true });
+        }}
         className={cn(
           COMPOSER_FIELD_CLS,
           'rounded-(--radius-card) border-0 bg-(--composer-fill) px-3.5 py-2.5',
@@ -248,9 +263,10 @@ export function MemoryEditComposer({
             {t('其他范围有一条记忆修改正在进行。')}
           </p>
         )}
-        <div className="flex items-end gap-2">
+        <div data-slot="composer-input-row" className="flex items-end gap-2">
           <div className="relative min-w-0 flex-1">
             <Textarea
+              ref={textareaRef}
               data-testid="memory-edit-input"
               data-compose-target=""
               className="h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 tabular-nums shadow-none field-sizing-fixed placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"

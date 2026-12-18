@@ -192,18 +192,33 @@ describe('P0-03 unified soft-glow focus system', () => {
 
   test('app.css preserves soft glow in chat-interactions and covers resize, bare/range, and invalid controls', () => {
     expect(APP_CSS).toContain(
+      ':root\n' +
+        '    :is(.composer, .chief-composer, [data-slot="memory-edit-composer"]):has(\n' +
+        '      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus\n' +
+        '    ),',
+    );
+    expect(APP_CSS).toContain(
       'html:not([data-pointer-focus])\n' +
         '    :is(.composer, .chief-composer, [data-slot="memory-edit-composer"]):has(\n' +
         '      [data-compose-target]:focus-visible\n' +
         '    )',
     );
     expect(APP_CSS).toContain(
+      '[data-selection-reply-composer]:has(\n' +
+        '      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus\n' +
+        '    ),',
+    );
+    expect(APP_CSS).toContain(
       '[data-selection-reply-composer]:has([data-compose-target]:focus-visible)',
     );
-    expect(APP_CSS).toContain('[data-slot="browser-omnibox"]:has(input:focus-visible)');
+    expect(APP_CSS).toContain(
+      ':root [data-slot="search-field"][data-head]:has(input:not([readonly], :disabled):focus),',
+    );
     expect(APP_CSS).toContain(
       'html:not([data-pointer-focus]) [data-slot="search-field"][data-head]:has(input:focus-visible)',
     );
+    expect(APP_CSS).toContain('[data-compose-target]:is(:focus, :focus-visible),');
+    expect(APP_CSS).toContain('[data-slot="browser-omnibox"]:has(input:focus-visible)');
     expect(APP_CSS).toContain(
       ':is([data-testid="sidebar-resize-handle"], [data-testid="side-panel-resize"]):focus-visible',
     );
