@@ -3,32 +3,21 @@ import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
-  capabilityMissingLabels,
-  computeMachineHarnessDrift,
-  type DesiredHarnessVersions,
-  GITHUB_PUSH_REPORT_MAX_AGE_MS,
-  type HarnessDriftStatus,
   type HarnessRuntime,
-  harnessDriftForRuntime,
   isBackendRuntimeId,
   isHarnessRuntime,
   MACHINE_RUNTIMES,
   type MachineCapabilities,
   type MachineRuntime,
-  MIN_SUPPORTED_RUNNER_PROTOCOL,
-  MODEL_SOURCE_RUNTIME_LABELS,
   type RequiredCapabilities,
   type RunnerOs,
   runnerOsOf,
-  runnerOutOfWindow,
   runsLegacyMacSandbox,
   toHarnessRuntime,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, provider, session } from '../db/schema.js';
-import { t } from '../lib/ui.js';
-import { machineRowDisplayName } from './machine-display.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
 export function workerToolsRefusal(runtime: string): string | null {
@@ -294,19 +283,6 @@ export function antigravityUsable(
   );
 }
 
-function runtimeMissingReason(name: string, runtime: MachineRuntime): string {
-  if (runtime === 'devin') {
-    return t('http.dispatch.missing_devin', { name });
-  }
-  if (runtime === 'antigravity') {
-    return t('http.dispatch.missing_antigravity', { name });
-  }
-  return t('http.dispatch.missing_runtime', {
-    name,
-    runtime: MODEL_SOURCE_RUNTIME_LABELS[runtime],
-  });
-}
-
 export interface MachineCapabilityFacts {
   capabilities: MachineCapabilities | null;
   claudeCodeReport: { models: { id: string }[] } | null;
@@ -386,159 +362,4 @@ export function machineRunningCounts(db: Db, machineIds: readonly string[]): Map
     }
   }
   return out;
-}
-
-export function homeMachineRejectReason(
-  machineRow: {
-    name: string;
-    claudeCodeReport: ClaudeCodeReport | null;
-    capabilities: MachineCapabilities | null;
-  },
-  agentRow: { provider: string | null | undefined; modelId: string | null | undefined },
-  catalog?: ReadonlyArray<{ id: string; liveness?: 'alive' | 'dead' | 'unknown' }>,
-): string | null {
-  const runtime = stepRuntimeFor(agentRow.provider);
-  if (!machineRuntimeClaimable(machineRow, runtime)) {
-    return runtimeMissingReason(machineRowDisplayName(machineRow), runtime);
-  }
-  if (runtime === 'claude-code' && agentRow.modelId != null && agentRow.modelId !== '') {
-    const report = machineRow.claudeCodeReport;
-    const catalogEntry = catalog?.find((m) => m.id === agentRow.modelId);
-    if (catalogEntry !== undefined && catalogEntry.liveness === 'dead') {
-      return t('http.dispatch.model_delisted', {
-        name: machineRowDisplayName(machineRow),
-        model: agentRow.modelId,
-      });
-    }
-    if (catalogEntry !== undefined) {
-      return null;
-    }
-    if (report == null) {
-      return t('http.dispatch.models_unreported', {
-        name: machineRowDisplayName(machineRow),
-        model: agentRow.modelId,
-      });
-    }
-    if (!report.installed || !report.models.some((m) => m.id === agentRow.modelId)) {
-      return t('http.dispatch.model_not_configured', {
-        name: machineRowDisplayName(machineRow),
-        model: agentRow.modelId,
-      });
-    }
-  }
-  return null;
-}
-
-export interface EligibilityInput {
-  machine: {
-    id: string;
-    name: string;
-    claudeCodeReport: ClaudeCodeReport | null;
-    capabilities: MachineCapabilities | null;
-  };
-  agent: {
-    machineId: string | null;
-    requiredCapabilities: RequiredCapabilities | null | undefined;
-  };
-  model: { provider: string | null | undefined; modelId: string | null | undefined };
-  catalog: ReadonlyArray<{ id: string; liveness?: 'alive' | 'dead' | 'unknown' }>;
-  localProject: boolean;
-  claudeRateBlocked: boolean;
-  claudeSubscriptionMissing: boolean;
-  devinSubscriptionMissing: boolean;
-  antigravitySubscriptionMissing?: boolean;
-  antigravityHostLogin?: boolean;
-  githubPushMissing?: boolean;
-  desiredHarnessVersions?: DesiredHarnessVersions | null;
-}
-
-export function githubPushCapable(
-  capabilities: Pick<MachineCapabilities, 'githubPush'> | null | undefined,
-  repo: string,
-  now: number,
-): boolean {
-  const report = capabilities?.githubPush;
-  if (report === undefined) return true;
-  if (now - report.checkedAt > GITHUB_PUSH_REPORT_MAX_AGE_MS) return true;
-  if (report.login === 'unauthenticated') return false;
-  if (report.login !== 'ok') return true;
-  const target = repo.toLowerCase();
-  const entry = report.repos.find((item) => item.repo.toLowerCase() === target);
-  if (entry === undefined) return true;
-  if (now - entry.checkedAt > GITHUB_PUSH_REPORT_MAX_AGE_MS) return true;
-  return entry.state !== 'no-write' && entry.state !== 'unauthenticated';
-}
-
-export type MachineIneligibility =
-  | {
-      kind:
-        | 'runner-outdated'
-        | 'runtime'
-        | 'local-path'
-        | 'claude-blocked'
-        | 'claude-login'
-        | 'devin-subscription'
-        | 'antigravity-subscription'
-        | 'github-push';
-    }
-  | { kind: 'model'; reason: string }
-  | { kind: 'capability'; missing: string[] }
-  | {
-      kind: 'harness-drift';
-      runtime: HarnessRuntime;
-      desiredVersion: string;
-      reportedVersion?: string;
-      status: HarnessDriftStatus;
-    };
-
-export function machineEligibility(input: EligibilityInput): MachineIneligibility | null {
-  const { machine: machineRow, agent: agentRow, model } = input;
-  const runtime = stepRuntimeFor(model.provider);
-  if (
-    runnerOutOfWindow(machineRow.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL) ||
-    runnerCannotConnect(machineRow.capabilities, runtime, input.antigravityHostLogin === true)
-  ) {
-    return { kind: 'runner-outdated' };
-  }
-  if (input.desiredHarnessVersions != null) {
-    const harnessRuntime = harnessRuntimeForProvider(model.provider);
-    const drift = harnessDriftForRuntime(
-      computeMachineHarnessDrift(machineRow, input.desiredHarnessVersions),
-      harnessRuntime,
-    );
-    if (drift !== null) {
-      return {
-        kind: 'harness-drift',
-        runtime: drift.runtime,
-        desiredVersion: drift.desiredVersion,
-        ...(drift.reportedVersion !== undefined ? { reportedVersion: drift.reportedVersion } : {}),
-        status: drift.status,
-      };
-    }
-  }
-  if (!machineRuntimeClaimable(machineRow, runtime)) return { kind: 'runtime' };
-  const modelReject =
-    agentRow.machineId === machineRow.id
-      ? null
-      : homeMachineRejectReason(machineRow, model, input.catalog);
-  if (modelReject !== null) return { kind: 'model', reason: modelReject };
-  const missing = capabilityMissingLabels(
-    missingCapabilityItems(machineRow, agentRow.requiredCapabilities),
-  );
-  if (missing.length > 0) return { kind: 'capability', missing };
-  if (input.localProject && agentRow.machineId !== null && agentRow.machineId !== machineRow.id) {
-    return { kind: 'local-path' };
-  }
-  if (runtime === 'claude-code' && input.claudeRateBlocked) return { kind: 'claude-blocked' };
-  if (runtime === 'claude-code' && input.claudeSubscriptionMissing) return { kind: 'claude-login' };
-  if (runtime === 'devin' && input.devinSubscriptionMissing) {
-    return { kind: 'devin-subscription' };
-  }
-  if (runtime === 'antigravity' && input.antigravitySubscriptionMissing === true) {
-    return { kind: 'antigravity-subscription' };
-  }
-  if (input.githubPushMissing === true) {
-    return { kind: 'github-push' };
-  }
-  return null;
 }

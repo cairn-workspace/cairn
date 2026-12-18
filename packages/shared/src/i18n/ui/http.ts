@@ -224,30 +224,6 @@ export const UI_HTTP = {
     en: 'PR #{pr} was merged on GitHub (head {head} at merge time), but branch commit {commit} is not an ancestor of that head: commits were pushed after the merge, or the branch was rewritten. Some of this change may not have reached the default branch; the task stays at the review gate for a person to merge this commit into the default branch separately.',
   },
 
-  'http.dispatch.missing_devin': {
-    zh: '执行机 {name} 尚未安装 Devin（托管下载失败或未上线）：等它上线或重启执行机。',
-    en: 'Runner {name} does not have Devin installed yet (the managed download failed or is not available): wait for it or restart the runner.',
-  },
-  'http.dispatch.missing_antigravity': {
-    zh: '执行机 {name} 尚未安装 Antigravity（agy 未检测到且托管下载失败或未上线）：请安装 agy 或重启执行机。',
-    en: 'Runner {name} does not have Antigravity installed yet (agy was not detected and the managed download failed or is not available): install agy or restart the runner.',
-  },
-  'http.dispatch.missing_runtime': {
-    zh: '执行机 {name} 上没有检测到 {runtime}：安装后重启执行机。',
-    en: '{runtime} was not found on runner {name}: install it and restart the runner.',
-  },
-  'http.dispatch.model_delisted': {
-    zh: '执行机 {name} 的模型 {model} 已被上游下架（/v1/messages 404）。换一个活模型，或联系上游恢复上架。',
-    en: 'Model {model} on runner {name} was delisted upstream (/v1/messages 404). Switch to a live model, or ask the upstream to list it again.',
-  },
-  'http.dispatch.models_unreported': {
-    zh: '执行机 {name} 尚未上报模型清单（后台服务版本过旧或未上线），无法校验模型 {model}。',
-    en: 'Runner {name} has not reported its model list yet (its agent is outdated or offline), so model {model} cannot be checked.',
-  },
-  'http.dispatch.model_not_configured': {
-    zh: '执行机 {name} 未配置模型 {model}（在该执行机的 ~/.claude/settings.json 配上，或在路由规则里换模型）。',
-    en: 'Model {model} is not configured on runner {name} (add it to ~/.claude/settings.json on that runner, or pick another model in the routing rules).',
-  },
   'http.dispatch.quota_hold': {
     zh: '等额度：模型额度用尽，已挂起等待恢复（{message}）。下次尝试 {when}，额度恢复后将自动继续，无需人工重新运行。',
     en: 'Waiting for quota: the model ran out of quota and the step is parked until it recovers ({message}). Next attempt at {when}; it continues automatically once quota returns, with no need to run it again.',
