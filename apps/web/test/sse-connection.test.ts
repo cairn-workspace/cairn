@@ -663,4 +663,58 @@ describe('stream ticket reply and WebSocket transport', () => {
     expect(FakeSocket.instances).toHaveLength(0);
     expect(seen).toEqual([{ type: 'ping' }]);
   });
+
+  it('resets lastFrameId and marks recovery when the transport reopens internally', async () => {
+    type TestSink = {
+      open: () => void;
+      message: (data: string, lastEventId: string) => void;
+      error: (closeCode?: number) => void;
+    };
+    const sinks: TestSink[] = [];
+    const transport = (_url: string, sink: TestSink) => {
+      sinks.push(sink);
+      return { readyState: 1, close: () => {} };
+    };
+    const seen: Record<string, unknown>[] = [];
+    const recover = vi.fn(async () => {});
+    const dispose = connect(
+      async () => ({ url: URL_STREAM, transport }),
+      (ev, attachment) => {
+        seen.push(ev);
+        if (ev.type === 'hello') {
+          attachment.establish();
+          attachment.acknowledge(() => true, recover);
+        }
+      },
+      guards,
+    );
+    await settled();
+    const sink = sinks[0];
+    expect(sink).toBeDefined();
+
+    sink?.open();
+    sink?.message(JSON.stringify({ type: 'hello', connectionId: 'conn-1' }), '1');
+    sink?.message(JSON.stringify({ type: 'ping' }), '2');
+    sink?.message(JSON.stringify({ type: 'todo', id: 't1' }), '3');
+    expect(recover).toHaveBeenCalledTimes(0);
+
+    sink?.open();
+    sink?.message(JSON.stringify({ type: 'hello', connectionId: 'conn-2' }), '1');
+    sink?.message(JSON.stringify({ type: 'ping' }), '2');
+    sink?.message(JSON.stringify({ type: 'todo', id: 't2' }), '3');
+    sink?.message(JSON.stringify({ type: 'todo', id: 't3' }), '4');
+    await settled();
+
+    expect(seen).toEqual([
+      { type: 'hello', connectionId: 'conn-1' },
+      { type: 'ping' },
+      { type: 'todo', id: 't1' },
+      { type: 'hello', connectionId: 'conn-2' },
+      { type: 'ping' },
+      { type: 'todo', id: 't2' },
+      { type: 'todo', id: 't3' },
+    ]);
+    expect(recover).toHaveBeenCalledTimes(1);
+    dispose();
+  });
 });

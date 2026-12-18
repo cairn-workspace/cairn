@@ -269,6 +269,7 @@ export function connect(
     let source: StreamSource;
     let established = false;
     let acknowledged = false;
+    let openedOnce = false;
     let bizWindow = SSE_BIZ_SILENCE_BASE_MS;
     let lastFrameId = 0;
 
@@ -341,6 +342,13 @@ export function connect(
     const sink: StreamSourceSink = {
       open() {
         if (es !== source) return;
+        const reopened = openedOnce;
+        openedOnce = true;
+        lastFrameId = 0;
+        if (reopened) {
+          acknowledged = false;
+          needsRecovery = true;
+        }
         lastFrameAt = Date.now();
         options?.onConnectionChange?.(true);
         armWatchdog();
