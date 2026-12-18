@@ -410,12 +410,11 @@ export function TaskHoverCardBody({
           data-slot="task-hover-stagger"
           data-callout={callout.slot}
           style={staggerStyle(stagger++)}
-          className={cn(
-            'm-0 line-clamp-2 rounded-(--radius-control) px-2.5 py-1.5 text-caption',
-            callout.cls,
-          )}
+          className={cn('m-0 rounded-(--radius-control) px-2.5 py-1.5 text-caption', callout.cls)}
         >
-          <span data-slot={callout.slot}>{callout.text}</span>
+          <span data-slot={callout.slot} className="line-clamp-2">
+            {callout.text}
+          </span>
         </p>
       )}
       {rows.length > 0 && (

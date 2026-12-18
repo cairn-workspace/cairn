@@ -2,6 +2,7 @@ import {
   type PrPanelRow,
   type TasksQuery,
   TODO_PHASE_CONTRACT,
+  type TodoExecution,
   type TodoLeftControl,
   type TodoSection,
   todoAllowsAction,
@@ -60,6 +61,7 @@ export interface StandaloneQuestion {
   text: string;
   createdAt: number;
   projectId: string | null;
+  execution?: TodoExecution | undefined;
 }
 
 export interface Phrase {
@@ -480,6 +482,7 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
         text: entry.content.questions[0]?.question ?? '',
         createdAt: entry.createdAt,
         projectId: entry.projectId,
+        ...(entry.execution !== undefined ? { execution: entry.execution } : {}),
       });
     } else if (entry.section != null && entry.archivedAt == null) {
       view.entries.push({

@@ -1470,11 +1470,31 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
     }),
   };
 
+  const longMergeQuestion = {
+    id: 'q-msg-merge',
+    role: 'assistant',
+    createdAt: now - 2 * 60_000,
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'q-req-merge',
+      status: 'pending',
+      questions: [
+        {
+          header: '确认合并',
+          question:
+            '「统一悬停浮卡宽度与字段排版」已对齐最新主干并更新对比验收报告，是否直接合并到主干还是继续调整样式？',
+          options: [{ label: '直接合并', recommended: true }],
+        },
+      ],
+      answers: null,
+    }),
+  };
+
   await mockLive(
     page,
     {
       threads: [THREAD],
-      messages: [questionMessage],
+      messages: [longMergeQuestion, questionMessage],
       tasks: [waitMergeTask, failTask, runTask, ...extraScrollRows],
       machines: [
         {
@@ -1520,9 +1540,14 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   );
 
   await page.goto('/app?pane=tasks');
-  const rowOf = (title: string) => panel(page).locator('[data-slot="task-row"]').filter({ hasText: title });
+  const rowOf = (title: string) =>
+    panel(page)
+      .locator('[data-slot="task-row"]')
+      .filter({ has: page.locator('[data-slot="task-row-title"]', { hasText: title }) });
   const frameOf = (title: string) =>
-    panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: title });
+    panel(page)
+      .locator('[data-slot="task-row-frame"]')
+      .filter({ has: page.locator('[data-slot="task-row-title"]', { hasText: title }) });
   const card = page.getByTestId('task-row-hover-card');
 
   await rowOf(runTask.title).hover();
@@ -1560,6 +1585,37 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   await rowOf('确认发布目标').hover();
   await expect(card).toHaveCount(1);
   await expect(card.locator('[data-slot="task-ref-waits"]')).toContainText('要将本次改动直接合入主分支吗？');
+
+  await rowOf('确认合并').hover();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Orchestrator (Neon)');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
+  const calloutLayout = await card.evaluate((el) => {
+    const outer = el.querySelector<HTMLElement>('[data-callout]');
+    const inner = el.querySelector<HTMLElement>('[data-slot="task-ref-waits"]');
+    if (!outer || !inner) return null;
+    const outerRect = outer.getBoundingClientRect();
+    const innerRect = inner.getBoundingClientRect();
+    const outerStyle = getComputedStyle(outer);
+    const innerStyle = getComputedStyle(inner);
+    return {
+      outerBottom: outerRect.bottom,
+      innerBottom: innerRect.bottom,
+      paddingBottom: parseFloat(outerStyle.paddingBottom),
+      lineHeight: parseFloat(innerStyle.lineHeight),
+      innerHeight: innerRect.height,
+      outerLineClamp: outerStyle.webkitLineClamp,
+    };
+  });
+  expect(calloutLayout).not.toBeNull();
+  if (calloutLayout) {
+    expect(calloutLayout.outerLineClamp).toBe('none');
+    expect(calloutLayout.innerHeight).toBeLessThanOrEqual(calloutLayout.lineHeight * 2 + 2);
+    expect(calloutLayout.outerBottom - calloutLayout.innerBottom).toBeGreaterThanOrEqual(
+      calloutLayout.paddingBottom - 0.5,
+    );
+  }
 
   await page.getByTestId('side-panel-scroll').evaluate((el) => el.scrollBy(0, 120));
   await expect(card).toHaveCount(0);

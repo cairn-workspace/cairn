@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { epochMs, recordId } from './common.js';
 import { askUserQuestionContentSchema } from './message.js';
-import { todoRecordSchema, todoSectionSchema } from './todo.js';
+import { todoExecutionSchema, todoRecordSchema, todoSectionSchema } from './todo.js';
 
 export const tasksQuerySchema = z.object({
   entries: z.array(
@@ -27,6 +27,7 @@ export const tasksQuerySchema = z.object({
         section: z.literal('needs_input'),
         createdAt: epochMs,
         content: askUserQuestionContentSchema,
+        execution: todoExecutionSchema.optional(),
       }),
     ]),
   ),

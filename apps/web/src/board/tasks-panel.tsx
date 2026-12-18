@@ -1,4 +1,4 @@
-import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
+import { IN_PROGRESS_PHASES, type OarSession, type TodoExecution } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import {
@@ -11,7 +11,7 @@ import {
   useState,
 } from 'react';
 import { useLocation } from 'react-router';
-import { useApiMutations, useProjects } from '../api/hooks.js';
+import { useApiMutations, useChief, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { useListFlip } from '../components/continuity-motion.js';
@@ -633,6 +633,60 @@ export interface TasksPanelProps {
   active?: boolean;
 }
 
+function quotedTodoExecutionForQuestion(
+  question: StandaloneQuestion,
+  entries: readonly TaskEntry[],
+): TodoExecution | undefined {
+  const candidates = entries
+    .filter(
+      (entry) =>
+        entry.todo.title.trim() !== '' && question.text.includes(`「${entry.todo.title}」`),
+    )
+    .map((entry) => ({ entry, execution: todoGlanceOf(entry.todo).execution }))
+    .filter(
+      (item): item is { entry: TaskEntry; execution: TodoExecution } =>
+        item.execution !== undefined,
+    )
+    .sort((a, b) => {
+      const aScope =
+        question.projectId !== null && a.entry.todo.projectId === question.projectId ? 1 : 0;
+      const bScope =
+        question.projectId !== null && b.entry.todo.projectId === question.projectId ? 1 : 0;
+      if (aScope !== bScope) return bScope - aScope;
+      if (a.entry.todo.title.length !== b.entry.todo.title.length) {
+        return b.entry.todo.title.length - a.entry.todo.title.length;
+      }
+      return b.entry.todo.phaseAt - a.entry.todo.phaseAt;
+    });
+  return candidates[0]?.execution;
+}
+
+export function questionHoverCardData(
+  question: StandaloneQuestion,
+  entries: readonly TaskEntry[],
+  options: {
+    now: number;
+    projectName?: string | undefined;
+    questionText: string;
+    coordinatorExecution?: TodoExecution | undefined;
+  },
+): TaskHoverCardData {
+  const execution =
+    question.execution ??
+    quotedTodoExecutionForQuestion(question, entries) ??
+    options.coordinatorExecution;
+  return {
+    label: question.header,
+    phase: 'needs_input',
+    phaseAt: question.createdAt,
+    now: options.now,
+    ...(question.projectId !== null ? { projectId: question.projectId } : {}),
+    ...(options.projectName !== undefined ? { projectName: options.projectName } : {}),
+    ...(execution !== undefined ? { execution } : {}),
+    waitNotice: options.questionText,
+  };
+}
+
 /**
  * The drawer's 详情 tab (plan S7): what is active now in Duet order, then 接下来 and 已完成 as folded sections. Tasks
  * start from the conversation; the drawer has no add field (owner-picked direction B, bdbb65f0f).
@@ -803,9 +857,30 @@ export function TasksPanel({
     );
   };
   const questionCopy = questionRowCopy();
+  const matchedExecutions = new Map<string, TodoExecution | undefined>(
+    questions.map((question) => [
+      question.requestId,
+      question.execution ?? quotedTodoExecutionForQuestion(question, entries),
+    ]),
+  );
+  const needsCoordinatorFallback =
+    connected &&
+    questions.some((question) => matchedExecutions.get(question.requestId) === undefined);
+  const chiefActor = useChief(teamId, needsCoordinatorFallback).data?.agentActor ?? null;
+  const coordinatorFallbackExecution: TodoExecution | undefined =
+    chiefActor != null &&
+    (chiefActor.modelId != null || chiefActor.provider != null || chiefActor.machineId != null)
+      ? {
+          ...(chiefActor.modelId != null ? { modelId: chiefActor.modelId } : {}),
+          ...(chiefActor.provider != null ? { provider: chiefActor.provider } : {}),
+          ...(chiefActor.machineId != null ? { machineId: chiefActor.machineId } : {}),
+        }
+      : undefined;
   const questionRows = questions.map((question) => {
     const qProjectName = projectNameOf(question.projectId);
     const questionText = question.text === '' ? t('Coordinator 在等你回答') : question.text;
+    const questionExecution =
+      matchedExecutions.get(question.requestId) ?? coordinatorFallbackExecution;
     return (
       <TaskRow
         key={question.requestId}
@@ -819,15 +894,12 @@ export function TasksPanel({
         waiting
         why={t('Coordinator 在问你，到对话里回答')}
         check="none"
-        hoverCard={{
-          label: question.header,
-          phase: 'needs_input',
-          phaseAt: question.createdAt,
+        hoverCard={questionHoverCardData(question, entries, {
           now,
-          ...(question.projectId !== null ? { projectId: question.projectId } : {}),
-          ...(qProjectName !== undefined ? { projectName: qProjectName } : {}),
-          waitNotice: questionText,
-        }}
+          projectName: qProjectName,
+          questionText,
+          coordinatorExecution: questionExecution,
+        })}
         onOpen={() => onOpenQuestion(question)}
       />
     );

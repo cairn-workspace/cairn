@@ -1,11 +1,20 @@
-import type { TasksQuery, TodoRecord, TodoSection } from '@cairn/shared';
-import { and, asc, eq, gte, isNull, or } from 'drizzle-orm';
-import { chiefMessage, chiefThread, todo } from '../db/schema.js';
+import {
+  orchestratedTodoIdOf,
+  type TasksQuery,
+  type TodoExecution,
+  type TodoRecord,
+  type TodoSection,
+} from '@cairn/shared';
+import { and, asc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
+import { chiefMessage, chiefThread, coordinatorInput, todo } from '../db/schema.js';
 import { askQuestionContentOf, pendingChiefQuestionSql } from './chief-question-store.js';
+import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { oarCardSessionIdOf } from './oar-card-markers.js';
 import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
-import { type TodoDeps, type TodoRow, toTodoRecords } from './todos.js';
+import { coordinatorProfile } from './routing-rules.js';
+import { getTodoRow, type TodoDeps, type TodoRow, toTodoRecords } from './todo-read.js';
+import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from './turn-provenance.js';
 
 type TaskQuestion = NonNullable<
   Extract<TasksQuery['entries'][number], { kind: 'todo' }>['question']
@@ -17,6 +26,87 @@ export interface ListTasksPrecomputed {
   readonly archivedProjectIds: ReadonlySet<string>;
 }
 
+type TodoEntry = Extract<TasksQuery['entries'][number], { kind: 'todo' }>;
+
+const WATCH_PROVENANCE_PREFIX = 'watch:';
+const TODO_LINK_RE = /\(todo:([A-Za-z0-9_-]+)\)/;
+const WAKE_TODO_ID_RE = /\(todoId:\s*([A-Za-z0-9_-]+)\)/;
+
+function todoIdFromCoordinatorPrompt(prompt: string | null): string | null {
+  if (prompt === null) return null;
+  const provenance = turnProvenance(prompt);
+  if (provenance !== null) {
+    if (provenance.startsWith(WATCH_PROVENANCE_PREFIX)) {
+      return provenance.slice(WATCH_PROVENANCE_PREFIX.length) || null;
+    }
+    if (provenance.startsWith(HAND_BACK_PROVENANCE_PREFIX)) {
+      return provenance.slice(HAND_BACK_PROVENANCE_PREFIX.length) || null;
+    }
+  }
+  const orchestrated = orchestratedTodoIdOf(prompt);
+  if (orchestrated !== null) return orchestrated;
+  return TODO_LINK_RE.exec(prompt)?.[1] ?? WAKE_TODO_ID_RE.exec(prompt)?.[1] ?? null;
+}
+
+function quotedTodoExecution(
+  todos: readonly TodoEntry[],
+  projectId: string | null,
+  questionText: string,
+): TodoExecution | undefined {
+  const linkMatch = TODO_LINK_RE.exec(questionText)?.[1];
+  if (linkMatch !== undefined) {
+    const linked = todos.find((entry) => entry.id === linkMatch && entry.execution !== undefined);
+    if (linked?.execution !== undefined) return linked.execution;
+  }
+  const candidates = todos
+    .filter(
+      (entry) =>
+        entry.execution !== undefined &&
+        entry.title.trim() !== '' &&
+        questionText.includes(`「${entry.title}」`),
+    )
+    .sort((a, b) => {
+      const aScope = projectId !== null && a.projectId === projectId ? 1 : 0;
+      const bScope = projectId !== null && b.projectId === projectId ? 1 : 0;
+      if (aScope !== bScope) return bScope - aScope;
+      if (a.title.length !== b.title.length) return b.title.length - a.title.length;
+      return b.phaseAt - a.phaseAt;
+    });
+  return candidates[0]?.execution;
+}
+
+function coordinatorThreadExecution(
+  deps: Pick<TodoDeps, 'db'>,
+  teamId: string,
+  thread: { id: string; projectId: string | null; sessionRuntime: string },
+  messageProjectId: string | null,
+): TodoExecution | undefined {
+  const profile = coordinatorProfile(
+    deps.db,
+    teamId,
+    thread.projectId ?? messageProjectId,
+    thread.id,
+  );
+  const runtime =
+    profile?.provider != null
+      ? harnessRuntimeForTeamProvider(deps.db, teamId, profile.provider)
+      : thread.sessionRuntime;
+  if (
+    runtime === '' &&
+    profile?.modelId == null &&
+    profile?.provider == null &&
+    profile?.machineId == null
+  ) {
+    return undefined;
+  }
+  return {
+    ...(runtime !== '' ? { runtime } : {}),
+    ...(profile?.modelId != null ? { modelId: profile.modelId } : {}),
+    ...(profile?.provider != null ? { provider: profile.provider } : {}),
+    ...(profile?.machineId != null ? { machineId: profile.machineId } : {}),
+  };
+}
+
 export function listTasks(
   deps: Pick<TodoDeps, 'db' | 'homeDir' | 'streamsDir'>,
   teamId: string,
@@ -26,7 +116,7 @@ export function listTasks(
     precomputed,
   }: { sectionedOnly?: boolean; now?: number; precomputed?: ListTasksPrecomputed } = {},
 ): TasksQuery {
-  let todos: TasksQuery['entries'];
+  let todos: TodoEntry[];
   if (precomputed !== undefined) {
     const recentCutoff = now - TASKS_RECENT_MS;
     const candidates = precomputed.rows
@@ -92,14 +182,22 @@ export function listTasks(
       }));
     }
   }
+  const todosById = new Map(todos.map((entry) => [entry.id, entry] as const));
   const askingTaskBySession = new Map<string, string>();
   for (const entry of todos) {
-    if (entry.kind === 'todo' && entry.section === 'needs_input' && entry.latestBuildId !== null)
+    if (entry.section === 'needs_input' && entry.latestBuildId !== null)
       askingTaskBySession.set(entry.latestBuildId, entry.id);
   }
   const taskQuestions = new Map<string, TaskQuestion>();
-  const questions: TasksQuery['entries'] = deps.db
-    .select({ message: chiefMessage })
+  const pendingRows = deps.db
+    .select({
+      message: chiefMessage,
+      thread: {
+        id: chiefThread.id,
+        projectId: chiefThread.projectId,
+        sessionRuntime: chiefThread.sessionRuntime,
+      },
+    })
     .from(chiefMessage)
     .innerJoin(chiefThread, eq(chiefThread.id, chiefMessage.threadId))
     .where(
@@ -113,38 +211,76 @@ export function listTasks(
       ),
     )
     .orderBy(asc(chiefMessage.createdAt), asc(chiefMessage.id))
-    .all()
-    .flatMap(({ message }) => {
-      const content = askQuestionContentOf(message.content);
-      if (content === null || content.status !== 'pending' || content.forwardedFrom !== undefined)
-        return [];
-      const sessionId = oarCardSessionIdOf(content);
-      const askingTaskId = sessionId === null ? undefined : askingTaskBySession.get(sessionId);
-      if (askingTaskId !== undefined) {
-        if (!taskQuestions.has(askingTaskId))
-          taskQuestions.set(askingTaskId, {
-            requestId: content.requestId,
-            threadId: message.threadId,
-            projectId: message.projectId,
-            text: content.questions[0]?.question ?? '',
-          });
-        return [];
-      }
-      return [
-        {
-          kind: 'question' as const,
+    .all();
+
+  const askedStepIds = new Set<string>();
+  const parsedRows = pendingRows.flatMap(({ message, thread }) => {
+    const content = askQuestionContentOf(message.content);
+    if (content === null || content.status !== 'pending' || content.forwardedFrom !== undefined) {
+      return [];
+    }
+    const sessionId = oarCardSessionIdOf(content);
+    const askingTaskId = sessionId === null ? undefined : askingTaskBySession.get(sessionId);
+    if (askingTaskId !== undefined) {
+      if (!taskQuestions.has(askingTaskId)) {
+        taskQuestions.set(askingTaskId, {
           requestId: content.requestId,
           threadId: message.threadId,
           projectId: message.projectId,
-          title: content.questions[0]?.header ?? '',
-          section: 'needs_input' as const,
-          createdAt: message.createdAt,
-          content,
-        },
-      ];
-    });
+          text: content.questions[0]?.question ?? '',
+        });
+      }
+      return [];
+    }
+    for (const ref of content.askedFor ?? []) askedStepIds.add(ref);
+    return [{ message, thread, content }];
+  });
+
+  const stepPromptById = new Map<string, string>();
+  if (askedStepIds.size > 0) {
+    const stepRows = deps.db
+      .select({ stepId: coordinatorInput.stepId, content: coordinatorInput.content })
+      .from(coordinatorInput)
+      .where(inArray(coordinatorInput.stepId, [...askedStepIds]))
+      .all();
+    for (const row of stepRows) stepPromptById.set(row.stepId, row.content);
+  }
+
+  const executionByTodoId = (todoId: string): TodoExecution | undefined => {
+    const cached = todosById.get(todoId);
+    if (cached !== undefined) return cached.execution;
+    const row = getTodoRow(deps, todoId);
+    if (row === undefined || row.teamId !== teamId) return undefined;
+    return toTodoRecords(deps, [row], now)[0]?.execution;
+  };
+
+  const questions: TasksQuery['entries'] = parsedRows.map(({ message, thread, content }) => {
+    const questionText = content.questions[0]?.question ?? '';
+    let linkedTodoExec: TodoExecution | undefined;
+    for (const ref of content.askedFor ?? []) {
+      const linkedId = todoIdFromCoordinatorPrompt(stepPromptById.get(ref) ?? null);
+      if (linkedId === null) continue;
+      linkedTodoExec = executionByTodoId(linkedId);
+      if (linkedTodoExec !== undefined) break;
+    }
+    const execution =
+      linkedTodoExec ??
+      quotedTodoExecution(todos, message.projectId ?? thread.projectId, questionText) ??
+      coordinatorThreadExecution(deps, teamId, thread, message.projectId);
+    return {
+      kind: 'question' as const,
+      requestId: content.requestId,
+      threadId: message.threadId,
+      projectId: message.projectId,
+      title: content.questions[0]?.header ?? '',
+      section: 'needs_input' as const,
+      createdAt: message.createdAt,
+      content,
+      ...(execution !== undefined ? { execution } : {}),
+    };
+  });
   const withQuestions = todos.map((entry) => {
-    const question = entry.kind === 'todo' ? taskQuestions.get(entry.id) : undefined;
+    const question = taskQuestions.get(entry.id);
     return question === undefined ? entry : { ...entry, question };
   });
   return { entries: [...questions, ...withQuestions] };
