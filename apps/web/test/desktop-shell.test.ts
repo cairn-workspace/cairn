@@ -193,7 +193,7 @@ describe('installWindowDrag', () => {
     vi.unstubAllGlobals();
   });
 
-  test('starts dragging on topbar blank areas and text nodes while preserving buttons, double-click, and fullscreen', () => {
+  function setupWindowDragHarness(windowDrag?: () => unknown) {
     class MockNode {
       parentElement: MockElement | null = null;
     }
@@ -222,6 +222,7 @@ describe('installWindowDrag', () => {
     const html = new MockElement('HTML');
     const htmlWithDataset = Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
     const mockWindow = {
+      ...(windowDrag ? { cairnDesktop: { windowDrag } } : {}),
       __TAURI__: { window: { getCurrentWindow: () => ({ startDragging }) } },
       getComputedStyle: (el: MockElement, pseudo?: string) => ({
         getPropertyValue: (prop: string) =>
@@ -244,6 +245,12 @@ describe('installWindowDrag', () => {
       },
     };
     installWindowDrag(doc as unknown as Document);
+    return { MockNode, MockElement, html, startDragging, onMouseDown, mouseDownCapture };
+  }
+
+  test('starts dragging on topbar blank areas and text nodes while preserving buttons, double-click, and fullscreen', () => {
+    const { MockNode, MockElement, html, startDragging, onMouseDown, mouseDownCapture } =
+      setupWindowDragHarness();
     expect(onMouseDown).toBeTypeOf('function');
     expect(mouseDownCapture).toBe(true);
 
@@ -279,58 +286,9 @@ describe('installWindowDrag', () => {
   });
 
   test('uses the native windowDrag bridge when available instead of the async startDragging IPC', () => {
-    class MockNode {
-      parentElement: MockElement | null = null;
-    }
-    class MockElement extends MockNode {
-      attrs = new Map<string, string>();
-      region = '';
-      constructor(public tagName: string) {
-        super();
-      }
-      getAttribute(name: string) {
-        return this.attrs.get(name) ?? null;
-      }
-      hasAttribute(name: string) {
-        return this.attrs.has(name);
-      }
-      getBoundingClientRect() {
-        return { top: 0 };
-      }
-    }
-    vi.stubGlobal('Node', MockNode);
-    vi.stubGlobal('Element', MockElement);
-
     const windowDrag = vi.fn().mockRejectedValue(new Error('ignored'));
-    const startDragging = vi.fn().mockResolvedValue(undefined);
-    let onMouseDown: ((event: Record<string, unknown>) => void) | undefined;
-    let mouseDownCapture = false;
-    const html = new MockElement('HTML');
-    Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
-    const mockWindow = {
-      cairnDesktop: { windowDrag },
-      __TAURI__: { window: { getCurrentWindow: () => ({ startDragging }) } },
-      getComputedStyle: (el: MockElement) => ({
-        getPropertyValue: (prop: string) =>
-          prop === '--app-region' ? el.region : '',
-        height: '40px',
-      }),
-    };
-    const doc = {
-      documentElement: html,
-      defaultView: mockWindow,
-      addEventListener: (
-        type: string,
-        handler: (event: Record<string, unknown>) => void,
-        capture?: boolean,
-      ) => {
-        if (type === 'mousedown') {
-          onMouseDown = handler;
-          mouseDownCapture = capture === true;
-        }
-      },
-    };
-    installWindowDrag(doc as unknown as Document);
+    const { MockElement, startDragging, onMouseDown, mouseDownCapture } =
+      setupWindowDragHarness(windowDrag);
     expect(mouseDownCapture).toBe(true);
 
     const header = new MockElement('HEADER');
