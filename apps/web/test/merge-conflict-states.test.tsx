@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { TaskChangesPanel } from '../src/board/task-changes-panel.js';
 import { taskShipView } from '../src/board/task-ship.js';
+import { headStatusOf } from '../src/board/task-stream-view.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
@@ -42,6 +43,8 @@ describe('a task that cannot merge because main moved', () => {
     expect(taskRowCopy({ todo: catching, section: 'working' }).what).toEqual({
       key: '正在接上最新主干',
     });
+    const pressedMerge = { ...catching, ship: { state: 'shipping', target: 'main', at: 1 } } as const;
+    expect(headStatusOf(pressedMerge, 'running', false)).toEqual({ tone: 'running', label: '运行中' });
     expect(
       taskShipView({ ship: null, project, latest, conflict: catching.mergeConflict }),
     ).toBeNull();

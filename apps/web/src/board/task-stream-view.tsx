@@ -88,13 +88,14 @@ export interface TaskStreamViewProps extends StreamDependencies {
   onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
-function headStatusOf(
-  todo: Pick<TodoRecord, 'phase' | 'waitingOn'>,
+export function headStatusOf(
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'ship' | 'mergeConflict'>,
   status: OarStreamBadgeStatus | null,
-  shipping: boolean,
+  changesShipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   const { phase } = todo;
-  if (shipping) {
+  const catchingUp = todo.mergeConflict?.state === 'handing_back';
+  if ((todo.ship?.state === 'shipping' && !catchingUp) || changesShipping) {
     return { tone: 'running', label: '合并中' };
   }
   const ended = (end: TodoRecord['phase']) => {
@@ -202,8 +203,7 @@ export function TaskStreamView({
     view: null,
     running: false,
   });
-  const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
-  const chip = headStatusOf(todo, streamStatus, shipping);
+  const chip = headStatusOf(todo, streamStatus, changesState.view?.state === 'shipping');
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
   const { live, teamId } = useLiveData();
