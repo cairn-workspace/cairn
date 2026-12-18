@@ -6,7 +6,6 @@ import {
   getModelLiveness,
   invalidateRelayCatalogCache,
   markModelDead,
-  mergedCatalogModels,
   refreshAllRelayCatalogs,
   refreshRelayCatalog,
 } from '../src/services/model-liveness.js';
@@ -149,60 +148,6 @@ test('markModelDead handles uncached providers and dead marks expire after 10 mi
   } finally {
     nowSpy.mockRestore();
     s.dispose();
-  }
-});
-
-test('mergedCatalogModels scopes per team, respects cache TTL, merges dead over alive, and expires preserved dead entries', async () => {
-  const a = bootServer();
-  const b = bootServer();
-  let now = 20_000_000;
-  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
-  try {
-    for (const [s, providerId] of [
-      [a, 'relay-1'],
-      [a, 'relay-2'],
-      [b, 'relay-other'],
-    ] as const) {
-      const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, {
-        providerId,
-        label: providerId,
-        baseUrl: `${origin}/v1`,
-        api: 'openai-completions',
-        apiKey: 'sk-probe',
-        models: [{ id: 'listed-model', name: 'Listed' }],
-      });
-      expect(res.status).toBe(201);
-    }
-
-    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-1');
-    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-2');
-    await refreshRelayCatalog({ db: b.db, box: b.secretBox }, b.team.id, 'relay-other');
-
-    expect(mergedCatalogModels(a.team.id)).toEqual([
-      { id: 'listed-model', name: 'listed-model', liveness: 'alive' },
-    ]);
-
-    markModelDead(a.team.id, 'relay-2', 'listed-model');
-    expect(mergedCatalogModels(a.team.id)).toEqual([
-      { id: 'listed-model', name: 'listed-model', liveness: 'dead' },
-    ]);
-    expect(mergedCatalogModels(b.team.id)).toEqual([
-      { id: 'listed-model', name: 'listed-model', liveness: 'alive' },
-    ]);
-
-    now += 10 * 60_000 - 10_000;
-    await refreshRelayCatalog({ db: a.db, box: a.secretBox }, a.team.id, 'relay-2');
-    now += 20_000;
-    expect(mergedCatalogModels(a.team.id)).toEqual([
-      { id: 'listed-model', name: 'listed-model', liveness: 'unknown' },
-    ]);
-
-    now += CATALOG_CACHE_TTL_MS;
-    expect(mergedCatalogModels(a.team.id)).toEqual([]);
-  } finally {
-    nowSpy.mockRestore();
-    a.dispose();
-    b.dispose();
   }
 });
 

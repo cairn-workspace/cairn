@@ -1,7 +1,6 @@
 import { isOarHarnessRuntimeId, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
-  AGENT_TOOL_PUSH,
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   capabilityMissingLabels,
@@ -12,33 +11,25 @@ import {
   type HarnessRuntime,
   harnessDriftForRuntime,
   isBackendRuntimeId,
-  isBuildStepKind,
   isHarnessRuntime,
-  isInfoOutput,
   MACHINE_RUNTIMES,
   type MachineCapabilities,
   type MachineRuntime,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   MODEL_SOURCE_RUNTIME_LABELS,
-  parseLocalMergeInstruction,
-  parseVerifyPromptMeta,
   type RequiredCapabilities,
   type RunnerOs,
   runnerOsOf,
   runnerOutOfWindow,
   runsLegacyMacSandbox,
-  type StepKind,
   toHarnessRuntime,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, type project, provider, session, type todo } from '../db/schema.js';
+import { machine, provider, session } from '../db/schema.js';
 import { t } from '../lib/ui.js';
-import { githubRepoOfProject } from './git.js';
 import { machineRowDisplayName } from './machine-display.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
-
-export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
 export function workerToolsRefusal(runtime: string): string | null {
   if (runtime === 'pi' || !isOarHarnessRuntimeId(runtime)) return null;
@@ -476,33 +467,6 @@ export function githubPushCapable(
   if (entry === undefined) return true;
   if (now - entry.checkedAt > GITHUB_PUSH_REPORT_MAX_AGE_MS) return true;
   return entry.state !== 'no-write' && entry.state !== 'unauthenticated';
-}
-
-export function requiredGithubPushRepoForStep(input: {
-  project: Pick<typeof project.$inferSelect, 'repoKind' | 'githubRepo'> | undefined;
-  step: { kind: StepKind; prompt: string | null };
-  todo: Pick<typeof todo.$inferSelect, 'output'>;
-  agentTools: readonly string[];
-}): string | null {
-  if (isBuildStepKind(input.step.kind) && isInfoOutput(input.todo.output)) return null;
-  const repoRef = githubRepoOfProject(input.project);
-  if (repoRef === null) return null;
-  if (!input.agentTools.includes(AGENT_TOOL_PUSH)) return null;
-  const slug = `${repoRef.owner}/${repoRef.repo}`;
-  if (
-    input.step.kind === 'build' ||
-    input.step.kind === 'session' ||
-    (input.step.kind === 'merge' && parseLocalMergeInstruction(input.step.prompt) === null)
-  ) {
-    return slug;
-  }
-  if (
-    input.step.kind === 'verify' &&
-    parseVerifyPromptMeta(input.step.prompt)?.evidence !== 'attachments'
-  ) {
-    return slug;
-  }
-  return null;
 }
 
 export type MachineIneligibility =

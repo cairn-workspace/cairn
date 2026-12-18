@@ -1,4 +1,4 @@
-import type { ModelSourceModel, SecretBox } from '@cairn/shared';
+import type { SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
@@ -184,28 +184,6 @@ export function getModelLiveness(
     return 'unknown';
   }
   return catCached.liveness;
-}
-
-export function mergedCatalogModels(teamId: string): ModelSourceModel[] {
-  const merged = new Map<
-    string,
-    { id: string; name: string; liveness: 'alive' | 'dead' | 'unknown' }
-  >();
-  const now = Date.now();
-  for (const cache of catalogCache.values()) {
-    if (cache.teamId !== teamId || now - cache.fetchedAt >= CATALOG_CACHE_TTL_MS) continue;
-    for (const [id, entry] of cache.models) {
-      let liveness: 'alive' | 'dead' | 'unknown' = entry.liveness;
-      if (liveness === 'dead' && now - entry.at >= DEAD_TTL_MS) liveness = 'unknown';
-      const existing = merged.get(id);
-      if (existing === undefined) {
-        merged.set(id, { id, name: id, liveness });
-      } else if (liveness === 'dead' && existing.liveness !== 'dead') {
-        existing.liveness = 'dead';
-      }
-    }
-  }
-  return [...merged.values()];
 }
 
 export async function refreshAllRelayCatalogs(

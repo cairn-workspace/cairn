@@ -1,5 +1,4 @@
 import {
-  AGENT_TOOL_PUSH,
   type ClaudeCodeReport,
   GITHUB_PUSH_REPORT_MAX_AGE_MS,
   type MachineCapabilities,
@@ -26,7 +25,6 @@ import {
   machineEligibility,
   missingCapabilityItems,
   providerHasServerApiKey,
-  requiredGithubPushRepoForStep,
   runnerCannotConnect,
   runnerVendorSignedIn,
   runtimeGatePasses,
@@ -810,108 +808,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(githubPushCapable(okReport, 'org/unauth', now)).toBe(false);
     expect(githubPushCapable(okReport, 'org/stale-readonly', now)).toBe(true);
     expect(githubPushCapable(okReport, 'org/unlisted', now)).toBe(true);
-  });
-
-  test('requiredGithubPushRepoForStep checks output type, repo ref, push tool, and step kind', () => {
-    const ghProject = { repoKind: 'github' as const, githubRepo: 'acme/app' };
-    const localProject = { repoKind: 'local' as const, githubRepo: null };
-    const pushTools = [AGENT_TOOL_PUSH];
-    const localMergePrompt = JSON.stringify({
-      kind: 'local-merge',
-      command: {
-        projectId: 'proj-1',
-        buildId: 'build-1',
-        defaultBranch: 'main',
-        workBranch: 'feat/x',
-        judgedBase: 'a'.repeat(40),
-        judgedHead: 'b'.repeat(40),
-        message: 'merge',
-        identity: { name: 'Dev', email: 'dev@example.com' },
-      },
-    });
-    const attachVerifyPrompt = `${JSON.stringify({ kind: 'verify', evidence: 'attachments' })}\ncheck`;
-    const repoVerifyPrompt = `${JSON.stringify({ kind: 'verify', evidence: 'repo' })}\ncheck`;
-
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'build', prompt: null },
-        todo: { output: 'info' },
-        agentTools: pushTools,
-      }),
-    ).toBe(null);
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'build', prompt: null },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe('acme/app');
-    expect(
-      requiredGithubPushRepoForStep({
-        project: localProject,
-        step: { kind: 'build', prompt: null },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe(null);
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'build', prompt: null },
-        todo: { output: 'code' },
-        agentTools: [],
-      }),
-    ).toBe(null);
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'session', prompt: null },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe('acme/app');
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'merge', prompt: null },
-        todo: { output: 'info' },
-        agentTools: pushTools,
-      }),
-    ).toBe('acme/app');
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'merge', prompt: localMergePrompt },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe(null);
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'verify', prompt: repoVerifyPrompt },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe('acme/app');
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'verify', prompt: attachVerifyPrompt },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe(null);
-    expect(
-      requiredGithubPushRepoForStep({
-        project: ghProject,
-        step: { kind: 'plan', prompt: null },
-        todo: { output: 'code' },
-        agentTools: pushTools,
-      }),
-    ).toBe(null);
   });
 
   test('machineEligibility evaluates protocol, sandbox, harness drift, model, capability, local-path, and subscription gates', () => {
