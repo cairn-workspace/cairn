@@ -15,13 +15,22 @@ function lockPath(home: string): string {
   return join(home, LOCK_FILE);
 }
 
-function isAlive(pid: number): boolean {
+function isZombie(pid: number): boolean {
   try {
-    process.kill(pid, 0);
-    return true;
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z';
   } catch {
     return false;
   }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  return !isZombie(pid);
 }
 
 function isLockError(error: unknown, code: string): boolean {
@@ -95,6 +104,27 @@ export function acquireRunnerLock(home: string): RunnerLockResult {
     throw error;
   }
   return { acquired: true };
+}
+
+export interface RunnerLockWait {
+  readonly timeoutMs: number;
+  readonly pollMs?: number;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+}
+
+export async function acquireRunnerLockWaiting(
+  home: string,
+  wait: RunnerLockWait,
+): Promise<RunnerLockResult> {
+  const sleep = wait.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = wait.now ?? Date.now;
+  const deadline = now() + wait.timeoutMs;
+  for (;;) {
+    const result = acquireRunnerLock(home);
+    if (result.acquired || now() >= deadline) return result;
+    await sleep(wait.pollMs ?? 500);
+  }
 }
 
 export function releaseRunnerLock(home: string): void {

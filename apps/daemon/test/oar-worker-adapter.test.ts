@@ -1130,6 +1130,29 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(harness.session.disposed).toBe(true);
   });
 
+  test('a finished run leaves no spool behind even when the server rejected its records', async () => {
+    const harness = createHarness(async () => {
+      throw new MachineApiError(409, 'stream_sequence_conflict');
+    });
+    const discards: string[] = [];
+
+    const result = await runOarWorkerSession(DISPATCH, {
+      ...adapterOptions(harness),
+      lifecycle: {
+        clock: createFakeClock().clock,
+        unackedSpoolFor: (sessionId) => ({
+          append: () => {},
+          trim: () => {},
+          discard: () => discards.push(sessionId),
+        }),
+      },
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.unackedRecords.length).toBeGreaterThan(0);
+    expect(discards).toEqual([DISPATCH.sessionId]);
+  });
+
   test('re-enters a persisted disposed worker at the dispatched epoch by reopening the native session', async () => {
     // The cold bootstrap session gets a different id; re-entry must reopen the persisted id.
     const harness = createHarness(undefined, 'agy-native-cold', 10);

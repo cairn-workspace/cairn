@@ -24,6 +24,8 @@ The machine registry should expose enough truth for routing and UI:
 
 Runners connect outward to the server. Do not require inbound ports on user machines. The connection must handle reconnects, duplicate delivery and server restarts without losing externally visible task state.
 
+The unacked-record spool (`apps/daemon/src/runtime/oar/lifecycle-store.ts`) is append-only: per-event cost is proportional to the event, never to the buffer, so a long server outage cannot starve the event loop. The run's final status report removes the spool; the only other cleanup is the empty-buffer trim. A runner whose home lock is held waits for the holder to exit and, if it never does, exits non-zero so the service manager retries.
+
 Offline work is not running work. If the target machine is offline, the task should be visibly parked/queued rather than silently pretending progress.
 
 ## Workspaces
