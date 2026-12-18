@@ -10,7 +10,7 @@ export function awaitingStream(stream: readonly ChiefStreamItem[]): readonly Chi
   return stream.filter((item) => item.kind !== 'streaming');
 }
 
-export interface AnswerView {
+interface AnswerView {
   text: string;
   attachments: AttachmentToken[];
 }
@@ -23,8 +23,4 @@ export function answerViewOf(answer: AskUserAnswer | undefined): AnswerView {
       ? []
       : parseAttachmentTokens(answer.attachments.join('\n'));
   return { text, attachments };
-}
-
-export function answerLineOf(answer: AskUserAnswer | undefined): string {
-  return answerViewOf(answer).text;
 }

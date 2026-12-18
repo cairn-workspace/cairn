@@ -25,6 +25,7 @@ describe('question answer attachments', () => {
 
   test('free-text questions keep images with or without a caption and reject choices', () => {
     const answer = { header: 'Screen', attachments: [image] };
+    expect(() => validateAnswers(card, [{ header: 'Screen', text: '   ' }])).toThrow(/text/);
     expect(validateAnswers(card, [{ ...answer, text: '   ' }])).toEqual([answer]);
     expect(validateAnswers(card, [{ ...answer, text: '  Here ' }])).toEqual([
       { ...answer, text: 'Here' },
@@ -44,6 +45,9 @@ describe('question answer attachments', () => {
     const single = { ...card, questions: [question] };
     const answer = { header: 'Screen', attachments: [image] };
     const both = { ...answer, choices: ['A', 'B'] };
+    const choiceOnly = { header: 'Screen', choices: ['A'] };
+    expect(validateAnswers(single, [choiceOnly])).toEqual([choiceOnly]);
+    expect(() => validateAnswers(single, [{ header: 'Screen', choices: [] }])).toThrow(/choices/);
     expect(validateAnswers(single, [answer])).toEqual([answer]);
     expect(() => validateAnswers(single, [{ ...answer, text: 'A' }])).toThrow(/choices/);
     expect(() => validateAnswers(single, [both])).toThrow(/single-select/);

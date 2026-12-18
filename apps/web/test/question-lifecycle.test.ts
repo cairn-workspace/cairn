@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ChiefStreamItem } from '../src/fixtures/records.js';
-import { answerLineOf, answerViewOf, awaitingStream } from '../src/chief/question-lifecycle.js';
+import { answerViewOf, awaitingStream } from '../src/chief/question-lifecycle.js';
 
 describe('a pending question stops the conversation saying it is working, until the owner speaks', () => {
   const working: ChiefStreamItem = { kind: 'streaming', label: '处理中…', startedAt: 5, signalAt: 6 };
@@ -31,10 +31,10 @@ describe('a pending question stops the conversation saying it is working, until 
 
 describe('the receipt reads one answer per question', () => {
   test('choices join with the list mark, free text counts, nothing gives an empty line', () => {
-    expect(answerLineOf({ header: 'A', choices: ['x', 'y'] })).toBe('x、y');
-    expect(answerLineOf({ header: 'B', text: ' later ' })).toBe('later');
-    expect(answerLineOf({ header: 'C' })).toBe('');
-    expect(answerLineOf(undefined)).toBe('');
+    expect(answerViewOf({ header: 'A', choices: ['x', 'y'] }).text).toBe('x、y');
+    expect(answerViewOf({ header: 'B', text: ' later ' }).text).toBe('later');
+    expect(answerViewOf({ header: 'C' }).text).toBe('');
+    expect(answerViewOf(undefined).text).toBe('');
   });
 
   test('answerViewOf separates image attachments from text and handles image-only answers', () => {
