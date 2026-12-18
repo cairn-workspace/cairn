@@ -48,9 +48,11 @@ vi.mock('../src/oar/worker-conversation.js', async () => {
   WorkerConversation: ({
     sessionId,
     onStreamStatus,
+    endedEmpty,
   }: {
     sessionId: string;
     onStreamStatus?: (status: string | null) => void;
+    endedEmpty?: ReactNode;
   }) => {
     captured.sessionId = sessionId;
     captured.view = 'stream';
@@ -59,6 +61,7 @@ vi.mock('../src/oar/worker-conversation.js', async () => {
       'div',
       { 'data-testid': 'worker-conversation', 'data-session-id': sessionId },
       'Worker conversation',
+      endedEmpty,
     );
   },
   };
@@ -259,7 +262,30 @@ describe('task side panel stream', () => {
     expect(html).not.toContain('data-testid="worker-conversation"');
     expect(html).toContain('data-testid="task-stream-ended"');
     expect(html).toContain('认证或登录已失效，请检查凭据后重试');
+    expect(html).toContain('点「详情」查看运行记录');
     expect(html).toContain('data-testid="task-stream-ended-trace"');
+  });
+
+  test('a finished task whose session left no records hands its conversation the same outcome and 详情', () => {
+    const ended = (over: Partial<TodoRecord>) => {
+      const html = renderToStaticMarkup(
+        providers(
+          createElement(TaskStreamView, {
+            todo: todo({ phase: 'failed', failureCode: 'auth', ...over }),
+            onBack: () => {},
+            onClose: () => {},
+            toolbarSlot: null,
+          }),
+        ) as never,
+      );
+      const at = html.indexOf('data-testid="task-stream-ended"');
+      return at === -1 ? null : html.slice(at, html.indexOf('</div></div>', at));
+    };
+    const withSession = ended({ latestBuildId: 's-fail', oarSessionId: 's-fail' });
+    const withoutSession = ended({ latestBuildId: 'bld-1' });
+    expect(withSession).not.toBeNull();
+    expect(withSession).toContain('data-testid="task-stream-ended-trace"');
+    expect(withSession).toBe(withoutSession);
   });
 
   test('a stopped task reads 已停止 in the drawer head, as it does in the list', async () => {

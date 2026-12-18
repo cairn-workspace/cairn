@@ -228,6 +228,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   helpers?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
+  endedEmpty?: ReactNode;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -248,6 +249,7 @@ export function WorkerConversation({
   helpers = [],
   onOpenHelper,
   onStopHelper,
+  endedEmpty = null,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -307,6 +309,7 @@ export function WorkerConversation({
       helpers={helpers}
       onOpenHelper={onOpenHelper}
       onStopHelper={onStopHelper}
+      endedEmpty={endedEmpty}
     />
   );
 }
@@ -326,6 +329,7 @@ export function WorkerConversationView({
   helpers = [],
   onOpenHelper,
   onStopHelper,
+  endedEmpty = null,
 }: {
   sessionId: string;
   draftScope: string;
@@ -341,6 +345,7 @@ export function WorkerConversationView({
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
+  endedEmpty?: ReactNode;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -561,7 +566,9 @@ export function WorkerConversationView({
           )
         }
         hero={
-          showEmpty ? (
+          showEmpty && ended && endedEmpty !== null ? (
+            endedEmpty
+          ) : showEmpty ? (
             <div
               data-testid="oar-worker-empty"
               className="py-8 text-center text-ui text-content-secondary"
@@ -569,7 +576,7 @@ export function WorkerConversationView({
               <p className="m-0 text-foreground">{t('暂无记录')}</p>
               <p className="m-0">
                 {ended
-                  ? t('任务结束前未留下任何步骤，可在「详情」查看运行记录。')
+                  ? t('任务结束前未留下任何步骤。')
                   : t('任务开始运行后，它的每一步会出现在这里。')}
               </p>
             </div>

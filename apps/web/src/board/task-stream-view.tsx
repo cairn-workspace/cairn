@@ -145,27 +145,33 @@ function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
   }
 }
 
-function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
+function TaskRunEnded({ todo, runId }: { todo: TodoRecord; runId: string }) {
   const { t } = useI18n();
   const trace = useTraceNav();
-  const runId = todo.latestBuildId;
   return (
     <EmptyState
-      testId={runId === null ? 'task-stream-waiting' : 'task-stream-ended'}
+      testId="task-stream-ended"
+      className="py-8"
+      title={todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(PHASE_UI[todo.phase].chip)}
+      description={t('没有可看的步骤，点「详情」查看运行记录。')}
+      action={{
+        label: t('详情'),
+        testId: 'task-stream-ended-trace',
+        onClick: () => trace.open(runId),
+      }}
+    />
+  );
+}
+
+function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
+  const { t } = useI18n();
+  if (todo.latestBuildId !== null) return <TaskRunEnded todo={todo} runId={todo.latestBuildId} />;
+  return (
+    <EmptyState
+      testId="task-stream-waiting"
       className="py-8"
       title={todo.title}
-      description={
-        todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(PHASE_UI[todo.phase].chip)
-      }
-      {...(runId !== null
-        ? {
-            action: {
-              label: t('详情'),
-              testId: 'task-stream-ended-trace',
-              onClick: () => trace.open(runId),
-            },
-          }
-        : {})}
+      description={t(PHASE_UI[todo.phase].chip)}
     />
   );
 }
@@ -386,6 +392,7 @@ export function TaskStreamView({
               onOpenHelper={setOpenedHelper}
               onStopHelper={onStopHelper}
               changes={renderChanges}
+              endedEmpty={<TaskRunEnded todo={todo} runId={traceId} />}
               {...(capabilities !== undefined ? { capabilities } : {})}
               {...(createController !== undefined ? { createController } : {})}
               {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}

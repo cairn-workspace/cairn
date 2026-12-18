@@ -1,6 +1,6 @@
 import type { StreamRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -84,6 +84,7 @@ function renderView(
   state: OarWorkerStreamState,
   rateLimited = false,
   badge?: OarStreamBadgeStatus,
+  endedEmpty?: ReactNode,
 ): string {
   return renderToStaticMarkup(
     createElement(QueryClientProvider, {
@@ -98,6 +99,7 @@ function renderView(
               stream: { state, sendInput: async () => {}, loadOlder: async () => {} },
               badge,
               rateLimited,
+              endedEmpty,
             }),
           }),
         }),
@@ -316,14 +318,25 @@ describe('task conversation notices', () => {
   });
 
   test.each(['failed', 'done', 'cancelled'] as const)(
-    'a %s task with no records says it ended, never that it has yet to run',
+    'a %s conversation with no records says it ended and points at no 详情 it does not show',
     (badge) => {
       const html = renderView(streamState({ status: 'live' }), false, badge);
       expect(html).toContain('暂无记录');
-      expect(html).toContain('任务结束前未留下任何步骤，可在「详情」查看运行记录。');
+      expect(html).toContain('任务结束前未留下任何步骤。');
+      expect(html).not.toContain('详情');
       expect(html).not.toContain('任务开始运行后');
     },
   );
+
+  test('an ended conversation with no records shows the ended state its owner hands it', () => {
+    const ended = createElement('div', { 'data-testid': 'owner-ended' }, '已停止');
+    const html = renderView(streamState({ status: 'live' }), false, 'cancelled', ended);
+    expect(html).toContain('data-testid="owner-ended"');
+    expect(html).not.toContain('暂无记录');
+    expect(renderView(streamState({ status: 'live' }), false, undefined, ended)).not.toContain(
+      'data-testid="owner-ended"',
+    );
+  });
 
   test('keeps the failed state from claiming there are no records', () => {
     const html = renderView(streamState({ status: 'error', error: new Error('服务器不可用') }));
