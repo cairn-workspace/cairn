@@ -448,13 +448,14 @@ describe('mapChief and mapChiefStream markdown & presence slots (#650, #739, #74
     expect(stream[stream.length - 1]).toMatchObject({ kind: 'streaming', label: '处理中…' });
   });
 
-  test('the full reply bubble appears once its message row is stored', () => {
+  test('the full reply bubble appears once its message row is stored, and the presence row follows the run', () => {
     const stream =
       mapChief(ENV, {
         ...opts({ phase: 'chief' }),
         messages: [msg('user', '派一下'), msg('assistant', '验证完成，全部通过')],
       }).stream ?? [];
-    expect(stream[stream.length - 1]).toMatchObject({ kind: 'robot', markdown: '验证完成，全部通过' });
+    expect(stream.at(-2)).toMatchObject({ kind: 'robot', markdown: '验证完成，全部通过' });
+    expect(stream.at(-1)).toMatchObject({ kind: 'streaming' });
   });
 
   test('F4 presence row carries no seconds', () => {
@@ -469,15 +470,15 @@ describe('mapChief and mapChiefStream markdown & presence slots (#650, #739, #74
     expect(streamingItems(stream)).toHaveLength(0);
   });
 
-  test('settle law: final assistant row already stored + activeRun unsettled → presence row no longer flashes', () => {
-    const stream =
+  test('settle law: the presence row follows the run, and the server settles the run with the final reply', () => {
+    const settled =
       mapChief(ENV, {
-        threads: [thread({ phase: 'chief' })],
+        threads: [thread(null)],
         activeThreadId: 'chief-aaa',
         messages: [msg('user', '派一下'), msg('assistant', '验证完成，全部通过')],
       }).stream ?? [];
-    expect(streamingItems(stream)).toHaveLength(0);
-    expect(stream[stream.length - 1]).toMatchObject({ kind: 'robot' });
+    expect(streamingItems(settled)).toHaveLength(0);
+    expect(settled[settled.length - 1]).toMatchObject({ kind: 'robot' });
   });
 
   test('F6 new-topic view (activeThreadId null) → no stream, presence row leaves no residue', () => {

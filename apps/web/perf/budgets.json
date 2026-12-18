@@ -19,7 +19,7 @@
     "memory.pssMb": 450,
     "initialJsGzipKb": 480,
     "flicker.opacityDip": 0,
-    "flicker.blink": 1,
+    "flicker.blink": 0,
     "flicker.placeholderFlash": 0,
     "flicker.remountTotal": 1,
     "cls.long-reply": 0.01,

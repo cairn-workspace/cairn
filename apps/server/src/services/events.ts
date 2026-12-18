@@ -302,6 +302,7 @@ export class ConversationStreamHub {
     published: TranscriptRow,
     deliveredQueue?: ConversationMessageEvent['deliveredQueue'],
     clientMessageId?: string,
+    runSettled?: boolean,
   ): void {
     // Rows may arrive straight from the database; the private source never reaches a browser.
     const message: TranscriptRow =
@@ -319,6 +320,7 @@ export class ConversationStreamHub {
       message,
       ...(deliveredQueue === undefined ? {} : { deliveredQueue }),
       ...(clientMessageId === undefined ? {} : { clientMessageId }),
+      ...(runSettled === true ? { runSettled } : {}),
     };
     this.publish(conversationId, event);
     if (

@@ -157,15 +157,19 @@ export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMess
   return out;
 }
 
-export function settleChiefActiveRun(db: Db, threadId: string): void {
-  const hasQueuedInput =
+export function hasQueuedChiefInput(db: Db, threadId: string): boolean {
+  return (
     db
       .select({ id: coordinatorInput.id })
       .from(coordinatorInput)
       .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
       .limit(1)
-      .get() !== undefined;
-  if (!hasQueuedInput) {
+      .get() !== undefined
+  );
+}
+
+export function settleChiefActiveRun(db: Db, threadId: string): void {
+  if (!hasQueuedChiefInput(db, threadId)) {
     db.update(chiefThread)
       .set({ activeRun: null, updatedAt: nowMs() })
       .where(eq(chiefThread.id, threadId))

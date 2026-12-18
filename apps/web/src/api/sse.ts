@@ -11,8 +11,6 @@ import type {
 import {
   conversationMessageEventSchema,
   isChiefConversationId,
-  isChiefReplyId,
-  isInterimChiefSegmentId,
   notificationDeliverySchema,
   SILENT_NOTIFICATION_TYPES,
   streamHelloEventSchema,
@@ -490,13 +488,7 @@ function connectConversation(
               ? undefined
               : () => {
                   cacheMessage(qc, targetConversationId, row, delivered);
-                  if (
-                    row.role === 'assistant' &&
-                    isChiefReplyId(row.id) &&
-                    !isInterimChiefSegmentId(row.id)
-                  ) {
-                    endThreadRun(qc, teamId, targetConversationId);
-                  }
+                  if (ev.runSettled === true) endThreadRun(qc, teamId, targetConversationId);
                 },
           );
           const clientMessageId = conversationMessageEventSchema.shape.clientMessageId.safeParse(

@@ -1707,7 +1707,7 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
       title: PROJECT.name,
     };
     const seedMessages: Row[] = [
-      ...makePopulatedMessages(16, true),
+      ...makePopulatedMessages(15, true),
       memoryReceiptMessage('m17', BASE_NOW + 17_000),
       browserEntryMessage('m18', BASE_NOW + 18_000),
       channelMirrorMessage('m19', BASE_NOW + 19_000),

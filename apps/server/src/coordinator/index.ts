@@ -18,7 +18,7 @@ import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { eventReplyUnseen } from '../services/chief/steps.js';
 import { renderWakeState } from '../services/chief/wake-state.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
-import { STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
+import { hasQueuedChiefInput, STEER_HOLDS, settleChiefActiveRun } from '../services/chief-turns.js';
 import {
   consumeCoordinatorInput,
   coordinatorTurnRow,
@@ -516,15 +516,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             settledRow,
             assistantText,
           );
-          upsertChiefRow(txDeps, {
-            id: `chief-msg-${row.id}`,
-            threadId: row.buildId,
-            role: 'assistant',
-            content: [{ type: 'text', text: assistantText }],
-            createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
-            projectId: scopeProjectId,
-            ...(fileSource !== null ? { fileSource } : {}),
-          });
+          upsertChiefRow(
+            txDeps,
+            {
+              id: `chief-msg-${row.id}`,
+              threadId: row.buildId,
+              role: 'assistant',
+              content: [{ type: 'text', text: assistantText }],
+              createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
+              projectId: scopeProjectId,
+              ...(fileSource !== null ? { fileSource } : {}),
+            },
+            !hasQueuedChiefInput(txDeps.db, row.buildId),
+          );
         }
         settleCoordinatorTurn(
           txDeps,

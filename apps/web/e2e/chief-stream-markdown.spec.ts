@@ -311,6 +311,7 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     await stubCdnAvatar(page);
     await mockChiefLiveApi(page, {
       final: true,
+      activeRun: null,
       messages: [
         { id: 'm1', role: 'user', content: MD_USER, createdAt: 1 },
         { id: 'm2', role: 'user', content: PLAIN_USER, createdAt: 2 },
@@ -583,7 +584,9 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     const coordinator = page.getByTestId('home-c');
     await expect(coordinator).toBeVisible();
 
-    const rows = coordinator.locator('.chief-msg, [data-testid="chief-msg"]');
+    const rows = coordinator
+      .locator('.chief-msg, [data-testid="chief-msg"]')
+      .filter({ hasNot: page.getByTestId('typing-dots') });
     const expectFolded = async () => {
       await expect(rows).toHaveCount(4);
       await expect(rows.nth(0)).toContainText('派一下凭证链路验证');

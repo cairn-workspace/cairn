@@ -307,6 +307,7 @@ export function upsertMessage(
     origin?: TranscriptUserOrigin | null;
     fileSource?: MessageFileSource | null;
   },
+  runSettled?: boolean,
 ): void {
   const sanitizedRow = {
     ...row,
@@ -352,13 +353,20 @@ export function upsertChiefRow(
     origin?: TranscriptUserOrigin | null;
     fileSource?: MessageFileSource | null;
   },
+  runSettled?: boolean,
 ): void {
   const sanitizedRow = {
     ...row,
     content: redactPostContent(stripToolCallContentReminder(row.content)),
   };
   const stored = upsertChiefMessage(deps.db, sanitizedRow);
-  deps.convHub?.publishMessage(sanitizedRow.threadId, publicFileSourceRow(stored));
+  deps.convHub?.publishMessage(
+    sanitizedRow.threadId,
+    publicFileSourceRow(stored),
+    undefined,
+    undefined,
+    runSettled,
+  );
 }
 
 export const PROGRESS_WRITE_INTERVAL_MS = 30_000;

@@ -96,6 +96,7 @@ export const conversationMessageEventSchema = z.object({
   message: transcriptRowSchema,
   deliveredQueue: z.object({ conversationId: recordId, messageId: recordId }).optional(),
   clientMessageId: z.string().min(1).max(200).optional(),
+  runSettled: z.boolean().optional(),
 });
 export type ConversationMessageEvent = z.infer<typeof conversationMessageEventSchema>;
 

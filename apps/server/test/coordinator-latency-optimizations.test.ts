@@ -722,6 +722,106 @@ describe('coordinator latency optimizations', () => {
     expect(JSON.stringify(persistedAssistant)).toContain('Reply visible to owner');
   });
 
+  test('the final reply event says the run is settled, and the thread has no active run by then', async () => {
+    const s = bootServer({ authToken: null });
+    disposables.push(() => s.dispose());
+    const threadId = seedMainThread(s, 'chief-thread-final-settles-run');
+    seedCustomProviderAndRoute(s, { keySuffix: 'final-settles' });
+
+    const messageEvents: Array<{ id: string; runSettled: unknown; activeRun: unknown }> = [];
+    disposables.push(
+      s.convHub.subscribe(threadId, {
+        nextSeq: () => 1,
+        send: (payload: object) => {
+          const ev = payload as {
+            type?: string;
+            message?: { id: string; role: string };
+            runSettled?: unknown;
+          };
+          if (ev.type === 'message' && ev.message?.role !== 'user') {
+            messageEvents.push({
+              id: ev.message?.id ?? '',
+              runSettled: ev.runSettled,
+              activeRun: s.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get()
+                ?.activeRun,
+            });
+          }
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    let emitFrame: ((events: readonly AssistantFrameEvent[]) => void) | null = null;
+    let promptStarted = false;
+    const basePi = createCoordinatorRuntimeRegistry().get('pi');
+    const runtime: Runtime = {
+      ...basePi,
+      async installation(): Promise<InstallationSnapshot> {
+        return { kind: 'available', via: 'executable', command: '/bin/fake-pi', version: '1.0.0' };
+      },
+      async session() {
+        return createFakeCoordinatorSession({
+          id: 'native-final-settles-1',
+          deliverInputId: 'unused',
+          onReady: (emit) => {
+            emitFrame = emit;
+          },
+          onPrompt: () => {
+            promptStarted = true;
+          },
+          onDeliver: () => {},
+        });
+      },
+    };
+
+    const dir = makeTestTempDir('coord-final-settles-');
+    disposables.push(() => rmSync(dir, { recursive: true, force: true }));
+    const coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        workspacesDir: s.workspacesDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        dataDir: dir,
+        mcpConfigPath: s.ctx.mcpConfigPath,
+        convHub: s.convHub,
+        githubFetch: s.ctx.githubFetch,
+      },
+      storageDir: join(dir, 'streams'),
+      logger: silentLogger,
+      oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
+      disableAutoSuggestions: true,
+      tickMs: 60_000,
+    });
+    disposables.push(() => coordinator.close());
+    setCoordinatorWake(coordinator.wake);
+
+    sendChiefMessageFromComposer(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: '你好', clientMessageId: 'owner-final-settles-1' },
+    );
+    await waitUntil(() => promptStarted && emitFrame !== null);
+    emitFrame!([
+      { kind: 'text_delta', text: '最终回复' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+    await coordinator.idle();
+
+    const final = messageEvents.find(
+      (e) => e.id.startsWith('chief-msg-') && !/-seg-|-steer-/.test(e.id),
+    );
+    expect(final).toBeDefined();
+    expect(final?.activeRun ?? null).toBeNull();
+    expect(final?.runSettled).toBe(true);
+  });
+
   test('refreshes changed MCP tools live without reopening a runtime with mcpToolsListChanged full', async () => {
     const s = bootServer({ authToken: null });
     disposables.push(() => s.dispose());
