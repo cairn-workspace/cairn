@@ -34,7 +34,6 @@ import {
   formatModelDisplayName,
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
-  isChannelGreetingPrompt,
   isChiefPromptEcho,
   isChiefStepReplyId,
   isInterimChiefSegmentId,
@@ -1158,7 +1157,7 @@ function computeChiefStream(
       noticeCallAt = null;
       lastWorkAt = null;
       if (eventTurn) pendingTools = [];
-      if (!isChannelGreetingPrompt(echo)) finishOpening();
+      finishOpening();
       continue;
     }
     const pendingState = m.role === 'user' ? pendingIds.get(m.id) : undefined;

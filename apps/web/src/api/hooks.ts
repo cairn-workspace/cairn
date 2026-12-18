@@ -1748,28 +1748,6 @@ export function useApiMutations(teamId: string | undefined) {
         );
       },
     }),
-    chiefRetryGreeting: useMutation({
-      meta: { action: '重试问候' },
-      mutationFn: (input: { threadId: string; stepId: string }) =>
-        unwrapRpc(
-          rpcClient.api.teams[':id'].chief.threads[':tid']['retry-greeting'][':stepId'].$post(
-            {
-              param: { id: teamId ?? '', tid: input.threadId, stepId: input.stepId },
-            },
-            { init: { body: '{}' } },
-          ),
-        ),
-      onSuccess: (thread) => {
-        void qc.cancelQueries({ queryKey: ['chiefThreads', teamId] });
-        qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (threads) =>
-          threads?.map((row) => (row.id === thread.id ? thread : row)),
-        );
-        invalidateChiefScope(thread.id);
-      },
-      onError: (_error, input) => {
-        invalidateChiefScope(input.threadId);
-      },
-    }),
     chiefRewind: useMutation({
       meta: { action: '回到这条消息' },
       mutationFn: (input: { threadId: string; messageId: string }) =>

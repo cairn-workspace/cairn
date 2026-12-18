@@ -97,7 +97,6 @@ export interface ChiefSurface {
     designCommentIds?: readonly string[],
   ) => void | Promise<void>;
   onRewind?: (messageId: string) => void | Promise<unknown>;
-  onRetryGreeting?: () => void;
   onAnswerQuestion?: (input: {
     requestId: string;
     answers: AskUserAnswer[];
@@ -115,7 +114,7 @@ export interface ChiefDeepLink {
   onConsumed: () => void;
 }
 
-export type ChiefActionErrorKind = 'answer' | 'cancel' | 'rewind' | 'retry-greeting';
+export type ChiefActionErrorKind = 'answer' | 'cancel' | 'rewind';
 
 export type ChiefActionErrorResolution =
   | { kind: 'not-ready'; title: string; hint: string; inline: string }
@@ -686,7 +685,6 @@ export function useChiefSurface(
     toastError(t(fallbackTitle), error);
     return t(fallbackTitle);
   };
-  const retryGreetingStepId = activeThread?.retryGreetingStepId;
   const deliver = (entry: OutboxEntry, signal?: AbortSignal) =>
     mutations.chiefSend
       .mutateAsync({
@@ -788,7 +786,6 @@ export function useChiefSurface(
     deliver,
     sendFailed,
     teamId,
-    retryGreetingStepId,
     mutations,
     reportChiefActionError,
     t,
@@ -814,31 +811,11 @@ export function useChiefSurface(
     deliver,
     sendFailed,
     teamId,
-    retryGreetingStepId,
     mutations,
     reportChiefActionError,
     t,
   };
 
-  const hasRetryGreeting = live && activeThread !== null && retryGreetingStepId != null;
-  const onRetryGreeting = useMemo(
-    () =>
-      hasRetryGreeting
-        ? () => {
-            const cur = actionsRef.current;
-            if (cur.activeThread === null || cur.retryGreetingStepId == null) return;
-            if (cur.mutations.chiefRetryGreeting.isPending) return;
-            cur.mutations.chiefRetryGreeting.mutate(
-              { threadId: cur.activeThread.id, stepId: cur.retryGreetingStepId },
-              {
-                onError: (e) =>
-                  void cur.reportChiefActionError(e, 'retry-greeting', '恢复失败，请重试。'),
-              },
-            );
-          }
-        : undefined,
-    [hasRetryGreeting],
-  );
   const onRewind = useMemo(
     () =>
       live
@@ -1035,7 +1012,6 @@ export function useChiefSurface(
       onBackToCoordinator,
       onSend,
       onRewind,
-      onRetryGreeting,
       onAnswerQuestion,
       onCancelQuestion,
       onWithdraw,
@@ -1055,7 +1031,6 @@ export function useChiefSurface(
       onBackToCoordinator,
       onSend,
       onRewind,
-      onRetryGreeting,
       onAnswerQuestion,
       onCancelQuestion,
       onWithdraw,

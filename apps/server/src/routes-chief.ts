@@ -41,7 +41,6 @@ import {
   getChiefThread,
   listChiefThreads,
   openProjectChannel,
-  retryProjectGreeting,
   rewindChiefThread,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
@@ -350,13 +349,6 @@ export function createChiefRoutes(ctx: AppContext) {
         );
       },
     )
-    .post('/api/teams/:id/chief/threads/:tid/retry-greeting/:stepId', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(
-        retryProjectGreeting(svc, teamId, c.req.param('tid'), c.req.param('stepId')),
-        201,
-      );
-    })
     .post('/api/teams/:id/chief/threads/:tid/rewind', zodJson(chiefRewindBodySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');

@@ -94,23 +94,6 @@ export function openProjectChannel(
   return { thread: chiefThreadView(deps, teamId, thread), created };
 }
 
-export function retryProjectGreeting(
-  deps: ChiefDeps,
-  teamId: string,
-  threadId: string,
-  _failedStepId: string,
-): ChiefThread {
-  const thread = getChiefThread(deps, threadId);
-  if (
-    !thread ||
-    thread.teamId !== teamId ||
-    thread.userId !== deps.user.id ||
-    isChiefSideThreadId(thread.id)
-  )
-    throw new HttpError(404, `chief thread ${threadId}`);
-  throw new HttpError(409, 'the initial greeting is no longer retryable');
-}
-
 function requireNoWaitingQuestion(db: Db, laterIds: string[]): void {
   if (laterIds.length === 0) return;
   const waiting = db

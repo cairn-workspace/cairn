@@ -206,7 +206,6 @@ describe('coordinator live streaming UX regressions', () => {
       pending: [],
       turnQueue: null,
       waitingRerun: null,
-      retryGreetingStepId: null,
     };
 
     const midTurn = mapChief(env, {

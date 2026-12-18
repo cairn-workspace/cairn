@@ -1,4 +1,4 @@
-import { isChannelGreetingPrompt, isChiefConversationId } from '@cairn/shared';
+import { isChiefConversationId } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { databaseIdentity } from '../db/identity.js';
 
@@ -38,8 +38,7 @@ function dbStore(db: Db, now: number): Map<string, RelayResponsivenessState> {
 
 function isUserChiefPrompt(prompt: string | null): boolean {
   if (prompt === null) return false;
-  if (/^\[wake:\w+\]/.test(prompt)) return false;
-  return !isChannelGreetingPrompt(prompt);
+  return !/^\[wake:\w+\]/.test(prompt);
 }
 
 function isInteractiveRunnerChiefStep(

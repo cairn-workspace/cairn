@@ -357,7 +357,6 @@ export interface ChiefConversationProps {
   onSend?: (text: string) => void | Promise<void>;
   onBlockedSend?: (() => void) | undefined;
   onRewind?: (messageId: string) => void | Promise<unknown>;
-  onRetryGreeting?: () => void;
   onWithdraw?: (messageId: string) => Promise<void>;
   unsent?: UnsentSends | undefined;
   onStop?: (messageId?: string) => void;
@@ -396,7 +395,6 @@ export const ChiefConversation = memo(function ChiefConversation({
   onSend,
   onBlockedSend,
   onRewind,
-  onRetryGreeting,
   onWithdraw,
   unsent,
   onStop,
@@ -819,7 +817,7 @@ export const ChiefConversation = memo(function ChiefConversation({
     if (latestUser != null && latestUser.i > latestError.i) return null;
     const key = String(latestError.item.id ?? latestError.i);
     if (key === dismissedFailure) return null;
-    const retry = latestUser == null ? onRetryGreeting : retryLastUser;
+    const retry = latestUser == null ? undefined : retryLastUser;
     return {
       key,
       id: latestError.item.id ?? null,
@@ -832,15 +830,7 @@ export const ChiefConversation = memo(function ChiefConversation({
             },
       retrying: retryingFailure === key,
     };
-  }, [
-    latestError,
-    latestUser,
-    dismissedFailure,
-    onRetryGreeting,
-    retryLastUser,
-    retryingFailure,
-    startRetry,
-  ]);
+  }, [latestError, latestUser, dismissedFailure, retryLastUser, retryingFailure, startRetry]);
   useEffect(() => {
     if (retryingFailure !== null && failure?.key !== retryingFailure) clearRetry(retryingFailure);
   }, [failure?.key, retryingFailure, clearRetry]);

@@ -216,7 +216,6 @@ export const chiefThreadSchema = z.object({
   activeRun: activeRunSchema,
   archived: z.boolean().optional(),
   lastTurnError: z.string().nullable().optional(),
-  retryGreetingStepId: recordId.nullable().optional(),
   pending: z.array(chiefPendingMessageSchema).optional(),
   turnRunning: z.boolean().optional(),
   waitingRerun: chiefWaitingRerunSchema.nullable().optional(),

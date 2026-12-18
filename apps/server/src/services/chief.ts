@@ -1,7 +1,6 @@
 export {
   existingProjectChannelThread,
   openProjectChannel,
-  retryProjectGreeting,
   rewindChiefThread,
 } from './chief/channels.js';
 export {

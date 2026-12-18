@@ -118,9 +118,10 @@ describe('a channel greeting shows one reply, not the model’s pre-tool narrati
     expect(robots(stream ?? []).map((item) => item.markdown)).toEqual([GREETING]);
   });
 
-  test('the greeting prompt echo does not change that', () => {
+  test('a stored greeting prompt echo is hidden and the greeting still renders as a normal reply', () => {
     const stream = channelStream(openingRows(true));
-    expect(robots(stream ?? []).map((item) => item.markdown)).toEqual([GREETING]);
+    expect((stream ?? []).some((item) => item.kind === 'user')).toBe(false);
+    expect(robots(stream ?? []).at(-1)?.markdown).toBe(GREETING);
   });
 
   test('chips stored before the greeting text open the channel instead of crashing the app', () => {

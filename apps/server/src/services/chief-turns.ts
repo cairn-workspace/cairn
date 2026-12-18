@@ -4,7 +4,6 @@ import {
   CHIEF_TURN_STOPPED_KIND,
   type ChiefPendingMessage,
   type ChiefTurnStoppedContent,
-  isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
   toolResultValue,
@@ -284,7 +283,7 @@ export function steerChiefMessage(
   requireUserMessage(deps.db, threadId, messageId);
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
-  if (running === undefined || isChannelGreetingPrompt(running.prompt)) return { steered: false };
+  if (running === undefined) return { steered: false };
   const waiting = live.find((row) => row.id !== running.id && stepOwners(row).includes(messageId));
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the

@@ -167,7 +167,6 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/chief/diagnostics',
   'POST /api/conversations/{id}/messages',
   'POST /api/teams/{id}/chief/threads/{tid}/rewind',
-  'POST /api/teams/{id}/chief/threads/{tid}/retry-greeting/{stepId}',
   'POST /api/teams/{id}/chief/threads/{tid}/questions/{requestId}/answer',
   'POST /api/teams/{id}/chief/threads/{tid}/questions/{requestId}/cancel',
   'POST /api/teams/{id}/chief/retro-proposals/{pid}/{decision}',

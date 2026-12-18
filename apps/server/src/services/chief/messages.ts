@@ -29,7 +29,6 @@ import {
 import { isValidTimezone } from '../schedules.js';
 import {
   directThreadMessagesSinceLastTurn,
-  dropUnstartedGreeting,
   getChiefThread,
   pickedProjectOf,
   promptWithPickedProject,
@@ -148,7 +147,6 @@ export function submitChiefMessage(
   try {
     deps.db.transaction(() => {
       claimClientMessage(deps.db, threadRow.id, body.clientMessageId);
-      dropUnstartedGreeting(deps.db, threadRow.id);
       deps.db
         .insert(chiefMessage)
         .values({

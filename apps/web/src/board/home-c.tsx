@@ -265,9 +265,8 @@ export function channelStream(
   stream: readonly ChiefStreamItem[],
   fallback: string,
   fresh: boolean,
-  recoverGreeting = false,
 ): ChiefStreamItem[] {
-  if (recoverGreeting || stream.some((item) => item.kind === 'user')) return [...stream];
+  if (stream.some((item) => item.kind === 'user')) return [...stream];
   const opening = stream.filter((item) => item.kind !== 'error');
   if (opening.length > 0) return opening;
   const failed = opening.length < stream.length;
@@ -922,13 +921,8 @@ export const HomeC = memo(function HomeC({
     () =>
       archived !== null
         ? (chiefData.stream ?? [])
-        : channelStream(
-            chiefData.stream ?? [],
-            channelGreeting,
-            surface.chiefFresh,
-            surface.onRetryGreeting !== undefined,
-          ),
-    [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
+        : channelStream(chiefData.stream ?? [], channelGreeting, surface.chiefFresh),
+    [chiefData.stream, archived, channelGreeting, surface.chiefFresh],
   );
   const [only, ...rest] = stream;
   const fallbackOnly =
@@ -2348,7 +2342,6 @@ export const HomeC = memo(function HomeC({
               onSend={resolvedOnSend}
               onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
               onRewind={archived === null ? surface.onRewind : undefined}
-              onRetryGreeting={archived === null ? surface.onRetryGreeting : undefined}
               onWithdraw={archived === null ? surface.onWithdraw : undefined}
               unsent={archived === null ? surface.unsent : undefined}
               onStop={archived === null ? surface.onStop : undefined}

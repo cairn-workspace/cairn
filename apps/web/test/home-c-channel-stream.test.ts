@@ -40,11 +40,6 @@ describe('a project channel conversation', () => {
     expect(shown).toEqual([{ kind: 'robot', markdown: FALLBACK, seconds: '' }]);
   });
 
-  it('a recoverable failed greeting stays visible instead of becoming a canned reply', () => {
-    const stream = [{ kind: 'error' as const, text: 'Connection error: EHOSTUNREACH' }];
-    expect(channelStream(stream, FALLBACK, false, true)).toEqual(stream);
-  });
-
   it('a channel with no greeting turn at all shows the fixed greeting when fresh', () => {
     expect(channelStream([], FALLBACK, true)).toEqual([
       { kind: 'robot', markdown: FALLBACK, seconds: '' },
@@ -87,6 +82,6 @@ describe('a project channel conversation', () => {
 
   it('never injects a synthetic fallback greeting once the owner has written in the channel', () => {
     const stream = mapChiefStream([{ id: 'u1', role: 'user', content: '你好', createdAt: 1 }]);
-    expect(channelStream(stream, FALLBACK, false, false)).toEqual(stream);
+    expect(channelStream(stream, FALLBACK, false)).toEqual(stream);
   });
 });

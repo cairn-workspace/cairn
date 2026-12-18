@@ -1,6 +1,5 @@
 import type { AgentRecord, ChiefGetResponse, ChiefTurnErrorContent } from '@cairn/shared';
 import {
-  CHANNEL_GREETING_OPEN,
   COORDINATOR_NOT_READY,
   chiefTurnErrorContentSchema,
   redactSecrets,
@@ -236,21 +235,6 @@ export function latestThreadTurnError(db: Db, threadId: string): ThreadTurnError
     };
   }
   return null;
-}
-
-export function dropUnstartedGreeting(db: Db, threadId: string): void {
-  // The greeting is queued as a coordinator input now; drop an unstarted one the same way the
-  // retired pending chief step used to be dropped.
-  db.delete(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.threadId, threadId),
-        eq(coordinatorInput.state, 'pending'),
-        sql`json_array_length(${coordinatorInput.ownerMessageIds}) = 0`,
-        like(coordinatorInput.content, `${PICKED_PROJECT_OPEN}%${CHANNEL_GREETING_OPEN}%`),
-      ),
-    )
-    .run();
 }
 
 export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): string | null {

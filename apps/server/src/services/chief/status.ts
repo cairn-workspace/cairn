@@ -368,7 +368,6 @@ export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): 
     ...record,
     archived: r.archivedAt !== null,
     lastTurnError: latest === undefined ? null : turnErrorOf(deps.db, latest.id),
-    retryGreetingStepId: null,
     orchestration: orchestrationOf(deps.db, latestOrchestrationStep(deps.db, r.id)),
   };
 }
