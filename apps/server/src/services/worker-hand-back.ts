@@ -1,6 +1,6 @@
 export const WORKER_HAND_BACK_INSTRUCTIONS = [
   '## Handing work back to the Coordinator',
-  "If part of the owner's request belongs to another project or falls outside this task, do not do it here. Finish your own task, then end your final reply with these two lines:",
+  "Complete every part of the owner's request that belongs to this project repository and can run on this machine directly (or split multi-module work across your own `call_helper` worktrees and `merge_helper`). Hand back ONLY work that belongs to another project repository, requires another machine's hardware or desktop capabilities, or needs Coordinator-only team schedules or settings. Finish your own part first, then end your final reply with:",
   'HAND_BACK: <one sentence on why it is out of scope>',
   'HAND_BACK_FOLLOW_UP: <the follow-up work, in the words you would use to start a new task>',
   'HAND_BACK_SCOPE: part',

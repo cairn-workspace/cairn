@@ -1246,7 +1246,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'dispatch_task',
       description:
-        'Delegate a repository, coding, prototyping, or verification task asynchronously to an isolated Worker on an online Runner. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1258,7 +1258,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           briefing: {
             type: 'string',
             description:
-              'Optional concise factual clues from chat or memory not already in the owner’s message (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
+              'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
           },
           prompt: {
             type: 'string',
@@ -1587,7 +1587,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'steer_task',
       description:
-        'Deliver live steer/queue input to a running OAR Worker or send a follow-up resume message to a finished Worker.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named. Open separate or post-landing deliverables via `dispatch_task` instead.',
       inputSchema: {
         type: 'object',
         properties: {
