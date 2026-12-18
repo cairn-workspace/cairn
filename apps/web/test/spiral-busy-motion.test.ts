@@ -22,13 +22,13 @@ describe('busy spiral motion has one look', () => {
     expect(rotating.map((f) => f.path.slice(SRC.length))).toEqual([]);
   });
 
-  test('every spiral drawing that takes `busy` renders the spiral-trace stroke', () => {
+  test('every spiral drawing that takes `busy` renders the traced stroke strip', () => {
     const spiralFiles = files.filter(
       ({ text }) => text.includes('BRAND_GLYPH') && /busy/.test(text) && text.includes('<path'),
     );
     expect(spiralFiles.length).toBeGreaterThan(0);
     for (const { path, text } of spiralFiles) {
-      expect(text, path).toContain('spiral-trace');
+      expect(text, path).toContain('<FrameStrip');
     }
   });
 });

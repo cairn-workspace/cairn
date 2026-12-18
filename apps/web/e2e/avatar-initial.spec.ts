@@ -75,10 +75,12 @@ test('the Coordinator shows the animated Cairn logo loader under the reply it is
   await page.goto('/app?scenario=chief-md');
   const replies = page.getByTestId('chief-stream').getByTestId('chief-msg');
   await expect(replies.last().getByTestId('logo-loader')).toHaveCount(1);
-  await expect(replies.last().getByTestId('logo-loader-stroke')).toHaveCount(2);
-  await expect(replies.last().getByTestId('logo-loader-stroke').first()).toHaveCSS(
+  const frames = replies.last().getByTestId('logo-loader-frames');
+  await expect(frames).toHaveCount(1);
+  await expect(frames.locator('.frame-strip-row')).toHaveCount(3);
+  await expect(frames.locator('.frame-strip-row').first()).toHaveCSS(
     'animation-name',
-    'logo-loader-tip',
+    'frame-strip-row-of-3',
   );
   await expect(replies.first().getByTestId('typing-dots')).toHaveCount(0);
 });
@@ -88,5 +90,5 @@ test('the logo loader stands still when the user prefers reduced motion', async 
   await page.goto('/app?scenario=chief-md');
   const loader = page.getByTestId('logo-loader').first();
   await expect(loader).toBeVisible();
-  await expect(loader.getByTestId('logo-loader-stroke').first()).toHaveCSS('animation-name', 'none');
+  await expect(loader.getByTestId('logo-loader-frames')).toBeHidden();
 });

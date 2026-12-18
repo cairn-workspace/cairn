@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/provider.js';
 import type { TVars } from '../../i18n/translate.js';
 import { LogoLoader } from '../logo-loader.js';
 import { Button } from '../ui/button.js';
+import { ShimmerText } from '../ui/shimmer-text.js';
 import { TraceChevron } from './trace-parts.js';
 
 export function useLiveSeconds(startedAt: number | null | undefined): number | null {
@@ -88,10 +89,9 @@ export function LiveRow({
   const [expanded, setExpanded] = useState(false);
   const [enterClass] = useState(() => (animateEnter ? 'reply-enter' : ''));
   const secs = useLiveSeconds(variant === 'chief' ? startedAt : null);
-  const labelCls = 'chat-streaming-label truncate shimmer motion-reduce:shimmer-none';
   const body = (
     <>
-      <span className={labelCls}>{t(label, labelVars)}</span>
+      <ShimmerText className="chat-streaming-label truncate">{t(label, labelVars)}</ShimmerText>
       {disclosure != null && <TraceChevron open={expanded} />}
     </>
   );
@@ -108,12 +108,12 @@ export function LiveRow({
       >
         <LogoLoader />
         {labelText.length > 0 && (
-          <span
+          <ShimmerText
             data-slot="live-activity"
-            className="min-w-0 truncate text-ui text-(--text-secondary) shimmer motion-reduce:shimmer-none"
+            className="min-w-0 truncate text-ui text-(--text-secondary)"
           >
             {labelText}
-          </span>
+          </ShimmerText>
         )}
         {elapsedText !== null && (
           <span

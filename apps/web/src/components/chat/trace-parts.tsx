@@ -5,6 +5,7 @@ import type { TFunc } from '../../i18n/translate.js';
 import { Disclosure } from '../disclosure.js';
 import { LogoLoader } from '../logo-loader.js';
 import { Button } from '../ui/button.js';
+import { ShimmerText } from '../ui/shimmer-text.js';
 
 export interface TraceCounts {
   setup: number;
@@ -35,9 +36,6 @@ const SUMMARY_BTN =
 
 const ROW_BTN =
   "chat-interaction flex h-9 min-h-9 w-full min-w-0 cursor-pointer justify-start gap-1.5 rounded-(--radius-mark) border-0 bg-transparent px-3 text-left font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
-
-export const RUNNING_VERB =
-  'data-running:[&_[data-trace-verb]]:shimmer motion-reduce:data-running:[&_[data-trace-verb]]:shimmer-none';
 
 const SUMMARY_PARTS = {
   past: {
@@ -133,10 +131,7 @@ export function TraceGroupSummary({
         </span>
       )}
       <span className="min-w-0 truncate" data-trace-summary="" title={summaryTitle}>
-        <span
-          key={running ? summaryTitle : undefined}
-          className={cn(running && 'text-swap shimmer motion-reduce:shimmer-none')}
-        >
+        <span key={running ? summaryTitle : undefined} className={cn(running && 'text-swap')}>
           {summary}
         </span>
       </span>
@@ -208,9 +203,15 @@ export function TraceRowButton({
 }) {
   const body = (
     <>
-      <span className="flex-none" data-trace-verb="">
-        {verb}
-      </span>
+      {typeof verb === 'string' ? (
+        <ShimmerText active={running} className="flex-none" data-trace-verb="">
+          {verb}
+        </ShimmerText>
+      ) : (
+        <span className="flex-none" data-trace-verb="">
+          {verb}
+        </span>
+      )}
       {target != null && (
         <span
           className={cn(
@@ -227,7 +228,7 @@ export function TraceRowButton({
       </span>
     </>
   );
-  const tone = cn(compact ? 'text-ui' : 'text-ui', RUNNING_VERB);
+  const tone = 'text-ui';
   if (onClick == null)
     return (
       <div

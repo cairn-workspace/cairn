@@ -36,10 +36,10 @@ describe('the Coordinator working row', () => {
     expect(html).toContain('aria-label="执行中…"');
     expect(html).toContain('data-testid="typing-dots"');
     expect(html).toContain('data-testid="logo-loader"');
-    expect(html).toContain('data-testid="logo-loader-stroke"');
+    expect(html).toContain('data-testid="logo-loader-frames"');
     expect(html).not.toContain('data-testid="typing-dot"');
     expect(html).toContain('data-slot="live-activity"');
-    expect(html).toMatch(/data-slot="live-activity"[^>]*class="[^"]*\bshimmer\b[^"]*\bmotion-reduce:shimmer-none\b/);
+    expect(html).toMatch(/data-slot="live-activity"[^>]*>执行中…<span[^>]*class="shimmer-band" data-text="执行中…"/);
     expect(html).toContain('data-slot="live-elapsed"');
     expect(textOf(html)).toContain('执行中…');
     expect(textOf(html)).toContain('1m 5s');
@@ -48,7 +48,7 @@ describe('the Coordinator working row', () => {
   test('omits the elapsed timer during the first 4 seconds of a turn', () => {
     const html = render({ kind: 'streaming', label: '正在思考…', startedAt: startedAgo(2_000) });
     expect(html).toContain('data-slot="live-activity"');
-    expect(html).toMatch(/data-slot="live-activity"[^>]*class="[^"]*\bshimmer\b[^"]*\bmotion-reduce:shimmer-none\b/);
+    expect(html).toMatch(/data-slot="live-activity"[^>]*>正在思考…<span[^>]*class="shimmer-band"/);
     expect(html).not.toContain('data-slot="live-elapsed"');
     expect(textOf(html)).toContain('正在思考…');
   });
@@ -71,9 +71,7 @@ describe('the Coordinator working row', () => {
 
   test('the /design.html logo loader tuner previews pair the active status text with shimmer', () => {
     const html = renderToStaticMarkup(createElement(LogoLoaderTuner));
-    expect(html).toMatch(/class="[^"]*\bshimmer\b[^"]*\bmotion-reduce:shimmer-none\b[^"]*">Thinking<\/span>/);
-    expect(html).toMatch(
-      /class="[^"]*\bshimmer\b[^"]*\bmotion-reduce:shimmer-none\b[^"]*">Checking worktree…<\/span>/,
-    );
+    expect(html).toMatch(/>Thinking<span[^>]*class="shimmer-band" data-text="Thinking"/);
+    expect(html).toMatch(/>Checking worktree…<span[^>]*class="shimmer-band" data-text="Checking worktree…"/);
   });
 });

@@ -1,5 +1,14 @@
 import { cn } from 'cn';
 import type { CSSProperties } from 'react';
+import {
+  cubicBezier,
+  frameCountFor,
+  frameMidpoints,
+  interpolateStops,
+  type StrokeLayer,
+  type StrokeStrip,
+} from '../lib/frame-strip.js';
+import { FrameStrip } from './frame-strip.js';
 
 export const LOGO_LOADER_PATHS = [
   'M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60',
@@ -101,29 +110,12 @@ export const LOGO_LOADER_PRESETS: readonly LogoLoaderPreset[] = [
   },
 ];
 
-function bezierY(p1x: number, p1y: number, p2x: number, p2y: number, t: number): number {
-  const cx = 3 * p1x;
-  const bx = 3 * (p2x - p1x) - cx;
-  const ax = 1 - cx - bx;
-  const cy = 3 * p1y;
-  const by = 3 * (p2y - p1y) - cy;
-  const ay = 1 - cy - by;
-  let x = t;
-  for (let i = 0; i < 6; i += 1) {
-    const dx = ((ax * x + bx) * x + cx) * x - t;
-    const slope = (3 * ax * x + 2 * bx) * x + cx;
-    if (Math.abs(slope) < 1e-6) break;
-    x = Math.min(1, Math.max(0, x - dx / slope));
-  }
-  return ((ay * x + by) * x + cy) * x;
-}
-
 function evalEase(t: number, name: string): number {
   const c = Math.min(1, Math.max(0, t));
   if (name === 'linear') return c;
-  if (name === 'ease-in-out') return bezierY(0.42, 0, 0.58, 1, c);
-  if (name === 'cubic-bezier(0.22, 1, 0.36, 1)') return bezierY(0.22, 1, 0.36, 1, c);
-  return bezierY(0.4, 0, 0.2, 1, c);
+  if (name === 'ease-in-out') return cubicBezier(0.42, 0, 0.58, 1)(c);
+  if (name === 'cubic-bezier(0.22, 1, 0.36, 1)') return cubicBezier(0.22, 1, 0.36, 1)(c);
+  return cubicBezier(0.4, 0, 0.2, 1)(c);
 }
 
 export interface CalligraphicStrokeFrame {
@@ -176,9 +168,13 @@ export function evalCalligraphicStroke(
   };
 }
 
+function secondStrokeDelayMs(c: LogoLoaderConfig): number {
+  return -Math.round((c.durationMs * (100 - c.phaseOffsetPct)) / 100);
+}
+
 export function logoLoaderCssVars(config: Partial<LogoLoaderConfig>): CSSProperties {
   const c = { ...DEFAULT_LOGO_LOADER_CONFIG, ...config };
-  const delayMs = -Math.round((c.durationMs * (100 - c.phaseOffsetPct)) / 100);
+  const delayMs = secondStrokeDelayMs(c);
   const dash = Math.round(c.dashRatio * 100);
   return {
     '--loader-dur': `${c.durationMs}ms`,
@@ -194,84 +190,120 @@ export function logoLoaderCssVars(config: Partial<LogoLoaderConfig>): CSSPropert
   } as CSSProperties;
 }
 
+type LoaderStop = readonly [
+  percent: number,
+  dashLength: number,
+  dashOffset: number,
+  opacity: number,
+];
+
+const LOGO_LOADER_KEYFRAMES: Record<'tail' | 'mid' | 'tip', readonly LoaderStop[]> = {
+  tail: [
+    [0, 0, 0, 0],
+    [4, 59.8, 0, 0.252],
+    [8, 84, 0, 0.424],
+    [16, 100, 0, 0.424],
+    [24, 85.4, -14.6, 0.424],
+    [32, 63.2, -36.8, 0.424],
+    [42, 45.6, -54.4, 0.424],
+    [52, 36.7, -63.3, 0.424],
+    [62, 32.9, -67.1, 0.424],
+    [72, 31.7, -68.3, 0.303],
+    [80, 31.5, -68.5, 0.101],
+    [84, 0, -100, 0],
+    [100, 0, -100, 0],
+  ],
+  mid: [
+    [0, 0, 0, 0],
+    [4, 46.4, -13.4, 0.424],
+    [8, 65.2, -18.8, 0.712],
+    [16, 77.6, -22.4, 0.712],
+    [24, 66.3, -33.7, 0.712],
+    [32, 49.1, -50.9, 0.712],
+    [42, 35.4, -64.6, 0.712],
+    [52, 28.5, -71.5, 0.712],
+    [62, 25.6, -74.4, 0.712],
+    [72, 24.6, -75.4, 0.509],
+    [80, 24.4, -75.6, 0.17],
+    [84, 0, -100, 0],
+    [100, 0, -100, 0],
+  ],
+  tip: [
+    [0, 0, 0, 0],
+    [4, 29.2, -30.6, 0.595],
+    [8, 41, -43, 1],
+    [16, 48.8, -51.2, 1],
+    [24, 41.7, -58.3, 1],
+    [32, 30.9, -69.1, 1],
+    [42, 22.3, -77.7, 1],
+    [52, 17.9, -82.1, 1],
+    [62, 16.1, -83.9, 1],
+    [72, 15.5, -84.5, 0.714],
+    [80, 15.4, -84.6, 0.238],
+    [84, 0, -100, 0],
+    [100, 0, -100, 0],
+  ],
+};
+
+function loaderLayers(path: number, percent: number): StrokeLayer[] {
+  return (['tail', 'mid', 'tip'] as const).map((layer) => {
+    const [dasharray = 0, dashoffset = 0, opacity = 0] = interpolateStops(
+      LOGO_LOADER_KEYFRAMES[layer],
+      percent,
+    );
+    return { path, dasharray, dashoffset, opacity };
+  });
+}
+
+const SECOND_STROKE_LEAD_PCT =
+  (-secondStrokeDelayMs(DEFAULT_LOGO_LOADER_CONFIG) / DEFAULT_LOGO_LOADER_CONFIG.durationMs) * 100;
+
+const LOGO_LOADER_STRIP: StrokeStrip = {
+  paths: LOGO_LOADER_PATHS,
+  strokeWidth: DEFAULT_LOGO_LOADER_CONFIG.strokeWidth,
+  pathLength: 100,
+  frames: frameMidpoints(frameCountFor(DEFAULT_LOGO_LOADER_CONFIG.durationMs)).map((percent) => [
+    ...loaderLayers(0, percent),
+    ...loaderLayers(1, (percent + SECOND_STROKE_LEAD_PCT) % 100),
+  ]),
+};
+
+const LOGO_LOADER_MOTION = (
+  <FrameStrip
+    data-testid="logo-loader-frames"
+    strip={LOGO_LOADER_STRIP}
+    durationMs={DEFAULT_LOGO_LOADER_CONFIG.durationMs}
+  />
+);
+
 export function LogoLoader({
-  config,
-  sizePx,
-  paused = false,
-  reducedMotion = false,
+  sizePx = DEFAULT_LOGO_LOADER_CONFIG.sizePx,
   className,
-  style,
 }: {
-  config?: Partial<LogoLoaderConfig>;
   sizePx?: number;
-  paused?: boolean;
-  reducedMotion?: boolean;
   className?: string;
-  style?: CSSProperties;
 }) {
-  const merged: LogoLoaderConfig = {
-    ...DEFAULT_LOGO_LOADER_CONFIG,
-    ...config,
-    ...(sizePx !== undefined ? { sizePx } : {}),
-  };
-  const vars = logoLoaderCssVars(merged);
   return (
-    <svg
+    <span
       aria-hidden="true"
       data-testid="logo-loader"
-      data-loader-ink={merged.inkStyle}
-      data-paused={paused ? 'true' : undefined}
-      data-reduced-motion={reducedMotion ? 'true' : undefined}
-      viewBox="0 0 100 100"
-      width={merged.sizePx}
-      height={merged.sizePx}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ ...vars, ...style }}
-      className={cn('cairn-logo-loader block flex-none text-(--text-secondary)', className)}
+      className={cn('frame-strip-box block flex-none text-(--text-secondary)', className)}
+      style={{ width: sizePx, height: sizePx }}
     >
-      <path className="cairn-logo-loader-base" d={LOGO_LOADER_PATHS[0]} />
-      <path className="cairn-logo-loader-base" d={LOGO_LOADER_PATHS[1]} />
-      <path
-        data-loader-layer="tail"
-        className="cairn-logo-loader-fg cairn-logo-loader-tail"
-        d={LOGO_LOADER_PATHS[0]}
-        pathLength={100}
-      />
-      <path
-        data-loader-layer="mid"
-        className="cairn-logo-loader-fg cairn-logo-loader-mid"
-        d={LOGO_LOADER_PATHS[0]}
-        pathLength={100}
-      />
-      <path
-        data-testid="logo-loader-stroke"
-        data-loader-layer="tip"
-        className="cairn-logo-loader-fg cairn-logo-loader-tip"
-        d={LOGO_LOADER_PATHS[0]}
-        pathLength={100}
-      />
-      <path
-        data-loader-layer="tail"
-        className="cairn-logo-loader-fg cairn-logo-loader-tail cairn-logo-loader-s2"
-        d={LOGO_LOADER_PATHS[1]}
-        pathLength={100}
-      />
-      <path
-        data-loader-layer="mid"
-        className="cairn-logo-loader-fg cairn-logo-loader-mid cairn-logo-loader-s2"
-        d={LOGO_LOADER_PATHS[1]}
-        pathLength={100}
-      />
-      <path
-        data-testid="logo-loader-stroke"
-        data-loader-layer="tip"
-        className="cairn-logo-loader-fg cairn-logo-loader-tip cairn-logo-loader-s2"
-        d={LOGO_LOADER_PATHS[1]}
-        pathLength={100}
-      />
-    </svg>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 100"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={DEFAULT_LOGO_LOADER_CONFIG.strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="cairn-logo-loader-base absolute inset-0 size-full"
+      >
+        <path d={LOGO_LOADER_PATHS[0]} />
+        <path d={LOGO_LOADER_PATHS[1]} />
+      </svg>
+      {LOGO_LOADER_MOTION}
+    </span>
   );
 }

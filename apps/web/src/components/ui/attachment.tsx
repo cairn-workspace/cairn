@@ -3,8 +3,14 @@ import { useRender } from '@base-ui/react/use-render';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import type * as React from 'react';
+import { createContext, useContext } from 'react';
 
 import { Button } from '@/components/ui/button.js';
+import { ShimmerText } from '@/components/ui/shimmer-text.js';
+
+type AttachmentState = 'idle' | 'uploading' | 'processing' | 'error' | 'done';
+
+const AttachmentStateContext = createContext<AttachmentState>('done');
 
 const attachmentVariants = cva(
   'group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-(--radius-card) border bg-card text-card-foreground transition-colors focus-within:ring-1 focus-within:ring-ring/50 has-[>a,>button]:hover:bg-muted/50 data-[state=error]:border-destructive/30 data-[state=idle]:border-dashed',
@@ -32,17 +38,19 @@ function Attachment({
   ...props
 }: React.ComponentProps<'div'> &
   VariantProps<typeof attachmentVariants> & {
-    state?: 'idle' | 'uploading' | 'processing' | 'error' | 'done';
+    state?: AttachmentState;
   }) {
   return (
-    <div
-      data-slot="attachment"
-      data-state={state}
-      data-size={size}
-      data-orientation={orientation}
-      className={cn(attachmentVariants({ size, orientation }), className)}
-      {...props}
-    />
+    <AttachmentStateContext.Provider value={state}>
+      <div
+        data-slot="attachment"
+        data-state={state}
+        data-size={size}
+        data-orientation={orientation}
+        className={cn(attachmentVariants({ size, orientation }), className)}
+        {...props}
+      />
+    </AttachmentStateContext.Provider>
   );
 }
 
@@ -90,14 +98,13 @@ function AttachmentContent({ className, ...props }: React.ComponentProps<'div'>)
   );
 }
 
-function AttachmentTitle({ className, ...props }: React.ComponentProps<'span'>) {
+function AttachmentTitle({ className, ...props }: React.ComponentProps<typeof ShimmerText>) {
+  const state = useContext(AttachmentStateContext);
   return (
-    <span
+    <ShimmerText
       data-slot="attachment-title"
-      className={cn(
-        'block max-w-full min-w-0 truncate font-medium group-data-[state=processing]/attachment:shimmer group-data-[state=uploading]/attachment:shimmer',
-        className,
-      )}
+      active={state === 'processing' || state === 'uploading'}
+      className={cn('block max-w-full min-w-0 truncate font-medium', className)}
       {...props}
     />
   );

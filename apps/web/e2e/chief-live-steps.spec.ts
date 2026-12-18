@@ -26,12 +26,70 @@ test('the working row shows the animated Cairn logo loader with concise live sta
   await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
 });
 
+const WEBKIT_WHOLE_LAYER_PX = 4096;
+const RETINA_AT_200_PERCENT_ZOOM = 2 * 2;
+
+test('while the Coordinator thinks, every looping animation moves only transform or opacity on a layer WebKit paints whole', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=chief-draft');
+  const dots = page.getByTestId('chief-stream').getByTestId('typing-dots');
+  await expect(dots.getByTestId('logo-loader')).toHaveCount(1);
+  await expect(dots.locator('[data-slot="live-activity"]')).toHaveCount(1);
+  const properties = await page.evaluate(() => [
+    ...new Set(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity)
+        .flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes())
+        .flatMap((frame) => Object.keys(frame))
+        .filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)),
+    ),
+  ]);
+  expect(properties).toContain('transform');
+  expect(properties.filter((key) => key !== 'transform' && key !== 'opacity')).toEqual([]);
+  const widestLoopingLayer = await page.evaluate(() =>
+    Math.max(
+      ...document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity)
+        .map((animation) => (animation.effect as KeyframeEffect).target?.getBoundingClientRect().width ?? 0),
+    ),
+  );
+  expect(widestLoopingLayer).toBeLessThanOrEqual(WEBKIT_WHOLE_LAYER_PX / RETINA_AT_200_PERCENT_ZOOM);
+});
+
+test('looping animations pause while the window is in the background and resume on focus', async ({ page }) => {
+  await page.goto('/app?scenario=chief-draft');
+  await expect(page.getByTestId('chief-stream').getByTestId('typing-dots')).toBeVisible();
+  const playStates = () =>
+    page.evaluate(() => [
+      ...new Set(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity)
+          .map((animation) => animation.playState),
+      ),
+    ]);
+  await expect.poll(playStates).toEqual(['running']);
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
+  });
+  await expect.poll(playStates).toEqual(['paused']);
+  await page.evaluate(() => {
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(playStates).toEqual(['running']);
+});
+
 test('a running task word carries the spinner ring and inline Running status without duplicating the started task', async ({
   page,
 }) => {
   await page.goto('/app?scenario=chief-draft');
   const stream = page.getByTestId('chief-stream');
-  const word = stream.locator('a[data-slot="task-mention"]').filter({ has: page.locator('svg[data-glyph="working"]') });
+  const word = stream.locator('a[data-slot="task-mention"]').filter({ has: page.locator('[data-glyph="working"]') });
   await expect(word).toHaveCount(1);
   await expect(word.locator('[data-slot="task-mention-status"]')).toHaveText('Running');
   await expect(word).toHaveAccessibleName(/Running/);

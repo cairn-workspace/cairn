@@ -15,12 +15,14 @@ applyLocaleLang(readStoredLocale(bootStorage));
 trackPointerFocus();
 armBootSearchShortcut();
 
-function syncPageHidden(): void {
-  document.documentElement.dataset.pageHidden =
-    document.visibilityState === 'hidden' ? 'true' : 'false';
+function syncPageIdle(): void {
+  const idle = document.visibilityState === 'hidden' || !document.hasFocus();
+  document.documentElement.dataset.pageIdle = idle ? 'true' : 'false';
 }
-syncPageHidden();
-document.addEventListener('visibilitychange', syncPageHidden);
+syncPageIdle();
+document.addEventListener('visibilitychange', syncPageIdle);
+window.addEventListener('focus', syncPageIdle);
+window.addEventListener('blur', syncPageIdle);
 
 const container = document.getElementById('root');
 if (container == null) {

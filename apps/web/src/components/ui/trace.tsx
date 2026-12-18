@@ -1,11 +1,17 @@
 import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type * as React from 'react';
+import { createContext, useContext } from 'react';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible.js';
+import { ShimmerText } from '@/components/ui/shimmer-text.js';
+
+type TraceStatus = 'running' | 'error' | 'pending';
+
+const TraceStatusContext = createContext<TraceStatus | undefined>(undefined);
 
 function Trace({ className, ...props }: React.ComponentProps<'div'>) {
   return (
@@ -25,18 +31,20 @@ function TraceLine({
   status,
   ...props
 }: React.ComponentProps<'span'> & {
-  status?: 'running' | 'error' | 'pending';
+  status?: TraceStatus;
 }) {
   return (
-    <span
-      data-slot="trace-line"
-      data-status={status}
-      className={cn(
-        'flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=running]:*:data-[slot=trace-title]:shimmer',
-        className,
-      )}
-      {...props}
-    />
+    <TraceStatusContext.Provider value={status}>
+      <span
+        data-slot="trace-line"
+        data-status={status}
+        className={cn(
+          'flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive',
+          className,
+        )}
+        {...props}
+      />
+    </TraceStatusContext.Provider>
   );
 }
 
@@ -54,13 +62,24 @@ function TraceIcon({ className, ...props }: React.ComponentProps<'span'>) {
   );
 }
 
-function TraceTitle({ className, ...props }: React.ComponentProps<'span'>) {
+function TraceTitle({ className, children, ...props }: React.ComponentProps<'span'>) {
+  const status = useContext(TraceStatusContext);
+  const titleClassName = cn('min-w-0 truncate', className);
+  if (typeof children !== 'string')
+    return (
+      <span data-slot="trace-title" className={titleClassName} {...props}>
+        {children}
+      </span>
+    );
   return (
-    <span
+    <ShimmerText
       data-slot="trace-title"
-      className={cn('min-w-0 truncate motion-reduce:shimmer-none', className)}
+      active={status === 'running'}
+      className={titleClassName}
       {...props}
-    />
+    >
+      {children}
+    </ShimmerText>
   );
 }
 

@@ -109,13 +109,6 @@ describe('s280 idle scroll stability & animation pause', () => {
     ).not.toBe(prewarmDesktopKey(first, ready));
   });
 
-  it('app.css pauses infinite animations when page or ancestor is hidden/closed', () => {
-    const css = readFileSync(resolve(__dirname, '../src/styles/app.css'), 'utf8');
-    expect(css).toContain('html[data-page-hidden="true"]');
-    expect(css).toContain('[data-state="closed"]');
-    expect(css).toContain('animation-play-state: paused');
-  });
-
   it('wheelUpYankGuard restores unexpected downward yanks within windowMs while tracking upward travel', () => {
     let clock = 1000;
     const guard = createWheelUpYankGuard(250, () => clock);

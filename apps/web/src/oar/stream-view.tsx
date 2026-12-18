@@ -22,6 +22,7 @@ import { BARE_MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/mess
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { Message, MessageContent } from '../components/ui/message.js';
+import { ShimmerText } from '../components/ui/shimmer-text.js';
 import {
   Trace,
   TraceCollapsible,
@@ -501,7 +502,7 @@ const ToolRow = memo(function ToolRow({ input }: { input: unknown }) {
       onOpenChange={handleOpenChange}
       title={
         <span className="inline-flex min-w-0 items-baseline gap-1.5">
-          <span>{t(running ? '正在调用' : '调用了')}</span>
+          <ShimmerText active={running}>{t(running ? '正在调用' : '调用了')}</ShimmerText>
           <span className="min-w-0 truncate font-medium text-foreground">{name}</span>
         </span>
       }

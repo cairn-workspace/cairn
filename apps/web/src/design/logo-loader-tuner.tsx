@@ -10,6 +10,7 @@ import {
 } from '../components/logo-loader.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
+import { ShimmerText } from '../components/ui/shimmer-text.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 
 const SPEEDS = [0.2, 0.5, 1, 1.5] as const;
@@ -410,15 +411,12 @@ export function LogoLoaderTuner() {
               />
               {showStatusText && (
                 <>
-                  <span
-                    className={
-                      paused || reducedMotion
-                        ? 'text-ui text-(--text-secondary)'
-                        : 'text-ui text-(--text-secondary) shimmer motion-reduce:shimmer-none'
-                    }
+                  <ShimmerText
+                    active={!paused && !reducedMotion}
+                    className="text-ui text-(--text-secondary)"
                   >
                     Thinking
-                  </span>
+                  </ShimmerText>
                   <span className="tabular-nums text-caption text-content-secondary">· 8s</span>
                 </>
               )}
@@ -436,11 +434,7 @@ export function LogoLoaderTuner() {
               paused={paused}
               reducedMotion={reducedMotion}
             />
-            <span
-              className={paused || reducedMotion ? undefined : 'shimmer motion-reduce:shimmer-none'}
-            >
-              Checking worktree…
-            </span>
+            <ShimmerText active={!paused && !reducedMotion}>Checking worktree…</ShimmerText>
           </div>
         </div>
 

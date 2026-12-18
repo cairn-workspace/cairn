@@ -11,6 +11,7 @@ import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { MachineIcon, useMachineNameOf } from '../components/machine-label.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { Separator } from '../components/ui/separator.js';
+import { ShimmerText } from '../components/ui/shimmer-text.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
 import type { Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -253,14 +254,9 @@ export function TaskHoverCardBody({
             )}
           >
             {statusGlyph}
-            <span
-              className={cn(
-                'truncate leading-none',
-                running && 'shimmer motion-reduce:shimmer-none',
-              )}
-            >
+            <ShimmerText active={running} className="truncate leading-none">
               {t(status.word)}
-            </span>
+            </ShimmerText>
           </span>
         ) : (
           <span />

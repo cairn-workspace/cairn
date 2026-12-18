@@ -12,7 +12,7 @@ Ceilings in `budgets.json` are today's measured level plus the margin needed to 
 | Long frames while a reply streams | `stream.loafOver50`, `.loafMaxMs`, `.framesOver50` | 8, 250 ms, 12 | 0-1, 0-57 ms, 0 | 0, 50 ms, 0 | Long Animation Frames over 50 ms and rAF gaps over 50 ms across the think-reply and tools-heavy replays. |
 | Long frames while scrolling 1200 messages | `scroll.loafOver50`, `.loafMaxMs`, `.framesOver50` | 10, 400 ms, 8 | 1-7, 55-180 ms, 0-3 | 0, 50 ms, 0 | 90 wheel steps up through paged history, 40 back down. |
 | Idle CPU, nothing changing | `idleCpu.settled.treePercent` / `.mainThreadPercent` | 8 % / 4 % | 3.1-3.7 % / 1.3-2.0 % | about 0 % | Whole browser process tree (one core = 100 %) and renderer main thread over 6 s. |
-| Idle CPU, waiting for a reply | `idleCpu.waiting.treePercent` / `.mainThreadPercent` | 25 % / 12 % | 12.8-14.5 % / 3.7-7.7 % | about 0 % | The thinking row animates while nothing arrives. This is the known shimmer plus logo loader cost, waiting for its fix. |
+| Idle CPU, waiting for a reply | `idleCpu.waiting.treePercent` / `.mainThreadPercent` | 16 % / 5 % | 13.0-13.8 % / 3.1-3.4 % (dev box; the old loops measured 15.0-16.6 % / 3.5-4.1 % there) | about 0 % | The thinking row animates while nothing arrives. Its loops now move only `transform`/`opacity` on narrow layers and pause when the window is hidden or unfocused; `e2e/chief-live-steps.spec.ts` fails if a main-thread loop comes back. What headless Chromium still spends is compositing every frame in software while any loop runs, so this ceiling alone barely separates the old loops from the new ones. In WebKit the same page fell from 51.7 % to 4.8 % (Mac mini, `top`). |
 | JS heap after GC, 1200 messages | `memory.heapMb` | 40 MB | 19.4 MB | well under 60 MB total | Retained JS after a forced collection, after scrolling the whole history. |
 | Browser process tree PSS | `memory.pssMb` | 450 MB | 180-312 MB | 60 MB | Proportional memory of every browser process; headless Chromium on Linux, so compare trends, not the absolute value. |
 | Initial JavaScript, gzipped | `initialJsGzipKb` | 480 KB | 450.6 KB | smaller | Entry plus every preloaded chunk in `index.html`. Replaces Gate 7's entry check, which measured a 2.2 KB bootstrap chunk. |
@@ -34,7 +34,6 @@ A replay is flicker-free when it produces none of these, counted by `probes.ts`:
 
 - First send in an empty conversation: the composer remounts, the transcript shifts (CLS 0.08-0.19) and the context meter placeholder flashes. Ceiling `cls.first-send-empty` 0.35.
 - Scrolling up through a long history shifts the page by CLS about 16 (rows are `content-visibility: auto` with an estimated height). Ceiling `scroll.cls` 30.
-- Waiting for a reply costs 13-14 % of a core while idle (see above).
 - The typing row is remounted when a reply lands (`remount typing-dots`, `remount chief-msg|...`), every replay.
 
 ## Signals tried

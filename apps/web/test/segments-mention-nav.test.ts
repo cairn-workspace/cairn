@@ -104,7 +104,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
     );
     expect(markup).not.toContain('mention-chip');
     expect(markup).toMatch(/<a [^>]*aria-label="Export the report as CSV，执行中"/);
-    expect(markup).toMatch(/<svg [^>]*data-glyph="working"/);
+    expect(markup).toMatch(/<span [^>]*data-glyph="working"/);
   });
 
   test('the status glyph carries the same status name as its task link', () => {
@@ -113,7 +113,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       new Map([['t7', { phase: 'done', seq: 7, title: 'Export the report as CSV' }]]),
     );
     expect(markup).toMatch(/<a [^>]*aria-label="Export the report as CSV，已完成"/);
-    expect(markup).toMatch(/<svg [^>]*data-glyph="done"[^>]*role="img"[^>]*aria-label="已完成"/);
+    expect(markup).toMatch(/<span [^>]*data-glyph="done"[^>]*role="img"[^>]*aria-label="已完成"/);
   });
 
   test('a link label that is not a bare number keeps the words its author chose', () => {
@@ -130,7 +130,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       KNOWN,
     );
     expect(boldLink).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=t7"/);
-    expect(boldLink).toMatch(/<svg [^>]*data-glyph="working"/);
+    expect(boldLink).toMatch(/<span [^>]*data-glyph="working"/);
 
     const boldNumber = page(
       createElement(ChatMarkdown, { text: '查看 **任务 #7** 进展。' }),
