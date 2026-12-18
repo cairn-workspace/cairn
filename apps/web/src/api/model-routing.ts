@@ -1,4 +1,5 @@
 import {
+  isAcpProviderId,
   OAR_MANAGED_HARNESSES,
   type ProviderRecord,
   ROUTE_USES,
@@ -124,7 +125,12 @@ function ruleState(
 ): { broken: boolean; fix?: RuleRepair } {
   if (target?.unavailable === true)
     return { broken: true, fix: { kind: 'provider', item: target.id, name: target.name } };
-  if (target === undefined && !SUBSCRIPTION_RUNTIMES.has(provider))
+  if (
+    target === undefined &&
+    !SUBSCRIPTION_RUNTIMES.has(provider) &&
+    provider !== 'acp' &&
+    !isAcpProviderId(provider)
+  )
     return { broken: true, fix: { kind: 'provider' } };
   return { broken: false };
 }
