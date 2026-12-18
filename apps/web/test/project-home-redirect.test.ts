@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { advancedRouteSync } from '../src/board/work-panel.js';
+import { legacyPanelRedirect } from '../src/board/work-panel.js';
 import { ProjectHomeRedirect } from '../src/pages/project-redirect.js';
 
 const route = vi.hoisted(() => ({ id: 'project-1' as string | undefined, search: '' }));
@@ -22,7 +22,7 @@ beforeEach(() => {
   route.search = '';
 });
 
-test('a scheduled project tab is kept and opens Advanced schedules', () => {
+test('a scheduled project tab is kept and opens the Details schedules page', () => {
   route.search = '?scenario=home-c&tab=scheduled';
   expect(redirectTarget()).toEqual({
     pathname: '/app',
@@ -30,20 +30,20 @@ test('a scheduled project tab is kept and opens Advanced schedules', () => {
       scenario: 'home-c',
       project: 'project-1',
       chat: '1',
-      pane: 'memory',
+      pane: 'tasks',
       tab: 'scheduled',
     },
   });
 });
 
-test('the top-level schedules redirect opens Advanced schedules with tab preserved', () => {
+test('the top-level schedules redirect opens the Details schedules page with tab preserved', () => {
   route.id = undefined;
   route.search = '?scenario=home-c';
   expect(redirectTarget({ tab: 'scheduled' })).toEqual({
     pathname: '/app',
     params: {
       scenario: 'home-c',
-      pane: 'memory',
+      pane: 'tasks',
       tab: 'scheduled',
     },
   });
@@ -60,58 +60,31 @@ test('an unknown project tab is normalized back to the conversation', () => {
 test('top-level schedules redirect drops stale task selection while preserving tab=scheduled', () => {
   route.id = undefined;
   route.search = '?scenario=home-c&task=todo-1&pane=tasks';
-  expect(redirectTarget({ pane: 'memory', tab: 'scheduled' })).toEqual({
+  expect(redirectTarget({ tab: 'scheduled' })).toEqual({
     pathname: '/app',
     params: {
       scenario: 'home-c',
-      pane: 'memory',
+      pane: 'tasks',
       tab: 'scheduled',
     },
   });
 });
 
-test('advancedRouteSync canonicalizes bare tab=scheduled and resolves memories vs scheduled conflicts', () => {
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('tab=scheduled'),
-      activePane: 'memory',
-    }),
-  ).toEqual({ kind: 'schedules', syncUrl: true });
-
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('pane=tasks&tab=scheduled'),
-      activePane: 'tasks',
-    }),
-  ).toEqual({ kind: 'schedules', syncUrl: true });
-
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('pane=memory&tab=scheduled'),
-      activePane: 'memory',
-    }),
-  ).toEqual({ kind: 'schedules', syncUrl: false });
-
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('pane=memory&tab=scheduled&memories=1'),
-      activePane: 'memory',
-    }),
-  ).toEqual({ kind: 'memory-detail', syncUrl: true });
-
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('memories=1'),
-      activePane: 'memory',
-    }),
-  ).toEqual({ kind: 'memory-detail', syncUrl: true });
-
-  expect(
-    advancedRouteSync({
-      searchParams: new URLSearchParams('pane=memory'),
-      activePane: 'memory',
-    }),
-  ).toEqual({ kind: 'none', syncUrl: false });
+test.each([
+  ['pane=memory&tab=scheduled', 'pane=tasks&tab=scheduled'],
+  ['tab=scheduled', 'tab=scheduled&pane=tasks'],
+  ['pane=memory&tab=scheduled&memories=1&memoryId=m1', 'pane=tasks&tab=scheduled'],
+  ['memories=1', 'memories=1&pane=memory'],
+  ['pane=tasks&memoryId=m1', 'pane=memory&memoryId=m1'],
+  ['pane=trace', 'pane=tasks'],
+  ['pane=tasks&trace=1&run=r1&step=s1', 'pane=tasks'],
+  ['scenario=home-c&pane=made', null],
+  ['pane=memory', null],
+  ['pane=tasks&tab=scheduled', null],
+  ['thread=t1&pane=memory&tab=scheduled', null],
+])('an old Advanced link %s lands on its new home', (search, expected) => {
+  const next = legacyPanelRedirect(new URLSearchParams(search));
+  expect(next === null ? null : next.toString()).toEqual(expected);
 });
 
 test('opening another project drops the previous conversation task and memory params', () => {

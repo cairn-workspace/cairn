@@ -6,14 +6,12 @@ import {
   ListChecks,
   type LucideIcon,
   PackageCheck,
-  ScrollText,
 } from 'lucide-react';
 import { releaseInlineArtifact } from './artifact/inline-artifact.js';
 import { releaseBrowserPaneResources } from './browser-pane.js';
 
 export interface SidePanelAvailabilityContext {
   hasBrowser: boolean;
-  hasTrace: boolean;
   hasFiles: boolean;
 }
 
@@ -24,7 +22,6 @@ export interface SidePanelLifecycleContext {
   onOpenBrowser?: () => void;
   onReleaseBrowserLease?: (teamId: string, computerId: string, leaseId: string) => void;
   onReleaseFile?: (key: string) => void;
-  onReleaseTrace?: () => void;
   onReleaseMemory?: () => void;
 }
 
@@ -80,16 +77,6 @@ export const SIDE_PANEL_PANES = {
     available: () => true,
     open: () => {},
     release: () => {},
-  },
-  trace: {
-    label: '运行记录',
-    shortcut: 'L',
-    icon: ScrollText,
-    phoneTab: true,
-    launchable: true,
-    available: (ctx) => ctx.hasTrace,
-    open: () => {},
-    release: (ctx) => ctx.onReleaseTrace?.(),
   },
   memory: {
     label: '记忆',

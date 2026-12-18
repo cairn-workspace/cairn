@@ -111,7 +111,7 @@ test('quoted task title in a reply and ?thread= deep link both open that Worker 
   await expect(streamView).toBeVisible();
   await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
 
-  await page.goto(`/app?pane=memory&tab=scheduled&thread=${issueTask.id}`);
+  await page.goto(`/app?pane=tasks&tab=scheduled&thread=${issueTask.id}`);
   await expect(streamView).toBeVisible();
   await expect(streamView).toHaveAttribute('data-session-id', 'worker-sess-issue-31');
 

@@ -1,17 +1,35 @@
-import { Archive, Ellipsis, FolderMinus, Pencil, Settings2 } from 'lucide-react';
+import type { PatchProjectBody, ProjectColor, ProjectIcon } from '@cairn/shared';
+import {
+  Archive,
+  Check,
+  Ellipsis,
+  FolderMinus,
+  FolderPlus,
+  Folders,
+  Image,
+  Pencil,
+  Settings2,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
-import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
+import {
+  KeyedMenuContent,
+  KeyedMenuItem,
+  KeyedMenuSubContent,
+  KeyedMenuSubTrigger,
+} from '../components/menu-keys.js';
 import { SIDEBAR_ROW_ACTION } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuSeparator,
+  DropdownMenuSub,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
+import { ProjectIconGrid } from './project-icon-picker.js';
 
 const NAME_FORM = 'sidebar-name-form';
 
@@ -20,7 +38,7 @@ export const SIDEBAR_MENU_CLS = 'w-auto min-w-42';
 
 export const SIDEBAR_MENU_ITEM_CLS = 'whitespace-nowrap';
 
-function _NameDialog({
+function NameDialog({
   open,
   title,
   label,
@@ -142,39 +160,151 @@ function RowMenuContent({ children }: { children: ReactNode }) {
   );
 }
 
-// A project row's trailing `•••` (Rex's row control, C3): rename in place (C53), project settings and archive. Moving to a
-// group stays in the drawer's 高级 tab.
+export function useNewGroupDialog(conversationKey: string | null) {
+  const [open, setOpen] = useState(false);
+  const [seenKey, setSeenKey] = useState(conversationKey);
+  if (seenKey !== conversationKey) {
+    setSeenKey(conversationKey);
+    setOpen(false);
+  }
+  return [open, setOpen] as const;
+}
+
+// A project row's trailing `•••` (Rex's row control, C3): rename in place (C53), icon, group, project settings and
+// archive.
 export function SidebarProjectMenu({
   name,
+  icon,
+  color,
+  group,
+  groupNames,
+  conversationKey,
   onRename,
+  onIcon,
+  onMove,
   onSettings,
   onArchive,
 }: {
   name: string;
+  icon: ProjectIcon | null | undefined;
+  color: ProjectColor | null | undefined;
+  group: string | null;
+  groupNames: readonly string[];
+  conversationKey: string | null;
   onRename: () => void;
+  onIcon: (patch: Pick<PatchProjectBody, 'icon' | 'color'>) => void;
+  onMove: (group: string | null) => void;
   onSettings: () => void;
   onArchive: () => void;
 }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useNewGroupDialog(conversationKey);
   return (
-    <DropdownMenu>
-      <RowMenuTrigger label={t('{name} 的菜单', { name })} testId="sidebar-project-menu" />
-      <RowMenuContent>
-        <KeyedMenuItem shortcut="R" className={SIDEBAR_MENU_ITEM_CLS} onClick={onRename}>
-          <Pencil />
-          {t('重命名')}
-        </KeyedMenuItem>
-        <KeyedMenuItem shortcut="S" className={SIDEBAR_MENU_ITEM_CLS} onClick={onSettings}>
-          <Settings2 />
-          {t('项目设置')}
-        </KeyedMenuItem>
-        <DropdownMenuSeparator />
-        <KeyedMenuItem shortcut="A" className={SIDEBAR_MENU_ITEM_CLS} onClick={onArchive}>
-          <Archive />
-          {t('归档')}
-        </KeyedMenuItem>
-      </RowMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <RowMenuTrigger label={t('{name} 的菜单', { name })} testId="sidebar-project-menu" />
+        <RowMenuContent>
+          <KeyedMenuItem shortcut="R" className={SIDEBAR_MENU_ITEM_CLS} onClick={onRename}>
+            <Pencil />
+            {t('重命名')}
+          </KeyedMenuItem>
+          <DropdownMenuSub>
+            <KeyedMenuSubTrigger
+              shortcut="I"
+              className={SIDEBAR_MENU_ITEM_CLS}
+              data-testid="sidebar-project-icon"
+            >
+              <Image />
+              {t('图标')}
+            </KeyedMenuSubTrigger>
+            <KeyedMenuSubContent
+              aria-label={t('图标')}
+              data-testid="project-icon-picker"
+              className="w-69 gap-0 p-1 pointer-coarse:w-72"
+            >
+              <ProjectIconGrid
+                icon={icon}
+                color={color}
+                onChange={(patch) => {
+                  onIcon(patch);
+                  setOpen(false);
+                }}
+              />
+            </KeyedMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <KeyedMenuSubTrigger
+              shortcut="G"
+              className={SIDEBAR_MENU_ITEM_CLS}
+              data-testid="sidebar-project-group"
+            >
+              <Folders />
+              {t('分组')}
+            </KeyedMenuSubTrigger>
+            <KeyedMenuSubContent
+              aria-label={t('分组')}
+              data-testid="sidebar-project-group-menu"
+              className={SIDEBAR_MENU_CLS}
+            >
+              {groupNames.map((groupName) => (
+                <KeyedMenuItem
+                  key={groupName}
+                  data-testid={`sidebar-project-group-option-${groupName}`}
+                  className={SIDEBAR_MENU_ITEM_CLS}
+                  onClick={() => onMove(groupName)}
+                >
+                  <span className="min-w-0 flex-1 truncate">{groupName}</span>
+                  {group === groupName && <Check className="size-4 flex-none" />}
+                </KeyedMenuItem>
+              ))}
+              {group !== null && (
+                <KeyedMenuItem
+                  data-testid="sidebar-project-group-remove"
+                  className={SIDEBAR_MENU_ITEM_CLS}
+                  onClick={() => onMove(null)}
+                >
+                  <FolderMinus />
+                  {t('移出分组')}
+                </KeyedMenuItem>
+              )}
+              {(groupNames.length > 0 || group !== null) && <DropdownMenuSeparator />}
+              <KeyedMenuItem
+                data-testid="sidebar-project-group-new"
+                className={SIDEBAR_MENU_ITEM_CLS}
+                onClick={() => setNewGroupOpen(true)}
+              >
+                <FolderPlus />
+                {t('新建分组')}
+              </KeyedMenuItem>
+            </KeyedMenuSubContent>
+          </DropdownMenuSub>
+          <KeyedMenuItem shortcut="S" className={SIDEBAR_MENU_ITEM_CLS} onClick={onSettings}>
+            <Settings2 />
+            {t('项目设置')}
+          </KeyedMenuItem>
+          <DropdownMenuSeparator />
+          <KeyedMenuItem shortcut="A" className={SIDEBAR_MENU_ITEM_CLS} onClick={onArchive}>
+            <Archive />
+            {t('归档')}
+          </KeyedMenuItem>
+        </RowMenuContent>
+      </DropdownMenu>
+      {newGroupOpen && (
+        <NameDialog
+          open
+          title={t('新建分组')}
+          label={t('分组名称')}
+          confirmLabel={t('保存')}
+          initial=""
+          onClose={() => setNewGroupOpen(false)}
+          onSubmit={(next) => {
+            onMove(next);
+            setNewGroupOpen(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 

@@ -268,6 +268,11 @@ export const AppSidebar = memo(function AppSidebar({
         { id, body: { group } },
         { onError: (error) => toastError(t('无法移动项目。'), error) },
       ),
+    setIcon: (id, patch) =>
+      mutations.patchProject.mutate(
+        { id, body: patch },
+        { onError: (error) => toastError(t('无法更换项目图标。'), error) },
+      ),
     archive: (id) =>
       mutations.setProjectArchived.mutate(
         { id, archived: true },
@@ -336,6 +341,7 @@ export const AppSidebar = memo(function AppSidebar({
       setFixtureProjectGroup(id, group);
       editFixture(id, { group });
     },
+    setIcon: (id, patch) => editFixture(id, patch),
     archive: (id) => {
       setFixtureProjectArchived(id, Date.now());
       const name = nameOf(id);

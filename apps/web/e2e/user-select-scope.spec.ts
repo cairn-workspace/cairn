@@ -183,47 +183,6 @@ test('C40: mobile chat chrome and bottom tabs stay unselectable while message bu
   expect(selected).not.toContain('对话');
   expect(selected).not.toContain('详情');
   expect(selected).not.toContain('电脑');
-  expect(selected).not.toContain('高级');
+  expect(selected).not.toContain('记忆');
   expect(selected).not.toContain('给 Coordinator 发消息');
-});
-
-test('C40: run logs keep ledger and step chrome unselectable while inspector logs, facts and stream stay selectable', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/app?scenario=run-trace&trace=1&run=turn-b');
-  const view = page.getByTestId('run-trace-view');
-  await expect(view).toBeVisible();
-
-  const runRowButton = view.locator('[data-run-row="turn-b"] button').first();
-  const stepButton = view.locator('[data-run-item="call_write"] button').first();
-  const filterTab = view.getByTestId('trace-filter-all');
-  expect(await computedUserSelect(runRowButton)).toBe('none');
-  expect(await computedUserSelect(stepButton)).toBe('none');
-  expect(await computedUserSelect(filterTab)).toBe('none');
-  expect(await dragAcross(page, runRowButton)).toBe('');
-
-  const inspector = view.getByTestId('run-trace-inspector');
-  const errorPre = inspector.locator('pre').first();
-  await expect(errorPre).toContainText('ENOSPC: no space left on device, write');
-  expect(await computedUserSelect(errorPre)).toBe('text');
-  expect(await dragAcross(page, errorPre)).toContain('ENOSPC');
-
-  await view.locator('[data-run-row="turn-w"] button').first().click();
-  await expect(page).toHaveURL(/run=turn-w/);
-  const modelStepBtn = view.locator('[data-run-item="model-turn-w-1"] button').first();
-  await modelStepBtn.click();
-  await expect(modelStepBtn).toHaveAttribute('aria-current', 'true');
-  const modelValue = inspector.locator('dd').filter({ hasText: 'claude-sonnet-5' }).first();
-  await expect(modelValue).toBeVisible();
-  await expect(modelValue).toHaveCSS('user-select', 'text');
-  expect(await dragAcross(page, modelValue)).toContain('claude-sonnet-5');
-  await expect(inspector.locator('dt').first()).toHaveCSS('user-select', 'none');
-
-  await view.getByTestId('run-trace-mode-stream').click();
-  const stream = view.getByTestId('run-trace-stream');
-  await expect(stream).toBeVisible();
-  const streamBubble = stream.locator('[data-slot="message-bubble"]').first();
-  await expect(streamBubble).toBeVisible();
-  expect(await computedUserSelect(streamBubble)).toBe('text');
 });

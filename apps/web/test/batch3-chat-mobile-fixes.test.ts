@@ -155,10 +155,6 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
     expect(cited.startsWith('example.com/…/')).toBe(true);
     expect(Array.from(cited).length).toBeLessThanOrEqual(40);
 
-    expect(readSrc('src/oar/sessions-list-panel.tsx')).not.toContain('voice-title');
-    expect(readSrc('src/oar/coordinator-stream-page.tsx')).not.toContain('voice-title');
-    expect(readSrc('src/oar/worker-stream-page.tsx')).not.toContain('voice-title');
-    expect(readSrc('src/runs/run-trace.tsx')).not.toContain('break-all');
   });
 
   test('P2-01: anti-spoofing GitHub #PR chip, compact mention popover, no role=application, and desktop composer env pill', () => {

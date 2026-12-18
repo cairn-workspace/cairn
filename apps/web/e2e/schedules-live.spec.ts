@@ -69,8 +69,8 @@ test('a new schedule opened before the task list arrives shows it loading, then 
 
   await page.goto('/app');
   await page.getByTestId('drawer-toggle').click();
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('details-row-schedules').click();
   await page.getByRole('complementary', { name: '定时' }).getByTestId('schedule-new').click();
   const popover = page.getByRole('dialog', { name: '新建定时' });
   await expect(popover.getByTestId('query-loading')).toBeVisible();

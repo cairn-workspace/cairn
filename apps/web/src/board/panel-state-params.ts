@@ -23,7 +23,7 @@ export function panelStateParams(
   params.delete(ARTIFACT_NAME_PARAM);
   params.delete(ARTIFACT_FROM_PARAM);
   params.delete(PANE_PARAM);
-  if (next.pane !== 'memory' || next.tab === 'scheduled') {
+  if (next.pane !== 'memory') {
     params.delete('memories');
     params.delete('memoryId');
   }
@@ -35,23 +35,6 @@ export function panelStateParams(
   }
   if (next.pane === 'artifact' && next.file !== null) return withArtifact(params, next.file);
   if (next.pane !== null && next.pane !== 'artifact') params.set(PANE_PARAM, next.pane);
-  if (next.pane === 'memory' && next.tab === 'scheduled') params.set(TASKS_TAB_PARAM, 'scheduled');
+  if (next.pane === 'tasks' && next.tab === 'scheduled') params.set(TASKS_TAB_PARAM, 'scheduled');
   return params;
-}
-
-export function traceConversationSearch(
-  current: URLSearchParams,
-  projectId: string | null,
-  surface: 'drawer' | 'dialog',
-): URLSearchParams {
-  const next = new URLSearchParams();
-  const scenario = current.get('scenario');
-  if (scenario !== null) next.set('scenario', scenario);
-  if (projectId !== null) {
-    next.set('project', projectId);
-    next.set('chat', '1');
-  }
-  if (surface === 'dialog') next.set('trace', '1');
-  else next.set(PANE_PARAM, 'trace');
-  return next;
 }

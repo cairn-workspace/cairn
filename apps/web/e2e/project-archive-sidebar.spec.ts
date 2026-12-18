@@ -22,15 +22,13 @@ async function open(page: Page) {
 const rows = (page: Page) =>
   page.locator('aside [data-slot="sidebar-project-row"]:not([data-archived])');
 
-/** Archive lives in the project's drawer: open the project, then 高级 → 归档. */
+/** Archive lives in the project row's ••• menu. */
 async function archiveFromDrawer(page: Page, name: string) {
   await rows(page).filter({ hasText: name }).click();
   await expect(page).toHaveURL(/[?&]project=proj-2/);
-  const drawer = page.locator('aside.side-panel:not([aria-hidden="true"] *)');
-  const toggle = page.getByTestId('drawer-toggle');
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await drawer.getByTestId('drawer-tab-advanced').click();
-  await drawer.getByTestId('advanced-row-archive').click();
+  await rows(page).filter({ hasText: name }).hover();
+  await page.getByRole('button', { name: `${name} 的菜单` }).click();
+  await page.getByRole('menuitem', { name: '归档' }).click();
 }
 
 test('archive moves the project into the folded 已归档 section', async ({ page }) => {

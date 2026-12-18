@@ -414,7 +414,6 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     page,
   }) => {
     await themed(page, 'dark', '/app?pane=memory');
-    await page.getByTestId('advanced-row-memory').click();
     const heading = page.locator('h3[tabindex="-1"]').first();
     await expect(heading).toBeVisible();
     await page.keyboard.press('Tab');

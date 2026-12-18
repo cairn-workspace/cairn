@@ -141,10 +141,10 @@ test('the selling points browse end to end with no backend traffic', async ({ pa
   await expect(page.getByTestId('machine-item').filter({ hasText: 'dev-mac' })).toBeVisible();
   await expect(page.getByTestId('machine-item').filter({ hasText: 'build-box' })).toBeVisible();
 
-  // Schedules live on the drawer's 高级 tab (S7); the old URL opens 高级 → 定时.
+  // The old tab URL opens 详情 → 定时.
   await page.goto(`${demo.base}/app/schedules`);
   const schedules = page.getByRole('complementary', { name: '定时' });
-  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(schedules.locator('[data-slot="schedule-row"]', { hasText: '重建搜索索引' })).toBeVisible();
 
   expectQuiet(traffic);

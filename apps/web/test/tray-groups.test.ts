@@ -5,7 +5,6 @@ import type { TodoRecord } from '../src/fixtures/records.js';
 import {
   TRAY_MACHINE_MAX_ROWS,
   TRAY_MAX_ROWS,
-  popoverGroups,
   type TrayMachine,
   trayGroups,
   trayUsage,
@@ -129,7 +128,6 @@ test('a computer groups its tasks: stalled first, then running oldest first, the
   );
   expect(groups.map((g) => g.label)).toEqual(['xmon 的 MacBook Pro', 'idle', 'off', '进行中']);
   expect(groups.map((g) => g.machine?.kind)).toEqual(['unreported', 'unreported', 'offline', undefined]);
-  expect(popoverGroups(groups).map((g) => g.label)).toEqual(['xmon 的 MacBook Pro', '进行中']);
   const rows = groups[0]?.rows ?? [];
   expect(rows.map((r) => [r.title, r.hint?.key, r.hint?.vars?.n, r.warn ?? false])).toEqual([
     ['hung', '{n} 分钟无进展', 16, true],
@@ -174,14 +172,13 @@ test('a computer group carries the machine OS for the header icon', () => {
   expect(bare[0]?.os).toBeNull();
 });
 
-test('the popover shows an idle computer only when strained, with a pressure percent and level in the header', () => {
+test('an idle computer reports strain, with a pressure percent and level in the header', () => {
   const hardware = { cpuCores: 10, memoryTotalMb: 16_384, memoryAvailableMb: 1_024, loadAvg1: 2, loadAvg5: 7, cpuUtilization: 0.02, memoryPressure: 0.94, diskFreeMb: 2_048 };
   const groups = trayGroups(
     { questions: [], entries: [] },
     [machine({ strain: ['memory', 'disk'], capabilities: { hardware } as TrayMachine['capabilities'] })],
     0,
   );
-  expect(popoverGroups(groups)).toHaveLength(1);
   expect(groups[0]?.machine).toEqual({
     kind: 'online',
     memory: 0.94,

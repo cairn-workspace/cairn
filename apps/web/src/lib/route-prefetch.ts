@@ -213,10 +213,6 @@ export function prefetchProjectSettingsRoute(qc?: QueryClient, teamId?: string):
   }
 }
 
-export function prefetchRunTraceRoute(): void {
-  warmupChunk('route-run-trace', () => import('../runs/run-trace.js'));
-}
-
 function scheduleIdleSteps(steps: Array<() => void>, initialDelayMs: number): () => void {
   if (isSaveDataEnabled()) return () => {};
   let cancelled = false;
@@ -271,7 +267,6 @@ export function scheduleWorkbenchChunkWarmup(): () => void {
   workbenchWarmupDone = true;
   return scheduleIdleSteps(
     [
-      () => warmupChunk('route-run-trace', () => import('../runs/run-trace.js')),
       () => warmupChunk('settings-shell', () => import('../settings/settings-page.js')),
       () => prefetchSettingsSection(storedSettingsSection()),
       () => prefetchNewProjectRoute(),
@@ -304,7 +299,6 @@ export function scheduleIdlePrefetch(qc: QueryClient, teamId: string): () => voi
       () => prefetchUsageRoute(),
       () => prefetchNewProjectRoute(),
       () => prefetchProjectSettingsRoute(),
-      () => warmupChunk('route-run-trace', () => import('../runs/run-trace.js')),
     ],
     400,
   );

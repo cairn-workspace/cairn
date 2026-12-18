@@ -190,68 +190,24 @@ test('pressing Retry shows its pending state and the new working row before the 
   await expect(card).toHaveCount(0);
 });
 
-test('a failed turn is one card whose Details opens the run log at that turn', async ({
+test('a failed turn is one card with retry, a dismiss aligned to its title and its details inline', async ({
   page,
 }) => {
-  const run = {
-    id: 'step9',
-    kind: 'coordinator',
-    threadId: THREAD.id,
-    at: 10,
-    status: 'failed',
-    firstLine: '你好',
-    woke: false,
-    source: null,
-    toolCount: 0,
-    durationMs: 1_000,
-  };
-  await mockLive(
-    page,
-    {
-      threads: [THREAD],
-      messages: [
-        { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
-        failure('chief-err-step9', 11, { message: 'an unexpected problem' }),
-      ],
-    },
-    (path, _route, json) => {
-      if (path === '/api/teams/t1/runs') return json({ runs: [run], nextCursor: null });
-      if (path === '/api/teams/t1/runs/step9')
-        return json({
-          kind: 'coordinator',
-          id: 'step9',
-          title: '你好',
-          threadId: THREAD.id,
-          todoId: null,
-          status: 'failed',
-          startedAt: 10,
-          finishedAt: 11,
-          models: [],
-          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          failure: { text: 'an unexpected problem', itemId: 'err-step9' },
-          items: [
-            { kind: 'user', id: 'user-step9', at: 10, text: '你好' },
-            { kind: 'error', id: 'err-step9', at: 11, text: 'an unexpected problem' },
-          ],
-        });
-      return undefined;
-    },
-  );
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [
+      { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
+      failure('chief-err-step9', 11, { message: 'an unexpected problem' }),
+    ],
+  });
   await page.goto('/app');
   const card = page.getByTestId('chief-turn-error-card');
   await expect(card.getByTestId('chief-turn-error-title')).toHaveText('这一轮没有完成');
   await expect(card.getByRole('button', { name: '重试', exact: true })).toBeVisible();
-  const details = card.getByRole('link', { name: '详情' });
-  await expect(details).toHaveAttribute('href', /trace=1.*run=step9|run=step9.*trace=1/);
-  await expect(card.getByTestId('failure-marker-detail')).toHaveCount(0);
+  await expect(card.getByRole('link', { name: '详情' })).toHaveCount(0);
   const label = await card.getByTestId('chief-turn-error-title').boundingBox();
   const dismiss = await card.getByTestId('chief-turn-error-card-dismiss').boundingBox();
   expect(Math.abs((label?.y ?? 0) + (label?.height ?? 0) / 2 - ((dismiss?.y ?? 0) + (dismiss?.height ?? 0) / 2))).toBeLessThan(4);
-  await details.click();
-  await expect(page).toHaveURL(/run=step9/);
-  const dialog = page.getByRole('dialog', { name: '运行记录' });
-  await expect(dialog.locator('[data-run-row="step9"]')).toBeVisible();
-  await expect(dialog.getByTestId('run-trace-inspector')).toContainText('an unexpected problem');
 });
 
 test('the card tells the user what to do inside Details when the cause is unrecognized', async ({

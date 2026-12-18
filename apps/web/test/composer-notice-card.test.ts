@@ -180,7 +180,6 @@ describe('composer-area notices are one card above the composer', () => {
         'chief-turn-error-card',
         createElement(TurnFailureCard, {
           error: { message: 'Upstream timed out' },
-          runId: null,
           onRetry: () => {},
           onDismiss: () => {},
         }),
@@ -230,7 +229,6 @@ describe('composer-area notices are one card above the composer', () => {
     const html = wrap(
       createElement(TurnFailureCard, {
         error: { message: 'Upstream timed out' },
-        runId: null,
         onRetry: () => {},
         onDismiss: () => {},
       }),

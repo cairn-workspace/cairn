@@ -896,7 +896,7 @@ test.describe('Tier 1: Settings core perceived performance contracts', () => {
     ).toBeVisible();
   });
 
-  test('T1.2 opening Settings via sidebar, ControlOrMeta+, and 高级→设置 performs one direct URL transition with zero double nav', async ({
+  test('T1.2 opening Settings via sidebar, and ControlOrMeta+, performs one direct URL transition with zero double nav', async ({
     page,
   }) => {
     await installHistorySpy(page);
@@ -932,20 +932,6 @@ test.describe('Tier 1: Settings core perceived performance contracts', () => {
     const shortcutOps = await page.evaluate(() => window.__perfHistoryOps ?? []);
     expect(shortcutOps.filter((op) => op.pathname === '/app/settings')).toEqual([]);
     expect(shortcutOps.filter((op) => op.pathname === '/app/settings/routing').length).toBe(1);
-
-    await page.keyboard.press('Escape');
-    await expect(settingsDialog(page)).toHaveCount(0);
-    await page.getByTestId('drawer-toggle').click();
-    await page.getByTestId('drawer-tab-advanced').click();
-    await page.evaluate(() => {
-      window.__perfHistoryOps = [];
-    });
-    await page.getByTestId('advanced-row-settings').click();
-    await expect(settingsDialog(page)).toBeVisible();
-    await expect(page).toHaveURL(/\/app\/settings\/routing/);
-    const advancedOps = await page.evaluate(() => window.__perfHistoryOps ?? []);
-    expect(advancedOps.filter((op) => op.pathname === '/app/settings')).toEqual([]);
-    expect(advancedOps.filter((op) => op.pathname === '/app/settings/routing').length).toBe(1);
   });
 
   test('T1.3 switching visited Settings tabs preserves DOM order, avoids childList reorders, keeps display stable, preserves scrollTop, and fires zero opacity-0 swap flash', async ({
@@ -1864,9 +1850,7 @@ test.describe('Tier 4: Settings realistic end-to-end user journeys', () => {
     await expect(page.getByTestId('drawer-toggle')).toBeVisible({ timeout: 15_000 });
     await mock.waitStreamsReady(true);
 
-    await page.getByTestId('drawer-toggle').click();
-    await page.getByTestId('drawer-tab-advanced').click();
-    await page.getByTestId('advanced-row-settings').click();
+    await page.keyboard.press('ControlOrMeta+,');
 
     const dialog = settingsDialog(page);
     await expect(dialog).toBeVisible({ timeout: 15_000 });

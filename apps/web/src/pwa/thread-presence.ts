@@ -1,4 +1,4 @@
-import { DESKTOP_TRAY_PATH, type DesktopPresenceState } from '@cairn/shared';
+import type { DesktopPresenceState } from '@cairn/shared';
 import { useEffect } from 'react';
 import { api } from '../api/client.js';
 import { readNotifyPref } from '../board/notify-pref.js';
@@ -113,7 +113,6 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
   useEffect(() => {
     if (!enabled || teamId === undefined) return;
     if (isAutomationClient()) return;
-    const isTray = typeof window !== 'undefined' && window.location.pathname === DESKTOP_TRAY_PATH;
     const path = `/api/teams/${encodeURIComponent(teamId)}/presence`;
     const bridge = desktopPresence();
     let active = true;
@@ -133,13 +132,11 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
       const notifyEnabled = readNotifyPref(safeLocalStorage()) !== 'off';
       if (bridge !== null) {
         if (latestDesktop === null) return null;
-        if (isTray && latestDesktop.mainWindowOpen !== false) return null;
         const clientId = latestDesktop.clientId ?? cachedDesktopClientId ?? browserTabId;
         const focused =
-          !isTray &&
-          (latestDesktop.windowFocused ??
-            (document.visibilityState === 'visible' &&
-              (typeof document.hasFocus !== 'function' || document.hasFocus())));
+          latestDesktop.windowFocused ??
+          (document.visibilityState === 'visible' &&
+            (typeof document.hasFocus !== 'function' || document.hasFocus()));
         return {
           clientId,
           kind: 'desktop' as const,

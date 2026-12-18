@@ -144,7 +144,6 @@ const DETAIL = [
 ];
 const CHIEF = [
   'composer-tool-tips',
-  'run-trace',
   'compaction-divider',
   'chief-',
   'archived-channel-',
@@ -271,7 +270,6 @@ export const SHARED_SURFACE_ONLY = [
   'color-freeze',
   'fluid-motion',
   'fixture-mode-chip',
-  'orientation-variants',
   'shared-controls-a11y',
 ];
 const SECONDARY = ['title-', 'shell-', 'segmented-'];
@@ -415,7 +413,6 @@ export const FILE_RULES = new Map([
 
 export const DIR_RULES = [
   { prefix: 'apps/web/src/usage/', specs: ['usage-page'] },
-  { prefix: 'apps/web/src/runs/', specs: ['run-trace'] },
   { prefix: 'apps/web/src/search/', specs: ['search-'] },
   {
     prefix: 'apps/web/src/board/artifact/',

@@ -4,7 +4,6 @@ import {
   isStalled,
   type MachineCapabilities,
   type MachineQueuedThread,
-  type MachineRecord,
   type MachineRunningThread,
   type MachineStrainReason,
   machineStrain,
@@ -297,13 +296,6 @@ export function trayGroups(
     { key: 'working', label: '进行中', rows: working },
   ];
   return groups.filter((group) => group.rows.length > 0 || group.machine !== undefined);
-}
-
-export function popoverGroups(groups: readonly TrayGroup[]): TrayGroup[] {
-  return groups.filter(
-    (group) =>
-      group.machine?.kind !== 'offline' && (group.rows.length > 0 || group.meta?.warn === true),
-  );
 }
 
 export interface TrayUsage {

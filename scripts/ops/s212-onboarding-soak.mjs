@@ -912,8 +912,8 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') {
         await drawerToggle.click();
       }
-      await page.getByRole('tab', { name: '高级' }).click();
-      await page.getByTestId('advanced-row-schedules').click();
+      await page.getByRole('tab', { name: '详情' }).click();
+      await page.getByTestId('details-row-schedules').click();
       await page.getByText('每日项目进展摘要').waitFor({ state: 'visible', timeout: 15_000 });
       await shot('07-scheduled-digest.png');
     });

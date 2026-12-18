@@ -1158,9 +1158,9 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
     expect(computerTab).not.toBeNull();
     clickEl(host, computerTab!);
 
-    const advancedTab = host.querySelector('[data-testid="drawer-tab-advanced"]');
-    expect(advancedTab).not.toBeNull();
-    clickEl(host, advancedTab!);
+    const memoryTab = host.querySelector('[data-testid="drawer-tab-memory"]');
+    expect(memoryTab).not.toBeNull();
+    clickEl(host, memoryTab!);
 
     const tasksTab = host.querySelector('[data-testid="drawer-tab-tasks"]');
     expect(tasksTab).not.toBeNull();
@@ -1171,7 +1171,7 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
     expect(bodyNodes.map((node) => node.getAttribute('data-testid'))).toEqual([
       'drawer-body-tasks',
       'drawer-body-computer',
-      'drawer-body-advanced',
+      'drawer-body-memory',
     ]);
     expect(bodyNodes[0]).toBe(initialTasksBody);
     expect(bodyNodes[0]?.hidden).toBe(false);

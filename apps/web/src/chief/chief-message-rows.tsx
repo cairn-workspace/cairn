@@ -73,7 +73,6 @@ import type { ChatBubbleGroup } from '../lib/markdown.js';
 import { OarStepTrace, OarStreamItemView } from '../oar/stream-view.js';
 import { parseAttachmentTokens, splitDraft } from '../overlay/attachment-paste.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
-import { RunTraceLink, turnRunIdOf } from '../runs/run-trace-link.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import { BrowserEntryRow } from './browser-entry-row.js';
@@ -495,21 +494,13 @@ function CompactionRow({ id }: { id: string }) {
   );
 }
 
-function StoppedRow({
-  id,
-  todos,
-}: {
-  id: string | undefined;
-  todos: { id: string; seq: number; title: string }[];
-}) {
-  const runId = turnRunIdOf(id);
-  const link = runId === null ? null : <RunTraceLink runId={runId} />;
+function StoppedRow({ todos }: { todos: { id: string; seq: number; title: string }[] }) {
   const { t } = useI18n();
   const stoppedLabel = t('已停止，没有建任务。');
   if (todos.length === 0) {
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
-        <NoticeLine label={stoppedLabel} testId="chief-stopped" icon={CircleAlert} actions={link} />
+        <NoticeLine label={stoppedLabel} testId="chief-stopped" icon={CircleAlert} />
       </MessageScrollerItem>
     );
   }
@@ -535,7 +526,6 @@ function StoppedRow({
               <TaskChip todoId={todo.id} label={todo.title} />
             </span>
           ))}
-          {link !== null && <span className="ml-1 inline-flex align-middle">{link}</span>}
         </MarkerContent>
       </Marker>
     </MessageScrollerItem>
@@ -684,7 +674,6 @@ function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'e
   const { t } = useI18n();
   const cardFailure = useContext(CardFailureContext);
   if (!chiefRowShows(item, cardFailure)) return null;
-  const runId = turnRunIdOf(item.id);
   return (
     <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
       <NoticeLine
@@ -692,14 +681,9 @@ function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'e
         testId="chief-turn-error"
         tone="danger"
         detail={
-          runId !== null
-            ? undefined
-            : item.error === undefined
-              ? { lines: [], raw: item.text }
-              : turnErrorDetail(item.error, t)
+          item.error === undefined ? { lines: [], raw: item.text } : turnErrorDetail(item.error, t)
         }
         detailTestId="chief-turn-error-raw"
-        actions={runId === null ? undefined : <RunTraceLink runId={runId} />}
       />
     </MessageScrollerItem>
   );
@@ -1383,7 +1367,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       </MessageScrollerItem>
     );
   if (item.kind === 'compaction') return <CompactionRow id={item.id} />;
-  if (item.kind === 'stopped') return <StoppedRow id={item.id} todos={item.todos} />;
+  if (item.kind === 'stopped') return <StoppedRow todos={item.todos} />;
   if (item.kind === 'channel-mirror') return <ChannelMirrorRow mirror={item} />;
   if (item.kind === 'chat-block')
     return <ChatBlockRow item={item} joinsPrev={joinsPrev} joinsNext={joinsNext} />;

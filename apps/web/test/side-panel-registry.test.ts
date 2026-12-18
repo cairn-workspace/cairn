@@ -27,7 +27,7 @@ describe('SIDE_PANEL_PANES registry and lifecycle hooks', () => {
 
   it('registers all right-side panes with typed metadata and guards unknown ids', () => {
     const ids = Object.keys(SIDE_PANEL_PANES);
-    expect(ids).toEqual(['tasks', 'made', 'browser', 'machines', 'trace', 'memory', 'artifact']);
+    expect(ids).toEqual(['tasks', 'made', 'browser', 'machines', 'memory', 'artifact']);
     for (const id of ids) {
       expect(isSidePanelPane(id)).toBe(true);
       const entry = SIDE_PANEL_PANES[id as keyof typeof SIDE_PANEL_PANES];
@@ -44,17 +44,15 @@ describe('SIDE_PANEL_PANES registry and lifecycle hooks', () => {
   it('filters launchable panes by availability in registry order', () => {
     const withoutBrowser = availableSidePanelPanes({
       hasBrowser: false,
-      hasTrace: true,
       hasFiles: false,
     });
-    expect(withoutBrowser).toEqual(['tasks', 'made', 'machines', 'trace', 'memory']);
+    expect(withoutBrowser).toEqual(['tasks', 'made', 'machines', 'memory']);
 
     const withBrowser = availableSidePanelPanes({
       hasBrowser: true,
-      hasTrace: true,
       hasFiles: true,
     });
-    expect(withBrowser).toEqual(['tasks', 'made', 'browser', 'machines', 'trace', 'memory']);
+    expect(withBrowser).toEqual(['tasks', 'made', 'browser', 'machines', 'memory']);
   });
 
   it('runs browser release synchronously, closing active WS stream and revoking control lease', () => {

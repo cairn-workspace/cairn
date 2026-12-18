@@ -6,13 +6,6 @@ const WEB_SRC = resolve(import.meta.dirname, '../src');
 const source = (file: string) => readFileSync(resolve(WEB_SRC, file), 'utf8');
 
 describe('tray runner tile and quote box use shared primitives', () => {
-  it('renders the tray runner tile with the shared Switch', () => {
-    const trayPage = source('tray/tray-page.tsx');
-    expect(trayPage).toContain('<Switch');
-    expect(trayPage).toContain('id="tray-runner-switch"');
-    expect(trayPage).not.toContain('tray-switch');
-  });
-
   it('anchors the quote box and toolbar on one Popover instead of a hand-placed portal', () => {
     const selection = source('chief/selection-reply.tsx');
     expect(selection).toContain('PopoverPrimitive.Positioner');

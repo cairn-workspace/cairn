@@ -95,7 +95,6 @@ describe('UI Redesign v2 structural invariants', () => {
       'src/resources/machine-row.tsx',
       'src/components/accounts/account-parts.tsx',
       'src/board/desktop-setup.tsx',
-      'src/tray/tray-page.tsx',
       'src/overlay/mention-inline.tsx',
       'src/pages/project-new-page.tsx',
       'src/pages/project-settings-page.tsx',

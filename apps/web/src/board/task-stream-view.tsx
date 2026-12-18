@@ -22,8 +22,6 @@ import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
 import { isEndPhase, taskStatus } from '../phase.js';
-import { RunTraceLink } from '../runs/run-trace-link.js';
-import { useTraceNav } from '../runs/trace-nav.js';
 import { DrawerHead } from './drawer-head.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
@@ -132,27 +130,21 @@ function HeadStatus({ tone, label, status }: { tone: StatusTone; label: string; 
   );
 }
 
-function TaskRunEnded({ todo, runId }: { todo: TodoRecord; runId: string }) {
+function TaskRunEnded({ todo }: { todo: TodoRecord }) {
   const { t } = useI18n();
-  const trace = useTraceNav();
   return (
     <EmptyState
       testId="task-stream-ended"
       className="py-8"
       title={todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(taskStatus(todo.phase).word)}
-      description={t('没有可看的步骤，点「详情」查看运行记录。')}
-      action={{
-        label: t('详情'),
-        testId: 'task-stream-ended-trace',
-        onClick: () => trace.open(runId),
-      }}
+      description={t('没有可看的步骤。')}
     />
   );
 }
 
 function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
   const { t } = useI18n();
-  if (todo.latestBuildId !== null) return <TaskRunEnded todo={todo} runId={todo.latestBuildId} />;
+  if (todo.latestBuildId !== null) return <TaskRunEnded todo={todo} />;
   return (
     <EmptyState
       testId="task-stream-waiting"
@@ -206,9 +198,6 @@ export function TaskStreamView({
   const chip = headStatusOf(todo.phase, streamStatus, shipping);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
-  // The 详情 link opens the one global RunTrace dialog on this OAR session,
-  // exactly as the Coordinator's run links do.
-  const traceId = sessionId ?? todo.id;
   const { live, teamId } = useLiveData();
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (row) => row.id === todo.projectId,
@@ -274,9 +263,6 @@ export function TaskStreamView({
           </h2>
           {helperHeadModel}
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
-          <span data-testid="helper-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={openedHelper.id} appearance="toolbar" iconOnly />
-          </span>
         </DrawerHead>
         <p
           data-testid="helper-parent-link"
@@ -358,11 +344,6 @@ export function TaskStreamView({
             onToggle={() => setChangesOpen((prev) => !prev)}
           />
         )}
-        {sessionId !== null && (
-          <span data-testid="task-stream-trace-link" className="flex-none">
-            <RunTraceLink runId={traceId} appearance="toolbar" iconOnly />
-          </span>
-        )}
       </DrawerHead>
       {sessionId !== null ? (
         <div
@@ -386,7 +367,7 @@ export function TaskStreamView({
               onOpenHelper={setOpenedHelper}
               onStopHelper={onStopHelper}
               changes={renderChanges}
-              endedEmpty={<TaskRunEnded todo={todo} runId={traceId} />}
+              endedEmpty={<TaskRunEnded todo={todo} />}
               {...(capabilities !== undefined ? { capabilities } : {})}
               {...(createController !== undefined ? { createController } : {})}
               {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}

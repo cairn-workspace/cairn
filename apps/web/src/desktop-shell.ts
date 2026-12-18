@@ -1,6 +1,5 @@
 import {
   DESKTOP_SHELL_USER_AGENT,
-  DESKTOP_TRAY_PATH,
   type DesktopActivity,
   type DesktopLocalProvider,
   type DesktopNotifyPayload,
@@ -10,12 +9,10 @@ import {
   type DesktopRollbackNotice,
   type DesktopShellCapabilities,
   type DesktopShellDescriptor,
-  type DesktopTrayOpen,
   type DesktopTrayState,
   type DesktopUpdateInstallResult,
   type DesktopUpdateState,
   type HostPermissions,
-  type KeepAwakeMode,
   MIN_SUPPORTED_BRIDGE_VERSION,
   type NativeTrayMenu,
   type RemoteVersionState,
@@ -27,14 +24,9 @@ import { type TVars, translate } from './i18n/translate.js';
 import { safeLocalStorage } from './safe-storage.js';
 
 export const MAC_DESKTOP_SHELL = 'mac-desktop';
-export const MAC_TRAY_SHELL = 'mac-tray';
 
-export function markDesktopShell(root: HTMLElement, userAgent: string, pathname: string): boolean {
+export function markDesktopShell(root: HTMLElement, userAgent: string): boolean {
   if (!userAgent.includes(DESKTOP_SHELL_USER_AGENT)) return false;
-  if (pathname === DESKTOP_TRAY_PATH) {
-    root.dataset.shell = MAC_TRAY_SHELL;
-    return true;
-  }
   root.dataset.shell = MAC_DESKTOP_SHELL;
   const strip = root.ownerDocument.createElement('div');
   strip.className = 'desktop-drag-strip';
@@ -286,12 +278,6 @@ export function followDesktopNavigation(navigate: (path: string) => void): void 
 export interface DesktopTrayBridge {
   state: () => Promise<DesktopTrayState | null>;
   subscribe: (listener: (state: DesktopTrayState) => void) => () => void;
-  open: (target: DesktopTrayOpen) => void;
-  setRunner: (on: boolean) => Promise<void>;
-  setKeepAwake: (mode: KeepAwakeMode) => void;
-  resize: (height: number) => void;
-  hide: () => void;
-  quit: () => void;
   publish: (menu: NativeTrayMenu, locale?: 'zh' | 'en') => void;
   onOpened: (listener: () => void) => () => void;
 }

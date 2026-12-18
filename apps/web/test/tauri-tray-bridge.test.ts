@@ -20,9 +20,6 @@ function loadBridge(): {
     state: () => Promise<DesktopTrayState | null>;
     subscribe: (listener: (state: DesktopTrayState) => void) => () => void;
     publish: Publish;
-    setKeepAwake: (mode: string) => Promise<unknown>;
-    setRunner: (enabled: boolean) => Promise<unknown>;
-    open: (target: unknown) => void;
     onOpened: (listener: () => void) => () => void;
   };
   publish: Publish;
@@ -78,9 +75,6 @@ function loadBridge(): {
           state?: () => Promise<DesktopTrayState | null>;
           subscribe?: (listener: (state: DesktopTrayState) => void) => () => void;
           publish?: Publish;
-          setKeepAwake?: (mode: string) => Promise<unknown>;
-          setRunner?: (enabled: boolean) => Promise<unknown>;
-          open?: (target: unknown) => void;
           onOpened?: (listener: () => void) => () => void;
         };
       }
@@ -89,9 +83,6 @@ function loadBridge(): {
     desktop?.tray?.publish === undefined ||
     desktop.tray.state === undefined ||
     desktop.tray.subscribe === undefined ||
-    desktop.tray.setKeepAwake === undefined ||
-    desktop.tray.setRunner === undefined ||
-    desktop.tray.open === undefined ||
     desktop.tray.onOpened === undefined
   ) {
     throw new Error('bridge did not install tray methods');
@@ -100,9 +91,6 @@ function loadBridge(): {
     state: desktop.tray.state.bind(desktop.tray),
     subscribe: desktop.tray.subscribe.bind(desktop.tray),
     publish: desktop.tray.publish.bind(desktop.tray),
-    setKeepAwake: desktop.tray.setKeepAwake.bind(desktop.tray),
-    setRunner: desktop.tray.setRunner.bind(desktop.tray),
-    open: desktop.tray.open.bind(desktop.tray),
     onOpened: desktop.tray.onOpened.bind(desktop.tray),
   };
   return {
@@ -297,25 +285,6 @@ test('tray state queries get_tray_state and subscribes to cairn:tray-state', asy
     },
   ]);
   unsub();
-});
-
-test('tray actions forward keep-awake modes, runner toggle, and app navigation', async () => {
-  const { tray, invocations, assigns } = loadBridge();
-
-  await tray.setKeepAwake('screen-on');
-  await tray.setKeepAwake('lid-closed');
-  await tray.setKeepAwake('system');
-  await tray.setRunner(false);
-  tray.open({ kind: 'path', path: '/app/usage' });
-  tray.open({ kind: 'command', command: 'settings' });
-
-  expect(invocations).toEqual([
-    { command: 'toggle_keep_awake', args: { mode: 'screen-on', enabled: true } },
-    { command: 'toggle_keep_awake', args: { mode: 'lid-closed', enabled: true } },
-    { command: 'toggle_keep_awake', args: { mode: 'system', enabled: false } },
-    { command: 'set_runner_enabled', args: { enabled: false } },
-  ]);
-  expect(assigns).toEqual(['/app/usage', '/app/settings']);
 });
 
 test('tray onOpened subscribes to cairn:tray-opened for immediate refresh on tray click', async () => {

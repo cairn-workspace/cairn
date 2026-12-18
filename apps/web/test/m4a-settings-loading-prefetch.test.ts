@@ -1163,7 +1163,6 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
         prefetchNewProjectRoute: vi.fn(),
         prefetchProjectChannel: vi.fn(),
         prefetchProjectSettingsRoute: vi.fn(),
-        prefetchRunTraceRoute: vi.fn(),
         scheduleWorkbenchChunkWarmup: warmupSpy,
         scheduleIdlePrefetch: vi.fn(() => () => {}),
       }));
@@ -1225,7 +1224,6 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
         prefetchNewProjectRoute: () => {},
         prefetchProjectChannel: () => {},
         prefetchProjectSettingsRoute: () => {},
-        prefetchRunTraceRoute: () => {},
         scheduleWorkbenchChunkWarmup: () => () => {},
       });
       bus.resetRoutePrefetchHandlers();
@@ -1283,7 +1281,6 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
           prefetchNewProjectRoute: vi.fn(),
           prefetchProjectChannel: vi.fn(),
           prefetchProjectSettingsRoute: vi.fn(),
-          prefetchRunTraceRoute: vi.fn(),
           scheduleWorkbenchChunkWarmup: vi.fn(() => () => {}),
           scheduleIdlePrefetch: vi.fn(() => () => {}),
         };

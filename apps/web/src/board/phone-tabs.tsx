@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { Ellipsis, Laptop, ListChecks, type LucideIcon, MessageCircle } from 'lucide-react';
+import { Brain, Laptop, ListChecks, type LucideIcon, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { NeedsYouCount } from '../components/shell/needs-you-count.js';
@@ -12,27 +12,27 @@ export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--popove
 export const NARROW_ICON_CLS = 'size-5.5';
 
 // The drawer's sections, the same on every screen: the desktop drawer's tabs and the phone's bottom bar.
-export type DrawerSection = 'tasks' | 'computer' | 'advanced';
+export type DrawerSection = 'tasks' | 'computer' | 'memory';
 
 export function drawerSectionOf(pane: WorkPane): DrawerSection | null {
-  if (pane === 'tasks') return 'tasks';
+  if (pane === 'tasks' || pane === 'made') return 'tasks';
   if (pane === 'machines' || pane === 'browser') return 'computer';
-  if (pane === 'memory' || pane === 'made' || pane === 'trace') return 'advanced';
+  if (pane === 'memory') return 'memory';
   return null;
 }
 
-// The pane each section opens on: the computer section on the runner list, the advanced one on its overview.
+// The pane each section opens on: the computer section on the runner list.
 export const DRAWER_SECTION_PANE: Record<DrawerSection, WorkPane> = {
   tasks: 'tasks',
   computer: 'machines',
-  advanced: 'memory',
+  memory: 'memory',
 };
 
 const SECTIONS: readonly { section: DrawerSection | null; label: string; Icon: LucideIcon }[] = [
   { section: null, label: '对话', Icon: MessageCircle },
   { section: 'tasks', label: '详情', Icon: ListChecks },
   { section: 'computer', label: '电脑', Icon: Laptop },
-  { section: 'advanced', label: '高级', Icon: Ellipsis },
+  { section: 'memory', label: '记忆', Icon: Brain },
 ];
 
 function TabLink({

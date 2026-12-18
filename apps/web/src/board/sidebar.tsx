@@ -1,4 +1,4 @@
-import { BRAND, type ProjectColor, type ProjectIcon } from '@cairn/shared';
+import { BRAND, type PatchProjectBody, type ProjectColor, type ProjectIcon } from '@cairn/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
@@ -108,6 +108,7 @@ export interface SidebarProject {
 export interface SidebarProjectActions {
   reorder?: (orderedIds: readonly string[]) => void;
   move: (id: string, group: string | null) => void;
+  setIcon: (id: string, patch: Pick<PatchProjectBody, 'icon' | 'color'>) => void;
   archive: (id: string) => void;
   unarchive: (id: string) => void;
   rename: (id: string, name: string) => Promise<void>;
@@ -658,6 +659,8 @@ const ProjectRowItem = memo(function ProjectRowItem({
   plain,
   navigate,
   actionsRef,
+  groupNames,
+  conversationKey,
   grow,
   dragging,
   onRowPointerDown,
@@ -675,6 +678,8 @@ const ProjectRowItem = memo(function ProjectRowItem({
   plain: string;
   navigate: NavigateFunction;
   actionsRef: RefObject<SidebarProjectActions | undefined> | null;
+  groupNames: readonly string[];
+  conversationKey: string | null;
   dragging?: boolean;
   onRowPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onRowKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
@@ -710,7 +715,14 @@ const ProjectRowItem = memo(function ProjectRowItem({
     menu = (
       <SidebarProjectMenu
         name={row.name}
+        icon={row.icon}
+        color={row.color}
+        group={row.group ?? null}
+        groupNames={groupNames}
+        conversationKey={conversationKey}
         onRename={start}
+        onIcon={(patch) => actionsRef.current?.setIcon(row.id, patch)}
+        onMove={(group) => actionsRef.current?.move(row.id, group)}
         onSettings={() => navigate({ pathname: `/app/project/${row.id}/settings`, search: plain })}
         onArchive={() => actionsRef.current?.archive(row.id)}
       />
@@ -824,6 +836,7 @@ export function BoardSidebar({
     allProjects.map((row) => row.id),
     projectsState === undefined,
   );
+  const groupNames = useMemo(() => layout.groups.map((group) => group.name), [layout.groups]);
   const projectRows = (rows: readonly SidebarProject[]) => {
     const listIds = rows.map((item) => item.id);
     return rows.map((row) => {
@@ -842,6 +855,8 @@ export function BoardSidebar({
           plain={plain}
           navigate={navigate}
           actionsRef={actions === undefined ? null : actionsRef}
+          groupNames={groupNames}
+          conversationKey={activeProject}
           grow={arrived.has(row.id) && !createdHere(row.id)}
           dragging={draggingId === row.id}
           onRowPointerDown={draggable ? (event) => onRowPointerDown(row.id, event) : undefined}
@@ -1409,7 +1424,7 @@ export function BoardSidebar({
                 <Settings className={ICON_BTN_ICON} strokeWidth={STROKE} />
               </Link>
             </SidebarTip>
-            <SidebarAccount compact onSearch={onSearch} onFeedback={() => setFeedbackOpen(true)} />
+            <SidebarAccount compact onFeedback={() => setFeedbackOpen(true)} />
           </div>
         ) : (
           <div
@@ -1417,7 +1432,7 @@ export function BoardSidebar({
             className="flex h-[calc(var(--corner-line)*2)] flex-none items-center gap-1 pr-2.5 pl-2"
           >
             <div className="flex min-w-0 flex-1 items-center">
-              <SidebarAccount onSearch={onSearch} onFeedback={() => setFeedbackOpen(true)} />
+              <SidebarAccount onFeedback={() => setFeedbackOpen(true)} />
             </div>
             <div className="flex flex-none items-center gap-0.5">
               <WebDeployRefreshButton

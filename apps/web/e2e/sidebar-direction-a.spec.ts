@@ -48,7 +48,7 @@ for (const folded of [false, true]) {
     await expect(current(page)).toHaveCount(1);
     await expect(current(page)).toHaveAccessibleName('cairn');
 
-    // The Schedules page of 高级 sits beside the Coordinator's conversation: the Coordinator stays current.
+    // The Schedules page of 详情 sits beside the Coordinator's conversation: the Coordinator stays current.
     await page.goto('/app?scenario=sidebar-ref&pane=tasks&tab=scheduled');
     await expect(title).toHaveText('Coordinator');
     await expect(current(page)).toHaveCount(1);

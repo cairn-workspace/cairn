@@ -308,7 +308,7 @@ test('the tab title counts pending questions and the Coordinator row opens the q
   await expect(page).toHaveTitle('(2) Cairn');
   await page.goto('/app?pane=memory');
   await expect(page).toHaveTitle('(2) Cairn');
-  await expect(page.getByRole('complementary', { name: '高级' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '记忆' })).toBeVisible();
   await page.getByRole('complementary').getByRole('button', { name: /Coordinator/ }).first().click();
   await expect(page).toHaveURL(/\/app(\?|$)/);
   await expect(cardB(page)).toBeInViewport();

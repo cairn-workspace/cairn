@@ -200,7 +200,7 @@ describe('task side panel stream', () => {
     expect(oarSessionIdOfTodo({})).toBeNull();
   });
 
-  test('renders the drawer head once with back, title, a RunTrace detail link and close', () => {
+  test('renders the drawer head once with back, title and close', () => {
     const html = renderToStaticMarkup(
       providers(
         createElement(TaskStreamView, {
@@ -220,12 +220,10 @@ describe('task side panel stream', () => {
       html.indexOf('data-testid="side-panel-head"'),
       html.indexOf('data-testid="task-stream-panel"'),
     );
-    for (const part of ['task-stream-back', 'task-stream-title', 'run-trace-link', 'side-panel-close']) {
+    for (const part of ['task-stream-back', 'task-stream-title', 'side-panel-close']) {
       expect(head).toContain(`data-testid="${part}"`);
     }
-    expect(html).toContain('data-testid="task-stream-trace-link"');
-    expect(html).toContain('data-testid="run-trace-link"');
-    expect(html).toContain('href="/app?trace=1&amp;run=session-1"');
+    expect(html).not.toContain('data-testid="run-trace-link"');
     expect(html).not.toContain('href="/app/runs/session-1"');
     expect(html).not.toContain('href="/oar/sessions/session-1"');
     expect(html).not.toContain('data-testid="task-stream-session-link"');
@@ -252,7 +250,7 @@ describe('task side panel stream', () => {
     expect(html).not.toContain('data-testid="worker-conversation"');
   });
 
-  test('a finished task whose latest run is a build, not an OAR session, shows its outcome and 详情 instead of a stream', () => {
+  test('a finished task whose latest run is a build, not an OAR session, shows its outcome instead of a stream', () => {
     const html = renderToStaticMarkup(
       providers(
         createElement(TaskStreamView, {
@@ -266,11 +264,10 @@ describe('task side panel stream', () => {
     expect(html).not.toContain('data-testid="worker-conversation"');
     expect(html).toContain('data-testid="task-stream-ended"');
     expect(html).toContain('认证或登录已失效，请检查凭据后重试');
-    expect(html).toContain('点「详情」查看运行记录');
-    expect(html).toContain('data-testid="task-stream-ended-trace"');
+    expect(html).toContain('没有可看的步骤。');
   });
 
-  test('a finished task whose session left no records hands its conversation the same outcome and 详情', () => {
+  test('a finished task whose session left no records hands its conversation the same outcome', () => {
     const ended = (over: Partial<TodoRecord>) => {
       const html = renderToStaticMarkup(
         providers(
@@ -288,7 +285,7 @@ describe('task side panel stream', () => {
     const withSession = ended({ latestBuildId: 's-fail', oarSessionId: 's-fail' });
     const withoutSession = ended({ latestBuildId: 'bld-1' });
     expect(withSession).not.toBeNull();
-    expect(withSession).toContain('data-testid="task-stream-ended-trace"');
+    expect(withSession).toContain('data-testid="task-stream-ended"');
     expect(withSession).toBe(withoutSession);
   });
 

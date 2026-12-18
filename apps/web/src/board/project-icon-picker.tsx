@@ -13,16 +13,80 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 import { PROJECT_ICON_COMPONENTS } from './project-icon-map.js';
 
+type IconPatch = Pick<PatchProjectBody, 'icon' | 'color'>;
+
+export function ProjectIconGrid({
+  icon,
+  color,
+  onChange,
+}: {
+  icon: ProjectIcon | null | undefined;
+  color: ProjectColor | null | undefined;
+  onChange: (patch: IconPatch) => void;
+}) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState('');
+  const shown = searchProjectIcons(query);
+  return (
+    <>
+      <SearchField head className="mb-1">
+        <SearchInput
+          aria-label={t('搜索图标')}
+          placeholder={t('搜索图标')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </SearchField>
+      <fieldset className="m-0 grid max-h-64 min-h-34 min-w-0 grid-cols-8 content-start gap-0 overflow-y-auto border-0 px-1.5 py-1 pointer-coarse:max-h-80 pointer-coarse:grid-cols-6">
+        <legend className="sr-only">{t('图标')}</legend>
+        {shown.map((name) => {
+          const Icon = PROJECT_ICON_COMPONENTS[name];
+          const selected = icon === name;
+          return (
+            <Button
+              variant="ghost"
+              key={name}
+              type="button"
+              aria-label={name}
+              aria-pressed={selected}
+              data-icon={name}
+              onClick={() => onChange({ icon: name })}
+              className={cn(
+                'grid size-8 h-8 min-w-0 cursor-pointer p-0 font-normal place-items-center pointer-coarse:size-11 rounded-(--radius-control) text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
+                selected && 'bg-(--menu-hover) text-foreground',
+              )}
+            >
+              <Icon className="size-5" />
+            </Button>
+          );
+        })}
+        {shown.length === 0 && (
+          <p className="col-span-full m-0 px-1 py-2 text-ui text-content-secondary">
+            {t('没有匹配的图标')}
+          </p>
+        )}
+      </fieldset>
+      <div className="border-t border-border p-0.5">
+        <Button
+          variant="ghost"
+          disabled={icon == null && color == null}
+          onClick={() => onChange({ icon: null, color: null })}
+          className="h-8 w-full justify-start px-2.5 pointer-coarse:h-11 text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)"
+        >
+          {t('重置图标')}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export interface ProjectIconPickerProps {
   icon: ProjectIcon | null | undefined;
   color: ProjectColor | null | undefined;
-  onChange: (patch: Pick<PatchProjectBody, 'icon' | 'color'>) => void;
+  onChange: (patch: IconPatch) => void;
   trigger: ReactNode;
   triggerClassName?: string;
   disabled?: boolean;
-  /** The trigger is a labelled drawer row (高级 → 图标): its label names it, so no tooltip, and it takes the row's
-   * shared hover and press (`data-slot="drawer-row"`). */
-  row?: boolean;
 }
 
 export function ProjectIconPicker({
@@ -32,91 +96,31 @@ export function ProjectIconPicker({
   trigger,
   triggerClassName,
   disabled = false,
-  row = false,
 }: ProjectIconPickerProps) {
   const { t } = useI18n();
-  const [query, setQuery] = useState('');
-  const shown = searchProjectIcons(query);
   const triggerCls = cn('block size-full cursor-pointer', triggerClassName);
   return (
-    <Popover onOpenChange={() => setQuery('')}>
-      {row ? (
-        <PopoverTrigger
-          disabled={disabled}
-          data-slot="drawer-row"
-          data-testid="project-icon-trigger"
-          className={triggerCls}
-        >
-          {trigger}
-        </PopoverTrigger>
-      ) : (
-        <IconTooltip
-          label={t('更换项目图标')}
-          side="bottom"
-          trigger={
-            <PopoverTrigger
-              disabled={disabled}
-              data-testid="project-icon-trigger"
-              className={triggerCls}
-            />
-          }
-        >
-          {trigger}
-        </IconTooltip>
-      )}
+    <Popover>
+      <IconTooltip
+        label={t('更换项目图标')}
+        side="bottom"
+        trigger={
+          <PopoverTrigger
+            disabled={disabled}
+            data-testid="project-icon-trigger"
+            className={triggerCls}
+          />
+        }
+      >
+        {trigger}
+      </IconTooltip>
       <PopoverContent
         align="start"
         sideOffset={8}
         data-testid="project-icon-picker"
         className="w-69 gap-0 p-1 pointer-coarse:w-72"
       >
-        <SearchField head className="mb-1">
-          <SearchInput
-            aria-label={t('搜索图标')}
-            placeholder={t('搜索图标')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </SearchField>
-        <fieldset className="m-0 grid max-h-64 min-h-34 min-w-0 grid-cols-8 content-start gap-0 overflow-y-auto border-0 px-1.5 py-1 pointer-coarse:max-h-80 pointer-coarse:grid-cols-6">
-          <legend className="sr-only">{t('图标')}</legend>
-          {shown.map((name) => {
-            const Icon = PROJECT_ICON_COMPONENTS[name];
-            const selected = icon === name;
-            return (
-              <Button
-                variant="ghost"
-                key={name}
-                type="button"
-                aria-label={name}
-                aria-pressed={selected}
-                data-icon={name}
-                onClick={() => onChange({ icon: name })}
-                className={cn(
-                  'grid size-8 h-8 min-w-0 cursor-pointer p-0 font-normal place-items-center pointer-coarse:size-11 rounded-(--radius-control) text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
-                  selected && 'bg-(--menu-hover) text-foreground',
-                )}
-              >
-                <Icon className="size-5" />
-              </Button>
-            );
-          })}
-          {shown.length === 0 && (
-            <p className="col-span-full m-0 px-1 py-2 text-ui text-content-secondary">
-              {t('没有匹配的图标')}
-            </p>
-          )}
-        </fieldset>
-        <div className="border-t border-border p-0.5">
-          <Button
-            variant="ghost"
-            disabled={icon == null && color == null}
-            onClick={() => onChange({ icon: null, color: null })}
-            className="h-8 w-full justify-start px-2.5 pointer-coarse:h-11 text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)"
-          >
-            {t('重置图标')}
-          </Button>
-        </div>
+        <ProjectIconGrid icon={icon} color={color} onChange={onChange} />
       </PopoverContent>
     </Popover>
   );

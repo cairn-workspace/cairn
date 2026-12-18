@@ -15,24 +15,23 @@ test('the 成果 tab and search of one conversation do not follow you to another
   await page.goto(`${HOME}&project=${CAIRN}&chat=1&pane=made`);
   await expect(page.getByTestId('made-tab-all')).toHaveAttribute('aria-selected', 'true');
   await toCoordinator(page);
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-made').click();
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('details-row-made').click();
   await page.getByTestId('made-tab-archived').click();
   await expect(page.getByTestId('made-tab-archived')).toHaveAttribute('aria-selected', 'true');
   await toCairn(page);
   await expect(page.getByTestId('made-tab-all')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the 高级 subpage of one conversation is not open in another', async ({ page }) => {
-  await page.goto(`${HOME}&project=${CAIRN}&chat=1&pane=memory`);
-  await expect(page.getByTestId('advanced-row-memory')).toBeVisible();
+test('the 定时 subpage of one conversation is not open in another', async ({ page }) => {
+  await page.goto(`${HOME}&project=${CAIRN}&chat=1&pane=tasks`);
+  await expect(page.getByTestId('details-row-schedules')).toBeVisible();
   await toCoordinator(page);
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-memory').click();
-  await expect(page.getByTestId('memory-side-panel')).toBeVisible();
+  await page.getByTestId('details-row-schedules').click();
+  await expect(page.getByTestId('details-back')).toBeVisible();
   await toCairn(page);
-  await expect(page.getByTestId('advanced-row-memory')).toBeVisible();
-  await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
+  await expect(page.getByTestId('details-row-schedules')).toBeVisible();
+  await expect(page.getByTestId('details-back')).toHaveCount(0);
 });
 
 test('ticked tasks of one conversation are not ticked in another, and Escape stays free', async ({ page }) => {

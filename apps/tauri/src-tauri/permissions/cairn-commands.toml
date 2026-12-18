@@ -36,7 +36,6 @@ commands.allow = [
   "macos_unlock_status",
   "macos_unlock_save",
   "macos_unlock_clear",
-  "quit_app",
 ]
 
 

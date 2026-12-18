@@ -62,14 +62,3 @@ export function DelayedRouteFrame() {
     </main>
   );
 }
-
-export function TrayRouteFrame() {
-  const { t } = useI18n();
-  return (
-    <main data-testid="route-loading" aria-busy="true" className="h-full w-full">
-      <span role="status" className="sr-only">
-        {t('加载中…')}
-      </span>
-    </main>
-  );
-}

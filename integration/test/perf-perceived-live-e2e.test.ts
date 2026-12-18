@@ -1969,8 +1969,7 @@ describe('Tier 3: Live-stack cross-feature combinations', () => {
       await page.keyboard.press('Escape');
 
       await page.getByTestId('drawer-toggle').click();
-      await page.getByTestId('drawer-tab-advanced').click();
-      await page.getByTestId('advanced-row-memory').click();
+      await page.getByTestId('drawer-tab-memory').click();
       await page.getByTestId('memory-side-panel').waitFor({ state: 'visible', timeout: 15_000 });
 
       const telemetry = await readBrowserTelemetry(page);
@@ -2237,8 +2236,7 @@ describe('Tier 4: Live-stack end-to-end real-world workloads with BEFORE/AFTER m
 
       const memStart = performance.now();
       await page.getByTestId('drawer-toggle').click();
-      await page.getByTestId('drawer-tab-advanced').click();
-      await page.getByTestId('advanced-row-memory').click();
+      await page.getByTestId('drawer-tab-memory').click();
       await page.getByTestId('memory-side-panel').waitFor({ state: 'visible', timeout: 15_000 });
       const clickToInteractiveMs = Math.round(performance.now() - memStart);
 

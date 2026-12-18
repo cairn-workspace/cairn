@@ -72,13 +72,13 @@ for (const viewport of [
       page,
     }) => {
       await page.goto(HOME);
-      await expect(tabs(page).getByRole('link')).toHaveText(['对话', /详情/, '电脑', '高级']);
+      await expect(tabs(page).getByRole('link')).toHaveText(['对话', /详情/, '电脑', '记忆']);
       await expect(tab(page, /对话/)).toHaveAttribute('aria-current', 'page');
       await expect(tabs(page).getByTestId('tasks-badge')).toHaveText('3');
       for (const [name, pane, label] of [
         [/详情/, 'tasks', '任务'],
         [/电脑/, 'machines', '执行机'],
-        [/高级/, 'memory', '高级'],
+        [/记忆/, 'memory', '记忆'],
       ] as const) {
         await tab(page, name).click();
         await expect(page).toHaveURL(new RegExp(`[?&]pane=${pane}`));
@@ -101,7 +101,7 @@ for (const viewport of [
         ['tasks', '任务'],
         ['made', '成果'],
         ['machines', '执行机'],
-        ['memory', '高级'],
+        ['memory', '记忆'],
       ] as const) {
         await page.goto(`${HOME}&pane=${pane}`);
         const panel = page.getByRole('complementary', { name });
@@ -124,7 +124,7 @@ for (const viewport of [
     test('a deep link to a pane opens it under its section', async ({ page }) => {
       await page.goto(`${HOME}&pane=made`);
       await expect(page.getByRole('complementary', { name: '成果' })).toBeVisible();
-      await expect(tab(page, /高级/)).toHaveAttribute('aria-current', 'page');
+      await expect(tab(page, /详情/)).toHaveAttribute('aria-current', 'page');
     });
 
     test('the drawer pushes the conversation back as a card and closes on a tap or a swipe', async ({

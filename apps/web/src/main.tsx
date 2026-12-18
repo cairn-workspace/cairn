@@ -180,13 +180,7 @@ function mount(): void {
     ? Promise.all([appReady, routeReady]).then(([ready]) => ready)
     : appReady;
   void bootReady.then(([{ mountApp, router }, desktopShell]) => {
-    if (
-      desktopShell.markDesktopShell(
-        document.documentElement,
-        navigator.userAgent,
-        window.location.pathname,
-      )
-    ) {
+    if (desktopShell.markDesktopShell(document.documentElement, navigator.userAgent)) {
       desktopShell.syncDesktopFullScreen(document.documentElement);
     }
     desktopShell.followDesktopNavigation((path) => void router.navigate(path));

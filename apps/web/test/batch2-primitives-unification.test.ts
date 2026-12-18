@@ -516,16 +516,13 @@ describe('P1-04: unified waiting cards, quick replies, message meta, and chief c
           provider: 'OpenCode',
           model: 'GLM-5',
         },
-        runId: 'run-1',
         onRetry: () => {},
         onDismiss: () => {},
       }),
     );
     const swapIdx = html.indexOf('换 Coordinator 模型');
     const retryIdx = html.indexOf('data-testid="chief-turn-retry"');
-    const traceIdx = html.indexOf('data-testid="run-trace-link"');
-    expect(traceIdx).toBeGreaterThan(-1);
-    expect(swapIdx).toBeGreaterThan(traceIdx);
+    expect(swapIdx).toBeGreaterThan(-1);
     expect(retryIdx).toBeGreaterThan(swapIdx);
     expect(html).toContain('sm:min-w-22');
   });

@@ -8,7 +8,6 @@ import { I18nProvider } from '../src/i18n/provider.js';
 function card(retrying: boolean): string {
   const inner = createElement(TurnFailureCard, {
     error: { message: 'an unexpected problem' },
-    runId: null,
     onRetry: () => {},
     retrying,
     onDismiss: () => {},

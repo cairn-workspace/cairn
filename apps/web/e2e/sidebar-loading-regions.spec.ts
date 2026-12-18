@@ -52,10 +52,10 @@ test('home: the drawer\'s details, computers and results panels show a skeleton 
     await expect(drawer.getByTestId('query-loading').first()).toBeVisible();
     await expectNoConclusion(page);
   }
-  await drawer.getByTestId('drawer-tab-advanced').click();
+  await drawer.getByTestId('drawer-tab-tasks').click();
   // The 成果 row counts nothing until the tasks arrive: a skeleton in the count's place, never a 0.
-  const madeRow = drawer.getByTestId('advanced-row-made');
-  await expect(madeRow.getByTestId('advanced-made-loading')).toBeVisible();
+  const madeRow = drawer.getByTestId('details-row-made');
+  await expect(madeRow.getByTestId('details-made-loading')).toBeVisible();
   await expect(madeRow).not.toContainText(/\d/);
   await madeRow.click();
   await expect(drawer.getByTestId('query-loading').first()).toBeVisible();
@@ -118,8 +118,8 @@ test('results panel shows loaded todos while the schedules query is still pendin
   });
   await page.goto('/app');
   await page.getByTestId('drawer-toggle').click();
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-made').click();
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('details-row-made').click();
   await expect(page.getByText('ship the loaded result')).toBeVisible();
   await expect(page.getByTestId('query-loading')).toHaveCount(0);
 });

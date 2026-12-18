@@ -29,7 +29,7 @@ Scope: `apps/web/src/board/sidebar`, `apps/web/src/board/app-sidebar`, `apps/web
 
 - Hierarchy: Coordinator entry → ungrouped active projects → alphabetical project groups. Group headers are caption labels in ink-2 on the tile column; they fold their group and carry a `…` menu (重命名分组, 解散分组). A folded group's header shows its count, and the 6px ochre dot while a project in it waits on you.
 - States: hover `--sidebar-hover`, press `--sidebar-press`, current `--select-fill` + `--select-edge`. Clicking a row opens `/app?project=<id>&chat=1`; rows reorder by drag or Alt + Arrow keys (A10).
-- A project row's trailing `•••` (shown on hover, focus and while open) holds `重命名` (in place, C53), `项目设置` and `归档`. The right drawer keeps the full set: the hero icon and name, and the `高级` tab rows `分组`, `项目设置` and `归档` / `取消归档` (conversation.md, Drawer `高级` tab).
+- A project row's trailing `•••` (shown on hover, focus and while open) holds `重命名` (in place, C53), `图标` (a submenu with the icon grid), `分组` (a submenu: the groups, `移出分组`, `新建分组`), `项目设置` and `归档`.
 - Archived: one `已归档` disclosure after the last group, shown only when an archived project exists. Folded it shows the count; its open state persists in `cairn.sidebarArchivedOpen`. Each archived row has a `取消归档` hover button; opening one shows the read-only conversation with `archived-project-bar`.
 
 ## Folded rail and shell parts

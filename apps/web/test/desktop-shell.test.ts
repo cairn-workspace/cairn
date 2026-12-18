@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { DESKTOP_SHELL_USER_AGENT, DESKTOP_TRAY_PATH } from '@cairn/shared';
+import { DESKTOP_SHELL_USER_AGENT } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   installWindowDrag,
   isWindowDragPoint,
   MAC_DESKTOP_SHELL,
-  MAC_TRAY_SHELL,
   markDesktopShell,
   syncDesktopFullScreen,
 } from '../src/desktop-shell.js';
@@ -42,11 +41,8 @@ const BROWSER_UA = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/156.0 Safa
 describe('markDesktopShell', () => {
   test('the desktop app user agent marks the root and adds one hidden drag strip', () => {
     const { root, appended, element } = fakeRoot();
-    expect(markDesktopShell(
-        element,
-        `${BROWSER_UA} Electron/45.2.1 ${DESKTOP_SHELL_USER_AGENT}`,
-        '/app',
-      ),
+    expect(
+      markDesktopShell(element, `${BROWSER_UA} Electron/45.2.1 ${DESKTOP_SHELL_USER_AGENT}`),
     ).toBe(true);
     expect(root.dataset.shell).toBe(MAC_DESKTOP_SHELL);
     expect(appended).toHaveLength(1);
@@ -54,18 +50,9 @@ describe('markDesktopShell', () => {
     expect(appended[0]?.attributes['aria-hidden']).toBe('true');
   });
 
-  test('the menu bar popover gets its own shell and no drag strip over its buttons', () => {
-    const { root, appended, element } = fakeRoot();
-    expect(
-      markDesktopShell(element, `${BROWSER_UA} ${DESKTOP_SHELL_USER_AGENT}`, DESKTOP_TRAY_PATH),
-    ).toBe(true);
-    expect(root.dataset.shell).toBe(MAC_TRAY_SHELL);
-    expect(appended).toHaveLength(0);
-  });
-
   test('a browser user agent leaves the page untouched', () => {
     const { root, appended, element } = fakeRoot();
-    expect(markDesktopShell(element, BROWSER_UA, '/app')).toBe(false);
+    expect(markDesktopShell(element, BROWSER_UA)).toBe(false);
     expect(root.dataset.shell).toBeUndefined();
     expect(appended).toHaveLength(0);
   });

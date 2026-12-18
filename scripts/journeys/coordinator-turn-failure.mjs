@@ -28,37 +28,6 @@ async function assertFailureCard(window, provider) {
   await card.waitFor({ timeout: 60_000 });
 }
 
-async function openRunTrace(window, mode, evidenceDir) {
-  const link = window.getByTestId('run-trace-link').first();
-  await link.waitFor({ timeout: 60_000 });
-  await link.click();
-  await window.waitForURL(/[?&]trace=1/, { timeout: 30_000 });
-  assert.match(new URL(window.url()).search, /[?&]run=[^&]+/, 'the link selects its own run');
-  const view = window.getByTestId('run-trace-view');
-  await view.waitFor({ timeout: 30_000 });
-  const failure = window.getByTestId('run-trace-inspector');
-  await failure.waitFor({ timeout: 30_000 });
-  await failure
-    .getByText(/Failed to fetch team settings/)
-    .first()
-    .waitFor({ timeout: 30_000 });
-  assert.match(
-    await failure.innerText(),
-    /Failed to fetch team settings/,
-    'the trace leads with the failure',
-  );
-  await window.screenshot({ path: join(evidenceDir, `${mode}-run-trace.png`) });
-  await window.keyboard.press('Escape');
-  await view.waitFor({ state: 'detached', timeout: 30_000 });
-  assert.doesNotMatch(new URL(window.url()).search, /[?&]trace=1/, 'Escape leaves the trace');
-  await window.getByTestId('trace-toggle').first().click();
-  await view.waitFor({ timeout: 30_000 });
-  const newest = window.locator('[data-run-row]').first().locator('button').first();
-  assert.equal(await newest.getAttribute('aria-current'), 'true', 'the newest turn is open');
-  await window.keyboard.press('Escape');
-  await view.waitFor({ state: 'detached', timeout: 30_000 });
-}
-
 export default async function coordinatorTurnFailure({ window, mode, evidenceDir }) {
   const message = `packaged ${mode} ${Date.now() % 100000}`;
   const provider = await startStubProvider(() => [{ error: { message: PROVIDER_ERROR } }]);
@@ -85,7 +54,6 @@ export default async function coordinatorTurnFailure({ window, mode, evidenceDir
     await window.reload();
     await window.getByText(message, { exact: true }).first().waitFor({ timeout: 30_000 });
     await window.screenshot({ path: join(evidenceDir, `${mode}-coordinator-turn-failure.png`) });
-    await openRunTrace(window, mode, evidenceDir);
   } finally {
     provider.close();
   }

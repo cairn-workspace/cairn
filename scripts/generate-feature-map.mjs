@@ -848,7 +848,6 @@ export function generateFeatureMap(cwd) {
       'apps/web/test/slide-deck.test.ts',
       'apps/web/test/srcdoc-csp.test.ts',
       'apps/web/e2e/artifact-slides.spec.ts',
-      'apps/web/e2e/oar-preview-sandbox-gate4.spec.ts',
       'apps/web/e2e/design-scale.spec.ts',
     ],
     'git-hosting': [

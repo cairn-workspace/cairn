@@ -39,13 +39,13 @@ test('menu and overlay files get the shared rows and no surface rows', () => {
   assert.ok(!got.includes('C14') && !got.includes('L2') && !got.includes('C20'));
 });
 
-test('a sidebar file gets the L rows; a tray file gets only the shared rows', () => {
+test('a sidebar file gets the L rows; a settings file gets only the shared rows', () => {
   const sidebar = ids(selectBlocks(['apps/web/src/board/sidebar.tsx']));
   assert.ok(sidebar.includes('L2') && sidebar.includes('L9'));
   assert.ok(!sidebar.includes('C14'));
-  const tray = ids(selectBlocks(['apps/web/src/tray/tray-page.tsx']));
-  assert.ok(tray.includes('V3'));
-  assert.ok(!tray.includes('L2') && !tray.includes('C14'));
+  const settings = ids(selectBlocks(['apps/web/src/pages/project-settings-page.tsx']));
+  assert.ok(settings.includes('V3'));
+  assert.ok(!settings.includes('L2') && !settings.includes('C14'));
 });
 
 test('a file outside apps/web selects nothing', () => {

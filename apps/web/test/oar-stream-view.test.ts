@@ -12,7 +12,6 @@ import {
   OarStreamView,
   type OarStreamViewProps,
 } from '../src/oar/stream-view.js';
-import { mapTraceItemToDisplay } from '../src/oar/trace-stream-adapter.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
 function record(kind: StreamRecord['kind'], payload: unknown, globalSeq = 1): StreamRecord {
@@ -101,27 +100,18 @@ describe('OarStreamView message rendering', () => {
 });
 
 describe('OarStreamView streaming coalescing', () => {
-  test('an input Cairn injected reads as a notice row, in the stream and in a RunTrace stream', () => {
+  test('an input Cairn injected reads as a notice row in the stream', () => {
     const steer = '[Workspace boundary violation] Stop accessing external checkouts.';
-    const fromStream = renderView([
+    const html = renderView([
       item('user', {
         control: 'steer',
         input: steer,
         origin: { kind: 'automation', source: 'worktree-boundary' },
       }),
     ]);
-    const fromTrace = renderView([
-      mapTraceItemToDisplay(
-        { kind: 'note', id: 'n1', at: 1, text: steer, noteKind: 'system', systemSource: 'worktree-boundary' },
-        'session-1',
-        1,
-      ),
-    ]);
-    for (const html of [fromStream, fromTrace]) {
-      expect(html).toContain('data-testid="oar-stream-system-input"');
-      expect(html).toContain('已提醒任务只在自己的工作区内操作');
-      expect(html).not.toContain('data-testid="oar-stream-user"');
-    }
+    expect(html).toContain('data-testid="oar-stream-system-input"');
+    expect(html).toContain('已提醒任务只在自己的工作区内操作');
+    expect(html).not.toContain('data-testid="oar-stream-user"');
   });
 
   test('multi-delta assistant chunks merge into one bubble even across usage and lifecycle records', () => {

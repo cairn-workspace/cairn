@@ -19,7 +19,7 @@ export function ProjectHomeRedirect({
     next.set('chat', '1');
   }
   if (resolvedTab === 'scheduled') {
-    next.set(PANE_PARAM, 'memory');
+    next.set(PANE_PARAM, 'tasks');
     next.set(TASKS_TAB_PARAM, resolvedTab);
   } else {
     if (pane !== undefined) next.set(PANE_PARAM, pane);

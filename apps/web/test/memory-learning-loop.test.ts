@@ -174,8 +174,8 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       'utf8',
     );
     expect(sidebarSrc).not.toContain('sidebar-coordinator-memory');
-    expect(homeSrc).toContain('advanced-row-memory');
-    expect(homeSrc).toContain('urlMemoryDetail(searchParams)');
+    expect(homeSrc).toContain('drawer-tab-memory');
+    expect(homeSrc).toContain('legacyPanelRedirect(searchParams)');
 
     const panelHtml = renderWithQuery(
       qc,

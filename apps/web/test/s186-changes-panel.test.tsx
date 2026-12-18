@@ -6,7 +6,6 @@ import type { TaskShipView } from '../src/board/task-ship.js';
 import { StatusChip } from '../src/components/ui/status-chip.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { RunTraceLink } from '../src/runs/run-trace-link.js';
 
 const READY_VIEW: TaskShipView = {
   state: 'ready',
@@ -79,17 +78,15 @@ describe('s186 changes panel & header craft', () => {
     expect(html).toContain('overflow-x-auto');
   });
 
-  test('StatusChip inline variant and RunTraceLink toolbar appearance remove pill and underline clutter', () => {
+  test('StatusChip inline variant removes pill and underline clutter', () => {
     const html = renderWithProviders(
       <div>
         <StatusChip tone="done" variant="inline">
           已完成
         </StatusChip>
-        <RunTraceLink runId="sess-1" appearance="toolbar" />
       </div>,
     );
     expect(html).toContain('已完成');
-    expect(html).toMatch(/详情|Details/);
     expect(html).not.toContain('underline');
     expect(html).not.toContain('rounded-full bg-secondary');
   });

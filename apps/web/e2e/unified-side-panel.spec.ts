@@ -131,17 +131,17 @@ test.describe('unified side panel lifecycle and persistence', () => {
     const sidePanel = page.locator('aside.side-panel');
     await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(sidePanel.getByRole('tab')).toHaveText(['详情', '电脑', '高级']);
+    await expect(sidePanel.getByRole('tab')).toHaveText(['详情', '电脑', '记忆']);
     await expect(page).toHaveURL(/pane=tasks/);
 
-    // The landmark is named for what the drawer shows: 高级, then the 记忆 page inside it.
-    await sidePanel.getByTestId('drawer-tab-advanced').click();
-    await expect(sidePanel).toHaveAttribute('aria-label', '高级');
-    await expect(page).toHaveURL(/pane=memory/);
-    await sidePanel.getByTestId('advanced-row-memory').click();
+    await sidePanel.getByTestId('drawer-tab-memory').click();
     await expect(sidePanel).toHaveAttribute('aria-label', '记忆');
-    await sidePanel.getByTestId('advanced-back').click();
-    await expect(sidePanel).toHaveAttribute('aria-label', '高级');
+    await expect(page).toHaveURL(/pane=memory/);
+    await sidePanel.getByTestId('drawer-tab-tasks').click();
+    await sidePanel.getByTestId('details-row-schedules').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '定时');
+    await sidePanel.getByTestId('details-back').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await page.waitForFunction(() =>
       document

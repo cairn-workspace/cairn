@@ -90,11 +90,6 @@ fn cairn_start_window_drag(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
-}
-
-#[tauri::command]
 fn send_notification(
     app: tauri::AppHandle,
     title: String,
@@ -283,7 +278,6 @@ pub fn run() {
             unlock::macos_unlock_status,
             unlock::macos_unlock_save,
             unlock::macos_unlock_clear,
-            quit_app,
         ])
         .setup(|app| {
             let mut win_builder = WebviewWindowBuilder::new(

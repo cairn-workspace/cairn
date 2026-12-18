@@ -73,9 +73,10 @@ async function openProjectDrawer(page: Page, name: string) {
   await settled(page);
 }
 
-async function openProjectAdvanced(page: Page, name: string) {
-  await openProjectDrawer(page, name);
-  await drawer(page).getByTestId('drawer-tab-advanced').click();
+async function openGroupMenu(page: Page, name: string) {
+  await rows(page).filter({ hasText: name }).hover();
+  await page.getByRole('button', { name: `${name} 的菜单` }).click();
+  await page.getByTestId('sidebar-project-group').click();
 }
 
 test('the sidebar lists the Coordinator row and projects only, the needs-you count at the Coordinator row end', async ({
@@ -157,12 +158,11 @@ test('a waiting task says so in its project row and the count lives in the tab t
   await expect(page).toHaveTitle('(1) Cairn');
 });
 
-test('分组 in the drawer files a project under a new group, then back out', async ({ page }) => {
+test('分组 in the project row menu files a project under a new group, then back out', async ({ page }) => {
   const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];
   const patches: { id: string; body: unknown }[] = [];
   await open(page, projects, [], patches);
-  await openProjectAdvanced(page, 'dogfood-sandbox');
-  await drawer(page).getByTestId('advanced-row-group').click();
+  await openGroupMenu(page, 'dogfood-sandbox');
   await page.getByRole('menuitem', { name: '新建分组' }).click();
   const dialog = page.getByRole('dialog', { name: '新建分组' });
   await dialog.getByRole('textbox').fill('Sandboxes');
@@ -170,15 +170,13 @@ test('分组 in the drawer files a project under a new group, then back out', as
   await expect(groupHeaders(page)).toHaveText(['Sandboxes']);
   expect(patches).toEqual([{ id: 'proj-2', body: { group: 'Sandboxes' } }]);
 
-  await openProjectAdvanced(page, 'cairn');
-  await drawer(page).getByTestId('advanced-row-group').click();
+  await openGroupMenu(page, 'cairn');
   await page.getByRole('menuitem', { name: 'Sandboxes' }).click();
   await expect(names(page)).toHaveText(['cairn', 'dogfood-sandbox']);
   await expect(groupHeaders(page)).toHaveText(['Sandboxes']);
 
   for (const name of ['cairn', 'dogfood-sandbox']) {
-    await openProjectAdvanced(page, name);
-    await drawer(page).getByTestId('advanced-row-group').click();
+    await openGroupMenu(page, name);
     await page.getByRole('menuitem', { name: '移出分组' }).click();
   }
   await expect(groupHeaders(page)).toHaveCount(0);
@@ -196,8 +194,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await open(page, [PROJECT]);
-    await openProjectAdvanced(page, 'cairn');
-    await drawer(page).getByTestId('advanced-row-group').click();
+    await openGroupMenu(page, 'cairn');
     await page.getByRole('menuitem', { name: '新建分组' }).click();
     const dialog = page.getByRole('dialog', { name: '新建分组' });
     const save = dialog.getByRole('button', { name: '保存' });
@@ -236,6 +233,24 @@ for (const theme of ['light', 'dark'] as const) {
     expect(look.saveInk).not.toBe(look.cancelInk);
   });
 }
+
+test('a 新建分组 draft left open does not follow you to another project (#5582)', async ({ page }) => {
+  const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];
+  const patches: { id: string; body: unknown }[] = [];
+  await open(page, projects, [], patches);
+  await rows(page).filter({ hasText: 'cairn' }).click();
+  await openGroupMenu(page, 'cairn');
+  await page.getByRole('menuitem', { name: '新建分组' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建分组' });
+  await dialog.getByRole('textbox').fill('Demo Group');
+  await page.goBack();
+  await rows(page).filter({ hasText: 'dogfood-sandbox' }).click();
+  await expect(page.getByRole('dialog', { name: '新建分组' })).toHaveCount(0);
+  await openGroupMenu(page, 'dogfood-sandbox');
+  await page.getByRole('menuitem', { name: '新建分组' }).click();
+  await expect(page.getByRole('dialog', { name: '新建分组' }).getByRole('textbox')).toHaveValue('');
+  expect(patches).toEqual([]);
+});
 
 async function startRename(page: Page, name: string) {
   await rows(page).filter({ hasText: name }).hover();
@@ -282,10 +297,11 @@ test('a failed in-place rename keeps the old name and says so', async ({ page })
   expect(patches).toEqual([{ id: 'proj-2', body: { name: 'sandbox' } }]);
 });
 
-test('项目设置 in the drawer is the one page a project row leads to', async ({ page }) => {
+test('项目设置 in the row menu is the one page a project row leads to', async ({ page }) => {
   await open(page, [PROJECT]);
-  await openProjectAdvanced(page, 'cairn');
-  await drawer(page).getByTestId('advanced-row-settings').click();
+  await rows(page).filter({ hasText: 'cairn' }).hover();
+  await page.getByRole('button', { name: 'cairn 的菜单' }).click();
+  await page.getByRole('menuitem', { name: '项目设置' }).click();
   await expect(page).toHaveURL(/\/app\/project\/proj-1\/settings(\?|$)/);
 });
 

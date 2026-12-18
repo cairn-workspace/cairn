@@ -173,7 +173,7 @@ test('live face: route switches keep the draft (D6 zero regression)', async ({ p
   await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '关闭设置' }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expectDraft(input).toBe(DRAFT);
-  // The old 任务 › 定时 deep link opens 高级 › 定时 in the drawer (S7: one Advanced list).
+  // The old 任务 › 定时 deep link opens 详情 › 定时 in the drawer .
   await page.goto('/app?pane=tasks&tab=scheduled');
   await expect(page.getByRole('complementary', { name: '定时' })).toBeVisible();
   await page.getByRole('complementary').locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }).click();

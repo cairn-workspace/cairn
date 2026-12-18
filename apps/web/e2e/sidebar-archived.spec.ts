@@ -117,15 +117,10 @@ test('an archived project opens read-only and unarchiving brings the composer ba
   await expect(block.getByRole('textbox')).toHaveCount(1);
 });
 
-test('the drawer of an archived project offers 取消归档 under 高级', async ({ page }) => {
+test('an archived project row offers 取消归档 in place', async ({ page }) => {
   const calls = await open(page, '/app?project=proj-old&chat=1&pane=tasks');
-  const drawer = page.locator('aside.side-panel');
-  await drawer.getByTestId('drawer-tab-advanced').click();
-  const archive = drawer.getByTestId('advanced-row-archive');
-  await expect(archive).toHaveText('取消归档');
-  await archive.click();
+  await page.locator('aside').getByTestId('sidebar-unarchive-proj-old').click();
   await expect.poll(() => calls.posts).toEqual(['/api/projects/proj-old/unarchive']);
-  await expect(archive).toHaveText('归档');
 });
 
 test('the phone drawer carries the archived section', async ({ page }) => {

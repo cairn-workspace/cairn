@@ -101,7 +101,7 @@ test('this computer’s runner defaults to browser with a desktop switch, and th
   await expect(page).toHaveURL(/\/app\/settings\/machines/);
 });
 
-test('keyboard focus on a runner row and on an Advanced row draws the focus outline (A2)', async ({
+test('keyboard focus on a runner row and on a Details row draws the focus outline (A2)', async ({
   page,
 }) => {
   const outline = (el: Element) => getComputedStyle(el).outlineStyle;
@@ -115,14 +115,14 @@ test('keyboard focus on a runner row and on an Advanced row draws the focus outl
   await expect(rows(page).first()).toBeFocused();
   expect(await rows(page).first().evaluate(outline)).not.toBe('none');
 
-  await page.goto('/app?scenario=home-c-computers&pane=memory');
-  const memoryRow = page.getByTestId('advanced-row-memory');
+  await page.goto('/app?scenario=home-c-computers&pane=tasks');
+  const memoryRow = page.getByTestId('details-row-schedules');
   await memoryRow.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
   await expect(memoryRow).toBeFocused();
   expect(await memoryRow.evaluate(outline)).not.toBe('none');
-  await evidencePanelShot(page, 'advanced-row-focus.png', page.getByTestId('advanced-list'));
+  await evidencePanelShot(page, 'details-row-focus.png', page.getByTestId('details-links'));
 });
 
 test('a remote runner waiting on a login offers 接管, and 接管 takes the screen', async ({

@@ -4,7 +4,7 @@ test.describe('Coordinator home composer bar', () => {
   test('composer bar carries the send button and the model pill, and the plus menu holds attach', async ({
     page,
   }) => {
-    await page.goto('/app?scenario=111&pane=memory');
+    await page.goto('/app?scenario=111&pane=tasks');
     const bar = page.getByTestId('home-c').locator('.chief-composer');
     await expect(bar.locator('button[aria-label="语音输入"]')).toHaveCount(0);
     await expect(bar.locator('button[aria-label="发送"]')).toBeVisible();

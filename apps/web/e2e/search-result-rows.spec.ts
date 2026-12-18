@@ -60,11 +60,11 @@ test('clicking a go-to row → panel closes + jumps to the matching route', asyn
   await openPanel(page);
 
   await panel(page).getByRole('option', { name: '定时' }).click();
-  await expect(page).toHaveURL('/app?scenario=01&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=01&pane=tasks&tab=scheduled');
   await expect(panel(page)).toBeHidden();
-  // schedules live under the drawer's 高级 tab (plan S7): the tab is selected and its 定时 page is open
-  const drawer = page.getByRole('complementary').filter({ has: page.getByRole('tab', { name: '高级' }) });
-  await expect(drawer.getByRole('tab', { name: '高级' })).toHaveAttribute('aria-selected', 'true');
+  // schedules live under the drawer's 详情 tab: the tab is selected and its 定时 page is open
+  const drawer = page.getByRole('complementary').filter({ has: page.getByRole('tab', { name: '详情' }) });
+  await expect(drawer.getByRole('tab', { name: '详情' })).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.getByText('定时', { exact: true })).toBeVisible();
 });
 

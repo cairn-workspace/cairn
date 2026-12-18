@@ -828,7 +828,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker core contracts', () => {
-  test('T1.1 查看 memory receipt and 高级→记忆 keep board shell mounted with zero DelayedRouteFrame flash under 400ms chunk delay', async ({
+  test('T1.1 查看 memory receipt and 记忆 tab keep board shell mounted with zero DelayedRouteFrame flash under 400ms chunk delay', async ({
     page,
   }) => {
     await delayChunkAsset(page, 'memory-panel', 400);
@@ -856,14 +856,13 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     await installShellWatch(page);
 
     await page.getByTestId('drawer-toggle').click();
-    await page.getByTestId('drawer-tab-advanced').click();
-    await page.getByTestId('advanced-row-memory').click();
+    await page.getByTestId('drawer-tab-memory').click();
     await expect(page.getByTestId('memory-side-panel')).toBeVisible({ timeout: 5000 });
 
-    const advancedWatch = await readShellWatch(page);
-    expect(advancedWatch.sawRouteLoading).toBe(false);
-    expect(advancedWatch.shellDisconnected).toBe(false);
-    expect(advancedWatch.sameShellNode).toBe(true);
+    const memoryWatch = await readShellWatch(page);
+    expect(memoryWatch.sawRouteLoading).toBe(false);
+    expect(memoryWatch.shellDisconnected).toBe(false);
+    expect(memoryWatch.sameShellNode).toBe(true);
   });
 
   test('T1.2 查看 browser entry and 电脑 tab render loaded runners immediately inside slow /machines/here window with zero blankout', async ({
@@ -943,8 +942,8 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     await page.getByTestId('artifact-close').click();
 
     await page.getByTestId('drawer-toggle').click();
-    await page.getByTestId('drawer-tab-advanced').click();
-    await page.getByTestId('advanced-row-made').click();
+    await page.getByTestId('drawer-tab-tasks').click();
+    await page.getByTestId('details-row-made').click();
     await expect(page.getByTestId('made-row').first()).toBeVisible();
     await page.getByTestId('made-row').first().click();
     await expect(page.getByTestId('artifact-body')).toBeVisible();
@@ -1003,7 +1002,7 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     expect(after.layoutCount - before.layoutCount).toBeLessThanOrEqual(40);
   });
 
-  test('T1.5 right drawer tab switching (详情/电脑/高级) produces zero panel-tab-swap opacity-0 flashes and preserves tab DOM', async ({
+  test('T1.5 right drawer tab switching (详情/电脑/记忆) produces zero panel-tab-swap opacity-0 flashes and preserves tab DOM', async ({
     page,
   }) => {
     await createWorkbenchMock(page, {});
@@ -1026,10 +1025,10 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     await expect(drawer.getByTestId('drawer-body-computer')).toBeVisible();
     const computerSample = await stopDrawerFlashWatch(page);
 
-    await startDrawerFlashWatch(page, '[data-testid="drawer-body-advanced"]');
-    await drawer.getByTestId('drawer-tab-advanced').click();
-    await expect(drawer.getByTestId('drawer-body-advanced')).toBeVisible();
-    const advancedSample = await stopDrawerFlashWatch(page);
+    await startDrawerFlashWatch(page, '[data-testid="drawer-body-memory"]');
+    await drawer.getByTestId('drawer-tab-memory').click();
+    await expect(drawer.getByTestId('drawer-body-memory')).toBeVisible();
+    const memorySample = await stopDrawerFlashWatch(page);
 
     await startDrawerFlashWatch(page, '[data-testid="drawer-body-tasks"]');
     await drawer.getByTestId('drawer-tab-tasks').click();
@@ -1044,8 +1043,8 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
 
     expect(computerSample.swapAnimations).toEqual([]);
     expect(computerSample.minOpacity).toBe(1);
-    expect(advancedSample.swapAnimations).toEqual([]);
-    expect(advancedSample.minOpacity).toBe(1);
+    expect(memorySample.swapAnimations).toEqual([]);
+    expect(memorySample.minOpacity).toBe(1);
     expect(tasksSample.swapAnimations).toEqual([]);
     expect(tasksSample.minOpacity).toBe(1);
     expect(preservedTasksNode).toBe(true);
@@ -1442,13 +1441,13 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
 
     const tabs = [
       'drawer-tab-computer',
-      'drawer-tab-advanced',
       'drawer-tab-tasks',
+      'drawer-tab-memory',
       'drawer-tab-computer',
-      'drawer-tab-advanced',
       'drawer-tab-tasks',
+      'drawer-tab-memory',
       'drawer-tab-computer',
-      'drawer-tab-advanced',
+      'drawer-tab-tasks',
     ];
     for (const tabId of tabs) {
       await drawer.getByTestId(tabId).click();
@@ -1501,7 +1500,7 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
 
     await page.getByTestId('memory-receipt-view').click();
     await expect(page.getByTestId('memory-side-panel')).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('advanced-back').click();
+    await page.getByTestId('details-back').click();
     await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
     await expect(page).not.toHaveURL(/memories=/);
     await page.getByTestId('side-panel-close').click();
@@ -1783,7 +1782,7 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
 
     await page.getByTestId('memory-receipt-view').click();
     await expect(page.getByTestId('memory-side-panel')).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('advanced-back').click();
+    await page.getByTestId('details-back').click();
     await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
     await expect(page).not.toHaveURL(/memories=/);
     await page.getByTestId('side-panel-close').click();
@@ -1794,7 +1793,7 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
 
     await startDrawerFlashWatch(page, '[data-testid^="drawer-body-"]');
     await page.getByTestId('drawer-tab-tasks').click();
-    await page.getByTestId('drawer-tab-advanced').click();
+    await page.getByTestId('drawer-tab-tasks').click();
     await page.getByTestId('drawer-tab-computer').click();
     const tabSample = await stopDrawerFlashWatch(page);
     expect(tabSample.swapAnimations).toEqual([]);

@@ -9,7 +9,6 @@ import type {
 } from '@cairn/shared';
 import {
   conversationMessageEventSchema,
-  DESKTOP_TRAY_PATH,
   isChiefConversationId,
   notificationDeliverySchema,
   SILENT_NOTIFICATION_TYPES,
@@ -19,7 +18,7 @@ import { type InfiniteData, type QueryClient, useQueryClient } from '@tanstack/r
 import { useEffect, useState } from 'react';
 import { readNotifyPref } from '../board/notify-pref.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
-import { desktopNotify, desktopPresence } from '../desktop-shell.js';
+import { desktopNotify } from '../desktop-shell.js';
 import { readStoredLocale } from '../i18n/locale.js';
 import { resolveCurrentClientId, visibleThreadId } from '../pwa/thread-presence.js';
 import { safeLocalStorage } from '../safe-storage.js';
@@ -243,13 +242,6 @@ async function handleNotificationEvent(
     return;
   }
   if (SILENT_NOTIFICATION_TYPES.includes(record.type)) return;
-
-  if (window.location.pathname === DESKTOP_TRAY_PATH) {
-    const bridge = desktopPresence();
-    if (bridge === null) return;
-    const state = await bridge.state().catch(() => null);
-    if (state === null || state.mainWindowOpen !== false) return;
-  }
 
   if (delivery !== undefined) {
     if (delivery.targetClientId === null) return;

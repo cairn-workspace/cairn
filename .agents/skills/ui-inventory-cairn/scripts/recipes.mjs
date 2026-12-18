@@ -40,18 +40,13 @@ const FIRST = [
   ['设置', 'set-search', '设置 · 搜索结果', '/app/settings/account?scenario=providers-fleet', DLG, async (p) => { await p.keyboard.type('color'); await p.waitForTimeout(500); }],
   ['路由对话框', 'project-new', '新建项目', '/app/project/new?scenario=01', DLG],
   ['路由对话框', 'project-settings', '项目设置', `/app/project/${P}/settings?scenario=r2-24c`, DLG],
-  ['路由对话框', 'run-trace', '运行记录', '/app?scenario=run-trace&trace=1', DLG],
   ['路由对话框', 'usage', '用量', '/app/usage?scenario=home-c', DLG],
   ['页面', 'machine-authorize', '执行机授权页', '/app/machines/authorize?scenario=06', 'body'],
-  ['页面', 'tray', '托盘面板', '/tray?scenario=home-c', 'body'],
   ['抽屉', 'drawer-details', '抽屉 · 详情', '/app?scenario=home-c&pane=tasks', ASIDE],
   ['抽屉', 'drawer-computer', '抽屉 · 电脑', '/app?scenario=home-c-computers&pane=machines', ASIDE],
-  ['抽屉', 'drawer-advanced', '抽屉 · 高级（Coordinator，有异常）', '/app?scenario=run-trace&pane=memory', ASIDE],
-  ['抽屉', 'drawer-advanced-project', '抽屉 · 高级（项目）', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, ASIDE],
-  ['抽屉', 'drawer-memory', '抽屉 · 高级 › 记忆', '/app?scenario=home-c&pane=memory', ASIDE, async (p) => { await click(tid(p, 'advanced-row-memory')); }],
-  ['抽屉', 'drawer-schedules', '抽屉 · 高级 › 定时', '/app?scenario=r3-93&pane=tasks&tab=scheduled', ASIDE],
-  ['抽屉', 'drawer-made', '抽屉 · 高级 › 成果', '/app?scenario=home-c-made-many&pane=made', ASIDE],
-  ['抽屉', 'drawer-trace', '抽屉 · 高级 › 运行记录', '/app?scenario=run-trace&pane=trace', ASIDE],
+  ['抽屉', 'drawer-memory', '抽屉 · 记忆', '/app?scenario=home-c&pane=memory', ASIDE],
+  ['抽屉', 'drawer-schedules', '抽屉 · 详情 › 定时', '/app?scenario=r3-93&pane=tasks&tab=scheduled', ASIDE],
+  ['抽屉', 'drawer-made', '抽屉 · 详情 › 成果', '/app?scenario=home-c-made-many&pane=made', ASIDE],
   ['抽屉', 'artifact-panel', '文件面板', '/app?scenario=chief-files-markdown&artifact=team-files/att-release-notes.md&artifactName=release-notes.md', ASIDE],
   ['设置表单', 'add-provider', '添加服务商', '/app/settings/routing?scenario=01', DLG, async (p) => { await click(tid(p, 'routing-add-provider')); }],
   ['设置表单', 'add-provider-custom', '添加服务商 · 自定义端点', '/app/settings/routing?scenario=01', DLG, async (p) => { await click(tid(p, 'routing-add-provider')); await click(p.getByRole('dialog').getByText('自定义端点').first()); }],
@@ -82,7 +77,7 @@ const FIRST = [
   ['其他对话框', 'guide', '快捷键与工作台指南', '/app?scenario=home-c', DLG, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-docs')); }],
   ['其他对话框', 'code-expand', '代码块展开', '/app?scenario=chief-code', DLG, async (p) => { const blk = p.locator('pre').first(); await blk.hover(); await click(tid(p, 'md-code-expand')); }],
   ['其他对话框', 'rename-task', '重命名任务', '/app?scenario=home-c&pane=tasks', DLG, async (p) => { await click(tid(p, 'task-row-menu-button')); await click(p.getByRole('menuitem', { name: /重命名/ }).first()); }],
-  ['其他对话框', 'new-group', '新建分组', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, DLG, async (p) => { await click(tid(p, 'advanced-row-group')); await click(tid(p, 'advanced-group-new')); }],
+  ['其他对话框', 'new-group', '新建分组', '/app?scenario=sidebar-ref', DLG, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-group')); await click(tid(p, 'sidebar-project-group-new')); }],
   ['其他对话框', 'rename-machine', '重命名执行机', '/app?scenario=home-c-computers&pane=machines', DLG, async (p) => { await click(tid(p, 'machine-menu')); await click(tid(p, 'machine-rename')); }],
   ['选择器', 'schedule-new', '新建定时', '/app?scenario=home-c&pane=tasks&tab=scheduled', DLG, async (p) => { await click(tid(p, 'schedule-new')); }],
   ['选择器', 'schedule-edit', '编辑定时', '/app?scenario=r3-93&pane=tasks&tab=scheduled', DLG, async (p) => { await click(p.locator('[data-slot=schedule-row]').first()); }],
@@ -92,16 +87,16 @@ const FIRST = [
   ['选择器', 'frequent-add', '常用模型 · 添加', '/app/settings/routing?scenario=routing-settings&tab=routing', '[role=listbox]', async (p) => { await click(tid(p, 'frequent-models-add')); }],
   ['选择器', 'runner-switcher', '切换执行机菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-place-switcher')); }],
   ['选择器', 'account-popover', '账号浮层', '/app?scenario=home-c', POP, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); }],
-  ['选择器', 'project-menu', '侧栏项目 ••• 菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openSidebar(p, ctx); const row = p.locator('[data-testid^=sidebar-project-row], [data-slot=sidebar-project-row]').first(); await row.hover(); await click(tid(p, 'sidebar-project-menu')); }],
+  ['选择器', 'project-menu', '侧栏项目 ••• 菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); }],
+  ['选择器', 'project-menu-icon', '侧栏项目 ••• 菜单 › 图标', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-icon')); }],
+  ['选择器', 'project-menu-group', '侧栏项目 ••• 菜单 › 分组', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-group')); }],
+  ['选择器', 'icon-picker', '图标选择器（项目设置）', `/app/project/${P}/settings?scenario=r2-24c`, POP, async (p) => { await click(tid(p, 'project-icon-trigger')); }],
   ['选择器', 'composer-plus', '输入框 + 菜单', '/app?scenario=home-c', MENU, async (p) => { await click(tid(p, 'composer-plus')); }],
   // Below 640px the meter is a line in the + menu (composer-plus), with no popover of its own.
   ['选择器', 'context-meter', '上下文用量浮层', '/app?scenario=chief-draft', POP, async (p) => { await click(tid(p, 'composer-context-meter')); }, { variants: ['1440-light', '1440-dark'] }],
   ['选择器', 'model-chip', '模型选择浮层（输入栏 · 模型胶囊）', '/app?scenario=home-c-models', POP, async (p) => { await click(tid(p, 'composer-model-pill')); }, { variants: ['1440-light', '1440-dark'] }],
-  ['选择器', 'icon-picker', '图标选择器', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, POP, async (p) => { await click(p.getByTestId('advanced-list').getByText('图标')); }],
-  ['选择器', 'group-menu', '移到分组菜单', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, MENU, async (p) => { await click(tid(p, 'advanced-row-group')); }],
   ['选择器', 'task-menu', '任务行菜单', '/app?scenario=home-c&pane=tasks', MENU, async (p) => { await click(tid(p, 'task-row-menu-button')); }],
   ['选择器', 'machine-menu', '电脑菜单', '/app?scenario=home-c-computers&pane=machines', MENU, async (p) => { await click(tid(p, 'machine-menu')); }],
-  ['选择器', 'trace-scope', '运行记录 · 范围选择', '/app?scenario=run-trace&trace=1', `${POP},${MENU},${SEL}`, async (p) => { await click(tid(p, 'run-trace-scope')); }],
   ['选择器', 'skills-sort', '技能 · 排序菜单', '/app/settings/skills?scenario=08', MENU, async (p) => { await click(p.getByRole('button', { name: /排序/ }).first()); }],
   ['选择器', 'provider-more', '服务商 · 更多菜单', '/app/settings/routing?scenario=model-routing', MENU, async (p) => { await click(tid(p, 'provider-more-actions')); }],
   ['选择器', 'repo-menu', '新建项目 · 仓库菜单', '/app/project/new?scenario=01', MENU, async (p) => { await click(p.locator('#prj-new-repo')); }],
@@ -120,10 +115,8 @@ const FIRST_COVERS = {
   'set-search': ['components/settings/settings-search.tsx:SettingsSearch/Popover'],
   'project-new': ['route:/app/project/new', 'pages/project-new-page.tsx:ProjectNewPage/RouteDialog#2'],
   'project-settings': ['route:/app/project/:id/settings', 'pages/project-settings-page.tsx:ProjectSettingsPage/RouteDialog#2'],
-  'run-trace': ['runs/run-trace.tsx:RunTraceDialog/RouteDialog'],
   'usage': ['route:/app/usage', 'routes/usage-page.tsx:UsagePage/RouteDialog'],
   'machine-authorize': ['route:/app/machines/authorize'],
-  'tray': ['route:/tray'],
   'drawer-details': ['route:/app'],
   'add-provider': ['resources/create-provider-dialog.tsx:CreateProviderDialog/DialogShell'],
   'upstream-picker': ['resources/upstream-model-picker.tsx:UpstreamModelPicker/DialogShell'],
@@ -157,8 +150,6 @@ const FIRST_COVERS = {
   'schedule-new': ['schedules/schedule-dialog.tsx:ScheduleEditor/DialogShell'],
   'context-meter': ['chief/context-meter-ring.tsx:ContextMeterRing/Popover'],
   'model-chip': ['chief/composer-model-chip.tsx:ModelPicker/Popover'],
-  'icon-picker': ['board/project-icon-picker.tsx:ProjectIconPicker/Popover'],
-  'trace-scope': ['runs/run-trace.tsx:CoordinatorScopePicker/Popover'],
   'account-popover': ['board/sidebar-account.tsx:SidebarAccount/Popover'],
 };
 
@@ -239,18 +230,6 @@ const NEXT = [
       await click(tid(p, 'tasks-selection-resolve'));
     },
     covers: [S('board/stop-and-done-confirm.tsx', 'StopAndDoneConfirm', 'AlertDialogShell')],
-  },
-  {
-    group: '选择器',
-    id: 'turn-facts',
-    name: '运行记录 · tokens 浮层',
-    url: '/app?scenario=run-trace&trace=1',
-    root: POP,
-    steps: async (p, { variant }) => {
-      if (variant.width < 500) await click(p.getByRole('dialog').locator('li button').first());
-      await click(p.getByTestId('run-trace-stats').getByRole('button', { name: /tokens/ }).first());
-    },
-    covers: [S('runs/run-trace.tsx', 'TurnFacts', 'Popover')],
   },
   {
     group: '路由对话框',
@@ -395,19 +374,25 @@ async function taskSession(p) {
   });
 }
 
-// The drawer's 高级 section: the phone's bottom tab, or the drawer tab on a wide screen.
-async function openAdvanced(p) {
+// A drawer section: the phone's bottom tab, or the drawer tab on a wide screen.
+async function openDrawerTab(p, section) {
   await p.waitForTimeout(500);
-  if ((await p.getByTestId('phone-tab-advanced').count()) > 0) await click(tid(p, 'phone-tab-advanced'));
+  if ((await p.getByTestId(`phone-tab-${section}`).count()) > 0) await click(tid(p, `phone-tab-${section}`));
   else {
-    if ((await p.getByTestId('drawer-tab-advanced').count()) === 0) await click(tid(p, 'drawer-toggle'));
-    await click(tid(p, 'drawer-tab-advanced'));
+    if ((await p.getByTestId(`drawer-tab-${section}`).count()) === 0) await click(tid(p, 'drawer-toggle'));
+    await click(tid(p, `drawer-tab-${section}`));
   }
 }
 
+async function openProjectMenu(p, ctx) {
+  await openSidebar(p, ctx);
+  const row = p.locator('[data-testid^=sidebar-project-row], [data-slot=sidebar-project-row]').first();
+  await row.hover();
+  await click(tid(p, 'sidebar-project-menu'));
+}
+
 async function openMemory(p) {
-  await openAdvanced(p);
-  await click(tid(p, 'advanced-row-memory'));
+  await openDrawerTab(p, 'memory');
   await click(p.getByRole('button', { name: /打开记忆：release-checklist/ }).first());
 }
 
@@ -648,14 +633,6 @@ const LIVE = [
       await click(tid(p, 'skill-detail-update'));
     },
     covers: [S('resources/skill-detail-view.tsx', 'SkillDetailView', 'AlertDialogShell')] },
-  { group: '页面', id: 'oar-sessions', name: '轨迹列表', live: 'installed', url: '/oar/sessions', root: 'body', covers: ['route:/oar/sessions'] },
-  { group: '页面', id: 'oar-session', name: '任务运行记录流', live: 'installed', url: '/oar/sessions/oar-inventory', root: 'body',
-    before: taskSession, covers: ['route:/oar/sessions/:sessionId'] },
-  { group: '页面', id: 'oar-session-details', name: '任务运行记录流 · 详情', live: 'installed', url: '/oar/sessions/oar-inventory', root: 'body',
-    before: taskSession, steps: async (p) => { await click(p.getByTestId('oar-worker-inspector-toggle')); await p.getByTestId('oar-inspector').waitFor(); },
-    covers: [] },
-  { group: '页面', id: 'oar-coordinator', name: 'Coordinator 运行记录流', live: 'installed', url: (c) => `/oar/coordinator/${c.threadId}`, root: 'body',
-    covers: ['route:/oar/coordinator/:threadId'] },
   // Last on the installed server: typing "@" leaves a draft in the Coordinator composer.
   { group: '选择器', id: 'mention-inline', name: '输入框 @ 提及', live: 'installed', url: '/app', root: '.mention-inline',
     // The Coordinator draft is kept on the server: clear what an earlier variant typed.

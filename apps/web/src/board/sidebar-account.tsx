@@ -1,8 +1,7 @@
 import { BRAND } from '@cairn/shared';
-import { BookOpen, MessageSquare, Monitor, Search } from 'lucide-react';
+import { BookOpen, MessageSquare, Monitor } from 'lucide-react';
 import { useState } from 'react';
 import { useLiveData } from '../api/provider.js';
-import { KeyHint } from '../components/key-hint.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Kbd } from '../components/ui/kbd.js';
@@ -33,14 +32,13 @@ export interface SidebarAccountPanelProps {
   avatarSrc: string | null | undefined;
   // Opens the 更换主机 dialog; absent outside the desktop app.
   onChangeHost?: () => void;
-  onCommandPalette?: () => void;
   onOpenDocs?: () => void;
   onFeedback?: () => void;
 }
 
 export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
   const { t } = useI18n();
-  const { displayName, avatarSrc, onChangeHost, onCommandPalette, onOpenDocs, onFeedback } = props;
+  const { displayName, avatarSrc, onChangeHost, onOpenDocs, onFeedback } = props;
   return (
     <>
       <div className="flex items-center gap-2 px-2.5 py-2">
@@ -83,17 +81,6 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
           variant="ghost"
           size="sm"
           className={PANEL_ROW_CLS}
-          data-testid="sidebar-account-command"
-          onClick={onCommandPalette}
-        >
-          <Search className={MENU_ICON_CLS} />
-          <span className="truncate">{t('命令面板')}</span>
-          <KeyHint className="ml-auto pl-3">{keyLabel('search.toggle')}</KeyHint>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={PANEL_ROW_CLS}
           data-testid="sidebar-account-docs"
           onClick={onOpenDocs}
         >
@@ -117,11 +104,9 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
 
 export function SidebarAccount({
   compact = false,
-  onSearch,
   onFeedback,
 }: {
   compact?: boolean;
-  onSearch: () => void;
   onFeedback?: () => void;
 }) {
   const { t } = useI18n();
@@ -134,11 +119,6 @@ export function SidebarAccount({
   const avatarSrc = user.avatarUrl;
   const hostBridge = desktopHost();
   const hostStatus = useCachedHostStatus(hostBridge);
-
-  const openCommandPalette = () => {
-    setOpen(false);
-    onSearch();
-  };
 
   const openDocsModal = () => {
     setOpen(false);
@@ -212,7 +192,6 @@ export function SidebarAccount({
           displayName={displayName}
           avatarSrc={avatarSrc}
           {...(hostBridge !== null && hostStatus !== null ? { onChangeHost: openHostChange } : {})}
-          onCommandPalette={openCommandPalette}
           onOpenDocs={openDocsModal}
           onFeedback={openFeedbackModal}
         />

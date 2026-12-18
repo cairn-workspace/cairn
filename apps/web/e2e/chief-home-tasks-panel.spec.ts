@@ -14,10 +14,10 @@ const drawerToggle = (page: Page) => page.getByTestId('drawer-toggle');
 const openFold = (page: Page, fold: 'next' | 'done') =>
   panel(page).getByTestId(`details-fold-${fold}-toggle`).click();
 
-// Schedules live on the drawer's 高级 tab (S7): open 高级, then its 定时 row.
+// Schedules are a page of the drawer's 详情 tab: its 定时 row.
 async function openSchedules(page: Page, url = HOME) {
   await page.goto(`${url}${url.includes('?') ? '&' : '?'}pane=memory`);
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByTestId('details-row-schedules').click();
   await expect(schedulesPanel(page)).toBeVisible();
 }
 
@@ -150,7 +150,7 @@ test('completable rows lead with unified status icons at rest that reveal a chec
   await expect(failed.locator('[data-testid="task-row-archive"]')).toBeVisible();
 });
 
-test('the Up next and Done folds list their own entries, and Schedules list under 高级', async ({ page }) => {
+test('the Up next and Done folds list their own entries, and Schedules list under 详情', async ({ page }) => {
   await page.goto(`${HOME}&pane=tasks`);
   const next = panel(page).locator('[data-section="up_next"] [data-slot="task-row"]');
   await expect(next).toHaveCount(0);
@@ -504,16 +504,16 @@ test('with a task in progress Details lists it first and keeps the queued one fo
   await expect(panel(page)).not.toContainText('Draft the release notes');
 });
 
-test('the Made row under 高级 opens finished work, and back returns to 高级', async ({ page }) => {
+test('the Made row under 详情 opens finished work, and back returns to 详情', async ({ page }) => {
   await page.goto(`${HOME}&pane=memory`);
-  await page.getByTestId('advanced-row-made').click();
+  await page.getByTestId('details-row-made').click();
   await expect(madePanel(page)).toBeVisible();
   await expect(page).toHaveURL(/[?&]pane=made/);
   await expect(madePanel(page)).toContainText('Unread dot on threads');
   await expect(madePanel(page)).not.toContainText('Orb canary round 7');
-  await page.getByTestId('advanced-back').click();
+  await page.getByTestId('details-back').click();
   await expect(madePanel(page)).toHaveCount(0);
-  await expect(page.getByTestId('advanced-row-made')).toBeVisible();
+  await expect(page.getByTestId('details-row-made')).toBeVisible();
 });
 
 test('Made shows an empty state when nothing has finished', async ({ page }) => {
@@ -657,74 +657,74 @@ test('the composer has no in-progress pill above it', async ({ page }) => {
   await expect(page.getByTestId('in-progress-pill')).toHaveCount(0);
 });
 
-test('Schedules live under the drawer 高级 tab, not in the sidebar', async ({ page }) => {
+test('Schedules live under the drawer 详情 tab, not in the sidebar', async ({ page }) => {
   await page.goto(`${HOME}&pane=tasks`);
   const aside = page.locator('.board-sidebar');
   await expect(aside.getByRole('link', { name: '定时' })).toHaveCount(0);
   await expect(aside.getByRole('button', { name: '定时' })).toHaveCount(0);
   const drawer = page.locator('aside.side-panel');
-  await drawer.getByTestId('drawer-tab-advanced').click();
-  await drawer.getByTestId('advanced-row-schedules').click();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await drawer.getByTestId('drawer-tab-tasks').click();
+  await drawer.getByTestId('details-row-schedules').click();
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await expect(
     aside.locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
   ).toHaveAttribute('aria-current', 'page');
   await page.reload();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
-  await drawer.getByTestId('advanced-back').click();
+  await drawer.getByTestId('details-back').click();
   await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
-  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
+  await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(0);
   await page.reload();
   await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
-  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
+  await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
 });
 
-test('the schedules URL keeps scheduled state across reloads and clears it on back to 高级', async ({
+test('the schedules URL keeps scheduled state across reloads and clears it on back to 详情', async ({
   page,
 }) => {
   await page.goto('/app/schedules?scenario=home-c');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   const drawer = page.locator('aside.side-panel');
-  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(
     page.locator('.board-sidebar [data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
   ).toHaveAttribute('aria-current', 'page');
   await page.reload();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
-  await drawer.getByTestId('advanced-back').click();
+  await drawer.getByTestId('details-back').click();
   await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
-  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
+  await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
 });
 
-test('legacy pane=tasks&tab=scheduled URL normalizes to pane=memory&tab=scheduled and survives reload', async ({
+test('legacy pane=tasks&tab=scheduled URL normalizes to pane=tasks&tab=scheduled and survives reload', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c&pane=tasks&tab=scheduled');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   const drawer = page.locator('aside.side-panel');
-  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await page.reload();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 });
 
-test('bare tab=scheduled URL syncs pane=memory&tab=scheduled and survives drawer collapse and reopen', async ({
+test('bare tab=scheduled URL syncs pane=tasks&tab=scheduled and survives drawer collapse and reopen', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c&tab=scheduled');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   const drawer = page.locator('aside.side-panel');
-  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 
   await page.getByTestId('drawer-toggle').click();
@@ -732,7 +732,7 @@ test('bare tab=scheduled URL syncs pane=memory&tab=scheduled and survives drawer
   await expect(drawer).toHaveCount(0);
 
   await page.getByTestId('drawer-toggle').click();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory&tab=scheduled');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 });
 
@@ -830,7 +830,7 @@ test('Made lists finished documents with the opening line of each report and lea
   await expect(madePanel(page)).not.toContainText('Wire the export');
   await expect(madePanel(page).getByTestId('made-row')).toContainText('Research export formats');
   await page.goto('/app?pane=memory');
-  await expect(page.getByTestId('advanced-row-made').getByText(/^\d+$/)).toHaveText('1');
+  await expect(page.getByTestId('details-row-made').getByText(/^\d+$/)).toHaveText('1');
 });
 
 test('the scheduled tab opens from the URL, creates and edits schedules in the dialog, and folds ended ones', async ({
@@ -855,7 +855,7 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the d
     return json({ ...rows[0], ...body, id: `s-${body.todoId}` });
   });
   await page.goto('/app?pane=tasks&tab=scheduled');
-  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(schedulesPanel(page).locator('[data-slot="schedule-row"]')).toHaveCount(1);
   const ended = schedulesPanel(page).getByTestId('schedules-ended');
   const toggle = ended.getByRole('button', { name: /已结束/ });

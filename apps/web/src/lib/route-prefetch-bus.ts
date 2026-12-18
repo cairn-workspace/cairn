@@ -5,7 +5,6 @@ export interface RoutePrefetchHandlers {
   prefetchNewProjectRoute: () => void;
   prefetchProjectChannel: (qc: QueryClient, teamId: string, projectId: string) => void;
   prefetchProjectSettingsRoute: (qc?: QueryClient, teamId?: string, projectId?: string) => void;
-  prefetchRunTraceRoute: () => void;
   scheduleWorkbenchChunkWarmup: () => () => void;
 }
 
@@ -17,7 +16,6 @@ const DEFAULT_HANDLERS: RoutePrefetchHandlers = {
   prefetchNewProjectRoute: noop,
   prefetchProjectChannel: noop,
   prefetchProjectSettingsRoute: noop,
-  prefetchRunTraceRoute: noop,
   scheduleWorkbenchChunkWarmup: noopCleanup,
 };
 
@@ -49,10 +47,6 @@ export function prefetchProjectSettingsRoute(
   projectId?: string,
 ): void {
   handlers.prefetchProjectSettingsRoute(qc, teamId, projectId);
-}
-
-export function prefetchRunTraceRoute(): void {
-  handlers.prefetchRunTraceRoute();
 }
 
 export function scheduleWorkbenchChunkWarmup(): () => void {

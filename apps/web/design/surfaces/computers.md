@@ -1,6 +1,6 @@
-# Computers and the tray
+# Computers
 
-The computers panel (`board/machines-panel.tsx`) and the menu-bar tray page (`/tray`, `src/tray/`). Reference shots: Amp and t3code settings.
+The computers panel (`board/machines-panel.tsx`). The menu-bar tray is the native menu only; there is no web page behind it. Reference shots: Amp and t3code settings.
 
 ## Entry
 
@@ -24,7 +24,3 @@ A runner reports its desktop in `capabilities.desktop` (BACKEND-LEAD s112/s113).
 | `unsupported-platform` / `no-display` | One line: `这台执行机的系统不支持显示桌面` / `这台执行机没有图形界面` |
 
 A runner that reports no `desktop` (one from before s112) takes the ready path on every runner, this computer's included. A reason this web does not know falls through to the ready path.
-
-## Tray page (V26)
-
-The menu bar popover (`/tray`) is operating system chrome, not a Cairn page (it must look and behave like a native tray popover). It is the one exception to V2, V3 and V5: system font at 13px, the system accent for menu highlight and switches that are on, light and dark from the system rather than the Cairn theme, and no fill of its own on macOS, where the window carries Liquid Glass or vibrancy; on Linux it sits on an opaque sheet. Its rows are menu items: 24px, the accent fill on hover and keyboard focus, arrow keys move between them, Esc closes. Research cards that serve another task (`research-before-plan`, `research-stuck`) never show; waiting rows come first, 6 rows at most; then one group per online computer that is running, queueing or strained, its heading carrying one pressure percent and level (the worse of memory pressure and CPU utilization, amber when strained; the load average never decides it) and its rows its stalled, running and queued tasks, 5 at most plus a row counting the rest; tasks on no computer follow under the in-progress heading; a usage row with today's tokens and the tightest Claude window shows once anything ran today, and reopens instantly from what it already drew, refreshing a figure older than a minute in place once the popover is on screen. Each group sits under its own heading. (Check: real Mac capture in a dispatched `desktop-mac` run.)

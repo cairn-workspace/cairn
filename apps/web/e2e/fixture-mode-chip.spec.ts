@@ -42,7 +42,7 @@ test('the chip never swallows clicks — pointer-events-none (#1037)', async ({ 
 
 test('live face renders no fixture chip (#1037)', async ({ page }) => {
   await stubLiveBoot(page);
-  // The old 任务 › 定时 deep link opens 高级 › 定时 in the drawer (S7: one Advanced list).
+  // The old 任务 › 定时 deep link opens 详情 › 定时 in the drawer .
   await page.goto('/app?pane=tasks&tab=scheduled');
   await expect(page.getByRole('complementary', { name: '定时' })).toBeVisible();
   await expect(page.locator('.fixture-mode-chip')).toHaveCount(0);

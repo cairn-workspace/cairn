@@ -86,8 +86,6 @@ const DESKTOP_MENU_COMMANDS = [
 
 export type DesktopMenuCommand = (typeof DESKTOP_MENU_COMMANDS)[number];
 
-export const DESKTOP_TRAY_PATH = '/tray';
-
 export type DesktopRunnerState = 'starting' | 'on' | 'served' | 'off' | 'failed';
 
 export const KEEP_AWAKE_MODES = ['screen-on', 'system', 'lid-closed'] as const;

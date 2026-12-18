@@ -5,7 +5,7 @@ const FLEET = 'scenario=providers-fleet';
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置' });
 
 test('settings open over the page they were opened from, which stays mounted', async ({ page }) => {
-  // The old 任务 › 定时 deep link opens 高级 › 定时 in the drawer (S7: one Advanced list).
+  // The old 任务 › 定时 deep link opens 详情 › 定时 in the drawer .
   await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
   await expect(page.getByRole('complementary', { name: '定时' })).toBeVisible();
   const newSchedule = page.locator('[data-route="board"] [data-testid="schedule-new"]');
@@ -41,7 +41,7 @@ test('a legacy settings URL opens the modal over the home and closes to it', asy
 });
 
 test('browser back closes the modal even after switching sections', async ({ page }) => {
-  // tab=scheduled is a one-shot redirect to 高级 → 定时 (S7), so the page under the modal is the plain drawer URL.
+  // the page under the modal is the plain memory-tab URL.
   await page.goto(`/app?${FLEET}&pane=memory`);
   await page.getByTestId('sidebar-settings').click();
   await settings(page).locator('[data-settings-section="routing"]').click();

@@ -17,11 +17,7 @@ import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { shipOarSession } from '../src/oar/api.js';
-import { CoordinatorStreamPageView } from '../src/oar/coordinator-stream-page.js';
 import { HelperSubRows } from '../src/oar/helper-sub-rows.js';
-import { OarInspectorContainer } from '../src/oar/inspector-container.js';
-import OarInspectorDiffPanel from '../src/oar/inspector-diff-panel.js';
-import { OarSessionsPageView } from '../src/oar/sessions-list-panel.js';
 import { scheduleCountdown } from '../src/pages/schedule-summary.js';
 import { WebhookUrlRevealDialog } from '../src/schedules/schedule-dialog.js';
 import { descendants, installDom, TestEvent } from './mini-dom.js';
@@ -71,42 +67,7 @@ afterEach(async () => {
 });
 
 describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
-  test('P0-05: inspector and diff panels declare container queries instead of viewport breakpoints', () => {
-    const inspectorHtml = render(
-      <OarInspectorContainer
-        slots={{
-          diff: (
-            <OarInspectorDiffPanel
-              diffMode="split"
-              files={[
-                {
-                  path: 'apps/web/src/a.ts',
-                  status: 'modified',
-                  additions: 1,
-                  deletions: 1,
-                  hunks: [
-                    {
-                      header: '@@ -1 +1 @@',
-                      lines: [
-                        { kind: 'remove', oldNumber: 1, newNumber: null, text: 'old' },
-                        { kind: 'add', oldNumber: null, newNumber: 1, text: 'new' },
-                      ],
-                    },
-                  ],
-                },
-              ]}
-            />
-          ),
-        }}
-      />,
-    );
-    expect(inspectorHtml).toContain('@container/oar-inspector');
-    expect(inspectorHtml).toContain('@container/oar-diff');
-    expect(inspectorHtml).toContain('@[40rem]/oar-diff:flex-row');
-    expect(inspectorHtml).toContain('@[36rem]/oar-diff:grid-cols-2');
-    expect(inspectorHtml).not.toMatch(/\bsm:flex-row\b/);
-    expect(inspectorHtml).not.toMatch(/\bsm:grid-cols-2\b/);
-
+  test('P0-05: the memory panel declares container queries instead of viewport breakpoints', () => {
     const memorySrc = readFileSync(resolve(WEB_SRC, 'chief/memory-panel.tsx'), 'utf8');
     expect(memorySrc).toContain('@container/memory');
     expect(memorySrc).toContain('@[36rem]/memory:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]');
@@ -161,7 +122,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(shipped).toEqual({ shipId: 'ship_b4' });
   });
 
-  test('P0-07: lightbox & docx CSS isolate ink, and /oar/* pages wrap content in .sheet with inset clearance', () => {
+  test('P0-07: lightbox & docx CSS isolate ink', () => {
     const appCss = readFileSync(resolve(WEB_SRC, 'styles/app.css'), 'utf8');
     const shadcnCss = readFileSync(resolve(WEB_SRC, 'styles/shadcn.css'), 'utf8');
     expect(shadcnCss).toContain('--page-preview-ink: #1f2328;');
@@ -169,33 +130,6 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(appCss).toContain('--secondary-foreground: var(--lightbox-ink);');
     expect(appCss).toContain('.artifact-docx {\n  color-scheme: light;');
     expect(appCss).toContain('color: var(--page-preview-ink);');
-
-    const sessionsHtml = render(
-      <OarSessionsPageView state={{ status: 'ready', sessions: [], error: null }} />,
-    );
-    expect(sessionsHtml).toContain(
-      'class="sheet relative flex min-h-0 flex-1 flex-col overflow-hidden"',
-    );
-    expect(sessionsHtml).toContain('var(--titlebar-inset-left)');
-    expect(sessionsHtml).toContain('overflow-y-auto');
-
-    const coordHtml = render(
-      <CoordinatorStreamPageView
-        state={{
-          status: 'ready',
-          items: [],
-          hasOlder: false,
-          loadingOlder: false,
-          olderLoaded: false,
-          loadOlderError: null,
-          error: null,
-        }}
-      />,
-    );
-    expect(coordHtml).toContain(
-      'class="sheet relative flex min-h-0 flex-1 flex-col overflow-hidden"',
-    );
-    expect(coordHtml).toContain('var(--titlebar-inset-left)');
   });
 
   test('P1-07: TaskRelationLine and HelperSubRows align on pl-10.5 and MadeSearch renders clear button when non-empty', () => {

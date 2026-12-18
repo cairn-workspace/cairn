@@ -51,7 +51,6 @@ function renderPanel(options: {
         displayName: options.displayName,
         avatarSrc: options.avatarUrl ?? null,
         ...(options.desktopHostAvailable === true ? { onChangeHost: noop } : {}),
-        onCommandPalette: noop,
         onOpenDocs: noop,
         onFeedback: noop,
       }),
@@ -72,7 +71,7 @@ describe('SidebarAccount', () => {
     });
     expect(html).toContain('Local Ian');
     expect(html).toContain('本机模式');
-    expect(html).toContain('命令面板');
+    expect(html).not.toContain('命令面板');
     expect(html).toContain('使用文档');
     expect(html).toContain('发送反馈');
     expect(html).toContain('data-testid="sidebar-account-docs"');

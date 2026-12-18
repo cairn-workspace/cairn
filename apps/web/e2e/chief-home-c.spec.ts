@@ -74,12 +74,12 @@ test('a project link lands on that project conversation', async ({ page }) => {
   await expect(composer(page)).toBeVisible();
 });
 
-test('a project scheduled-tab link keeps the project and opens its schedules under Advanced', async ({
+test('a project scheduled-tab link keeps the project and opens its schedules under 详情', async ({
   page,
 }) => {
   await page.goto(`/app/project/${PROJECT_ID}?scenario=home-c&tab=scheduled`);
   const panel = page.getByRole('complementary', { name: 'Schedules', exact: true });
-  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   const url = new URL(page.url());
   expect(url.pathname).toBe('/app');
   expect(Object.fromEntries(url.searchParams)).toEqual({

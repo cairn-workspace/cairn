@@ -148,7 +148,7 @@ Eliminating stale-base collisions while respecting read-only tasks and cross-mac
 ### 5.1 Phase 0.5: Real-App Layout Direction Branches (Before Refactoring `apps/web/src`)
 
 When the layout direction for a main surface is open, build each direction on its own branch in the real app, screenshot each with real rendered pixels (per `apps/web/DESIGN.md` P2 and P7), let the owner pick, and delete the other branches:
-- Deliverable: real rendered before/after screenshots of the candidate branches published to MacBook review index `http://127.0.0.1:8977/...`, verified against `apps/web/DESIGN.md` tokens.
+- Deliverable: real rendered before/after screenshots of the candidate branches, delivered as an HTML attachment in the task conversation, verified against `apps/web/DESIGN.md` tokens.
 - Must cover all core states: empty/onboarding, Coordinator stream + inline DAG approval card, active Worker `StreamView` (`agentPath` nested tree, queue/withdraw, `ask_user` card, `rate_limited` relay card), 6-tab right Inspector (DAG graph, `@pierre/diffs` + `@pierre/trees`, sandboxed preview, `ghostty-web` shell, live device viewport, memory), and narrow/mobile drawer responsiveness.
 
 ### 5.2 Unified Three-Column ADE & Single Isomorphic `StreamView`
@@ -229,7 +229,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
   - `T0.2`: Run automated 4-runtime probe (`claude`, `devin`, `pi`, `antigravity`) covering `installation`, `listModels`, `installedSessionCapabilities`, `login`/`authStatus`/`accountUsage`, `mcp-bridge` + `*_SECRET` env + `toolSummary` stripping, `appendSystemPrompt` fallback, `abort`, and `dispose -> resume` `seq=0` reset.
   - `T0.3`: Spike `ghostty-web@0.4.0` CJK IME / `Ctrl+C` / `Cmd+K` and `@pierre/diffs` + `@pierre/trees` 50-file render performance + in-browser TSX sandbox compilation to de-risk Phase 4.
 - **Phase 0.5 — Real-App Layout Direction Branches (When Direction Is Open)**:
-  - `T0.5`: When layout direction is open, build each direction on its own branch in the real app, publish real rendered before/after screenshots on MacBook (`8977`), let the owner pick, and delete the other branches before finalizing `apps/web/src`.
+  - `T0.5`: When layout direction is open, build each direction on its own branch in the real app, deliver real rendered before/after screenshots as an HTML attachment in the task conversation, let the owner pick, and delete the other branches before finalizing `apps/web/src`.
 - **Phase 1 — Shared Contracts, Stream Store & `@cpajs/cpa` Control Plane**:
   - `T1.1`: Define `RecordStream`, `(runEpoch, oarSeq, globalSeq)`, `StreamViewCheckpoint`, capability matrices, `TaskDag` schemas, and WS/HTTP wire RPCs in `packages/shared`.
   - `T1.2`: Implement `~/.cairn/streams/<sessionId>.jsonl` append/redaction/dedupe/`globalSeq` mapper, `afterSeq` + `beforeSeq` windowing, and the `session`, `task_dag`, `task_dag_node`, `stream_checkpoint` tables in the existing `~/.cairn/server/server.db` in `apps/server`.

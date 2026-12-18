@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
-import { DelayedRouteFrame, TrayRouteFrame } from './components/route-frame.js';
+import { DelayedRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
 import { I18nProvider } from './i18n/provider.js';
 import {
@@ -17,7 +17,6 @@ import {
   MODEL_ROUTING_HREF,
   PROVIDERS_HREF,
   ROUTING_SETTINGS_HREF,
-  RUN_PATH,
   SECRETS_HREF,
   SKILLS_HREF,
   USAGE_PATH,
@@ -45,10 +44,6 @@ const MachineDetailRedirect = retryableLazy(
     import('./resources/machine-detail-page.js').then((m) => ({
       default: m.MachineDetailRedirect,
     })),
-  { warmup: false },
-);
-const RunRedirect = retryableLazy(
-  () => import('./runs/run-redirect.js').then((m) => ({ default: m.RunRedirect })),
   { warmup: false },
 );
 const SettingsRedirect = retryableLazy(
@@ -102,36 +97,16 @@ const MachineAuthorizePage = retryableLazy(
     })),
   { warmup: false },
 );
-const OarWorkerStreamPage = retryableLazy(
-  () => import('./oar/worker-stream-page.js').then((m) => ({ default: m.OarWorkerStreamPage })),
-  { warmup: false },
-);
-const OarCoordinatorStreamPage = retryableLazy(
-  () =>
-    import('./oar/coordinator-stream-page.js').then((m) => ({
-      default: m.CoordinatorStreamPage,
-    })),
-  { warmup: false },
-);
-const OarSessionsPage = retryableLazy(
-  () => import('./oar/sessions-list-panel.js').then((m) => ({ default: m.OarSessionsPage })),
-  { warmup: false },
-);
-const TrayPage = retryableLazy(
-  () => import('./tray/tray-page.js').then((m) => ({ default: m.TrayPage })),
-  { warmup: false },
-);
 
 const DIALOG_ROUTES = withBoundary([
   { path: USAGE_PATH, element: <UsagePage /> },
-  { path: RUN_PATH, element: <RunRedirect /> },
   { path: '/app/project/new', element: <ProjectNewPage /> },
   { path: '/app/project/:id/settings', element: <ProjectSettingsPage /> },
 ]);
 
 const PAGE_ROUTES = withBoundary([
   { path: '/app', element: <BoardPage /> },
-  { path: '/app/schedules', element: <ProjectHomeRedirect pane="memory" tab="scheduled" /> },
+  { path: '/app/schedules', element: <ProjectHomeRedirect tab="scheduled" /> },
   { path: '/app/project/:id', element: <ProjectHomeRedirect /> },
   { path: '/app/project/:id/tasks', element: <ProjectHomeRedirect pane="tasks" /> },
   { path: '/app/team', element: <SettingsRedirect section="routing" /> },
@@ -143,9 +118,6 @@ const PAGE_ROUTES = withBoundary([
   { path: MACHINES_HREF, element: <SettingsRedirect section="machines" /> },
   { path: `${MACHINES_HREF}/:id`, element: <MachineDetailRedirect /> },
   { path: '/app/machines/authorize', element: <MachineAuthorizePage /> },
-  { path: '/oar/sessions', element: <OarSessionsPage /> },
-  { path: '/oar/sessions/:sessionId', element: <OarWorkerStreamPage /> },
-  { path: '/oar/coordinator/:threadId', element: <OarCoordinatorStreamPage /> },
   { path: PROVIDERS_HREF, element: <SettingsRedirect section="routing" /> },
   { path: MODEL_ROUTING_HREF, element: <LegacyModelRoutingRedirect /> },
   { path: ROUTING_SETTINGS_HREF, element: <SettingsRedirect section="routing" /> },
@@ -231,15 +203,6 @@ export const router = createBrowserRouter([
     ),
     children: [
       {
-        path: '/tray',
-        HydrateFallback: TrayRouteFrame,
-        element: (
-          <Suspense fallback={<TrayRouteFrame />}>
-            <TrayPage />
-          </Suspense>
-        ),
-      },
-      {
         element: (
           <Suspense fallback={<DelayedRouteFrame />}>
             <ChiefRoot
@@ -296,15 +259,6 @@ export function RoutePrefetchBridge() {
           .then((m) => {
             if (disposed) return;
             m.prefetchProjectSettingsRoute(qc, teamId);
-          })
-          .catch(logRoutePreloadFailure);
-      },
-      prefetchRunTraceRoute: () => {
-        if (disposed) return;
-        void loadRoutePrefetch()
-          .then((m) => {
-            if (disposed) return;
-            m.prefetchRunTraceRoute();
           })
           .catch(logRoutePreloadFailure);
       },

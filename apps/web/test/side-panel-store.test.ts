@@ -179,7 +179,7 @@ describe('per-conversation side-panel store', () => {
     const coord = conversationPanelKey(null);
     const projA = conversationPanelKey('proj-a');
     sidePanelStore.openPane(coord, 'tasks');
-    sidePanelStore.openPane(projA, 'trace');
+    sidePanelStore.openPane(projA, 'machines');
     sidePanelStore.setMaximized(projA, true);
 
     expect(sessionStorage.getItem(SIDE_PANEL_CONVERSATIONS_KEY)).not.toBeNull();
@@ -191,8 +191,8 @@ describe('per-conversation side-panel store', () => {
       maximized: false,
     });
     expect(sidePanelStore.stateOf(projA)).toMatchObject({
-      panes: ['trace'],
-      selected: 'trace',
+      panes: ['machines'],
+      selected: 'machines',
       maximized: true,
     });
   });

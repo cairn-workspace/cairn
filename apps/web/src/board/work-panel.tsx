@@ -42,41 +42,30 @@ export function paneOf(value: string | null): WorkPane | null {
   return value !== null && isSidePanelPane(value) ? value : null;
 }
 
-export function urlMemoryDetail(searchParams: URLSearchParams): boolean {
+function urlMemoryDetail(searchParams: URLSearchParams): boolean {
   return searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null;
 }
 
-export type AdvancedRouteSync =
-  | { kind: 'none'; syncUrl: false }
-  | { kind: 'memory-detail'; syncUrl: boolean }
-  | { kind: 'schedules'; syncUrl: boolean };
+const RETIRED_TRACE_PARAMS = ['trace', 'run', 'step'];
 
-export function advancedRouteSync({
-  searchParams,
-  activePane,
-}: {
-  searchParams: URLSearchParams;
-  activePane: string | null;
-}): AdvancedRouteSync {
+export function legacyPanelRedirect(searchParams: URLSearchParams): URLSearchParams | null {
   const thread = searchParams.get('thread');
-  if (thread !== null && thread.trim() !== '') {
-    return { kind: 'none', syncUrl: false };
+  if (thread !== null && thread.trim() !== '') return null;
+  const next = new URLSearchParams(searchParams);
+  const pane = searchParams.get(PANE_PARAM);
+  if (searchParams.get(TASKS_TAB_PARAM) === 'scheduled' && pane !== 'tasks') {
+    next.set(PANE_PARAM, 'tasks');
+    next.delete('memories');
+    next.delete('memoryId');
+  } else if (urlMemoryDetail(searchParams) && pane !== 'memory') {
+    next.set(PANE_PARAM, 'memory');
+  } else if (pane === 'trace') {
+    next.set(PANE_PARAM, 'tasks');
   }
-  const isSchedulesTab = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
-  if (urlMemoryDetail(searchParams)) {
-    return {
-      kind: 'memory-detail',
-      syncUrl:
-        activePane !== 'memory' || isSchedulesTab || searchParams.get(PANE_PARAM) !== 'memory',
-    };
+  if (searchParams.get('trace') === '1') {
+    for (const key of RETIRED_TRACE_PARAMS) next.delete(key);
   }
-  if (isSchedulesTab) {
-    return {
-      kind: 'schedules',
-      syncUrl: activePane !== 'memory' || searchParams.get(PANE_PARAM) !== 'memory',
-    };
-  }
-  return { kind: 'none', syncUrl: false };
+  return next.toString() === searchParams.toString() ? null : next;
 }
 
 type MadeTab = 'all' | 'archived';

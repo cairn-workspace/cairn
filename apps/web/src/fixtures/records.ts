@@ -28,9 +28,7 @@ import {
   type QuotaWait,
   type RetryReasonCode,
   type RouteOverride,
-  type RunListRow,
   type RunnerOfflineContent,
-  type RunTrace,
   type SecretListEntry,
   type ServerTextKey,
   type SkillLifecycle,
@@ -270,8 +268,6 @@ export interface FixtureSet {
   chiefChannels?: Record<string, ChiefContent>;
   github?: GithubFixture;
   attachments?: Record<string, { text?: string; src?: string; document?: DocumentPreview }>;
-  runs?: RunListRow[];
-  runTraces?: Record<string, RunTrace>;
   // A runner's screen in the 电脑 tab, keyed by machine id: the states only the desktop stream (a backend lane) can
   // report today. Labelled fixture in the frame (P3).
   screens?: Record<string, FixtureScreen>;

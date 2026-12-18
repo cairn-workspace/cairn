@@ -207,12 +207,6 @@ describe('useDesktopTraySync', () => {
           emitState = null;
         };
       },
-      open: vi.fn(),
-      setRunner: vi.fn().mockResolvedValue(undefined),
-      setKeepAwake: vi.fn(),
-      resize: vi.fn(),
-      hide: vi.fn(),
-      quit: vi.fn(),
       publish: vi.fn((menu) => {
         published.push(menu);
       }),
@@ -275,12 +269,6 @@ describe('useDesktopTraySync', () => {
         tray: {
           state: vi.fn(),
           subscribe: () => () => {},
-          open: vi.fn(),
-          setRunner: vi.fn(),
-          setKeepAwake: vi.fn(),
-          resize: vi.fn(),
-          hide: vi.fn(),
-          quit: vi.fn(),
           publish,
           onOpened: () => () => {},
         },

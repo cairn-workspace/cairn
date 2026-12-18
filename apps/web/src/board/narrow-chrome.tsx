@@ -58,15 +58,8 @@ export function useNarrowChrome(): boolean {
 }
 
 // The phone's top row (C13): the menu that opens the sidebar drawer, the channel's glyph and name as in the desktop
-// header, and at the right whatever the desktop header shows besides its drawer toggle (the trace button while the run log
-// has problems).
-export function NarrowTopControls({
-  identity,
-  trailing,
-}: {
-  identity: ReactNode;
-  trailing: ReactNode;
-}) {
+// header.
+export function NarrowTopControls({ identity }: { identity: ReactNode }) {
   const { t } = useI18n();
   const drawerOpen = useDrawerOpen();
   return (
@@ -100,7 +93,6 @@ export function NarrowTopControls({
         >
           {identity}
         </div>
-        <div className="absolute top-3 right-4 flex">{trailing}</div>
       </div>
     </div>
   );

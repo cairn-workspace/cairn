@@ -86,7 +86,7 @@ test('the schedules tab scrolls to its last row and the new schedule button (#10
   await page.route('**/api/schedules*', (route) =>
     route.fulfill({ json: Array.from({ length: 30 }, (_, i) => wireSchedule(i)) }),
   );
-  // The old 任务 › 定时 deep link opens 高级 › 定时 in the drawer (S7: one Advanced list).
+  // The old 任务 › 定时 deep link opens 详情 › 定时 in the drawer .
   await page.goto('/app?pane=tasks&tab=scheduled');
   const rows = page
     .getByRole('complementary', { name: '定时' })

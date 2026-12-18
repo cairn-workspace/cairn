@@ -62,7 +62,7 @@ async function setup(page: Page, patch: Partial<ProbeSchedule> = {}) {
   };
 }
 
-// Schedules live on the drawer's Advanced tab (S7); the old tab link opens Advanced → Schedules once.
+// Schedules are a page of the drawer's 详情 tab; the old memory-tab link lands there.
 const SCHEDULES = '/app?pane=tasks&tab=scheduled';
 // New and edit both open the M dialog (owner pick 12-11); the date calendar is a popover, so match the dialog layer.
 const editor = (page: Page) => page.locator('[data-slot="dialog-content"]');
@@ -88,11 +88,11 @@ async function expandEnded(page: Page) {
 }
 async function visit(page: Page, ended = false) {
   await page.goto(SCHEDULES);
-  // The desktop drawer marks its 高级 tab; a phone marks the same section in its bottom bar (C13).
+  // The desktop drawer marks its 详情 tab; a phone marks the same section in its bottom bar (C13).
   if ((page.viewportSize()?.width ?? 1440) < 640) {
-    await expect(page.getByTestId('phone-tab-advanced')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('phone-tab-tasks')).toHaveAttribute('aria-current', 'page');
   } else {
-    await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   }
   await expect(panel(page)).toBeVisible();
   if (ended) await expandEnded(page);
@@ -180,12 +180,12 @@ test('Run now calls the actual run endpoint and then reads as queued', async ({ 
   await expect((await menu(page)).getByRole('menuitem', { name: /Run now/ })).toBeDisabled();
 });
 
-test('Details lists no schedules; Advanced → Schedules lists them, and the row menu edits in the small editor', async ({ page }) => {
+test('Details lists no schedules; Details → Schedules lists them, and the row menu edits in the small editor', async ({ page }) => {
   await setup(page);
   await page.goto('/app?pane=tasks');
   await expect(details(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('details-row-schedules').click();
   await expect(panel(page).locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
   await expect(panel(page)).not.toContainText('Manage schedules');
   const frame = panel(page).locator('[data-slot="schedule-row-frame"]').first();
@@ -200,22 +200,22 @@ test('Schedules list while the tasks request has failed', async ({ page }) => {
   await page.route('**/api/tasks?*', (route) => route.fulfill({ status: 500, body: '{}' }));
   await page.goto('/app?pane=tasks');
   await expect(details(page).getByTestId('query-error')).toBeVisible();
-  await page.getByTestId('drawer-tab-advanced').click();
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByTestId('drawer-tab-tasks').click();
+  await page.getByTestId('details-row-schedules').click();
   await expect(panel(page).getByTestId('query-error')).toHaveCount(0);
   await expect(panel(page).locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
 });
 
-const PROJECT_SCHEDULES = '/app?project=proj-1&chat=1&pane=memory';
+const PROJECT_SCHEDULES = '/app?project=proj-1&chat=1&pane=tasks';
 
 async function openProjectSchedules(page: Page) {
   await page.goto(PROJECT_SCHEDULES);
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByTestId('details-row-schedules').click();
 }
 
 async function openGlobalSchedules(page: Page) {
-  await page.goto('/app?pane=memory');
-  await page.getByTestId('advanced-row-schedules').click();
+  await page.goto('/app?pane=tasks');
+  await page.getByTestId('details-row-schedules').click();
 }
 
 for (const surface of ['global', 'project'] as const) {
