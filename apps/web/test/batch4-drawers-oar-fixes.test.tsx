@@ -16,7 +16,6 @@ import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
-import { shipOarSession } from '../src/oar/api.js';
 import { HelperSubRows } from '../src/oar/helper-sub-rows.js';
 import { scheduleCountdown } from '../src/pages/schedule-summary.js';
 import { WebhookUrlRevealDialog } from '../src/schedules/schedule-dialog.js';
@@ -74,7 +73,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(memorySrc).not.toContain('max-sm:hidden');
   });
 
-  test('P0-06: TaskChangesPanel renders container-queried aside, branch metadata strip, and ship button', async () => {
+  test('P0-05 + Option B: TaskChangesPanel keeps container query without UI merge button or branch strip, and DrawerHead stays single-row', () => {
     const view: TaskShipView = {
       state: 'ready',
       receipt: {
@@ -93,33 +92,19 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     );
     expect(html).toContain('@[44rem]/task-view:static');
     expect(html).not.toMatch(/\bmd:static\b/);
-    expect(html).toContain('data-testid="task-changes-meta"');
-    expect(html).toContain('abcdef1');
-    expect(html).toContain('main');
-    expect(html).toContain('data-testid="task-ship-button"');
+    expect(html).not.toContain('data-testid="task-changes-meta"');
+    expect(html).not.toContain('data-testid="task-ship-button"');
 
     const headHtml = render(
-      <DrawerHead
-        toolbarSlot={null}
-        subRow={<h2 data-testid="task-stream-title">完整任务标题防压碎验证</h2>}
-        onClose={() => {}}
-      >
-        <span />
+      <DrawerHead toolbarSlot={null} onClose={() => {}}>
+        <h2 data-testid="task-stream-title" className="m-0 min-w-10 flex-1 truncate">
+          完整任务标题防压碎验证
+        </h2>
       </DrawerHead>,
     );
     expect(headHtml).toContain('h-8.5');
     expect(headHtml).toContain('data-testid="task-stream-title"');
-
-    let calledUrl = '';
-    const shipped = await shipOarSession('sess-b4', async (input) => {
-      calledUrl = String(input);
-      return new Response(JSON.stringify({ shipId: 'ship_b4' }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      });
-    });
-    expect(calledUrl).toBe('/api/oar/sessions/sess-b4/ship');
-    expect(shipped).toEqual({ shipId: 'ship_b4' });
+    expect(headHtml).not.toContain('flex-col border-b');
   });
 
   test('P0-07: lightbox & docx CSS isolate ink', () => {

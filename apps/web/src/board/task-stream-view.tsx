@@ -298,19 +298,7 @@ export function TaskStreamView({
       data-session-id={sessionId ?? ''}
       className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
-      <DrawerHead
-        toolbarSlot={toolbarSlot}
-        subRow={
-          <h2
-            data-testid="task-stream-title"
-            title={todo.title}
-            className="m-0 w-full min-w-0 truncate text-ui leading-5 font-semibold text-foreground"
-          >
-            {todo.title}
-          </h2>
-        }
-        onClose={onClose}
-      >
+      <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
         <IconTooltip
           label={t('返回')}
           side="bottom"
@@ -328,7 +316,13 @@ export function TaskStreamView({
         >
           <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
         </IconTooltip>
-        <span className="flex-1" />
+        <h2
+          data-testid="task-stream-title"
+          title={todo.title}
+          className="m-0 min-w-10 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
+        >
+          {todo.title}
+        </h2>
         {headModel}
         {sessionId !== null ? (
           chip !== null && (
