@@ -36,10 +36,10 @@ async function jget(path) {
   }
   return { status: res.status, body };
 }
-async function jreq(method, path, payload) {
+async function jreq(method, path, payload, extraHeaders = {}) {
   const res = await fetch(`${SERVER}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   let body = null;
@@ -146,12 +146,10 @@ try {
   });
   check('provider created', prov.status === 201 || prov.status === 200, `status=${prov.status}`);
   const providerRecordId = prov.body?.id;
-  const agent = await jreq('PATCH', `/api/teams/${teamId}/routing-rules/session`, {
-    provider: providerId,
-    modelId: 'stub-model',
-  });
-  const agentId = agent.body?.id;
-  check('agent created', Boolean(agentId), `status=${agent.status}`);
+  const taskModel = await jreq('PUT', `/api/teams/${teamId}/top-models`, {
+    models: [{ provider: providerId, modelId: 'stub-model', thinkingLevel: null }],
+  }, { origin: new URL(SERVER).origin });
+  check('task model set', taskModel.status === 200, `status=${taskModel.status}`);
   const project = await jreq('POST', '/api/projects', { name: '708 生命周期探针' });
   const projectId = project.body?.id;
   check('project created', Boolean(projectId), `status=${project.status}`);

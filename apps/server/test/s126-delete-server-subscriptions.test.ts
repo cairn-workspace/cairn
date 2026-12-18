@@ -13,7 +13,7 @@ import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { openProviderKey } from '../src/services/providers.js';
-import { bootServer, insertMachine, req, seedSessionRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, req, seedTaskModel, type TestServer } from './helpers.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {
   const servers: TestServer[] = [];
@@ -146,7 +146,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
   it('returns empty env (never CLAUDE_CODE_OAUTH_TOKEN) from POST /api/machine/oar/credential for claude workers', async () => {
     const s = bootServer();
     servers.push(s);
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const sqlite = (s.db as unknown as { $client: Database.Database }).$client;
     const hasLegacyClaudeTable = Boolean(

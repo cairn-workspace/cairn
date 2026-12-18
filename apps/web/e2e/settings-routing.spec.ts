@@ -34,7 +34,7 @@ test('role routing matrix with no rules shows the Coordinator hint, and no Runne
   await expect(settings.getByRole('button', { name: '创建' })).toHaveCount(0);
 });
 
-test('model selector lists the frequently used models alongside the three-role matrix, never policies', async ({
+test('model selector lists the frequently used models beside the Coordinator row only, never policies', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
@@ -45,8 +45,8 @@ test('model selector lists the frequently used models alongside the three-role m
   await expect(rows.nth(0).locator('.frequent-model-level')).toContainText('高');
   await expect(rows.nth(2)).toHaveAttribute('data-unavailable', '');
   await expect(settings.getByTestId('role-matrix-row-coordinator')).toBeVisible();
-  await expect(settings.getByTestId('role-matrix-row-session')).toBeVisible();
-  await expect(settings.getByTestId('role-matrix-row-review')).toBeVisible();
+  await expect(settings.getByTestId('role-matrix-row-session')).toHaveCount(0);
+  await expect(settings.getByTestId('role-matrix-row-review')).toHaveCount(0);
   await expect(settings.locator('[data-testid^="work-policy-"]')).toHaveCount(0);
   await expect(settings.getByText('不可用时，依次使用')).toHaveCount(0);
 });
@@ -115,15 +115,11 @@ test('rules that cannot run say why, say what 修复 does, and every one offers 
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-rule-issues&tab=routing');
   const issues = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issues');
-  const session = issues.getByTestId('routing-rule-issue-session');
-  await expect(session).toContainText('任务：没有执行机启用 Claude Code');
-  await expect(session).toContainText('修复后改用 GPT-5.2');
-  await expect(session).toContainText('并清空首选执行机、思考强度。');
-  await expect(session.getByTestId('routing-rule-fix-session')).toBeVisible();
-  const review = issues.getByTestId('routing-rule-issue-review');
-  await expect(review).toContainText('评审：服务商 R3 网关 没有 API key');
-  await expect(review).toContainText('修复会打开 R3 网关，在那里填上 API key。');
-  await expect(review.getByRole('link', { name: '修复 评审' })).toBeVisible();
+  await expect(issues.locator('[data-reason]')).toHaveCount(1);
+  const coordinator = issues.getByTestId('routing-rule-issue-coordinator');
+  await expect(coordinator).toContainText('Coordinator：服务商 R3 网关 没有 API key');
+  await expect(coordinator).toContainText('修复会打开 R3 网关，在那里填上 API key。');
+  await expect(coordinator.getByRole('link', { name: '修复 Coordinator' })).toBeVisible();
 });
 
 const FIX = {
@@ -149,10 +145,10 @@ async function mockIssue(
         policies: [],
         ruleIssues: fixed
           ? []
-          : [{ use: 'session', reason: 'provider-no-key', provider: 'relay', suggested: FIX }],
+          : [{ use: 'coordinator', reason: 'provider-no-key', provider: 'relay', suggested: FIX }],
       });
     }
-    if (path === '/api/teams/t1/routing-rules/session' && method === 'PATCH') {
+    if (path === '/api/teams/t1/routing-rules/coordinator' && method === 'PATCH') {
       const body = route.request().postDataJSON();
       seen.patches.push(body);
       const reply = patch(body);
@@ -181,10 +177,10 @@ test('the fix sends the suggested change as is and the warning leaves once the r
 }) => {
   const seen = await mockIssue(page, () => ({ status: 200, body: {} }));
   await page.goto('/app/settings/routing?tab=routing');
-  const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-session');
-  await expect(row).toContainText('任务：服务商 domestic-proxy 没有 API key');
+  const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-coordinator');
+  await expect(row).toContainText('Coordinator：服务商 domestic-proxy 没有 API key');
   await expect(row).toContainText('修复后改用 GLM-5.3 · domestic-proxy，并清空首选执行机、思考强度。');
-  await row.getByTestId('routing-rule-fix-session').click();
+  await row.getByTestId('routing-rule-fix-coordinator').click();
   await expect.poll(() => seen.patches).toEqual([FIX]);
   await expect(row).toHaveCount(0);
 });
@@ -195,8 +191,8 @@ test('a rule changed since it was read reloads the settings and says so', async 
     body: { error: 'routing rule changed since it was read' },
   }));
   await page.goto('/app/settings/routing?tab=routing');
-  const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-session');
-  await row.getByTestId('routing-rule-fix-session').click();
+  const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-coordinator');
+  await row.getByTestId('routing-rule-fix-coordinator').click();
   await expect(page.locator('[data-sonner-toast]').first()).toContainText(
     '这条规则刚被修改，已重新读取，请再次确认。',
   );

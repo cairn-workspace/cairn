@@ -45,7 +45,7 @@ import {
   openStream,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
 } from './helpers.js';
 
 const cleanups: Array<() => void> = [];
@@ -69,7 +69,7 @@ async function setupWorld() {
     ownerId: s.user.id,
   });
   const machineId = insertMachine(s);
-  seedSessionRoute(s, { provider: 'p', modelId: 'm', machineId });
+  seedTaskModel(s, { provider: 'p', modelId: 'm' });
   const buildId = newUuidv7();
   s.db
     .insert(build)

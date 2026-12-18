@@ -12,7 +12,7 @@ import {
   insertMachine,
   postProject,
   seedRoute,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 import { rejectingGithubFetch } from './network-guard.js';
@@ -219,7 +219,7 @@ export function registerChiefHarness(): void {
     H.threadId = `chief-${newUuidv7()}`;
     H.projectId = await postProject(H.s.app, 'demo');
     seedRoute(H.s, 'coordinator', { id: AGENT_ID, provider: 'stub-gw', modelId: 'stub-model' });
-    seedSessionRoute(H.s, { id: AGENT2_ID, provider: 'stub-gw', modelId: 'stub-model-2' });
+    seedTaskModel(H.s, { provider: 'stub-gw', modelId: 'stub-model-2' });
     insertMachine(H.s);
     seedChiefThread();
   });

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { provider as providerTable } from '../src/db/schema.js';
-import { bootServer, issueApiKey, postProject, req, seedSessionRoute } from './helpers.js';
+import { bootServer, issueApiKey, postProject, req, seedTaskModel } from './helpers.js';
 
 async function setupWorld(opts: { webDir?: string | null; pingIntervalMs?: number } = {}) {
   const s = bootServer({
@@ -39,7 +39,7 @@ async function setupWorld(opts: { webDir?: string | null; pingIntervalMs?: numbe
   });
 
   const { machineId } = (await enrollRes.json()) as { token: string; machineId: string };
-  seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model', machineId });
+  seedTaskModel(s, { provider: 'stub-gw', modelId: 'stub-model' });
   const projectId = await postProject(s.app);
   await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
     title: 'M5 探针',

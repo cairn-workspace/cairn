@@ -34,6 +34,7 @@ import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-m
 import { readOarStreamFileRecords } from '../../apps/server/src/services/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
 import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
+import { writeTopModels } from '../../apps/server/src/services/top-models.js';
 import {
   bootServer,
   createTestApiKey,
@@ -805,10 +806,9 @@ export async function openStack(
       provider: provider.providerId,
       modelId: models.coordinator,
     });
-    await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/session`, {
-      provider: provider.providerId,
-      modelId: models.task,
-    });
+    writeTopModels(s.db, teamId, [
+      { provider: provider.providerId, modelId: models.task, thinkingLevel: null },
+    ]);
     coordinator = startCoordinator({
       machine: {
         db: s.db,

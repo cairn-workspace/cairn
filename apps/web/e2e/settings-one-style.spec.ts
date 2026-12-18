@@ -30,25 +30,15 @@ test('routing: the page titles its groups one way, frequent models included', as
   expect(await fontOf(matrixHeading)).toBe(style);
 });
 
-test('role routing matrix: roles sit in one card, without unexplained runtime marks', async ({
+test('role routing matrix: one Coordinator row in its card, without unexplained runtime marks', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const rows = settingsDialog(page)
     .getByTestId('role-routing-matrix')
     .locator('[data-testid^="role-matrix-row-"]');
-  await expect(rows.first()).toBeVisible();
-  const boxes = await rows.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const box = node.getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom, parent: node.parentElement === nodes[0]?.parentElement };
-    }),
-  );
-  expect(boxes.length).toBe(3);
-  for (let i = 1; i < boxes.length; i++) {
-    expect(boxes[i]?.parent).toBe(true);
-    expect(Math.abs((boxes[i]?.top ?? 0) - (boxes[i - 1]?.bottom ?? 0))).toBeLessThanOrEqual(2);
-  }
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute('data-testid', 'role-matrix-row-coordinator');
   await expect(settingsDialog(page).locator('[data-slot="routing-runtime"]')).toHaveCount(0);
 });
 
@@ -56,10 +46,10 @@ test('role routing matrix: a rule kept from the old pi runtime stays active, not
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
-  const review = settingsDialog(page).getByTestId('role-matrix-row-review');
-  await expect(review).toBeVisible();
-  await expect(review).not.toHaveAttribute('data-unavailable', '');
-  await expect(review).not.toContainText('不可用');
+  const coordinator = settingsDialog(page).getByTestId('role-matrix-row-coordinator');
+  await expect(coordinator).toBeVisible();
+  await expect(coordinator).not.toHaveAttribute('data-unavailable', '');
+  await expect(coordinator).not.toContainText('不可用');
 });
 
 test('a rule that cannot run: red glyph in issues list, amber row in role matrix, and consistent repair', async ({
@@ -69,18 +59,14 @@ test('a rule that cannot run: red glyph in issues list, amber row in role matrix
   const settings = settingsDialog(page);
   const red = await destructiveInk(page);
   const listed = settings.getByTestId('routing-rule-issues').locator('[data-reason]');
-  await expect(listed).toHaveCount(2);
-  for (const use of ['session', 'review'] as const) {
-    const row = settings.getByTestId(`routing-rule-issue-${use}`);
-    const matrixRow = settings.getByTestId(`role-matrix-row-${use}`);
-    await expect(matrixRow).toHaveAttribute('data-unavailable', '');
-    await expect(matrixRow.getByTestId(`role-matrix-alert-${use}`)).toBeVisible();
-    const ink = (glyph: import('@playwright/test').Locator) =>
-      glyph.evaluate((svg) => getComputedStyle(svg).color);
-    expect(await ink(row.locator('svg').first())).toBe(red);
-    await expect(row.getByTestId(`routing-rule-fix-${use}`)).toHaveText('修复');
-  }
-  await settings.getByTestId('routing-rule-fix-review').click();
+  await expect(listed).toHaveCount(1);
+  const row = settings.getByTestId('routing-rule-issue-coordinator');
+  const matrixRow = settings.getByTestId('role-matrix-row-coordinator');
+  await expect(matrixRow).toHaveAttribute('data-unavailable', '');
+  await expect(matrixRow.getByTestId('role-matrix-alert-coordinator')).toBeVisible();
+  expect(await row.locator('svg').first().evaluate((svg) => getComputedStyle(svg).color)).toBe(red);
+  await expect(row.getByTestId('routing-rule-fix-coordinator')).toHaveText('修复');
+  await settings.getByTestId('routing-rule-fix-coordinator').click();
   await expect(page).toHaveURL(/[?&]item=provider%3A/);
   await expect(settings.getByTestId('routing-rule-issues')).toHaveCount(0);
 });

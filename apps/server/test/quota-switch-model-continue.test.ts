@@ -20,6 +20,7 @@ import {
   postProject,
   req,
   seedRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -615,7 +616,7 @@ describe('quota exhausted -> switch model and continue', () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
     const machineId = seedRunnerWithClaudeAndCodebuddy(s, 'Mac mini default reset');
-    seedRoute(s, 'session', { provider: 'codebuddy', modelId: 'hy4flash-free', machineId });
+    seedTaskModel(s, { provider: 'codebuddy', modelId: 'hy4flash-free' });
     const events: Array<Record<string, unknown>> = [];
     s.machineHub.subscribeMachine(s.team.id, machineId, (ev) =>
       events.push(ev as Record<string, unknown>),

@@ -31,7 +31,6 @@ import {
   toHarnessRuntime,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
-import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
 import { machine, type project, provider, session, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
@@ -301,31 +300,6 @@ export function antigravityUsable(
   return rows.some(
     (row) =>
       machineRuntimeAvailable(row, 'antigravity') && runnerVendorSignedIn(row, 'antigravity'),
-  );
-}
-
-export function codexProviderKeyed(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  providers?: readonly ProviderEligibilityRow[],
-): boolean {
-  if (providers !== undefined) {
-    return providers.some(
-      (row) => row.providerId === CODEX_PROVIDER_ID && row.apiKeyCipher !== null,
-    );
-  }
-  return (
-    db
-      .select({ id: provider.id })
-      .from(provider)
-      .where(
-        and(
-          eq(provider.teamId, teamId),
-          eq(provider.providerId, CODEX_PROVIDER_ID),
-          isNotNull(provider.apiKeyCipher),
-        ),
-      )
-      .get() !== undefined
   );
 }
 

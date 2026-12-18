@@ -139,28 +139,15 @@ import { sidebarArchived } from './sidebar-archived.js';
 const ROUTING_SETTINGS: TeamRoutingSettings = {
   rules: [
     {
-      id: 'rule-session',
+      id: 'rule-coordinator',
       teamId: 't1',
-      use: 'session',
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5',
-      thinkingLevel: 'high',
-      machineId: null,
-      requiredCapabilities: null,
-      seededFromAgentId: 'agent-impl',
-      createdAt: 1,
-      updatedAt: 1,
-    },
-    {
-      id: 'rule-review',
-      teamId: 't1',
-      use: 'review',
+      use: 'coordinator',
       provider: 'pi',
       modelId: 'gpt-5.2',
       thinkingLevel: 'medium',
       machineId: null,
       requiredCapabilities: null,
-      seededFromAgentId: 'agent-review',
+      seededFromAgentId: null,
       createdAt: 1,
       updatedAt: 1,
     },
@@ -231,7 +218,6 @@ const modelCatalog: FixtureSet = {
     ...RESOURCES,
     ...homeC.resources,
     ...MODEL_CATALOG_RESOURCES,
-    routingSettings: ROUTING_SETTINGS,
   },
 };
 
@@ -430,24 +416,9 @@ const scenarios = {
       machines: RESOURCES.machines.map((machine) => ({ ...machine, enabledRuntimes: ['pi'] })),
       routingSettings: {
         ...ROUTING_SETTINGS,
-        rules: ROUTING_SETTINGS.rules.map((rule) =>
-          rule.use === 'session' ? { ...rule, machineId: RESOURCES.machines[0]?.id ?? null } : rule,
-        ),
         ruleIssues: [
           {
-            use: 'session',
-            reason: 'runtime-disabled',
-            runtime: 'claude-code',
-            suggested: {
-              provider: 'pi',
-              modelId: 'gpt-5.2',
-              machineId: null,
-              thinkingLevel: null,
-              expectedUpdatedAt: 1,
-            },
-          },
-          {
-            use: 'review',
+            use: 'coordinator',
             reason: 'provider-no-key',
             provider: 'pi',
             suggested: null,

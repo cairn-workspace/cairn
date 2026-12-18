@@ -40,8 +40,8 @@ const check = (ok, label, detail) => {
   if (!ok) failures += 1;
 };
 
-const j = (path, body, method = 'POST', token) => {
-  const headers = { 'content-type': 'application/json' };
+const j = (path, body, method = 'POST', token, extraHeaders = {}) => {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = `Bearer ${token}`;
   return fetch(`${API}${path}`, {
     method,
@@ -189,10 +189,16 @@ try {
     name: 'import-probe',
     cliVersion: '0.1.0',
   });
-  const { token, machineId } = enrolled;
-  const routeRes = await j(`/api/teams/${TEAM}/routing-rules/session`, { provider: 'p', modelId: 'm', machineId }, 'PATCH');
-  if (!routeRes.ok) {
-    throw new Error(`routing rule failed: ${routeRes.status} ${(await routeRes.text()).slice(0, 300)}`);
+  const { token } = enrolled;
+  const taskModelRes = await j(
+    `/api/teams/${TEAM}/top-models`,
+    { models: [{ provider: 'p', modelId: 'm', thinkingLevel: null }] },
+    'PUT',
+    undefined,
+    { origin: new URL(API).origin },
+  );
+  if (!taskModelRes.ok) {
+    throw new Error(`task model failed: ${taskModelRes.status} ${(await taskModelRes.text()).slice(0, 300)}`);
   }
   const policyRes = await j(`/api/teams/${TEAM}/work-policies/session`, { skillsAllowlist: ['my-live-skill'] }, 'PATCH');
   if (!policyRes.ok) {

@@ -32,8 +32,8 @@ function save(name, data) {
   writeFileSync(join(EVIDENCE, name), typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n');
 }
 
-async function sendJson(path, body, method, token) {
-  const headers = {};
+async function sendJson(path, body, method, token, extraHeaders = {}) {
+  const headers = { ...extraHeaders };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = 'Bearer ' + token;
   const res = await fetch(SERVER + path, {
@@ -113,14 +113,10 @@ const enrolled = await enrollVerifyMachine(SERVER, {
   cliVersion: '0.1.0',
 });
 const machineToken = enrolled.token;
-const machineId = enrolled.machineId;
-const agent = await sendJson('/api/teams/' + teamId + '/routing-rules/session', {
-  provider: 'stub-1308-' + runTag,
-  modelId: 'stub-model',
-  machineId,
-}, 'PATCH');
-const agentId = agent.body?.id ?? agent.body?.agent?.id;
-if (!agentId) throw new Error('agent ' + agent.status + ' ' + JSON.stringify(agent.body).slice(0, 240));
+const taskModel = await sendJson('/api/teams/' + teamId + '/top-models', {
+  models: [{ provider: 'stub-1308-' + runTag, modelId: 'stub-model', thinkingLevel: null }],
+}, 'PUT', undefined, { origin: new URL(SERVER).origin });
+if (taskModel.status !== 200) throw new Error('task model ' + taskModel.status + ' ' + JSON.stringify(taskModel.body).slice(0, 240));
 const project = await sendJson('/api/projects', { name: 'probe-1308-' + runTag, teamId });
 const projectId = project.body?.id;
 if (!projectId) throw new Error('project ' + project.status);

@@ -13,7 +13,7 @@ import { claudeCodeUsable, devinUsable } from '../src/services/dispatch-eligibil
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine, seedSessionRoute } from './helpers.js';
+import { bootServer, insertMachine, seedTaskModel } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-multi-harness-routing';
 const disposables: Array<() => void> = [];
@@ -41,7 +41,7 @@ function workerEvents(sent: readonly Record<string, unknown>[]) {
 describe('OAR multi-harness direct host worker routing (s99)', () => {
   test('routes claude-code and codex directly to host claude/codex runtimes without requiring DB subscription rows or accountId', async () => {
     const { s, machineId, sent } = setupServer();
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const claudeDispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
       machineId,
@@ -69,7 +69,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       .get();
     expect(row?.runtime).toBe('claude');
 
-    seedSessionRoute(s, { provider: 'codex', modelId: 'gpt-5.3-codex' });
+    seedTaskModel(s, { provider: 'codex', modelId: 'gpt-5.3-codex' });
     const codexDispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
       machineId,
       prompt: 'Inspect with host Codex',
@@ -146,7 +146,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
         kind: 'env',
       },
     );
-    seedSessionRoute(s, {
+    seedTaskModel(s, {
       provider: 'anthropic',
       modelId: 'claude-sonnet-4-6',
       secrets: [pathGrant.id, benignGrant.id],
@@ -174,7 +174,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
 
   test('follow-up steer_task resume keeps original claude runtime and model directly on host without accountId', async () => {
     const { s, machineId, sent } = setupServer();
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const tools = buildCoordinatorMcpTools({
       db: s.db,
@@ -222,7 +222,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
 
   test('explicit runtime override omits mismatched routed model and claudeCodeUsable/devinUsable reflect local machine availability directly', async () => {
     const { s, machineId, sent } = setupServer();
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
     s.db.delete(workPolicy).where(eq(workPolicy.teamId, s.team.id)).run();
 
     await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {

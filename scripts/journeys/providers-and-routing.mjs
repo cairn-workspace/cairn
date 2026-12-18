@@ -62,12 +62,12 @@ export default async function providersAndRouting({ window, mode, evidenceDir })
     }),
   });
 
-  await apiJson(window, `/api/teams/${teamId}/routing-rules/session`, {
-    method: 'PATCH',
+  await apiJson(window, `/api/teams/${teamId}/top-models`, {
+    method: 'PUT',
     body: JSON.stringify({
-      provider: 'anthropic-ultra',
-      modelId: 'claude-opus-5-5',
-      thinkingLevel: 'medium',
+      models: [
+        { provider: 'anthropic-ultra', modelId: 'claude-opus-5-5', thinkingLevel: 'medium' },
+      ],
     }),
   });
 

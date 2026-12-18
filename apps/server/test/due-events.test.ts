@@ -17,7 +17,7 @@ import {
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -354,7 +354,7 @@ describe('due events (#2502)', () => {
 
   test('a once schedule steers an in-progress worker instead of arming immediately again', async () => {
     const server = boot();
-    seedSessionRoute(server);
+    seedTaskModel(server);
     const projectId = await postProject(server.app, 'busy-schedule', {
       localPath: '/tmp/cairn-schedule-test',
     });

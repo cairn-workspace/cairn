@@ -34,9 +34,9 @@ import {
   emitFollowupEpochRestartUserEcho,
   resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
+  taskDefaultModel,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
-import { profileForStep } from './routing-rules.js';
 import { getTodo } from './todo-read.js';
 
 export const oarHandoffRequestSchema = z.object({
@@ -393,28 +393,12 @@ export async function handoffOarSession(
     input.model !== undefined
       ? input.model
       : (linkedTodoRow?.routeOverride?.model ?? metadata?.modelChoice ?? null);
-  const defaultProfile =
-    input.model === null
-      ? profileForStep(
-          deps.db,
-          {
-            teamId: deps.teamId,
-            projectId:
-              linkedTodoRow?.projectId ??
-              linkedProjectId(deps.db, input.sessionId) ??
-              metadata?.projectId ??
-              recordedWorkspace?.projectId ??
-              null,
-            routeOverride: null,
-          },
-          'session',
-        )
-      : null;
+  const defaultModel = input.model === null ? taskDefaultModel(deps.db, deps.teamId) : null;
   const targetRuntime: HarnessRuntime =
     effectiveModelChoice !== null
       ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, effectiveModelChoice.provider)
-      : defaultProfile !== null
-        ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, defaultProfile.provider)
+      : defaultModel !== null
+        ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, defaultModel.provider)
         : row.runtime;
   const runtimeChanged =
     targetRuntime !== row.runtime || input.model !== undefined || effectiveModelChoice !== null;
@@ -425,12 +409,12 @@ export async function handoffOarSession(
           effectiveModelChoice.modelId,
           effectiveModelChoice.provider,
         )
-      : defaultProfile !== null && defaultProfile.modelId !== null
-        ? canonicalHarnessWireModel(targetRuntime, defaultProfile.modelId, defaultProfile.provider)
+      : defaultModel !== null
+        ? canonicalHarnessWireModel(targetRuntime, defaultModel.modelId, defaultModel.provider)
         : metadata?.model;
   const targetEffort = handoffEffortOf(
     targetRuntime,
-    effectiveModelChoice?.thinkingLevel ?? defaultProfile?.thinkingLevel ?? null,
+    effectiveModelChoice?.thinkingLevel ?? defaultModel?.thinkingLevel ?? null,
   );
   const runner = selectHandoffRunner(
     deps,

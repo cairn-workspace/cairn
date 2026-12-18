@@ -21,7 +21,7 @@ import {
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -50,7 +50,7 @@ async function withTodo(title = '每天巡检 r3-lifecycle') {
       await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title, spec: '巡检 README' })
     ).json(),
   );
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const scheduler = createScheduler(
     { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
     { tickMs: 60_000 },

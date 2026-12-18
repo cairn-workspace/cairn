@@ -7,7 +7,7 @@ import {
   ROUTE_USE_LABELS,
   type RoutingTargetRow,
 } from '../api/model-routing.js';
-import { RouteUseGlyph } from '../components/route-use-glyph.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
 import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
@@ -56,20 +56,11 @@ export function RoleRoutingMatrix({
         {rows.map((row) => {
           const roleLabel = t(ROUTE_USE_LABELS[row.use]);
           const activeRule = row.rule;
-          const ruleModel = activeRule ?? row.fallbackDefault;
           const replacement = row.suggestedReplacement;
-          const thinkingLevels =
-            row.use === 'coordinator'
-              ? row.matchedOption?.coordinatorThinkingLevels
-              : row.matchedOption?.thinkingLevels;
-          const thinkingDefault =
-            row.use === 'coordinator'
-              ? row.matchedOption?.coordinatorThinkingDefault
-              : row.matchedOption?.thinkingDefault;
           return (
             <div
               key={row.use}
-              id={row.use === 'coordinator' ? COORDINATOR_ROUTE_ANCHOR : `route-${row.use}`}
+              id={COORDINATOR_ROUTE_ANCHOR}
               data-testid={`role-matrix-row-${row.use}`}
               data-unavailable={row.unavailable ? '' : undefined}
               className={cn(
@@ -78,10 +69,7 @@ export function RoleRoutingMatrix({
               )}
             >
               <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
-                <RouteUseGlyph
-                  use={row.use}
-                  className="size-4.5 flex-none text-content-secondary max-sm:mt-0.5"
-                />
+                <BrandGlyph className="size-4.5 flex-none text-content-secondary max-sm:mt-0.5" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-ui font-medium text-foreground">{roleLabel}</span>
                   {row.unavailable ? (
@@ -95,7 +83,7 @@ export function RoleRoutingMatrix({
                       />
                       <span className="truncate">{t('当前模型不可用')}</span>
                     </span>
-                  ) : row.use === 'coordinator' && row.rule === null && coordinatorDefaultHint ? (
+                  ) : row.rule === null && coordinatorDefaultHint ? (
                     <span className="text-ui text-content-secondary">{coordinatorDefaultHint}</span>
                   ) : null}
                 </div>
@@ -103,8 +91,8 @@ export function RoleRoutingMatrix({
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 sm:flex-none sm:justify-end">
                 {activeRule !== null && row.matchedOption !== undefined && (
                   <ThinkingLevelSelect
-                    levels={thinkingLevels}
-                    resolvesTo={thinkingDefault}
+                    levels={row.matchedOption?.coordinatorThinkingLevels}
+                    resolvesTo={row.matchedOption?.coordinatorThinkingDefault}
                     value={activeRule.thinkingLevel ?? null}
                     onChange={(thinkingLevel) =>
                       onSave(row.use, {
@@ -119,7 +107,7 @@ export function RoleRoutingMatrix({
                 )}
                 <ModelPicker
                   use={row.use}
-                  rule={ruleModel}
+                  rule={activeRule}
                   options={options}
                   {...(pinned === undefined ? {} : { pinned })}
                   onPick={(picked) =>

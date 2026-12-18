@@ -114,7 +114,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('routing_rule provider moves to the new id', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', {
+    seedRoute(s, 'coordinator', {
       provider: 'relay-old',
       modelId: 'glm',
     });
@@ -261,7 +261,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
       .values({
         id: newRecordId(),
         teamId: otherTeam,
-        use: 'session',
+        use: 'coordinator',
         provider: 'relay',
         modelId: 'glm',
         createdAt: 1,
@@ -291,7 +291,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
     addProvider(s, 'relay-taken');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     expect(() => updateProvider(deps, s.team.id, pid, { providerId: 'relay-taken' })).toThrow(
       HttpError,
     );
@@ -302,7 +302,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('a patch with an unchanged or absent providerId rewrites nothing', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     updateProvider(deps, s.team.id, pid, { providerId: 'relay-old', label: 'same' });
     expect(providerRow(s, 'relay-old')?.label).toBe('same');
     expect(s.db.select().from(routingRule).get()?.provider).toBe('relay-old');
@@ -313,7 +313,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('the PATCH route performs the rename end to end', async () => {
     const { s } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/providers/${pid}`, {
       providerId: 'relay-new',
     });

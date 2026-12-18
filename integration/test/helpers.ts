@@ -30,6 +30,7 @@ import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js'
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
+import { writeTopModels } from '../../apps/server/src/services/top-models.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
@@ -259,21 +260,16 @@ export async function bootRealServer(opts: {
     }
     if (
       opts.bare !== true &&
-      db.select().from(routingRuleTable).where(eq(routingRuleTable.id, AGENT_ID)).get() ===
-        undefined
+      db
+        .select()
+        .from(workPolicyTable)
+        .where(eq(workPolicyTable.id, `${AGENT_ID}-policy`))
+        .get() === undefined
     ) {
       const now = Date.now();
-      db.insert(routingRuleTable)
-        .values({
-          id: AGENT_ID,
-          teamId: team.id,
-          use: 'session',
-          provider: 'stub-gw',
-          modelId: 'stub-model',
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+      writeTopModels(db, team.id, [
+        { provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null },
+      ]);
       db.insert(workPolicyTable)
         .values({
           id: `${AGENT_ID}-policy`,

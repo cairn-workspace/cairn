@@ -317,7 +317,6 @@ describe('providers UI redesign invariants', () => {
                   },
                 ],
                 policies: [],
-                sessionDefault: { reason: 'none', provider: null, modelId: null },
                 ruleIssues: [],
               },
               targets: routingTargets({
@@ -357,8 +356,6 @@ describe('providers UI redesign invariants', () => {
     );
     expect(matrixHtml).toContain('data-testid="role-routing-matrix"');
     expect(matrixHtml).toContain('data-testid="role-matrix-row-coordinator"');
-    expect(matrixHtml).toContain('data-testid="role-matrix-row-session"');
-    expect(matrixHtml).toContain('data-testid="role-matrix-row-review"');
     expect(matrixHtml).toContain('Iceman Contributor Free');
     expect(matrixHtml).toContain('openai-compat');
 
@@ -385,7 +382,6 @@ describe('providers UI redesign invariants', () => {
                   },
                 ],
                 policies: [],
-                sessionDefault: { reason: 'none', provider: null, modelId: null },
                 ruleIssues: [],
               },
               targets: [],

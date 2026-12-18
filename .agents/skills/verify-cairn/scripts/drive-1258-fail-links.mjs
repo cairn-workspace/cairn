@@ -33,8 +33,8 @@ async function jget(path) {
   const res = await fetch(`${SERVER}${path}`);
   return { status: res.status, body: await res.json() };
 }
-async function jpost(path, body, token, method = 'POST') {
-  const headers = { 'content-type': 'application/json' };
+async function jpost(path, body, token, method = 'POST', extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${SERVER}${path}`, {
     method,
@@ -92,14 +92,10 @@ try {
     cliVersion: '0.1.0',
   });
   const machineToken = enrolled.token;
-  const machineId = enrolled.machineId;
-  const agent = await jpost(`/api/teams/${teamId}/routing-rules/session`, {
-    provider: 'stub-gw',
-    modelId: 'stub-model',
-    machineId,
-  }, undefined, 'PATCH');
-  const agentId = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
-  if (!agentId) throw new Error(`agent create: ${JSON.stringify(agent.body)}`);
+  const taskModel = await jpost(`/api/teams/${teamId}/top-models`, {
+    models: [{ provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null }],
+  }, undefined, 'PUT', { origin: new URL(SERVER).origin });
+  if (taskModel.status !== 200) throw new Error(`task model: ${taskModel.status} ${JSON.stringify(taskModel.body)}`);
   const project = await jpost('/api/projects', {
     name: '1258-fail-links-probe',
     repoKind: 'hosted',

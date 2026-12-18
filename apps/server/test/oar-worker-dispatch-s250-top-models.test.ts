@@ -77,6 +77,7 @@ describe('s250 ④ an unnamed-model task walks team_top_models in order', () => 
         source: 'top_models',
         rank: 1,
         ref: 'claude-code/claude-sonnet-4-6',
+        choice: { provider: 'claude-code', modelId: 'claude-sonnet-4-6', thinkingLevel: null },
       },
       {
         runtime: 'codex',
@@ -84,6 +85,7 @@ describe('s250 ④ an unnamed-model task walks team_top_models in order', () => 
         source: 'top_models',
         rank: 2,
         ref: 'codex/gpt-5.5',
+        choice: { provider: 'codex', modelId: 'gpt-5.5', thinkingLevel: null },
       },
     ]);
   });

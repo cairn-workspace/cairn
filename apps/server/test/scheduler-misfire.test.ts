@@ -9,7 +9,7 @@ import {
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -36,7 +36,7 @@ async function setupScheduledTodo(cron = '0 * * * *') {
     spec: 'check',
   });
   const todoDoc = (await todoRes.json()) as { id: string };
-  seedSessionRoute(s);
+  seedTaskModel(s);
 
   const schedRes = await req(s.app, 'POST', '/api/schedules', {
     todoId: todoDoc.id,
@@ -126,7 +126,7 @@ describe('P2-6 scheduler 12h misfire coalescing & re-enable reset', () => {
       spec: 'check',
     });
     const todoDoc = (await todoRes.json()) as { id: string };
-    seedSessionRoute(h);
+    seedTaskModel(h);
 
     const now = Date.now();
     const schedRes = await req(h.app, 'POST', '/api/schedules', {

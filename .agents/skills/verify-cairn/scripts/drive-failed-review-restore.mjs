@@ -43,8 +43,8 @@ async function jget(path) {
   const res = await fetch(`${SERVER}${path}`);
   return { status: res.status, body: await res.json() };
 }
-async function jpost(path, body, token, method = 'POST') {
-  const headers = { 'content-type': 'application/json' };
+async function jpost(path, body, token, method = 'POST', extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${SERVER}${path}`, {
     method,
@@ -61,7 +61,7 @@ async function jpost(path, body, token, method = 'POST') {
 }
 
 async function driveToDeadlock(seed) {
-  const { todoId, machineToken, agentId } = seed;
+  const { todoId, machineToken } = seed;
 
   const build = await jpost(`/api/projects/${seed.projectId}/builds`, {
     todoIds: [todoId],
@@ -117,10 +117,7 @@ async function driveToDeadlock(seed) {
     const phase1 = await jget(`/api/todos/${todoId}`);
     if (phase1.body.phase !== 'review') throw new Error(`expected review, got ${phase1.body.phase}`);
 
-    const reviewStart = await jpost(`/api/builds/${buildId}/steps`, {
-      action: 'review',
-      agentId,
-    });
+    const reviewStart = await jpost(`/api/builds/${buildId}/steps`, { action: 'review' });
     if (reviewStart.status !== 202) throw new Error(`review start ${reviewStart.status}`);
     const reviewClaim = await jpost('/api/machine/tasks/claim', {}, machineToken);
     const reviewStep = reviewClaim.body?.step?.step ?? reviewClaim.body?.step;
@@ -154,12 +151,10 @@ try {
     models: [{ id: 'stub-model', name: 'stub-model' }],
   });
   if (![200, 201, 409].includes(prov.status)) throw new Error(`provider ${prov.status}`);
-  const agent = await jpost(`/api/teams/${teamId}/routing-rules/session`, {
-    provider: 'stub-gw',
-    modelId: 'stub-model',
-  }, undefined, 'PATCH');
-  const agentId = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
-  if (!agentId) throw new Error(`agent create: ${JSON.stringify(agent.body)}`);
+  const taskModel = await jpost(`/api/teams/${teamId}/top-models`, {
+    models: [{ provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null }],
+  }, undefined, 'PUT', { origin: new URL(SERVER).origin });
+  if (taskModel.status !== 200) throw new Error(`task model ${taskModel.status}`);
   const grant = await jpost(
     `/api/teams/${teamId}/work-policies/session`,
     { tools: ['推送分支'] },
@@ -180,7 +175,7 @@ try {
     cliVersion: '0.1.0',
   });
   const machineToken = enrolled.token;
-  const seed = { teamId, projectId, repoName, machineToken, agentId };
+  const seed = { teamId, projectId, repoName, machineToken };
 
   const todoA = await jpost(`/api/projects/${projectId}/todos`, {
     title: '702 恢复探针 A（合并出口）',
@@ -267,10 +262,7 @@ try {
   writeFileSync(join(EVIDENCE, 'api-todoA-done.json'), JSON.stringify(doneFace?.body, null, 2));
   writeFileSync(join(EVIDENCE, 'api-buildA-steps-final.json'), JSON.stringify((await jget(`/api/builds/${deadA.buildId}/steps`)).body, null, 2));
 
-  const reviewAgain = await jpost(`/api/builds/${deadB.buildId}/steps`, {
-    action: 'review',
-    agentId,
-  });
+  const reviewAgain = await jpost(`/api/builds/${deadB.buildId}/steps`, { action: 'review' });
   check('api-review-rerun-from-failed-202', reviewAgain.status === 202,
     `steps action review from failed = ${reviewAgain.status}（修前 409「当前相位 failed」）`);
   const restoredB = await jget(`/api/todos/${todoB.body.id}`);

@@ -13,7 +13,7 @@ import {
   postProject,
   req,
   seedRoute,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -55,7 +55,7 @@ async function setupScheduledTodo() {
   const machineId = insertMachine(s);
   s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
   const todoId = await createTodo(s, 'run-now');
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const res = await req(s.app, 'POST', '/api/schedules', {
     todoId,
     kind: 'cron',

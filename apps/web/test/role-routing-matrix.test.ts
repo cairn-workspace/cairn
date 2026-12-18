@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import {
   buildRoleMatrixRows,
-  ROLE_MATRIX_USES,
   routingTargets,
   suggestAvailableModel,
 } from '../src/api/model-routing.js';
@@ -68,15 +67,11 @@ const OPTIONS: ModelOption[] = [
   },
 ];
 
-function makeRule(
-  use: 'coordinator' | 'session' | 'review',
-  provider: string,
-  modelId: string,
-): RoutingRuleRecord {
+function coordinatorRule(provider: string, modelId: string): RoutingRuleRecord {
   return {
-    id: `rule-${use}`,
+    id: 'rule-coordinator',
     teamId: 'team-1',
-    use,
+    use: 'coordinator',
     provider,
     modelId,
     thinkingLevel: null,
@@ -89,34 +84,24 @@ function makeRule(
 }
 
 describe('D4 role routing matrix and frequent model cleanup', () => {
-  it('buildRoleMatrixRows covers coordinator, session, review and flags unavailable models with usable replacements', () => {
-    expect(ROLE_MATRIX_USES).toEqual(['coordinator', 'session', 'review']);
+  it('the matrix has only the Coordinator row and flags an unavailable model with a usable replacement', () => {
     expect(suggestAvailableModel(OPTIONS)?.modelId).toBe('claude-sonnet-4-6');
     expect(
       suggestAvailableModel(OPTIONS, { provider: 'relay-r3', modelId: 'claude-sonnet-4-6' }),
     ).toBeNull();
-
-    const settings: TeamRoutingSettings = {
-      rules: [
-        makeRule('coordinator', 'relay-r3', 'claude-sonnet-4-6'),
-        makeRule('session', 'opencode-go-1', 'glm-5'),
-      ],
-      policies: [],
-      sessionDefault: { reason: 'coordinator', provider: 'relay-r3', modelId: 'claude-sonnet-4-6' },
-      ruleIssues: [],
+    const targets = routingTargets({ providers: PROVIDERS, routing: undefined });
+    const rowsFor = (rule: RoutingRuleRecord): ReturnType<typeof buildRoleMatrixRows> => {
+      const settings: TeamRoutingSettings = { rules: [rule], policies: [], ruleIssues: [] };
+      return buildRoleMatrixRows({ settings, targets, options: OPTIONS });
     };
-    const rows = buildRoleMatrixRows({
-      settings,
-      targets: routingTargets({ providers: PROVIDERS, routing: undefined }),
-      options: OPTIONS,
-    });
 
-    expect(rows.map((r) => r.use)).toEqual(['coordinator', 'session', 'review']);
-    expect(rows[0]?.unavailable).toBe(false);
-    expect(rows[1]?.unavailable).toBe(true);
-    expect(rows[1]?.suggestedReplacement?.modelId).toBe('claude-sonnet-4-6');
-    expect(rows[2]?.unavailable).toBe(false);
-    expect(rows[2]?.rule).toBeNull();
+    const healthy = rowsFor(coordinatorRule('relay-r3', 'claude-sonnet-4-6'));
+    expect(healthy.map((r) => r.use)).toEqual(['coordinator']);
+    expect(healthy[0]?.unavailable).toBe(false);
+
+    const dead = rowsFor(coordinatorRule('opencode-go-1', 'glm-5'));
+    expect(dead[0]?.unavailable).toBe(true);
+    expect(dead[0]?.suggestedReplacement?.modelId).toBe('claude-sonnet-4-6');
   });
 
   it('renders amber alert row and one-click replace button in RoleRoutingMatrix for unavailable rules', () => {
@@ -127,12 +112,8 @@ describe('D4 role routing matrix and frequent model cleanup', () => {
           children: createElement(TooltipProvider, {
             children: createElement(RoleRoutingMatrix, {
               settings: {
-                rules: [
-                  makeRule('coordinator', 'relay-r3', 'claude-sonnet-4-6'),
-                  makeRule('session', 'opencode-go-1', 'glm-5'),
-                ],
+                rules: [coordinatorRule('opencode-go-1', 'glm-5')],
                 policies: [],
-                sessionDefault: { reason: 'none', provider: null, modelId: null },
                 ruleIssues: [],
               },
               targets: routingTargets({ providers: PROVIDERS, routing: undefined }),
@@ -147,10 +128,10 @@ describe('D4 role routing matrix and frequent model cleanup', () => {
 
     expect(html).toContain('data-testid="role-routing-matrix"');
     expect(html).toContain('role-matrix-row-coordinator');
-    expect(html).toContain('role-matrix-row-session');
-    expect(html).toContain('role-matrix-row-review');
-    expect(html).toContain('data-testid="role-matrix-alert-session"');
-    expect(html).toContain('data-testid="role-matrix-replace-session"');
+    expect(html).not.toContain('role-matrix-row-session');
+    expect(html).not.toContain('role-matrix-row-review');
+    expect(html).toContain('data-testid="role-matrix-alert-coordinator"');
+    expect(html).toContain('data-testid="role-matrix-replace-coordinator"');
     expect(html).toContain('一键替换为可用模型');
     expect(html).toContain('bg-(--tint-wait-soft)');
   });

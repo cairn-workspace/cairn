@@ -148,11 +148,7 @@ export const accountsDefault: FixtureSet = {
       DEVIN_SOURCE,
     ],
     routingSettings: {
-      rules: [
-        routingRule('coordinator', 'claude-code', 'claude-sonnet-5', 'high'),
-        routingRule('session', 'r3-gateway', 'gpt-5.2', 'medium'),
-        routingRule('review', 'r3-gateway', 'claude-opus-4-5', 'high'),
-      ],
+      rules: [routingRule('coordinator', 'claude-code', 'claude-sonnet-5', 'high')],
       policies: [],
     },
     machines: RESOURCES.machines.map((machine) => {

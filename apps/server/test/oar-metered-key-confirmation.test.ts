@@ -425,25 +425,13 @@ describe('metered API key confirmation', () => {
     }
   });
 
-  test("the Coordinator key set follows this turn's route, not worker routing rules", () => {
+  test("the Coordinator key set follows this turn's route, not the workers' frequent models", () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedProviders(s);
-    for (const use of ['session', 'review'] as const) {
-      s.db
-        .insert(routingRule)
-        .values({
-          id: `worker-rule-${use}`,
-          teamId: s.team.id,
-          use,
-          provider: 'openrouter',
-          modelId: MODEL_ID,
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-    }
-    // Worker-only routes to a metered provider stay out of the Coordinator's keys.
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'openrouter', modelId: MODEL_ID, thinkingLevel: null },
+    ]);
     expect([...coordinatorPiProviderIds(s.db, s.team.id)]).toEqual(['openai-codex']);
     // A thread/project override that routes the Coordinator to the metered provider keeps its key.
     expect([...coordinatorPiProviderIds(s.db, s.team.id, 'openrouter')].sort()).toEqual([

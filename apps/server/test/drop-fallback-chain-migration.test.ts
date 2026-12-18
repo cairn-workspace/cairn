@@ -75,10 +75,11 @@ test('the upgrade drops only the backup chain and keeps every routing rule and e
       .run(...Object.values(row));
   };
   insert('team', { id: 'team-a', name: 'A', createdAt: 1 });
+  insert('team', { id: 'team-b', name: 'B', createdAt: 2 });
   insert('routing_rule', {
     id: 'rule-chain',
-    teamId: 'team-a',
-    use: 'session',
+    teamId: 'team-b',
+    use: 'coordinator',
     provider: 'relay',
     modelId: 'one',
     thinkingLevel: 'high',

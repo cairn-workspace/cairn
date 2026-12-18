@@ -17,13 +17,8 @@ test('fixture: the routing page separates providers from the rule graph tab', as
   await page.getByTestId('routing-tab-routing').click();
   const matrix = page.getByTestId('role-routing-matrix');
   await expect(matrix).toBeVisible();
-  await expect(matrix.locator('[data-testid^="role-matrix-row-"]')).toHaveCount(3);
+  await expect(matrix.locator('[data-testid^="role-matrix-row-"]')).toHaveCount(1);
   await expect(matrix.getByTestId('role-matrix-row-coordinator')).toBeVisible();
-  await expect(matrix.getByTestId('role-matrix-row-session')).toBeVisible();
-  await expect(matrix.getByTestId('role-matrix-row-review')).toBeVisible();
-  await expect(
-    matrix.getByTestId('role-matrix-row-coordinator').locator('[data-route-glyph="coordinator"]'),
-  ).toBeVisible();
   await expect(matrix.getByTestId('role-matrix-row-citation_check')).toHaveCount(0);
   await expect(matrix.getByTestId('role-matrix-row-coordinator')).not.toHaveAttribute(
     'data-unavailable',

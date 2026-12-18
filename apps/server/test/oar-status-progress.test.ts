@@ -12,7 +12,7 @@ import { roundStart } from '../src/services/build-rows.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { taskModel } from '../src/services/conversation-model.js';
 import { newestMessagePage } from '../src/services/message-page.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -200,7 +200,7 @@ describe('OAR status and progress reads', () => {
     const token = machineToken(s, machineId);
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     disposables.push(release);
-    seedRoute(s, 'session', { provider: 'claude-code', modelId: 'claude-test' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-test' });
     const task = await dispatchTask(s, machineId);
     const previousHome = process.env.CAIRN_HOME;
     process.env.CAIRN_HOME = s.homeDir;

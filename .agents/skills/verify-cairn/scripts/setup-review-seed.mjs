@@ -15,8 +15,8 @@ async function jget(path) {
   const res = await fetch(`${SERVER}${path}`);
   return { status: res.status, body: await res.json() };
 }
-async function jpost(path, body, token, method = 'POST') {
-  const headers = { 'content-type': 'application/json' };
+async function jpost(path, body, token, method = 'POST', extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${SERVER}${path}`, {
     method,
@@ -50,15 +50,12 @@ if (prov.status !== 201 && prov.status !== 200 && prov.status !== 409) {
   throw new Error(`provider status=${prov.status} body=${JSON.stringify(prov.body)}`);
 }
 
-const agent = await jpost(`/api/teams/${teamId}/routing-rules/session`, {
-  provider: providerId,
-  modelId: 'stub-model',
-}, undefined, 'PATCH');
-if (agent.status !== 201 && agent.status !== 200) {
-  throw new Error(`agent status=${agent.status} body=${JSON.stringify(agent.body)}`);
+const taskModel = await jpost(`/api/teams/${teamId}/top-models`, {
+  models: [{ provider: providerId, modelId: 'stub-model', thinkingLevel: null }],
+}, undefined, 'PUT', { origin: new URL(SERVER).origin });
+if (taskModel.status !== 200) {
+  throw new Error(`task model status=${taskModel.status} body=${JSON.stringify(taskModel.body)}`);
 }
-const AGENT_ID = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
-if (!AGENT_ID) throw new Error(`agent missing id in ${JSON.stringify(agent.body)}`);
 
 const project = await jpost('/api/projects', { name: '审核探针' });
 if (project.status !== 201) throw new Error(`project status=${project.status} body=${JSON.stringify(project.body)}`);
@@ -132,5 +129,5 @@ if (todoFace.body.phase !== 'confirm' && todoFace.body.phase !== 'done') {
 }
 
 process.stdout.write(
-  `${JSON.stringify({ todoId, machineToken, buildId, teamId, agentId: AGENT_ID })}\n`,
+  `${JSON.stringify({ todoId, machineToken, buildId, teamId })}\n`,
 );

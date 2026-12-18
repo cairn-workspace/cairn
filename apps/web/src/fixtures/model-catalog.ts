@@ -3,6 +3,7 @@ import type {
   MachineVendorAccounts,
   ModelSource,
   ProviderRecord,
+  TeamRoutingSettings,
   TopModel,
 } from '@cairn/shared';
 import { r7 } from './core.js';
@@ -216,12 +217,58 @@ const TOP_MODELS: TopModel[] = [
   { provider: 'opencode', modelId: 'deepseek/deepseek-flash', thinkingLevel: null },
 ];
 
+const ROUTING_SETTINGS: TeamRoutingSettings = {
+  rules: [
+    {
+      id: 'rule-coordinator',
+      teamId: 't1',
+      use: 'coordinator',
+      provider: 'antigravity',
+      modelId: 'gemini-4-hydrogen',
+      thinkingLevel: 'high',
+      machineId: null,
+      requiredCapabilities: null,
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ],
+  policies: [
+    {
+      id: 'policy-review',
+      teamId: 't1',
+      use: 'review',
+      tools: [],
+      skillsAllowlist: null,
+      defaultSkill: null,
+      secrets: [],
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'policy-session',
+      teamId: 't1',
+      use: 'session',
+      tools: ['推送分支'],
+      skillsAllowlist: null,
+      defaultSkill: null,
+      secrets: [],
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ],
+  ruleIssues: [],
+};
+
 export const MODEL_CATALOG_RESOURCES = {
   providers: PROVIDERS,
   providerOrder: PROVIDER_ORDER,
   machines: MACHINES,
   providerSources: SOURCES,
   topModels: TOP_MODELS,
+  routingSettings: ROUTING_SETTINGS,
   accounts: {
     routing: { connections: [] },
     serverAccounts: {

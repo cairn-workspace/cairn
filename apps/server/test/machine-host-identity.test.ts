@@ -5,13 +5,13 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { machine as machineTable, routingRule as routingRuleTable } from '../src/db/schema.js';
+import { machine as machineTable } from '../src/db/schema.js';
 import { seedLocalMachine } from '../src/services/machines.js';
 import {
   bootServer,
   insertMachine,
   issueApiKey,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -108,18 +108,14 @@ function machineRows(s: TestServer) {
   return s.db.select().from(machineTable).where(eq(machineTable.teamId, s.team.id)).all();
 }
 
-async function world(opts: { routeMachineId?: boolean } = {}) {
+async function world() {
   const s = bootServer({ claimHoldMs: 200 });
   const keyA = await issueApiKey(s);
   const keyB = await issueApiKey(s);
   const a = await enroll(s, keyA, 'host-a', HOST_KEY_A);
   const b = await enroll(s, keyB, 'host-b', HOST_KEY_B);
   s.db.update(machineTable).set({ online: true }).where(eq(machineTable.teamId, s.team.id)).run();
-  seedSessionRoute(s, {
-    provider: 'stub-gw',
-    modelId: 'stub-model',
-    machineId: opts.routeMachineId === false ? null : a.machineId,
-  });
+  seedTaskModel(s, { provider: 'stub-gw', modelId: 'stub-model' });
   return { s, keyA, keyB, a, b };
 }
 
@@ -287,22 +283,6 @@ describe('the server host name is not an enrollment credential', () => {
       expect(again.machineId).toBe(local.machineId);
       expect(machineRow(w.s, local.machineId)?.name).toBe(hostname());
       expect(machineRows(w.s).filter((m) => m.kind === 'local')).toHaveLength(1);
-    } finally {
-      w.s.dispose();
-    }
-  });
-});
-
-describe('queue reason wiring', () => {
-  test('the home machine pin still applies to the routing rule it came from', async () => {
-    const w = await world();
-    try {
-      const rule = w.s.db
-        .select()
-        .from(routingRuleTable)
-        .where(eq(routingRuleTable.use, 'session'))
-        .get();
-      expect(rule?.machineId).toBe(w.a.machineId);
     } finally {
       w.s.dispose();
     }

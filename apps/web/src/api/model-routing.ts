@@ -1,6 +1,7 @@
 import {
   OAR_MANAGED_HARNESSES,
   type ProviderRecord,
+  ROUTE_USES,
   type RouteUse,
   type RoutingRuleRecord,
   type RuleFix,
@@ -34,11 +35,7 @@ export function useModelRouting(teamId: string | undefined, live: boolean, poll 
 
 export const ROUTE_USE_LABELS: Record<RouteUse, string> = {
   coordinator: 'Coordinator',
-  session: '任务',
-  review: '评审',
 };
-
-export const ROLE_MATRIX_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
 const SUBSCRIPTION_RUNTIMES: ReadonlySet<string> = new Set([
   'claude-code',
@@ -98,10 +95,7 @@ export type RuleRepair =
 
 function ruleModel(settings: TeamRoutingSettings, use: RouteUse) {
   const rule = settings.rules.find((r) => r.use === use);
-  const fallback = rule === undefined && use === 'session' ? settings.sessionDefault : undefined;
-  const provider = rule?.provider ?? fallback?.provider ?? null;
-  const modelId = rule?.modelId ?? fallback?.modelId ?? null;
-  return provider === null || modelId === null ? null : { rule, provider, modelId };
+  return rule === undefined ? null : { rule, provider: rule.provider, modelId: rule.modelId };
 }
 
 // A server-listed issue applies its suggested change; without one, 修复 opens the place that fixes the reason.
@@ -112,9 +106,7 @@ export function issueRepair(
   options: readonly ModelOption[],
 ): RuleRepair {
   if (issue.suggested !== null) return { kind: 'apply', use: issue.use, fix: issue.suggested };
-  if (issue.reason === 'runtime-disabled' || issue.reason === 'machine-unusable') {
-    return { kind: 'machines' };
-  }
+  if (issue.reason === 'machine-unusable') return { kind: 'machines' };
   const model = ruleModel(settings, issue.use);
   const target =
     issue.reason === 'provider-no-key' && issue.provider !== undefined && model !== null
@@ -140,7 +132,6 @@ function ruleState(
 export interface RoleMatrixRow {
   use: RouteUse;
   rule: RoutingRuleRecord | null;
-  fallbackDefault: { provider: string; modelId: string } | null;
   matchedOption: ModelOption | undefined;
   unavailable: boolean;
   issue: RuleIssue | undefined;
@@ -171,20 +162,10 @@ export function buildRoleMatrixRows({
   targets: readonly RoutingTargetRow[];
   options: readonly ModelOption[];
 }): RoleMatrixRow[] {
-  return ROLE_MATRIX_USES.map((use) => {
+  return ROUTE_USES.map((use) => {
     const rule = settings.rules.find((r) => r.use === use) ?? null;
-    const fallback =
-      rule === null &&
-      use === 'session' &&
-      settings.sessionDefault?.provider != null &&
-      settings.sessionDefault.modelId != null
-        ? {
-            provider: settings.sessionDefault.provider,
-            modelId: settings.sessionDefault.modelId,
-          }
-        : null;
-    const provider = rule?.provider ?? fallback?.provider ?? null;
-    const modelId = rule?.modelId ?? fallback?.modelId ?? null;
+    const provider = rule?.provider ?? null;
+    const modelId = rule?.modelId ?? null;
     const matchedOption =
       provider !== null && modelId !== null
         ? options.find(
@@ -228,7 +209,6 @@ export function buildRoleMatrixRows({
     return {
       use,
       rule,
-      fallbackDefault: fallback,
       matchedOption,
       unavailable,
       issue,

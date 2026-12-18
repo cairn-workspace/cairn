@@ -905,7 +905,7 @@
           "status": "stale",
           "purpose": "A todo that failed at AI review recovers two ways: 'complete' from the UI menu merges the branch into bare-repo main and reaches done, or rerunning only the review returns it to the review gate.",
           "usage": "env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds routing through routing-rules/session plus enrollVerifyMachine. The current blocker is the execution plane: POST /api/projects/:id/builds under hc dispatch does not produce the machine-claimable plan/build/review steps driveToDeadlock expects, so repair needs direct SQLite end-state construction or a new hc fake terminal harness."
+          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds the task model through the frequent-models list (top-models PUT) plus enrollVerifyMachine. The current blocker is the execution plane: POST /api/projects/:id/builds under hc dispatch does not produce the machine-claimable plan/build/review steps driveToDeadlock expects, so repair needs direct SQLite end-state construction or a new hc fake terminal harness."
         },
         "review-launch": {
           "script": ".claude/skills/verify-cairn/scripts/drive-review.mjs",
@@ -1003,7 +1003,7 @@
           "status": "stale",
           "purpose": "A persistent 400 from a mock gateway fails the step in bounded time with the root cause shown and at most 8 requests. Patching provider compat then takes effect without a daemon restart, and removing it reverts the request fields.",
           "usage": "env VERIFY_REPO_ROOT, MOCK_PORT (default 8799), VERIFY_EVIDENCE_DIR",
-          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds routing through routing-rules/session, not POST /api/teams/:id/agents. The current blocker is that its mock-gateway execution still expects worker steps to become machine/daemon-claimable after build creation, which hc dispatch no longer does."
+          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds the task model through the frequent-models list (top-models PUT), not POST /api/teams/:id/agents. The current blocker is that its mock-gateway execution still expects worker steps to become machine/daemon-claimable after build creation, which hc dispatch no longer does."
         }
       }
     },

@@ -142,7 +142,7 @@ describe('machine protocol (02 §5, r3 §1.6)', () => {
   });
 
   it('compaction is a stream event, not a model routing slot', () => {
-    expect(ROUTE_USES).toEqual(['coordinator', 'session', 'review']);
+    expect(ROUTE_USES).toEqual(['coordinator']);
     expect(PI_STREAM_EVENTS).toContain('compaction');
   });
 

@@ -10,14 +10,12 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { CODEX_PROVIDER_ID } from '../src/coordinator/codex-login.js';
 import { machine, provider as providerTable } from '../src/db/schema.js';
 import { t } from '../src/lib/ui.js';
 import {
   antigravityUsable,
   availableRuntimes,
   claudeCodeUsable,
-  codexProviderKeyed,
   devinUsable,
   type EligibilityInput,
   githubPushCapable,
@@ -614,34 +612,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         .where(eq(machine.id, agMachineId))
         .run();
       expect(antigravityUsable(s.db, s.team.id)).toBe(true);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('codexProviderKeyed checks for keyed codex provider row', () => {
-    const s = bootServer();
-    try {
-      expect(codexProviderKeyed(s.db, s.team.id)).toBe(false);
-      const now = Date.now();
-      s.db
-        .insert(providerTable)
-        .values({
-          id: 'prov-de-codex-keyed',
-          teamId: s.team.id,
-          providerId: CODEX_PROVIDER_ID,
-          label: 'Codex',
-          api: 'openai-completions',
-          baseUrl: 'https://api.example.invalid/v1',
-          apiKeyCipher: 'encrypted-codex-key',
-          compat: {},
-          models: [],
-          createdBy: s.user.id,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      expect(codexProviderKeyed(s.db, s.team.id)).toBe(true);
     } finally {
       s.dispose();
     }

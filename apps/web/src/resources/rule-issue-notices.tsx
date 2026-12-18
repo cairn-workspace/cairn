@@ -1,9 +1,4 @@
-import {
-  MODEL_SOURCE_RUNTIME_LABELS,
-  ROUTE_USES,
-  type RuleFix,
-  type RuleIssue,
-} from '@cairn/shared';
+import { ROUTE_USES, type RuleFix, type RuleIssue } from '@cairn/shared';
 import { TriangleAlert } from 'lucide-react';
 import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
@@ -41,10 +36,6 @@ export function RuleIssueNotices({
     options.find((o) => o.provider === provider)?.providerLabel ?? provider;
   const problem = (issue: RuleIssue, repair: RuleRepair) => {
     switch (issue.reason) {
-      case 'runtime-disabled':
-        return t('没有执行机启用 {runtime}', {
-          runtime: issue.runtime === undefined ? '' : MODEL_SOURCE_RUNTIME_LABELS[issue.runtime],
-        });
       case 'machine-unusable':
         return issue.machineId === undefined
           ? t('没有执行机满足它的要求')
@@ -63,14 +54,7 @@ export function RuleIssueNotices({
   const remedy = (issue: RuleIssue, repair: RuleRepair) => {
     const fix = issue.suggested;
     if (fix === null || repair.kind !== 'apply') {
-      if (repair.kind === 'machines') {
-        return issue.reason === 'runtime-disabled'
-          ? t('修复会打开执行机，在一台上启用 {runtime}。', {
-              runtime:
-                issue.runtime === undefined ? '' : MODEL_SOURCE_RUNTIME_LABELS[issue.runtime],
-            })
-          : t('修复会打开执行机，换一台能用的。');
-      }
+      if (repair.kind === 'machines') return t('修复会打开执行机，换一台能用的。');
       return repair.kind === 'provider' && repair.name !== undefined
         ? t('修复会打开 {provider}，在那里填上 API key。', { provider: repair.name })
         : t('修复会打开服务商，重新添加它或换一个。');

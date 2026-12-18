@@ -63,7 +63,6 @@ export {
   type MachineDeps,
   ownedStep,
   ownedStepRow,
-  profileForStep,
   publishStepStatus,
   type StepRow,
   upsertChiefRow,

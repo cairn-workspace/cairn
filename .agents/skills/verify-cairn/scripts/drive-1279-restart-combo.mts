@@ -70,8 +70,9 @@ async function sendJson(
   body?: unknown,
   method?: string,
   token?: string,
+  extraHeaders: Record<string, string> = {},
 ): Promise<{ status: number; body: Record<string, unknown> | null }> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = 'Bearer ' + token;
   const res = await fetch(url, {
     method: method ?? 'POST',
@@ -129,14 +130,11 @@ const runtime = await sendJson(
 );
 if (runtime.status !== 200) throw new Error('enable runtime → ' + runtime.status);
 
-const agent = await sendJson(SERVER + '/api/teams/' + teamId + '/routing-rules/session', {
-  provider: 'stub-1279-' + RUN,
-  modelId: 'stub-model',
-  machineId,
-}, 'PATCH');
-const AGENT_ID = agent.body?.id as string | undefined;
-if (agent.status !== 200 || !AGENT_ID) {
-  throw new Error('agent → ' + agent.status + ' ' + JSON.stringify(agent.body));
+const taskModel = await sendJson(SERVER + '/api/teams/' + teamId + '/top-models', {
+  models: [{ provider: 'stub-1279-' + RUN, modelId: 'stub-model', thinkingLevel: null }],
+}, 'PUT', undefined, { origin: new URL(SERVER).origin });
+if (taskModel.status !== 200) {
+  throw new Error('task model → ' + taskModel.status + ' ' + JSON.stringify(taskModel.body));
 }
 
 const projRes = await sendJson(SERVER + '/api/projects', { name: 'probe-1279-' + RUN });

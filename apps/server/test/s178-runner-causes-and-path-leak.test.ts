@@ -9,10 +9,11 @@ import {
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { machine, project, provider, routingRule, todo } from '../src/db/schema.js';
+import { machine, project, provider, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s178: runner-side failure causes reach task trace & task card + no remote server path leak', () => {
@@ -245,18 +246,9 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
         updatedAt: now,
       })
       .run();
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'rule_s178_worker',
-        teamId,
-        use: 'session',
-        provider: 'opencode-go',
-        modelId: 'iceman-contributor-free',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    writeTopModels(s.db, teamId, [
+      { provider: 'opencode-go', modelId: 'iceman-contributor-free', thinkingLevel: null },
+    ]);
 
     const macMiniId = 'mach_macmini_remote';
     const rawToken = 'tok_macmini_1234567890abcdef';

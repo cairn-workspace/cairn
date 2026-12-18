@@ -45,10 +45,10 @@ const getJson = async (url) => {
   if (!res.ok) throw new Error(`GET ${url} → ${res.status}`);
   return res.json();
 };
-const postJson = async (url, body, method = 'POST') => {
+const postJson = async (url, body, method = 'POST', extraHeaders = {}) => {
   const res = await fetch(url, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
@@ -84,11 +84,9 @@ await postJson(`${API}/api/teams/${teamId}/providers`, {
   compat: { supportsDeveloperRole: false },
   models: [{ id: 'stub-model', name: 'stub-model' }],
 }).catch(() => {});
-const agent = await postJson(`${API}/api/teams/${teamId}/routing-rules/session`, {
-  provider: 'stub-gw',
-  modelId: 'stub-model',
-}, 'PATCH');
-const agentId = agent.id ?? agent.agentId ?? agent.record?.id;
+await postJson(`${API}/api/teams/${teamId}/top-models`, {
+  models: [{ provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null }],
+}, 'PUT', { origin: new URL(API).origin });
 const project = await postJson(`${API}/api/projects`, { name: '详情 pane 探针', teamId });
 const projectId = project.id ?? project.record?.id;
 const todo = await postJson(`${API}/api/projects/${projectId}/todos`, {

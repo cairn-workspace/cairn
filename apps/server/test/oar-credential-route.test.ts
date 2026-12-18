@@ -9,7 +9,7 @@ import {
   bootServer,
   insertClaudeSubscription,
   insertMachine,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -59,7 +59,7 @@ describe('POST /api/machine/oar/credential', () => {
     disposables.push(detach1, detach2);
 
     insertClaudeSubscription(s, { label: 'Claude Cred' });
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const claudeDispatch = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
       machineId,

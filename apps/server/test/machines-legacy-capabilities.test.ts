@@ -10,7 +10,7 @@ import {
   listClaudeCodeSources,
   listDevinSources,
 } from '../src/services/providers.js';
-import { bootServer, issueApiKey, req, seedSessionRoute, type TestServer } from './helpers.js';
+import { bootServer, issueApiKey, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
 afterEach(() => {
@@ -249,7 +249,7 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
       .set({ defaultMachineId: firstBody.machineId })
       .where(eq(teamTable.id, s.team.id))
       .run();
-    const ruleId = seedSessionRoute(s, {
+    const ruleId = seedRoute(s, 'coordinator', {
       provider: 'stub-gw',
       modelId: 'stub-model',
       machineId: firstBody.machineId,

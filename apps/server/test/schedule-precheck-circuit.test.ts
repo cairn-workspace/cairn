@@ -26,7 +26,7 @@ import {
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -81,7 +81,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     const s = boot();
     const machineId = insertMachine(s);
     s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
-    seedSessionRoute(s);
+    seedTaskModel(s);
     const now = Date.now();
 
     const projectId = 'precheck-hosted-project';

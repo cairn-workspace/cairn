@@ -57,7 +57,6 @@ import { PhaseTransitionError } from './phase.js';
 import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from './push.js';
 import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
-import { profileForStep } from './routing-rules.js';
 import { sweepOfflineRunners } from './runner-offline.js';
 
 import {
@@ -413,9 +412,7 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const profile = profileForStep(deps.db, todoRow, 'session');
-      const targetMachineId =
-        todoRow.routeOverride?.machineId ?? profile?.machineId ?? worker?.machineId ?? undefined;
+      const targetMachineId = todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),

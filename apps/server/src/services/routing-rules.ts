@@ -1,5 +1,4 @@
 import {
-  CODEX_MODEL,
   type CoordinatorDefault,
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
@@ -9,28 +8,19 @@ import {
   filterAgentTools,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
-  isSessionStepKind,
   type PatchRoutingRuleBody,
   type PatchWorkPolicyBody,
   type PolicyUse,
   type ProjectModelChoice,
   type ProjectModelUse,
   type RemoteToolDef,
-  type RequiredCapabilities,
   ROUTE_USES,
-  type RouteOverride,
   type RouteUse,
   type RoutingRuleRecord,
-  runnerOsOf,
-  type SessionDefault,
-  type StepKind,
-  type TaskRequest,
   type TeamRoutingSettings,
-  type TodoOutputKind,
-  type TodoSourceKind,
   type WorkPolicyRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   chief,
@@ -53,13 +43,7 @@ import {
   runnerVendorSignedIn,
 } from './dispatch-eligibility.js';
 import { builtinModelIds } from './provider-catalog.js';
-import {
-  DEFAULT_SESSION_MODEL,
-  DEFAULT_SESSION_PROVIDER,
-  defaultWorkPolicy,
-  storedWorkPolicy,
-  type WorkPolicyValues,
-} from './routing-migration.js';
+import { defaultWorkPolicy, storedWorkPolicy, type WorkPolicyValues } from './routing-migration.js';
 import type { RouteProfile } from './routing-types.js';
 import { activeServerPiProviderFor, activeServerPiProviders } from './server-host-accounts.js';
 import { isKeylessEndpoint } from './source-tiers.js';
@@ -76,22 +60,8 @@ export interface TeamRoutingSnapshot {
   readonly defaultMachineId?: string | null;
 }
 
-export interface RoutedTodo {
-  teamId: string;
-  projectId?: string | null;
-  output?: TodoOutputKind | null;
-  sourceKind?: TodoSourceKind | null;
-  sourceRef?: string | null;
-  routeOverride?: RouteOverride | null;
-  request?: TaskRequest | null;
-  title?: string;
-  spec?: string;
-}
-
 const USE_DISPLAY_NAMES: Record<RouteUse, string> = {
   coordinator: 'Coordinator',
-  session: 'Session',
-  review: 'Reviewer',
 };
 
 export function chiefRemoteTools(): readonly RemoteToolDef[] {
@@ -99,7 +69,6 @@ export function chiefRemoteTools(): readonly RemoteToolDef[] {
 }
 
 const LEGACY_RUNTIME_PROVIDER = 'pi';
-const DEFAULT_SESSION_RULE_ID = 'default-session';
 const DEFAULT_COORDINATOR_RULE_ID = 'default-coordinator';
 const COORDINATOR_MODEL_PREFERENCE = [/haiku/i, /sonnet/i];
 const CLAUDE_CODE_COORDINATOR_MODEL = 'claude-sonnet-5-5';
@@ -217,34 +186,6 @@ function ruleRow(
   return row === null ? null : resolveRuleProvider(db, row, false, snapshot);
 }
 
-function providerSessionChoice(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  snapshot?: TeamRoutingSnapshot,
-): { provider: string; modelId: string } | null {
-  const rows =
-    snapshot?.providers ??
-    db
-      .select({ providerId: provider.providerId, models: provider.models })
-      .from(provider)
-      .where(eq(provider.teamId, teamId))
-      .all();
-  for (const { providerId, runnable } of servingProviders(
-    db,
-    teamId,
-    null,
-    false,
-    false,
-    snapshot,
-  )) {
-    if (!runnable) continue;
-    const models = rows.find((row) => row.providerId === providerId)?.models ?? [];
-    const model = models.find((m) => m.id !== '' && !isDeprecatedPresetModel(providerId, m.id));
-    if (model !== undefined) return { provider: providerId, modelId: model.id };
-  }
-  return null;
-}
-
 function antigravityDefaultModelId(
   db: Pick<Db, 'select'>,
   teamId: string,
@@ -314,32 +255,6 @@ function devinDefaultModelId(
           ),
         );
   return raw.find((model) => model.id !== '')?.id ?? null;
-}
-
-export function defaultSessionChoice(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  snapshot?: TeamRoutingSnapshot,
-): (SessionDefault & { provider: string; modelId: string }) | null {
-  const coordinator = ruleRow(db, teamId, 'coordinator', snapshot);
-  if (coordinator !== null) {
-    return { reason: 'coordinator', provider: coordinator.provider, modelId: coordinator.modelId };
-  }
-  if (claudeCodeUsable(db, teamId, snapshot?.machines)) {
-    return {
-      reason: 'claude-code',
-      provider: DEFAULT_SESSION_PROVIDER,
-      modelId: DEFAULT_SESSION_MODEL,
-    };
-  }
-  const choice = providerSessionChoice(db, teamId, snapshot);
-  if (choice !== null) return { reason: 'provider', ...choice };
-  const antigravityModel = antigravityDefaultModelId(db, teamId, snapshot);
-  if (antigravityModel !== null) {
-    return { reason: 'antigravity', provider: 'antigravity', modelId: antigravityModel };
-  }
-  const devinModel = devinDefaultModelId(db, teamId, snapshot);
-  return devinModel === null ? null : { reason: 'devin', provider: 'devin', modelId: devinModel };
 }
 
 function isAnthropicApi(baseUrl: string): boolean {
@@ -479,34 +394,17 @@ export function defaultCoordinatorRule(
   snapshot?: TeamRoutingSnapshot,
 ): RoutingRuleRow | null {
   const choice = defaultCoordinatorChoice(db, teamId, () => true, snapshot);
-  return choice === null ? null : syntheticRule(teamId, 'coordinator', choice);
+  return choice === null ? null : syntheticCoordinatorRule(teamId, choice);
 }
 
-function defaultSessionRule(db: Pick<Db, 'select'>, teamId: string): RoutingRuleRow | null {
-  const choice = defaultSessionChoice(db, teamId);
-  if (choice === null) return null;
-  const thinkingLevel =
-    choice.reason === 'coordinator'
-      ? (storedRuleRow(db, teamId, 'coordinator')?.thinkingLevel ?? null)
-      : null;
-  return { ...syntheticRule(teamId, 'session', choice), thinkingLevel };
-}
-
-function taskModelChoice(todoRow: RoutedTodo): ProjectModelChoice | null {
-  const model = todoRow.routeOverride?.model;
-  if (model === undefined) return null;
-  return { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel };
-}
-
-function syntheticRule(
+function syntheticCoordinatorRule(
   teamId: string,
-  use: 'session' | 'coordinator',
   choice: { provider: string; modelId: string },
 ): RoutingRuleRow {
   return {
-    id: use === 'session' ? DEFAULT_SESSION_RULE_ID : DEFAULT_COORDINATOR_RULE_ID,
+    id: DEFAULT_COORDINATOR_RULE_ID,
     teamId,
-    use,
+    use: 'coordinator',
     provider: choice.provider,
     modelId: choice.modelId,
     thinkingLevel: null,
@@ -516,29 +414,6 @@ function syntheticRule(
     createdAt: 0,
     updatedAt: 0,
   };
-}
-
-function storedRouteForStep(
-  db: Pick<Db, 'select'>,
-  todoRow: RoutedTodo,
-  kind: StepKind,
-): RoutingRuleRow | null {
-  if (kind === 'review') return ruleRow(db, todoRow.teamId, 'review');
-  if (!isSessionStepKind(kind) && kind !== 'merge') return null;
-  return ruleRow(db, todoRow.teamId, 'session');
-}
-
-export function routeForStep(
-  db: Pick<Db, 'select'>,
-  todoRow: RoutedTodo,
-  kind: StepKind,
-): RoutingRuleRow | null {
-  const stored = storedRouteForStep(db, todoRow, kind);
-  if (kind === 'review' || (!isSessionStepKind(kind) && kind !== 'merge')) return stored;
-  const base = stored ?? defaultSessionRule(db, todoRow.teamId);
-  const choice = taskModelChoice(todoRow);
-  if (choice === null) return base;
-  return { ...(base ?? syntheticRule(todoRow.teamId, 'session', choice)), ...choice };
 }
 
 export function projectModelChoice(
@@ -556,11 +431,6 @@ export function projectModelChoice(
   return row?.modelOverrides?.[use] ?? null;
 }
 
-function policyUse(kind: StepKind): 'session' | 'review' | null {
-  if (isSessionStepKind(kind) || kind === 'merge') return 'session';
-  return kind === 'review' ? 'review' : null;
-}
-
 export function workPolicyFor(
   db: Pick<Db, 'select'>,
   teamId: string,
@@ -569,45 +439,11 @@ export function workPolicyFor(
   return storedWorkPolicy(db, teamId, use) ?? defaultWorkPolicy(use);
 }
 
-export function policyForStep(
-  db: Pick<Db, 'select'>,
-  todoRow: Pick<RoutedTodo, 'teamId'>,
-  kind: StepKind,
-): WorkPolicyValues | null {
-  const use = policyUse(kind);
-  return use === null ? null : workPolicyFor(db, todoRow.teamId, use);
-}
-
-export function withOverride(
-  rule: RequiredCapabilities | null,
-  override: RequiredCapabilities | undefined,
-): RequiredCapabilities | null {
-  if (override === undefined) return rule;
-  const union = (a: string[] | undefined, b: string[] | undefined) => {
-    const all = [...new Set([...(a ?? []), ...(b ?? [])])];
-    return all.length > 0 ? all : undefined;
-  };
-  const mcpServers = union(rule?.mcpServers, override.mcpServers);
-  const models = union(rule?.models, override.models);
-  const os = override.os ?? rule?.os;
-  const merged: RequiredCapabilities = {
-    ...(mcpServers !== undefined ? { mcpServers } : {}),
-    ...(models !== undefined ? { models } : {}),
-    ...(os !== undefined ? { os } : {}),
-  };
-  return Object.keys(merged).length > 0 ? merged : rule;
-}
-
 // The `step` table was dropped with the worker-step surface, so no started
 // step can lock a todo's platform anymore.
 export function assertPlatformUnlocked(_db: Pick<Db, 'select'>, _todoId: string): void {}
 
-export function routeProfile(
-  route: RoutingRuleRow,
-  policy: WorkPolicyValues | null = null,
-  override: RouteOverride | null = null,
-): RouteProfile {
-  const session = route.use === 'session';
+export function routeProfile(route: RoutingRuleRow): RouteProfile {
   return {
     id: route.id,
     teamId: route.teamId,
@@ -616,53 +452,14 @@ export function routeProfile(
     provider: route.provider,
     modelId: devinWireModel(route.provider, route.modelId, route.thinkingLevel),
     thinkingLevel: route.thinkingLevel,
-    machineId: (session ? override?.machineId : undefined) ?? route.machineId,
-    tools: policy?.tools ?? [],
-    secrets: policy?.secrets ?? [],
-    defaultSkill: policy?.defaultSkill ?? null,
-    skillsAllowlist: policy === null ? [] : policy.skillsAllowlist,
-    requiredCapabilities: session
-      ? withOverride(route.requiredCapabilities, override?.requiredCapabilities)
-      : route.requiredCapabilities,
+    machineId: route.machineId,
+    tools: [],
+    secrets: [],
+    defaultSkill: null,
+    skillsAllowlist: [],
+    requiredCapabilities: route.requiredCapabilities,
     updatedAt: route.updatedAt,
   };
-}
-
-export function profileForStep(
-  db: Pick<Db, 'select'>,
-  todoRow: RoutedTodo,
-  kind: StepKind,
-): RouteProfile | null {
-  const route = routeForStep(db, todoRow, kind);
-  if (route === null) return null;
-  const profile = routeProfile(
-    route,
-    policyForStep(db, todoRow, kind),
-    todoRow.routeOverride ?? null,
-  );
-  if (profile.machineId === null) return profile;
-  const named = db
-    .select({ capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.id, profile.machineId), isNull(machine.retiredAt)))
-    .get();
-  if (named === undefined) return { ...profile, machineId: null };
-  const os = profile.requiredCapabilities?.os;
-  return os === undefined || runnerOsOf(named.capabilities) === os
-    ? profile
-    : { ...profile, machineId: null };
-}
-
-export function isAutoRoutedSessionRule(rule: {
-  use?: RouteUse;
-  provider: string | null;
-  modelId: string | null;
-}): boolean {
-  if (rule.use !== undefined && rule.use !== 'session') return false;
-  return (
-    (rule.provider === DEFAULT_SESSION_PROVIDER && rule.modelId === DEFAULT_SESSION_MODEL) ||
-    (rule.provider === CODEX_MODEL.provider && rule.modelId === CODEX_MODEL.modelId)
-  );
 }
 
 export function providerRefusal(
@@ -821,14 +618,6 @@ export function coordinatorMemoryOwner(db: Pick<Db, 'select'>, teamId: string): 
   return db.select({ id: chief.id }).from(chief).where(eq(chief.teamId, teamId)).get()?.id;
 }
 
-export const VERIFY_MEMORY_OWNER_SUFFIX = ':verify';
-
-export function memoryOwnerOf(db: Pick<Db, 'select'>, teamId: string, kind: StepKind): string {
-  const route = storedRouteForStep(db, { teamId }, kind) ?? storedRuleRow(db, teamId, 'session');
-  const owner = route?.id ?? teamId;
-  return kind === 'verify' ? `${owner}${VERIFY_MEMORY_OWNER_SUFFIX}` : owner;
-}
-
 function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {
   const variant = row.provider === 'devin' ? devinSweVariant(row.modelId) : null;
   return {
@@ -897,9 +686,6 @@ export function listRoutingSettings(
   return {
     rules,
     policies,
-    ...(rules.some((rule) => rule.use === 'session')
-      ? {}
-      : { sessionDefault: defaultSessionChoice(db, teamId, resolvedSnapshot) ?? none }),
     ...(rules.some((rule) => rule.use === 'coordinator')
       ? {}
       : {
@@ -924,33 +710,7 @@ export function upsertRoutingRule(
   use: RouteUse,
   body: PatchRoutingRuleBody,
 ): RoutingRuleRecord {
-  return db.transaction(() => {
-    const saved = writeRoutingRule(db, teamId, use, body);
-    if (use === 'coordinator') taskRuleFollowsCoordinator(db, saved);
-    return saved;
-  });
-}
-
-function taskRuleFollowsCoordinator(db: Db, coordinator: RoutingRuleRecord): void {
-  db.update(routingRule)
-    .set({
-      provider: coordinator.provider,
-      modelId: coordinator.modelId,
-      thinkingLevel: coordinator.thinkingLevel,
-      updatedAt: nowMs(),
-    })
-    .where(
-      and(
-        eq(routingRule.teamId, coordinator.teamId),
-        eq(routingRule.use, 'session'),
-        or(
-          ne(routingRule.provider, coordinator.provider),
-          ne(routingRule.modelId, coordinator.modelId),
-          sql`${routingRule.thinkingLevel} is not ${coordinator.thinkingLevel}`,
-        ),
-      ),
-    )
-    .run();
+  return db.transaction(() => writeRoutingRule(db, teamId, use, body));
 }
 
 function latestCoordinatorStepAt(_db: Pick<Db, 'select'>, _teamId: string): number {
@@ -980,14 +740,7 @@ function writeRoutingRule(
       ? Math.max(rawNow, latestCoordinatorStepAt(db, teamId) + 1)
       : rawNow;
   if (existing === undefined) {
-    const fallback =
-      use === 'session' && body.provider === undefined && body.modelId === undefined
-        ? defaultSessionChoice(db, teamId)
-        : null;
-    const created = {
-      provider: body.provider ?? fallback?.provider,
-      modelId: body.modelId ?? fallback?.modelId,
-    };
+    const created = { provider: body.provider, modelId: body.modelId };
     if (created.provider === undefined || created.modelId === undefined) {
       throw new HttpError(400, 'provider and modelId are required to create a routing rule');
     }

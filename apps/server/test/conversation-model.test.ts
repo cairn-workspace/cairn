@@ -14,7 +14,7 @@ import {
   taskModel,
   threadModel,
 } from '../src/services/conversation-model.js';
-import { bootServer, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };
 
@@ -268,7 +268,7 @@ describe('conversation-model service', () => {
 
     seedProvider(s, 'relay-a', ['model-a']);
     seedProvider(s, 'relay-b', ['model-b']);
-    seedRoute(s, 'session', { provider: 'relay-a', modelId: 'model-a' });
+    seedTaskModel(s, { provider: 'relay-a', modelId: 'model-a' });
 
     const now = Date.now();
     const projectId = 'proj-conv-model';

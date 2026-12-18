@@ -182,7 +182,6 @@ async function open(page: Page, world: World, path = '/app') {
         return json({
           rules: world.rules,
           policies: [],
-          sessionDefault: { reason: 'claude-code', provider: 'claude-code', modelId: 'claude-sonnet-5-5' },
           coordinatorDefault: world.bound
             ? { reason: 'provider', provider: 'p1', modelId: 'claude-opus-5-5' }
             : world.subscription && world.claudeCodeFound

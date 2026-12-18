@@ -4,11 +4,7 @@ import type { Db } from '../db/client.js';
 import { team, workPolicy } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 
-export const DEFAULT_SESSION_PROVIDER = 'claude-code';
-export const DEFAULT_SESSION_MODEL = 'claude-sonnet-5-5';
-
 export interface DefaultRoutingReport {
-  sessionRules: number;
   coordinatorRules: number;
   policies: number;
 }
@@ -59,7 +55,7 @@ function insertPolicy(db: Db, teamId: string, use: PolicyUse): number {
 }
 
 export function seedDefaultRouting(db: Db): DefaultRoutingReport {
-  const report: DefaultRoutingReport = { sessionRules: 0, coordinatorRules: 0, policies: 0 };
+  const report: DefaultRoutingReport = { coordinatorRules: 0, policies: 0 };
   for (const { id: teamId } of db.select({ id: team.id }).from(team).all()) {
     for (const use of POLICY_USES) {
       if (storedWorkPolicy(db, teamId, use) === null) {

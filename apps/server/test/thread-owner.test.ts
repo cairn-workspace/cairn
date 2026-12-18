@@ -14,7 +14,7 @@ import { listNeedsYou } from '../src/services/needs-you.js';
 import { getTodo, setTodoArchived } from '../src/services/todos.js';
 import { askWorkerQuestion } from '../src/services/worker-questions.js';
 import { registerChiefHarness } from './chief-harness.js';
-import { bootServer, seedSessionRoute, type TestServer } from './helpers.js';
+import { bootServer, seedTaskModel, type TestServer } from './helpers.js';
 
 registerChiefHarness();
 
@@ -46,7 +46,7 @@ function openWorld(
 ): World {
   const s = bootServer();
   disposables.push(() => s.dispose());
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const suffix = newRecordId(8);
   const projectId = `proj-${suffix}`;
   const todoId = `todo-${suffix}`;

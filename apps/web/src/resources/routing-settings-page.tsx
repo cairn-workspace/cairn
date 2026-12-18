@@ -25,11 +25,11 @@ import { toModelOptions } from '../api/mappers.js';
 import type { RoutingTargetRow, RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { InfoTip } from '../components/info-tip.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
 import { QueryBoundary } from '../components/query-state.js';
-import { RouteUseGlyph } from '../components/route-use-glyph.js';
 import { currentOption, ModelPicker, type RuleModel } from '../components/settings/model-picker.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
@@ -162,7 +162,7 @@ export function RuleRow({
       <SettingsRow
         label={label}
         status={status}
-        icon={<RouteUseGlyph use={use} className="size-5" />}
+        icon={<BrandGlyph className="size-5 flex-none" />}
         className="flex-wrap gap-y-2 py-2.5 max-sm:[&>span:first-child]:max-w-none"
         statusClassName="text-pretty break-keep"
       >

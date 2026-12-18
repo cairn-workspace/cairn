@@ -75,8 +75,8 @@ async function getJson(url) {
   }
   return { status: res.status, body: parsed };
 }
-async function sendJson(url, body, method, token) {
-  const headers = { 'content-type': 'application/json' };
+async function sendJson(url, body, method, token, extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = 'Bearer ' + token;
   const res = await fetch(url, {
     method: method ?? 'POST',
@@ -166,13 +166,10 @@ const enrolled = await enrollVerifyMachine(SERVER, {
   cliVersion: '0.1.0',
 });
 MACHINE_TOKEN = enrolled.token;
-const MACHINE_ID = enrolled.machineId;
-const route = await sendJson(SERVER + '/api/teams/' + TEAM_ID + '/routing-rules/session', {
-  provider: 'stub-gw',
-  modelId: 'stub-model',
-  machineId: MACHINE_ID,
-}, 'PATCH');
-if (route.status !== 200) throw new Error('routing rule → ' + route.status + ' ' + JSON.stringify(route.body));
+const taskModel = await sendJson(SERVER + '/api/teams/' + TEAM_ID + '/top-models', {
+  models: [{ provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null }],
+}, 'PUT', undefined, { origin: new URL(SERVER).origin });
+if (taskModel.status !== 200) throw new Error('task model → ' + taskModel.status + ' ' + JSON.stringify(taskModel.body));
 const policy = await sendJson(SERVER + '/api/teams/' + TEAM_ID + '/work-policies/session', { tools: ['推送分支'] }, 'PATCH');
 if (policy.status !== 200) throw new Error('work policy → ' + policy.status + ' ' + JSON.stringify(policy.body));
 const tools = policy.body?.tools ?? [];

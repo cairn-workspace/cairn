@@ -49,8 +49,8 @@ async function getJson(url) {
   if (!res.ok) throw new Error('GET ' + url + ' → ' + res.status);
   return res.json();
 }
-async function sendJson(url, body, method, token) {
-  const headers = { 'content-type': 'application/json' };
+async function sendJson(url, body, method, token, extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   if (token) headers.authorization = 'Bearer ' + token;
   const res = await fetch(url, {
     method: method ?? 'POST',
@@ -108,17 +108,13 @@ const enrolled = await enrollVerifyMachine(SERVER, {
   cliVersion: '0.1.0',
 });
 const machineToken = enrolled.token;
-const machineId = enrolled.machineId;
 
-const agent = await sendJson(SERVER + '/api/teams/' + teamId + '/routing-rules/session', {
-  provider: 'stub-gw',
-  modelId: 'stub-model',
-  machineId,
-}, 'PATCH');
-if (![200, 201].includes(agent.status)) {
-  throw new Error('agent → ' + agent.status + ' ' + JSON.stringify(agent.body));
+const taskModel = await sendJson(SERVER + '/api/teams/' + teamId + '/top-models', {
+  models: [{ provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null }],
+}, 'PUT', undefined, { origin: new URL(SERVER).origin });
+if (taskModel.status !== 200) {
+  throw new Error('task model → ' + taskModel.status + ' ' + JSON.stringify(taskModel.body));
 }
-const AGENT_ID = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
 
 const proj = await sendJson(SERVER + '/api/projects', {
   name: 'probe-1242-local',

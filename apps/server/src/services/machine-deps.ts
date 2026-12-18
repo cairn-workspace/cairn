@@ -3,7 +3,6 @@ import type {
   StepFailureCode,
   StepKind,
   StepPromptOrigin,
-  StepRecord,
   TranscriptUserOrigin,
   TurnOrigin,
   UserRecord,
@@ -41,7 +40,6 @@ import type { McpOAuthState } from './mcp-servers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import type { OAuthClientConfig } from './oauth.js';
 import type { VapidKeys } from './push.js';
-import { profileForStep as profileForStepRoute } from './routing-rules.js';
 
 // The legacy `step` table was physically dropped (0310_retire_step_tables.sql).
 // Live OAR code no longer persists step rows, so this structural type keeps the
@@ -168,14 +166,6 @@ export function publishStepStatus(deps: MachineDeps, stepId: string): void {
   // The legacy `step` table is retired; there is no row left to publish.
   void deps;
   void stepId;
-}
-
-export function profileForStep(
-  deps: MachineDeps,
-  todoRow: typeof todo.$inferSelect,
-  kind: StepRecord['kind'],
-) {
-  return profileForStepRoute(deps.db, todoRow, kind);
 }
 
 export function ownedStepRow(deps: MachineDeps, machineId: string | null, stepId: string): StepRow {

@@ -254,10 +254,17 @@ export function resolveMeteredFallback(
   return metered === undefined ? null : { runtime: 'pi', provider: metered.providerId, modelId };
 }
 
+export interface TaskModelChoice {
+  provider: string;
+  modelId: string;
+  thinkingLevel: string | null;
+}
+
 export interface WorkerRouteCandidate extends ResolvedWorkerRoute {
   source: 'override' | 'top_models' | 'coordinator_rule' | 'default';
   rank?: number;
   ref?: string;
+  choice?: TaskModelChoice;
 }
 
 type WorkerRouteOptions = {
@@ -354,6 +361,11 @@ export function resolveWorkerRouteCandidates(
         source: 'top_models' as const,
         rank,
         ref: `${picked.provider}/${picked.modelId}`,
+        choice: {
+          provider: picked.provider,
+          modelId: picked.modelId,
+          thinkingLevel: picked.thinkingLevel ?? null,
+        },
       };
     });
   if (top.length > 0) return top;
@@ -390,8 +402,22 @@ export function resolveWorkerRouteCandidates(
       ...(model !== undefined ? { model } : {}),
       ...(effort !== undefined ? { effort } : {}),
       source: route === null ? 'default' : 'coordinator_rule',
+      ...(route !== null && runtime === routedRuntime
+        ? {
+            choice: {
+              provider: route.provider,
+              modelId: route.modelId,
+              thinkingLevel: route.thinkingLevel,
+            },
+          }
+        : {}),
     },
   ];
+}
+
+export function taskDefaultModel(db: Db, teamId: string): TaskModelChoice | null {
+  const [best] = resolveWorkerRouteCandidates(db, teamId, {});
+  return best?.choice ?? null;
 }
 
 export function resolveWorkerRoute(

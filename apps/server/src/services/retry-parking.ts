@@ -1,7 +1,6 @@
 import {
   type BuildRecord,
   CHIEF_NOTICE_KIND,
-  classifyRetryFailureWithCode,
   RETRY_PARKED_MARK,
   type RetryFailureClass,
   type RetryReasonCode,
@@ -14,10 +13,10 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import type { BuildDeps } from './build-core.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
+import { taskDefaultModel } from './oar-worker-dispatch.js';
 import { reconcileOwners } from './owner.js';
 import {
   assertPermanentRefusalCleared,
-  automaticRetryOwed,
   ERROR_SCAN_LIMIT,
   resolvedClassFor,
   retryIsParked,
@@ -25,7 +24,6 @@ import {
   sanitizeDetail,
   workflowPushRefused,
 } from './retry-policy.js';
-import { routeForStep } from './routing-rules.js';
 
 export {
   AUTOMATIC_RETRY_BASE_MS,
@@ -70,7 +68,7 @@ function rejectedModelOf(db: Db, owner: typeof todo.$inferSelect, error: string)
       ? namedModel
       : null) ??
     /(?:model_not_found|unsupported[ _-]model)\s*:\s*([\w./:-]{1,80})/i.exec(slice)?.[1] ??
-    routeForStep(db, owner, 'session')?.modelId ??
+    (owner.routeOverride?.model ?? taskDefaultModel(db, owner.teamId))?.modelId ??
     'unknown';
   return sanitizeDetail(candidate) ?? 'unknown';
 }

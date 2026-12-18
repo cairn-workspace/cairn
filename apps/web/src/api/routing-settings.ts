@@ -13,13 +13,12 @@ import { api } from './client.js';
 
 export const ROUTING_SETTINGS_KEY = 'routing-settings';
 
-export function routingRuleInvalidateKeys(
-  teamId: string,
-  use: RouteUse,
-): ReadonlyArray<readonly unknown[]> {
-  const keys: Array<readonly unknown[]> = [[ROUTING_SETTINGS_KEY, teamId]];
-  if (use === 'coordinator') keys.push(['chief', teamId], ['chiefThreads', teamId]);
-  return keys;
+export function routingRuleInvalidateKeys(teamId: string): ReadonlyArray<readonly unknown[]> {
+  return [
+    [ROUTING_SETTINGS_KEY, teamId],
+    ['chief', teamId],
+    ['chiefThreads', teamId],
+  ];
 }
 
 export const routingSettingsQuery = (teamId: string | undefined) => ({
@@ -44,12 +43,12 @@ export function useRoutingSettingsMutations(teamId: string | undefined) {
       meta: { action: '保存模型规则' },
       mutationFn: ({ use, body }: { use: RouteUse; body: PatchRoutingRuleBody }) =>
         api.patch<RoutingRuleRecord>(`/api/teams/${teamId}/routing-rules/${use}`, body),
-      onSuccess: (_data, vars) => {
+      onSuccess: () => {
         if (teamId === undefined) {
           void invalidate();
           return;
         }
-        for (const queryKey of routingRuleInvalidateKeys(teamId, vars.use)) {
+        for (const queryKey of routingRuleInvalidateKeys(teamId)) {
           void client.invalidateQueries({ queryKey });
         }
       },
@@ -58,9 +57,9 @@ export function useRoutingSettingsMutations(teamId: string | undefined) {
       meta: { action: '修复模型规则' },
       mutationFn: ({ use, fix }: { use: RouteUse; fix: RuleFix }) =>
         api.patch<RoutingRuleRecord>(`/api/teams/${teamId}/routing-rules/${use}`, fix),
-      onSettled: (_data, _error, vars) => {
+      onSettled: () => {
         if (teamId === undefined) return;
-        for (const queryKey of routingRuleInvalidateKeys(teamId, vars.use)) {
+        for (const queryKey of routingRuleInvalidateKeys(teamId)) {
           void client.invalidateQueries({ queryKey });
         }
       },

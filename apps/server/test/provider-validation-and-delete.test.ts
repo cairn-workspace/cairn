@@ -117,7 +117,6 @@ describe('DELETE provider cleans up dangling references', () => {
     const keptId = addProvider(s, 'relay-kept');
 
     seedRoute(s, 'coordinator', { provider: 'relay-gone', modelId: 'gpt-4o-mini' });
-    seedRoute(s, 'session', { provider: 'relay-kept', modelId: 'gpt-4o-mini' });
 
     writeTopModels(s.db, s.team.id, [
       { provider: 'relay-gone', modelId: 'gpt-4o-mini', thinkingLevel: 'medium' },
@@ -155,9 +154,7 @@ describe('DELETE provider cleans up dangling references', () => {
     expect(del.status).toBe(204);
 
     const rules = s.db.select().from(routingRule).where(eq(routingRule.teamId, s.team.id)).all();
-    expect(rules.map((r) => ({ use: r.use, provider: r.provider }))).toEqual([
-      { use: 'session', provider: 'relay-kept' },
-    ]);
+    expect(rules).toEqual([]);
 
     expect(readTopModels(s.db, s.team.id).models).toEqual([
       { provider: 'relay-kept', modelId: 'gpt-4o-mini', thinkingLevel: 'medium' },

@@ -685,10 +685,6 @@ describe('M2b F8: OAR tail cache, todo-read deduplication, archived skip, and bo
         provider: 'anthropic',
         modelId: 'claude-sonnet-4-6',
       });
-      upsertRoutingRule(s.db, s.team.id, 'session', {
-        provider: 'openai',
-        modelId: 'gpt-5',
-      });
 
       const threadId = seedChiefThread(s, 'thread-bootstrap-parity');
       s.db

@@ -1,6 +1,6 @@
 import type { ClaudeCodeReport } from '@cairn/shared';
 import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
@@ -22,12 +22,9 @@ import {
   coordinatorMemoryOwner,
   coordinatorProfile,
   listRoutingSettings,
-  memoryOwnerOf,
-  profileForStep,
-  routeForStep,
   routeProfile,
   upsertRoutingRule,
-  withOverride,
+  workPolicyFor,
 } from '../src/services/routing-rules.js';
 import {
   bootServer,
@@ -73,16 +70,7 @@ async function setupWorld(): Promise<World> {
   return { s, machineId, projectId };
 }
 
-function sessionRule(s: TestServer, opts: Parameters<typeof seedRoute>[2] = {}): string {
-  return seedRoute(s, 'session', {
-    provider: 'rule-provider',
-    modelId: 'rule-model',
-    thinkingLevel: 'high',
-    ...opts,
-  });
-}
-
-function seedTodo(w: World): typeof todoTable.$inferSelect {
+function _seedTodo(w: World): typeof todoTable.$inferSelect {
   const id = newRecordId();
   w.s.db
     .insert(todoTable)
@@ -109,71 +97,7 @@ function insertOtherTeam(s: TestServer): string {
   return otherTeam;
 }
 
-describe('profileForStep: the session rule supplies the model and machine', () => {
-  test('without a session rule a step has no route', async () => {
-    const w = await setupWorld();
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'session')).toBeNull();
-  });
-
-  test('plan, build, session and verify steps take the rule model and thinking', async () => {
-    const w = await setupWorld();
-    const ruleId = sessionRule(w.s, {
-      machineId: w.machineId,
-    });
-    const todoRow = seedTodo(w);
-    for (const kind of ['plan', 'build', 'session', 'verify'] as const) {
-      const profile = profileForStep(w.s.db, todoRow, kind);
-      expect(profile?.id).toBe(ruleId);
-      expect(profile?.provider).toBe('rule-provider');
-      expect(profile?.modelId).toBe('rule-model');
-      expect(profile?.thinkingLevel).toBe('high');
-      expect(profile?.machineId).toBe(w.machineId);
-    }
-  });
-
-  test('merge steps run from the session rule', async () => {
-    const w = await setupWorld();
-    const ruleId = sessionRule(w.s);
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'merge')?.id).toBe(ruleId);
-  });
-
-  test('a rule without a machine leaves the step to the default Runner', async () => {
-    const w = await setupWorld();
-    const ruleId = sessionRule(w.s);
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')?.machineId).toBe(null);
-    expect(
-      w.s.db.select().from(routingRule).where(eq(routingRule.id, ruleId)).get()?.machineId,
-    ).toBe(null);
-  });
-
-  test('review steps use the review rule, never the session rule; other teams are not routed', async () => {
-    const w = await setupWorld();
-    const otherTeam = insertOtherTeam(w.s);
-    w.s.db
-      .insert(routingRule)
-      .values({
-        id: newRecordId(),
-        teamId: otherTeam,
-        use: 'session',
-        provider: 'other-provider',
-        modelId: 'other-model',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    const todoRow = seedTodo(w);
-    expect(routeForStep(w.s.db, todoRow, 'build')).toBeNull();
-    sessionRule(w.s);
-    expect(profileForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
-    expect(profileForStep(w.s.db, todoRow, 'review')).toBeNull();
-    seedRoute(w.s, 'review', { provider: 'review-provider', modelId: 'review-model' });
-    expect(profileForStep(w.s.db, todoRow, 'review')?.modelId).toBe('review-model');
-    expect(profileForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
-  });
-
+describe('a routing rule names a machine', () => {
   test('deleting the rule machine clears the rule machine instead of failing on the foreign key', async () => {
     const w = await setupWorld();
     const spare = newRecordId();
@@ -189,7 +113,7 @@ describe('profileForStep: the session rule supplies the model and machine', () =
         }) as typeof machineTable.$inferInsert,
       )
       .run();
-    sessionRule(w.s, { machineId: spare });
+    seedRoute(w.s, 'coordinator', { provider: 'p', modelId: 'm', machineId: spare });
     const res = await req(w.s.app, 'DELETE', `/api/machines/${spare}`);
     expect(res.status).toBe(204);
     expect(w.s.db.select().from(routingRule).get()?.machineId).toBeNull();
@@ -197,67 +121,28 @@ describe('profileForStep: the session rule supplies the model and machine', () =
 });
 
 describe('project task model: the session override is gone', () => {
-  test('the API refuses a session override, and a stored one no longer routes tasks', async () => {
+  test('the API refuses a session override', async () => {
     const w = await setupWorld();
-    sessionRule(w.s, { machineId: w.machineId });
     const refused = await req(w.s.app, 'PATCH', `/api/projects/${w.projectId}`, {
       modelOverrides: {
         session: { provider: 'project-provider', modelId: 'project-model', thinkingLevel: 'low' },
       },
     });
     expect(refused.status).toBe(400);
-    w.s.db.run(sql`
-      UPDATE project
-      SET modelOverrides = ${JSON.stringify({ session: { provider: 'project-provider', modelId: 'project-model', thinkingLevel: 'low' } })}
-      WHERE id = ${w.projectId}
-    `);
-    const todoRow = seedTodo(w);
-    expect(routeForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
-    expect(routeForStep(w.s.db, todoRow, 'session')?.modelId).toBe('rule-model');
   });
 });
 
-describe('D71 the session rule carries the hard constraints', () => {
-  test('the rule constraints are the step constraints', async () => {
+describe('D71 the coordinator rule carries its hard constraints', () => {
+  test('the coordinator rule constraints stay on the coordinator profile', async () => {
     const w = await setupWorld();
-    sessionRule(w.s, { requiredCapabilities: { os: 'linux' } });
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities).toEqual({
-      os: 'linux',
-    });
-  });
-
-  test('a rule without constraints requires nothing', async () => {
-    const w = await setupWorld();
-    sessionRule(w.s);
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities ?? null).toBeNull();
-  });
-
-  test('the coordinator rule constraints stay on the coordinator profile and out of session steps', async () => {
-    const w = await setupWorld();
-    sessionRule(w.s);
     seedRoute(w.s, 'coordinator', {
       provider: 'p',
       modelId: 'm',
       requiredCapabilities: { os: 'linux' },
     });
-    const todoRow = seedTodo(w);
     expect(coordinatorProfile(w.s.db, w.s.team.id)?.requiredCapabilities).toEqual({
       os: 'linux',
     });
-    expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities ?? null).toBeNull();
-  });
-});
-
-describe('D71 thread override merge: add, never remove', () => {
-  test('union of rule and override; the rule OS requirement survives an override without it', () => {
-    expect(
-      withOverride({ os: 'linux', mcpServers: ['figma'] }, { mcpServers: ['context7'] }),
-    ).toEqual({ os: 'linux', mcpServers: ['figma', 'context7'] });
-    expect(withOverride({ os: 'linux' }, {})).toEqual({ os: 'linux' });
-    expect(withOverride(null, { os: 'linux' })).toEqual({ os: 'linux' });
-    expect(withOverride(null, undefined)).toBeNull();
   });
 });
 
@@ -323,17 +208,15 @@ describe('D71 thread override set at dispatch', () => {
 });
 
 describe('work_policy: tools, skills and secrets live on the policy', () => {
-  test('the policy values are the step permissions', async () => {
+  test('the policy values are the task permissions', async () => {
     const w = await setupWorld();
-    sessionRule(w.s);
     seedPolicy(w.s, 'session', {
       tools: ['policy-tool'],
       skillsAllowlist: ['policy-skill'],
       defaultSkill: 'policy-skill',
       secrets: ['POLICY_SECRET'],
     });
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
+    expect(workPolicyFor(w.s.db, w.s.team.id, 'session')).toMatchObject({
       tools: ['policy-tool'],
       skillsAllowlist: ['policy-skill'],
       defaultSkill: 'policy-skill',
@@ -343,7 +226,6 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
 
   test('another team policy is never applied', async () => {
     const w = await setupWorld();
-    sessionRule(w.s);
     const otherTeam = insertOtherTeam(w.s);
     w.s.db
       .insert(workPolicy)
@@ -358,42 +240,36 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
         updatedAt: 1,
       })
       .run();
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')?.secrets).toEqual([]);
+    expect(workPolicyFor(w.s.db, w.s.team.id, 'session').secrets).toEqual([]);
   });
 
-  test('a session step with no stored policy gets the default policy a new team is seeded with', async () => {
+  test('a task with no stored policy gets the default policy a new team is seeded with', async () => {
     const w = await setupWorld();
-    sessionRule(w.s);
-    const todoRow = seedTodo(w);
-    const permissions = (kind: 'build' | 'merge') => {
-      const profile = profileForStep(w.s.db, todoRow, kind);
+    const permissions = () => {
+      const policy = workPolicyFor(w.s.db, w.s.team.id, 'session');
       return {
-        tools: profile?.tools,
-        secrets: profile?.secrets,
-        defaultSkill: profile?.defaultSkill,
-        skillsAllowlist: profile?.skillsAllowlist,
+        tools: policy.tools,
+        secrets: policy.secrets,
+        defaultSkill: policy.defaultSkill,
+        skillsAllowlist: policy.skillsAllowlist,
       };
     };
-    const unseeded = { build: permissions('build'), merge: permissions('merge') };
-    expect(unseeded.build).toEqual({
+    const unseeded = permissions();
+    expect(unseeded).toEqual({
       tools: [...AGENT_TOOL_DEFAULTS],
       secrets: [],
       defaultSkill: null,
       skillsAllowlist: null,
     });
     seedDefaultRouting(w.s.db);
-    expect({ build: permissions('build'), merge: permissions('merge') }).toEqual(unseeded);
+    expect(permissions()).toEqual(unseeded);
   });
 
-  test('review steps read the review policy, not the session policy', async () => {
+  test('the review policy is separate from the task policy', async () => {
     const w = await setupWorld();
-    sessionRule(w.s);
-    seedRoute(w.s, 'review', { provider: 'review-provider', modelId: 'review-model' });
     seedPolicy(w.s, 'session', { tools: ['session-tool'], secrets: ['SESSION_SECRET'] });
     seedPolicy(w.s, 'review', { tools: ['read-only-tool'] });
-    const todoRow = seedTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'review')).toMatchObject({
+    expect(workPolicyFor(w.s.db, w.s.team.id, 'review')).toMatchObject({
       tools: ['read-only-tool'],
       secrets: [],
     });
@@ -410,7 +286,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
   });
 });
 
-describe('rules store provider ids, with a read-time default for Session', () => {
+describe('rules store provider ids', () => {
   function bare(): TestServer {
     const s = bootServer();
     servers.push(s);
@@ -482,113 +358,47 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     return id;
   }
 
-  const session = (s: TestServer) => routeForStep(s.db, { teamId: s.team.id }, 'build');
+  const coordinator = (s: TestServer) => coordinatorProfile(s.db, s.team.id);
 
   test('a rule saved as the runtime pi resolves to the runnable provider that stores the model', () => {
     const s = bare();
     addProvider(s, 'deepseek', { key: false, models: ['m1'], createdAt: 1 });
     addProvider(s, 'local-llm', { key: false, models: ['m1'], createdAt: 2 });
     addProvider(s, 'vani', { models: ['m1'], createdAt: 3 });
-    seedRoute(s, 'session', { provider: 'pi', modelId: 'm1' });
-    expect(session(s)).toMatchObject({ provider: 'local-llm', modelId: 'm1' });
-    seedRoute(s, 'session', { provider: 'pi', modelId: 'nobody-serves-this' });
-    expect(session(s)).toMatchObject({ provider: 'pi', modelId: 'nobody-serves-this' });
+    seedRoute(s, 'coordinator', { provider: 'pi', modelId: 'm1' });
+    expect(coordinator(s)).toMatchObject({ provider: 'local-llm', modelId: 'm1' });
+    seedRoute(s, 'coordinator', { provider: 'pi', modelId: 'nobody-serves-this' });
+    expect(coordinator(s)).toMatchObject({ provider: 'pi', modelId: 'nobody-serves-this' });
   });
 
   test('a team that owns a provider named pi keeps its pi rules on that provider', () => {
     const s = bare();
     addProvider(s, 'vani', { models: ['m1'] });
     addProvider(s, 'pi', { models: ['m1'] });
-    seedRoute(s, 'session', { provider: 'pi', modelId: 'm1' });
-    expect(session(s)).toMatchObject({ provider: 'pi', modelId: 'm1' });
+    seedRoute(s, 'coordinator', { provider: 'pi', modelId: 'm1' });
+    expect(coordinator(s)).toMatchObject({ provider: 'pi', modelId: 'm1' });
   });
 
   test('a pi rule for a built-in vendor model resolves for Runners but not for the in-server Coordinator', () => {
     const s = bare();
     const modelId = [...builtinModelIds('deepseek')][0]!;
     addProvider(s, 'deepseek');
-    seedRoute(s, 'session', { provider: 'pi', modelId });
     seedRoute(s, 'coordinator', { provider: 'pi', modelId });
-    expect(session(s)).toMatchObject({ provider: 'deepseek', modelId });
     expect(coordinatorProfile(s.db, s.team.id)).toMatchObject({ provider: 'deepseek', modelId });
     expect(coordinatorRoute(s.db, s.team.id)).toBeNull();
   });
 
-  test('with no stored Session rule, a Claude subscription and a Runner with Claude Code give the routed default even while offline', () => {
-    const s = bare();
-    claudeRunner(s, false);
-    addProvider(s, 'vani', { models: ['m1'] });
-    expect(session(s)).toMatchObject({ provider: 'vani', modelId: 'm1' });
-    insertClaudeSubscription(s);
-    expect(session(s)).toMatchObject({
-      id: 'default-session',
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-    });
-  });
-
-  test('a Runner Codex login is no model source: the Session default stays on the provider', () => {
-    const s = bare();
-    piOnlyRunner(s, 'ok');
-    addProvider(s, 'deepseek', { key: false, models: ['m0'], createdAt: 1 });
-    addProvider(s, 'vani', { models: ['m1', 'm2'], createdAt: 2 });
-    expect(session(s)).toMatchObject({ provider: 'vani', modelId: 'm1' });
-  });
-
-  test('a Runner with Claude Code logged out is no Session or Coordinator default, while a signed-in Runner is', () => {
+  test('a Runner with Claude Code logged out is no Coordinator default, while a signed-in Runner is', () => {
     const s = bare();
     claudeRunner(s, true, { state: 'not-logged-in' });
     const settings = () => listRoutingSettings(s.db, s.team.id);
-    expect(settings().sessionDefault).toEqual({ reason: 'none', provider: null, modelId: null });
     expect(settings().coordinatorDefault).toEqual({
       reason: 'none',
       provider: null,
       modelId: null,
     });
     insertClaudeSubscription(s);
-    expect(settings().sessionDefault).toMatchObject({ reason: 'claude-code' });
     expect(settings().coordinatorDefault).toMatchObject({ reason: 'claude-code' });
-  });
-
-  test('the provider default takes a Claude model on a provider, and nothing runnable means no rule', () => {
-    const s = bare();
-    piOnlyRunner(s);
-    expect(session(s)).toBeNull();
-    addProvider(s, 'claude-proxy', { key: false, models: ['claude-sonnet-5-5'] });
-    expect(session(s)).toMatchObject({ provider: 'claude-proxy', modelId: 'claude-sonnet-5-5' });
-  });
-
-  test('a stored Session rule is the step model whether or not Claude Code can run it', () => {
-    const s = bare();
-    seedRoute(s, 'session', { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
-    addProvider(s, 'vani', { models: ['m1'] });
-    piOnlyRunner(s);
-    const todoRow = { teamId: s.team.id };
-    const stored = { provider: 'claude-code', modelId: 'claude-sonnet-5-5' };
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
-    claudeRunner(s, false);
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
-    insertClaudeSubscription(s);
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
-  });
-
-  test('routing settings report the read-time Session default and why, until a Session rule is stored', async () => {
-    const s = bare();
-    const sessionDefault = () => listRoutingSettings(s.db, s.team.id).sessionDefault;
-    piOnlyRunner(s);
-    expect(sessionDefault()).toEqual({ reason: 'none', provider: null, modelId: null });
-    addProvider(s, 'vani', { models: ['m1'] });
-    expect(sessionDefault()).toEqual({ reason: 'provider', provider: 'vani', modelId: 'm1' });
-    piOnlyRunner(s, 'ok');
-    expect(sessionDefault()).toEqual({ reason: 'provider', provider: 'vani', modelId: 'm1' });
-    claudeRunner(s, false);
-    expect(sessionDefault()).toEqual({ reason: 'provider', provider: 'vani', modelId: 'm1' });
-    insertClaudeSubscription(s);
-    expect(sessionDefault()).toMatchObject({ reason: 'claude-code', provider: 'claude-code' });
-    seedRoute(s, 'session', { provider: 'vani', modelId: 'm1' });
-    expect(sessionDefault()).toBeUndefined();
-    const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/routing-settings`);
-    expect(((await res.json()) as { sessionDefault?: unknown }).sessionDefault).toBeUndefined();
   });
 
   test('with no stored Coordinator rule, the in-server Coordinator routes to the earliest provider it can run and stores nothing', () => {
@@ -726,12 +536,6 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(coordinatorDefault()).toEqual({ reason: 'provider', provider: 'vani', modelId: 'm1' });
   });
 
-  test('memory ownership stays on the stored rule, not the read-time default', () => {
-    const s = bare();
-    claudeRunner(s);
-    expect(memoryOwnerOf(s.db, s.team.id, 'verify')).toBe(`${s.team.id}:verify`);
-  });
-
   test('a signed-in Antigravity or Devin Runner is the Coordinator default when no API key or Claude Runner can run it', () => {
     const s = bare();
     const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id).coordinatorDefault;
@@ -826,18 +630,22 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('a saved Devin model variant reads as a family with its pinned effort', () => {
     const s = bare();
-    seedRoute(s, 'session', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: null });
+    seedRoute(s, 'coordinator', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: null });
     const rule = listRoutingSettings(s.db, s.team.id).rules.find(
-      (entry) => entry.use === 'session',
+      (entry) => entry.use === 'coordinator',
     );
     expect(rule).toMatchObject({ provider: 'devin', modelId: 'swe-2', thinkingLevel: 'high' });
   });
 
   test('changing only the effort of a saved Devin variant preserves its canonical ACP wire model', () => {
     const s = bare();
-    seedRoute(s, 'session', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: 'high' });
-    upsertRoutingRule(s.db, s.team.id, 'session', { thinkingLevel: 'low' });
-    const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'session')).get();
+    seedRoute(s, 'coordinator', {
+      provider: 'devin',
+      modelId: 'swe-2-high',
+      thinkingLevel: 'high',
+    });
+    upsertRoutingRule(s.db, s.team.id, 'coordinator', { thinkingLevel: 'low' });
+    const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'coordinator')).get();
     expect(row?.modelId).toBe('swe-2-high');
     expect(row?.thinkingLevel).toBe('low');
     expect(routeProfile(row!)).toMatchObject({ modelId: 'swe-2-high', thinkingLevel: 'low' });
@@ -849,24 +657,13 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('a legacy variant keeps its exact model even when the row carries another effort', () => {
     const s = bare();
-    seedRoute(s, 'session', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: 'off' });
+    seedRoute(s, 'coordinator', { provider: 'devin', modelId: 'swe-2-high', thinkingLevel: 'off' });
     const rule = listRoutingSettings(s.db, s.team.id).rules.find(
-      (entry) => entry.use === 'session',
+      (entry) => entry.use === 'coordinator',
     );
     expect(rule).toMatchObject({ modelId: 'swe-2', thinkingLevel: 'off' });
-    const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'session')).get();
+    const row = s.db.select().from(routingRule).where(eq(routingRule.use, 'coordinator')).get();
     expect(routeProfile(row!).modelId).toBe('swe-2-high');
-  });
-
-  test('naming a Runner on an empty Session rule creates it with the default provider and model', () => {
-    const s = bare();
-    const machineId = piOnlyRunner(s);
-    addProvider(s, 'vani', { models: ['m1'] });
-    expect(upsertRoutingRule(s.db, s.team.id, 'session', { machineId })).toMatchObject({
-      provider: 'vani',
-      modelId: 'm1',
-      machineId,
-    });
   });
 
   test('PATCH routing rule rejects a retired machine with 404', async () => {
@@ -886,35 +683,5 @@ describe('rules store provider ids, with a read-time default for Session', () =>
       },
     );
     expect(patchRes.status).toBe(404);
-  });
-
-  test('profileForStep drops machine pin when the pinned machine is retired', async () => {
-    const s = bare();
-    const machineId = piOnlyRunner(s);
-    addProvider(s, 'vani', { models: ['m1'] });
-    seedRoute(s, 'session', {
-      provider: 'vani',
-      modelId: 'm1',
-      machineId,
-    });
-    const todoId = newRecordId();
-    s.db
-      .insert(todoTable)
-      .values({
-        id: todoId,
-        teamId: s.team.id,
-        projectId: await postProject(s.app, 'retired-pin-proj'),
-        title: 'retired pin',
-        spec: 'probe',
-        phase: 'building',
-        phaseAt: 1,
-        seqNum: 1,
-      })
-      .run();
-    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
-    expect(profileForStep(s.db, todoRow, 'session')?.machineId).toBe(machineId);
-    const revokeRes = await req(s.app, 'POST', `/api/machines/${machineId}/revoke`);
-    expect(revokeRes.status).toBe(204);
-    expect(profileForStep(s.db, todoRow, 'session')?.machineId).toBeNull();
   });
 });

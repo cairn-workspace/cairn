@@ -962,8 +962,12 @@ export function seedPolicy(s: TestServer, use: PolicyUse, opts: PolicySeed = {})
     .run();
 }
 
-export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {}): string {
-  const id = seedRoute(s, 'session', opts);
+export interface TaskModelSeed extends PolicySeed {
+  provider?: string;
+  modelId?: string;
+}
+
+export function seedTaskModel(s: TestServer, opts: TaskModelSeed = {}): void {
   seedPolicy(s, 'session', opts);
   writeTopModels(s.db, s.team.id, [
     {
@@ -972,15 +976,6 @@ export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {
       thinkingLevel: null,
     },
   ]);
-  return id;
-}
-
-export function pinSessionRoute(s: TestServer, machineId: string): void {
-  s.db
-    .update(routingRule)
-    .set({ machineId })
-    .where(and(eq(routingRule.teamId, s.team.id), eq(routingRule.use, 'session')))
-    .run();
 }
 
 export function machineIdByName(s: TestServer, name: string): string {

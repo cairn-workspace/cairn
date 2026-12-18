@@ -12,24 +12,15 @@ import { chiefThread, session, todo } from '../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../lib/errors.js';
 import type { BuildDeps } from './builds.js';
 import type { ChiefDeps } from './chief.js';
-import {
-  saveTaskModel,
-  saveThreadModel,
-  type TodoRow,
-  withoutTaskModel,
-} from './conversation-model-store.js';
+import { saveTaskModel, saveThreadModel, type TodoRow } from './conversation-model-store.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { stoppedChiefModel, stoppedWorkerSessionModel } from './model-pick.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { taskDefaultModel } from './oar-worker-dispatch.js';
 import { getModelSources } from './providers.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
-import {
-  coordinatorProfile,
-  profileForStep,
-  type RoutedTodo,
-  routeForStep,
-} from './routing-rules.js';
+import { coordinatorProfile } from './routing-rules.js';
 import { readOarStreamTail } from './todo-read.js';
 import { getTodo } from './todos.js';
 
@@ -172,7 +163,8 @@ function requireTask(db: Db, teamId: string, todoId: string): TodoRow {
 
 export function taskModel(db: Db, teamId: string, todoId: string): ConversationModel {
   const row = requireTask(db, teamId, todoId);
-  const next = refOf(profileForStep(db, row as RoutedTodo, 'session'));
+  const projectDefault = refOf(taskDefaultModel(db, teamId));
+  const next = refOf(row.routeOverride?.model ?? null) ?? projectDefault;
   const running =
     row.latestBuildId === null ? null : runningModel(db, row.latestBuildId, null, { db });
   const out =
@@ -182,7 +174,7 @@ export function taskModel(db: Db, teamId: string, todoId: string): ConversationM
   return {
     choice: row.routeOverride?.model ?? null,
     next,
-    projectDefault: refOf(profileForStep(db, withoutTaskModel(row) as RoutedTodo, 'session')),
+    projectDefault,
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
     out,
   };
@@ -312,8 +304,7 @@ export function workerSessionModel(
     return taskModel(db, teamId, linked.id);
   }
   const meta = store.readSessionMetadata(sessionId);
-  const defaultRoute = routeForStep(db, { teamId, routeOverride: null } as RoutedTodo, 'session');
-  const projectDefault = refOf(defaultRoute);
+  const projectDefault = refOf(taskDefaultModel(db, teamId));
   const choice = meta?.modelChoice ?? null;
   const next =
     choice !== null
@@ -348,13 +339,10 @@ export function setWorkerSessionModel(
     return result;
   }
   if (model !== null) requireOfferedModel(deps.db, teamId, model);
-  const defaultRoute = routeForStep(
-    deps.db,
-    { teamId, routeOverride: null } as RoutedTodo,
-    'session',
-  );
   const resolvedNext =
-    model !== null ? { provider: model.provider, modelId: model.modelId } : refOf(defaultRoute);
+    model !== null
+      ? { provider: model.provider, modelId: model.modelId }
+      : refOf(taskDefaultModel(deps.db, teamId));
   syncWorkerSessionModel(deps, {
     teamId,
     sessionId,

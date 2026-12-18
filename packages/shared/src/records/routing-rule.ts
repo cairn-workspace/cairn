@@ -2,12 +2,11 @@ import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, nonBlankText, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
-import { modelSourceRuntimeSchema } from './model-source.js';
 import type { StepKind } from './step.js';
 import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
 
-export const ROUTE_USES = ['coordinator', 'session', 'review'] as const;
+export const ROUTE_USES = ['coordinator'] as const;
 export type RouteUse = (typeof ROUTE_USES)[number];
 export const routeUseSchema = z.enum(ROUTE_USES);
 
@@ -66,22 +65,6 @@ export const patchRoutingRuleBodySchema = z
   .refine((body) => Object.keys(body).length > 0, { message: 'empty patch' });
 export type PatchRoutingRuleBody = z.infer<typeof patchRoutingRuleBodySchema>;
 
-export const SESSION_DEFAULT_REASONS = [
-  'coordinator',
-  'claude-code',
-  'antigravity',
-  'devin',
-  'provider',
-  'none',
-] as const;
-
-export const sessionDefaultSchema = z.object({
-  reason: z.enum(SESSION_DEFAULT_REASONS),
-  provider: z.string().nullable(),
-  modelId: z.string().nullable(),
-});
-export type SessionDefault = z.infer<typeof sessionDefaultSchema>;
-
 export const COORDINATOR_DEFAULT_REASONS = [
   'anthropic-key',
   'provider',
@@ -99,7 +82,6 @@ export const coordinatorDefaultSchema = z.object({
 export type CoordinatorDefault = z.infer<typeof coordinatorDefaultSchema>;
 
 export const RULE_ISSUE_REASONS = [
-  'runtime-disabled',
   'machine-unusable',
   'provider-missing',
   'provider-no-key',
@@ -119,7 +101,6 @@ export type RuleFix = z.infer<typeof ruleFixSchema>;
 export const ruleIssueSchema = z.object({
   use: routeUseSchema,
   reason: z.enum(RULE_ISSUE_REASONS),
-  runtime: modelSourceRuntimeSchema.optional(),
   provider: z.string().optional(),
   machineId: recordId.optional(),
   suggested: ruleFixSchema.nullable(),
@@ -129,7 +110,6 @@ export type RuleIssue = z.infer<typeof ruleIssueSchema>;
 export const teamRoutingSettingsSchema = z.object({
   rules: z.array(routingRuleRecordSchema),
   policies: z.array(workPolicyRecordSchema),
-  sessionDefault: sessionDefaultSchema.optional(),
   coordinatorDefault: coordinatorDefaultSchema.optional(),
   ruleIssues: z.array(ruleIssueSchema).optional(),
 });

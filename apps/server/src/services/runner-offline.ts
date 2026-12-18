@@ -1,6 +1,4 @@
 import {
-  parseLocalFolderActionInstruction,
-  parseLocalMergeInstruction,
   RUNNER_OFFLINE_KIND,
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
@@ -11,13 +9,7 @@ import type { Db } from '../db/client.js';
 import { type build, chiefMessage, machine, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
-import { requiredGithubPushRepoForStep } from './dispatch-eligibility.js';
-import { projectOfTodo } from './git.js';
 import { machineRowDisplayName } from './machine-display.js';
-import { targetUnavailable, type WorkerStepFacts } from './machine-routing.js';
-import { effectiveModel } from './model-fallback.js';
-import { mergedCatalogModels } from './model-liveness.js';
-import { profileForStep } from './routing-rules.js';
 import { getTodo } from './todo-read.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
@@ -156,41 +148,6 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     // Presence reconciliation (b02) re-dispatches or resends based on held/bootId.
     // (leave parked_offline as-is when online)
   }
-}
-
-export function placementFactsOk(
-  db: Db,
-  row: PendingRow,
-  target: MachineRow,
-  now: number,
-): boolean {
-  const projectRow = projectOfTodo(db, row.todoRow);
-  const localProject = projectRow?.repoKind === 'local';
-  if (localProject) return false;
-  const agentRow = profileForStep(db, row.todoRow, row.stepRow.kind);
-  if (agentRow === null || agentRow.modelId == null) return false;
-  const facts: WorkerStepFacts = {
-    agentRow,
-    model: effectiveModel(agentRow, row.stepRow),
-    localProject,
-    localMerge:
-      parseLocalMergeInstruction(row.stepRow.prompt) !== null ||
-      parseLocalFolderActionInstruction(row.stepRow.prompt) !== null,
-    githubPushRepo: requiredGithubPushRepoForStep({
-      project: projectRow,
-      step: row.stepRow,
-      todo: row.todoRow,
-      agentTools: agentRow.tools,
-    }),
-  };
-  return !targetUnavailable(
-    db,
-    target,
-    row.todoRow.teamId,
-    facts,
-    mergedCatalogModels(row.todoRow.teamId),
-    now,
-  );
 }
 
 type TodoNoticeState = RunnerOfflineContent['todos'][number]['state'];

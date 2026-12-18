@@ -72,20 +72,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       })
       .run();
 
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'rule-session-legacy-s207',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'devin',
-        modelId: 'swe-1.6',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .onConflictDoNothing()
-      .run();
-
     writeTopModels(s.db, s.team.id, []);
     expect(resolveWorkerRoute(s.db, s.team.id)).toEqual({
       runtime: 'pi',
