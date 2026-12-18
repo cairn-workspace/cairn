@@ -9,6 +9,7 @@ import type {
   QuotaWait,
   RetryReasonCode,
   SecretBox,
+  TaskMergeConflict,
   TaskShip,
   TodoDeliverables,
   TodoExecution,
@@ -430,7 +431,8 @@ function todoRelations(
       workerSession.machineId === null ||
       (workerSession.status !== 'opening' &&
         workerSession.status !== 'active' &&
-        workerSession.status !== 'parked_offline')
+        workerSession.status !== 'parked_offline' &&
+        workerSession.mergeConflict?.state !== 'handing_back')
     ) {
       continue;
     }
@@ -573,7 +575,13 @@ function inProgressOarStatusOf(
     return { waitingOn: machineWait(), lastProgressAt: undefined };
   }
   if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') {
-    return { waitingOn: undefined, lastProgressAt: undefined };
+    return {
+      waitingOn:
+        sessionRow.mergeConflict?.state === 'handing_back' && runnerOffline
+          ? machineWait()
+          : undefined,
+      lastProgressAt: undefined,
+    };
   }
   const summary = readOarStreamTailSummary(deps, sessionRow.id);
   const lastProgressAt = Math.max(sessionRow.updatedAt, summary.lastStreamAt ?? 0);
@@ -584,6 +592,37 @@ function inProgressOarStatusOf(
     return { waitingOn: { on: 'quota', retryAt: summary.wait.retryAt }, lastProgressAt };
   }
   return { waitingOn: undefined, lastProgressAt };
+}
+
+function taskMergeConflictOf(
+  row: TodoRow,
+  sessionRow: SessionRow | undefined,
+): { mergeConflict?: TaskMergeConflict } {
+  const conflict = sessionRow?.mergeConflict;
+  if (row.archivedAt !== null || conflict == null) return {};
+  if (
+    conflict.state === 'handing_back' &&
+    (row.phase === 'waiting_merge' || (IN_PROGRESS_PHASES as readonly string[]).includes(row.phase))
+  ) {
+    return { mergeConflict: { state: 'handing_back' } };
+  }
+  if (
+    conflict.state === 'conflict' &&
+    row.phase === 'waiting_merge' &&
+    sessionRow?.ship?.state !== 'shipping'
+  ) {
+    return { mergeConflict: { state: 'conflict', files: conflict.files.slice(0, 200) } };
+  }
+  if (conflict.state === 'stuck' && row.phase === 'waiting_merge') {
+    return {
+      mergeConflict: {
+        state: 'stuck',
+        files: conflict.files.slice(0, 200),
+        reason: conflict.reason,
+      },
+    };
+  }
+  return {};
 }
 
 function todoRecordOf(
@@ -671,6 +710,7 @@ function todoRecordOf(
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
     ...(ship !== undefined ? { ship } : {}),
+    ...taskMergeConflictOf(row, workerSession),
     ...(execution !== undefined ? { execution } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),

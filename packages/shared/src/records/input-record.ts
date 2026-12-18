@@ -11,12 +11,12 @@ export const SYSTEM_INPUT = {
   worktreeBoundary: { kind: 'automation', source: 'worktree-boundary' },
   quotaResumed: { kind: 'automation', source: 'quota-resumed' },
   quotaSwitched: { kind: 'automation', source: 'quota-switched' },
-  mainCatchUp: { kind: 'automation', source: 'main-catch-up' },
 } as const satisfies Record<string, InputOrigin>;
 
 export type SystemInputSource =
   | (typeof SYSTEM_INPUT)[keyof typeof SYSTEM_INPUT]['source']
   | 'ship'
+  | 'main-catch-up'
   | 'other';
 
 const KNOWN_SOURCES: ReadonlySet<string> = new Set(
@@ -24,9 +24,18 @@ const KNOWN_SOURCES: ReadonlySet<string> = new Set(
 );
 
 const SHIP_CLIENT_MESSAGE_PREFIX = 'ship-';
+const MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX = 'main-catch-up-';
 
 export function shipClientMessageId(shipId: string): string {
   return `${SHIP_CLIENT_MESSAGE_PREFIX}${shipId}`;
+}
+
+export function mainCatchUpClientMessageId(baseSha: string): string {
+  return `${MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX}${baseSha}`;
+}
+
+export function isMainCatchUpClientMessageId(clientMessageId: string): boolean {
+  return clientMessageId.startsWith(MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX);
 }
 
 export function systemInputSourceOf(payload: unknown): SystemInputSource | null {
@@ -40,10 +49,9 @@ export function systemInputSourceOf(payload: unknown): SystemInputSource | null 
       : 'other';
   }
   const clientMessageId = (payload as { clientMessageId?: unknown }).clientMessageId;
-  return typeof clientMessageId === 'string' &&
-    clientMessageId.startsWith(SHIP_CLIENT_MESSAGE_PREFIX)
-    ? 'ship'
-    : null;
+  if (typeof clientMessageId !== 'string') return null;
+  if (clientMessageId.startsWith(SHIP_CLIENT_MESSAGE_PREFIX)) return 'ship';
+  return isMainCatchUpClientMessageId(clientMessageId) ? 'main-catch-up' : null;
 }
 
 function inputField(payload: unknown, key: string): string | null {

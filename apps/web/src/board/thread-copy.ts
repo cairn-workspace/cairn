@@ -23,6 +23,8 @@ export function mergeConflictPhrase(
   switch (conflict.state) {
     case 'handing_back':
       return { key: '正在接上最新主干' };
+    case 'conflict':
+      return { key: '和最新主干有冲突，合并时先接上' };
     case 'stuck':
       return { key: '接不上最新主干：{reason}', params: { reason: oneLine(conflict.reason) } };
   }

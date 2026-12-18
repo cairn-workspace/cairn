@@ -1,4 +1,4 @@
-import { serverText } from '@cairn/shared';
+import { mainCatchUpClientMessageId, serverText } from '@cairn/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
@@ -62,7 +62,7 @@ describe('a task that cannot merge because main moved', () => {
       globalSeq: 5,
       at: 5,
       kind: 'user',
-      payload: { text: '在最新主干上重做', origin: { kind: 'automation', source: 'main-catch-up' } },
+      payload: { text: '在最新主干上重做', clientMessageId: mainCatchUpClientMessageId('a'.repeat(40)) },
     } as never);
     expect(prompt.kind).toBe('notice');
     expect(systemInputLabel('main-catch-up')).toBe('开始接上最新主干');
@@ -92,6 +92,20 @@ describe('a task that cannot merge because main moved', () => {
     expect(
       serverText('zh', 'merge_conflict_stuck_notice', { task: stuck.title, reason }),
     ).toBe(`任务「设置页加深色开关」接不上最新主干：${reason}`);
+  });
+
+  test('a waiting task that conflicts with the latest main says merging catches up first, and keeps its merge button', () => {
+    const conflicting = todo({
+      phase: 'waiting_merge',
+      mergeConflict: { state: 'conflict', files: ['apps/web/src/board/board-column.tsx'] },
+    });
+    expect(taskRowCopy({ todo: conflicting, section: 'needs_input' })).toMatchObject({
+      what: { key: '和最新主干有冲突，合并时先接上' },
+      where: '到任务里查看改动并合并',
+    });
+    expect(
+      taskShipView({ ship: null, project, latest, conflict: conflicting.mergeConflict }),
+    ).toMatchObject({ state: 'ready', conflictFiles: ['apps/web/src/board/board-column.tsx'] });
   });
 
   test('once caught up the task is an ordinary 待合并 again', () => {

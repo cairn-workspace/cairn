@@ -68,6 +68,7 @@ import {
   workspaceFileRawReadEventSchema,
   workspaceFileReadEventSchema,
 } from './workspace-file.js';
+import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -773,6 +774,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shutdown') }),
   workspaceFileReadEventSchema,
   workspaceFileRawReadEventSchema,
+  workspaceTestMergeEventSchema,
   machineToolCallEventSchema,
   z.object({
     type: z.literal('machine.account.login.start'),

@@ -7,7 +7,13 @@ import type {
 } from '@cairn/shared';
 
 export type TaskShipView =
-  | { state: 'ready'; receipt: GitReceipt; target: string | null; custom: boolean }
+  | {
+      state: 'ready';
+      receipt: GitReceipt;
+      target: string | null;
+      custom: boolean;
+      conflictFiles?: readonly string[];
+    }
   | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
   | { state: 'shipped'; target: string | null; headSha: string | null }
   | { state: 'pull-request'; prUrl: string; reason: string | null }
@@ -89,6 +95,12 @@ export function taskShipView(input: {
     (ship == null || latest.at > ship.at) &&
     serverWouldShip(latest.receipt, ship);
   if (fresh)
-    return { state: 'ready', receipt: latest.receipt, target: project.baseBranch ?? null, custom };
+    return {
+      state: 'ready',
+      receipt: latest.receipt,
+      target: project.baseBranch ?? null,
+      custom,
+      ...(conflict?.state === 'conflict' ? { conflictFiles: conflict.files } : {}),
+    };
   return ship == null ? null : shipViewOf(ship);
 }

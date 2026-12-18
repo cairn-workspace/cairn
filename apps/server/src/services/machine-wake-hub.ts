@@ -9,6 +9,7 @@ import type {
   ManagedUpdateRuntime,
   WorkspaceFileRawReadEvent,
   WorkspaceFileReadEvent,
+  WorkspaceTestMergeEvent,
 } from '@cairn/shared';
 
 export const MACHINE_OFFLINE_GRACE_MS = 45_000;
@@ -265,6 +266,20 @@ export class MachineWakeHub {
     machineId: string,
     connectionId: string,
     event: WorkspaceFileReadEvent,
+  ): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    return (
+      entry?.teamId === teamId &&
+      entry.connectionId === connectionId &&
+      this.sendToMachine(machineId, event)
+    );
+  }
+
+  pushWorkspaceTestMerge(
+    teamId: string,
+    machineId: string,
+    connectionId: string,
+    event: WorkspaceTestMergeEvent,
   ): boolean {
     const entry = this.streamsByMachine.get(machineId);
     return (

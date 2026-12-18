@@ -709,6 +709,7 @@ export class OarStreamStore implements RecordStream {
       updatedAt: now,
       closedAt: null,
       ship: null,
+      mergeConflict: null,
     };
     const inserted = this.deps.db
       .insert(session)

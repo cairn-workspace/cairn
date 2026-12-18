@@ -74,6 +74,7 @@ import {
   recordHelperReport,
 } from './services/hierarchical-workers.js';
 import { switchOarSessionAccount } from './services/machine-accounts.js';
+import { testWaitingTasksOfProject } from './services/main-catch-up.js';
 import { connectorSlugs, mcpConnectorDepsOf, stdioMcpServerSpecs } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -1513,7 +1514,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
         includeParked: updated.status !== 'completed' && !warmIdleDisposed,
       });
-      settleOarSessionShipIfPending({
+      const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
         hub: ctx.hub,
@@ -1526,6 +1527,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               ? 'disposed'
               : updated.status,
       });
+      if (settledShip?.state === 'shipped' && updated.projectId !== null) {
+        testWaitingTasksOfProject(oarWorkerDispatchOf(ctx), updated.projectId);
+      }
       try {
         const streamStore = oarStreamStoreOf(ctx);
         const meta = streamStore.readSessionMetadata(updated.id);

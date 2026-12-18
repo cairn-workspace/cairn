@@ -4310,6 +4310,9 @@ export async function relayOarWorkerInput(
     row.machineId ??
     (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
+  if (origin === 'user' && row.mergeConflict?.state === 'stuck') {
+    deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
+  }
   if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });

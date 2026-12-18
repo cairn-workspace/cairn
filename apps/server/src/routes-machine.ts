@@ -18,6 +18,7 @@ import {
   machineWorkspaceFileRawErrorSchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
+  machineWorkspaceTestMergeReplySchema,
   parseReportedCapabilities,
   parseStoredCapabilities,
   runnerNeedsUpdate,
@@ -106,6 +107,7 @@ import {
   acceptWorkspaceFileRawError,
   acceptWorkspaceFileRawStream,
 } from './services/workspace-file-read.js';
+import { acceptWorkspaceTestMerge } from './services/workspace-test-merge.js';
 
 function resolvePresenceTargetVersion(
   latestRelease: string | null,
@@ -670,6 +672,21 @@ export function createMachineRoutes(ctx: AppContext) {
           const body = parseWith(machineWorkspaceFileReplySchema, decoded, 'body');
           if (!acceptWorkspaceFile(ctx.machineHub, row.id, requestId, body)) {
             throw new HttpError(404, 'Workspace file request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/workspace-test-merge/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineWorkspaceTestMergeReplySchema, decoded, 'body');
+          if (!acceptWorkspaceTestMerge(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Workspace test merge request not found');
           }
           return c.json({ ok: true as const });
         },

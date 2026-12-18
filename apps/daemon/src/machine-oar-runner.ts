@@ -94,6 +94,7 @@ import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
+import { testMergeWorkspace } from './workspace-test-merge.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
@@ -1376,6 +1377,20 @@ export async function connectOarMachineRunner(
       if (connectionId === undefined) return;
       const result = await workspaceFiles.read(event.workspace, event.path, options.signal);
       await authenticated.client.workspaceFileReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onWorkspaceTestMerge: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const root = workspaceFiles.rootOf(event.workspace);
+      const result =
+        root === null
+          ? ({ status: 'gone' } as const)
+          : await testMergeWorkspace(root, event.baseBranch, event.source);
+      await authenticated.client.workspaceTestMergeReply(
         event.requestId,
         { connectionId, result },
         options.signal,

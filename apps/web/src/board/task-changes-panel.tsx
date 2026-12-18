@@ -319,7 +319,9 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
   const isShipping = view.state === 'shipping' || shipPending;
   const canShip = view.state === 'ready' || view.state === 'failed' || view.state === 'shipping';
   const receipt = receiptOf(view);
-  const conflictPaths = new Set(view.state === 'stuck' ? view.conflictFiles : []);
+  const conflictPaths = new Set(
+    view.state === 'stuck' || view.state === 'ready' ? (view.conflictFiles ?? []) : [],
+  );
   const branch =
     receipt && typeof receipt.branch === 'string' && receipt.branch.trim() !== ''
       ? receipt.branch.trim()
@@ -561,7 +563,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
                       </Tooltip>
                       {conflictPaths.has(file.path) ? (
                         <Badge
-                          variant="destructive"
+                          variant={view.state === 'stuck' ? 'destructive' : 'secondary'}
                           data-testid="task-changes-file-conflict"
                           className="shrink-0"
                         >

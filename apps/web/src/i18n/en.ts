@@ -568,6 +568,7 @@ export const EN: Record<string, string> = {
   '合并未能完成：{reason}': 'Merge did not complete: {reason}',
   '合并未能完成，可重试或继续调整': 'Merge did not complete. Retry or adjust',
   正在接上最新主干: 'Catching up with the latest main',
+  '和最新主干有冲突，合并时先接上': 'Conflicts with the latest main; merging catches up first',
   '接不上最新主干：{reason}': 'Could not catch up with main: {reason}',
   接不上最新主干: 'Could not catch up with main',
   冲突: 'Conflict',

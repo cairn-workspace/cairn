@@ -11,6 +11,10 @@ import { project, team } from './core.js';
 import { epochMs, json } from './helpers.js';
 import { machine } from './machines.js';
 
+export type SessionMergeConflict =
+  | { state: 'conflict' | 'handing_back' | 'caught_up'; baseSha: string; files: string[] }
+  | { state: 'stuck'; baseSha: string; files: string[]; reason: string };
+
 export const session = sqliteTable(
   'session',
   {
@@ -57,6 +61,7 @@ export const session = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
     closedAt: epochMs('closedAt'),
     ship: json<TaskShip | null>('ship'),
+    mergeConflict: json<SessionMergeConflict | null>('mergeConflict'),
   },
   (t) => [
     index('session_team_kind_status_idx').on(t.teamId, t.kind, t.status),

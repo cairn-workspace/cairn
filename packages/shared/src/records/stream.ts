@@ -81,6 +81,10 @@ export type TaskShip = z.infer<typeof taskShipSchema>;
 export const taskMergeConflictSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('handing_back') }),
   z.object({
+    state: z.literal('conflict'),
+    files: z.array(z.string().min(1).max(512)).max(200),
+  }),
+  z.object({
     state: z.literal('stuck'),
     files: z.array(z.string().min(1).max(512)).max(200),
     reason: z.string().min(1).max(2000),

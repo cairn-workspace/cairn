@@ -42,6 +42,7 @@ import { drainEffects, effectRegistry, reconcileEffects } from './external-effec
 import { projectOfTodo } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
+import { sweepWaitingTaskTests } from './main-catch-up.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
 import { sweepFailedRetries } from './needs-you.js';
 import {
@@ -613,6 +614,8 @@ export function createScheduler(
       sweepAbandonedChiefSteps(deps, now);
     }
     sweepZombieQueuedTodos(deps, now);
+    const oarWorkers = deps.oarWorkers?.();
+    if (oarWorkers !== undefined) sweepWaitingTaskTests(oarWorkers, now);
     sweepQuotaWaitSteps(deps, now);
     if (!hostSettling) sweepOfflineRunners(deps, now);
     expireStalledStops(deps.db, { now });

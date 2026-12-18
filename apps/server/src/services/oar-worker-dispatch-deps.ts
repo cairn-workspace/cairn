@@ -6,6 +6,10 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export type OarWorkerSessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+export type TestMergeHub = Pick<
+  MachineWakeHub,
+  'isConnected' | 'connectionId' | 'onDisconnect' | 'pushWorkspaceTestMerge'
+>;
 export type OarWorkerTeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
 
 export interface OarWorkerReconcileScope {
@@ -16,6 +20,7 @@ export interface OarWorkerReconcileScope {
 export interface OarWorkerDispatchDeps {
   db: Db;
   machineHub: OarWorkerSessionHub;
+  testMergeHub?: TestMergeHub | undefined;
   store: OarStreamStore;
   teamId: string;
   secretBox: SecretBox;

@@ -4207,6 +4207,76 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "baseBranch": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^(?!-)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
+          "type": "string",
+        },
+        "requestId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "source": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "origin",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "local",
+                  "type": "string",
+                },
+                "path": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+                "path",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        "type": {
+          "const": "workspace.test_merge",
+          "type": "string",
+        },
+        "workspace": {
+          "maxLength": 8192,
+          "minLength": 32,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "workspace",
+        "baseBranch",
+        "source",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "args": {
           "additionalProperties": {},
           "propertyNames": {
@@ -10832,6 +10902,29 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       },
                       "required": [
                         "state",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "items": {
+                            "maxLength": 512,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "maxItems": 200,
+                          "type": "array",
+                        },
+                        "state": {
+                          "const": "conflict",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                        "files",
                       ],
                       "type": "object",
                     },
@@ -20911,6 +21004,29 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               },
               "required": [
                 "state",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "files": {
+                  "items": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 200,
+                  "type": "array",
+                },
+                "state": {
+                  "const": "conflict",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+                "files",
               ],
               "type": "object",
             },

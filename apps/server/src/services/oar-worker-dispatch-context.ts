@@ -7,6 +7,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
+import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
 import { applyOarQuotaWait, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
 
@@ -15,7 +16,7 @@ export interface OarWorkerDispatchContext {
   homeDir: string;
   dataDir?: string | undefined;
   oarStreamStore?: OarStreamStore | undefined;
-  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'> & TestMergeHub;
   secretBox: SecretBox;
   team: { id: string };
   user?: UserRecord | undefined;
@@ -38,6 +39,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
   return {
     db: ctx.db,
     machineHub: ctx.machineHub,
+    testMergeHub: ctx.machineHub,
     store: oarStreamStoreOf(ctx),
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
