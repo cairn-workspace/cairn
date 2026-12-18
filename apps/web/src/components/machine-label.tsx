@@ -117,7 +117,10 @@ export function MachineIcon({
       aria-hidden="true"
       title={identity?.label}
       data-online={presence === null ? undefined : String(presence)}
-      className={cn('inline-flex size-5 flex-none items-center justify-center', className)}
+      className={cn(
+        'inline-flex size-5 flex-none items-center justify-center select-none',
+        className,
+      )}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24" className="size-full">
         {presence !== null && (

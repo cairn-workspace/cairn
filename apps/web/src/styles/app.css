@@ -170,6 +170,20 @@
     background: color-mix(in oklab, var(--focus-ring) 32%, transparent);
     color: inherit;
   }
+  @media (forced-colors: none) {
+    html[data-selection-highlight] ::selection {
+      background: transparent;
+      color: inherit;
+    }
+    html[data-selection-highlight]
+      :is(input, textarea, [contenteditable]:not([contenteditable="false"]), .xterm)::selection,
+    html[data-selection-highlight]
+      :is([contenteditable]:not([contenteditable="false"]), .xterm)
+      ::selection {
+      background: color-mix(in oklab, var(--focus-ring) 32%, transparent);
+      color: inherit;
+    }
+  }
   [role="dialog"],
   [role="alertdialog"],
   [data-slot="popover-content"] {

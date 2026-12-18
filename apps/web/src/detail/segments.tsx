@@ -388,7 +388,10 @@ export function TaskWord({
       {showInlineStatus && (
         <span
           data-slot="task-mention-status"
-          className={cn('shrink-0 text-caption font-normal', taskStatusInk(displayPhase))}
+          className={cn(
+            'shrink-0 text-caption font-normal select-none',
+            taskStatusInk(displayPhase),
+          )}
         >
           {t(taskStatus(displayPhase).word)}
         </span>
@@ -398,7 +401,7 @@ export function TaskWord({
           role="img"
           aria-label={t('有新动态')}
           data-slot="task-mention-unread"
-          className="size-1.5 flex-none rounded-full bg-(--card-button)"
+          className="size-1.5 flex-none rounded-full bg-(--card-button) select-none"
         />
       )}
     </TaskHoverCard>
@@ -778,7 +781,10 @@ export function Segments({
                     rel="noreferrer"
                     className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-tonal px-2 py-0.5 align-baseline font-sans text-caption font-medium text-foreground no-underline transition-[border-color,background-color] duration-(--dur-fast) hover:border-(--border-strong) hover:bg-(--menu-hover)"
                   >
-                    <span aria-hidden className="size-1.5 flex-none rounded-full bg-pr-open" />
+                    <span
+                      aria-hidden
+                      className="size-1.5 flex-none rounded-full bg-pr-open select-none"
+                    />
                     <span className="truncate">
                       {pr.repo}#{pr.number}
                     </span>
