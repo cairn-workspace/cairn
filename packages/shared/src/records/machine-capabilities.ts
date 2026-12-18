@@ -377,6 +377,21 @@ export const machineAccountUsageSchema = z.object({
 });
 export type MachineAccountUsage = z.infer<typeof machineAccountUsageSchema>;
 
+export const QUOTA_GROUPS = ['gemini', '3p'] as const;
+export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
+export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
+
+export const quotaGroupHoldSchema = z.object({
+  limitedUntil: z.number().int().nonnegative().optional(),
+  cooldownUntil: z.number().int().nonnegative().optional(),
+});
+export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
+export const quotaGroupHoldsSchema = z.object({
+  gemini: quotaGroupHoldSchema.optional(),
+  '3p': quotaGroupHoldSchema.optional(),
+});
+export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
+
 export const machineAccountEntrySchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().min(1).max(120),
@@ -387,6 +402,7 @@ export const machineAccountEntrySchema = z.object({
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  groupHolds: quotaGroupHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
 

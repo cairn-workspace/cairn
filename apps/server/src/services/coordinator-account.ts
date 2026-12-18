@@ -3,11 +3,13 @@ import { accountDirFor, accountEnvFor } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  activeQuotaHoldUntil,
   type HarnessRuntime,
   type MachineAccountEntry,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRunnerAccountVendor,
   parseStoredCapabilities,
+  quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -74,11 +76,10 @@ export function earliestResumeAt(
     )
       continue;
     const times: number[] = [];
-    if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) {
-      times.push(entry.limitedUntil);
-    }
-    if (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) {
-      times.push(entry.cooldownUntil);
+    const group = quotaGroupOfModel(scope.vendor, scope.model);
+    for (const kind of ['limitedUntil', 'cooldownUntil'] as const) {
+      const held = activeQuotaHoldUntil(entry, kind, group, now);
+      if (held !== undefined) times.push(held);
     }
     for (const window of entry.usage?.windows ?? []) {
       if (window.usedPercent < 100 || window.resetsAt === undefined) continue;

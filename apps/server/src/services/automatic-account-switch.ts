@@ -650,6 +650,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     vendor,
     fromAccountId,
     nextAccount,
+    model: quotaScope.model,
     resetsAt: pending.resetsAt,
     now,
   });

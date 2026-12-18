@@ -1601,6 +1601,7 @@ export async function connectOarMachineRunner(
           ...(event.paused !== undefined ? { paused: event.paused } : {}),
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
+          ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
         });
       } catch (error) {
         options.logger.machine(`account patch failed: ${messageOf(error)}`);

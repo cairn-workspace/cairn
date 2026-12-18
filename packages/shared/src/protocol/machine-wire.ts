@@ -9,7 +9,11 @@ import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
 import { inputOriginSchema } from '../records/input-record.js';
 import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
-import { antigravityModelSchema, GITHUB_PUSH_MAX_REPOS } from '../records/machine-capabilities.js';
+import {
+  antigravityModelSchema,
+  GITHUB_PUSH_MAX_REPOS,
+  quotaGroupSchema,
+} from '../records/machine-capabilities.js';
 import {
   answerDeliveryViaSchema,
   messageRoleSchema,
@@ -829,6 +833,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     paused: z.boolean().optional(),
     limitedUntil: z.number().int().nonnegative().nullable().optional(),
     cooldownUntil: z.number().int().nonnegative().nullable().optional(),
+    quotaGroup: quotaGroupSchema.optional(),
   }),
   z.object({
     type: z.literal('machine.account.order'),

@@ -187,4 +187,26 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
       join(accountDirFor(home, 'antigravity', 'acct-b'), '.gemini'),
     );
   });
+
+  test('a quota hold patched for one group never touches the other group or the account-wide hold', () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('antigravity', 'acct-a', 'A');
+
+    accounts.patchAccount('antigravity', 'acct-a', {
+      limitedUntil: 5000,
+      cooldownUntil: 6000,
+      quotaGroup: '3p',
+    });
+    const held = accounts.listVendorAccounts('antigravity')[0];
+    expect(held?.groupHolds).toEqual({ '3p': { limitedUntil: 5000, cooldownUntil: 6000 } });
+    expect(held?.limitedUntil).toBeUndefined();
+
+    accounts.patchAccount('antigravity', 'acct-a', {
+      limitedUntil: null,
+      cooldownUntil: null,
+      quotaGroup: '3p',
+    });
+    expect(accounts.listVendorAccounts('antigravity')[0]?.groupHolds).toBeUndefined();
+  });
 });

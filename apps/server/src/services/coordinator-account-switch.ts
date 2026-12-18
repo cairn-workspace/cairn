@@ -59,6 +59,7 @@ export function settleCoordinatorQuotaFailure(
     vendor,
     fromAccountId: input.fromAccountId,
     nextAccount,
+    model: input.model,
     resetsAt: input.resetsAt,
     now,
   });

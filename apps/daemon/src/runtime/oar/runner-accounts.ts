@@ -41,6 +41,7 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
   accountVendorScope,
+  everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
@@ -50,6 +51,9 @@ import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
   type OarRunnerAccountVendor,
+  type QuotaGroup,
+  type QuotaGroupHolds,
+  quotaGroupHoldsSchema,
 } from '@cairn/shared';
 import type { SessionlessRuntime } from './sessionless.js';
 
@@ -70,6 +74,7 @@ export interface StoredAccountMeta {
   readonly paused: boolean;
   readonly limitedUntil?: number;
   readonly cooldownUntil?: number;
+  readonly groupHolds?: QuotaGroupHolds;
   readonly lastIdentity?: string;
   readonly lastPlan?: string;
 }
@@ -195,6 +200,9 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
       paused: meta.paused === true,
       ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
       ...(typeof meta.cooldownUntil === 'number' ? { cooldownUntil: meta.cooldownUntil } : {}),
+      ...(quotaGroupHoldsSchema.safeParse(meta.groupHolds).success && meta.groupHolds !== undefined
+        ? { groupHolds: meta.groupHolds }
+        : {}),
       ...(typeof meta.lastIdentity === 'string' && meta.lastIdentity.trim() !== ''
         ? { lastIdentity: meta.lastIdentity.trim().slice(0, 200) }
         : {}),
@@ -228,6 +236,40 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
   return {
     state: { activeAccountId, order, accounts, importedSystemLogin, systemLoginDismissed },
     migrated,
+  };
+}
+
+function patchedQuotaHolds(
+  existing: StoredAccountMeta,
+  patch: {
+    limitedUntil?: number | null;
+    cooldownUntil?: number | null;
+    quotaGroup?: QuotaGroup;
+  },
+): Pick<StoredAccountMeta, 'limitedUntil' | 'cooldownUntil' | 'groupHolds'> {
+  const apply = (current: number | undefined, incoming: number | null | undefined) =>
+    incoming === null ? undefined : (incoming ?? current);
+  const group = patch.quotaGroup;
+  const target = group === undefined ? existing : (existing.groupHolds?.[group] ?? {});
+  const limitedUntil = apply(target.limitedUntil, patch.limitedUntil);
+  const cooldownUntil = apply(target.cooldownUntil, patch.cooldownUntil);
+  const hold = {
+    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+  };
+  if (group === undefined) {
+    return {
+      ...hold,
+      ...(existing.groupHolds !== undefined ? { groupHolds: existing.groupHolds } : {}),
+    };
+  }
+  const groupHolds: QuotaGroupHolds = { ...existing.groupHolds };
+  if (Object.keys(hold).length === 0) delete groupHolds[group];
+  else groupHolds[group] = hold;
+  return {
+    ...(existing.limitedUntil !== undefined ? { limitedUntil: existing.limitedUntil } : {}),
+    ...(existing.cooldownUntil !== undefined ? { cooldownUntil: existing.cooldownUntil } : {}),
+    ...(Object.keys(groupHolds).length > 0 ? { groupHolds } : {}),
   };
 }
 
@@ -539,6 +581,7 @@ export class RunnerAccountsManager {
       paused?: boolean;
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
+      quotaGroup?: QuotaGroup;
     },
   ): StoredAccountMeta {
     const cur = this.vendors[vendor];
@@ -546,6 +589,7 @@ export class RunnerAccountsManager {
     if (existing === undefined) {
       throw new Error(`Account ${accountId} not found for vendor ${vendor}`);
     }
+    const holds = patchedQuotaHolds(existing, patch);
     const next: StoredAccountMeta = {
       id: existing.id,
       label:
@@ -553,20 +597,7 @@ export class RunnerAccountsManager {
           ? patch.label.trim()
           : existing.label,
       paused: patch.paused !== undefined ? patch.paused : existing.paused,
-      ...(patch.limitedUntil === null
-        ? {}
-        : patch.limitedUntil !== undefined
-          ? { limitedUntil: patch.limitedUntil }
-          : existing.limitedUntil !== undefined
-            ? { limitedUntil: existing.limitedUntil }
-            : {}),
-      ...(patch.cooldownUntil === null
-        ? {}
-        : patch.cooldownUntil !== undefined
-          ? { cooldownUntil: patch.cooldownUntil }
-          : existing.cooldownUntil !== undefined
-            ? { cooldownUntil: existing.cooldownUntil }
-            : {}),
+      ...holds,
       ...(existing.lastIdentity !== undefined ? { lastIdentity: existing.lastIdentity } : {}),
       ...(existing.lastPlan !== undefined ? { lastPlan: existing.lastPlan } : {}),
     };
@@ -930,7 +961,7 @@ export class RunnerAccountsManager {
       }
     }
 
-    if (meta.limitedUntil !== undefined && meta.limitedUntil > nowMs && state === 'signed-in') {
+    if (everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
       state = 'limited';
     }
 
@@ -1059,6 +1090,7 @@ export class RunnerAccountsManager {
       paused: meta.paused,
       ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
       ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+      ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
     };
   }
 

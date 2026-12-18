@@ -1,7 +1,9 @@
 import {
   type AccountVendor,
+  activeQuotaHoldUntil,
   type MachineAccountEntry,
   type MachineVendorAccounts,
+  quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
 
@@ -30,9 +32,10 @@ export function isRunnerVendorAccountUsable(
   now: number,
   scope: AccountQuotaScope,
 ): boolean {
-  if (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) return false;
+  const group = quotaGroupOfModel(scope.vendor, scope.model);
+  if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
   if (entry.state !== 'signed-in') return false;
-  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return false;
+  if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
   return !hasExhaustedQuotaWindowFor(entry, scope, now);
 }
 

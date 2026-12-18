@@ -3,9 +3,12 @@ import {
   type AccountVendor,
   accountSwitchedContentSchema,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
+  everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineStreamEvent,
+  type QuotaGroup,
+  quotaGroupOfModel,
   type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -35,6 +38,23 @@ export function isTeamAutomaticAccountSwitchingEnabled(
   return row?.enabled === true;
 }
 
+function heldAccount(
+  acc: MachineAccountEntry,
+  quotaGroup: QuotaGroup | null,
+  limitedUntil: number,
+  cooldownUntil: number,
+  now: number,
+): MachineAccountEntry {
+  const held: MachineAccountEntry =
+    quotaGroup === null
+      ? { ...acc, limitedUntil, cooldownUntil }
+      : {
+          ...acc,
+          groupHolds: { ...acc.groupHolds, [quotaGroup]: { limitedUntil, cooldownUntil } },
+        };
+  return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
+}
+
 export function retireRunnerAccountOnQuota(
   ctx: AccountSwitchHost,
   input: {
@@ -43,11 +63,13 @@ export function retireRunnerAccountOnQuota(
     vendor: AccountVendor;
     fromAccountId: string;
     nextAccount: MachineAccountEntry | null;
+    model: string | undefined;
     resetsAt: number | null;
     now: number;
   },
 ): boolean {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
+  const quotaGroup = quotaGroupOfModel(vendor, input.model);
   const cooldownUntil = now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
   const limitedUntil = resetsAt !== null && resetsAt > now ? resetsAt : cooldownUntil;
   ctx.machineHub.sendToMachine(machineRow.id, {
@@ -56,6 +78,7 @@ export function retireRunnerAccountOnQuota(
     accountId: fromAccountId,
     limitedUntil,
     cooldownUntil,
+    ...(quotaGroup !== null ? { quotaGroup } : {}),
   });
   if (nextAccount !== null) {
     const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
@@ -77,12 +100,7 @@ export function retireRunnerAccountOnQuota(
           activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
           accounts: existingVendor.accounts.map((acc) =>
             acc.id === fromAccountId
-              ? {
-                  ...acc,
-                  state: 'limited' as const,
-                  limitedUntil,
-                  cooldownUntil,
-                }
+              ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
               : acc,
           ),
         },

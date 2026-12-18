@@ -17,6 +17,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { retireRunnerAccountOnQuota } from '../src/services/account-switch-effects.js';
 import { selectCoordinatorAccount } from '../src/services/coordinator-account.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
@@ -421,5 +422,78 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     });
     const body = (await response.json()) as { chief: { outage?: { reason: string } | null } };
     expect(body.chief.outage).toMatchObject({ reason: 'paused' });
+  });
+
+  test('a third-party quota failure on the account leaves the Gemini Coordinator on it', () => {
+    const s = boot(true);
+    const now = Date.now();
+    const machineId = seedLocalMachine(s, [account('acct-a')], 'acct-a');
+    const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
+    if (row === undefined) throw new Error('machine row missing');
+    const frames: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
+        frames.push(frame as unknown as Record<string, unknown>);
+      }),
+    );
+
+    retireRunnerAccountOnQuota(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub },
+      {
+        machineRow: row,
+        caps: row.capabilities,
+        vendor: 'antigravity',
+        fromAccountId: 'acct-a',
+        nextAccount: null,
+        model: 'claude-sonnet-5-5',
+        resetsAt: now + 2 * HOUR_MS,
+        now,
+      },
+    );
+
+    const deps = { db: s.db, dataDir: s.dataDir };
+    const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
+    expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
+      'selected',
+    );
+    expect(selectCoordinatorAccount(deps, { ...team, model: 'claude-sonnet-5-5' }).kind).toBe(
+      'exhausted',
+    );
+    expect(selectCoordinatorAccount(deps, { ...team, model: undefined }).kind).toBe('exhausted');
+    expect(frames).toContainEqual(
+      expect.objectContaining({ type: 'machine.account.patch', quotaGroup: '3p' }),
+    );
+  });
+
+  test('a quota failure with no known model holds the whole account', () => {
+    const s = boot(true);
+    const now = Date.now();
+    const machineId = seedLocalMachine(s, [account('acct-a')], 'acct-a');
+    const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
+    if (row === undefined) throw new Error('machine row missing');
+
+    retireRunnerAccountOnQuota(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub },
+      {
+        machineRow: row,
+        caps: row.capabilities,
+        vendor: 'antigravity',
+        fromAccountId: 'acct-a',
+        nextAccount: null,
+        model: undefined,
+        resetsAt: now + 2 * HOUR_MS,
+        now,
+      },
+    );
+
+    const deps = { db: s.db, dataDir: s.dataDir };
+    expect(
+      selectCoordinatorAccount(deps, {
+        teamId: s.team.id,
+        runtime: 'antigravity',
+        model: 'gemini-4-hydrogen',
+        now,
+      }).kind,
+    ).toBe('exhausted');
   });
 });
