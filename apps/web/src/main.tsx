@@ -3,6 +3,7 @@ import { applyLocaleLang, readStoredLocale } from './i18n/locale.js';
 import { armBootSearchShortcut } from './keymap/boot-search.js';
 import { trackPointerFocus } from './pointer-focus.js';
 import { safeLocalStorage, safeSessionStorage } from './safe-storage.js';
+import { trackSelectionHighlight } from './selection-highlight.js';
 import { followSystemTheme, paintTheme, readStoredTheme } from './theme.js';
 import './styles/fonts.css';
 import './styles/motion.css';
@@ -13,6 +14,7 @@ paintTheme(readStoredTheme(bootStorage));
 followSystemTheme(bootStorage);
 applyLocaleLang(readStoredLocale(bootStorage));
 trackPointerFocus();
+trackSelectionHighlight();
 armBootSearchShortcut();
 
 function syncPageIdle(): void {

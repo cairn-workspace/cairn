@@ -30,7 +30,7 @@ export function StatusGlyph({
     <span
       data-glyph={kind}
       {...(label == null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })}
-      className={cn('relative inline-block size-4 flex-none', className)}
+      className={cn('relative inline-block size-4 flex-none select-none', className)}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true" className="absolute inset-0 size-full">
         {dashed ? (

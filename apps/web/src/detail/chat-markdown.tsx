@@ -82,7 +82,8 @@ function HeadingTag({ level, segments }: { level: number; segments: DocSegment[]
   );
 }
 
-const TASK_ICON_BOX = 'mt-0.5 flex size-4 flex-none items-center justify-center rounded-full';
+const TASK_ICON_BOX =
+  'mt-0.5 flex size-4 flex-none items-center justify-center rounded-full select-none';
 
 const TASK_FADE = 'transition-[opacity,transform] duration-200 ease-out';
 

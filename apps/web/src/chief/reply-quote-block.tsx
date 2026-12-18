@@ -16,7 +16,7 @@ export function ReplyQuoteBlock({ quote, sourceHref }: { quote: string; sourceHr
   return (
     <div data-testid="reply-quote" className="mb-1.5 flex max-w-full">
       <blockquote className={QUOTE_PILL_CLS}>
-        <span aria-hidden className="flex-none opacity-75">
+        <span aria-hidden className="flex-none opacity-75 select-none">
           ❝
         </span>
         <span className="min-w-0 truncate">

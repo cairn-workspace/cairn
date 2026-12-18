@@ -5,6 +5,7 @@ import { TooltipProvider } from '../components/ui/tooltip.js';
 import { I18nProvider } from '../i18n/provider.js';
 import { trackPointerFocus } from '../pointer-focus.js';
 import { safeLocalStorage } from '../safe-storage.js';
+import { trackSelectionHighlight } from '../selection-highlight.js';
 import { resolveStoredTheme } from '../theme.js';
 import '../styles/fonts.css';
 import '../styles/motion.css';
@@ -13,6 +14,7 @@ import { Gallery, GalleryOnly } from './gallery.js';
 import { readGalleryParams } from './gallery-params.js';
 
 trackPointerFocus();
+trackSelectionHighlight();
 const params = readGalleryParams(window.location.search);
 const theme = params.theme ?? resolveStoredTheme(safeLocalStorage());
 document.documentElement.classList.toggle('light', theme === 'light');

@@ -1,25 +1,28 @@
-import { useEffect } from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import {
+  clearPinnedHighlightRanges,
+  QUOTE_MARK_HIGHLIGHT,
+  setPinnedHighlightRanges,
+} from '../selection-highlight.js';
 
-export const QUOTE_MARK_HIGHLIGHT = 'cairn-quote';
-
-function quoteMarks(): Highlight | null {
-  if (typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight === 'undefined')
-    return null;
-  const existing = CSS.highlights.get(QUOTE_MARK_HIGHLIGHT);
-  if (existing !== undefined) return existing;
-  const created = new Highlight();
-  CSS.highlights.set(QUOTE_MARK_HIGHLIGHT, created);
-  return created;
-}
+export { QUOTE_MARK_HIGHLIGHT };
 
 export function useQuoteMarks(ranges: readonly Range[]): void {
-  useEffect(() => {
-    if (ranges.length === 0) return;
-    const marks = quoteMarks();
-    if (marks === null) return;
-    for (const range of ranges) marks.add(range);
-    return () => {
-      for (const range of ranges) marks.delete(range);
-    };
+  const keyRef = useRef<symbol | null>(null);
+  if (keyRef.current === null) keyRef.current = Symbol('quote-mark');
+
+  useLayoutEffect(() => {
+    const doc =
+      ranges[0]?.startContainer.ownerDocument ??
+      (typeof document === 'undefined' ? null : document);
+    if (doc === null) return;
+    const key = keyRef.current;
+    if (key === null) return;
+    if (ranges.length === 0) {
+      clearPinnedHighlightRanges(doc, key);
+      return;
+    }
+    setPinnedHighlightRanges(doc, key, ranges);
+    return () => clearPinnedHighlightRanges(doc, key);
   }, [ranges]);
 }
