@@ -36,6 +36,7 @@ import {
 } from './stream-client.js';
 import {
   displayItemOfStreamRecord,
+  isNonVisibleDisplay,
   isUsageLimitPayload,
   mergeStreamRecords,
   nextStreamAfterSeq,
@@ -429,6 +430,21 @@ export function createOarWorkerStreamController(
         onGap: subscriberOptions.onGap,
       }));
 
+  const readOlderPage = async (
+    loaded: readonly StreamRecord[],
+    beforeSeq: number,
+  ): Promise<{ records: StreamRecord[]; hasOlder: boolean; added: boolean }> => {
+    const readOptions: ReadOarSessionRecordsOptions = { viewKind: 'worker', beforeSeq };
+    if (options.limit !== undefined) readOptions.limit = options.limit;
+    const response = await readWindow(sessionId, readOptions);
+    const scoped = response.records.filter((record) => record.sessionId === sessionId);
+    return {
+      records: mergeStreamRecords(loaded, scoped),
+      hasOlder: response.nextBeforeSeq !== null && scoped.length > 0,
+      added: scoped.length > 0,
+    };
+  };
+
   const initialize = async (): Promise<void> => {
     const readOptions: ReadOarSessionRecordsOptions = {
       ...NEWEST_PAGE_QUERY,
@@ -442,7 +458,16 @@ export function createOarWorkerStreamController(
       if (closed) return;
       initialReadSettled = true;
       const page = response.records.filter((record) => record.sessionId === sessionId);
-      const records = mergeStreamRecords(cachedJoiningPage(state.records, page), page);
+      let records = mergeStreamRecords(cachedJoiningPage(state.records, page), page);
+      let hasOlder = response.nextBeforeSeq !== null;
+      while (hasOlder && mapDisplayItems(records).every(isNonVisibleDisplay)) {
+        const earliest = records[0]?.globalSeq;
+        if (earliest === undefined) break;
+        const older = await readOlderPage(records, earliest);
+        if (closed) return;
+        records = older.records;
+        hasOlder = older.hasOlder;
+      }
       const afterSeq = nextStreamAfterSeq({
         afterSeq: state.afterSeq,
         latestGlobalSeq: response.latestGlobalSeq,
@@ -452,7 +477,7 @@ export function createOarWorkerStreamController(
         records,
         items: mapDisplayItems(records),
         afterSeq,
-        hasOlder: response.nextBeforeSeq !== null,
+        hasOlder,
         summary: response.summary,
       });
       persistSnapshot({ checkpoint: response.checkpoint, records });
@@ -480,21 +505,14 @@ export function createOarWorkerStreamController(
     }
     publish({ loadingOlder: true, loadOlderError: null });
     try {
-      const readOptions: ReadOarSessionRecordsOptions = {
-        viewKind: 'worker',
-        beforeSeq: earliest,
-      };
-      if (options.limit !== undefined) readOptions.limit = options.limit;
-      const response = await readWindow(sessionId, readOptions);
+      const older = await readOlderPage(state.records, earliest);
       if (closed) return;
-      const scoped = response.records.filter((record) => record.sessionId === sessionId);
-      const records = mergeStreamRecords(state.records, scoped);
       publish({
-        records,
-        items: mapDisplayItems(records),
-        hasOlder: response.nextBeforeSeq !== null && scoped.length > 0,
+        records: older.records,
+        items: mapDisplayItems(older.records),
+        hasOlder: older.hasOlder,
         loadingOlder: false,
-        olderLoaded: state.olderLoaded === true || scoped.length > 0,
+        olderLoaded: state.olderLoaded === true || older.added,
         loadOlderError: null,
       });
     } catch (error) {

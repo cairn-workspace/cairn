@@ -509,6 +509,48 @@ describe('OAR worker stream controller', () => {
     controller.dispose();
   });
 
+  it('a newest page holding only frames the task view never shows pages back to the task\'s real messages before it goes live', async () => {
+    const subscription = capturedSubscription();
+    const frame = (globalSeq: number): StreamRecord => ({
+      ...record(globalSeq),
+      kind: 'raw',
+      payload: { frameType: 'message_update', native: { type: 'message_update' } },
+    });
+    const beforeSeqs: (number | undefined)[] = [];
+    const readWindow = vi.fn(
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
+        beforeSeqs.push(opts.beforeSeq);
+        if (opts.beforeSeq === undefined) {
+          return { ...readResponse([frame(8), frame(9), frame(10)], 10), nextBeforeSeq: 8 };
+        }
+        if (opts.beforeSeq === 8) {
+          return { ...readResponse([frame(5), frame(6), frame(7)], 10), nextBeforeSeq: 5 };
+        }
+        return { ...readResponse([record(3), record(4)], 10), nextBeforeSeq: 3 };
+      },
+    );
+    let shownWhenLive: string[] = [];
+    const controller = createOarWorkerStreamController({
+      sessionId: 'session-1',
+      readWindow,
+      subscribeStream: (subscribeOptions) => {
+        shownWhenLive = controller.getState().items.map((item) => item.kind);
+        return subscription.subscribeStream(subscribeOptions);
+      },
+      sendInput: vi.fn(),
+    });
+    await settled();
+
+    expect(shownWhenLive).toContain('assistant');
+    expect(beforeSeqs).toEqual([undefined, 8, 5]);
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([
+      3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    expect(controller.getState().hasOlder).toBe(true);
+    expect(subscription.calls[0]?.afterSeq).toBe(10);
+    controller.dispose();
+  });
+
   it('surfaces a failed older read as a retryable error and clears it on retry', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     const subscription = capturedSubscription();

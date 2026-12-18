@@ -1151,7 +1151,7 @@ function validSeq(value: unknown): number | null {
 }
 
 /** Engineering records drive the header pill and RunTrace, never a chat row. */
-function isNonVisibleDisplay(item: OarStreamDisplayItem): boolean {
+export function isNonVisibleDisplay(item: OarStreamDisplayItem): boolean {
   return item.kind === 'usage' || item.kind === 'lifecycle' || item.kind === 'raw';
 }
 
