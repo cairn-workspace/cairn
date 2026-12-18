@@ -67,7 +67,7 @@ async function expectNoLayoutShift(
   await waitForQuiescentLayout(below);
   const beforeY = await relativeY(below);
 
-  await page.evaluate(() => {
+  await page.evaluate((bgStream) => {
     const w = window as unknown as {
       __c34Observer?: PerformanceObserver;
       __c34Shifts?: ShiftRecord[];
@@ -86,6 +86,9 @@ async function expectNoLayoutShift(
           hadRecentInput: shift.hadRecentInput ?? false,
           sources: (shift.sources ?? []).map(
             (s) =>
+              (s.node instanceof Element && s.node.closest(`[data-testid="${bgStream}"]`)
+                ? bgStream
+                : null) ??
               s.node?.getAttribute('data-testid') ??
               s.node?.getAttribute('data-slot') ??
               s.node?.tagName.toLowerCase() ??
@@ -96,7 +99,7 @@ async function expectNoLayoutShift(
     });
     observer.observe({ type: 'layout-shift', buffered: false });
     w.__c34Observer = observer;
-  });
+  }, BACKGROUND_STREAM);
 
   await trigger();
 
@@ -107,7 +110,7 @@ async function expectNoLayoutShift(
       ),
   );
 
-  const shifts = await page.evaluate(() => {
+  const shifts = await page.evaluate((bgStream) => {
     const w = window as unknown as {
       __c34Observer?: PerformanceObserver;
       __c34Shifts?: ShiftRecord[];
@@ -125,6 +128,9 @@ async function expectNoLayoutShift(
           hadRecentInput: shift.hadRecentInput ?? false,
           sources: (shift.sources ?? []).map(
             (s) =>
+              (s.node instanceof Element && s.node.closest(`[data-testid="${bgStream}"]`)
+                ? bgStream
+                : null) ??
               s.node?.getAttribute('data-testid') ??
               s.node?.getAttribute('data-slot') ??
               s.node?.tagName.toLowerCase() ??
@@ -135,7 +141,7 @@ async function expectNoLayoutShift(
       obs.disconnect();
     }
     return (w.__c34Shifts ?? []).filter((s) => !s.hadRecentInput);
-  });
+  }, BACKGROUND_STREAM);
 
   const relevantShifts = shifts.filter(
     (s) => s.sources.length === 0 || s.sources.some((src) => src !== BACKGROUND_STREAM),
