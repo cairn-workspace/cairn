@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>任务已合入 main 后续做触发 workspace prepare failed — 验收报告</title>
+<style>
+  :root {
+    --ink: #1b1f24;
+    --muted: #5b6570;
+    --line: #e3e7eb;
+    --bg: #ffffff;
+    --soft: #f6f8fa;
+    --red: #b42318;
+    --redbg: #fef3f2;
+    --green: #067647;
+    --greenbg: #ecfdf3;
+    --blue: #175cd3;
+    --bluebg: #eff8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--soft);
+    color: var(--ink);
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  main {
+    max-width: 980px;
+    margin: 32px auto 64px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 36px 40px 48px;
+  }
+  h1 { font-size: 25px; line-height: 1.35; margin: 0 0 8px; letter-spacing: -.01em; }
+  h2 { font-size: 18px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 20px 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  .lead {
+    background: var(--bluebg);
+    border-left: 3px solid var(--blue);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin: 0 0 8px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; width: 18%; }
+  td.before { background: var(--redbg); }
+  td.after { background: var(--greenbg); }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+  }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 14px 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 10px 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+  .tag.red { background: var(--redbg); color: var(--red); }
+  .tag.green { background: var(--greenbg); color: var(--green); }
+  .tag.gray { background: var(--soft); color: var(--muted); }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  .note { color: var(--muted); font-size: 13px; }
+  .path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .footnote { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>任务已合入 main 后续做触发 workspace prepare failed — 验收报告</h1>
+  <div class="meta">工作区 <span class="path">8w2OyljTiCnG4BiAgFtXH</span> · 分支 <span class="path">cairn/task-8w2OyljTiCnG4BiAgFtXH</span> · 范围：daemon workspace 分支对账 · 未自动合并</div>
+
+  <p class="lead"><strong>结论：</strong>已修复两条 prepare 路径在“任务工作已落到 main”后仍判定为不可调和分支、从而把任务停住并让 ship_task 合并失败的问题；补了两条红转绿测试，未改动“真·双向分叉仍停车”的安全闸门。</p>
+
+  <h2>一、改前 / 改后行为对照</h2>
+  <table>
+    <tr>
+      <th>场景</th>
+      <th>改前</th>
+      <th>改后</th>
+    </tr>
+    <tr>
+      <td>任务已 squash 合入 main，续做时工作树已被释放（走新建工作树路径）</td>
+      <td class="before">本地任务分支与 <code>origin/&lt;branch&gt;</code> 互有对方没有的提交 → 直接停车：<code>workspace prepare failed: Task parked: … cannot be reconciled with origin/… — the local task branch (…) and the published branch (…) both hold commits the other lacks</code>；ship_task 合并失败。</td>
+      <td class="after">用 patch-id 判定本地提交已落在 <code>origin/main</code> → 认定本地分支是过期而非未发布，从发布分支重建工作树；续做与 ship_task 正常进行。</td>
+    </tr>
+    <tr>
+      <td>任务已合入 main，续做时工作树仍在、但停在已分离 HEAD / 其他分支（走复用路径）</td>
+      <td class="before"><code>remoteAhead &gt; 0 &amp;&amp; current !== branch</code> 无条件抛错：<code>workspace prepare failed: remote branch diverged</code>；任务停住。</td>
+      <td class="after">先判定本地任务提交是否已落到 main；已落地则把工作树重新切回发布 tip 上的任务分支并继续，未落地仍按原闸门停车。</td>
+    </tr>
+    <tr>
+      <td>本地与发布分支真·双向分叉，两侧都有未发布工作</td>
+      <td class="before">停车，错误里给出两个 tip 供手动对账。</td>
+      <td class="after">行为不变：仍停车并保留两个 tip。安全边界没有放宽。</td>
+    </tr>
+  </table>
+
+  <h2>二、根因</h2>
+  <p>实测（本轮在真实仓库读到的事实）：任务 <span class="path">cairn/task-Q-WWZj1V1qKtmojfEr-15</span> 的本地 tip 为 <span class="path">f72dee75b</span>、发布 tip 为 <span class="path">c7a8034e7</span>，两者同父 <span class="path">4f7b4dfd5</span>，互不为祖先——即典型的“两侧各自前进”。此前提交的防丢失闸门把这类状态一律判成不可调和：</p>
+  <ul>
+    <li><span class="path">apps/daemon/src/workspace.ts</span> 的 <code>localBranchHoldsUnpublishedWork</code>：本地与发布分支分叉即抛 <code>RETRY_PARKED_MARK</code>，没有“本地工作其实已经发布”的判断分支。</li>
+    <li><span class="path">apps/daemon/src/workspace.ts</span> 复用路径：<code>remoteAhead &gt; 0 &amp;&amp; current !== branch</code> 无条件抛 <code>RemoteBranchDivergedError</code>（即 <code>remote branch diverged</code>），没有区分工作树为何停在别的分支。</li>
+  </ul>
+  <p>推断（由上述事实推出、可复核）：ship 以 squash 等方式把任务提交落到 main 后，本地任务分支变成过期副本；续做产生的发布分支又带着新提交前进，于是“过期本地分支 + 前进的发布分支”被闸门误判为“两份都不可丢弃的未发布工作”，任务被停住，ship_task 随之合并失败。</p>
+
+  <h2>三、改动位置与实现</h2>
+  <ul>
+    <li><span class="path">apps/daemon/src/git.ts:458</span> 新增 <code>localWorkAlreadyLanded(repoDir, localTip, baseRef)</code>：本地 tip 与 base tip 不同，且本地独有提交全部与 base 上的提交 patch 等价（<code>git cherry</code> 全为 <code>-</code>，兼容 squash），或本地 tip 已是 base 祖先时，返回 true。任一 cherry 失败或无独有提交返回 false，保持保守。</li>
+    <li><span class="path">apps/daemon/src/workspace.ts:944</span> 新建工作树路径在抛停车错误前先查 <code>localWorkAlreadyLanded</code>：已落地则记日志并从发布分支重建（返回 false）。</li>
+    <li><span class="path">apps/daemon/src/workspace.ts:381</span> 复用路径在抛 <code>RemoteBranchDivergedError</code> 前做同样判定：已落地则 <code>git checkout -B &lt;branch&gt; &lt;publishedTip&gt;</code> 把工作树切回任务分支；切换失败（例如有未提交改动）仍按原闸门停车。</li>
+  </ul>
+  <p class="note">未改 shared 协议、错误码、server 重试策略或 UI；没有新增开关、兼容层或兜底路径。</p>
+
+  <h2>四、红 → 绿证据</h2>
+  <h3>测试 1：新建工作树路径</h3>
+  <div><span class="tag red">RED on parent</span> <span class="path">apps/daemon/test/workspace-reclaim.test.ts:194</span> — squash 落地 main + 续做发布新提交后，<code>prepare</code> 应重建而非停车。</div>
+  <pre>red-on-parent: base 10d4c29da… — RED (command failed on parent source: exit 1; test catches the bug)
+Error: Task parked: cairn/conv-… cannot be reconciled with origin/cairn/conv-… — the local task
+branch (…) and the published branch (…) both hold commits the other lacks; nothing was deleted.
+  ❯ WorkspaceManager.localBranchHoldsUnpublishedWork src/workspace.ts:913:11</pre>
+  <div><span class="tag green">GREEN after fix</span></div>
+  <pre>✓ a task whose work already landed on main is rebuilt from the published branch on a follow-up, not parked
+Test Files 1 passed (1) · Tests 14 passed (14)</pre>
+
+  <h3>测试 2：复用工作树路径</h3>
+  <div><span class="tag red">RED on parent</span> <span class="path">apps/daemon/test/workspace.test.ts:302</span> — ship 后工作树停在分离 HEAD、发布分支前进时应切回任务分支。</div>
+  <pre>red-on-parent: base 10d4c29da… — RED (command failed on parent source: exit 1; test catches the bug)
+RemoteBranchDivergedError: Task parked: remote branch diverged: cairn/conv-… — the published branch
+advanced while the workspace's worktree was checked out on another branch; reconcile it by hand…</pre>
+  <div><span class="tag green">GREEN after fix</span></div>
+  <pre>✓ a reused worktree left on main after a ship returns to the published task branch when the local work already landed
+Test Files 1 passed (1) · Tests 41 passed (41)</pre>
+
+  <h2>五、验证矩阵</h2>
+  <table>
+    <tr><th>检查</th><th>结果</th></tr>
+    <tr><td><code>vitest run apps/daemon/test/workspace-reclaim.test.ts</code></td><td><span class="tag green">14 / 14 通过</span></td></tr>
+    <tr><td><code>vitest run apps/daemon/test/workspace.test.ts</code></td><td><span class="tag green">41 / 41 通过</span></td></tr>
+    <tr><td><code>vitest run apps/daemon/test/git.test.ts</code></td><td><span class="tag green">103 / 103 通过</span></td></tr>
+    <tr><td><code>biome check</code>（4 个改动文件）</td><td><span class="tag green">通过，无 fixes</span></td></tr>
+    <tr><td><code>pnpm --filter @xiechimon/cairn-cli typecheck</code></td><td><span class="tag green">通过</span></td></tr>
+    <tr><td><code>scripts/red-on-parent.mjs</code>（两条新测试）</td><td><span class="tag green">均 RED on parent</span></td></tr>
+  </table>
+
+  <h2>六、边界与未覆盖</h2>
+  <ul>
+    <li>仅当本地任务工作能证明已落在 base 分支（main）时才放宽；证明方式是祖先关系或 <code>git cherry</code> patch 等价。若 squash 改写了 patch（冲突解决、压缩提交内容变化），判定会失败并仍停车——这是保守选择，避免误删未发布工作。</li>
+    <li>真实分支 <span class="path">cairn/task-Q-WWZj1V1qKtmojfEr-15</span> 当前两侧提交（<span class="path">f72dee75b</span> / <span class="path">c7a8034e7</span>）实测互不为祖先、且 <code>git cherry origin/main</code> 均为 <code>+</code>，属于“两侧都有未落地工作”的真分叉；本次修复不改变这种状态的停车行为，需人工对账。</li>
+    <li>未跑 CI、未做生产环境验证；按要求暂不自动合并。</li>
+  </ul>
+
+  <div class="footnote">交付：本报告为唯一交付物（自包含 HTML）；改动停留在工作树，未提交、未合并。</div>
+</main>
+</body>
+</html>

@@ -299,6 +299,45 @@ describe('worktree contract (02 §5.5 / r3 §1.4)', () => {
     await expect(ws.prepare(prepareInput(CONV_A))).rejects.toThrow(/remote branch diverged/);
   }, 30_000);
 
+  test('a reused worktree left on main after a ship returns to the published task branch when the local work already landed', async () => {
+    const prepared = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(prepared.cwd, 'landed.txt'), 'shipped work\n');
+    await runGit(['add', '-A'], { cwd: prepared.cwd });
+    await runGit(['commit', '-m', 'task work'], {
+      cwd: prepared.cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', prepared.branch], { cwd: prepared.cwd });
+
+    // ship lands the task patch as a squash on main and leaves this worktree on main
+    await runGit(['fetch', 'origin', prepared.branch], { cwd: seedDir });
+    await runGit(['merge', '--squash', 'FETCH_HEAD'], { cwd: seedDir });
+    await runGit(['commit', '-m', 'ship: land task work'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+    await runGit(['checkout', '--detach', 'origin/main'], { cwd: prepared.cwd });
+
+    // a follow-up publishes a different commit from the pre-ship base onto the task branch
+    const other = join(testTempDir('cairn-ws-reuse-landed-'), 'other');
+    await runGit(['clone', originDir, other]);
+    await runGit(['checkout', '-B', prepared.branch, 'origin/main~1'], { cwd: other });
+    writeFileSync(join(other, 'followup.txt'), 'follow-up work\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'follow-up on the task branch'], {
+      cwd: other,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', '-f', 'origin', prepared.branch], { cwd: other });
+    const publishedTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(true);
+    expect(await gitPrim.currentBranch(again.cwd)).toBe(prepared.branch);
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(publishedTip);
+  }, 30_000);
+
   test('a reused worktree continues from the published task branch tip', async () => {
     const prepared = await ws.prepare(prepareInput(CONV_A));
     writeFileSync(join(prepared.cwd, 'attempt.txt'), 'attempt one\n');

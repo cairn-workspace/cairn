@@ -451,6 +451,30 @@ export const gitPrim = {
     return false;
   },
 
+  /**
+   * True when every commit unique to localTip on top of baseRef is already on baseRef
+   * (directly or as a squash/merged patch), so the local branch holds no unpublished work.
+   */
+  async localWorkAlreadyLanded(
+    repoDir: string,
+    localTip: string,
+    baseRef: string,
+  ): Promise<boolean> {
+    const baseTip = await this.resolveRef(repoDir, baseRef);
+    if (baseTip === null || localTip === baseTip) return false;
+    if (await this.isAncestor(repoDir, localTip, baseRef)) return true;
+    const cherry = await runGit(['cherry', '--end-of-options', baseRef, localTip], {
+      cwd: repoDir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (cherry.code !== 0) return false;
+    const lines = cherry.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    return lines.length > 0 && lines.every((line) => line.startsWith('- '));
+  },
+
   async worktreeAdd(
     repoDir: string,
     branch: string,
