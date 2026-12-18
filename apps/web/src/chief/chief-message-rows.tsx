@@ -98,7 +98,6 @@ import { SecretRequestCard } from './secret-request-card.js';
 import { SentAttachments } from './sent-attachments.js';
 import { TakeoverCard } from './takeover-card.js';
 import type { ChannelMirror, GroupedRow } from './thread-activity.js';
-import { TURN_ANCHOR_KEY_ATTR } from './turn-anchor.js';
 import { CardFailureContext, turnErrorDetail } from './turn-failure.js';
 
 function runAttr(joinsPrev: boolean, joinsNext: boolean): BubbleRun | undefined {
@@ -423,7 +422,6 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
 
 interface ChiefStreamRowProps {
   item: GroupedRow['item'];
-  turnAnchorKey?: string | number | undefined;
   onWithdraw?: ((messageId: string, text: string) => void) | undefined;
   unsentActions?: UnsentActions | undefined;
   entering?: boolean;
@@ -724,7 +722,6 @@ function NoteStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'no
 
 function UserStreamRow({
   item,
-  turnAnchorKey,
   onWithdraw,
   unsentActions,
   entering,
@@ -733,7 +730,6 @@ function UserStreamRow({
   continuesChannel,
 }: {
   item: Extract<GroupedRow['item'], { kind: 'user' }>;
-  turnAnchorKey?: string | number | undefined;
   onWithdraw?: ((messageId: string, text: string) => void) | undefined;
   unsentActions?: UnsentActions | undefined;
   entering: boolean;
@@ -788,11 +784,7 @@ function UserStreamRow({
     </MessageBubble>
   );
   return (
-    <MessageScrollerItem
-      messageId={item.id}
-      style={SCROLLER_ITEM_STYLE}
-      {...(turnAnchorKey !== undefined ? { [TURN_ANCHOR_KEY_ATTR]: String(turnAnchorKey) } : {})}
-    >
+    <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
       <Message
         className={`${messageRowCls(joinsPrev)} justify-end ${entering ? 'message-enter' : ''}`}
         data-testid="chief-msg"
@@ -1297,7 +1289,6 @@ function AssistantReplyRow({
 
 export const ChiefStreamRow = memo(function ChiefStreamRow({
   item,
-  turnAnchorKey,
   onWithdraw,
   unsentActions,
   entering = false,
@@ -1343,7 +1334,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     return (
       <UserStreamRow
         item={item}
-        turnAnchorKey={turnAnchorKey}
         onWithdraw={onWithdraw}
         unsentActions={unsentActions}
         entering={entering}
