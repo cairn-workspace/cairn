@@ -19,7 +19,11 @@ import {
 } from '@cairn/shared/provider-preset-meta';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
+import {
+  providerMatchesVendor,
+  SUBSCRIPTION_VENDORS,
+  VENDOR_MARKS,
+} from '../components/accounts/account-vendors.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -183,6 +187,13 @@ const PRESET_ROWS = PROVIDER_PRESET_IDS.map((id) => ({
   .filter((row) => !row.oauth || WIRED_OAUTH_IDS.has(row.id))
   .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
+const SUBSCRIPTION_PRESET_ROWS = PRESET_ROWS.filter((row) => row.group === 'subscription');
+
+const ACCOUNT_SUBSCRIPTION_VENDORS: readonly AccountVendor[] = SUBSCRIPTION_VENDORS.filter(
+  (vendor) =>
+    !SUBSCRIPTION_PRESET_ROWS.some((row) => providerMatchesVendor(row.id, row.label, vendor)),
+);
+
 function FoundMark({ providerId, label }: { providerId: string; label: string }) {
   const Mark = presetMarkOf(providerId);
   return Mark === undefined ? label.slice(0, 1).toUpperCase() : <Mark width={16} height={16} />;
@@ -313,13 +324,21 @@ export function CreateProviderDialog({
   const accountTiles =
     onPickAccount === undefined
       ? []
-      : (
-          [
-            ['claude', t('Claude 订阅'), ClaudeMark],
-            ['devin', t('Devin 订阅'), DevinMark],
-            ['antigravity', t('Antigravity 订阅'), AntigravityMark],
-          ] as const
-        ).filter(([, tileLabel]) => q === '' || tileLabel.toLowerCase().includes(q));
+      : ACCOUNT_SUBSCRIPTION_VENDORS.map((vendor) => {
+          const { name, Mark } = VENDOR_MARKS[vendor];
+          return {
+            vendor,
+            name,
+            tileLabel: t('{vendor} 订阅', { vendor: name }),
+            Mark,
+          };
+        }).filter(
+          ({ vendor, name, tileLabel }) =>
+            q === '' ||
+            tileLabel.toLowerCase().includes(q) ||
+            name.toLowerCase().includes(q) ||
+            vendor.includes(q),
+        );
   const foundRows = (found?.rows ?? []).filter(
     (row) => q === '' || row.label.toLowerCase().includes(q) || row.providerId.includes(q),
   );
@@ -557,7 +576,7 @@ export function CreateProviderDialog({
             return (
               <fieldset key={section} className={PICKER_GROUP_CLS}>
                 <GroupLegend group={section} inline={inline} />
-                {tiles.map(([vendor, tileLabel, Mark]) => (
+                {tiles.map(({ vendor, tileLabel, Mark }) => (
                   <Button
                     key={vendor}
                     variant="ghost"

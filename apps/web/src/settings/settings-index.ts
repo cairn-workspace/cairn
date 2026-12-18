@@ -29,6 +29,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
       'codex',
       'gemini',
       'antigravity',
+      'devin',
+      'codebuddy',
       'deepseek',
       'kimi',
       'qwen',

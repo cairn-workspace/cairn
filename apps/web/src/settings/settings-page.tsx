@@ -185,6 +185,8 @@ const GROUPS: Group[] = [
           'codex',
           'gemini',
           'antigravity',
+          'devin',
+          'codebuddy',
           'deepseek',
           'kimi',
           'qwen',
