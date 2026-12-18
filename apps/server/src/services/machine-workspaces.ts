@@ -16,7 +16,9 @@ const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
   'parked_offline',
 ]);
 
-const SETTLED_TODO_PHASES = new Set<string>(['done', 'stopped', 'closed']);
+function isSettledTodoPhase(phase: string): boolean {
+  return phase === 'done' || phase === 'stopped' || phase === 'closed';
+}
 
 const TERMINAL_OAR_SESSION_STATUSES = new Set<string>([
   'completed',
@@ -147,7 +149,7 @@ export function listReclaimableMachineWorkspaces(
     const isOpenTodo =
       linkedTodo.archivedAt === null &&
       !archivedProjects.has(linkedTodo.projectId) &&
-      !SETTLED_TODO_PHASES.has(linkedTodo.phase);
+      !isSettledTodoPhase(linkedTodo.phase);
     if (!isOpenTodo) reclaimable.push(worker.id);
   }
   return reclaimable;
