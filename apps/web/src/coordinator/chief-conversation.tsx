@@ -1451,6 +1451,8 @@ export const ChiefConversation = memo(function ChiefConversation({
                 </JumpToLatestButton>
               </MessageScroller>
               <SelectionReply
+                key={`${draftScope}:${streamKey}`}
+                resetKey={`${draftScope}:${streamKey}`}
                 containerRef={viewportRef}
                 bottomObstacleRef={composerDockRef}
                 enabled={sendQuoted !== undefined && composerReplacement == null}
