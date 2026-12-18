@@ -5,6 +5,8 @@ import { realpathSync } from 'node:fs';
 import { evaluate, fetchGateEvidence } from './release-gate.mjs';
 
 export const DEFAULT_CHANNEL = 'preview';
+export const PREVIEW_SCHEDULE_CRON = '0 */6 * * *';
+export const STABLE_SCHEDULE_CRON = '0 3 * * *';
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 const MAX_BACKTRACK_COMMITS = 50;
 
@@ -28,6 +30,17 @@ export const DESKTOP_BUNDLE_PATHS = [
 export function channelReleaseTag(channel = DEFAULT_CHANNEL) {
   const clean = String(channel ?? '').trim() || DEFAULT_CHANNEL;
   return `desktop-${clean}`;
+}
+
+// Scheduled events cannot carry workflow_dispatch inputs, so the stable cron identifies
+// the stable channel; an explicit dispatch input still wins over either cron.
+export function resolveReleaseChannel({ input, eventName, schedule }) {
+  const clean = String(input ?? '').trim();
+  if (clean === 'preview' || clean === 'stable') return clean;
+  if (eventName === 'schedule' && String(schedule ?? '').trim() === STABLE_SCHEDULE_CRON) {
+    return 'stable';
+  }
+  return DEFAULT_CHANNEL;
 }
 
 export function extractPublishedSha(manifest, platform = null) {
@@ -311,7 +324,11 @@ export function selectGreenCandidate({
 
 function main() {
   const repo = process.env.GATE_REPO || 'xiechimon/cairn';
-  const channel = (process.env.DESKTOP_CHANNEL || DEFAULT_CHANNEL).trim() || DEFAULT_CHANNEL;
+  const channel = resolveReleaseChannel({
+    input: process.env.DESKTOP_CHANNEL,
+    eventName: process.env.GITHUB_EVENT_NAME,
+    schedule: process.env.SCHEDULE_CRON,
+  });
   const force = process.env.FORCE_RELEASE === 'true';
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/i.test(tipSha)) {

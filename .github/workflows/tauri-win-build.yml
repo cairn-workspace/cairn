@@ -5,10 +5,13 @@ on:
     # Preview channel builds at most every 6 hours from the newest green main commit,
     # and only when app bundle inputs changed since the last published windows-x86_64 SHA.
     - cron: '0 */6 * * *'
+    # Stable channel publishes daily from the newest green main commit. The resulting
+    # non-prerelease release becomes GitHub's "Latest" and feeds desktop-stable endpoints.
+    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       channel:
-        description: Release channel (preview now; stable is configuration-only later)
+        description: Release channel (stable is also published daily by the schedule)
         required: false
         default: preview
         type: choice
@@ -35,7 +38,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: tauri-win-build-${{ github.ref }}-${{ inputs.channel || 'preview' }}
+  group: tauri-win-build-${{ github.ref }}-${{ inputs.channel || (github.event.schedule == '0 3 * * *' && 'stable' || 'preview') }}
   cancel-in-progress: false
 
 jobs:
@@ -64,12 +67,14 @@ jobs:
           persist-credentials: false
           ref: ${{ steps.tip.outputs.sha }}
 
-      - name: Decide whether to build and publish Windows preview channel
+      - name: Decide whether to build and publish Windows channel
         id: decision
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
-          DESKTOP_CHANNEL: ${{ inputs.channel || 'preview' }}
+          DESKTOP_CHANNEL: ${{ inputs.channel }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
           DESKTOP_PLATFORM: windows-x86_64
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
         run: node scripts/ops/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
