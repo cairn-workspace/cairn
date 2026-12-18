@@ -1,18 +1,13 @@
 import {
   ACCOUNT_SWITCH_EVENT,
-  ACCOUNT_SWITCHED_KIND,
   type AccountSwitchReason,
   type AccountSwitchRecord,
   type AccountSwitchState,
   type AccountVendor,
-  accountSwitchedContentSchema,
   accountSwitchRecordSchema,
   accountVendorOfHarnessRuntime,
-  DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   type HarnessRuntime,
-  type MachineAccountEntry,
   type MachineCapabilities,
-  type MachineVendorAccounts,
   type OarSessionAccount,
   parseStoredCapabilities,
   redactSecrets,
@@ -20,10 +15,13 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
-import { chiefMessage, machine, session, team, todo } from '../db/schema.js';
-import { newRecordId, nowMs } from '../lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from './chief-store.js';
-import type { MachinePresenceFacet } from './events.js';
+import { machine, session, todo } from '../db/schema.js';
+import { nowMs } from '../lib/ids.js';
+import {
+  isTeamAutomaticAccountSwitchingEnabled,
+  retireRunnerAccountOnQuota,
+  writeCoordinatorAccountSwitchedNotice,
+} from './account-switch-effects.js';
 import { machineRowDisplayName } from './machine-display.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
@@ -39,6 +37,10 @@ import {
   type QuotaWaitDeps,
   releaseOarQuotaWaitForHandoff,
 } from './quota-wait.js';
+import {
+  isRunnerVendorAccountEligible,
+  resolveNextRunnerVendorAccount,
+} from './runner-account-eligibility.js';
 
 type SessionRow = typeof session.$inferSelect;
 type MachineRow = typeof machine.$inferSelect;
@@ -158,68 +160,6 @@ export function withOarSessionAccount<T extends { id: string; runtime: HarnessRu
     ...row,
     account: { vendor, accountId },
   };
-}
-
-export function isTeamAutomaticAccountSwitchingEnabled(
-  ctx: Pick<AppContext, 'db'>,
-  teamId: string,
-): boolean {
-  const row = ctx.db
-    .select({ enabled: team.automaticAccountSwitching })
-    .from(team)
-    .where(eq(team.id, teamId))
-    .get();
-  return row?.enabled === true;
-}
-
-function candidateHasExhaustedQuotaWindow(entry: MachineAccountEntry, now: number): boolean {
-  const windows = entry.usage?.windows;
-  if (!windows || windows.length === 0) return false;
-  for (const w of windows) {
-    if (w.usedPercent < 100) continue;
-    if (w.resetsAt === undefined) return true;
-    const resetMs = Date.parse(w.resetsAt);
-    if (!Number.isFinite(resetMs) || resetMs > now) return true;
-  }
-  return false;
-}
-
-export function isRunnerVendorAccountEligible(
-  entry: MachineAccountEntry,
-  now: number,
-  excludeAccountId?: string,
-): boolean {
-  if (excludeAccountId !== undefined && entry.id === excludeAccountId) return false;
-  if (entry.paused) return false;
-  if (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) return false;
-  if (entry.state !== 'signed-in') return false;
-  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return false;
-  if (candidateHasExhaustedQuotaWindow(entry, now)) return false;
-  return true;
-}
-
-/**
- * Orca `next-account-resolution.ts`: walk the vendor's accounts on this runner in the owner's
- * configured order (starting after `fromAccountId` and wrapping in order) and pick the first
- * account that is not paused, not in cooldown, signed-in, and has available quota.
- */
-export function resolveNextRunnerVendorAccount(
-  vendorAccounts: MachineVendorAccounts | undefined,
-  fromAccountId: string,
-  now: number,
-): MachineAccountEntry | null {
-  if (!vendorAccounts || vendorAccounts.accounts.length === 0) return null;
-  const list = vendorAccounts.accounts;
-  const fromIdx = list.findIndex((a) => a.id === fromAccountId);
-  const startIdx = (fromIdx + 1) % list.length;
-  for (let offset = 0; offset < list.length; offset += 1) {
-    const candidate = list[(startIdx + offset) % list.length];
-    if (candidate === undefined) continue;
-    if (isRunnerVendorAccountEligible(candidate, now, fromAccountId)) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 function sessionProjectId(
@@ -399,44 +339,6 @@ function publishTeamAccountSwitchEvent(
     ...(input.sessionIds.length > 0 ? { sessionIds: [...input.sessionIds] } : {}),
     ...(input.reason !== undefined ? { reason: input.reason } : {}),
   }));
-}
-
-function writeCoordinatorAccountSwitchedNotice(
-  ctx: AppContext,
-  input: {
-    teamId: string;
-    machineId: string;
-    machineName: string;
-    vendor: AccountVendor;
-    fromLabel: string;
-    toLabel: string;
-    automatic: boolean;
-    moved: number;
-  },
-): void {
-  const content = accountSwitchedContentSchema.parse({
-    kind: ACCOUNT_SWITCHED_KIND,
-    machineId: input.machineId,
-    machineName: input.machineName,
-    vendor: input.vendor,
-    fromLabel: input.fromLabel,
-    toLabel: input.toLabel,
-    automatic: input.automatic,
-    moved: input.moved,
-  });
-  const chief = ensureChief({ db: ctx.db, user: ctx.user, hub: ctx.hub }, input.teamId);
-  const thread = coordinatorThreadRow({ db: ctx.db, user: ctx.user, hub: ctx.hub }, chief);
-  ctx.db
-    .insert(chiefMessage)
-    .values({
-      id: `account-switched-${newRecordId()}`,
-      threadId: thread.id,
-      role: 'system',
-      content: JSON.stringify(content),
-      createdAt: nowMs(),
-    })
-    .run();
-  ctx.hub.publish(input.teamId, () => ({ type: 'chief.updated' }));
 }
 
 function resolveSessionFromAccountId(
@@ -740,60 +642,18 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  const cooldownUntil = now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
-  const limitedUntil =
-    pending.resetsAt !== null && pending.resetsAt > now ? pending.resetsAt : cooldownUntil;
-
   // 5. Put old account into 5h cooldown + limited, and activate the new account on runner and server.
-  ctx.machineHub.sendToMachine(machineRow.id, {
-    type: 'machine.account.patch',
+  const retired = retireRunnerAccountOnQuota(ctx, {
+    machineRow,
+    caps,
     vendor,
-    accountId: fromAccountId,
-    limitedUntil,
-    cooldownUntil,
+    fromAccountId,
+    nextAccount,
+    resetsAt: pending.resetsAt,
+    now,
   });
-  const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
-    type: 'machine.account.set_active',
-    vendor,
-    accountId: nextAccount.id,
-  });
-  if (!setSent) {
+  if (!retired) {
     return abortOrBlock('blocked', 'no-account');
-  }
-
-  const existingVendor = caps?.accounts?.[vendor];
-  if (caps !== undefined && caps !== null && existingVendor !== undefined) {
-    const updatedCaps: MachineCapabilities = {
-      ...caps,
-      accounts: {
-        ...caps.accounts,
-        [vendor]: {
-          ...existingVendor,
-          activeAccountId: nextAccount.id,
-          accounts: existingVendor.accounts.map((acc) =>
-            acc.id === fromAccountId
-              ? {
-                  ...acc,
-                  state: 'limited' as const,
-                  limitedUntil,
-                  cooldownUntil,
-                }
-              : acc,
-          ),
-        },
-      },
-    };
-    ctx.db
-      .update(machine)
-      .set({ capabilities: updatedCaps })
-      .where(eq(machine.id, machineRow.id))
-      .run();
-    ctx.hub.publish(teamId, () => ({
-      type: 'machine_presence',
-      machineId: machineRow.id,
-      online: machineRow.online,
-      facets: ['accounts'] satisfies MachinePresenceFacet[],
-    }));
   }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).

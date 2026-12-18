@@ -5,11 +5,9 @@ import {
   cpSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -22,8 +20,11 @@ import {
   type Runtime,
 } from '@botiverse/oar';
 import {
+  accountDirFor,
+  accountEnvFor,
   claudeRuntime,
   copyRuntimeNativeCredentials,
+  ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
@@ -147,15 +148,6 @@ function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
     })),
     updatedAt: usage.updatedAt,
   };
-}
-
-function ensureDir0700(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(dir, 0o700);
-  } catch {
-    // Best-effort on filesystems without POSIX modes.
-  }
 }
 
 function writeJsonAtomic0600(filePath: string, value: unknown): void {
@@ -331,21 +323,6 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
   }
 }
 
-function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir: string): void {
-  ensureDir0700(sharedRoot);
-  const linkPath = join(accountDir, subdir);
-  try {
-    if (lstatSync(linkPath)) return;
-  } catch {
-    // linkPath does not exist yet; link it to the shared history folder.
-  }
-  try {
-    symlinkSync(sharedRoot, linkPath, 'dir');
-  } catch {
-    // Best-effort on filesystems without directory symlinks.
-  }
-}
-
 function extractDevinStaticToken(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -382,59 +359,6 @@ export { probeAntigravityLocalEmail, probeAntigravityLocalPlan };
 
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
   return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
-}
-
-export function accountDirFor(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-): string {
-  return join(home, 'accounts', vendor, accountId);
-}
-
-/**
- * Env overrides for launching or probing a specific managed vendor account on this runner.
- */
-export function accountEnvFor(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-): Record<string, string> {
-  const dir = accountDirFor(home, vendor, accountId);
-  ensureDir0700(dir);
-  switch (vendor) {
-    case 'claude':
-      linkSharedHistorySubdir(
-        join(home, 'accounts', 'claude', '_shared', 'projects'),
-        dir,
-        'projects',
-      );
-      return { CLAUDE_CONFIG_DIR: dir };
-    case 'codex':
-      linkSharedHistorySubdir(
-        join(home, 'accounts', 'codex', '_shared', 'sessions'),
-        dir,
-        'sessions',
-      );
-      return { CODEX_HOME: dir };
-    case 'antigravity':
-      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
-    case 'codebuddy':
-      return { CODEBUDDY_CONFIG_DIR: dir };
-    default: {
-      const dataDir = join(dir, 'data');
-      const stateDir = join(dir, 'state');
-      const configDir = join(dir, 'config');
-      ensureDir0700(dataDir);
-      ensureDir0700(stateDir);
-      ensureDir0700(configDir);
-      return {
-        XDG_DATA_HOME: dataDir,
-        XDG_STATE_HOME: stateDir,
-        XDG_CONFIG_HOME: configDir,
-      };
-    }
-  }
 }
 
 function stripEnvKeys(

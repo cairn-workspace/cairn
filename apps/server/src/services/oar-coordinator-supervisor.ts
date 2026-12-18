@@ -53,6 +53,8 @@ import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
 import { compactionWindow, evaluatePreTtlIdleCompaction } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
+import { activateCoordinatorAccount, selectCoordinatorAccount } from './coordinator-account.js';
+import { settleCoordinatorQuotaFailure } from './coordinator-account-switch.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   consumeCoordinatorInput,
@@ -103,12 +105,22 @@ import {
 import type { OarStreamStore } from './oar-stream-store.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
+import { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 import { restrictedTurnKind } from './report-turn.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
 import { buildCoordinatorShipPromptSection } from './task-ship.js';
 import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 import { formatTopModelsPromptSection } from './top-models.js';
+
+function coordinatorAccountsExhaustedMessage(pool: {
+  readonly kind: 'exhausted';
+  readonly retryAt: number | null;
+}): string {
+  return pool.retryAt === null
+    ? 'Coordinator quota exhausted on every account'
+    : `Coordinator quota exhausted on every account; next usable at ${new Date(pool.retryAt).toISOString()}`;
+}
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -222,6 +234,8 @@ interface ManagedThreadSession {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
   readonly connectorFingerprint: string;
+  accountId?: string;
+  accountEnv?: Readonly<Record<string, string>>;
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
@@ -619,6 +633,29 @@ export class OarCoordinatorSupervisor {
       .get()?.id;
   }
 
+  private selectAccount(teamId: string, runtime: CoordinatorHarnessRuntime) {
+    const selection = selectCoordinatorAccount(
+      {
+        db: this.deps.db,
+        ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      },
+      { teamId, runtime },
+    );
+    if (selection.kind === 'selected' && this.deps.hub !== undefined) {
+      activateCoordinatorAccount(
+        { db: this.deps.db, hub: this.deps.hub, machineHub: this.deps.machineHub },
+        { teamId, selection },
+      );
+    }
+    return selection;
+  }
+
+  private recordSessionAccount(sessionId: string, accountId: string): void {
+    const meta = this.deps.store.readSessionMetadata(sessionId) ?? {};
+    if (meta.accountId === accountId) return;
+    this.deps.store.writeSessionMetadata(sessionId, { ...meta, accountId });
+  }
+
   private async ensureManagedSession(input: {
     readonly teamId: string;
     readonly threadId: string;
@@ -630,7 +667,7 @@ export class OarCoordinatorSupervisor {
     readonly onRawEvent?: (record: RawEvent) => void;
     readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
   }): Promise<ManagedThreadSession> {
-    const connectorFingerprint = [
+    const baseFingerprint = [
       this.deps.connectorBroker !== undefined
         ? connectorToolDefsForTeam(this.deps.db, input.teamId)
             .map((d) => d.name)
@@ -650,6 +687,11 @@ export class OarCoordinatorSupervisor {
       await this.pendingDisposals.get(input.threadId);
     }
     const runtime = input.runtime ?? this.defaultRuntime;
+    const account = this.selectAccount(input.teamId, runtime);
+    const connectorFingerprint =
+      account.kind === 'selected'
+        ? `${baseFingerprint}##account:${account.vendor}:${account.account.id}`
+        : baseFingerprint;
     const wireModel =
       input.model !== undefined
         ? canonicalHarnessWireModel(runtime, input.model, input.provider)
@@ -699,6 +741,9 @@ export class OarCoordinatorSupervisor {
             ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
           }
         : undefined;
+    if (account.kind === 'selected') {
+      this.recordSessionAccount(sessionId, account.account.id);
+    }
     if (!created.created && created.session.parentChiefThreadId === null) {
       this.deps.db
         .update(session)
@@ -767,6 +812,7 @@ export class OarCoordinatorSupervisor {
         cwd,
         ...(wireModel !== undefined ? { model: wireModel } : {}),
         ...(piEnv !== undefined ? { env: piEnv } : {}),
+        ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: mcpMount.mcpServers,
         ...(this.deps.keepaliveTtlMs !== undefined
@@ -801,6 +847,9 @@ export class OarCoordinatorSupervisor {
         sessionId,
         runtime,
         connectorFingerprint,
+        ...(account.kind === 'selected'
+          ? { accountId: account.account.id, accountEnv: account.env }
+          : {}),
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
@@ -1235,7 +1284,9 @@ export class OarCoordinatorSupervisor {
       }
     };
 
+    let quotaFailure: ExtractedProviderFailure | undefined;
     const onFailure = (evidence: ExtractedProviderFailure): void => {
+      if (isQuotaOrRateLimitError(evidence)) quotaFailure = evidence;
       if (
         isThinkingSignatureMismatchError(evidence.reason ?? undefined) ||
         isContextOverflowError(evidence.reason ?? undefined)
@@ -1296,7 +1347,14 @@ export class OarCoordinatorSupervisor {
         includeMemoryTail: true,
       });
       let nextPrompt = initial.text;
+      const poolAtStart =
+        managed.runtime === 'pi' ? null : this.selectAccount(managed.teamId, managed.runtime);
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt === 0 && poolAtStart?.kind === 'exhausted') {
+          terminalStatus = 'failed';
+          terminalError = coordinatorAccountsExhaustedMessage(poolAtStart);
+          break;
+        }
         publishActivity('awaiting_model');
         const outcome = await managed.live.prompt(nextPrompt);
         if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
@@ -1324,6 +1382,46 @@ export class OarCoordinatorSupervisor {
         await done;
         await managed.live.waitForIdle();
 
+        if (
+          attempt === 0 &&
+          terminalStatus === 'failed' &&
+          sealedSegments.length === 0 &&
+          assistantText.trim() === '' &&
+          quotaFailure !== undefined &&
+          managed.accountId !== undefined &&
+          this.deps.hub !== undefined &&
+          this.deps.user !== undefined
+        ) {
+          const settled = settleCoordinatorQuotaFailure(
+            {
+              db: this.deps.db,
+              hub: this.deps.hub,
+              machineHub: this.deps.machineHub,
+              user: this.deps.user,
+              ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
+            },
+            {
+              teamId: managed.teamId,
+              runtime: managed.runtime,
+              fromAccountId: managed.accountId,
+              resetsAt: quotaResetsAtOf(quotaFailure),
+            },
+          );
+          if (settled.kind === 'switched') {
+            await this.reopenFreshSession(managed);
+            resetTurn();
+            quotaFailure = undefined;
+            nextPrompt = this.composeTurnPrompt(managed, promptText, {
+              isHandoff: true,
+              includeMemoryTail: false,
+            }).text;
+            continue;
+          }
+          terminalError = coordinatorAccountsExhaustedMessage({
+            kind: 'exhausted',
+            retryAt: settled.retryAt,
+          });
+        }
         if (
           attempt === 0 &&
           terminalStatus === 'failed' &&
@@ -1568,6 +1666,14 @@ export class OarCoordinatorSupervisor {
           : {}),
       };
     }
+    if (managed.runtime !== 'pi') {
+      const account = this.selectAccount(managed.teamId, managed.runtime);
+      if (account.kind === 'selected') {
+        managed.accountId = account.account.id;
+        managed.accountEnv = account.env;
+        this.recordSessionAccount(managed.sessionId, account.account.id);
+      }
+    }
     try {
       managed.live = await openCoordinatorOarSession({
         sessionId: managed.sessionId,
@@ -1578,6 +1684,7 @@ export class OarCoordinatorSupervisor {
         cwd: managed.cwd,
         ...(managed.model !== undefined ? { model: managed.model } : {}),
         ...(managed.env !== undefined ? { env: managed.env } : {}),
+        ...(managed.accountEnv !== undefined ? { accountEnv: managed.accountEnv } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: managed.mcpMount.mcpServers,
         ...(this.deps.keepaliveTtlMs !== undefined
