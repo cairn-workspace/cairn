@@ -1,6 +1,7 @@
 import {
-  DEFAULT_ANTIGRAVITY_MODELS,
+  canonicalClaudeModels,
   DEFAULT_DEVIN_MODELS,
+  devinCatalogFamilies,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   type RoutingConnection,
@@ -38,20 +39,25 @@ export function getModelRouting(
     snapshot?.providers ?? db.select().from(provider).where(eq(provider.teamId, teamId)).all();
 
   for (const row of machines) {
-    if (row.claudeCodeReport?.installed) {
+    const liveClaude = row.capabilities?.runtimes?.find((entry) => entry.runtime === 'claude');
+    if (
+      liveClaude !== undefined
+        ? liveClaude.installState === 'available'
+        : row.claudeCodeReport?.installed
+    ) {
       connections.push({
         id: `claude:${row.id}`,
         vendor: 'anthropic',
         kind: 'subscription',
-        models: CLAUDE_ROUTING_MODELS,
+        models:
+          liveClaude !== undefined
+            ? canonicalClaudeModels(liveClaude.models ?? []).map((model) => model.id)
+            : CLAUDE_ROUTING_MODELS,
         available: runnerVendorSignedIn(row, 'claude'),
       });
     }
     if (row.capabilities?.antigravity?.installed) {
-      const rawModels =
-        (row.capabilities.antigravity.models?.length ?? 0) > 0
-          ? (row.capabilities.antigravity.models ?? [])
-          : DEFAULT_ANTIGRAVITY_MODELS;
+      const rawModels = row.capabilities.antigravity.models ?? [];
       const models = rawModels
         .map((model) => model.id)
         .filter((id) => id !== '' && !isInternalAntigravityModelId(id));
@@ -73,7 +79,9 @@ export function getModelRouting(
     const models = (
       devinProviderRow && devinProviderRow.models.length > 0
         ? devinProviderRow.models
-        : DEFAULT_DEVIN_MODELS
+        : devinStaticKeyed
+          ? DEFAULT_DEVIN_MODELS
+          : devinCatalogFamilies(machines.flatMap((m) => m.capabilities?.devin?.models ?? []))
     )
       .map((model) => model.id)
       .filter((id) => id !== '');

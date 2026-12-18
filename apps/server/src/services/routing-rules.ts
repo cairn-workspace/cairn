@@ -1,8 +1,8 @@
 import {
   CODEX_MODEL,
   type CoordinatorDefault,
-  DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
+  devinCatalogFamilies,
   devinSweVariant,
   devinWireModel,
   devinWireModelAtEffort,
@@ -267,9 +267,18 @@ function antigravityDefaultModelId(
   const reported = onlineMachines
     .filter((row) => runnerVendorSignedIn(row, 'antigravity'))
     .flatMap((row) => row.capabilities?.antigravity?.models ?? []);
-  const raw = reported.length > 0 ? reported : DEFAULT_ANTIGRAVITY_MODELS;
-  const usable = raw.filter((model) => model.id !== '' && !isInternalAntigravityModelId(model.id));
+  const usable = reported.filter(
+    (model) => model.id !== '' && !isInternalAntigravityModelId(model.id),
+  );
   return usable.find((model) => model.id === 'gemini-3.8-flash')?.id ?? usable[0]?.id ?? null;
+}
+
+function onlineDevinMachines(db: Pick<Db, 'select'>, teamId: string) {
+  return db
+    .select({ capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+    .all();
 }
 
 function devinDefaultModelId(
@@ -294,7 +303,16 @@ function devinDefaultModelId(
             ),
           )
           .get();
-  const raw = row && row.models.length > 0 ? row.models : DEFAULT_DEVIN_MODELS;
+  const raw =
+    row !== undefined
+      ? row.models.length > 0
+        ? row.models
+        : DEFAULT_DEVIN_MODELS
+      : devinCatalogFamilies(
+          (snapshot?.machines ?? onlineDevinMachines(db, teamId)).flatMap(
+            (machineRow) => machineRow.capabilities?.devin?.models ?? [],
+          ),
+        );
   return raw.find((model) => model.id !== '')?.id ?? null;
 }
 

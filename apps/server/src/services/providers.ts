@@ -6,7 +6,6 @@ import {
   claudeCodeThinkingLevels,
   claudeCodeUpdateRequired,
   DEFAULT_ANTIGRAVITY_MODELS,
-  DEFAULT_CLAUDE_CODE_MODELS,
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   devinInferredThinking,
@@ -235,7 +234,7 @@ export function listDevinSources(
     return devin?.installed === true || (provisionable && devin !== undefined);
   });
   const allReported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
-  const catalogOf = (own: readonly ProviderModel[]) => {
+  const catalogOf = (own: readonly ProviderModel[], installed: boolean) => {
     const merged = withKnownThinkingLevels(uniqueModels(own.length > 0 ? own : migratedModels), [
       ...allReported,
       ...DEFAULT_DEVIN_MODELS,
@@ -244,14 +243,19 @@ export function listDevinSources(
       const inferred = devinInferredThinking(model.id);
       return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
     });
-    return devinCatalogFamilies(merged.length > 0 ? merged : DEFAULT_DEVIN_MODELS);
+    return devinCatalogFamilies(
+      merged.length === 0 && provisionable && !installed ? DEFAULT_DEVIN_MODELS : merged,
+    );
   };
   return machines.map((row) => ({
     runtime: 'devin' as const,
     installed: row.capabilities?.devin?.installed === true,
     hostname: row.name,
     machineId: row.id,
-    models: catalogOf(row.capabilities?.devin?.models ?? []).map((model) => ({ ...model })),
+    models: catalogOf(
+      row.capabilities?.devin?.models ?? [],
+      row.capabilities?.devin?.installed === true,
+    ).map((model) => ({ ...model })),
     ...(row.capabilities?.devin?.version !== undefined
       ? { version: row.capabilities.devin.version }
       : {}),
@@ -279,10 +283,7 @@ export function listAntigravitySources(
         installed: report.installed,
         hostname: row.name,
         machineId: row.id,
-        models:
-          models.length > 0
-            ? models.map((model) => ({ ...model, slot: 'builtin' as const }))
-            : [...DEFAULT_ANTIGRAVITY_MODELS],
+        models: models.map((model) => ({ ...model, slot: 'builtin' as const })),
       },
     ];
   });
@@ -497,14 +498,7 @@ export function getModelSources(
       const capObj = caps?.[vendor] as { installed?: boolean; version?: string | null } | undefined;
       if ((slot?.accounts.length ?? 0) === 0 && capObj?.installed !== true) continue;
       emittedKeys.add(dedupKey);
-      const defaultModels: ModelSourceModel[] =
-        runtime === 'claude-code'
-          ? [...DEFAULT_CLAUDE_CODE_MODELS]
-          : runtime === 'devin'
-            ? [...DEFAULT_DEVIN_MODELS]
-            : runtime === 'antigravity'
-              ? [...DEFAULT_ANTIGRAVITY_MODELS]
-              : [];
+      const defaultModels: ModelSourceModel[] = [];
       accountFallbackSources.push({
         runtime,
         installed: capObj?.installed ?? true,
