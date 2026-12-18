@@ -305,23 +305,3 @@ export interface OarContextBreakdown {
   readonly contextWindow: number;
   readonly categories: readonly ContextBreakdownCategory[];
 }
-
-export async function shipOarSession(
-  sessionId: string,
-  fetcher: FetchWithSession = fetchWithSession,
-): Promise<{ shipId: string }> {
-  const path = `/api/oar/sessions/${encodeURIComponent(sessionId)}/ship`;
-  const body = await responseJson(path, fetcher, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: '{}',
-  });
-  const record =
-    typeof body === 'object' && body !== null && !Array.isArray(body)
-      ? (body as Record<string, unknown>)
-      : null;
-  if (record === null || (typeof record.shipId !== 'string' && record.ok !== true)) {
-    throw new Error('Malformed OAR ship response');
-  }
-  return { shipId: typeof record.shipId === 'string' ? record.shipId : '' };
-}
