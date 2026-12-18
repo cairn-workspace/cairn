@@ -92,4 +92,4 @@ jobs:
         run: |
           pnpm --filter @cairn/shared exec vitest run src/node/shell-env.test.ts
           pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
-          pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
