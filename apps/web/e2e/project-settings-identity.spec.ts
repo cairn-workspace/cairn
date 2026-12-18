@@ -39,14 +39,14 @@ async function stubWorld(
   const stub: Stub = { patches: [] };
   let projects = initial;
   let fail = failNext;
-  await page.route('**/api/**', (route, request) => {
+  await page.route('http://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: projects }));
-  await page.route('**/api/projects/*', (route, request) => {
+  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: projects }));
+  await page.route('http://*/api/projects/*', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     const id = new URL(request.url()).pathname.split('/').pop() ?? '';
     const raw = request.postData() ?? '{}';
@@ -215,7 +215,7 @@ test('settings: the project Coordinator picker lists models of every runtime the
   page,
 }) => {
   const stub = await stubWorld(page, [localProject()]);
-  await page.route('**/api/teams/team-1/routing-settings', (route) =>
+  await page.route('http://*/api/teams/team-1/routing-settings', (route) =>
     route.fulfill({
       json: {
         rules: [
@@ -237,7 +237,7 @@ test('settings: the project Coordinator picker lists models of every runtime the
       },
     }),
   );
-  await page.route('**/api/teams/team-1/model-sources', (route) =>
+  await page.route('http://*/api/teams/team-1/model-sources', (route) =>
     route.fulfill({
       json: {
         sources: [
@@ -261,7 +261,7 @@ test('settings: the project Coordinator picker lists models of every runtime the
       },
     }),
   );
-  await page.route('**/api/teams/team-1/providers', (route) =>
+  await page.route('http://*/api/teams/team-1/providers', (route) =>
     route.fulfill({
       json: {
         presets: [],

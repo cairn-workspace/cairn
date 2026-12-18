@@ -91,7 +91,7 @@ test('the app retries unavailable tickets without starting SSE, but accepts lega
     let reply = 503;
     let requests = 0;
     let eventSources = 0;
-    await page.route('**/api/auth/stream-ticket', (route) => {
+    await page.route('http://*/api/auth/stream-ticket', (route) => {
       requests++;
       return reply === 200 ? route.continue() : route.fulfill({ status: reply });
     });

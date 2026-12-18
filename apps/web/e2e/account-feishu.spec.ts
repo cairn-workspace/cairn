@@ -11,7 +11,7 @@ for (const width of [1440, 390]) {
       page.on('request', (request) => {
         if (new URL(request.url()).pathname.includes('/feishu')) botRequests.push(request.method());
       });
-      await page.route('**/api/**', (route) => {
+      await page.route('http://*/api/**', (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/api/instance') return route.fulfill({ json: { instance: { id: 'team-1', name: 'Team', plan: 'free', createdAt: 0 }, singleUser: true } });
         if (path === '/api/user/me') return route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null, type: 'user' } });

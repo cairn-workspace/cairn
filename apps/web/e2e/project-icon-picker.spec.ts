@@ -14,19 +14,19 @@ test('the project avatar picker sets an icon that reaches the sidebar, then rese
   const patches: unknown[] = [];
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  await page.route('**/api/**', (route) =>
+  await page.route('http://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/instance', (route) =>
+  await page.route('http://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null } }),
   );
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project] }));
-  await page.route('**/api/projects/icon-project', (route, request) => {
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [project] }));
+  await page.route('http://*/api/projects/icon-project', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     const body = request.postDataJSON() as Record<string, unknown>;
     patches.push(body);

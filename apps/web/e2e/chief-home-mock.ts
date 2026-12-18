@@ -244,7 +244,7 @@ export async function mockLive(
   });
   await page.addInitScript(installConversationStreams, '__es');
   const sent: string[] = [];
-  await page.route('**/api/**', (route) => {
+  await page.route('http://*/api/**', (route) => {
     const request = route.request();
     const p = new URL(request.url()).pathname;
     const json: Json = (body, status = 200) =>

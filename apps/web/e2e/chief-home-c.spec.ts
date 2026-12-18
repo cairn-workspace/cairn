@@ -162,20 +162,20 @@ test('a failed conversation load shows Retry instead of the greeting, with no co
     activeRun: null,
   };
   let messagesFail = true;
-  await page.route('**/api/**', (route, request) => {
+  await page.route('http://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('http://*/api/instance', (route) =>
     route.fulfill({ json: { instance: { id: TEAM_ID, name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route(`**/api/teams/${TEAM_ID}/notifications`, (route) =>
+  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route(`http://*/api/teams/${TEAM_ID}/notifications`, (route) =>
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
-  await page.route('**/api/todos?*', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/teams/${TEAM_ID}/chief`, (route) =>
+  await page.route('http://*/api/todos?*', (route) => route.fulfill({ json: [] }));
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [] }));
+  await page.route(`http://*/api/teams/${TEAM_ID}/chief`, (route) =>
     route.fulfill({
       json: {
         chief: {
@@ -194,8 +194,8 @@ test('a failed conversation load shows Retry instead of the greeting, with no co
       },
     }),
   );
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route) => route.fulfill({ json: [THREAD] }));
-  await page.route(`**/api/conversations/${THREAD.id}/messages*`, (route) =>
+  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route) => route.fulfill({ json: [THREAD] }));
+  await page.route(`http://*/api/conversations/${THREAD.id}/messages*`, (route) =>
     messagesFail
       ? route.fulfill({ status: 500, json: { error: 'messages read failed' } })
       : route.fulfill({

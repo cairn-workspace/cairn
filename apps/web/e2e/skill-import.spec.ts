@@ -3,16 +3,16 @@ import { expect, type Page, test } from '@playwright/test';
 const SKILLS = '/app/resources/skills';
 
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('http://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('http://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -31,12 +31,12 @@ async function stubImport(page: Page, seed: SkillRow[] = []) {
   let importStatus = 201;
   let importError = 'skill directory deploy already exists';
   const failures = new Map<string, { status: number; error: string }>();
-  await page.route('**/api/skills*', (route, request) => {
+  await page.route('http://*/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: store });
   });
 
-  await page.route('**/api/teams/*/skills/import', (route, request) => {
+  await page.route('http://*/api/teams/*/skills/import', (route, request) => {
     importCalls.push({ url: request.url(), body: request.postDataJSON() });
     const body = request.postDataJSON() as {
       localPath?: string;
@@ -167,12 +167,12 @@ test('computer-origin skills stay collapsed below the main list, open read-only 
       computerName: 'macbook',
     },
   ]);
-  await page.route('**/api/teams/*/skills/deploy-notes', (route, request) => {
+  await page.route('http://*/api/teams/*/skills/deploy-notes', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     const rec = store.find((s) => s.id === 'deploy-notes');
     return route.fulfill({ json: { ...rec, fileNames: ['SKILL.md'] } });
   });
-  await page.route('**/api/teams/*/skills/deploy-notes/file*', (route) =>
+  await page.route('http://*/api/teams/*/skills/deploy-notes/file*', (route) =>
     route.fulfill({
       json: {
         fileName: 'SKILL.md',
@@ -254,15 +254,15 @@ test('pick from GitHub: shows connect gate when disconnected, lists repo skills 
   await stubBoot(page);
   const { importCalls } = await stubImport(page);
   let connected = false;
-  await page.route('**/api/capabilities', (route) =>
+  await page.route('http://*/api/capabilities', (route) =>
     route.fulfill({ json: { githubOAuth: true, githubDeviceInstallUrl: null } }),
   );
-  await page.route('**/api/teams/*/github/connection', (route) =>
+  await page.route('http://*/api/teams/*/github/connection', (route) =>
     route.fulfill({
       json: connected ? { connected: true, login: 'octo-user' } : { connected: false },
     }),
   );
-  await page.route('**/api/github/repos', (route) =>
+  await page.route('http://*/api/github/repos', (route) =>
     route.fulfill({
       json: {
         repos: [{ full_name: 'octo/team-skills', default_branch: 'main', private: true }],
@@ -270,7 +270,7 @@ test('pick from GitHub: shows connect gate when disconnected, lists repo skills 
       },
     }),
   );
-  await page.route('**/api/teams/*/skills/github-candidates*', (route) =>
+  await page.route('http://*/api/teams/*/skills/github-candidates*', (route) =>
     route.fulfill({
       json: {
         repo: 'octo/team-skills',

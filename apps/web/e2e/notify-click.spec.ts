@@ -141,7 +141,7 @@ function mockLiveApi(page: Page) {
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
-  return page.route('**/api/**', (route) => {
+  return page.route('http://*/api/**', (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
     if (p === '/api/auth/stream-ticket') return route.fulfill({ status: 404 });

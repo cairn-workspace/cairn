@@ -79,18 +79,18 @@ async function settledBox(target: Locator) {
 }
 
 async function stubBoot(page: Page, art: TestArt) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('http://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route(`**/api/teams/${TEAM_ID}/notifications`, (route) =>
+  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route(`http://*/api/teams/${TEAM_ID}/notifications`, (route) =>
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
   // Settled thumbnails + preview images read through this endpoint — the
   // bytes are whatever the test painted (art live-read per request).
-  await page.route('**/api/attachments/*', (route) =>
+  await page.route('http://*/api/attachments/*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'image/png',
@@ -110,11 +110,11 @@ interface GrantCall {
  *  in-flight window stays open for placeholder assertions. */
 async function deferUploads(page: Page, ext = 'png') {
   const held: Route[] = [];
-  await page.route('**/api/uploads/grant', (route, request) => {
+  await page.route('http://*/api/uploads/grant', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     held.push(route);
   });
-  await page.route('**/api/uploads/upload', (route, request) => {
+  await page.route('http://*/api/uploads/upload', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     held.push(route);
   });
@@ -178,11 +178,11 @@ const PROJECT = {
 
 async function openChief(page: Page, art: TestArt) {
   await stubBoot(page, art);
-  await page.route('**/api/todos?*', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
-  await page.route('**/api/skills?*', (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route('http://*/api/todos?*', (route) => route.fulfill({ json: [] }));
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
+  await page.route('http://*/api/skills?*', (route) => route.fulfill({ json: [] }));
+  await page.route(`http://*/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: [] }));
+  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: [] });
   });

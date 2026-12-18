@@ -187,7 +187,7 @@ test('icon-only buttons on the swept pages carry a name and a tooltip', async ({
 });
 
 test('the new-project form names every icon button and shows it on hover', async ({ page }) => {
-  await page.route('**/api/fs/pick', (route, request) => {
+  await page.route('http://*/api/fs/pick', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     return route.fulfill({
       status: 422,
@@ -195,7 +195,7 @@ test('the new-project form names every icon button and shows it on hover', async
       body: JSON.stringify({ error: 'folder picker unavailable', reason: 'unavailable' }),
     });
   });
-  await page.route('**/api/fs/list*', (route) =>
+  await page.route('http://*/api/fs/list*', (route) =>
     route.fulfill({
       json: {
         path: '/Users/e2e',

@@ -537,7 +537,7 @@ async function createWorkbenchMock(page: Page, options: ButtonMockOptions = {}) 
 
   if ((options.globalDelayMs ?? 0) > 0) {
     const waitMs = options.globalDelayMs ?? 0;
-    await page.route('**/api/**', async (route) => {
+    await page.route('http://*/api/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (delays[path] === undefined && gates[path] === undefined) {
         await delayMs(waitMs);

@@ -144,7 +144,7 @@ export async function copyFromRowTools(page: Page, block: Locator): Promise<void
 }
 
 export async function stubCoordinatorChief(page: Page, teamId: string, userId: string) {
-  await page.route(`**/api/teams/${teamId}/chief`, (route) =>
+  await page.route(`http://*/api/teams/${teamId}/chief`, (route) =>
     route.fulfill({
       json: {
         chief: {

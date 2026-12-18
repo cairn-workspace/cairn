@@ -51,12 +51,12 @@ async function expectScrollerReachesBottom(page: Page, probe: Locator, last: Loc
 const TEAM = { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null };
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
 async function stubLiveBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('http://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
 }
 
 function wireSchedule(i: number) {
@@ -83,7 +83,7 @@ function wireSchedule(i: number) {
 
 test('the schedules tab scrolls to its last row and the new schedule button (#1032)', async ({ page }) => {
   await stubLiveBoot(page);
-  await page.route('**/api/schedules*', (route) =>
+  await page.route('http://*/api/schedules*', (route) =>
     route.fulfill({ json: Array.from({ length: 30 }, (_, i) => wireSchedule(i)) }),
   );
   // The old 任务 › 定时 deep link opens 详情 › 定时 in the drawer .

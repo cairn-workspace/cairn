@@ -98,7 +98,7 @@ function mockChiefLiveApi(
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
-  return page.route('**/api/**', (route) => {
+  return page.route('http://*/api/**', (route) => {
     const p = new URL(route.request().url()).pathname;
     if (p === '/api/auth/stream-ticket') return route.fulfill({ status: 404 });
     if (p === '/api/instance') return route.fulfill(json({ instance: TEAM, singleUser: true }));

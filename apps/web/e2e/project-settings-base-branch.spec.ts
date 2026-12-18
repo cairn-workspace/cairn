@@ -13,28 +13,28 @@ test('the base branch select loads project branches and persists across reload',
   const pageErrors: string[] = [];
   let branchRequests = 0;
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  await page.route('**/api/**', (route) =>
+  await page.route('http://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/instance', (route) =>
+  await page.route('http://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({
       json: { id: 'user-1', displayName: 'Owner', avatarUrl: null },
     }),
   );
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project] }));
-  await page.route('**/api/projects/base-branch-project', (route, request) => {
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [project] }));
+  await page.route('http://*/api/projects/base-branch-project', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     const body = request.postDataJSON() as { baseBranch: string | null };
     patches.push(body);
     project = { ...project, ...body };
     return route.fulfill({ json: project });
   });
-  await page.route('**/api/projects/base-branch-project/branches', (route) => {
+  await page.route('http://*/api/projects/base-branch-project/branches', (route) => {
     branchRequests += 1;
     return route.fulfill({
       json: {
@@ -95,18 +95,18 @@ test('the base branch select shows the default branch once when the repo reports
     localPath: '/fixture/repo',
     baseBranch: 'main',
   };
-  await page.route('**/api/**', (route) =>
+  await page.route('http://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('http://*/api/teams', (route) =>
     route.fulfill({
       json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null } }),
   );
-  await page.route('**/api/bootstrap', (route) =>
+  await page.route('http://*/api/bootstrap', (route) =>
     route.fulfill({
       json: {
         user: { id: 'user-1', displayName: 'Owner', avatarUrl: null },
@@ -116,8 +116,8 @@ test('the base branch select shows the default branch once when the repo reports
       },
     }),
   );
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project] }));
-  await page.route('**/api/projects/base-branch-project/branches', (route) =>
+  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [project] }));
+  await page.route('http://*/api/projects/base-branch-project/branches', (route) =>
     route.fulfill({
       json: {
         defaultBranch: 'main',

@@ -7,18 +7,18 @@ test('a secret added from a project defaults to that project and is listed as pr
     { id: 'sec-team', teamId: 'team-1', projectId: null, name: 'NPM_TOKEN', description: null },
   ];
   const posted: unknown[] = [];
-  await page.route('**/api/**', (route) =>
+  await page.route('http://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/instance', (route) =>
+  await page.route('http://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null } }),
   );
-  await page.route('**/api/projects?*', (route) =>
+  await page.route('http://*/api/projects?*', (route) =>
     route.fulfill({
       json: [
         { id: 'proj-1', name: 'cairn', teamId: 'team-1', repoKind: 'hosted', repoName: 'cairn' },
@@ -26,7 +26,7 @@ test('a secret added from a project defaults to that project and is listed as pr
       ],
     }),
   );
-  await page.route('**/api/teams/team-1/secrets', (route, request) => {
+  await page.route('http://*/api/teams/team-1/secrets', (route, request) => {
     if (request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>;
       posted.push(body);

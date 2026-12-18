@@ -43,7 +43,7 @@ test.describe('Coordinator computer actions menu', () => {
   test('rename sends the trimmed name and closes', async ({ page }) => {
     const { panel } = await open(page);
     const patches: unknown[] = [];
-    await page.route('**/api/machines/m1', async (route) => {
+    await page.route('http://*/api/machines/m1', async (route) => {
       if (route.request().method() !== 'PATCH') return route.fallback();
       patches.push(route.request().postDataJSON());
       await route.fulfill({ json: { ...MACHINE, name: '工作室的 Mac', teamId: 't1' } });

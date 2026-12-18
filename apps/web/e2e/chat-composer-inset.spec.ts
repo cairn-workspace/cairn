@@ -48,12 +48,12 @@ async function open(page: Page, surface: Surface, activeAfterSend = false) {
     }
     return undefined;
   });
-  await page.route('**/api/uploads/grant', (route) =>
+  await page.route('http://*/api/uploads/grant', (route) =>
     route.fulfill({
       json: { uploadUrl: '/api/uploads', grant: 'g1', key: 't1/att-1.txt', attachmentId: 'att-1' },
     }),
   );
-  await page.route('**/api/uploads/upload', (route) =>
+  await page.route('http://*/api/uploads/upload', (route) =>
     route.fulfill({ json: { id: 'x', key: 'x', sizeBytes: 3 } }),
   );
   await page.goto('/app');

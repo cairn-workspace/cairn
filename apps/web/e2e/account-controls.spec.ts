@@ -64,7 +64,7 @@ test('rename live: submit sends PATCH /api/user/me, the new name survives reload
   let failPatch = false;
   const patchBodies: unknown[] = [];
   const userJson = () => ({ id: 'user-1', displayName: current, avatarUrl: null, type: 'user' });
-  await page.route('**/api/user/me', (route) => {
+  await page.route('http://*/api/user/me', (route) => {
     if (route.request().method() === 'PATCH') {
       const body = route.request().postDataJSON() as { displayName?: string };
       patchBodies.push(body);
@@ -266,7 +266,7 @@ for (const avatar of ['supplied', 'missing', 'broken']) {
     const avatarUrl = avatar === 'missing' ? null : `/avatar-${avatar}.png`;
     await page.route('**/avatar-supplied.png', (route) => route.fulfill({ path: 'public/avatar-user.png' }));
     await page.route('**/avatar-broken.png', (route) => route.fulfill({ status: 404 }));
-    await page.route('**/api/user/me', (route) => {
+    await page.route('http://*/api/user/me', (route) => {
       if (route.request().method() === 'PATCH') displayName = route.request().postDataJSON().displayName;
       return route.fulfill({ json: { id: 'user-1', displayName, avatarUrl, type: 'user' } });
     });
@@ -295,10 +295,10 @@ for (const avatar of ['supplied', 'missing', 'broken']) {
 test('settings account: section titles align with rows below and account name uses the page sans font', async ({
   page,
 }) => {
-  await page.route('**/api/user/me', (route) =>
+  await page.route('http://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: USER_NAME, avatarUrl: null, type: 'user' } }),
   );
-  await page.route('**/api/server/version', (route) =>
+  await page.route('http://*/api/server/version', (route) =>
     route.fulfill({ json: { version: '0.1.765', commit: 'abc1234' } }),
   );
   await page.goto('/app/settings/account');

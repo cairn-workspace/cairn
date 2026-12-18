@@ -276,7 +276,7 @@ test('a vendor opens its form in place, and Cancel goes back to the list', async
 
 test('ChatGPT subscription signs in in place, and Cancel goes back to the list', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
-  await page.route('**/api/teams/t1/providers/oauth/openai-codex/device', (route) =>
+  await page.route('http://*/api/teams/t1/providers/oauth/openai-codex/device', (route) =>
     route.fulfill({
       json: {
         state: 'first-run-state',
@@ -299,7 +299,7 @@ test('ChatGPT subscription signs in in place, and Cancel goes back to the list',
 test('reloading the setup page never flashes the Coordinator home', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
   await expect(page.getByTestId('first-run-add-provider')).toBeVisible();
-  await page.route('**/api/teams/t1/routing-settings', async (route) => {
+  await page.route('http://*/api/teams/t1/routing-settings', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await route.fallback();
   });
