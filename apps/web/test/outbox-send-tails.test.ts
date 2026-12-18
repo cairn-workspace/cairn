@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { EN } from '../src/i18n/en.js';
 import { describeError } from '../src/lib/error-copy.js';
 import { createProductQueryClient } from '../src/api/provider.js';

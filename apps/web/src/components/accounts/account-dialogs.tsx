@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleAlert, CircleCheck, Copy, ExternalLink } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useState } from 'react';
-import { ApiError } from '../../api/client.js';
+import { ApiError } from '../../api/api-error.js';
 import { useLiveData } from '../../api/provider.js';
 import {
   type AccountRunningSession,

@@ -1,7 +1,7 @@
 import { type DesignViewport, designPagePath } from '@cairn/shared';
 import { Code, FileWarning, Globe, Monitor, RotateCw, Smartphone, Tablet } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ApiError } from '../../api/client.js';
+import { ApiError } from '../../api/api-error.js';
 import { useDesignPageHtml } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { EmptyState } from '../../components/empty-state.js';

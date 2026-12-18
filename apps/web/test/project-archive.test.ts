@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { splitProjectsByArchive } from '../src/board/project-archive.js';
+import { splitProjectsByArchive } from '../src/board/archived-project.js';
 
 const projects = [
   { id: 'a', archivedAt: null },

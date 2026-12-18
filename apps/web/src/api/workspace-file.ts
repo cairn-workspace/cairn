@@ -1,6 +1,7 @@
 import { type WorkspaceFileResult, workspaceFileResultSchema } from '@cairn/shared';
+import { ApiError } from './api-error.js';
 import { fetchWithSession } from './auth.js';
-import { ApiError, api } from './client.js';
+import { api } from './client.js';
 
 export interface WorkspaceFileSource {
   conversationId: string;

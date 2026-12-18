@@ -1,7 +1,7 @@
 import { COORDINATOR_NOT_READY } from '@cairn/shared';
 import { toast } from '../components/ui/toaster.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
-import { ApiError } from './client.js';
+import { ApiError } from './api-error.js';
 
 export function isCoordinatorNotReady(error: unknown): boolean {
   return error instanceof ApiError && error.reason === COORDINATOR_NOT_READY;

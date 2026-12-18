@@ -1,6 +1,6 @@
 import type { ScheduleRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { mapSchedules } from '../src/api/mappers-resources.js';
 import type { ScheduleRecord as DisplaySchedule } from '../src/fixtures/records.js';
 import { EN } from '../src/i18n/en.js';

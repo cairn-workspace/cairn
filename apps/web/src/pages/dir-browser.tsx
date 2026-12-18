@@ -1,7 +1,7 @@
 import { FS_LIST_MAX_ENTRIES } from '@cairn/shared';
 import { ChevronLeft, ChevronRight, Folder, GitCommit } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useFsList, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';

@@ -1,4 +1,4 @@
-import { isArchivedProject } from './project-archive.js';
+import { isArchivedProject } from './archived-project.js';
 import {
   isWaiting,
   type Phrase,

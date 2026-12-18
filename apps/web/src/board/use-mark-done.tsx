@@ -1,6 +1,6 @@
 import { IN_PROGRESS_PHASES, todoAllowsAction } from '@cairn/shared';
 import { type ReactNode, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';

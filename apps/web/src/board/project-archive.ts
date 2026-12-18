@@ -3,15 +3,7 @@ import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { fixtureProjects, useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import type { FixtureSet } from '../fixtures/records.js';
-
-export interface ArchivableProject {
-  id: string;
-  archivedAt?: number | null | undefined;
-}
-
-export function isArchivedProject(project: ArchivableProject): boolean {
-  return project.archivedAt != null;
-}
+import { isArchivedProject } from './archived-project.js';
 
 export function useArchivedProjectIds(fixture: FixtureSet): ReadonlySet<string> {
   const { live, teamId } = useLiveData();
@@ -21,15 +13,4 @@ export function useArchivedProjectIds(fixture: FixtureSet): ReadonlySet<string> 
     const projects = live ? (data ?? []) : fixtureProjects(fixture, edits);
     return new Set(projects.filter(isArchivedProject).map((project) => project.id));
   }, [live, data, fixture, edits]);
-}
-
-export function splitProjectsByArchive<T extends ArchivableProject>(
-  projects: readonly T[],
-): { active: T[]; archived: T[] } {
-  const active: T[] = [];
-  const archived: T[] = [];
-  for (const project of projects) {
-    (isArchivedProject(project) ? archived : active).push(project);
-  }
-  return { active, archived };
 }

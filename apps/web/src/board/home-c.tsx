@@ -104,6 +104,7 @@ const tabPreload: Record<DrawerSection, (() => void) | undefined> = {
   memory: preloadMemoryPanel,
 };
 
+import { splitProjectsByArchive } from './archived-project.js';
 import {
   MAX_MESSAGE_JUMP_PAGES,
   MESSAGE_PARAM,
@@ -119,7 +120,7 @@ import {
   drawerSectionOf,
   PhoneTabs,
 } from './phone-tabs.js';
-import { splitProjectsByArchive, useArchivedProjectIds } from './project-archive.js';
+import { useArchivedProjectIds } from './project-archive.js';
 import { SetupPrompt, type SetupStep, useSetupStep } from './setup-prompt.js';
 import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {

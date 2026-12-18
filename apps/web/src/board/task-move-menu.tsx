@@ -14,7 +14,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { splitProjectsByArchive } from './project-archive.js';
+import { splitProjectsByArchive } from './archived-project.js';
 
 interface MoveTarget {
   id: string;

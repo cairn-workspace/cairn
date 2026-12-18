@@ -1,7 +1,7 @@
 import type { RouteUse, RuleFix } from '@cairn/shared';
 import { cn } from 'cn';
 import { Link, type To, useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import type { RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettingsMutations } from '../api/routing-settings.js';

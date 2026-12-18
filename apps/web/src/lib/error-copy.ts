@@ -8,7 +8,7 @@ import {
   TASK_CLOSED,
   TASK_COMPUTER_OFFLINE,
 } from '@cairn/shared';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { currentEnDict } from '../i18n/dict.js';
 import { activeLocale } from '../i18n/locale.js';
 import { type TFunc, translate } from '../i18n/translate.js';

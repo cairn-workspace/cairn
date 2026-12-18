@@ -14,16 +14,6 @@ const { mockGet, mockPost, mockPatch, mockDel } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/api/client.js', () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    reason?: string;
-    hideServerText?: boolean;
-    constructor(status: number, message: string, reason?: string) {
-      super(message);
-      this.status = status;
-      this.reason = reason;
-    }
-  },
   api: {
     get: mockGet,
     post: mockPost,

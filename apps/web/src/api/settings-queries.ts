@@ -5,7 +5,8 @@ import {
   OWNER_PASSWORD_SETTING_PATH,
   type OwnerPasswordState,
 } from '@cairn/shared';
-import { ApiError, api } from './client.js';
+import { ApiError } from './api-error.js';
+import { api } from './client.js';
 import { rpcClient, unwrapRpc } from './rpc.js';
 
 export const REMOTE_POLL_MS = 10_000;

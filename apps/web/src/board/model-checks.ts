@@ -1,6 +1,6 @@
 import type { ProviderFailure } from '@cairn/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations } from '../api/hooks.js';
 
 export type ModelCheck =

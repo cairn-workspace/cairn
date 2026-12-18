@@ -6,7 +6,7 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { AttachmentError } from '../src/api/attachments.js';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { type MessageRow, mapChief, mapChiefStream } from '../src/api/mappers.js';
 import type { OutboxEntry } from '../src/chief/outbox.js';
 import { failedOutboxForChannel } from '../src/chief/outbox.js';

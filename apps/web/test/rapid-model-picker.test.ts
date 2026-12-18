@@ -70,7 +70,7 @@ vi.mock('../src/components/ui/dialog.js', () => ({
 }));
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
-vi.mock('../src/api/client.js', () => ({ api, ApiError: class ApiError extends Error {} }));
+vi.mock('../src/api/client.js', () => ({ api }));
 vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, teamId: 'test-team' }) }));
 vi.mock('../src/components/icon-tooltip.js', () => ({
   IconTooltip: ({ trigger }: { trigger: ReactNode }) => trigger,

@@ -1,20 +1,7 @@
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { ServerUnreachableError } from '../lib/send-errors.js';
+import { ApiError } from './api-error.js';
 import { clearLegacyBrowserToken, fetchWithSession } from './auth.js';
-
-export class ApiError extends Error {
-  hideServerText = false;
-
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly reason?: string,
-    readonly data?: unknown,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
 
 type ApiRequest = { method?: string; body?: unknown; signal?: AbortSignal };
 

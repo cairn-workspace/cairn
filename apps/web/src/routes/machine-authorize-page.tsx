@@ -1,7 +1,8 @@
 import type { MachineEnrollPollResponse } from '@cairn/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { ApiError, api } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
+import { api } from '../api/client.js';
 import { useLiveData } from '../api/provider.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';

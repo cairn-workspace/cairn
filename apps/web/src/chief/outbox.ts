@@ -1,6 +1,5 @@
 import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
-import { ApiError } from '../api/client.js';
-import { onConnectionRestored } from '../api/connection-state.js';
+import { ApiError } from '../api/api-error.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { randomId } from '../lib/random-id.js';
@@ -682,9 +681,3 @@ export function keepSentKeys(
     return key === null ? item : { ...item, outboxKey: key };
   });
 }
-
-export const chiefOutbox = createOutbox({
-  store: indexedDbOutboxStore(),
-  owner: pageLockOwner(),
-  reconnect: onConnectionRestored,
-});

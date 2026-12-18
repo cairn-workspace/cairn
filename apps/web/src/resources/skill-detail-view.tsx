@@ -12,7 +12,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Folder } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations, useSkillDetail, useSkillFile } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { BackButton } from '../components/back-button.js';

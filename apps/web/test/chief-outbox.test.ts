@@ -1,6 +1,6 @@
 import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { chiefStreamRowKey } from '../src/chief/stream-row-keys.js';
 import {
   createOutbox,

@@ -1,6 +1,6 @@
 import type { MemoryRecord } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import {
   isAutoInjected,
   isMemoryTitleUnchanged,

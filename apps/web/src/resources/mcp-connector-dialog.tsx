@@ -13,7 +13,7 @@ import {
 import { cn } from 'cn';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { type ClipboardEvent, type MouseEvent, type Ref, useMemo, useRef, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations, useMachines, useProjects } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';

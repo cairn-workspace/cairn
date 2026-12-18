@@ -1,7 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
 import { toast as sonnerToast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { ApiError, api } from '../src/api/client.js';
+import { api } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { createProductQueryClient } from '../src/api/provider.js';
 import { toast, toastError } from '../src/components/ui/toaster.js';
 import { setActiveLocale } from '../src/i18n/locale.js';

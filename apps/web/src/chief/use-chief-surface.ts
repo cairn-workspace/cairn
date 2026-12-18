@@ -19,7 +19,7 @@ import {
 } from 'react';
 import { type Location, useLocation, useNavigate } from 'react-router';
 import { activityStore } from '../api/activity.js';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useConnected } from '../api/connection-state.js';
 import { isCoordinatorNotReady, toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import {
@@ -49,13 +49,13 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import type { EarlierPages } from '../oar/virtuoso-stream.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
+import { chiefOutbox } from './chief-outbox.js';
 import {
   type CoordinatorLoad,
   coordinatorLoad,
   globalCoordinatorThread,
 } from './coordinator-load.js';
 import {
-  chiefOutbox,
   failedOutboxForChannel,
   keepSentKeys,
   type OutboxEntry,

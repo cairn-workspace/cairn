@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { describeError } from '../src/lib/error-copy.js';
 
 const t = (source: string) => source;

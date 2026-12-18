@@ -3,7 +3,7 @@ import { type ComponentProps, createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
 

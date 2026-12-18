@@ -74,11 +74,11 @@ import {
 } from '../lib/route-prefetch-bus.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { defaultSettingsHref } from '../settings/settings-href.js';
+import { isArchivedProject } from './archived-project.js';
 import { projectSwitchSearch } from './conversation-params.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
-import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';

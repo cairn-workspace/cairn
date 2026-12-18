@@ -13,7 +13,7 @@ export { isDirectOAuthOrigin };
 import { Ban } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import {
   useApiMutations,
   useComposioApps,

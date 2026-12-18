@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ApiError } from '../src/api/client.js';
+import { ApiError } from '../src/api/api-error.js';
 import { createOutbox, type Deliver, type OutboxEntry } from '../src/chief/outbox.js';
 import { ServerUnreachableError } from '../src/lib/send-errors.js';
 

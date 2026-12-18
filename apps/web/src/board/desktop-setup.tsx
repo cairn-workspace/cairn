@@ -1,6 +1,6 @@
 import { type DesktopNextStep, desktopPermissionStateSchema } from '@cairn/shared';
 import { useEffect, useId, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useDesktopSetup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { CommandLine } from '../components/chat/composer-notice.js';

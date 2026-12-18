@@ -1,7 +1,7 @@
 import type { ComposioAuthorizeResponse } from '@cairn/shared';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError } from '../../api/client.js';
+import { ApiError } from '../../api/api-error.js';
 import { useApiMutations } from '../../api/hooks.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../../components/form-layout.js';
 import { Button } from '../../components/ui/button.js';

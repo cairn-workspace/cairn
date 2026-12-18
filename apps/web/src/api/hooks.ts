@@ -82,8 +82,9 @@ import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { ApiError } from './api-error.js';
 import { fetchWithSession, useAuth } from './auth.js';
-import { ApiError, api } from './client.js';
+import { api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
 import {
   globalInstructionsQueryKey,

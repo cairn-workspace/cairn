@@ -13,7 +13,7 @@ import { cn } from 'cn';
 import { ArrowUpDown, ChevronDown } from 'lucide-react';
 import { type Ref, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import {
   useApiMutations,
   useCapabilities,

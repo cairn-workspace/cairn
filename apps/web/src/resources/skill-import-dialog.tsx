@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import {
   useApiMutations,
   useCapabilities,

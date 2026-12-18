@@ -1,7 +1,7 @@
 import { secretRequestAnswerSchema } from '@cairn/shared';
 import { Ban, CircleAlert, CircleCheck, Eye, EyeOff } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations, useProjects, useSecrets } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';

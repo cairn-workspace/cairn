@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import { useApiMutations, useArchivedSkills, useMachines, useSkills } from '../api/hooks.js';
 import { mapMachines, mapSkills } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';

@@ -1,5 +1,5 @@
 import type { MemoryLayer, MemoryRecord } from '@cairn/shared';
-import { ApiError } from '../api/client.js';
+import { ApiError } from '../api/api-error.js';
 import type { TFunc } from '../i18n/translate.js';
 
 export type MemoryFileNameIssue = 'empty' | 'reserved_index' | 'invalid_path';
