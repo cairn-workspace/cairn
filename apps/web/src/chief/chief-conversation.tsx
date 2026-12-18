@@ -119,7 +119,8 @@ import {
 import { streamDividers } from './time-dividers.js';
 import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failure.js';
 
-const SCROLLER_ROOT_CLS = 'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none';
+const SCROLLER_ROOT_CLS =
+  'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]';
 const SCROLLER_CONTENT_CLS =
   '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4';
 const SCROLLER_CONTENT_IMMERSIVE_CLS = `${SCROLLER_CONTENT_CLS} [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]`;
@@ -1187,7 +1188,7 @@ export const ChiefConversation = memo(function ChiefConversation({
                 ref={setViewportRefs}
                 {...reader.viewportProps}
                 data-testid="chief-body"
-                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
+                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0"
               >
                 <MessageScrollerContent
                   ref={streamRef}

@@ -177,39 +177,38 @@ for (const mask of MASK_CASES) {
           const content = node.querySelector('[data-testid="chief-stream"]') as HTMLElement;
           content.style.paddingBottom = '600px';
         });
-        await expect
-          .poll(() =>
-            body.evaluate((node) => {
-              node.scrollTop = 300;
-              const cs = getComputedStyle(node);
-              return [
-                cs.getPropertyValue('--scroll-fade-top').trim(),
-                cs.getPropertyValue('--scroll-fade-bottom').trim(),
-                node.style.getPropertyValue('--scroll-fade-top'),
-                node.style.getPropertyValue('--scroll-fade-bottom'),
-              ];
-            }),
-          )
-          .toEqual(['24px', '0px', '', '']);
+        const edge = scope.locator('[data-slot="scroll-edge-fade"]');
+        await body.evaluate((node) => {
+          node.scrollTop = 0;
+        });
+        await expect.poll(() => edge.evaluate((node) => getComputedStyle(node).opacity)).toBe('0');
+        await body.evaluate((node) => {
+          node.scrollTop = 300;
+        });
+        await expect.poll(() => edge.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
         const read = await scope.evaluate((root) => {
           const body = root.querySelector('[data-testid="chief-body"]') as HTMLElement;
-          const style = getComputedStyle(body);
+          const edge = root.querySelector('[data-slot="scroll-edge-fade"]') as HTMLElement;
           const column = root.querySelector('[data-testid="chief-msg"]');
           const composer = root.querySelector('.chief-composer');
           if (!column || !composer) throw new Error('chat surfaces missing');
           const c = column.getBoundingClientRect();
           const k = composer.getBoundingClientRect();
+          const b = body.getBoundingClientRect();
+          const e = edge.getBoundingClientRect();
           return {
-            mask: style.maskImage,
-            hiddenTop: style.getPropertyValue('--scroll-fade-inset-top').trim(),
-            listToComposer: Math.round(k.top - body.getBoundingClientRect().bottom),
+            bodyMask: getComputedStyle(body).maskImage,
+            edge: getComputedStyle(edge).backgroundImage,
+            edgeBox: [e.top - b.top, e.height, e.left - b.left, b.right - e.right],
+            listToComposer: Math.round(k.top - b.bottom),
             left: Math.abs(c.left - k.left),
             right: Math.abs(c.right - k.right),
           };
         });
-        expect(read.mask).toContain('linear-gradient');
+        expect(read.bodyMask).toBe('none');
+        expect(read.edge).toContain('linear-gradient');
         // The list starts under the pane header, so nothing hides behind it: the fade starts at the list's top.
-        expect(read.hiddenTop).toBe('');
+        expect(read.edgeBox).toEqual([0, 24, 0, 0]);
         expect(read.listToComposer).toBe(0);
         expect(read.left).toBeLessThan(1);
         expect(read.right).toBeLessThan(1);

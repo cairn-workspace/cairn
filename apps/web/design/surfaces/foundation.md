@@ -71,7 +71,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | T10 | A one-line label truncates with an end ellipsis (`truncate`); a multi-line preview clamps at two or three lines and never above five; the full text is one click away. | M `test/design-vocabulary-rules.test.ts` (T10) |
 | T11 | A file name, branch or path cuts in the middle (`truncateMiddle`), keeping its start and extension, with the full value as its `title`. | M `test/design-vocabulary-rules.test.ts` (T11) |
 | C49 | A horizontal strip of cards or attachments snaps each item's start (`snap-x snap-mandatory`, `snap-start`); a vertical list never snaps. | M `test/design-vocabulary-rules.test.ts` (C49) |
-| C50 | A scroll area whose content continues past an edge fades that edge (`scroll-fade` utilities, `useScrollFade`) only while more content lies that way. | M `e2e/chat-composer-inset.spec.ts` |
+| C50 | A scroll area whose content continues past an edge fades that edge (`scroll-fade` utilities; the chat transcript uses `FadeScrollerViewport`'s static `scroll-edge-fade` overlay) only while more content lies that way. | M `e2e/chat-composer-inset.spec.ts` |
 | C53 | Renaming edits in place: the row becomes the field with the name selected; Enter or blur saves, Escape or an unchanged name cancels; no rename dialog. | M `e2e/sidebar-projects.spec.ts` |
 
 ## Direction

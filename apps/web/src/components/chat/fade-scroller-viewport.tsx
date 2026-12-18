@@ -7,18 +7,21 @@ type Props = React.ComponentProps<typeof MessageScrollerViewport> & {
 
 export function FadeScrollerViewport({ className, reserveEnd, ref, ...props }: Props) {
   return (
-    <MessageScrollerViewport
-      ref={ref}
-      className={[
-        'scroll-fade-top',
-        'overflow-x-hidden pointer-fine:overscroll-none',
-        reserveEnd && 'pb-(--chat-end-space)',
-        FOCUS_RING_INSET,
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      {...props}
-    />
+    <>
+      <MessageScrollerViewport
+        ref={ref}
+        className={[
+          'scroll-edge-fade-source',
+          'overflow-x-hidden pointer-fine:overscroll-none',
+          reserveEnd && 'pb-(--chat-end-space)',
+          FOCUS_RING_INSET,
+          className,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        {...props}
+      />
+      <div aria-hidden="true" data-slot="scroll-edge-fade" className="scroll-edge-fade" />
+    </>
   );
 }

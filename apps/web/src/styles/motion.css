@@ -71,16 +71,6 @@
   }
 }
 
-@keyframes scroll-fade-top-only {
-  0% {
-    --scroll-fade-top: 0px;
-  }
-  0.5%,
-  100% {
-    --scroll-fade-top: var(--scroll-fade-size-top, var(--scroll-fade-size, 28px));
-  }
-}
-
 @keyframes scroll-fade-x {
   0% {
     --scroll-fade-left: 0px;
@@ -100,11 +90,6 @@
 @supports (animation-timeline: scroll()) {
   .scroll-fade {
     animation: scroll-fade-y linear both;
-    animation-timeline: scroll(self y);
-  }
-
-  .scroll-fade-top {
-    animation: scroll-fade-top-only linear both;
     animation-timeline: scroll(self y);
   }
 
@@ -128,10 +113,6 @@
       --scroll-fade-bottom 160ms var(--ease-out-strong);
   }
 
-  .scroll-fade-top {
-    transition: --scroll-fade-top 160ms var(--ease-out-strong);
-  }
-
   .scroll-fade-h {
     transition:
       --scroll-fade-left 160ms var(--ease-out-strong),
@@ -150,16 +131,15 @@
 .scroll-fade {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;
-  --fade-from: min(var(--scroll-fade-top), var(--scroll-fade-inset-top, 0px));
   -webkit-mask-image: linear-gradient(
     to bottom,
-    transparent var(--fade-from),
-    rgb(0 0 0 / 0.05) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.15),
-    rgb(0 0 0 / 0.15) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.3),
-    rgb(0 0 0 / 0.3) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.45),
-    rgb(0 0 0 / 0.5) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.6),
-    rgb(0 0 0 / 0.7) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.75),
-    rgb(0 0 0 / 0.85) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.87),
+    transparent,
+    rgb(0 0 0 / 0.05) calc(var(--scroll-fade-top) * 0.15),
+    rgb(0 0 0 / 0.15) calc(var(--scroll-fade-top) * 0.3),
+    rgb(0 0 0 / 0.3) calc(var(--scroll-fade-top) * 0.45),
+    rgb(0 0 0 / 0.5) calc(var(--scroll-fade-top) * 0.6),
+    rgb(0 0 0 / 0.7) calc(var(--scroll-fade-top) * 0.75),
+    rgb(0 0 0 / 0.85) calc(var(--scroll-fade-top) * 0.87),
     rgb(0 0 0) var(--scroll-fade-top),
     rgb(0 0 0) calc(100% - var(--scroll-fade-bottom)),
     rgb(0 0 0 / 0.85) calc(100% - var(--scroll-fade-bottom) * 0.87),
@@ -172,13 +152,13 @@
   );
   mask-image: linear-gradient(
     to bottom,
-    transparent var(--fade-from),
-    rgb(0 0 0 / 0.05) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.15),
-    rgb(0 0 0 / 0.15) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.3),
-    rgb(0 0 0 / 0.3) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.45),
-    rgb(0 0 0 / 0.5) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.6),
-    rgb(0 0 0 / 0.7) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.75),
-    rgb(0 0 0 / 0.85) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.87),
+    transparent,
+    rgb(0 0 0 / 0.05) calc(var(--scroll-fade-top) * 0.15),
+    rgb(0 0 0 / 0.15) calc(var(--scroll-fade-top) * 0.3),
+    rgb(0 0 0 / 0.3) calc(var(--scroll-fade-top) * 0.45),
+    rgb(0 0 0 / 0.5) calc(var(--scroll-fade-top) * 0.6),
+    rgb(0 0 0 / 0.7) calc(var(--scroll-fade-top) * 0.75),
+    rgb(0 0 0 / 0.85) calc(var(--scroll-fade-top) * 0.87),
     rgb(0 0 0) var(--scroll-fade-top),
     rgb(0 0 0) calc(100% - var(--scroll-fade-bottom)),
     rgb(0 0 0 / 0.85) calc(100% - var(--scroll-fade-bottom) * 0.87),
@@ -191,34 +171,58 @@
   );
 }
 
-.scroll-fade-top {
-  --scroll-fade-top: 0px;
-  --scroll-fade-bottom: 0px;
-  --fade-from: min(var(--scroll-fade-top), var(--scroll-fade-inset-top, 0px));
-  -webkit-mask-image: linear-gradient(
+[data-slot="message-scroller"]:has(> .scroll-edge-fade) {
+  timeline-scope: --message-scroll;
+}
+
+.scroll-edge-fade-source {
+  scroll-timeline: --message-scroll y;
+}
+
+@keyframes scroll-edge-fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+.scroll-edge-fade {
+  --edge-bg: var(--scroll-fade-bg, var(--background));
+  --edge-size: var(--scroll-fade-size-top, var(--scroll-fade-size, 28px));
+  --edge-from: var(--scroll-fade-inset-top, 0px);
+  --edge-ramp: calc(var(--edge-size) - var(--edge-from));
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 1;
+  height: var(--edge-size);
+  pointer-events: none;
+  background-image: linear-gradient(
     to bottom,
-    transparent var(--fade-from),
-    rgb(0 0 0 / 0.05) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.15),
-    rgb(0 0 0 / 0.15) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.3),
-    rgb(0 0 0 / 0.3) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.45),
-    rgb(0 0 0 / 0.5) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.6),
-    rgb(0 0 0 / 0.7) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.75),
-    rgb(0 0 0 / 0.85) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.87),
-    rgb(0 0 0) var(--scroll-fade-top),
-    rgb(0 0 0) 100%
+    var(--edge-bg) var(--edge-from),
+    color-mix(in srgb, var(--edge-bg) 95%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.15),
+    color-mix(in srgb, var(--edge-bg) 85%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.3),
+    color-mix(in srgb, var(--edge-bg) 70%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.45),
+    color-mix(in srgb, var(--edge-bg) 50%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.6),
+    color-mix(in srgb, var(--edge-bg) 30%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.75),
+    color-mix(in srgb, var(--edge-bg) 15%, transparent)
+      calc(var(--edge-from) + var(--edge-ramp) * 0.87),
+    transparent var(--edge-size)
   );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent var(--fade-from),
-    rgb(0 0 0 / 0.05) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.15),
-    rgb(0 0 0 / 0.15) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.3),
-    rgb(0 0 0 / 0.3) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.45),
-    rgb(0 0 0 / 0.5) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.6),
-    rgb(0 0 0 / 0.7) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.75),
-    rgb(0 0 0 / 0.85) calc(var(--fade-from) + (var(--scroll-fade-top) - var(--fade-from)) * 0.87),
-    rgb(0 0 0) var(--scroll-fade-top),
-    rgb(0 0 0) 100%
-  );
+  opacity: 0;
+  animation: scroll-edge-fade-in linear both;
+  animation-timeline: --message-scroll;
+  animation-range: 0px var(--edge-size);
+}
+
+@supports not (animation-timeline: scroll()) {
+  .scroll-edge-fade {
+    opacity: 1;
+  }
 }
 
 .scroll-fade-h {
