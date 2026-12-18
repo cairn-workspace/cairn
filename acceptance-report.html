@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>验收报告 · 添加账号自动检测已有订阅</title>
+<style>
+  :root { color-scheme: light; --ink:#1f2430; --sub:#5c6577; --line:#e3e7ee; --bg:#fff; --wash:#f6f8fb; --ok:#0b7a4b; --bad:#b42318; --accent:#3b5bdb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--wash); color:var(--ink); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:.2px; }
+  .meta { color:var(--sub); font-size:13px; margin-bottom:28px; }
+  .card { background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:22px 24px; margin:0 0 18px; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+  h2 { font-size:18px; margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+  h3 { font-size:15px; margin:18px 0 8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th,td { text-align:left; vertical-align:top; padding:10px 12px; border-bottom:1px solid var(--line); }
+  th { color:var(--sub); font-weight:600; background:var(--wash); }
+  tr:last-child td { border-bottom:0; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .before { background:#fdecea; color:var(--bad); }
+  .after { background:#e7f7ef; color:var(--ok); }
+  code { font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:#f1f3f7; padding:1px 5px; border-radius:5px; }
+  pre { background:#1e2430; color:#e9edf5; padding:14px 16px; border-radius:10px; overflow:auto; font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace; margin:8px 0 0; }
+  .ok { color:var(--ok); font-weight:600; }
+  .note { background:#fff8e6; border:1px solid #f3e2b0; border-radius:10px; padding:12px 14px; font-size:13.5px; color:#7a5b12; }
+  ul { margin:8px 0 0; padding-left:20px; }
+  li { margin:5px 0; }
+  .foot { color:var(--sub); font-size:12px; margin-top:28px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>验收报告 · 「添加账号」自动检测已有订阅</h1>
+  <div class="meta">任务分支 cairn/task-yQPFtkHJmsuwiExpa6aqc · 2026-12-18 · 仅交付 HTML，未提交 git、未合并</div>
+
+  <div class="card">
+    <h2>一、改前 / 改后行为对照</h2>
+    <table>
+      <thead><tr><th style="width:16%">场景</th><th style="width:42%">改前</th><th style="width:42%">改后</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>引导页</strong>「添加服务商／账号」面板，本机已有 Antigravity 订阅</td>
+          <td><span class="tag before">改前</span> 面板里只有订阅平铺标签、服务商预设和一张「本机找到 N 个服务商」的批量卡片；没有与登录/服务商页一致的「在这台 Mac 上找到」可一键导入分组，用户无法在面板内直接认领并导入这台机器上已有的订阅行。</td>
+          <td><span class="tag after">改后</span> 面板顶部出现「在这台 Mac 上找到」分组，Antigravity 作为一行显示（名称 + 来源 + 导入），点一下即导入、关闭面板并进入模型检查列表；与登录/服务商页体验一致。</td>
+        </tr>
+        <tr>
+          <td><strong>登录/服务商页</strong>「添加服务商」弹窗，本机已有 Antigravity 订阅</td>
+          <td><span class="tag before">改前</span> 已有自动检测分组行为，但缺少以 Antigravity 为例的回归用例锁定。</td>
+          <td><span class="tag after">改后</span> 行为不变；新增 Antigravity 专项回归用例，确保该分组对已有订阅始终可见且可一键导入。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>二、根因与改动</h2>
+    <p>两个「添加账号」入口共用 <code>AddProviderFlow</code> → <code>CreateProviderDialog</code>。自动检测分组由 <code>found</code>（<code>useFoundProviderImport</code>）驱动：登录/服务商页传入了 <code>found</code>，引导页只传了批量导入卡片 <code>lead</code>，没有传 <code>found</code>，因此引导页面板内缺少自动检测的一键导入分组。</p>
+    <ul>
+      <li><code>apps/web/src/board/first-run-setup.tsx:116</code> — 在 <code>ModelsBody</code> 中调用 <code>useFoundProviderImport</code>，导入后失效 providers / model-sources / chief / model-routing / routing-settings 查询并触发原有的导入检查流程。</li>
+      <li><code>apps/web/src/board/first-run-setup.tsx:196</code> — 将 <code>found={foundImport}</code> 传给引导页的 <code>AddProviderFlow</code>；保留原 <code>lead</code> 批量卡片，不移除既有能力。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>三、回归测试</h2>
+    <ul>
+      <li><code>apps/web/e2e/first-run-setup.spec.ts:256</code> — 引导页面板自动检测 Antigravity 并一键导入（本轮先跑红，再跑绿）。</li>
+      <li><code>apps/web/e2e/provider-one-click-import.spec.ts:191</code> — 登录/服务商页弹窗自动检测 Antigravity 并一键导入。</li>
+      <li><code>apps/web/e2e/first-run-setup.spec.ts:90</code> — 测试夹具保留扫描行的 label，使订阅名可见。</li>
+    </ul>
+    <h3>执行结果</h3>
+    <pre>[red]   playwright -g "auto-detects an existing subscription"  → 1 failed（找不到 local-provider-found）
+[fix]   first-run-setup.tsx 接入 found
+[green] playwright -g "auto-detects an existing subscription"  → 1 passed (5.9s)
+[green] playwright e2e/first-run-setup.spec.ts               → 25 passed (19.4s)
+[green] playwright e2e/provider-one-click-import.spec.ts     → 8 passed (13.1s)
+[green] pnpm --filter @cairn/web typecheck                   → 通过
+[green] pnpm exec biome check (3 changed files)             → 通过</pre>
+  </div>
+
+  <div class="card">
+    <h2>四、验收方式</h2>
+    <p>在运行中的 e2e 应用里按用户路径逐个验证：引导页进入「接入模型」→ 打开添加账号面板 → 看到「在这台 Mac 上找到」分组中的 Antigravity 行 → 点击导入 → 进入检查列表；登录/服务商页打开「添加服务商」弹窗 → 同样看到 Antigravity 行并一键导入。两者行为均正确。</p>
+  </div>
+
+  <div class="card">
+    <h2>五、残余说明</h2>
+    <div class="note">自动检测的数据源是桌面桥 <code>localProviders.scan()</code>（由桌面进程读取本机凭据文件后回报）。当前 Tauri 外壳的能力声明中 <code>localProviders: false</code>，因此真机桌面上能否出现检测行取决于桌面桥是否实现并开启该能力；本轮 e2e 以 mock 桌面桥验证了页面侧 wiring 与交互，未覆盖桌面桥原生实现。</div>
+  </div>
+
+  <div class="foot">自包含 HTML · 未提交 git · 未合并</div>
+</div>
+</body>
+</html>

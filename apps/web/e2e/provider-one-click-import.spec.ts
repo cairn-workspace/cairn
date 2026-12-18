@@ -188,6 +188,30 @@ test('Add provider lists the found providers first and one click imports and tes
   await expect(dialog.getByTestId('local-provider-import-deepseek')).toBeVisible();
 });
 
+test('Add provider auto-detects an existing subscription such as Antigravity on this computer', async ({
+  page,
+}) => {
+  const state = world({
+    found: [
+      {
+        providerId: 'antigravity',
+        label: 'Antigravity',
+        state: 'ready',
+        source: 'opencode',
+      },
+    ],
+  });
+  await open(page, state);
+  const dialog = await openAddProvider(page);
+  const group = dialog.locator('[data-testid="local-provider-found"]');
+  await expect(group).toBeVisible();
+  const row = group.getByTestId('local-provider-import-antigravity');
+  await expect(row).toContainText('Antigravity');
+  await row.click();
+  await expect.poll(() => state.imports).toEqual([['antigravity']]);
+  await expect(dialog).toBeHidden();
+});
+
 test('an existing provider shows Update key, replaces it, and reports the real failure', async ({
   page,
 }) => {

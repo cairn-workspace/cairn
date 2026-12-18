@@ -87,7 +87,7 @@ async function open(page: Page, world: World, path = '/app') {
           },
         },
       });
-    }, found.map(({ providerId, state }) => ({ providerId, state, label: providerId })));
+    }, found.map(({ providerId, state, label }) => ({ providerId, state, label: label ?? providerId })));
   }
   await mockLive(
     page,
@@ -251,6 +251,25 @@ test('without a provider, step 1 lists the providers on the page, and Claude Pro
   await expect(page).toHaveURL(/\/app(\?|$)/);
   await picker.locator('[data-preset-id="claude-subscription"]').click();
   await expect(page.getByRole('dialog', { name: '添加 Claude 账号' })).toBeVisible();
+});
+
+test('the Add account picker auto-detects an existing subscription such as Antigravity on this computer', async ({
+  page,
+}) => {
+  const world: World = {
+    ...fresh(),
+    bound: false,
+    local: [{ providerId: 'antigravity', state: 'ready', label: 'Antigravity' }],
+  };
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  const group = picker.getByTestId('local-provider-found');
+  await expect(group).toBeVisible();
+  await expect(group.locator('legend')).toHaveText('在这台 Mac 上找到');
+  const row = group.getByTestId('local-provider-import-antigravity');
+  await expect(row).toContainText('Antigravity');
+  await row.click();
+  await expect.poll(() => world.created?.map((c) => c.providerId)).toEqual(['antigravity']);
 });
 
 test('the provider list starts below the language switch', async ({ page }) => {
