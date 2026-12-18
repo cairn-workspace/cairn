@@ -1,9 +1,15 @@
-import type { MachineCapabilities, ModelSource } from '@cairn/shared';
+import type {
+  MachineCapabilities,
+  ModelSource,
+  RoutingRuleRecord,
+  TeamRoutingSettings,
+} from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
+import { buildRoleMatrixRows } from '../src/api/model-routing.js';
 import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
 import { modelGroupName } from '../src/components/model-select-core.js';
 import type { MachineRow } from '../src/fixtures/records.js';
@@ -125,5 +131,58 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
     expect(html).toContain('需要解锁钥匙串');
     expect(html).toContain('title="run claude login"');
     expect(html).toContain('title="security unlock-keychain"');
+  });
+
+  test('buildRoleMatrixRows marks available ACP routing rules as healthy without false replacement warning', () => {
+    const options = toModelOptions([
+      {
+        runtime: 'acp',
+        provider: 'acp:doubao',
+        providerLabel: '豆包 (Doubao)',
+        installed: true,
+        runnable: true,
+        hostname: 'mbp',
+        machineId: 'm-1',
+        models: [
+          {
+            id: 'doubao-seed-2.0',
+            name: 'Doubao Seed 2.0',
+            thinkingLevels: ['low', 'medium', 'high'],
+            thinkingDefault: 'medium',
+          },
+        ],
+      },
+    ]);
+    const rule: RoutingRuleRecord = {
+      id: 'rule-coordinator-acp',
+      teamId: 't-1',
+      use: 'coordinator',
+      provider: 'acp:doubao',
+      modelId: 'doubao-seed-2.0',
+      thinkingLevel: null,
+      machineId: null,
+      requiredCapabilities: null,
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const settings: TeamRoutingSettings = {
+      rules: [rule],
+      policies: [],
+      ruleIssues: [],
+    };
+
+    const availableRows = buildRoleMatrixRows({ settings, targets: [], options });
+    expect(availableRows).toHaveLength(1);
+    expect(availableRows[0]).toMatchObject({
+      use: 'coordinator',
+      unavailable: false,
+      suggestedReplacement: null,
+    });
+    expect(availableRows[0]?.matchedOption?.modelId).toBe('doubao-seed-2.0');
+
+    const missingRows = buildRoleMatrixRows({ settings, targets: [], options: [] });
+    expect(missingRows).toHaveLength(1);
+    expect(missingRows[0]?.unavailable).toBe(true);
   });
 });
