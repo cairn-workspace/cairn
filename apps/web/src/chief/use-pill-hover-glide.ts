@@ -11,6 +11,7 @@ export type PillZone = 'model' | 'meter';
 
 export interface PillIndicatorState {
   left: number;
+  right: number;
   top: number;
   width: number;
   height: number;
@@ -20,6 +21,7 @@ export interface PillIndicatorState {
 
 const INITIAL_INDICATOR: PillIndicatorState = {
   left: 0,
+  right: 0,
   top: 0,
   width: 0,
   height: 0,
@@ -36,15 +38,19 @@ function zoneFromTarget(target: EventTarget | null): PillZone | null {
 function measureZone(
   track: HTMLDivElement | null,
   zone: PillZone | null,
-): { left: number; top: number; width: number; height: number } | null {
+): { left: number; right: number; top: number; width: number; height: number } | null {
   if (track === null || zone === null) return null;
   const el = track.querySelector<HTMLElement>(`[data-pill-zone="${zone}"]`);
-  if (el === null || el.offsetWidth === 0 || el.offsetHeight === 0) return null;
+  if (el === null) return null;
+  const trackRect = track.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  if (elRect.width === 0 || elRect.height === 0) return null;
   return {
-    left: el.offsetLeft,
-    top: el.offsetTop,
-    width: el.offsetWidth,
-    height: el.offsetHeight,
+    left: Math.max(0, elRect.left - trackRect.left),
+    right: Math.max(0, trackRect.right - elRect.right),
+    top: Math.max(0, elRect.top - trackRect.top),
+    width: elRect.width,
+    height: elRect.height,
   };
 }
 
@@ -90,9 +96,7 @@ export function usePillHoverGlide(
     if (activeZone === null) {
       prevZoneRef.current = null;
       wasVisibleRef.current = false;
-      setIndicator((prev) =>
-        prev.visible || prev.glide ? { ...prev, visible: false, glide: false } : prev,
-      );
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
       return;
     }
     const rect = measureZone(trackRef.current, activeZone);
@@ -100,9 +104,7 @@ export function usePillHoverGlide(
       prevZoneRef.current = null;
       wasVisibleRef.current = false;
       setHoveredZone((prev) => (prev === activeZone ? null : prev));
-      setIndicator((prev) =>
-        prev.visible || prev.glide ? { ...prev, visible: false, glide: false } : prev,
-      );
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
       return;
     }
     const glide =
@@ -123,19 +125,18 @@ export function usePillHoverGlide(
         prevZoneRef.current = null;
         wasVisibleRef.current = false;
         setHoveredZone(null);
-        setIndicator((prev) =>
-          prev.visible || prev.glide ? { ...prev, visible: false, glide: false } : prev,
-        );
+        setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         return;
       }
       setIndicator((prev) =>
         prev.visible &&
-        prev.left === rect.left &&
-        prev.top === rect.top &&
-        prev.width === rect.width &&
-        prev.height === rect.height
+        Math.abs(prev.left - rect.left) < 0.05 &&
+        Math.abs(prev.right - rect.right) < 0.05 &&
+        Math.abs(prev.top - rect.top) < 0.05 &&
+        Math.abs(prev.width - rect.width) < 0.05 &&
+        Math.abs(prev.height - rect.height) < 0.05
           ? prev
-          : { ...rect, visible: true, glide: prev.visible ? prev.glide : false },
+          : { ...rect, visible: true, glide: false },
       );
     };
     const observer = new ResizeObserver(syncRect);

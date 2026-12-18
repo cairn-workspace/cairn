@@ -57,6 +57,58 @@ test('while the Coordinator thinks, every looping animation moves only transform
     ),
   );
   expect(widestLoopingLayer).toBeLessThanOrEqual(WEBKIT_WHOLE_LAYER_PX / RETINA_AT_200_PERCENT_ZOOM);
+
+  const shimmerState = await page.evaluate(() => {
+    const act = document.querySelector('[data-slot="live-activity"]');
+    const band = act?.querySelector('.shimmer-band');
+    const sweep = band?.querySelector('.shimmer-sweep');
+    if (act == null || band == null || sweep == null) return null;
+    const actRect = act.getBoundingClientRect();
+    const bandRect = band.getBoundingClientRect();
+    return {
+      bandAnim: getComputedStyle(band).animationName,
+      bandTf: getComputedStyle(band).transform,
+      beforeAnim: getComputedStyle(band, '::before').animationName,
+      beforeTf: getComputedStyle(band, '::before').transform,
+      sweepAnim: getComputedStyle(sweep).animationName,
+      deltaX: Math.abs(bandRect.left - actRect.left),
+      deltaY: Math.abs(bandRect.top - actRect.top),
+    };
+  });
+  expect(shimmerState).not.toBeNull();
+  expect(shimmerState?.bandAnim).toBe('none');
+  expect(shimmerState?.bandTf).toBe('none');
+  expect(shimmerState?.beforeAnim).toBe('none');
+  expect(shimmerState?.beforeTf).toBe('none');
+  expect(shimmerState?.sweepAnim).toBe('shimmer-band-sweep');
+  expect(shimmerState?.deltaX ?? 99).toBeLessThanOrEqual(0.5);
+  expect(shimmerState?.deltaY ?? 99).toBeLessThanOrEqual(0.5);
+
+  const liveUpdateAlignment = await page.evaluate(async () => {
+    const dotsEl = document.querySelector('[data-testid="typing-dots"]');
+    const act = dotsEl?.querySelector('[data-slot="live-activity"]');
+    const band = act?.querySelector('.shimmer-band');
+    if (dotsEl == null || act == null || band == null) return null;
+    if (act.firstChild != null) act.firstChild.textContent = 'Waiting for the model…';
+    band.setAttribute('data-text', 'Waiting for the model…');
+    const elapsed = document.createElement('span');
+    elapsed.setAttribute('data-slot', 'live-elapsed');
+    elapsed.textContent = '· 7s';
+    dotsEl.appendChild(elapsed);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const actRect = act.getBoundingClientRect();
+    const bandRect = band.getBoundingClientRect();
+    return {
+      beforeTf: getComputedStyle(band, '::before').transform,
+      deltaX: Math.abs(bandRect.left - actRect.left),
+      deltaY: Math.abs(bandRect.top - actRect.top),
+      deltaW: Math.abs(bandRect.width - actRect.width),
+    };
+  });
+  expect(liveUpdateAlignment?.beforeTf).toBe('none');
+  expect(liveUpdateAlignment?.deltaX ?? 99).toBeLessThanOrEqual(0.5);
+  expect(liveUpdateAlignment?.deltaY ?? 99).toBeLessThanOrEqual(0.5);
+  expect(liveUpdateAlignment?.deltaW ?? 99).toBeLessThanOrEqual(0.5);
 });
 
 test('looping animations pause while the window is in the background and resume on focus', async ({ page }) => {

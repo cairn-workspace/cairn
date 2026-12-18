@@ -10,7 +10,11 @@ export function ShimmerText({
   return (
     <span className={cn(active && 'shimmer-text', className)} {...props}>
       {children}
-      {active && <span aria-hidden="true" className="shimmer-band" data-text={children} />}
+      {active && (
+        <span aria-hidden="true" className="shimmer-band" data-text={children}>
+          <span className="shimmer-sweep" />
+        </span>
+      )}
     </span>
   );
 }

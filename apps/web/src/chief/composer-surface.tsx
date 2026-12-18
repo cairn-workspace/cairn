@@ -457,18 +457,23 @@ export const ComposerSurface = memo(function ComposerSurface({
               data-engaged={pillGlide.engaged ? 'true' : undefined}
               data-open={pillGlide.isOpen ? 'true' : undefined}
               {...pillGlide.bind}
-              className="relative inline-flex h-7 min-w-0 max-w-[clamp(7rem,calc(100cqi-17rem),26rem)] shrink items-center gap-0.5 rounded-full p-0.5"
+              className="relative inline-flex h-7 min-w-0 max-w-[clamp(7rem,calc(100cqi-17rem),26rem)] shrink items-center gap-0.5 overflow-hidden rounded-full p-0.5"
             >
               <span
                 aria-hidden="true"
                 data-slot="composer-pill-indicator"
                 data-visible={pillGlide.indicator.visible ? 'true' : 'false'}
                 data-glide={pillGlide.indicator.glide ? 'true' : 'false'}
-                style={{
-                  width: `${pillGlide.indicator.width}px`,
-                  height: `${pillGlide.indicator.height}px`,
-                  transform: `translate3d(${pillGlide.indicator.left}px, ${pillGlide.indicator.top}px, 0)`,
-                }}
+                style={
+                  pillGlide.indicator.height > 0
+                    ? {
+                        left: `${pillGlide.indicator.left}px`,
+                        right: `${pillGlide.indicator.right}px`,
+                        top: `${pillGlide.indicator.top}px`,
+                        height: `${pillGlide.indicator.height}px`,
+                      }
+                    : { width: 0, height: 0 }
+                }
               />
               {modelParts.chip}
               {modelParts.chip !== null && showMeter && (

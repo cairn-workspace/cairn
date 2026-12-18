@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import type { ChiefContextUsage } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
 import type { OarContextBreakdown } from '../oar/api.js';
 
 export const MOCK_CONTEXT_PERCENT = 5;
@@ -14,8 +15,10 @@ export const CONTEXT_PERCENT_SHOW_THRESHOLD = 75;
 export const METER_BTN_CLS =
   'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
 
-const METER_PILL_BTN_CLS =
-  'relative z-1 h-6 min-w-6 flex-none border-0 bg-transparent cursor-default rounded-full text-caption font-medium tabular-nums text-(--text-secondary) hover:bg-transparent hover:text-foreground dark:hover:bg-transparent dark:hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground';
+const METER_PILL_BTN_CLS = cn(
+  FOCUS_RING_INSET,
+  'relative z-1 h-6 min-w-6 flex-none border-0 bg-transparent cursor-default rounded-full text-caption font-medium tabular-nums text-(--text-secondary) hover:bg-transparent hover:text-foreground dark:hover:bg-transparent dark:hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground',
+);
 
 const VIEW = 24;
 const STROKE = 3;
@@ -275,7 +278,7 @@ export function ContextMeterRing({
   const trigger = (
     <Button
       variant="ghost"
-      size="icon"
+      size={inPill ? 'icon-xs' : 'icon'}
       type="button"
       aria-label={lines.join(', ')}
       aria-busy={loading}
