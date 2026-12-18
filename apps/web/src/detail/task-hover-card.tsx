@@ -1,15 +1,27 @@
 import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, Terminal } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useModelCatalog } from '../api/conversation-model.js';
 import { useMachines, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { ProjectAvatar } from '../board/project-avatar.js';
 import { relativeTime } from '../board/rel-time.js';
 import { taskExecutionDisplay } from '../chief/task-execution-display.js';
+import { MachineIdentityContext } from '../components/machine-identity-context.js';
 import { MachineIcon, useMachineNameOf } from '../components/machine-label.js';
 import { ModelIdentity } from '../components/model-identity.js';
+import { TaskGlyph } from '../components/task-glyph.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { Separator } from '../components/ui/separator.js';
 import { ShimmerText } from '../components/ui/shimmer-text.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
@@ -20,18 +32,31 @@ import { taskStatus } from '../phase.js';
 const COLD_DELAY = 200;
 const WARM_WINDOW = 600;
 const CLICK_COOLDOWN = 450;
+const SCROLL_COOLDOWN = 220;
 const hoverCards: {
   open: number;
   lastClosedAt: number;
   suppressUntil: number;
   active: (() => void) | null;
-} = { open: 0, lastClosedAt: 0, suppressUntil: 0, active: null };
+  pending: (() => void) | null;
+} = { open: 0, lastClosedAt: 0, suppressUntil: 0, active: null, pending: null };
+
+export function dismissTaskHoverCard(): void {
+  hoverCards.pending?.();
+  hoverCards.active?.();
+  hoverCards.lastClosedAt = 0;
+}
 
 export function createWarmHoverCardController(setOpen: (open: boolean) => void) {
   let shown = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const hide = (recordWarm = true) => {
+  const clearPending = () => {
     clearTimeout(timer);
+    timer = undefined;
+    if (hoverCards.pending === clearPending) hoverCards.pending = null;
+  };
+  const hide = (recordWarm = true) => {
+    clearPending();
     if (!shown) return;
     shown = false;
     hoverCards.open = Math.max(0, hoverCards.open - 1);
@@ -40,44 +65,65 @@ export function createWarmHoverCardController(setOpen: (open: boolean) => void) 
     setOpen(false);
   };
   const closeOnClick = () => {
+    hoverCards.pending?.();
     hoverCards.suppressUntil = Date.now() + CLICK_COOLDOWN;
     if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
     hide(false);
     hoverCards.lastClosedAt = 0;
   };
+  const onScroll = () => {
+    hoverCards.pending?.();
+    hoverCards.suppressUntil = Date.now() + SCROLL_COOLDOWN;
+    hide(false);
+    hoverCards.lastClosedAt = 0;
+  };
   const show = () => {
+    clearPending();
     if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
     shown = true;
     hoverCards.open += 1;
     hoverCards.active = hide;
     setOpen(true);
   };
-  const onOpenChange = (next: boolean, details?: { reason?: string; cancel?: () => void }) => {
+  const onOpenChange = (
+    next: boolean,
+    details?: { reason?: string; cancel?: () => void; allowPropagation?: () => void },
+  ) => {
     if (details?.reason === 'trigger-press') {
       details.cancel?.();
       closeOnClick();
       return;
     }
-    if (!next) return hide();
+    if (!next) {
+      if (details?.reason === 'escape-key') details.allowPropagation?.();
+      return hide();
+    }
     if (Date.now() < hoverCards.suppressUntil) {
       details?.cancel?.();
       return;
     }
     if (shown) return;
     const warm = hoverCards.open > 0 || Date.now() - hoverCards.lastClosedAt < WARM_WINDOW;
-    clearTimeout(timer);
+    clearPending();
     if (warm) show();
-    else timer = setTimeout(show, COLD_DELAY);
+    else {
+      hoverCards.pending = clearPending;
+      timer = setTimeout(show, COLD_DELAY);
+    }
   };
   return {
     onOpenChange,
-    onPointerLeave: () => clearTimeout(timer),
+    onPointerLeave: () => {
+      clearPending();
+      if (shown) hide(true);
+    },
     onClick: closeOnClick,
+    onScroll,
     dispose: () => hide(false),
   };
 }
 
-export function useWarmHoverCard() {
+export function useWarmHoverCard(triggerRef?: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
   const controllerRef = useRef<ReturnType<typeof createWarmHoverCardController> | null>(null);
   if (controllerRef.current === null) {
@@ -85,6 +131,23 @@ export function useWarmHoverCard() {
   }
   const controller = controllerRef.current;
   useEffect(() => controller.dispose, [controller]);
+  useEffect(() => {
+    if (!open) return;
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (
+        triggerRef?.current != null &&
+        target instanceof Node &&
+        target !== document &&
+        !target.contains(triggerRef.current)
+      ) {
+        return;
+      }
+      controller.onScroll();
+    };
+    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    return () => window.removeEventListener('scroll', handleScroll, { capture: true });
+  }, [open, controller, triggerRef]);
   return {
     root: { open, onOpenChange: controller.onOpenChange },
     onPointerLeave: controller.onPointerLeave,
@@ -111,34 +174,51 @@ function staggerStyle(index: number): CSSProperties {
   return { '--stagger': index } as CSSProperties;
 }
 
+export interface TaskHoverCardData {
+  label: string;
+  phase?: Phase | undefined;
+  phaseAt?: number | undefined;
+  now?: number | undefined;
+  ageText?: string | undefined;
+  projectId?: string | undefined;
+  projectName?: string | undefined;
+  execution?: TodoExecution | undefined;
+  failureCause?: string | undefined;
+  waitingOn?: TodoWaitingOn | undefined;
+  waitNotice?: string | null | undefined;
+  statusLabel?: string | undefined;
+  statusTone?: StatusTone | undefined;
+  statusGlyph?: ReactNode | undefined;
+  actionLabel?: string | undefined;
+}
+
 export function TaskHoverCardBody({
   label,
   phase,
   phaseAt,
+  now,
+  ageText,
   projectId,
+  projectName,
   execution,
   failureCause,
   waitingOn,
-  waitNotice,
+  waitNotice = null,
+  statusLabel,
+  statusTone,
   statusGlyph,
-}: {
-  label: string;
-  phase?: Phase | undefined;
-  phaseAt?: number | undefined;
-  projectId?: string | undefined;
-  execution?: TodoExecution | undefined;
-  failureCause?: string | undefined;
-  waitingOn?: TodoWaitingOn | undefined;
-  waitNotice: string | null;
-  statusGlyph: ReactNode;
-}) {
+  actionLabel,
+}: TaskHoverCardData) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const { options: catalog } = useModelCatalog(true);
-  const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
+  const liveProject = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (p) => p.id === projectId,
   );
-  const machines = useMachines(teamId, live).data ?? [];
+  const resolvedProjectName = liveProject?.name ?? projectName ?? null;
+  const liveMachines = useMachines(teamId, live).data ?? [];
+  const contextMachines = useContext(MachineIdentityContext);
+  const machines = liveMachines.length > 0 ? liveMachines : contextMachines;
   const machineNameOf = useMachineNameOf();
 
   const exec = taskExecutionDisplay(execution, catalog);
@@ -149,10 +229,19 @@ export function TaskHoverCardBody({
       ? machineNameOf(machineId, waitingOn?.waitingFor?.name ?? '')
       : (waitingOn?.waitingFor?.name ?? '');
   const machineName = machine?.displayName ?? (fallbackName !== '' ? fallbackName : null);
-  const age = relativeTime(phaseAt, Date.now(), t);
+  const age = phaseAt !== undefined ? relativeTime(phaseAt, now ?? Date.now(), t) : (ageText ?? '');
 
-  const status = phase === undefined ? null : taskStatus(phase);
-  const running = phase === 'planning' || phase === 'building';
+  const baseStatus = phase === undefined ? null : taskStatus(phase);
+  const resolvedTone = statusTone ?? baseStatus?.tone ?? null;
+  const resolvedWord = statusLabel ?? (baseStatus !== null ? t(baseStatus.word) : null);
+  const resolvedGlyph =
+    statusGlyph !== undefined
+      ? statusGlyph
+      : phase !== undefined
+        ? <TaskGlyph phase={phase} className="size-3.5 shrink-0" />
+        : null;
+  const running =
+    statusTone !== undefined ? statusTone === 'running' : phase === 'planning' || phase === 'building';
   const callout =
     phase === 'failed' && failureCause !== undefined
       ? {
@@ -218,19 +307,19 @@ export function TaskHoverCardBody({
       ),
     });
   }
-  if (project !== undefined) {
+  if (resolvedProjectName !== null) {
     rows.push({
       slot: 'project',
       label: t('项目'),
-      value: project.name,
+      value: resolvedProjectName,
       content: (
         <>
           <ProjectAvatar
-            name={project.name}
-            icon={project.icon}
+            name={resolvedProjectName}
+            icon={liveProject?.icon}
             className="size-3.5 [&_svg]:size-3.5"
           />
-          <span className="min-w-0 truncate text-content-secondary">{project.name}</span>
+          <span className="min-w-0 truncate text-content-secondary">{resolvedProjectName}</span>
         </>
       ),
     });
@@ -245,17 +334,17 @@ export function TaskHoverCardBody({
         style={staggerStyle(stagger++)}
         className="flex items-center justify-between gap-2"
       >
-        {status !== null ? (
+        {resolvedTone !== null && resolvedWord !== null ? (
           <span
             data-slot="task-ref-status"
             className={cn(
               'inline-flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-caption font-medium',
-              STATUS_BADGE_TONE[status.tone],
+              STATUS_BADGE_TONE[resolvedTone],
             )}
           >
-            {statusGlyph}
+            {resolvedGlyph}
             <ShimmerText active={running} className="truncate leading-none">
-              {t(status.word)}
+              {resolvedWord}
             </ShimmerText>
           </span>
         ) : (
@@ -315,10 +404,72 @@ export function TaskHoverCardBody({
       >
         <Separator className="bg-border-subtle" />
         <div className="flex items-center justify-between text-caption text-content-secondary">
-          <span>{t('打开任务')}</span>
+          <span>{actionLabel ?? t('打开任务')}</span>
           <ChevronRight aria-hidden="true" className="size-3.5 text-content-faint" />
         </div>
       </div>
     </>
+  );
+}
+
+export function TaskHoverCard({
+  card,
+  trigger,
+  children,
+  side = 'top',
+  align = 'start',
+  sideOffset = 6,
+  collisionPadding = 12,
+  nativeButton = true,
+  role,
+  testId,
+  contentClassName,
+}: {
+  card: TaskHoverCardData;
+  trigger: ReactElement<Record<string, unknown>>;
+  children: ReactNode;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  align?: 'start' | 'center' | 'end';
+  sideOffset?: number;
+  collisionPadding?: number;
+  nativeButton?: boolean;
+  role?: string;
+  testId?: string;
+  contentClassName?: string;
+}) {
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const hover = useWarmHoverCard(triggerRef);
+
+  return (
+    <Popover {...hover.root}>
+      <PopoverTrigger
+        ref={triggerRef}
+        openOnHover
+        delay={0}
+        closeDelay={0}
+        nativeButton={nativeButton}
+        {...(role !== undefined ? { role } : {})}
+        onClick={hover.onClick}
+        onPointerLeave={hover.onPointerLeave}
+        render={trigger}
+      >
+        {children}
+      </PopoverTrigger>
+      <PopoverContent
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
+        positionerClassName="pointer-events-none"
+        data-testid={testId}
+        data-task-hover-card=""
+        className={cn(
+          'pointer-events-none w-80 max-w-[calc(100vw-24px)] gap-2 p-3',
+          contentClassName,
+        )}
+      >
+        {hover.root.open && <TaskHoverCardBody {...card} />}
+      </PopoverContent>
+    </Popover>
   );
 }

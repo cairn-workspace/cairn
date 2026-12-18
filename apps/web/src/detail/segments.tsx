@@ -1,7 +1,7 @@
 import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
 import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
-import { createContext, Fragment, type ReactNode, useContext, useRef } from 'react';
+import { createContext, Fragment, type ReactNode, useContext } from 'react';
 import { Link } from 'react-router';
 import { useModelCatalog } from '../api/conversation-model.js';
 import { OpenFileContext } from '../board/file-pane.js';
@@ -11,16 +11,15 @@ import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
-import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
-import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { TaskGlyph } from '../components/task-glyph.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { citationLabel } from '../lib/truncate-middle.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
-import { type EndPhase, isEndPhase, taskStatus } from '../phase.js';
+import { taskStatus } from '../phase.js';
 import { AttachmentChip } from './attachment-chip.js';
-import { TaskHoverCardBody, useWarmHoverCard } from './task-hover-card.js';
+import { TaskHoverCard } from './task-hover-card.js';
 import {
   WorkspaceFileImage,
   WorkspaceFileLink,
@@ -255,56 +254,7 @@ export function taskStatusInk(phase: Phase): string {
   return TONE_INK[taskStatus(phase).tone];
 }
 
-const QUIET_GLYPH = 'text-content-secondary';
-const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
-const RUN_GLYPH = { glyph: 'working', ink: 'text-tint-working-ink' } as const;
-
-const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, { glyph: GlyphKind; ink: string }> = {
-  todo: { glyph: 'todo', ink: QUIET_GLYPH },
-  queued: { glyph: 'todo', ink: QUIET_GLYPH },
-  planning: RUN_GLYPH,
-  building: RUN_GLYPH,
-  confirm: WAIT_GLYPH,
-  needs_input: WAIT_GLYPH,
-  waiting_merge: WAIT_GLYPH,
-};
-
-const taskGlyphOf = (phase: Phase) =>
-  isEndPhase(phase) ? taskStatus(phase) : IN_FLIGHT_GLYPH[phase];
-
-export function TaskGlyph({
-  phase,
-  label,
-  className,
-}: {
-  phase: Phase;
-  label?: string;
-  className?: string;
-}) {
-  const { glyph, ink } = taskGlyphOf(phase);
-  const sealed = useJustSealed(phase);
-  return (
-    <StatusGlyph
-      kind={glyph}
-      {...(label === undefined ? {} : { label })}
-      className={cn('size-3.5 transition-colors duration-(--dur-fast)', ink, className)}
-      draw={sealed}
-    />
-  );
-}
-
-const SEAL_MS = 1500;
-
-function useJustSealed(phase: Phase): boolean {
-  const seen = useRef(phase);
-  const sealedAt = useRef<number | null>(null);
-  const done = phase === 'done';
-  if (seen.current !== phase) {
-    sealedAt.current = done && seen.current !== 'done' ? Date.now() : null;
-    seen.current = phase;
-  }
-  return done && sealedAt.current !== null && Date.now() - sealedAt.current < SEAL_MS;
-}
+export { TaskGlyph };
 
 export function useStartsAfter(todoId: string, phase: Phase | undefined): string | undefined {
   const { t } = useI18n();
@@ -371,7 +321,6 @@ export function TaskWord({
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
-  const card = useWarmHoverCard();
   const waitNotice =
     startsAfter ??
     (glance?.waitingOn?.on === 'machine'
@@ -389,88 +338,66 @@ export function TaskWord({
   ].filter((line): line is string => line !== null);
   const showInlineStatus = displayPhase !== undefined && INLINE_STATUS_PHASES.has(displayPhase);
   return (
-    <Popover {...card.root}>
-      <PopoverTrigger
-        openOnHover
-        delay={0}
-        nativeButton={false}
-        role="link"
-        render={
-          <Link
-            to={href}
-            data-phase={displayPhase}
-            data-slot="task-mention"
-            data-testid="task-mention"
-            data-hl={signal.hovered ? '' : undefined}
-            aria-label={lines.join(t('，'))}
-            className={gluedAfter ? TASK_WORD_GLUED_CLS : TASK_WORD_CLS}
-            onClick={(event) => {
-              card.onClick();
-              openTaskClick(event);
-            }}
-            onPointerEnter={() => hoverTaskRef(todoId)}
-            onPointerLeave={() => {
-              card.onPointerLeave();
-              leaveTaskRef(todoId);
-            }}
-            onFocus={() => hoverTaskRef(todoId)}
-            onBlur={() => leaveTaskRef(todoId)}
-          />
-        }
-      >
-        {displayPhase !== undefined && (
-          <TaskGlyph
-            phase={displayPhase}
-            label={t(taskStatus(displayPhase).word)}
-            className="shrink-0"
-          />
-        )}
-        <span className="min-w-0 truncate">{label}</span>
-        {showInlineStatus && (
-          <span
-            data-slot="task-mention-status"
-            className={cn('shrink-0 text-caption font-normal', taskStatusInk(displayPhase))}
-          >
-            {t(taskStatus(displayPhase).word)}
-          </span>
-        )}
-        {unread && (
-          <span
-            role="img"
-            aria-label={t('有新动态')}
-            data-slot="task-mention-unread"
-            className="size-1.5 flex-none rounded-full bg-(--card-button)"
-          />
-        )}
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={6}
-        collisionPadding={12}
-        data-testid="task-mention-tip"
-        data-task-hover-card=""
-        className="w-80 gap-2 p-3"
-      >
-        {card.root.open && (
-          <TaskHoverCardBody
-            label={label}
-            phase={displayPhase}
-            phaseAt={glance?.phaseAt}
-            projectId={glance?.projectId}
-            execution={glance?.execution}
-            failureCause={glance?.failureCause}
-            waitingOn={glance?.waitingOn}
-            waitNotice={waitNotice}
-            statusGlyph={
-              displayPhase !== undefined ? (
-                <TaskGlyph phase={displayPhase} className="size-3.5 shrink-0" />
-              ) : null
-            }
-          />
-        )}
-      </PopoverContent>
-    </Popover>
+    <TaskHoverCard
+      side="top"
+      align="start"
+      sideOffset={6}
+      collisionPadding={12}
+      nativeButton={false}
+      role="link"
+      testId="task-mention-tip"
+      card={{
+        label,
+        phase: displayPhase,
+        phaseAt: glance?.phaseAt,
+        projectId: glance?.projectId,
+        execution: glance?.execution,
+        failureCause: glance?.failureCause,
+        waitingOn: glance?.waitingOn,
+        waitNotice,
+      }}
+      trigger={
+        <Link
+          to={href}
+          data-phase={displayPhase}
+          data-slot="task-mention"
+          data-testid="task-mention"
+          data-hl={signal.hovered ? '' : undefined}
+          aria-label={lines.join(t('，'))}
+          className={gluedAfter ? TASK_WORD_GLUED_CLS : TASK_WORD_CLS}
+          onClick={openTaskClick}
+          onPointerEnter={() => hoverTaskRef(todoId)}
+          onPointerLeave={() => leaveTaskRef(todoId)}
+          onFocus={() => hoverTaskRef(todoId)}
+          onBlur={() => leaveTaskRef(todoId)}
+        />
+      }
+    >
+      {displayPhase !== undefined && (
+        <TaskGlyph
+          phase={displayPhase}
+          label={t(taskStatus(displayPhase).word)}
+          className="shrink-0"
+        />
+      )}
+      <span className="min-w-0 truncate">{label}</span>
+      {showInlineStatus && (
+        <span
+          data-slot="task-mention-status"
+          className={cn('shrink-0 text-caption font-normal', taskStatusInk(displayPhase))}
+        >
+          {t(taskStatus(displayPhase).word)}
+        </span>
+      )}
+      {unread && (
+        <span
+          role="img"
+          aria-label={t('有新动态')}
+          data-slot="task-mention-unread"
+          className="size-1.5 flex-none rounded-full bg-(--card-button)"
+        />
+      )}
+    </TaskHoverCard>
   );
 }
 
