@@ -59,14 +59,14 @@ test('failed section renders status icon (no checkbox), 1-click archive with Und
       .map((item) => taskEntry(item)),
   });
 
-  await page.route('http://*/api/tasks**', async (route) => {
+  await page.route('{http,https}://*/api/tasks**', async (route) => {
     const entries = currentTodos()
       .filter((item) => item.section != null)
       .map((item) => taskEntry(item));
     await route.fulfill({ json: { entries } });
   });
 
-  await page.route('http://*/api/todos/*/archive', async (route) => {
+  await page.route('{http,https}://*/api/todos/*/archive', async (route) => {
     const url = new URL(route.request().url());
     const id = url.pathname.split('/')[3] ?? '';
     archived.add(id);
@@ -74,7 +74,7 @@ test('failed section renders status icon (no checkbox), 1-click archive with Und
     await route.fulfill({ json: found });
   });
 
-  await page.route('http://*/api/todos/*/unarchive', async (route) => {
+  await page.route('{http,https}://*/api/todos/*/unarchive', async (route) => {
     const url = new URL(route.request().url());
     const id = url.pathname.split('/')[3] ?? '';
     archived.delete(id);

@@ -11,12 +11,12 @@ async function stubWorld(
 ) {
   let archivedAt: number | null = null;
   const calls: string[] = [];
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
   const project = () => ({
     id: PROJECT_ID,
     name: 'archive-probe',
@@ -24,8 +24,8 @@ async function stubWorld(
     archivedAt,
     ...extra,
   });
-  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: [project()] }));
-  await page.route(`http://*/api/projects/${PROJECT_ID}/*archive`, (route, request) => {
+  await page.route('{http,https}://*/api/projects?*', (route) => route.fulfill({ json: [project()] }));
+  await page.route(`{http,https}://*/api/projects/${PROJECT_ID}/*archive`, (route, request) => {
     const action = new URL(request.url()).pathname.split('/').pop() ?? '';
     calls.push(action);
     archivedAt = action === 'archive' ? 1 : null;
@@ -108,8 +108,8 @@ test('while projects load, both sections show the loading state and no archive c
   page,
 }) => {
   await mockLive(page, { threads: [], messages: [], todos: [] });
-  await page.route('http://*/api/projects?**', () => undefined);
-  await page.route('http://*/api/projects', () => undefined);
+  await page.route('{http,https}://*/api/projects?**', () => undefined);
+  await page.route('{http,https}://*/api/projects', () => undefined);
   for (const tab of ['general', 'memory']) {
     await page.goto(`/app/project/p-loading/settings?tab=${tab}`);
     await expect(page.getByTestId('project-loading')).toBeVisible();

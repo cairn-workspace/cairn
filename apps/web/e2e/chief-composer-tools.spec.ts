@@ -50,25 +50,25 @@ const PROJECT = {
 /** Boot face: teams / user me carry the teamId, every other GET 500s.
  *  page.route matches in reverse registration order — catch-all first. */
 async function stubBoot(page: Page) {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route(`http://*/api/teams/${TEAM_ID}/notifications`, (route) =>
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/notifications`, (route) =>
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
 }
 
 async function stubMentionSources(page: Page, projects: object[] = [PROJECT]) {
-  await page.route('http://*/api/todos?*', (route) => route.fulfill({ json: [WIRE_CARD] }));
-  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: projects }));
-  await page.route('http://*/api/skills?*', (route) => route.fulfill({ json: SKILLS }));
-  await page.route(`http://*/api/teams/${TEAM_ID}/machines`, (route) =>
+  await page.route('{http,https}://*/api/todos?*', (route) => route.fulfill({ json: [WIRE_CARD] }));
+  await page.route('{http,https}://*/api/projects?*', (route) => route.fulfill({ json: projects }));
+  await page.route('{http,https}://*/api/skills?*', (route) => route.fulfill({ json: SKILLS }));
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/machines`, (route) =>
     route.fulfill({ json: [{ id: 'machine-1', name: 'studioMac' }] }),
   );
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: [] });
   });
@@ -104,7 +104,7 @@ interface GrantCall {
 
 async function stubUploads(page: Page) {
   const state: { grants: GrantCall[]; uploads: number } = { grants: [], uploads: 0 };
-  await page.route('http://*/api/uploads/grant', (route, request) => {
+  await page.route('{http,https}://*/api/uploads/grant', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     state.grants.push(JSON.parse(request.postData() ?? '{}') as GrantCall);
     const n = state.grants.length;
@@ -117,7 +117,7 @@ async function stubUploads(page: Page) {
       },
     });
   });
-  await page.route('http://*/api/uploads/upload', (route, request) => {
+  await page.route('{http,https}://*/api/uploads/upload', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     state.uploads += 1;
     return route.fulfill({ json: { id: 'x', key: 'x', sizeBytes: 3 } });
@@ -132,8 +132,8 @@ async function deferUploads(page: Page) {
     if (request.method() !== 'POST') return route.fallback();
     held.push(route);
   };
-  await page.route('http://*/api/uploads/grant', hold);
-  await page.route('http://*/api/uploads/upload', hold);
+  await page.route('{http,https}://*/api/uploads/grant', hold);
+  await page.route('{http,https}://*/api/uploads/upload', hold);
   let n = 0;
   return {
     held,
@@ -183,7 +183,7 @@ async function setCaret(page: Page, selector: string, caret: number) {
 /** Count the chief send POSTs (fresh-thread route). */
 async function countChiefSends(page: Page) {
   const sent: string[] = [];
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     sent.push((JSON.parse(request.postData() ?? '{}') as { content?: string }).content ?? '');
     return route.fulfill({
@@ -382,10 +382,10 @@ const CHIEF_AGENT = {
 async function openChiefThread(page: Page) {
   await stubBoot(page);
   await stubMentionSources(page);
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route) =>
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route) =>
     route.fulfill({ json: [THREAD] }),
   );
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief`, (route) =>
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief`, (route) =>
     route.fulfill({
       json: {
         chief: {
@@ -404,7 +404,7 @@ async function openChiefThread(page: Page) {
       },
     }),
   );
-  await page.route('http://*/api/conversations/chief-bbb/messages', (route) =>
+  await page.route('{http,https}://*/api/conversations/chief-bbb/messages', (route) =>
     route.fulfill({
       json: {
         messages: [
@@ -474,10 +474,10 @@ test('C15: stored [#n](todo:<id>) in Coordinator transcript still renders as tas
 }) => {
   await stubBoot(page);
   await stubMentionSources(page);
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief/threads`, (route) =>
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route) =>
     route.fulfill({ json: [THREAD] }),
   );
-  await page.route(`http://*/api/teams/${TEAM_ID}/chief`, (route) =>
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief`, (route) =>
     route.fulfill({
       json: {
         chief: {
@@ -496,7 +496,7 @@ test('C15: stored [#n](todo:<id>) in Coordinator transcript still renders as tas
       },
     }),
   );
-  await page.route('http://*/api/conversations/chief-bbb/messages', (route) =>
+  await page.route('{http,https}://*/api/conversations/chief-bbb/messages', (route) =>
     route.fulfill({
       json: {
         messages: [

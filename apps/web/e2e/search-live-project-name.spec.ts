@@ -46,13 +46,13 @@ const WIRE_TASKS = [
 ];
 
 async function stubLiveBoot(page: Page) {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route('http://*/api/todos?*', (route) => route.fulfill({ json: WIRE_TASKS }));
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/todos?*', (route) => route.fulfill({ json: WIRE_TASKS }));
 }
 
 /** Holds every GET /api/search until release(); answers with the server
@@ -73,7 +73,7 @@ function holdSearch(page: Page) {
   });
   return {
     install: () =>
-      page.route('http://*/api/search?*', (route) => {
+      page.route('{http,https}://*/api/search?*', (route) => {
         held.push({ q: new URL(route.request().url()).searchParams.get('q') ?? '', route });
       }),
     queries: () => held.map((h) => h.q),
@@ -102,7 +102,7 @@ test('live, projects loaded: pre-response rows carry each todo’s own project',
   page,
 }) => {
   await stubLiveBoot(page);
-  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: PROJECTS }));
+  await page.route('{http,https}://*/api/projects?*', (route) => route.fulfill({ json: PROJECTS }));
   const search = holdSearch(page);
   await search.install();
 

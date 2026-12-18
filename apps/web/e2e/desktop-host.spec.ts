@@ -375,7 +375,7 @@ test('on the sign-in gate, 切回本机 opens the 更换主机 confirm: the clic
   page,
 }) => {
   await fakeShell(page);
-  await page.route('http://*/api/**', (route) => route.fulfill({ status: 401, body: '' }));
+  await page.route('{http,https}://*/api/**', (route) => route.fulfill({ status: 401, body: '' }));
   await page.goto('/app');
   const gate = page.getByTestId('password-sign-in-gate');
   const way = gate.getByRole('button', { name: '切回本机' });
@@ -501,7 +501,7 @@ async function newHostStandIns(page: Page, answers: MoveAnswer[]) {
       body: JSON.stringify({ token: NEW_HOST_TOKEN, deviceId: 'dev-1', environmentId: 'env-studio' }),
     });
   });
-  await page.route('http://*/api/server/host-migration/move', async (route) => {
+  await page.route('{http,https}://*/api/server/host-migration/move', async (route) => {
     moves.push(route.request().postDataJSON());
     const answer = answers[Math.min(moves.length, answers.length) - 1] ?? {
       status: 500,
@@ -554,7 +554,7 @@ test('from this computer to a new host by its pairing link, pairing and the data
   const held = new Promise<void>((done) => {
     release = done;
   });
-  await page.route('http://*/api/server/host-migration/move', async (route) => {
+  await page.route('{http,https}://*/api/server/host-migration/move', async (route) => {
     await held;
     await route.fallback();
   });

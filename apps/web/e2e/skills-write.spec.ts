@@ -3,16 +3,16 @@ import { expect, type Page, test } from '@playwright/test';
 const SKILLS = '/app/resources/skills';
 
 async function stubBoot(page: Page) {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -28,11 +28,11 @@ async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
   const store = [...seed];
   const files = new Map<string, Map<string, string>>();
   const calls: { method: string; url: string; body?: unknown }[] = [];
-  await page.route('http://*/api/skills*', (route, request) => {
+  await page.route('{http,https}://*/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: store });
   });
-  await page.route('http://*/api/skills?*', async (route, request) => {
+  await page.route('{http,https}://*/api/skills?*', async (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     const body = request.postDataJSON() as {
       name: string;
@@ -59,7 +59,7 @@ async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
     );
     return route.fulfill({ status: 201, json: rec });
   });
-  await page.route('http://*/api/teams/*/skills/*/file*', (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*/file*', (route, request) => {
     const url = new URL(request.url());
     const sid = decodeURIComponent(url.pathname.split('/skills/')[1]?.split('/')[0] ?? '');
     const fileName = url.searchParams.get('fileName') ?? 'SKILL.md';
@@ -69,7 +69,7 @@ async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
     }
     return route.fulfill({ json: { fileName, content } });
   });
-  await page.route('http://*/api/teams/*/skills/*', async (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*', async (route, request) => {
     const sid = decodeURIComponent(
       request.url().split('/skills/')[1]?.split('?')[0]?.replace(/\/$/, '') ?? '',
     );
@@ -234,7 +234,7 @@ test('live edit prefetch reads 404: 3rd-level view shows error block, hides edit
   await stubSkillStore(page, [
     { id: 'ghost', teamId: 'team-1', name: 'ghost', description: '刚被删' },
   ]);
-  await page.route('http://*/api/skills*', (route, request) => {
+  await page.route('{http,https}://*/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     lists.push(1);
     return route.fulfill({

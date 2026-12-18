@@ -55,28 +55,28 @@ async function stub(page: Page, opts: { lockStatus?: number; restoreStatus?: num
   ];
   const locks: { id: string; locked: boolean }[] = [];
   const restores: string[] = [];
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
-  await page.route('http://*/api/skills*', (route, request) => {
+  await page.route('{http,https}://*/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: skills });
   });
-  await page.route('http://*/api/teams/*/skills/*/file*', (route) =>
+  await page.route('{http,https}://*/api/teams/*/skills/*/file*', (route) =>
     route.fulfill({
       json: { fileName: 'SKILL.md', content: '---\nname: s\ndescription: d\n---\n\n步骤\n' },
     }),
   );
-  await page.route('http://*/api/teams/*/skills/*', (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     const id = decodeURIComponent(request.url().split('/skills/')[1]?.split('?')[0] ?? '');
     const found = skills.find((skill) => skill.id === id);
@@ -84,8 +84,8 @@ async function stub(page: Page, opts: { lockStatus?: number; restoreStatus?: num
       ? route.fulfill({ status: 404, json: { error: `skill ${id} not found` } })
       : route.fulfill({ json: { ...found, fileNames: ['SKILL.md'] } });
   });
-  await page.route('http://*/api/teams/*/archived-skills', (route) => route.fulfill({ json: archived }));
-  await page.route('http://*/api/teams/*/skills/*/lock', async (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/archived-skills', (route) => route.fulfill({ json: archived }));
+  await page.route('{http,https}://*/api/teams/*/skills/*/lock', async (route, request) => {
     const id = decodeURIComponent(request.url().split('/skills/')[1]?.split('/lock')[0] ?? '');
     const body = request.postDataJSON() as { locked: boolean };
     locks.push({ id, locked: body.locked });
@@ -96,7 +96,7 @@ async function stub(page: Page, opts: { lockStatus?: number; restoreStatus?: num
     if (row) row.lifecycle.locked = body.locked;
     return route.fulfill({ json: { id, locked: body.locked } });
   });
-  await page.route('http://*/api/teams/*/archived-skills/*/restore', (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/archived-skills/*/restore', (route, request) => {
     const id = decodeURIComponent(
       request.url().split('/archived-skills/')[1]?.split('/restore')[0] ?? '',
     );

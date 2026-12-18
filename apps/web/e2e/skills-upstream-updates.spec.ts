@@ -4,16 +4,16 @@ const SKILLS = '/app/resources/skills';
 const COMMIT = '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b';
 
 async function stubBoot(page: Page) {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -51,26 +51,26 @@ async function stubImportedSkills(page: Page) {
   const store = [pdf, notes, legacy];
   const refreshBodies: unknown[] = [];
   let checks = 0;
-  await page.route('http://*/api/skills*', (route, request) =>
+  await page.route('{http,https}://*/api/skills*', (route, request) =>
     request.method() === 'GET' ? route.fulfill({ json: store }) : route.fallback(),
   );
-  await page.route('http://*/api/teams/*/skills/check-updates', (route) => {
+  await page.route('{http,https}://*/api/teams/*/skills/check-updates', (route) => {
     checks += 1;
     return route.fulfill({ json: store });
   });
-  await page.route('http://*/api/teams/*/skills/*/file*', (route) =>
+  await page.route('{http,https}://*/api/teams/*/skills/*/file*', (route) =>
     route.fulfill({
       json: { fileName: 'SKILL.md', content: '---\nname: pdf\ndescription: 读取与生成 PDF\n---\n\n步骤\n' },
     }),
   );
-  await page.route('http://*/api/teams/*/skills/*/refresh', (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*/refresh', (route, request) => {
     refreshBodies.push(request.postDataJSON());
     const sid = decodeURIComponent(request.url().split('/skills/')[1]?.split('/')[0] ?? '');
     const rec = store.find((s) => s.id === sid) ?? pdf;
     rec.source = { ...rec.source, updateAvailable: false, modified: false, localChangesUnknown: false };
     return route.fulfill({ json: rec });
   });
-  await page.route('http://*/api/teams/*/skills/*', (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     const sid = decodeURIComponent(request.url().split('/skills/')[1]?.split('?')[0] ?? '');
     const rec = store.find((s) => s.id === sid);

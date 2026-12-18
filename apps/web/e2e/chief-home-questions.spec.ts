@@ -946,7 +946,7 @@ test('text typed while the conversation loads stays in the composer when the car
   const loadGate = new Promise<void>((resolve) => {
     releaseLoad = resolve;
   });
-  await page.route('http://*/api/**', async (route, request) => {
+  await page.route('{http,https}://*/api/**', async (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     await loadGate;
     return route.fallback();
@@ -974,10 +974,10 @@ test('a question that arrives while you write leaves the composer text and its u
   const state = structuredClone(NONE);
   await mockLive(page, state, answerRoute(state, answered));
   const held: Route[] = [];
-  await page.route('http://*/api/uploads/grant', (route) => {
+  await page.route('{http,https}://*/api/uploads/grant', (route) => {
     held.push(route);
   });
-  await page.route('http://*/api/uploads/upload', (route) => {
+  await page.route('{http,https}://*/api/uploads/upload', (route) => {
     held.push(route);
   });
   const release = releaseHeld(held, 'late');

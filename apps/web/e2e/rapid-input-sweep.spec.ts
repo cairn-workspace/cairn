@@ -12,7 +12,7 @@ const HAND_DRIFT_PX = 6;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function slowNetwork(page: Page) {
-  await page.route('http://*/api/**', async (route) => {
+  await page.route('{http,https}://*/api/**', async (route) => {
     await pause(SLOW_API_MS);
     await route.fallback();
   });

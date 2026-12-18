@@ -191,7 +191,7 @@ test('the artifact panel shows images fitted and a quiet download state for othe
 });
 
 test('a text file that fails to load shows the error state with retry', async ({ page }) => {
-  await page.route('http://*/api/attachments/**', (route) =>
+  await page.route('{http,https}://*/api/attachments/**', (route) =>
     route.fulfill({ status: 500, body: 'boom' }),
   );
   await page.goto(
@@ -392,7 +392,7 @@ test('composer tiles: uploading pulses without a progress bar and failed keeps a
 test('dropping files on the conversation highlights the composer and uploads them', async ({
   page,
 }) => {
-  await page.route('http://*/api/uploads/grant', (route) =>
+  await page.route('{http,https}://*/api/uploads/grant', (route) =>
     route.fulfill({
       json: {
         uploadUrl: '/api/uploads',
@@ -402,7 +402,7 @@ test('dropping files on the conversation highlights the composer and uploads the
       },
     }),
   );
-  await page.route('http://*/api/uploads/upload', (route) =>
+  await page.route('{http,https}://*/api/uploads/upload', (route) =>
     route.fulfill({ status: 201, json: { id: 'att-drop', key: 'team-files/att-drop.txt' } }),
   );
   await page.goto('/app?scenario=chief-files');
@@ -428,7 +428,7 @@ test('dropping files on the conversation highlights the composer and uploads the
 test('a failed drop upload leaves an error tile and a toast, and keeps the draft', async ({
   page,
 }) => {
-  await page.route('http://*/api/uploads/grant', (route) =>
+  await page.route('{http,https}://*/api/uploads/grant', (route) =>
     route.fulfill({ status: 500, json: { error: 'boom' } }),
   );
   await page.goto('/app?scenario=chief-files');

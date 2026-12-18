@@ -23,7 +23,7 @@ const CONCLUSIONS = [
 ];
 
 async function delayEveryApi(page: Page) {
-  await page.route('http://*/api/**', async (route) => {
+  await page.route('{http,https}://*/api/**', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
     await route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }).catch(() => undefined);
   });
@@ -78,7 +78,7 @@ for (const path of [
 }
 
 test('results panel shows loaded todos while the schedules query is still pending', async ({ page }) => {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/stream')) return route.abort();
     if (request.method() !== 'GET') return route.fallback();
@@ -143,7 +143,7 @@ test('home: text typed while loading is still in the composer after loading, and
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('http://*/api/**', async (route, request) => {
+  await page.route('{http,https}://*/api/**', async (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     await gate;
     return route.fallback();

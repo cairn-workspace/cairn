@@ -13,27 +13,27 @@ const SLACK = {
 
 test('IM: a connected Slack workspace is one row, and deleting it asks first', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
-  await page.route('http://*/api/teams/team-1/im/connections', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
     route.fulfill({ json: { connections: [SLACK] } }),
   );
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
   const deletes: string[] = [];
-  await page.route('http://*/api/teams/team-1/im/connections/conn-sl', (route, request) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/connections/conn-sl', (route, request) => {
     if (request.method() !== 'DELETE') return route.fallback();
     deletes.push(request.url());
     return route.fulfill({ status: 204, body: '' });
@@ -76,24 +76,24 @@ test.describe('IM InfoTip on touch device at 390px', () => {
     page,
   }) => {
     await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-    await page.route('http://*/api/**', (route, request) =>
+    await page.route('{http,https}://*/api/**', (route, request) =>
       request.method() === 'GET'
         ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
         : route.fallback(),
     );
-    await page.route('http://*/api/instance', (route) =>
+    await page.route('{http,https}://*/api/instance', (route) =>
       route.fulfill({
         json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
       }),
     );
-    await page.route('http://*/api/user/me', (route) =>
+    await page.route('{http,https}://*/api/user/me', (route) =>
       route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
     );
-    await page.route('http://*/api/teams/team-1/machines', (route) => route.fulfill({ json: [] }));
-    await page.route('http://*/api/teams/team-1/im/connections', (route) =>
+    await page.route('{http,https}://*/api/teams/team-1/machines', (route) => route.fulfill({ json: [] }));
+    await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
       route.fulfill({ json: { connections: [] } }),
     );
-    await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+    await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
       route.fulfill({ json: { requests: [] } }),
     );
 
@@ -120,24 +120,24 @@ test('IM: im-platforms keeps single heading and InfoTip across loading and error
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
-  await page.route('http://*/api/teams/team-1/machines', (route) => route.fulfill({ json: [] }));
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/machines', (route) => route.fulfill({ json: [] }));
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
-  await page.route('http://*/api/teams/team-1/im/connections', async (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/connections', async (route) => {
     await new Promise((r) => setTimeout(r, 120));
     await route.fulfill({ status: 500, json: { error: 'boom' } });
   });
@@ -154,23 +154,23 @@ test('IM: the Slack connect dialog opens with the App-Level Token field focused'
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
-  await page.route('http://*/api/teams/team-1/im/connections', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
     route.fulfill({ json: { connections: [] } }),
   );
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
 
@@ -195,17 +195,17 @@ test('IM: degraded connections show Reconnect and expired WeChat shows Rescan', 
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
   const connections = [
@@ -240,14 +240,14 @@ test('IM: degraded connections show Reconnect and expired WeChat shows Rescan', 
       createdAt: 2,
     },
   ];
-  await page.route('http://*/api/teams/team-1/im/connections', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
     route.fulfill({ json: { connections } }),
   );
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
   const reconnects: string[] = [];
-  await page.route('http://*/api/teams/team-1/im/connections/*/reconnect', (route, request) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/connections/*/reconnect', (route, request) => {
     reconnects.push(request.url());
     return route.fulfill({ json: { connection: { ...connections[0], status: 'connecting' } } });
   });
@@ -268,17 +268,17 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
   const connections = [
@@ -309,19 +309,19 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
       createdAt: 2,
     },
   ];
-  await page.route('http://*/api/teams/team-1/im/connections', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
     route.fulfill({ json: { connections } }),
   );
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
   const reconnects: string[] = [];
   const deletes: string[] = [];
-  await page.route('http://*/api/teams/team-1/im/connections/*/reconnect', (route, request) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/connections/*/reconnect', (route, request) => {
     reconnects.push(request.url());
     return route.fulfill({ json: { connection: { ...connections[0], status: 'connecting' } } });
   });
-  await page.route('http://*/api/teams/team-1/im/connections/conn-sl-ready', (route, request) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/connections/conn-sl-ready', (route, request) => {
     if (request.method() === 'DELETE') deletes.push(request.url());
     return route.fallback();
   });
@@ -353,21 +353,21 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
 test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
   let approved = false;
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({
       json: {
         requests: approved
@@ -389,7 +389,7 @@ test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', as
     }),
   );
   const approvals: string[] = [];
-  await page.route('http://*/api/teams/team-1/im/pairing-requests/pair-im-1/approve', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests/pair-im-1/approve', (route) => {
     approvals.push('pair-im-1');
     approved = true;
     return route.fulfill({
@@ -433,22 +433,22 @@ test('IM pairing banner refreshes and clears immediately when approval fails wit
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.route('http://*/api/**', (route, request) =>
+  await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
   let expired = false;
   let fetches = 0;
-  await page.route('http://*/api/teams/team-1/im/pairing-requests', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) => {
     fetches += 1;
     return route.fulfill({
       json: {
@@ -470,7 +470,7 @@ test('IM pairing banner refreshes and clears immediately when approval fails wit
       },
     });
   });
-  await page.route('http://*/api/teams/team-1/im/pairing-requests/pair-expired-1/approve', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests/pair-expired-1/approve', (route) => {
     expired = true;
     return route.fulfill({ status: 410, json: { error: 'pairing request expired' } });
   });

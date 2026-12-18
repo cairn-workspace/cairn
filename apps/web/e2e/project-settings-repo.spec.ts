@@ -33,15 +33,15 @@ interface Stub {
 async function stubWorld(page: Page, initial: WireProject[]): Promise<Stub> {
   const stub: Stub = { patches: [] };
   let projects = initial;
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('http://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
 
-  await page.route('http://*/api/projects?*', (route) => route.fulfill({ json: projects }));
-  await page.route('http://*/api/projects/*', (route, request) => {
+  await page.route('{http,https}://*/api/projects?*', (route) => route.fulfill({ json: projects }));
+  await page.route('{http,https}://*/api/projects/*', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     const url = new URL(request.url());
     const targetId = url.pathname.split('/').at(-1) ?? PROJECT_ID;
@@ -152,7 +152,7 @@ test('settings: a local project names the runner its folder is on under the path
     localProject('proj-local-gone', 'm-retired'),
     localProject('proj-local-none'),
   ]);
-  await page.route(`http://*/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: RUNNERS }));
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: RUNNERS }));
 
   await page.goto('/app/project/proj-local-host/settings');
   await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();

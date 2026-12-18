@@ -30,16 +30,16 @@ test('empty state points at Import and New, names no directory, and offers `新�
 });
 
 async function stubBoot(page: Page) {
-  await page.route('http://*/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('http://*/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('http://*/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -47,7 +47,7 @@ async function stubBoot(page: Page) {
 test('live list consumes GET /api/skills (wire shape unchanged after the server switched sources)', async ({ page }) => {
   await stubBoot(page);
   const hits: string[] = [];
-  await page.route('http://*/api/skills*', (route) => {
+  await page.route('{http,https}://*/api/skills*', (route) => {
     hits.push(route.request().url());
     return route.fulfill({
       json: [
@@ -76,7 +76,7 @@ test('regression #486/#494: skills list reachable by wheel, scrollbar hugs the p
     name: `skill-${String(i).padStart(2, '0')}`,
     description: `回归行 ${i}`,
   }));
-  await page.route('http://*/api/skills*', (route) => route.fulfill({ json: rows }));
+  await page.route('{http,https}://*/api/skills*', (route) => route.fulfill({ json: rows }));
   await page.goto(SKILLS);
   await expect(page.getByTestId('resource-row')).toHaveCount(rows.length);
 
