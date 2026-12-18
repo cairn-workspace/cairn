@@ -37,6 +37,12 @@
       "apps/daemon/scripts/**",
       "apps/daemon/package.json",
       "apps/daemon/tsconfig.json",
+      "apps/native/src/**",
+      "apps/native/test/**/*.ts",
+      "apps/native/scripts/**",
+      "apps/native/gate/**",
+      "!apps/native/src/**/*.gen.ts",
+      "!apps/native/src/.nsh",
       "apps/tauri/package.json",
       "apps/tauri/scripts/**",
       "apps/tauri/src-tauri/tauri.conf.json",
@@ -140,6 +146,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["apps/native/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useNodejsImportProtocol": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["apps/web/src/components/providers/provider-panel.tsx"],
       "linter": {
