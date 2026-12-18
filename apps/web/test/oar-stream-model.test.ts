@@ -453,6 +453,33 @@ describe('displayItemOfStreamRecord', () => {
 });
 
 describe('coalesceStreamDisplayItems', () => {
+  it('never renders a half-written HAND_BACK tag while the reply streams in', () => {
+    const own = '已修好。';
+    const frames = (full: string, status: 'running' | 'done') =>
+      [...full].map((_, i) => {
+        const chunks = [...full.slice(0, i + 1)].map((text, n) =>
+          displayItemOfStreamRecord(record('assistant', { text }, n + 1)),
+        );
+        return coalesceStreamDisplayItems(chunks, status)
+          .filter((item) => item.kind === 'assistant')
+          .map((item) => item.markdown)
+          .join('');
+      });
+    for (const protocol of [
+      'HAND_BACK: 理由\nHAND_BACK_SCOPE: whole',
+      '**HAND_BACK:** 理由 **HAND_BACK_SCOPE:** part',
+      '- `HAND_BACK_FOLLOW_UP`: 跟进',
+      '> HAND_BACK_SCOPE: part',
+    ]) {
+      for (const frame of frames(`${own}\n${protocol}`, 'running')) {
+        expect(own.startsWith(frame.trim()), JSON.stringify(frame)).toBe(true);
+      }
+    }
+    expect(frames(`${own}\n接着写`, 'running').at(-1)).toBe(`${own}\n接着写`);
+    expect(frames(`${own}\nH`, 'running').at(-1)).toBe(own);
+    expect(frames(`${own}\nH`, 'done').at(-1)).toBe(`${own}\nH`);
+  });
+
   it("never shows a worker's HAND_BACK protocol lines, one line or several, streamed in chunks", () => {
     const oneLine =
       'HAND_BACK: 需要另一个仓库的权限 HAND_BACK_FOLLOW_UP: 在 billing 仓库加导出 HAND_BACK_SCOPE: whole';

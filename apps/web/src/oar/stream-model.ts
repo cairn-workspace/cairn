@@ -18,6 +18,7 @@ import {
   type StreamRecord,
   stripWorkerHandBackLines,
   systemInputSourceOf,
+  withoutPartialHandBackLine,
 } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
@@ -1227,6 +1228,7 @@ const isInputItem = (item: OarStreamDisplayItem) => item.kind === 'user' || item
  */
 export function coalesceStreamDisplayItems(
   items: readonly OarStreamDisplayItem[],
+  status: OarStreamBadgeStatus | null = null,
 ): OarStreamDisplayItem[] {
   const coalesced: OarStreamDisplayItem[] = [];
   const repeatsShownInput = inputRepeatFilter();
@@ -1339,15 +1341,24 @@ export function coalesceStreamDisplayItems(
     }
   }
   flushPending();
-  return coalesced.flatMap(withoutHandBackLines);
+  return coalesced.flatMap((item, index) =>
+    withoutHandBackLines(item, status === 'running' && index === coalesced.length - 1),
+  );
 }
 
-function withoutHandBackLines(item: OarStreamDisplayItem): OarStreamDisplayItem[] {
-  if (item.kind !== 'assistant' || !item.markdown.includes('HAND_BACK')) return [item];
-  const markdown = stripWorkerHandBackLines(item.markdown);
+function withoutHandBackLines(
+  item: OarStreamDisplayItem,
+  holdsPartialLine: boolean,
+): OarStreamDisplayItem[] {
+  if (item.kind !== 'assistant') return [item];
+  const settled = (text: string) => {
+    const complete = holdsPartialLine ? withoutPartialHandBackLine(text) : text;
+    return complete.includes('HAND_BACK') ? stripWorkerHandBackLines(complete) : complete;
+  };
+  const markdown = settled(item.markdown);
   if (markdown === item.markdown) return [item];
   if (markdown.trim() === '') return [];
-  return [{ ...item, markdown, text: stripWorkerHandBackLines(item.text) }];
+  return [{ ...item, markdown, text: settled(item.text) }];
 }
 
 /**

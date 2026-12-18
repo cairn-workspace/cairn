@@ -68,7 +68,7 @@ export function workerChiefStream(
   status: OarStreamBadgeStatus | null,
   notes: readonly { at: number; row: ChiefStreamItem }[] = [],
 ): ChiefStreamItem[] {
-  const rows = settleStreamToolItems(coalesceStreamDisplayItems(items), status).flatMap(
+  const rows = settleStreamToolItems(coalesceStreamDisplayItems(items, status), status).flatMap(
     (item): ChiefStreamItem[] => {
       const createdAt = item.at;
       switch (item.kind) {

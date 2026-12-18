@@ -1096,7 +1096,10 @@ export function OarStreamView({
 
   const entries = useMemo(() => {
     const rawList = Array.isArray(items) ? items : [];
-    const list = settleStreamToolItems(coalesceStreamDisplayItems(rawList), streamStatus);
+    const list = settleStreamToolItems(
+      coalesceStreamDisplayItems(rawList, streamStatus),
+      streamStatus,
+    );
     const limit = streamWindowSize(windowSize);
     const start = olderLoaded || list.length <= limit ? 0 : list.length - limit;
     const visible = start === 0 ? list : list.slice(start);

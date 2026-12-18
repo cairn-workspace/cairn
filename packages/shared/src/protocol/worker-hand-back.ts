@@ -116,3 +116,22 @@ export function stripWorkerHandBackLines(text: string): string {
     .join('\n')
     .replace(/\s+$/, '');
 }
+
+const HAND_BACK_LABELS = ['HAND_BACK', 'HAND_BACK_FOLLOW_UP', 'HAND_BACK_SCOPE'];
+
+export function withoutPartialHandBackLine(text: string): string {
+  const lines = classifyFences(text);
+  const last = lines.at(-1);
+  if (last === undefined || last.inFence) return text;
+  const unwrapped = unwrapMarkdown(last.text);
+  const couldBecomeLabel =
+    last.text.trim() !== '' &&
+    (unwrapped === '' ||
+      /^[-*•>`\s]+$/.test(last.text) ||
+      HAND_BACK_LABELS.some((label) => label.startsWith(unwrapped)));
+  if (!couldBecomeLabel) return text;
+  return lines
+    .slice(0, -1)
+    .map((line) => line.text)
+    .join('\n');
+}
