@@ -19,6 +19,7 @@ const BARE_STRING_ALLOWED_BECAUSE: Record<string, string> = {
   'skillFileBodySchema.content': 'a file body; empty files are legal',
   'computerClipboardBodySchema.text': 'clipboard text may be empty',
   'scheduleInputSchema.prompt': 'only a Coordinator-thread schedule needs one, refined separately',
+  'reflexionBodySchema.title': 'optional label; blank is the same as none',
   'createTodoBodySchema.title': 'blank means the server derives the title; refined with spec',
   'automationsToolInputSchema.reason': 'optional agent note',
   'oarHostToolSecretBodySchema.name': 'sent by the worker runtime',
