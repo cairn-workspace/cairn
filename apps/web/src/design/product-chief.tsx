@@ -184,6 +184,11 @@ export function ProductChiefSection() {
             onSettings={() => setLast('Open Coordinator settings')}
           />
         </Labeled>
+        <Labeled label="Active account out of quota, other accounts paused">
+          <ChiefOutageBanner
+            outage={{ reason: 'paused', model: 'gemini-4-hydrogen', retryAt: NOW + 45 * 60_000 }}
+          />
+        </Labeled>
         <Labeled label="Overloaded, no retry time">
           <ChiefOutageBanner
             outage={{ reason: 'capacity', model: null, retryAt: null }}

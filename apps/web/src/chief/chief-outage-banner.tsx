@@ -1,10 +1,12 @@
 import { Clock, WifiOff } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { ModelChoices } from '../board/model-choice-chips.js';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import { Button } from '../components/ui/button.js';
 import type { ChiefContent } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { settingsHref } from '../settings/settings-href.js';
 
 function outageWhy(
   outage: NonNullable<ChiefContent['outage']>,
@@ -16,6 +18,12 @@ function outageWhy(
       return model == null
         ? t('Coordinator 用的模型额度已用完')
         : t('Coordinator 用的模型 {model} 额度已用完', { model });
+    case 'paused':
+      return model == null
+        ? t('Coordinator 当前账号额度已用完，其余账号已暂停自动切换')
+        : t('Coordinator 用的模型 {model} 在当前账号上额度已用完，其余账号已暂停自动切换', {
+            model,
+          });
     case 'capacity':
       return model == null
         ? t('Coordinator 用的模型暂时过载')
@@ -27,6 +35,23 @@ function outageWhy(
     case 'runner-offline':
       return t('运行 Coordinator 的执行机当前离线');
   }
+}
+
+function AccountsSettingsButton() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      aria-label={t('去账号设置恢复自动切换')}
+      className={COMPOSER_NOTICE_ACTION_CLS}
+      data-testid="chief-outage-accounts"
+      onClick={() => navigate(settingsHref('machines'))}
+    >
+      {t('去账号设置')}
+    </Button>
+  );
 }
 
 export function ChiefOutageBanner({
@@ -76,7 +101,9 @@ export function ChiefOutageBanner({
         when: whenLong,
       })}
       actions={
-        thread !== null && outage.reason !== 'runner-offline' ? (
+        outage.reason === 'paused' ? (
+          <AccountsSettingsButton />
+        ) : thread !== null && outage.reason !== 'runner-offline' ? (
           <ModelChoices
             scope={{ kind: 'chief', ...thread }}
             stopKey={`${outage.reason}|${outage.retryAt ?? ''}`}

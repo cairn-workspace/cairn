@@ -8,7 +8,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { evaluateSessionAccountSwitchEligibility } from '../src/services/automatic-account-switch.js';
 import {
-  isRunnerVendorAccountEligible,
+  isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
 } from '../src/services/runner-account-eligibility.js';
 import { createSecret } from '../src/services/secrets.js';
@@ -868,10 +868,10 @@ describe('s125 automatic account switching (Orca model)', () => {
     });
   });
 
-  test('isRunnerVendorAccountEligible enforces quota windows and limitedUntil timestamps', () => {
+  test('isRunnerVendorAccountSwitchDestination enforces quota windows and limitedUntil timestamps', () => {
     const now = 1_700_000_000_000;
     expect(
-      isRunnerVendorAccountEligible(
+      isRunnerVendorAccountSwitchDestination(
         {
           id: 'acct-ok',
           label: 'OK',
@@ -886,11 +886,12 @@ describe('s125 automatic account switching (Orca model)', () => {
           },
         },
         now,
+        { vendor: 'claude' },
       ),
     ).toBe(true);
 
     expect(
-      isRunnerVendorAccountEligible(
+      isRunnerVendorAccountSwitchDestination(
         {
           id: 'acct-no-reset',
           label: 'Exhausted no reset',
@@ -899,11 +900,12 @@ describe('s125 automatic account switching (Orca model)', () => {
           usage: { updatedAt: now, windows: [{ name: '5h', usedPercent: 100 }] },
         },
         now,
+        { vendor: 'claude' },
       ),
     ).toBe(false);
 
     expect(
-      isRunnerVendorAccountEligible(
+      isRunnerVendorAccountSwitchDestination(
         {
           id: 'acct-limited',
           label: 'Limited',
@@ -912,6 +914,7 @@ describe('s125 automatic account switching (Orca model)', () => {
           limitedUntil: now + 60_000,
         },
         now,
+        { vendor: 'claude' },
       ),
     ).toBe(false);
   });
@@ -929,6 +932,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       },
       'acct-2',
       now,
+      { vendor: 'claude' },
     );
     expect(picked?.id).toBe('acct-3');
 
@@ -943,6 +947,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       },
       'acct-2',
       now,
+      { vendor: 'claude' },
     );
     expect(wrapped?.id).toBe('acct-1');
 
@@ -957,6 +962,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       },
       'acct-1',
       now,
+      { vendor: 'claude' },
     );
     expect(firstNext?.id).toBe('acct-2');
   });

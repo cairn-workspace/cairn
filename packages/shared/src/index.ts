@@ -1,5 +1,6 @@
 export * from './access-token-file.js';
 export * from './account-name.js';
+export * from './account-quota-scope.js';
 export * from './action-registry.js';
 export * from './agent-backend.js';
 export * from './agent-text.js';

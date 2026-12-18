@@ -14,11 +14,18 @@ import {
 } from './account-switch-effects.js';
 import { earliestResumeAt, localMachineRow } from './coordinator-account.js';
 import { machineRowDisplayName } from './machine-display.js';
-import { resolveNextRunnerVendorAccount } from './runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountUsable,
+  resolveNextRunnerVendorAccount,
+} from './runner-account-eligibility.js';
 
 export type CoordinatorQuotaSettlement =
   | { readonly kind: 'switched'; readonly toAccountId: string }
-  | { readonly kind: 'exhausted'; readonly retryAt: number | null };
+  | {
+      readonly kind: 'exhausted';
+      readonly retryAt: number | null;
+      readonly pausedAlternatives: boolean;
+    };
 
 export function settleCoordinatorQuotaFailure(
   ctx: AccountSwitchHost & {
@@ -29,6 +36,7 @@ export function settleCoordinatorQuotaFailure(
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
     readonly fromAccountId: string;
+    readonly model: string | undefined;
     readonly resetsAt: number | null;
   },
 ): CoordinatorQuotaSettlement {
@@ -37,13 +45,14 @@ export function settleCoordinatorQuotaFailure(
   const caps = parseStoredCapabilities(row?.capabilities);
   const pool = vendor === null ? undefined : caps?.accounts?.[vendor];
   if (vendor === null || row === undefined || pool === undefined) {
-    return { kind: 'exhausted', retryAt: input.resetsAt };
+    return { kind: 'exhausted', retryAt: input.resetsAt, pausedAlternatives: false };
   }
   const now = nowMs();
+  const scope = { vendor, model: input.model };
   if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.teamId)) {
-    return { kind: 'exhausted', retryAt: input.resetsAt };
+    return { kind: 'exhausted', retryAt: input.resetsAt, pausedAlternatives: false };
   }
-  const nextAccount = resolveNextRunnerVendorAccount(pool, input.fromAccountId, now);
+  const nextAccount = resolveNextRunnerVendorAccount(pool, input.fromAccountId, now, scope);
   const retired = retireRunnerAccountOnQuota(ctx, {
     machineRow: row,
     caps,
@@ -59,7 +68,18 @@ export function settleCoordinatorQuotaFailure(
     );
     return {
       kind: 'exhausted',
-      retryAt: earliestResumeAt(refreshed?.accounts?.[vendor]?.accounts ?? [], now),
+      retryAt: earliestResumeAt(
+        refreshed?.accounts?.[vendor]?.accounts ?? [],
+        now,
+        scope,
+        refreshed?.accounts?.[vendor]?.activeAccountId ?? null,
+      ),
+      pausedAlternatives: (refreshed?.accounts?.[vendor]?.accounts ?? []).some(
+        (entry) =>
+          entry.paused &&
+          entry.id !== input.fromAccountId &&
+          isRunnerVendorAccountUsable(entry, now, scope),
+      ),
     };
   }
   try {

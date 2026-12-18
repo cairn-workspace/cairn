@@ -17,6 +17,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { selectCoordinatorAccount } from '../src/services/coordinator-account.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -51,7 +52,9 @@ function seedLocalMachine(
     },
   });
   for (const entry of accounts) {
-    mkdirSync(join(s.dataDir, 'accounts', 'antigravity', entry.id), { recursive: true });
+    mkdirSync(join(s.dataDir, 'accounts', 'antigravity', entry.id, '.gemini'), {
+      recursive: true,
+    });
   }
   return machineId;
 }
@@ -201,7 +204,11 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     const s = boot(true);
     const machineId = seedLocalMachine(
       s,
-      [account('acct-a', { paused: true }), account('acct-b')],
+      [
+        account('acct-a', { state: 'limited', limitedUntil: Date.now() + HOUR_MS }),
+        account('acct-p', { paused: true }),
+        account('acct-b'),
+      ],
       'acct-a',
     );
     disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
@@ -213,8 +220,8 @@ describe('Coordinator runs on a Cairn-managed account', () => {
 
     expect(result.status).toBe('completed');
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
-    expect(fake.opened[0]?.env?.CAIRN_ANTIGRAVITY_ACCOUNT_DIR).toBe(
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b'),
+    expect(fake.opened[0]?.env?.GEMINI_HOME).toBe(
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     );
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
     expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
@@ -239,9 +246,9 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     expect(result.status).toBe('completed');
     expect(result.assistantText).toBe('done');
     expect(fake.prompts).toHaveLength(2);
-    expect(fake.opened.map((o) => o.env?.CAIRN_ANTIGRAVITY_ACCOUNT_DIR)).toEqual([
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-a'),
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b'),
+    expect(fake.opened.map((o) => o.env?.GEMINI_HOME)).toEqual([
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-a', '.gemini'),
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     ]);
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
     expect(frames).toContainEqual(
@@ -309,5 +316,110 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     });
     const body = (await response.json()) as { chief: { outage?: { reason: string } | null } };
     expect(body.chief.outage).toMatchObject({ reason: 'quota' });
+  });
+
+  const prodShapedAccount = (now: number): MachineAccountEntry => ({
+    id: 'acct_645c7cfe660a',
+    label: 'Antigravity',
+    identity: 'owner@example.com',
+    state: 'signed-in',
+    plan: 'Google AI Ultra',
+    paused: true,
+    usage: {
+      updatedAt: now,
+      windows: [
+        {
+          name: 'gemini-weekly',
+          id: 'gemini-weekly',
+          durationMs: 604_800_000,
+          scope: { kind: 'models', name: 'Gemini Models' },
+          usedPercent: 37.8,
+          resetsAt: new Date(now + 4 * 24 * HOUR_MS).toISOString(),
+        },
+        {
+          name: 'gemini-5h',
+          id: 'gemini-5h',
+          durationMs: 18_000_000,
+          scope: { kind: 'models', name: 'Gemini Models' },
+          usedPercent: 2.6,
+          resetsAt: new Date(now + HOUR_MS).toISOString(),
+        },
+        {
+          name: '3p-weekly',
+          id: '3p-weekly',
+          durationMs: 604_800_000,
+          scope: { kind: 'models', name: 'Claude and GPT models' },
+          usedPercent: 100,
+          resetsAt: new Date(now + 4 * 24 * HOUR_MS).toISOString(),
+        },
+        {
+          name: '3p-5h',
+          id: '3p-5h',
+          durationMs: 18_000_000,
+          scope: { kind: 'models', name: 'Claude and GPT models' },
+          usedPercent: 0,
+        },
+      ],
+    },
+  });
+
+  test('the sole paused account with only the third-party window used up runs a Gemini Coordinator', async () => {
+    const s = boot(true);
+    seedLocalMachine(s, [prodShapedAccount(Date.now())], 'acct_645c7cfe660a');
+    const fake = fakeAntigravity(() => 'ok');
+    const { supervisor } = supervisorFor(s, fake.runtime);
+    const threadId = seedChiefThread(s);
+
+    const result = await supervisor.runTurn(turn(s, threadId));
+
+    expect(result.status).toBe('completed');
+    expect(fake.prompts).toHaveLength(1);
+    const response = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`, {
+      headers: { authorization: 'Bearer owner-token-coordinator-account' },
+    });
+    const body = (await response.json()) as { chief: { outage?: unknown } };
+    expect(body.chief.outage ?? null).toBeNull();
+  });
+
+  test('the same account is exhausted for a third-party model', () => {
+    const s = boot(true);
+    const now = Date.now();
+    seedLocalMachine(s, [prodShapedAccount(now)], 'acct_645c7cfe660a');
+    const deps = { db: s.db, dataDir: s.dataDir };
+    const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
+
+    expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
+      'selected',
+    );
+    expect(selectCoordinatorAccount(deps, { ...team, model: 'claude-sonnet-5-5' })).toMatchObject({
+      kind: 'exhausted',
+      pausedAlternatives: false,
+      retryAt: Date.parse(prodShapedAccount(now).usage?.windows[2]?.resetsAt ?? ''),
+    });
+  });
+
+  test('a used-up active account beside a paused spare shows the paused state, not a quota state', async () => {
+    const s = boot(true);
+    seedLocalMachine(
+      s,
+      [
+        account('acct-a', { state: 'limited', limitedUntil: Date.now() + 2 * HOUR_MS }),
+        account('acct-b', { paused: true }),
+      ],
+      'acct-a',
+    );
+    const fake = fakeAntigravity(() => 'ok');
+    const { supervisor } = supervisorFor(s, fake.runtime);
+    const threadId = seedChiefThread(s);
+
+    const result = await supervisor.runTurn(turn(s, threadId));
+
+    expect(result.status).toBe('failed');
+    expect(fake.prompts).toHaveLength(0);
+    const response = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`, {
+      headers: { authorization: 'Bearer owner-token-coordinator-account' },
+    });
+    const body = (await response.json()) as { chief: { outage?: { reason: string } | null } };
+    expect(body.chief.outage).toMatchObject({ reason: 'paused' });
   });
 });

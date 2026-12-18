@@ -116,10 +116,14 @@ import { formatTopModelsPromptSection } from './top-models.js';
 function coordinatorAccountsExhaustedMessage(pool: {
   readonly kind: 'exhausted';
   readonly retryAt: number | null;
+  readonly pausedAlternatives: boolean;
 }): string {
+  const head = pool.pausedAlternatives
+    ? 'Coordinator quota exhausted on the active account and the other accounts are paused'
+    : 'Coordinator quota exhausted on every account';
   return pool.retryAt === null
-    ? 'Coordinator quota exhausted on every account'
-    : `Coordinator quota exhausted on every account; next usable at ${new Date(pool.retryAt).toISOString()}`;
+    ? head
+    : `${head}; next usable at ${new Date(pool.retryAt).toISOString()}`;
 }
 
 export type CoordinatorTurnKind =
@@ -633,13 +637,17 @@ export class OarCoordinatorSupervisor {
       .get()?.id;
   }
 
-  private selectAccount(teamId: string, runtime: CoordinatorHarnessRuntime) {
+  private selectAccount(
+    teamId: string,
+    runtime: CoordinatorHarnessRuntime,
+    model: string | undefined,
+  ) {
     const selection = selectCoordinatorAccount(
       {
         db: this.deps.db,
         ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
       },
-      { teamId, runtime },
+      { teamId, runtime, model },
     );
     if (selection.kind === 'selected' && this.deps.hub !== undefined) {
       activateCoordinatorAccount(
@@ -687,16 +695,16 @@ export class OarCoordinatorSupervisor {
       await this.pendingDisposals.get(input.threadId);
     }
     const runtime = input.runtime ?? this.defaultRuntime;
-    const account = this.selectAccount(input.teamId, runtime);
-    const connectorFingerprint =
-      account.kind === 'selected'
-        ? `${baseFingerprint}##account:${account.vendor}:${account.account.id}`
-        : baseFingerprint;
     const wireModel =
       input.model !== undefined
         ? canonicalHarnessWireModel(runtime, input.model, input.provider)
         : undefined;
     const existing = this.threads.get(input.threadId);
+    const account = this.selectAccount(input.teamId, runtime, wireModel ?? existing?.model);
+    const connectorFingerprint =
+      account.kind === 'selected'
+        ? `${baseFingerprint}##account:${account.vendor}:${account.account.id}`
+        : baseFingerprint;
     if (existing) {
       if (
         existing.runtime !== runtime ||
@@ -1348,7 +1356,9 @@ export class OarCoordinatorSupervisor {
       });
       let nextPrompt = initial.text;
       const poolAtStart =
-        managed.runtime === 'pi' ? null : this.selectAccount(managed.teamId, managed.runtime);
+        managed.runtime === 'pi'
+          ? null
+          : this.selectAccount(managed.teamId, managed.runtime, managed.model);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (attempt === 0 && poolAtStart?.kind === 'exhausted') {
           terminalStatus = 'failed';
@@ -1404,6 +1414,7 @@ export class OarCoordinatorSupervisor {
               teamId: managed.teamId,
               runtime: managed.runtime,
               fromAccountId: managed.accountId,
+              model: managed.model,
               resetsAt: quotaResetsAtOf(quotaFailure),
             },
           );
@@ -1417,10 +1428,7 @@ export class OarCoordinatorSupervisor {
             }).text;
             continue;
           }
-          terminalError = coordinatorAccountsExhaustedMessage({
-            kind: 'exhausted',
-            retryAt: settled.retryAt,
-          });
+          terminalError = coordinatorAccountsExhaustedMessage(settled);
         }
         if (
           attempt === 0 &&
@@ -1667,7 +1675,7 @@ export class OarCoordinatorSupervisor {
       };
     }
     if (managed.runtime !== 'pi') {
-      const account = this.selectAccount(managed.teamId, managed.runtime);
+      const account = this.selectAccount(managed.teamId, managed.runtime, managed.model);
       if (account.kind === 'selected') {
         managed.accountId = account.account.id;
         managed.accountEnv = account.env;

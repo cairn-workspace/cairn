@@ -1,10 +1,23 @@
-import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
+import {
+  type AccountVendor,
+  type MachineAccountEntry,
+  type MachineVendorAccounts,
+  quotaWindowMetersModel,
+} from '@cairn/shared';
 
-function candidateHasExhaustedQuotaWindow(entry: MachineAccountEntry, now: number): boolean {
-  const windows = entry.usage?.windows;
-  if (!windows || windows.length === 0) return false;
-  for (const w of windows) {
+export interface AccountQuotaScope {
+  readonly vendor: AccountVendor;
+  readonly model?: string | undefined;
+}
+
+function hasExhaustedQuotaWindowFor(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope,
+  now: number,
+): boolean {
+  for (const w of entry.usage?.windows ?? []) {
     if (w.usedPercent < 100) continue;
+    if (!quotaWindowMetersModel(scope.vendor, w, scope.model)) continue;
     if (w.resetsAt === undefined) return true;
     const resetMs = Date.parse(w.resetsAt);
     if (!Number.isFinite(resetMs) || resetMs > now) return true;
@@ -12,29 +25,33 @@ function candidateHasExhaustedQuotaWindow(entry: MachineAccountEntry, now: numbe
   return false;
 }
 
-export function isRunnerVendorAccountEligible(
+export function isRunnerVendorAccountUsable(
   entry: MachineAccountEntry,
   now: number,
+  scope: AccountQuotaScope,
+): boolean {
+  if (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) return false;
+  if (entry.state !== 'signed-in') return false;
+  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return false;
+  return !hasExhaustedQuotaWindowFor(entry, scope, now);
+}
+
+export function isRunnerVendorAccountSwitchDestination(
+  entry: MachineAccountEntry,
+  now: number,
+  scope: AccountQuotaScope,
   excludeAccountId?: string,
 ): boolean {
   if (excludeAccountId !== undefined && entry.id === excludeAccountId) return false;
   if (entry.paused) return false;
-  if (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) return false;
-  if (entry.state !== 'signed-in') return false;
-  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return false;
-  if (candidateHasExhaustedQuotaWindow(entry, now)) return false;
-  return true;
+  return isRunnerVendorAccountUsable(entry, now, scope);
 }
 
-/**
- * Orca `next-account-resolution.ts`: walk the vendor's accounts on this runner in the owner's
- * configured order (starting after `fromAccountId` and wrapping in order) and pick the first
- * account that is not paused, not in cooldown, signed-in, and has available quota.
- */
 export function resolveNextRunnerVendorAccount(
   vendorAccounts: MachineVendorAccounts | undefined,
   fromAccountId: string,
   now: number,
+  scope: AccountQuotaScope,
 ): MachineAccountEntry | null {
   if (!vendorAccounts || vendorAccounts.accounts.length === 0) return null;
   const list = vendorAccounts.accounts;
@@ -43,7 +60,7 @@ export function resolveNextRunnerVendorAccount(
   for (let offset = 0; offset < list.length; offset += 1) {
     const candidate = list[(startIdx + offset) % list.length];
     if (candidate === undefined) continue;
-    if (isRunnerVendorAccountEligible(candidate, now, fromAccountId)) {
+    if (isRunnerVendorAccountSwitchDestination(candidate, now, scope, fromAccountId)) {
       return candidate;
     }
   }

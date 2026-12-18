@@ -326,7 +326,7 @@ function probeEnvScopeKey(env: Record<string, string> | undefined): string | und
     env.XDG_DATA_HOME ??
     env.CLAUDE_CONFIG_DIR ??
     env.CODEX_HOME ??
-    env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR;
+    env.GEMINI_HOME;
   return marker !== undefined ? `env:${marker}` : 'env:custom';
 }
 

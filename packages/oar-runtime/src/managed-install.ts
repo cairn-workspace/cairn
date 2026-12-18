@@ -334,7 +334,7 @@ export async function probeManagedRuntime(
           isolatedEnv.XDG_DATA_HOME ??
           isolatedEnv.CLAUDE_CONFIG_DIR ??
           isolatedEnv.CODEX_HOME ??
-          isolatedEnv.CAIRN_ANTIGRAVITY_ACCOUNT_DIR ??
+          isolatedEnv.GEMINI_HOME ??
           'custom'
         }`
       : undefined;

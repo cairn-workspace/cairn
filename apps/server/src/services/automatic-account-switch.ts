@@ -38,7 +38,7 @@ import {
   releaseOarQuotaWaitForHandoff,
 } from './quota-wait.js';
 import {
-  isRunnerVendorAccountEligible,
+  isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
 } from './runner-account-eligibility.js';
 
@@ -84,7 +84,7 @@ const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, reado
   codex: ['CODEX_HOME'],
   devin: ['XDG_DATA_HOME', 'XDG_STATE_HOME'],
   opencode: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'OPENCODE_CONFIG_DIR'],
-  antigravity: ['CAIRN_ANTIGRAVITY_ACCOUNT_DIR'],
+  antigravity: ['GEMINI_HOME'],
   codebuddy: ['CODEBUDDY_CONFIG_DIR'],
   xai: [],
   copilot: [],
@@ -625,6 +625,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
 
   // 4. Resolve next eligible account in owner's order (not paused, not in 5h cooldown, signed-in with quota).
   const now = nowMs();
+  const quotaScope = { vendor, model: typeof meta?.model === 'string' ? meta.model : undefined };
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
     vendorAccounts?.activeAccountId !== null &&
@@ -634,9 +635,9 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       : undefined;
   const nextAccount =
     currentActiveEntry !== undefined &&
-    isRunnerVendorAccountEligible(currentActiveEntry, now, fromAccountId)
+    isRunnerVendorAccountSwitchDestination(currentActiveEntry, now, quotaScope, fromAccountId)
       ? currentActiveEntry
-      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now);
+      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope);
 
   if (nextAccount === null) {
     return abortOrBlock('blocked', 'no-account');

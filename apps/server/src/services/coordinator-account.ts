@@ -8,6 +8,7 @@ import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRunnerAccountVendor,
   parseStoredCapabilities,
+  quotaWindowMetersModel,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -15,7 +16,8 @@ import { machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import type { AccountSwitchHost } from './account-switch-effects.js';
 import {
-  isRunnerVendorAccountEligible,
+  type AccountQuotaScope,
+  isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from './runner-account-eligibility.js';
 
@@ -38,6 +40,7 @@ export type CoordinatorAccountSelection =
       readonly machineId: string;
       readonly vendor: AccountVendor;
       readonly retryAt: number | null;
+      readonly pausedAlternatives: boolean;
     };
 
 export function localMachineRow(
@@ -59,10 +62,17 @@ export function localMachineRow(
 export function earliestResumeAt(
   accounts: readonly MachineAccountEntry[],
   now: number,
+  scope: AccountQuotaScope,
+  activeAccountId: string | null,
 ): number | null {
   let earliest: number | null = null;
   for (const entry of accounts) {
-    if (entry.paused || entry.state === 'signed-out' || entry.state === 'expired') continue;
+    if (
+      (entry.paused && entry.id !== activeAccountId) ||
+      entry.state === 'signed-out' ||
+      entry.state === 'expired'
+    )
+      continue;
     const times: number[] = [];
     if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) {
       times.push(entry.limitedUntil);
@@ -72,6 +82,7 @@ export function earliestResumeAt(
     }
     for (const window of entry.usage?.windows ?? []) {
       if (window.usedPercent < 100 || window.resetsAt === undefined) continue;
+      if (!quotaWindowMetersModel(scope.vendor, window, scope.model)) continue;
       const resetMs = Date.parse(window.resetsAt);
       if (Number.isFinite(resetMs) && resetMs > now) times.push(resetMs);
     }
@@ -98,7 +109,12 @@ function accountLaunchEnv(
 
 export function selectCoordinatorAccount(
   deps: { readonly db: Db; readonly dataDir?: string },
-  input: { readonly teamId: string; readonly runtime: HarnessRuntime; readonly now?: number },
+  input: {
+    readonly teamId: string;
+    readonly runtime: HarnessRuntime;
+    readonly model?: string | undefined;
+    readonly now?: number;
+  },
 ): CoordinatorAccountSelection {
   const vendor = accountVendorOfHarnessRuntime(input.runtime);
   if (vendor === null) return { kind: 'unmanaged' };
@@ -108,17 +124,22 @@ export function selectCoordinatorAccount(
     return { kind: 'unmanaged' };
   }
   const now = input.now ?? nowMs();
+  const scope: AccountQuotaScope = { vendor, model: input.model };
   const active = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
   const account =
-    active !== undefined && isRunnerVendorAccountEligible(active, now)
+    active !== undefined && isRunnerVendorAccountUsable(active, now, scope)
       ? active
-      : resolveNextRunnerVendorAccount(pool, active?.id ?? '', now);
+      : resolveNextRunnerVendorAccount(pool, active?.id ?? '', now, scope);
   if (account === null) {
     return {
       kind: 'exhausted',
       machineId: row.id,
       vendor,
-      retryAt: earliestResumeAt(pool.accounts, now),
+      retryAt: earliestResumeAt(pool.accounts, now, scope, pool.activeAccountId),
+      pausedAlternatives: pool.accounts.some(
+        (entry) =>
+          entry.paused && entry.id !== active?.id && isRunnerVendorAccountUsable(entry, now, scope),
+      ),
     };
   }
   return {

@@ -170,4 +170,21 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
     expect(envExplicit.CODEBUDDY_API_KEY).toBeUndefined();
     expect(envExplicit.CODEBUDDY_AUTH_TOKEN).toBe('');
   });
+
+  test('a new Antigravity account launches agy against its own credential store', () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('antigravity', 'acct-a', 'A');
+    accounts.ensureAccount('antigravity', 'acct-b', 'B');
+
+    const launchA = accounts.resolveLaunchEnv('antigravity', 'acct-a');
+    const launchB = accounts.resolveLaunchEnv('antigravity', 'acct-b');
+
+    expect(launchA?.env.GEMINI_HOME).toBe(
+      join(accountDirFor(home, 'antigravity', 'acct-a'), '.gemini'),
+    );
+    expect(launchB?.env.GEMINI_HOME).toBe(
+      join(accountDirFor(home, 'antigravity', 'acct-b'), '.gemini'),
+    );
+  });
 });

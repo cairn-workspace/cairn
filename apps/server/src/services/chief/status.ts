@@ -206,8 +206,13 @@ function chiefOutage(
   }
   if (profile?.provider != null) {
     const runtime = harnessRuntimeForTeamProvider(db, chiefRow.teamId, profile.provider);
-    const pool = selectCoordinatorAccount({ db }, { teamId: chiefRow.teamId, runtime });
-    if (pool.kind === 'exhausted') return { reason: 'quota', model, retryAt: pool.retryAt };
+    const pool = selectCoordinatorAccount(
+      { db },
+      { teamId: chiefRow.teamId, runtime, model: profile.modelId ?? undefined },
+    );
+    if (pool.kind === 'exhausted') {
+      return { reason: pool.pausedAlternatives ? 'paused' : 'quota', model, retryAt: pool.retryAt };
+    }
   }
   const home = profile?.machineId ?? null;
   if (home !== null) {

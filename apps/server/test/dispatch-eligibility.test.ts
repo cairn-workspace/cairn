@@ -126,7 +126,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(runtimes).toEqual(['pi', 'claude-code', 'codex', 'kimi']);
   });
 
-  test('runnerVendorSignedIn evaluates capabilities.accounts with paused, limited, and devinStaticKeyed rules', () => {
+  test('runnerVendorSignedIn evaluates capabilities.accounts: a paused account is still signed in; limited and devinStaticKeyed rules', () => {
     const caps = (extra: Partial<MachineCapabilities>): MachineCapabilities => ({
       mcpServers: [],
       skills: [],
@@ -179,7 +179,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         },
         'codex',
       ),
-    ).toBe(false);
+    ).toBe(true);
 
     expect(
       runnerVendorSignedIn(

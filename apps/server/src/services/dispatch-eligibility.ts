@@ -173,7 +173,7 @@ export function runnerVendorSignedIn(
     const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
     if (vendorAccounts !== undefined) {
       const signedIn = vendorAccounts.accounts.some(
-        (entry) => !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
+        (entry) => entry.state === 'signed-in' || entry.state === 'limited',
       );
       if (signedIn) return true;
       return accountVendor === 'devin' && opts?.devinStaticKeyed === true;

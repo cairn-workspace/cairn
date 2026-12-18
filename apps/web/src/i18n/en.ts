@@ -1543,6 +1543,12 @@ export const EN: Record<string, string> = {
     'Main model {model} is back, and replies use it again from this turn',
   '{from} 离线，这轮改在 {to} 上运行': '{from} is offline, so this turn runs on {to}',
   'Coordinator 用的模型 {model} 额度已用完': "The Coordinator's model {model} is out of quota",
+  'Coordinator 当前账号额度已用完，其余账号已暂停自动切换':
+    "The Coordinator's current account is out of quota and the other accounts have automatic switching paused",
+  'Coordinator 用的模型 {model} 在当前账号上额度已用完，其余账号已暂停自动切换':
+    "The Coordinator's model {model} is out of quota on the current account and the other accounts have automatic switching paused",
+  去账号设置恢复自动切换: 'Open account settings to resume automatic switching',
+  去账号设置: 'Open account settings',
   'Coordinator 用的模型 {model} 暂时过载': "The Coordinator's model {model} is overloaded",
   'Coordinator 用的模型 {model} 订阅已过期或未授权':
     "The subscription for the Coordinator's model {model} is expired or unauthorized",

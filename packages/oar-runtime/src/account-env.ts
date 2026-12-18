@@ -1,5 +1,5 @@
-import { chmodSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
 
 export function ensureDir0700(dir: string): void {
@@ -28,6 +28,25 @@ export function accountDirFor(
   return join(home, 'accounts', vendor, accountId);
 }
 
+export function antigravityOwnStoreDir(accountDir: string): string {
+  return join(accountDir, '.gemini');
+}
+
+export function createAntigravityOwnStore(home: string, accountId: string): void {
+  ensureDir0700(antigravityOwnStoreDir(accountDirFor(home, 'antigravity', accountId)));
+}
+
+export function accountProbeEnvFor(
+  home: string,
+  vendor: OarRunnerAccountVendor,
+  accountId: string,
+): Record<string, string> {
+  const env = accountEnvFor(home, vendor, accountId);
+  return vendor === 'antigravity' && env.GEMINI_HOME !== undefined
+    ? { ...env, HOME: dirname(env.GEMINI_HOME) }
+    : env;
+}
+
 export function accountEnvFor(
   home: string,
   vendor: OarRunnerAccountVendor,
@@ -50,8 +69,10 @@ export function accountEnvFor(
         'sessions',
       );
       return { CODEX_HOME: dir };
-    case 'antigravity':
-      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
+    case 'antigravity': {
+      const store = antigravityOwnStoreDir(dir);
+      return existsSync(store) ? { GEMINI_HOME: store } : {};
+    }
     case 'codebuddy':
       return { CODEBUDDY_CONFIG_DIR: dir };
     default: {
