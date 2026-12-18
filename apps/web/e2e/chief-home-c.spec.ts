@@ -86,7 +86,7 @@ test('a project scheduled-tab link keeps the project and opens its schedules und
     scenario: 'home-c',
     project: PROJECT_ID,
     chat: '1',
-    pane: 'memory',
+    pane: 'tasks',
     tab: 'scheduled',
   });
   const rows = panel.locator('[data-slot="schedule-row"]');

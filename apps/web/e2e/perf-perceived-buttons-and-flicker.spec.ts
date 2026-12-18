@@ -1500,11 +1500,10 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
 
     await page.getByTestId('memory-receipt-view').click();
     await expect(page.getByTestId('memory-side-panel')).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('details-back').click();
-    await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
-    await expect(page).not.toHaveURL(/memories=/);
     await page.getByTestId('side-panel-close').click();
+    await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
     await expect(page).not.toHaveURL(/pane=/);
+    await expect(page).not.toHaveURL(/memories=/);
 
     await page.getByTestId('chief-browser-entry-open').click();
     await delayMs(80);
@@ -1782,11 +1781,10 @@ test.describe('Tier 4: Full Coordinator end-to-end realistic workflows', () => {
 
     await page.getByTestId('memory-receipt-view').click();
     await expect(page.getByTestId('memory-side-panel')).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('details-back').click();
-    await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
-    await expect(page).not.toHaveURL(/memories=/);
     await page.getByTestId('side-panel-close').click();
+    await expect(page.getByTestId('memory-side-panel')).toHaveCount(0);
     await expect(page).not.toHaveURL(/pane=/);
+    await expect(page).not.toHaveURL(/memories=/);
 
     await page.getByTestId('chief-browser-entry-open').click();
     await expect(page.getByTestId('computers-tab')).toBeVisible({ timeout: 5000 });

@@ -80,6 +80,9 @@ async function openLive(page: Page, modelArrives: Promise<void> = Promise.resolv
           memory('m-3', null),
           memory('m-p', 'proj-1'),
         ]);
+      if (path === '/api/teams/t1/memory-edits/current') return json(null);
+      if (path === '/api/teams/t1/chief/memory-usage') return json({ usage: null });
+      if (path === '/api/teams/t1/chief/memory-corrections') return json({ corrections: [] });
       if (path === '/api/teams/t1/model-sources')
         return json({
           sources: [
@@ -136,6 +139,7 @@ test.describe('on the phone', () => {
 
   test('the 详情 rows are touch height and the bottom bar ends in 记忆', async ({ page }) => {
     await page.goto(COORDINATOR);
+    await expect(page.getByTestId('details-links').locator('[data-slot="drawer-row"]')).toHaveCount(2);
     const heights = await page
       .getByTestId('details-links')
       .locator('[data-slot="drawer-row"]')

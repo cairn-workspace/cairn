@@ -16,7 +16,7 @@ const openFold = (page: Page, fold: 'next' | 'done') =>
 
 // Schedules are a page of the drawer's 详情 tab: its 定时 row.
 async function openSchedules(page: Page, url = HOME) {
-  await page.goto(`${url}${url.includes('?') ? '&' : '?'}pane=memory`);
+  await page.goto(`${url}${url.includes('?') ? '&' : '?'}pane=tasks`);
   await page.getByTestId('details-row-schedules').click();
   await expect(schedulesPanel(page)).toBeVisible();
 }
@@ -505,7 +505,7 @@ test('with a task in progress Details lists it first and keeps the queued one fo
 });
 
 test('the Made row under 详情 opens finished work, and back returns to 详情', async ({ page }) => {
-  await page.goto(`${HOME}&pane=memory`);
+  await page.goto(`${HOME}&pane=tasks`);
   await page.getByTestId('details-row-made').click();
   await expect(madePanel(page)).toBeVisible();
   await expect(page).toHaveURL(/[?&]pane=made/);
@@ -676,11 +676,11 @@ test('Schedules live under the drawer 详情 tab, not in the sidebar', async ({ 
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await drawer.getByTestId('details-back').click();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks');
   await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(0);
   await page.reload();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks');
   await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
 });
 
@@ -701,7 +701,7 @@ test('the schedules URL keeps scheduled state across reloads and clears it on ba
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await drawer.getByTestId('details-back').click();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks');
   await expect(drawer.getByTestId('details-row-schedules')).toBeVisible();
 });
 
@@ -829,7 +829,7 @@ test('Made lists finished documents with the opening line of each report and lea
   await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['文档1']);
   await expect(madePanel(page)).not.toContainText('Wire the export');
   await expect(madePanel(page).getByTestId('made-row')).toContainText('Research export formats');
-  await page.goto('/app?pane=memory');
+  await page.goto('/app?pane=tasks');
   await expect(page.getByTestId('details-row-made').getByText(/^\d+$/)).toHaveText('1');
 });
 

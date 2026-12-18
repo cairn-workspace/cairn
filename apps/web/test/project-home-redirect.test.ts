@@ -72,7 +72,7 @@ test('top-level schedules redirect drops stale task selection while preserving t
 
 test.each([
   ['pane=memory&tab=scheduled', 'pane=tasks&tab=scheduled'],
-  ['tab=scheduled', 'tab=scheduled&pane=tasks'],
+  ['tab=scheduled', 'pane=tasks&tab=scheduled'],
   ['pane=memory&tab=scheduled&memories=1&memoryId=m1', 'pane=tasks&tab=scheduled'],
   ['memories=1', 'memories=1&pane=memory'],
   ['pane=tasks&memoryId=m1', 'pane=memory&memoryId=m1'],

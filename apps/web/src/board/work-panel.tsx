@@ -54,7 +54,9 @@ export function legacyPanelRedirect(searchParams: URLSearchParams): URLSearchPar
   const next = new URLSearchParams(searchParams);
   const pane = searchParams.get(PANE_PARAM);
   if (searchParams.get(TASKS_TAB_PARAM) === 'scheduled' && pane !== 'tasks') {
+    next.delete(TASKS_TAB_PARAM);
     next.set(PANE_PARAM, 'tasks');
+    next.set(TASKS_TAB_PARAM, 'scheduled');
     next.delete('memories');
     next.delete('memoryId');
   } else if (urlMemoryDetail(searchParams) && pane !== 'memory') {

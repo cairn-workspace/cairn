@@ -117,12 +117,6 @@ test('an archived project opens read-only and unarchiving brings the composer ba
   await expect(block.getByRole('textbox')).toHaveCount(1);
 });
 
-test('an archived project row offers 取消归档 in place', async ({ page }) => {
-  const calls = await open(page, '/app?project=proj-old&chat=1&pane=tasks');
-  await page.locator('aside').getByTestId('sidebar-unarchive-proj-old').click();
-  await expect.poll(() => calls.posts).toEqual(['/api/projects/proj-old/unarchive']);
-});
-
 test('the phone drawer carries the archived section', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);

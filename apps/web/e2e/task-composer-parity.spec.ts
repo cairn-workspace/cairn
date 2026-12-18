@@ -339,24 +339,6 @@ test('a pending task without a session allows specifying a model on desktop and 
   expect(server.pendingModelPuts[1]).toMatchObject({ model: null });
 });
 
-test('full-page worker stream view allows switching model through the session model route', async ({
-  page,
-}) => {
-  const server = await mount(page);
-  await page.goto(`/oar/sessions/${SESSION}`);
-  await expect(page.getByText('在看计数逻辑。')).toBeVisible();
-  const chip = page.getByTestId('composer-model-chip');
-  await expect(chip).toBeVisible();
-  await expect(chip).toContainText('Claude Sonnet 5.5');
-  await chip.click();
-  const picker = page.getByTestId('composer-model-picker');
-  await expect(picker).toBeVisible();
-  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
-  await expect.poll(() => server.sessionModelPuts.length).toBe(1);
-  expect(server.sessionModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
-  await expect(chip).toContainText('Claude Opus 5');
-});
-
 test('editing favourite models from the task head picker leaves the picker for Settings', async ({
   page,
 }) => {

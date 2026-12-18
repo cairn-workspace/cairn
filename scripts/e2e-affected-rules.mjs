@@ -32,7 +32,6 @@ const BOARD = [
   'mobile-narrow',
   'chief-home-',
   'skill-learning',
-  'tray-awake',
   'chief-project-pick',
   'first-run-',
   'task-panel',
