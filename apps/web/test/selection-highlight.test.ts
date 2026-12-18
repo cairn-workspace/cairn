@@ -476,6 +476,105 @@ describe('selection-highlight engine', () => {
     stop();
   });
 
+  it('selects single and multi-node text under Safari/WKWebView styles when userSelect is undefined', () => {
+    const doc = new FakeDocument();
+    const body = new FakeElement('body', doc, { webkitUserSelect: 'none' });
+    const bubble = new FakeElement('div', doc, { webkitUserSelect: 'text' });
+    const p = new FakeElement('p', doc, { webkitUserSelect: 'text' });
+    const lead = new FakeText('由 ', doc);
+    const pill = new FakeElement('a', doc, { webkitUserSelect: 'auto' });
+    const title = new FakeText('修复胶囊', doc);
+    const status = new FakeElement('span', doc, { webkitUserSelect: 'none' });
+    status.append(new FakeText('执行中', doc));
+    const tail = new FakeText(' 完成', doc);
+    pill.append(new FakeElement('span', doc, { webkitUserSelect: 'none' }), title, status);
+    p.append(lead, pill, tail);
+
+    const codeWrap = new FakeElement('pre', doc, { userSelect: '', webkitUserSelect: 'text' });
+    const codeText = new FakeText('const ok = true;', doc);
+    codeWrap.append(codeText);
+
+    const autoUnderBody = new FakeElement('span', doc, { webkitUserSelect: 'auto' });
+    const chromeText = new FakeText('侧栏标签', doc);
+    autoUnderBody.append(chromeText);
+
+    const allBadge = new FakeElement('span', doc, { webkitUserSelect: 'all' });
+    const allText = new FakeText('全选文本', doc);
+    allBadge.append(allText);
+
+    bubble.append(p, codeWrap, allBadge);
+    body.append(bubble, autoUnderBody);
+    doc.documentElement.append(body);
+
+    const single = doc.createRange();
+    single.setStart(lead, 0);
+    single.setEnd(lead, 2);
+    expect(selectableRangesIn(doc, single).map((r) => r.toString())).toEqual(['由 ']);
+
+    const emptyUserSelect = doc.createRange();
+    emptyUserSelect.setStart(codeText, 0);
+    emptyUserSelect.setEnd(codeText, 8);
+    expect(selectableRangesIn(doc, emptyUserSelect).map((r) => r.toString())).toEqual(['const ok']);
+
+    const chromeRange = doc.createRange();
+    chromeRange.setStart(chromeText, 0);
+    chromeRange.setEnd(chromeText, 4);
+    expect(selectableRangesIn(doc, chromeRange)).toEqual([]);
+
+    const allRange = doc.createRange();
+    allRange.setStart(allText, 0);
+    allRange.setEnd(allText, 4);
+    expect(selectableRangesIn(doc, allRange).map((r) => r.toString())).toEqual(['全选文本']);
+
+    const multi = doc.createRange();
+    multi.setStart(lead, 0);
+    multi.setEnd(codeText, 8);
+    expect(selectableRangesIn(doc, multi).map((r) => r.toString())).toEqual([
+      '由 ',
+      '修复胶囊',
+      ' 完成',
+      'const ok',
+    ]);
+  });
+
+  it('tracks live selection and pinned quote marks under Safari/WKWebView styles when userSelect is undefined', () => {
+    const doc = new FakeDocument();
+    const body = new FakeElement('body', doc, { webkitUserSelect: 'none' });
+    const bubble = new FakeElement('div', doc, { webkitUserSelect: 'text' });
+    const span = new FakeElement('span', doc, { webkitUserSelect: 'auto' });
+    const pinnedText = new FakeText('first quote', doc);
+    const liveText = new FakeText('second live', doc);
+    span.append(pinnedText, liveText);
+    bubble.append(span);
+    body.append(bubble);
+    doc.documentElement.append(body);
+
+    const controller = createSelectionHighlightController(doc, driver);
+    const stop = controller.track();
+
+    const pinKey = Symbol('wk-pin');
+    const pinnedRange = doc.createRange();
+    pinnedRange.setStart(pinnedText, 0);
+    pinnedRange.setEnd(pinnedText, 5);
+    controller.setPinned(pinKey, [pinnedRange]);
+
+    const liveRange = doc.createRange();
+    liveRange.setStart(liveText, 0);
+    liveRange.setEnd(liveText, 6);
+    doc.setFakeSelection([liveRange], liveText, liveText);
+
+    const highlight = highlights.get(QUOTE_MARK_HIGHLIGHT);
+    expect(highlight).toBeDefined();
+    expect([...(highlight ?? [])].map((r) => r.toString())).toEqual(['first', 'second']);
+
+    doc.setFakeSelection([], null, null);
+    expect([...(highlight ?? [])].map((r) => r.toString())).toEqual(['first']);
+
+    controller.clearPinned(pinKey);
+    expect(highlights.get(QUOTE_MARK_HIGHLIGHT)).toBeUndefined();
+    stop();
+  });
+
   it('degrades gracefully to no-op when CSS.highlights is unavailable', () => {
     const doc = new FakeDocument();
     const unavailableDriver: HighlightDriver<FakeRange> = {

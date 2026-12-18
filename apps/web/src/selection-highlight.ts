@@ -6,7 +6,7 @@ const NATIVE_SELECTION_SELECTOR =
 const SKIP_SUBTREE_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
 
 export interface SelectableComputedStyle {
-  readonly userSelect: string;
+  readonly userSelect?: string;
   readonly webkitUserSelect?: string;
 }
 
@@ -129,6 +129,14 @@ function isNativeSelectionTarget(node: SelectableNode | null): boolean {
   return el !== null && el.closest(NATIVE_SELECTION_SELECTOR) !== null;
 }
 
+function effectiveUserSelect(style: SelectableComputedStyle): string {
+  const direct = style.userSelect;
+  const webkit = style.webkitUserSelect;
+  if (direct === 'none' || webkit === 'none') return 'none';
+  if (direct !== undefined && direct !== '') return direct;
+  return webkit ?? '';
+}
+
 function isSelectableElement(
   el: SelectableElement | null,
   cache: Map<SelectableElement, boolean>,
@@ -138,13 +146,11 @@ function isSelectableElement(
   if (cached !== undefined) return cached;
   const view = el.ownerDocument?.defaultView ?? null;
   if (view === null) return true;
-  const style = view.getComputedStyle(el);
-  const direct = style.userSelect;
-  const webkit = style.webkitUserSelect;
+  const effective = effectiveUserSelect(view.getComputedStyle(el));
   let selectable: boolean;
-  if (direct === 'none' || webkit === 'none') {
+  if (effective === 'none') {
     selectable = false;
-  } else if (direct === 'text' || direct === 'all') {
+  } else if (effective === 'text' || effective === 'all' || effective === 'contain') {
     selectable = true;
   } else {
     selectable = isSelectableElement(el.parentElement, cache);
