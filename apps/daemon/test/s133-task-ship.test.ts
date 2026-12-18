@@ -915,4 +915,532 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
       expect(receipt.ship?.detail).not.toContain('stale failure');
     });
   });
+
+  describe('remote ship receipt prioritizes targetBranch and verifies commit ancestry', () => {
+    async function pushCommitToMirrorBranch(
+      repoDir: string,
+      mirrorDir: string,
+      branchName: string,
+      fileName: string,
+      content: string,
+    ): Promise<string> {
+      const remotes = await runGitOk(['remote'], { cwd: repoDir });
+      if (!remotes.split('\n').includes('mirror')) {
+        await runGitOk(['remote', 'add', 'mirror', mirrorDir], { cwd: repoDir });
+      }
+      fs.writeFileSync(join(repoDir, fileName), content);
+      await runGitOk(['add', fileName], { cwd: repoDir });
+      await runGitOk(['commit', '-m', `advance ${branchName}`], {
+        cwd: repoDir,
+        env: commitEnv(IDENTITY),
+      });
+      await runGitOk(['push', 'mirror', `HEAD:refs/heads/${branchName}`], { cwd: repoDir });
+      return runGitOk(['rev-parse', `refs/heads/${branchName}`], { cwd: mirrorDir });
+    }
+
+    test('custom ship lands on main even when cairn/simplify-cut and another task branch move concurrently', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+      const sid = 'sess_conc_custom_0001';
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-conc-1',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add concurrent feature',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-cc1',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Run ship-cairn-task to land on main.',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-cc1',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_cc_1', targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'feature-cc.txt'), 'concurrent main\n');
+          } else {
+            await pushCommitToMirrorBranch(
+              seedDir,
+              mirrorDir,
+              'cairn/simplify-cut',
+              'simplify.txt',
+              'concurrent cut\n',
+            );
+            await pushCommitToMirrorBranch(
+              seedDir,
+              mirrorDir,
+              'cairn/task-unrelated',
+              'other-task.txt',
+              'other task\n',
+            );
+            await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+              cwd: event.cwd!,
+            });
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        branch?: string;
+        pushed?: boolean;
+        ship?: { state?: string; target?: string; headSha?: string };
+      };
+      const mirrorMain = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+      expect(shipReceipt.branch).toBe('main');
+      expect(shipReceipt.pushed).toBe(true);
+      expect(shipReceipt.ship?.state).toBe('shipped');
+      expect(shipReceipt.ship?.target).toBe('main');
+      expect(shipReceipt.ship?.headSha).toBe(mirrorMain);
+    });
+
+    test('custom ship lands headSha on main and another lane pushes C2 on top without local fetch', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir } = await seedBareMirror(tmpRoot);
+      const otherClone = join(tmpRoot, 'other-lane');
+      await runGitOk(['clone', mirrorDir, otherClone], { cwd: tmpRoot });
+      const sid = 'sess_conc_custom_c2';
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-conc-c2',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+
+      let mainAfterC2 = '';
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add feature before C2',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-c2',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Land on main',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-c2',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_cc_c2', targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'feature-c2.txt'), 'before c2\n');
+          } else {
+            await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+              cwd: event.cwd!,
+            });
+            await runGitOk(['fetch', 'origin'], { cwd: otherClone });
+            await runGitOk(['checkout', '-B', 'main', 'origin/main'], { cwd: otherClone });
+            fs.writeFileSync(join(otherClone, 'c2.txt'), 'concurrent c2 on main\n');
+            await runGitOk(['add', 'c2.txt'], { cwd: otherClone });
+            await runGitOk(['commit', '-m', 'c2 on main'], {
+              cwd: otherClone,
+              env: commitEnv(IDENTITY),
+            });
+            await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: otherClone });
+            mainAfterC2 = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+            fs.writeFileSync(join(otherClone, 'simplify-c2.txt'), 'concurrent simplify\n');
+            await runGitOk(['add', 'simplify-c2.txt'], { cwd: otherClone });
+            await runGitOk(['commit', '-m', 'simplify'], {
+              cwd: otherClone,
+              env: commitEnv(IDENTITY),
+            });
+            await runGitOk(['push', 'origin', 'HEAD:refs/heads/cairn/simplify-cut'], {
+              cwd: otherClone,
+            });
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        branch?: string;
+        ship?: { state?: string; target?: string; headSha?: string };
+      };
+      expect(shipReceipt.branch).toBe('main');
+      expect(shipReceipt.ship?.state).toBe('shipped');
+      expect(shipReceipt.ship?.target).toBe('main');
+      expect(shipReceipt.ship?.headSha).toBe(mainAfterC2);
+    });
+
+    test('default ship lands headSha on main even when another lane pushes C2 on top before receipt runs', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir } = await seedBareMirror(tmpRoot);
+      const otherClone = join(tmpRoot, 'other-default-c2');
+      await runGitOk(['clone', mirrorDir, otherClone], { cwd: tmpRoot });
+      const sid = 'sess_def_c2_0001';
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-def-c2',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+
+      let mainAfterC2 = '';
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add feature for default ship',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-dc2',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Ship to main',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-dc2',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_def_c2', targetBranch: 'main', customInstruction: false },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'def-c2.txt'), 'default ship\n');
+          } else {
+            await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+              cwd: event.cwd!,
+            });
+            await runGitOk(['fetch', 'origin'], { cwd: otherClone });
+            await runGitOk(['checkout', '-B', 'main', 'origin/main'], { cwd: otherClone });
+            fs.writeFileSync(join(otherClone, 'later-c2.txt'), 'later c2\n');
+            await runGitOk(['add', 'later-c2.txt'], { cwd: otherClone });
+            await runGitOk(['commit', '-m', 'later c2'], {
+              cwd: otherClone,
+              env: commitEnv(IDENTITY),
+            });
+            await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: otherClone });
+            mainAfterC2 = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        branch?: string;
+        ship?: { state?: string; target?: string; headSha?: string };
+      };
+      expect(shipReceipt.branch).toBe('main');
+      expect(shipReceipt.ship?.state).toBe('shipped');
+      expect(shipReceipt.ship?.target).toBe('main');
+      expect(shipReceipt.ship?.headSha).toBe(mainAfterC2);
+    });
+
+    test('failed custom ship stays failed when unrelated commits move both cairn/simplify-cut and main', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+      const sid = 'sess_fail_unrelated_01';
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-fail-unrelated',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Write unshipped task change',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-fu1',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Run custom gate without landing',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-fu1',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_fail_unrel', targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'unlanded.txt'), 'not landed\n');
+          } else {
+            await pushCommitToMirrorBranch(
+              seedDir,
+              mirrorDir,
+              'cairn/simplify-cut',
+              'unrelated-cut.txt',
+              'cut\n',
+            );
+            await pushCommitToMirrorBranch(
+              seedDir,
+              mirrorDir,
+              'main',
+              'unrelated-main.txt',
+              'other lane landed\n',
+            );
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        ship?: { state?: string; target?: string };
+      };
+      expect(shipReceipt.ship?.state).toBe('failed');
+      expect(shipReceipt.ship?.target).toBe(`cairn/task-${sid}`);
+    });
+
+    test('failed custom ship that pushed HEAD to preflight/* stays failed with and without outcome file', async () => {
+      for (const writeOutcome of [true, false]) {
+        const { tmpRoot, home, workspacesRoot } = makeDirs();
+        const { mirrorDir } = await seedBareMirror(tmpRoot);
+        const sid = writeOutcome ? 'sess_preflight_out_1' : 'sess_preflight_no_out_1';
+        const workspace = {
+          repoKind: 'github',
+          projectId: `proj-preflight-${writeOutcome ? 'with' : 'no'}`,
+          cloneUrl: mirrorDir,
+          baseBranch: 'main',
+        };
+
+        const { receipts } = await runFrames(
+          home,
+          workspacesRoot,
+          [
+            {
+              type: 'oar.worker',
+              sessionId: sid,
+              runtime: 'antigravity',
+              prompt: 'Edit code for preflight test',
+              workspace,
+              runEpoch: 1,
+              clientMessageId: 'cm-pf1',
+              commitIdentity: IDENTITY,
+            },
+            {
+              type: 'oar.worker',
+              sessionId: sid,
+              runtime: 'antigravity',
+              prompt: 'Run preflight and push-queue',
+              workspace,
+              runEpoch: 2,
+              clientMessageId: 'ship-pf1',
+              commitIdentity: IDENTITY,
+              ship: {
+                shipId: `ship_pf_${writeOutcome}`,
+                targetBranch: 'main',
+                customInstruction: true,
+              },
+            },
+          ],
+          async (event) => {
+            if (event.runEpoch === 1) {
+              fs.writeFileSync(join(event.cwd!, 'preflight-work.txt'), 'work\n');
+            } else {
+              await runGitOk(
+                ['push', '--no-force', 'origin', 'HEAD:refs/heads/preflight/m-test/lane-1'],
+                {
+                  cwd: event.cwd!,
+                },
+              );
+              if (writeOutcome) {
+                const gitDir = (
+                  await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd: event.cwd! })
+                ).trim();
+                fs.writeFileSync(
+                  join(gitDir, 'cairn-ship-outcome.json'),
+                  JSON.stringify({ exitCode: 1, at: Date.now(), tail: 'preflight failed on ci' }),
+                );
+              }
+            }
+          },
+        );
+
+        const shipReceipt = receipts.at(-1) as {
+          ship?: { state?: string; target?: string; detail?: string };
+        };
+        expect(shipReceipt.ship?.state).toBe('failed');
+        expect(shipReceipt.ship?.target).toBe(`cairn/task-${sid}`);
+        if (writeOutcome) {
+          expect(shipReceipt.ship?.detail).toContain('合并指令退出码 1');
+        }
+      }
+    });
+
+    test('custom ship pushing to shipped/<id> succeeds even when cairn/simplify-cut moves concurrently', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+      const sid = 'sess_custom_shipped_conc';
+      const customTarget = `shipped/${sid}`;
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-custom-conc',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add custom shipped file',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-csc1',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: `Push HEAD to ${customTarget}.`,
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-csc1',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_csc_1', targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'custom-conc.txt'), 'custom shipped\n');
+          } else {
+            await pushCommitToMirrorBranch(
+              seedDir,
+              mirrorDir,
+              'cairn/simplify-cut',
+              'cut-concurrent.txt',
+              'cut\n',
+            );
+            await runGitOk(['push', '--no-force', 'origin', `HEAD:refs/heads/${customTarget}`], {
+              cwd: event.cwd!,
+            });
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        branch?: string;
+        ship?: { state?: string; target?: string; headSha?: string };
+      };
+      const customSha = await runGitOk(['rev-parse', `refs/heads/${customTarget}`], {
+        cwd: mirrorDir,
+      });
+      expect(shipReceipt.branch).toBe(customTarget);
+      expect(shipReceipt.ship?.state).toBe('shipped');
+      expect(shipReceipt.ship?.target).toBe(customTarget);
+      expect(shipReceipt.ship?.headSha).toBe(customSha);
+    });
+
+    test('custom ship targeting release prefers release over alphabetically earlier preflight branch', async () => {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+      await runGitOk(['remote', 'add', 'mirror', mirrorDir], { cwd: seedDir });
+      await runGitOk(['push', 'mirror', 'HEAD:refs/heads/release'], { cwd: seedDir });
+
+      const sid = 'sess_release_target_01';
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-release-1',
+        cloneUrl: mirrorDir,
+        baseBranch: 'release',
+      };
+
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add release feature',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-rel1',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Push preflight and release',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-rel1',
+            commitIdentity: IDENTITY,
+            ship: { shipId: 'ship_rel_1', targetBranch: 'release', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'release.txt'), 'release feature\n');
+          } else {
+            await runGitOk(
+              ['push', '--no-force', 'origin', 'HEAD:refs/heads/preflight/m-test/lane-1'],
+              {
+                cwd: event.cwd!,
+              },
+            );
+            await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/release'], {
+              cwd: event.cwd!,
+            });
+          }
+        },
+      );
+
+      const shipReceipt = receipts.at(-1) as {
+        branch?: string;
+        ship?: { state?: string; target?: string; headSha?: string };
+      };
+      const releaseSha = await runGitOk(['rev-parse', 'refs/heads/release'], { cwd: mirrorDir });
+      expect(shipReceipt.branch).toBe('release');
+      expect(shipReceipt.ship?.state).toBe('shipped');
+      expect(shipReceipt.ship?.target).toBe('release');
+      expect(shipReceipt.ship?.headSha).toBe(releaseSha);
+    });
+  });
 });

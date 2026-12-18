@@ -359,6 +359,17 @@ describe('renderWakeState resolves each token from the current todo', () => {
     expect(render({ phase: 'waiting_merge', hasChanges: true }, landed, ['delivery'])).toContain(
       '之后又有新改动',
     );
+    const nonBaseShip: TaskShip = {
+      state: 'shipped',
+      target: 'shipped/custom',
+      headSha: SHA,
+      at: 1,
+    };
+    const nonBaseDelivery = render({ phase: 'waiting_merge', hasChanges: true }, nonBaseShip, [
+      'delivery',
+    ]);
+    expect(nonBaseDelivery).toContain('未合并到 main，改动只推送到分支 shipped/custom');
+    expect(nonBaseDelivery).not.toContain('之后又有新改动');
     expect(render({ phase: 'done', hasChanges: false }, null, ['delivery'])).toBe(
       '无代码分支改动，未生成提交或 PR（buildId=sess-r；不要声称已修改代码、已提交或已合并）',
     );

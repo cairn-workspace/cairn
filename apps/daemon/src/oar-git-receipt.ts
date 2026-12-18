@@ -120,29 +120,47 @@ const SHIP_DETAIL_TAIL_CHARS = 1200;
 const NO_SHIP_OUTCOME_DETAIL =
   '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。';
 
-export async function customShipDetail(cwd: string, startedAt: number): Promise<string> {
+interface CustomShipOutcome {
+  readonly exitCode: number;
+  readonly at: number;
+  readonly tail: string;
+}
+
+async function readCustomShipOutcome(
+  cwd: string,
+  startedAt: number,
+): Promise<CustomShipOutcome | null> {
   let outcome: { exitCode?: unknown; at?: unknown; tail?: unknown };
   try {
     const gitDir = await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd });
     outcome = JSON.parse(readFileSync(join(gitDir.trim(), SHIP_OUTCOME_FILE), 'utf8'));
   } catch {
-    return NO_SHIP_OUTCOME_DETAIL;
+    return null;
   }
   if (
     typeof outcome.exitCode !== 'number' ||
     typeof outcome.at !== 'number' ||
     outcome.at < startedAt
   ) {
-    return NO_SHIP_OUTCOME_DETAIL;
+    return null;
   }
   const tail = String(
     redactSecrets(typeof outcome.tail === 'string' ? outcome.tail.trim() : '').value,
   ).slice(-SHIP_DETAIL_TAIL_CHARS);
+  return { exitCode: outcome.exitCode, at: outcome.at, tail };
+}
+
+function formatCustomShipDetail(outcome: CustomShipOutcome | null): string {
+  if (outcome === null) return NO_SHIP_OUTCOME_DETAIL;
   const head =
     outcome.exitCode === 0
       ? '合并指令退出码 0，但远端目标分支没有变化'
       : `合并指令退出码 ${outcome.exitCode}`;
-  return tail === '' ? head : `${head}：\n${tail}`;
+  return outcome.tail === '' ? head : `${head}：\n${outcome.tail}`;
+}
+
+export async function customShipDetail(cwd: string, startedAt: number): Promise<string> {
+  return formatCustomShipDetail(await readCustomShipOutcome(cwd, startedAt));
 }
 
 export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, string>> {
@@ -156,7 +174,7 @@ export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, strin
   for (const line of result.stdout.split('\n')) {
     const trimmed = line.trim();
     if (trimmed === '') continue;
-    const match = /^([0-9a-f]{40})\s+refs\/heads\/(.+)$/.exec(trimmed);
+    const match = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\s+refs\/heads\/(.+)$/.exec(trimmed);
     if (match?.[1] && match[2]) {
       map.set(match[2], match[1]);
     }
@@ -186,6 +204,172 @@ async function isAncestorInRepo(
     timeoutMs: META_TIMEOUT_MS,
   });
   return res.code === 0;
+}
+
+const MAX_FALLBACK_FETCH_BRANCHES = 20;
+
+function isNonShipStagingBranch(branchName: string, taskBranch: string): boolean {
+  return (
+    branchName === taskBranch ||
+    branchName.startsWith('cairn/task-') ||
+    branchName.startsWith('preflight/') ||
+    branchName.startsWith('land/')
+  );
+}
+
+async function hasLocalCommit(cwd: string, sha: string): Promise<boolean> {
+  const res = await runGit(['cat-file', '-e', `${sha}^{commit}`], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return res.code === 0;
+}
+
+async function fetchRemoteBranchTip(cwd: string, branchName: string): Promise<string | null> {
+  const fetched = await runGit(
+    ['fetch', '--no-tags', '--quiet', '--end-of-options', 'origin', `refs/heads/${branchName}`],
+    {
+      cwd,
+      env: machineGitEnv(),
+      timeoutMs: META_TIMEOUT_MS,
+    },
+  );
+  if (fetched.code !== 0) return null;
+  return gitPrim.resolveRef(cwd, 'FETCH_HEAD');
+}
+
+async function prefetchRemoteBranches(
+  cwd: string,
+  candidates: readonly { branchName: string; sha: string }[],
+): Promise<void> {
+  const missingRefs: string[] = [];
+  for (const candidate of candidates) {
+    if (!(await hasLocalCommit(cwd, candidate.sha))) {
+      missingRefs.push(`refs/heads/${candidate.branchName}`);
+    }
+  }
+  if (missingRefs.length === 0) return;
+  await runGit(['fetch', '--no-tags', '--quiet', '--end-of-options', 'origin', ...missingRefs], {
+    cwd,
+    env: machineGitEnv(),
+    timeoutMs: META_TIMEOUT_MS,
+  });
+}
+
+async function resolveLandedTipForBranch(
+  cwd: string,
+  input: {
+    branchName: string;
+    headSha: string;
+    beforeSha: string | undefined;
+    afterSha: string | undefined;
+    allowUnmovedExactMatch: boolean;
+  },
+): Promise<string | null> {
+  const { branchName, headSha, beforeSha, afterSha, allowUnmovedExactMatch } = input;
+  if (afterSha === undefined) return null;
+  if (afterSha === headSha) {
+    return afterSha !== beforeSha || allowUnmovedExactMatch ? afterSha : null;
+  }
+  if (afterSha === beforeSha) return null;
+  let candidateTip = afterSha;
+  if (!(await hasLocalCommit(cwd, afterSha))) {
+    const fetchedTip = await fetchRemoteBranchTip(cwd, branchName);
+    if (fetchedTip === null) return null;
+    candidateTip = (await hasLocalCommit(cwd, afterSha)) ? afterSha : fetchedTip;
+  }
+  if (!(await isAncestorInRepo(cwd, headSha, candidateTip))) return null;
+  if (beforeSha !== undefined && (await isAncestorInRepo(cwd, headSha, beforeSha))) {
+    return null;
+  }
+  return candidateTip;
+}
+
+async function resolveRemoteShipLanding(input: {
+  cwd: string;
+  taskBranch: string;
+  targetBranch: string;
+  customInstruction: boolean;
+  headSha: string | null;
+  beforeRefs: ReadonlyMap<string, string>;
+  afterRefs: ReadonlyMap<string, string>;
+  customOutcome: CustomShipOutcome | null;
+}): Promise<{ branch: string; headSha: string } | null> {
+  const {
+    cwd,
+    taskBranch,
+    targetBranch,
+    customInstruction,
+    headSha,
+    beforeRefs,
+    afterRefs,
+    customOutcome,
+  } = input;
+  if (headSha === null) return null;
+
+  const targetTip = await resolveLandedTipForBranch(cwd, {
+    branchName: targetBranch,
+    headSha,
+    beforeSha: beforeRefs.get(targetBranch),
+    afterSha: afterRefs.get(targetBranch),
+    allowUnmovedExactMatch: true,
+  });
+  if (targetTip !== null) {
+    return { branch: targetBranch, headSha: targetTip };
+  }
+
+  if (!customInstruction) return null;
+  if (customOutcome !== null && customOutcome.exitCode !== 0) return null;
+
+  const movedCandidates: Array<{
+    branchName: string;
+    beforeSha: string | undefined;
+    afterSha: string;
+  }> = [];
+  for (const [branchName, afterSha] of afterRefs.entries()) {
+    if (branchName === targetBranch || isNonShipStagingBranch(branchName, taskBranch)) continue;
+    const beforeSha = beforeRefs.get(branchName);
+    if (afterSha === beforeSha) continue;
+    if (afterSha === headSha) {
+      return { branch: branchName, headSha: afterSha };
+    }
+    movedCandidates.push({ branchName, beforeSha, afterSha });
+  }
+
+  if (movedCandidates.length > 0) {
+    const bounded = movedCandidates.slice(0, MAX_FALLBACK_FETCH_BRANCHES);
+    await prefetchRemoteBranches(
+      cwd,
+      bounded.map((candidate) => ({ branchName: candidate.branchName, sha: candidate.afterSha })),
+    );
+    for (const candidate of bounded) {
+      const landedTip = await resolveLandedTipForBranch(cwd, {
+        branchName: candidate.branchName,
+        headSha,
+        beforeSha: candidate.beforeSha,
+        afterSha: candidate.afterSha,
+        allowUnmovedExactMatch: false,
+      });
+      if (landedTip !== null) {
+        return { branch: candidate.branchName, headSha: landedTip };
+      }
+    }
+  }
+
+  const beforeBase = beforeRefs.get(targetBranch);
+  const headAlreadyOnBeforeBase =
+    beforeBase !== undefined &&
+    (headSha === beforeBase || (await isAncestorInRepo(cwd, headSha, beforeBase)));
+  if (!headAlreadyOnBeforeBase) {
+    for (const [branchName, afterSha] of afterRefs.entries()) {
+      if (branchName === targetBranch || isNonShipStagingBranch(branchName, taskBranch)) continue;
+      if (afterSha === headSha) {
+        return { branch: branchName, headSha: afterSha };
+      }
+    }
+  }
+
+  return null;
 }
 
 async function buildLocalMergeCommitIfNeeded(input: {
@@ -487,64 +671,34 @@ async function buildWorkspaceGitReceipt(input: {
     // 2. Remote / GitHub or custom shipInstruction: inspect actual remote branch movement.
     const { files } = await readFiles();
     const afterRefs = await listRemoteHeadRefs(input.cwd);
-    if (input.ship.spec.customInstruction) {
-      let movedBranch: string | null = null;
-      for (const [branchName, sha] of afterRefs.entries()) {
-        if (branchName === input.branch) continue;
-        if (input.ship.beforeRefs.get(branchName) !== sha) {
-          movedBranch = branchName;
-          break;
-        }
-      }
-      if (movedBranch === null && headSha !== null) {
-        for (const [branchName, sha] of afterRefs.entries()) {
-          if (branchName !== input.branch && sha === headSha) {
-            movedBranch = branchName;
-            break;
-          }
-        }
-      }
-      if (movedBranch !== null) {
-        const landedSha = afterRefs.get(movedBranch) ?? headSha;
-        return receiptOf({
-          branch: movedBranch,
-          headSha: landedSha,
-          ahead: 0,
-          files,
-          pushed: true,
-          reason: null,
-          ship: {
-            state: 'shipped',
-            target: movedBranch,
-            ...(landedSha !== null ? { headSha: landedSha } : {}),
-            at,
-          },
-        });
-      }
-    } else {
-      const afterBase = afterRefs.get(targetBranch);
-      const beforeBase = input.ship.beforeRefs.get(targetBranch);
-      const baseLanded =
-        headSha !== null &&
-        afterBase !== undefined &&
-        (afterBase === headSha ||
-          (afterBase !== beforeBase && (await isAncestorInRepo(input.cwd, headSha, afterBase))));
-      if (baseLanded && afterBase !== undefined) {
-        return receiptOf({
-          branch: targetBranch,
-          headSha: afterBase,
-          ahead: 0,
-          files,
-          pushed: true,
-          reason: null,
-          ship: {
-            state: 'shipped',
-            target: targetBranch,
-            headSha: afterBase,
-            at,
-          },
-        });
-      }
+    const customOutcome = input.ship.spec.customInstruction
+      ? await readCustomShipOutcome(input.cwd, input.ship.startedAt)
+      : null;
+    const landed = await resolveRemoteShipLanding({
+      cwd: input.cwd,
+      taskBranch: input.branch,
+      targetBranch,
+      customInstruction: input.ship.spec.customInstruction,
+      headSha,
+      beforeRefs: input.ship.beforeRefs,
+      afterRefs,
+      customOutcome,
+    });
+    if (landed !== null) {
+      return receiptOf({
+        branch: landed.branch,
+        headSha: landed.headSha,
+        ahead: 0,
+        files,
+        pushed: true,
+        reason: null,
+        ship: {
+          state: 'shipped',
+          target: landed.branch,
+          headSha: landed.headSha,
+          at,
+        },
+      });
     }
 
     // Target branch was not updated on origin (e.g. protected branch rejected push): ensure task
@@ -562,7 +716,7 @@ async function buildWorkspaceGitReceipt(input: {
     const finalHeadSha = headSha ?? remoteTaskSha;
     const taskPushed = remoteTaskSha !== null;
     const detail = input.ship.spec.customInstruction
-      ? await customShipDetail(input.cwd, input.ship.startedAt)
+      ? formatCustomShipDetail(customOutcome)
       : taskPushError !== null
         ? `push failed: ${taskPushError}`
         : undefined;
