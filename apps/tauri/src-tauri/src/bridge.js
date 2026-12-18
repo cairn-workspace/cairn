@@ -13,11 +13,37 @@
   const listen = (event, cb) => {
     const ev = tauri()?.event;
     if (!ev) return () => {};
-    let unlisten = () => {};
-    ev.listen(event, (e) => cb(e.payload)).then((fn) => {
-      unlisten = fn;
-    });
-    return () => unlisten();
+    let disposed = false;
+    let unlisten = null;
+    const callUnlisten = (fn) => {
+      if (typeof fn !== 'function') return;
+      try {
+        Promise.resolve(fn()).catch(() => {});
+      } catch {
+        void 0;
+      }
+    };
+    Promise.resolve(
+      ev.listen(event, (e) => {
+        if (!disposed) cb(e.payload);
+      }),
+    )
+      .then((fn) => {
+        if (typeof fn !== 'function') return;
+        if (disposed) {
+          callUnlisten(fn);
+          return;
+        }
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const fn = unlisten;
+      unlisten = null;
+      callUnlisten(fn);
+    };
   };
 
   const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
