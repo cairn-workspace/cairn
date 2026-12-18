@@ -6,7 +6,9 @@ import {
 } from '@botiverse/oar/observe';
 import {
   ACCOUNT_SWITCH_EVENT,
+  type AskUserCancelKind,
   accountSwitchRecordSchema,
+  askUserCancelKindSchema,
   gitReceiptOfStreamPayload,
   inputRepeatFilter,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -90,6 +92,8 @@ export interface OarQuestionDisplay extends OarDisplayBase {
   requestId: string | null;
   questions: OarDisplayQuestion[];
   answers: OarDisplayAnswer[] | null;
+  cancelKind?: AskUserCancelKind | null;
+  cancelReason?: string | null;
 }
 
 export interface OarApprovalDisplay extends OarDisplayBase {
@@ -699,8 +703,14 @@ function displayQuestion(record: StreamRecord, payload: unknown): OarQuestionDis
   const questions = questionsOf(payload);
   const answers = answersOf(payload);
   const object = isObject(payload) ? payload : null;
+  const cancelReason =
+    object === null ? null : firstString(object, ['cancelReason', 'cancel_reason']);
+  const rawCancelKind = object === null ? null : firstString(object, ['cancelKind', 'cancel_kind']);
+  const parsedCancelKind = askUserCancelKindSchema.safeParse(rawCancelKind);
   const cancelled =
-    object !== null && firstField(object, ['cancelReason', 'cancel_reason']) !== undefined;
+    cancelReason !== null ||
+    parsedCancelKind.success ||
+    (object !== null && firstField(object, ['cancelReason', 'cancel_reason']) !== undefined);
   let status = explicitStatus(payload);
   if (status === null) {
     status = cancelled ? 'cancelled' : questionAnswersPresent(answers) ? 'answered' : 'pending';
@@ -712,6 +722,8 @@ function displayQuestion(record: StreamRecord, payload: unknown): OarQuestionDis
     requestId: requestIdOf(payload),
     questions,
     answers,
+    ...(parsedCancelKind.success ? { cancelKind: parsedCancelKind.data } : {}),
+    ...(cancelReason !== null ? { cancelReason } : {}),
     payload: record.payload,
   };
 }

@@ -390,7 +390,10 @@ export function closeOarWorkerCardsForSession(
   sessionId: string,
   options: { includeParked?: boolean } = {},
 ): number {
-  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON, options);
+  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON, {
+    ...options,
+    cancelKind: 'task_ended',
+  });
 }
 
 export interface OarApprovalStreamRecord {

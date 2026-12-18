@@ -1,8 +1,4 @@
-import {
-  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
-  AGENT_TURN_END_REASON,
-  OAR_TASK_ENDED_REASON,
-} from '@cairn/shared';
+import { resolveAskUserCancelKind } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, ChevronDown, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -46,12 +42,19 @@ export function QuestionReceipt({
     if (releaseState && item.status !== 'pending') questionState.release(item.requestId);
   }, [releaseState, item.status, item.requestId]);
 
+  const cancelKind =
+    item.status === 'cancelled'
+      ? resolveAskUserCancelKind({
+          ...(item.cancelKind !== undefined ? { cancelKind: item.cancelKind } : {}),
+          ...(item.cancelReason !== undefined ? { cancelReason: item.cancelReason } : {}),
+        })
+      : null;
   const unanswered =
-    item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
-      ? t('已在对话里回复')
-      : item.status === 'cancelled' && item.cancelReason === OAR_TASK_ENDED_REASON
+    cancelKind === 'superseded_by_message'
+      ? t('因新消息关闭')
+      : cancelKind === 'task_ended'
         ? t('任务已结束')
-        : item.status === 'cancelled' && item.cancelReason === AGENT_TURN_END_REASON
+        : cancelKind === 'turn_ended'
           ? t('回合已结束')
           : t('已跳过');
 
@@ -266,10 +269,6 @@ export function QuestionReceipt({
     );
   }
 
-  const StatusIcon =
-    item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
-      ? CircleCheck
-      : Ban;
   const multiUnanswered = lines.length > 1;
   const onlyQuestion = lines[0]?.question;
   const canExpand =
@@ -282,6 +281,7 @@ export function QuestionReceipt({
       data-testid="chief-question-receipt"
       data-request-id={item.requestId}
       data-status={item.status}
+      data-cancel-kind={cancelKind ?? undefined}
       data-variant="cancelled"
       className="flex w-full min-w-0 flex-col"
     >
@@ -292,7 +292,7 @@ export function QuestionReceipt({
         label={
           multiUnanswered ? (
             <>
-              <StatusIcon aria-hidden="true" className="size-4 flex-none text-content-secondary" />
+              <Ban aria-hidden="true" className="size-4 flex-none text-content-secondary" />
               <span
                 data-testid="chief-question-receipt-answer"
                 className="flex-none text-ui text-content-secondary"
@@ -312,10 +312,7 @@ export function QuestionReceipt({
           ) : (
             onlyQuestion !== undefined && (
               <>
-                <StatusIcon
-                  aria-hidden="true"
-                  className="size-4 flex-none text-content-secondary"
-                />
+                <Ban aria-hidden="true" className="size-4 flex-none text-content-secondary" />
                 <span
                   data-testid="chief-question-receipt-answer"
                   className="flex-none text-ui text-content-secondary"

@@ -175,6 +175,7 @@ async function relayLiveOarSteer(
       closeTaskCardsForSession(fencedDeps, sessionRow.id, ASK_CLOSED_BY_MESSAGE_REASON, {
         includeParked: true,
         parkedOnly: true,
+        cancelKind: 'superseded_by_message',
       });
       enqueueOarWorkerFollowup(fencedDeps.db, {
         sessionId: sessionRow.id,

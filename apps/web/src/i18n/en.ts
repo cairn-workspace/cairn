@@ -624,7 +624,7 @@ export const EN: Record<string, string> = {
   跳过: 'Skip',
   暂时跳过: 'Skip for now',
   已跳过: 'Skipped',
-  已在对话里回复: 'Replied in chat',
+  因新消息关闭: 'Closed by new message',
   任务已结束: 'Task ended',
   回合已结束: 'Turn ended',
   '已回答 {n} 个问题': 'Answered {n#1 question|# questions}',

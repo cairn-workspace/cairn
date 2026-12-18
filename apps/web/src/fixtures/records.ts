@@ -1,6 +1,7 @@
 import {
   type AgentTodoItem,
   type ApprovalDecision,
+  type AskUserCancelKind,
   type BackgroundTask,
   type ChatBlockResult,
   type ChiefOutage,
@@ -687,6 +688,7 @@ export type ChiefStreamItem =
         multiSelect?: boolean;
       }[];
       answers: { header: string; choices?: string[]; text?: string }[] | null;
+      cancelKind?: AskUserCancelKind;
       cancelReason?: string;
       todoId?: string;
       forwardedTodoId?: string;

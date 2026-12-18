@@ -505,7 +505,12 @@ export function createChiefRoutes(ctx: AppContext) {
             ctx.db,
             threadId,
             requestId,
-            { ...content, status: 'cancelled', cancelReason: t('http.chief.cancel_reason') },
+            {
+              ...content,
+              status: 'cancelled',
+              cancelKind: 'skipped',
+              cancelReason: t('http.chief.cancel_reason'),
+            },
             Date.now(),
           );
           publishQuestion(svc, threadId, requestId);
@@ -537,7 +542,12 @@ export function createChiefRoutes(ctx: AppContext) {
         // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
         return c.json({ ok: true as const });
       }
-      cancelQuestion(svc, { threadId, requestId, reason: t('http.chief.cancel_reason') });
+      cancelQuestion(svc, {
+        threadId,
+        requestId,
+        reason: t('http.chief.cancel_reason'),
+        cancelKind: 'skipped',
+      });
       return c.json({ ok: true as const });
     })
     .post('/api/conversations/:id/stop', async (c) => {

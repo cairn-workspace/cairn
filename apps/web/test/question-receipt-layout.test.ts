@@ -150,6 +150,31 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(html).toContain('data-testid="question-receipt-partial-toggle"');
   });
 
+  test('a multi-question receipt closed by another message renders 因新消息关闭 with Ban icon, never 已在对话里回复', () => {
+    const html = renderPage(
+      createElement(QuestionReceipt, {
+        item: {
+          kind: 'question',
+          id: 'ask-superseded-3',
+          requestId: 'ask-superseded-3',
+          status: 'cancelled',
+          cancelKind: 'superseded_by_message',
+          questions: THREE_QUESTIONS,
+          answers: null,
+        },
+      }),
+    );
+    const plain = stripHtmlTags(html);
+    expect(plain.match(/因新消息关闭/g)).toHaveLength(1);
+    expect(plain).toContain('3 个提问未作答');
+    expect(plain).toContain('展开原题');
+    expect(plain).not.toContain('已在对话里回复');
+    expect(plain).not.toContain('已在对话中回复');
+    expect(html).toContain('data-cancel-kind="superseded_by_message"');
+    expect(html).toContain('lucide-ban');
+    expect(html).not.toContain('lucide-circle-check');
+  });
+
   test('a multi-question pending QuestionCard renders top step tabs and a single StepPager', () => {
     const html = renderPage(
       createElement(QuestionCard, {
