@@ -890,12 +890,54 @@ function tryWorkerDispatchRunner(
   const defaultMachineId =
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
-  const first = preferred[0];
-  if (first === undefined) return { kind: 'offline' };
-  return {
-    kind: 'selected',
-    runner: preferred.find((row) => row.id === defaultMachineId) ?? first,
-  };
+  const runner = pickLeastBusyRunner(deps.db, deps.teamId, preferred, defaultMachineId);
+  if (runner === undefined) return { kind: 'offline' };
+  return { kind: 'selected', runner };
+}
+
+const MACHINE_HOLDING_SESSION_STATUSES: readonly (typeof session.$inferSelect)['status'][] = [
+  'opening',
+  'active',
+  'stopping',
+];
+
+function runningWorkerCountsByMachine(db: Db, teamId: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  const rows = db
+    .select({ machineId: session.machineId })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...MACHINE_HOLDING_SESSION_STATUSES]),
+      ),
+    )
+    .all();
+  for (const row of rows) {
+    if (row.machineId !== null) counts.set(row.machineId, (counts.get(row.machineId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function pickLeastBusyRunner(
+  db: Db,
+  teamId: string,
+  eligible: readonly FullMachineRow[],
+  defaultMachineId: string | null,
+): FullMachineRow | undefined {
+  const counts = runningWorkerCountsByMachine(db, teamId);
+  const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  let best: FullMachineRow | undefined;
+  for (const row of eligible) {
+    if (best === undefined) {
+      best = row;
+      continue;
+    }
+    const diff = load(row) - load(best);
+    if (diff < 0 || (diff === 0 && row.id === defaultMachineId)) best = row;
+  }
+  return best;
 }
 
 function isRunnerEligibleForDispatch(

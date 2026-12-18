@@ -37,15 +37,15 @@ const HEAD_MODEL_BTN_CLS =
 type MarkMode = false | true | 'compact';
 
 type PickerFace =
-  | { sheet: true; mark: MarkMode; pill?: false }
-  | { sheet: false; mark: MarkMode; pill?: boolean };
+  | { sheet: true; mark: MarkMode; pill?: false; heading?: string }
+  | { sheet: false; mark: MarkMode; pill?: boolean; heading?: string };
 
 function ModelPicker({
   control,
   model,
   open,
   onOpenChange,
-  face: { sheet, mark, pill = false },
+  face: { sheet, mark, pill = false, heading },
 }: {
   control: ModelControl;
   model: ConversationModel;
@@ -78,6 +78,14 @@ function ModelPicker({
   };
   const panes = (
     <>
+      {heading !== undefined && (
+        <p
+          data-testid="composer-model-heading"
+          className="m-0 flex-none px-3 pt-2 pb-1 text-caption text-content-secondary"
+        >
+          {heading}
+        </p>
+      )}
       <ModelBrowser
         key={loading ? 'loading' : 'ready'}
         catalog={conversationCatalog({ model, options, favorites, t, now: Date.now() })}
@@ -221,7 +229,11 @@ function ModelPicker({
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  { mark = false, pill = false }: { mark?: MarkMode; pill?: boolean } = {},
+  {
+    mark = false,
+    pill = false,
+    heading,
+  }: { mark?: MarkMode; pill?: boolean; heading?: string } = {},
 ): { chip: ReactNode; menuRow: ReactNode; open: boolean } {
   const { t } = useI18n();
   const needsCatalog = control !== null && (narrow || mark !== false || pill);
@@ -267,17 +279,18 @@ export function useComposerModel(
       open: false,
     };
   }
+  const withHeading = heading === undefined ? {} : { heading };
   const picker = (face: PickerFace) => (
     <ModelPicker control={control} model={model} open={open} onOpenChange={setOpen} face={face} />
   );
   if (!narrow)
     return {
-      chip: mark === false && !pill ? null : picker({ sheet: false, mark, pill }),
+      chip: mark === false && !pill ? null : picker({ sheet: false, mark, pill, ...withHeading }),
       menuRow: null,
       open,
     };
   return {
-    chip: picker({ sheet: true, mark }),
+    chip: picker({ sheet: true, mark, ...withHeading }),
     menuRow: (
       <KeyedMenuItem
         shortcut="M"

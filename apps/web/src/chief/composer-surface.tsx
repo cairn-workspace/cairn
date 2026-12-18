@@ -242,11 +242,10 @@ export const ComposerSurface = memo(function ComposerSurface({
   const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
-  const modelParts = useComposerModel(
-    active ? modelControl : null,
-    narrow,
-    narrow ? undefined : { pill: true },
-  );
+  const modelParts = useComposerModel(active ? modelControl : null, narrow, {
+    ...(narrow ? {} : { pill: true }),
+    ...(facts === undefined ? { heading: t('总管用的模型') } : {}),
+  });
   const showMeter = !live || contextPercent != null || contextLoading || running;
   useEffect(() => {
     if (narrow || !active || !showMeter) setMeterOpen(false);
