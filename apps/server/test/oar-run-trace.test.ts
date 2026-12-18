@@ -426,6 +426,57 @@ describe('readRunTrace on an OAR worker session', () => {
   });
 });
 
+describe('owner-stopped worker sessions', () => {
+  async function ownerStoppedSession(w: World): Promise<string> {
+    const stream = await workerSession(w, 5_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Fix it' } },
+      {
+        kind: 'thinking',
+        payload: { frameType: 'agent_thought_chunk', content: { kind: 'text', text: 'reading' } },
+      },
+      { kind: 'lifecycle', payload: { event: 'turn_aborted', reason: 'owner_abort' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+    return stream;
+  }
+
+  test('a session the owner stopped is a stopped run, not a failure', async () => {
+    const w = world();
+    const stream = await ownerStoppedSession(w);
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('stopped');
+    expect(trace.failure).toBeNull();
+    expect(trace.items.some((item) => item.kind === 'error')).toBe(false);
+  });
+
+  test('the run list reports the owner-stopped session as stopped', async () => {
+    const w = world();
+    const stream = await ownerStoppedSession(w);
+
+    const page = listRuns(
+      w.db,
+      w.teamId,
+      { limit: 20, problems: false },
+      { streamsDir: w.streamsDir },
+    );
+    expect(page.runs.find((run) => run.id === stream)?.status).toBe('stopped');
+  });
+
+  test('a failed session without the owner-stop record stays failed', async () => {
+    const w = world();
+    const stream = await workerSession(w, 6_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Do it' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('failed');
+  });
+});
+
 describe('readRunTrace on a Coordinator thread', () => {
   test('reads chiefMessage layers and links spawned OAR workers', async () => {
     const w = world();

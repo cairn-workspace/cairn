@@ -482,6 +482,7 @@ interface StreamTrace {
   models: string[];
   lastOutcome: string | null;
   lastErrorText: string | null;
+  ownerStopped: boolean;
 }
 
 /**
@@ -499,6 +500,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
   let contextWindow: number | null = null;
   let lastOutcome: string | null = null;
   let lastErrorText: string | null = null;
+  let ownerStopped = false;
   let sawPrompt = false;
   let lastTextKind: 'reply' | 'thinking' | null = null;
 
@@ -704,6 +706,11 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
           if (name !== null) models.add(name);
           break;
         }
+        if (event === 'turn_aborted' && firstStringField(payload, ['reason']) === 'owner_abort') {
+          ownerStopped = true;
+          push({ kind: 'stopped', id, at: record.at });
+          break;
+        }
         if (event === 'turn_ended') {
           lastOutcome = firstStringField(payload, ['outcome', 'status', 'state']);
           if (lastOutcome === 'aborted') {
@@ -770,6 +777,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
     models: [...models],
     lastOutcome,
     lastErrorText,
+    ownerStopped,
   };
 }
 
@@ -781,9 +789,10 @@ function isQuotaFailure(text: string | null, outcome: string | null): boolean {
 
 function sessionRunStatus(
   owner: TeamSession,
-  outcome: string | null,
-  errorText: string | null,
+  stream: Pick<StreamTrace, 'lastOutcome' | 'lastErrorText' | 'ownerStopped'>,
 ): RunStatus {
+  const { lastOutcome: outcome, lastErrorText: errorText } = stream;
+  if (owner.status === 'failed' && stream.ownerStopped) return 'stopped';
   const quota = isQuotaFailure(errorText, outcome);
   if (owner.status === 'failed') return quota ? 'quota' : 'failed';
   if (owner.status === 'completed') return 'done';
@@ -844,7 +853,7 @@ function sessionsTrace(
     .orderBy(desc(todo.phaseAt), desc(todo.id))
     .get();
   const parent = task === undefined ? undefined : parentThreadOfTodo(db, teamId, task);
-  const status = sessionRunStatus(owner, stream.lastOutcome, stream.lastErrorText);
+  const status = sessionRunStatus(owner, stream);
   const terminal = status !== 'running';
   const finishedAt = terminal ? (owner.closedAt ?? records.at(-1)?.at ?? owner.updatedAt) : null;
   const items = stream.items;
@@ -1418,7 +1427,7 @@ function resolveWorkerStatus(
   const cheap = cheapSessionStatus(owner);
   if (cheap !== 'failed') return cheap;
   const stream = streamTraceOf(recordsOf(db, cache, owner.id, env), false);
-  return sessionRunStatus(owner, stream.lastOutcome, stream.lastErrorText);
+  return sessionRunStatus(owner, stream);
 }
 
 function isProblemStatus(status: RunStatus): boolean {
