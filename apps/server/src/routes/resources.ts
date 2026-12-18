@@ -707,6 +707,7 @@ export function createResourceRoutes(ctx: AppContext) {
         {
           db: ctx.db,
           skillsDir: ctx.skillsDir,
+          skillSourcesPath: ctx.skillSourcesPath,
           teamId,
           actor: { type: 'member', id: ctx.user.id },
         },
