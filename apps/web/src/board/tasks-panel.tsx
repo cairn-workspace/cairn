@@ -432,7 +432,6 @@ function PanelTaskRow({
     ...(glance.waitingOn !== undefined ? { waitingOn: glance.waitingOn } : {}),
     waitNotice,
     ...(statusOverride ?? {}),
-    actionLabel: question !== undefined ? t('在对话里回答') : t('打开任务'),
   };
   const open = () =>
     question === undefined
@@ -735,8 +734,8 @@ export function TasksPanel({
   };
   const ambiguous = titlesNeedingProject(entries);
   const rowPlace = (entry: TaskEntry) => {
-    if (projectId !== null) return undefined;
-    const name = projectNameOf(entry.todo.projectId);
+    if (!connected || projectId !== null) return undefined;
+    const name = projects?.find((p) => p.id === entry.todo.projectId)?.name;
     return name === undefined ? undefined : { name, shown: ambiguous.has(entry.todo.title) };
   };
   const moved = useMoved(entries, query === undefined || !query.isPending);
@@ -794,7 +793,6 @@ export function TasksPanel({
           ...(question.projectId !== null ? { projectId: question.projectId } : {}),
           ...(qProjectName !== undefined ? { projectName: qProjectName } : {}),
           waitNotice: questionText,
-          actionLabel: t('在对话里回答'),
         }}
         onOpen={() => onOpenQuestion(question)}
       />

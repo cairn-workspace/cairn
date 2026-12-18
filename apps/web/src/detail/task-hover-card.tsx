@@ -1,11 +1,12 @@
 import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight, Terminal } from 'lucide-react';
+import { Terminal } from 'lucide-react';
 import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -22,7 +23,6 @@ import { MachineIcon, useMachineNameOf } from '../components/machine-label.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { TaskGlyph } from '../components/task-glyph.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
-import { Separator } from '../components/ui/separator.js';
 import { ShimmerText } from '../components/ui/shimmer-text.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
 import type { Phase } from '../fixtures/records.js';
@@ -189,7 +189,6 @@ export interface TaskHoverCardData {
   statusLabel?: string | undefined;
   statusTone?: StatusTone | undefined;
   statusGlyph?: ReactNode | undefined;
-  actionLabel?: string | undefined;
 }
 
 export function TaskHoverCardBody({
@@ -207,7 +206,6 @@ export function TaskHoverCardBody({
   statusLabel,
   statusTone,
   statusGlyph,
-  actionLabel,
 }: TaskHoverCardData) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -235,13 +233,15 @@ export function TaskHoverCardBody({
   const resolvedTone = statusTone ?? baseStatus?.tone ?? null;
   const resolvedWord = statusLabel ?? (baseStatus !== null ? t(baseStatus.word) : null);
   const resolvedGlyph =
-    statusGlyph !== undefined
-      ? statusGlyph
-      : phase !== undefined
-        ? <TaskGlyph phase={phase} className="size-3.5 shrink-0" />
-        : null;
+    statusGlyph !== undefined ? (
+      statusGlyph
+    ) : phase !== undefined ? (
+      <TaskGlyph phase={phase} className="size-3.5 shrink-0" />
+    ) : null;
   const running =
-    statusTone !== undefined ? statusTone === 'running' : phase === 'planning' || phase === 'building';
+    statusTone !== undefined
+      ? statusTone === 'running'
+      : phase === 'planning' || phase === 'building';
   const callout =
     phase === 'failed' && failureCause !== undefined
       ? {
@@ -279,7 +279,7 @@ export function TaskHoverCardBody({
   if (exec?.harnessLabel != null) {
     rows.push({
       slot: 'harness',
-      label: t('运行环境'),
+      label: t('环境'),
       value: exec.harnessLabel,
       content: (
         <>
@@ -294,7 +294,7 @@ export function TaskHoverCardBody({
       machine !== undefined && !machine.online ? `${machineName} · ${t('离线')}` : machineName;
     rows.push({
       slot: 'machine',
-      label: t('所在执行机'),
+      label: t('执行机'),
       value: machineLabel,
       content: (
         <>
@@ -382,13 +382,13 @@ export function TaskHoverCardBody({
       {rows.length > 0 && (
         <dl
           data-slot="task-hover-stagger"
-          style={staggerStyle(stagger++)}
-          className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) bg-group px-2.5 py-2 text-caption"
+          style={staggerStyle(stagger)}
+          className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 rounded-(--radius-control) bg-group px-2.5 py-2 text-caption"
         >
           <div data-slot="task-ref-meta" className="contents">
             {rows.map((row) => (
               <div key={row.slot} data-slot={`task-ref-${row.slot}`} className="contents">
-                <dt className="text-content-secondary">{row.label}</dt>
+                <dt className="whitespace-nowrap text-content-secondary">{row.label}</dt>
                 <dd className="m-0 flex min-w-0 items-center gap-1.5" title={row.value}>
                   {row.content}
                 </dd>
@@ -397,17 +397,6 @@ export function TaskHoverCardBody({
           </div>
         </dl>
       )}
-      <div
-        data-slot="task-hover-stagger"
-        style={staggerStyle(stagger)}
-        className="flex flex-col gap-1.5"
-      >
-        <Separator className="bg-border-subtle" />
-        <div className="flex items-center justify-between text-caption text-content-secondary">
-          <span>{actionLabel ?? t('打开任务')}</span>
-          <ChevronRight aria-hidden="true" className="size-3.5 text-content-faint" />
-        </div>
-      </div>
     </>
   );
 }
@@ -438,12 +427,15 @@ export function TaskHoverCard({
   contentClassName?: string;
 }) {
   const triggerRef = useRef<HTMLElement | null>(null);
+  const attachTriggerRef = useCallback((node: HTMLElement | null) => {
+    triggerRef.current = node;
+  }, []);
   const hover = useWarmHoverCard(triggerRef);
 
   return (
     <Popover {...hover.root}>
       <PopoverTrigger
-        ref={triggerRef}
+        ref={attachTriggerRef}
         openOnHover
         delay={0}
         closeDelay={0}
@@ -464,7 +456,7 @@ export function TaskHoverCard({
         data-testid={testId}
         data-task-hover-card=""
         className={cn(
-          'pointer-events-none w-80 max-w-[calc(100vw-24px)] gap-2 p-3',
+          'pointer-events-none w-66 max-w-[calc(100vw-24px)] gap-2 px-3 py-2.5',
           contentClassName,
         )}
       >
