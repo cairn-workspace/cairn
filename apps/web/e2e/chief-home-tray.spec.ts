@@ -134,9 +134,11 @@ test('an answer leaves one receipt in the conversation: the question over the an
   await expect(page.getByTestId('chief-question')).toHaveCount(0);
   const receipt = page.getByTestId('chief-stream').getByTestId('chief-question-receipt');
   await expect(receipt).toHaveCount(1);
-  await expect(receipt.getByTestId('chief-question-receipt-question')).toHaveText(
+  await expect(receipt.getByTestId('chief-question-receipt-question')).toHaveText('Merge');
+  await expect(receipt.getByTestId('chief-question-receipt-answer')).toHaveText('Wait for CI');
+  await receipt.getByTestId('question-receipt-toggle').click();
+  await expect(receipt.getByTestId('question-receipt-full-question')).toHaveText(
     JSON.parse(QUESTION.content).questions[0].question,
   );
-  await expect(receipt.getByTestId('chief-question-receipt-answer')).toHaveText('Wait for CI');
   await expect(page).toHaveTitle('Cairn');
 });
