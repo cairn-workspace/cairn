@@ -19,7 +19,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 
 const DEPLOY = join(import.meta.dirname, 'deploy-self.sh');
 const WATCH = join(import.meta.dirname, 'deploy-watch.sh');
-const _INSTALL = join(import.meta.dirname, 'install-self-deploy.sh');
+const INSTALL = join(import.meta.dirname, 'install-self-deploy.sh');
 const SYSTEM_PATH = '/usr/bin:/bin';
 const NODE_BIN = dirname(process.execPath);
 const OWNER_TOKEN = 'fixture-owner-token';
@@ -1134,5 +1134,36 @@ test('deploy reads MIN_SUPPORTED_RUNNER_PROTOCOL from runner-protocol.ts when ma
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), okTarget);
   } finally {
     f.close();
+  }
+});
+
+test('the self-deploy timer runs the watcher right away when the user manager restarts', () => {
+  const home = makeTestTempDir('install-self-deploy-');
+  try {
+    mkdirSync(join(home, 'deploy-build', 'scripts', 'ops'), { recursive: true });
+    writeFileSync(join(home, 'deploy-build', 'scripts', 'ops', 'deploy-watch.sh'), '');
+    writeFileSync(join(home, 'deploy.env'), '');
+    execFileSync('bash', [INSTALL, '--env-file', join(home, 'deploy.env'), '--no-load'], {
+      encoding: 'utf8',
+      env: { PATH: SYSTEM_PATH, HOME: home },
+    });
+    const repo = join(import.meta.dirname, '..', '..');
+    const timers = [
+      join(home, '.config', 'systemd', 'user', 'cairn-self-deploy.timer'),
+      ...git(repo, 'ls-files', '*.timer')
+        .split('\n')
+        .map((file) => join(repo, file)),
+    ];
+    for (const file of timers) {
+      const timer = readFileSync(file, 'utf8');
+      if (!/^Persistent=true$/m.test(timer)) continue;
+      assert.match(
+        timer,
+        /^OnCalendar=/m,
+        `${file}: Persistent=true on a boot-relative timer leaves it elapsed with no next run after the user manager restarts`,
+      );
+    }
+  } finally {
+    releaseTestTempDir(home);
   }
 });

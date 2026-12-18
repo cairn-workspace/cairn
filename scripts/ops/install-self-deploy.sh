@@ -46,7 +46,6 @@ Description=Check for deployable Cairn main commits
 OnBootSec=60s
 OnUnitActiveSec=5m
 AccuracySec=30s
-Persistent=true
 
 [Install]
 WantedBy=timers.target
