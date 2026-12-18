@@ -458,6 +458,84 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
     expect(resolved).toContain('main-change + task-change');
   });
 
+  test('two ships race for one base: the loser of the push fetches, rebases and pushes again, and both land', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+    await runGitOk(['remote', 'add', 'mirror', mirrorDir], { cwd: seedDir });
+    const sid = 'sess_gh_race_00000001';
+    const workspace = {
+      repoKind: 'github',
+      projectId: 'proj-gh-race',
+      cloneUrl: mirrorDir,
+      baseBranch: 'main',
+    };
+    let firstPush = '';
+
+    const { receipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Add the task file',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-race-1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Ship to main',
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-race-1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_gh_race', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async (event) => {
+        const cwd = event.cwd!;
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(cwd, 'task.txt'), 'task change\n');
+          return;
+        }
+        await runGitOk(['fetch', 'origin'], { cwd });
+        fs.writeFileSync(join(seedDir, 'other.txt'), 'the other ship\n');
+        await runGitOk(['add', 'other.txt'], { cwd: seedDir });
+        await runGitOk(['commit', '-m', 'the other ship lands first'], {
+          cwd: seedDir,
+          env: commitEnv(IDENTITY),
+        });
+        await runGitOk(['push', 'mirror', 'HEAD:refs/heads/main'], { cwd: seedDir });
+        const lost = await runGit(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+          cwd,
+        });
+        firstPush = `${lost.code} ${lost.stderr}`;
+        await runGitOk(['fetch', 'origin'], { cwd });
+        await runGitOk(['rebase', 'origin/main'], { cwd, env: commitEnv(IDENTITY) });
+        await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], { cwd });
+      },
+    );
+
+    expect(firstPush).toMatch(/^1 .*(fetch first|non-fast-forward)/s);
+    const shipReceipt = receipts.at(-1) as {
+      ship?: { state?: string; target?: string; headSha?: string };
+    };
+    const mirrorMain = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+    expect(shipReceipt?.ship?.state).toBe('shipped');
+    expect(shipReceipt?.ship?.headSha).toBe(mirrorMain);
+    expect(await runGitOk(['show', `${mirrorMain}:task.txt`], { cwd: mirrorDir })).toBe(
+      'task change',
+    );
+    expect(await runGitOk(['show', `${mirrorMain}:other.txt`], { cwd: mirrorDir })).toBe(
+      'the other ship',
+    );
+  });
+
   test('push rejected by protected base branch -> task branch pushed and reason reported', async () => {
     const { tmpRoot, home, workspacesRoot } = makeDirs();
     const { mirrorDir } = await seedBareMirror(tmpRoot);

@@ -141,4 +141,21 @@ describe('s176-merge-is-a-prompt', () => {
     const empty = taskShip.buildCoordinatorShipPromptSection(s.ctx.db, s.ctx.team.id, 'proj-notes');
     expect(empty).toBe('');
   });
+
+  it('the default GitHub ship goes back to rebase when its push loses a race with the base, and opens a PR only for a protection', () => {
+    const steps = taskShip
+      .buildDefaultShipPrompt({
+        repoKind: 'github',
+        taskBranch: 'cairn/task-1',
+        baseBranch: 'main',
+      })
+      .split('\n');
+    const raced = steps.find((step) => /non-fast-forward/.test(step) && /fetch first/.test(step));
+    expect(raced).toMatch(/go back to step 2/);
+    expect(raced).toMatch(/push again/);
+    const pullRequest = steps.find((step) => /pull request/.test(step));
+    expect(pullRequest).toMatch(/protected branch/);
+    expect(pullRequest).toMatch(/never because `main` moved/);
+    expect(steps.indexOf(raced ?? '')).toBeLessThan(steps.indexOf(pullRequest ?? ''));
+  });
 });
