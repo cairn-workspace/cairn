@@ -521,7 +521,10 @@ export const ChiefConversation = memo(function ChiefConversation({
   const pendingMountFrameRef = useRef(0);
   const streamKeysRef = useRef<readonly (string | number)[]>([]);
   const applySpacerHeight = useCallback((nextHeight: number) => {
-    const clamped = Math.max(0, Math.round(nextHeight));
+    const clamped = Math.min(
+      Math.max(0, Math.round(nextHeight)),
+      viewportRef.current?.clientHeight ?? Number.POSITIVE_INFINITY,
+    );
     if (
       spacerHeightRef.current === clamped &&
       (spacerRef.current === null || spacerRef.current.style.height === `${clamped}px`)

@@ -208,6 +208,33 @@ test('keystroke, scroll, idle CPU and memory on a 1200-message conversation', as
   });
 });
 
+test('resizing the window mid-reply never leaves a blank screen or an oversized reserve', async () => {
+  const fixture = loadFixture('long-reply');
+  await best(async () => {
+    const p = await page();
+    const setup = await openFixture(p, fixture, { flicker: false });
+    await sendAndReplay(p, fixture, setup, async () => {
+      await p.waitForTimeout(300);
+      await p.setViewportSize({ width: 1280, height: 732 });
+      await p.waitForTimeout(200);
+      await p.setViewportSize({ width: 1440, height: 640 });
+    });
+    await p.waitForTimeout(1500);
+    const m = await p.evaluate(() => {
+      const body = document.querySelector('[data-testid="chief-body"]') as HTMLElement;
+      const spacer = document.querySelector('[data-slot="turn-anchor-spacer"]') as HTMLElement | null;
+      const visible = [...document.querySelectorAll('[data-testid="chief-msg"]')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const b = body.getBoundingClientRect();
+        return r.height > 0 && r.bottom > b.top && r.top < b.bottom;
+      }).length;
+      return { reserve: Math.max(0, (spacer?.offsetHeight ?? 0) - body.clientHeight), visible };
+    });
+    await p.context().close();
+    return { 'resize.reserveOverViewportPx': m.reserve, 'resize.blankScreen': m.visible > 0 ? 0 : 1 };
+  });
+});
+
 test('idle CPU while waiting for a reply', async () => {
   const fixture = loadFixture<Fixture>('long-reply');
   await best(async () => {

@@ -79,7 +79,10 @@ export function computeTurnAnchorLayout(input: TurnAnchorLayoutInput): TurnAncho
   const topAligned = anchorTopInScroll - topInset;
   const bottomRoomAligned = anchorTopInScroll + anchorHeight - (viewportHeight - minReplyRoom);
   const targetScrollTop = Math.max(0, Math.round(Math.max(topAligned, bottomRoomAligned)));
-  const spacerHeight = Math.max(0, Math.ceil(targetScrollTop + viewportHeight - realContentHeight));
+  const spacerHeight = Math.min(
+    viewportHeight,
+    Math.max(0, Math.ceil(targetScrollTop + viewportHeight - realContentHeight)),
+  );
   return {
     overflows: true,
     targetScrollTop,

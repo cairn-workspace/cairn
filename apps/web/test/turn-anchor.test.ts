@@ -194,3 +194,17 @@ describe('turn-anchor geometry helpers', () => {
     expect(realGapOf(vpAfterLongReply)).toBe(562);
   });
 });
+
+describe('reserve never exceeds the viewport', () => {
+  it('a stale, too-small content height cannot ask for more reserve than one screen', () => {
+    const layout = computeTurnAnchorLayout({
+      viewportHeight: 708,
+      naturalContentHeight: 2000,
+      realContentHeight: 200,
+      anchorTopInScroll: 1500,
+      anchorHeight: 60,
+      topInset: 24,
+    });
+    expect(layout.spacerHeight).toBeLessThanOrEqual(708);
+  });
+});
