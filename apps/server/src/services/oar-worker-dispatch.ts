@@ -55,6 +55,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
@@ -78,7 +79,10 @@ import type {
 } from './oar-worker-dispatch-deps.js';
 import { assertProjectWritable } from './project-writable.js';
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
-import { isRunnerVendorAccountUsable } from './runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountUsable,
+  resolveNextRunnerVendorAccount,
+} from './runner-account-eligibility.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
@@ -562,7 +566,7 @@ function vendorDisplayName(vendor: AccountVendor): string {
 }
 
 type RunnerAccountEligibility =
-  | { readonly kind: 'eligible' }
+  | { readonly kind: 'eligible'; readonly accountId?: string }
   | {
       readonly kind: 'limited';
       readonly vendor: AccountVendor;
@@ -573,6 +577,7 @@ type RunnerAccountEligibility =
 function runnerAccountEligibility(
   runner: FullMachineRow,
   runtime: HarnessRuntime | undefined,
+  switchesAccounts: boolean,
   explicitAccountId?: string,
   model?: string,
 ): RunnerAccountEligibility {
@@ -600,12 +605,39 @@ function runnerAccountEligibility(
   if (active.state !== 'signed-in' && active.state !== 'limited') {
     return { kind: 'not_signed_in', vendor };
   }
-  if (isRunnerVendorAccountUsable(active, now, scope)) return { kind: 'eligible' };
+  if (isRunnerVendorAccountUsable(active, now, scope)) {
+    return { kind: 'eligible', accountId: active.id };
+  }
+  const spare =
+    switchesAccounts && explicitAccountId === undefined
+      ? resolveNextRunnerVendorAccount(vendorState, active.id, now, scope)
+      : null;
+  if (spare !== null) return { kind: 'eligible', accountId: spare.id };
   return {
     kind: 'limited',
     vendor,
     limitedUntil: earliestResumeAt([active], now, scope, active.id),
   };
+}
+
+export function workerAccountOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'>,
+  runner: FullMachineRow,
+  runtime: HarnessRuntime,
+  model: string | undefined,
+): string | undefined {
+  const account = runnerAccountEligibility(
+    runner,
+    runtime,
+    isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
+    undefined,
+    model,
+  );
+  if (account.kind === 'eligible' && account.accountId !== undefined) return account.accountId;
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  return vendor === null
+    ? undefined
+    : (runner.capabilities?.accounts?.[vendor]?.activeAccountId ?? undefined);
 }
 
 type WorkerRunnerSelectionResult =
@@ -766,6 +798,7 @@ function tryWorkerDispatchRunner(
     const account = runnerAccountEligibility(
       runner,
       runtime,
+      isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
       options?.explicitAccountId,
       options?.model,
     );
@@ -843,8 +876,15 @@ function tryWorkerDispatchRunner(
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
   let unsignedVendor: AccountVendor | null = null;
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
   for (const row of capable) {
-    const account = runnerAccountEligibility(row, runtime, undefined, options?.model);
+    const account = runnerAccountEligibility(
+      row,
+      runtime,
+      switchesAccounts,
+      undefined,
+      options?.model,
+    );
     if (account.kind === 'eligible') {
       eligible.push(row);
     } else if (account.kind === 'limited') {
@@ -907,7 +947,11 @@ function isRunnerEligibleForDispatch(
   if (runnerLowDiskMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
-  if (runnerAccountEligibility(runner, runtime, undefined, options?.model).kind !== 'eligible') {
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
+  if (
+    runnerAccountEligibility(runner, runtime, switchesAccounts, undefined, options?.model).kind !==
+    'eligible'
+  ) {
     return false;
   }
   const required =
@@ -1836,12 +1880,9 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       } catch {
         // Attachment grants are best-effort; dispatch must not fail on grant scan.
       }
-      const runtimeVendor = accountVendorOfHarnessRuntime(row.runtime);
-      const runnerActiveAccountId =
-        runtimeVendor !== null
-          ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
-          : undefined;
-      const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerActiveAccountId;
+      const runnerAccountId =
+        runner === null ? undefined : workerAccountOnRunner(deps, runner, row.runtime, route.model);
+      const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerAccountId;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -3575,8 +3616,13 @@ function resolveFollowupRunner(
       if (!runtimeChanged) return existing;
       if (
         runtimeUnsupportedReason(existing, effectiveRuntime) === null &&
-        runnerAccountEligibility(existing, effectiveRuntime, undefined, effectiveModel).kind ===
-          'eligible'
+        runnerAccountEligibility(
+          existing,
+          effectiveRuntime,
+          isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
+          undefined,
+          effectiveModel,
+        ).kind === 'eligible'
       ) {
         return existing;
       }
