@@ -87,6 +87,12 @@ const oracle: DecideModelTurn = async (request) => {
       ...(todoId !== undefined ? { supersedesTodoId: todoId } : {}),
     });
   }
+  if (user.includes('设计模型选择器交互原型待拍板')) {
+    seenWakes.push(user);
+    return say(
+      '[设计模型选择器交互原型待拍板](todo:todo-proto-pick-1) 已附上原型对比，请拍板选用方案 A 还是方案 B。',
+    );
+  }
   return say('ok');
 };
 
@@ -138,6 +144,18 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(obs.toolCalls.map((c) => c.name)).toEqual(['dispatch_task']);
     expect(obs.createdTodos).toHaveLength(1);
     expect(obs.replyTexts).toEqual(['好的，已经转过去了。']);
+    expect(graded.failures).toEqual([]);
+  });
+
+  test('prototype wake with NEEDS_OWNER stays in needs_input and never marks the task done', {
+    timeout: 120_000,
+  }, async () => {
+    const { obs, graded } = await runScripted('boundary-neg-prototype-needs-owner-not-done');
+    const wake = seenWakes.find((w) => w.includes('设计模型选择器交互原型待拍板'));
+    expect(wake).toContain('needs_input');
+    expect(wake).toContain('不要说任务已完成');
+    expect(wake).not.toContain('任务已标为 done');
+    expect(obs.notifications).toHaveLength(1);
     expect(graded.failures).toEqual([]);
   });
 

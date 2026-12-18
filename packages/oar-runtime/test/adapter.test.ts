@@ -413,6 +413,9 @@ describe('shared OAR session adapter', () => {
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('lightly verify');
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('attach_file');
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('PPTX');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('prototype');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('ask_user');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('NEEDS_OWNER:');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

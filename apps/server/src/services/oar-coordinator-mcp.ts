@@ -1215,6 +1215,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     if (!linked) return;
     if (
       linked.phase === 'done' ||
+      linked.phase === 'needs_input' ||
       linked.phase === 'waiting_merge' ||
       linked.phase === 'stopped' ||
       linked.phase === 'failed'

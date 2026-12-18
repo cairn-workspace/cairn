@@ -555,4 +555,189 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
       'needs_input',
     );
   });
+
+  test('warm_idle disposal keeps parked ask_user card pending and todo needs_input, and answering resumes epoch 2', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    s.ctx.oarQuestionParkMs = 40;
+    const { machineId, mToken, threadId, sessionId, todoId } = setupWorker(s, 'warm-idle-parked');
+    const dispatchedEvents: Array<Record<string, unknown>> = [];
+    onTestFinished(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+        dispatchedEvents.push(event as Record<string, unknown>);
+      }),
+    );
+
+    const askRes = await s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-warm-idle-park-1',
+        questions: [
+          {
+            header: '原型确认',
+            question: '请问选用方案 A 还是方案 B？',
+            options: [{ label: '方案 A' }, { label: '方案 B' }],
+          },
+        ],
+      }),
+    });
+    expect(askRes.status).toBe(200);
+    expect(((await askRes.json()) as { parked?: boolean }).parked).toBe(true);
+
+    expect(
+      (
+        await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+          method: 'POST',
+          headers: authHeaders(mToken),
+          body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+          method: 'POST',
+          headers: authHeaders(mToken),
+          body: JSON.stringify({ sessionId, runEpoch: 1, status: 'warm_idle' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+          method: 'POST',
+          headers: authHeaders(mToken),
+          body: JSON.stringify({ sessionId, runEpoch: 1, status: 'disposed' }),
+        })
+      ).status,
+    ).toBe(200);
+
+    const cardAfterDispose = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-warm-idle-park-1'))
+        .get()?.content,
+    );
+    expect(cardAfterDispose?.status).toBe('pending');
+    expect(typeof cardAfterDispose?.parkedAt).toBe('number');
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/req-warm-idle-park-1/answer`,
+      {
+        method: 'POST',
+        headers: authHeaders(OWNER_TOKEN),
+        body: JSON.stringify({ answers: [{ header: '原型确认', choices: ['方案 B'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    expect(
+      dispatchedEvents.some(
+        (ev) => ev.type === 'oar.worker' && ev.sessionId === sessionId && ev.runEpoch === 2,
+      ),
+    ).toBe(true);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'building',
+    );
+  });
+
+  test('waiting_question -> completed race auto-parks pending ask_user card and keeps todo needs_input', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    s.ctx.oarQuestionParkMs = 15_000;
+    const { mToken, sessionId, todoId } = setupWorker(s, 'wq-race-complete');
+
+    const pendingAsk = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-wq-race-1',
+        questions: [{ header: '方案', question: '确认继续？', options: [{ label: '确认' }] }],
+      }),
+    });
+    for (let i = 0; i < 40; i += 1) {
+      const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+      if (row?.status === 'waiting_question') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('waiting_question');
+
+    const completeRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    expect(completeRes.status).toBe(200);
+
+    const cardAfterRace = askQuestionContentOf(
+      s.db.select().from(chiefMessageTable).where(eq(chiefMessageTable.id, 'req-wq-race-1')).get()
+        ?.content,
+    );
+    expect(cardAfterRace?.status).toBe('pending');
+    expect(typeof cardAfterRace?.parkedAt).toBe('number');
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
+    const askOutcome = await pendingAsk;
+    expect(askOutcome.status).toBe(200);
+    expect(((await askOutcome.json()) as { parked?: boolean }).parked).toBe(true);
+  });
+
+  test('explicit owner stop on a disposed session closes preserved parked ask_user cards', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    s.ctx.oarQuestionParkMs = 40;
+    const { mToken, sessionId } = setupWorker(s, 'stop-disposed-parked');
+
+    await s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-stop-disposed-1',
+        questions: [{ header: '选择', question: '选 A 还是 B？', options: [{ label: 'A' }] }],
+      }),
+    });
+    await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'warm_idle' }),
+    });
+    await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'disposed' }),
+    });
+
+    const stopRes = await s.app.request(`/api/oar/sessions/${sessionId}/stop`, {
+      method: 'POST',
+      headers: authHeaders(OWNER_TOKEN),
+      body: JSON.stringify({}),
+    });
+    expect(stopRes.status).toBe(200);
+    const closedCard = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-stop-disposed-1'))
+        .get()?.content,
+    );
+    expect(closedCard?.status).toBe('cancelled');
+  });
 });

@@ -374,6 +374,34 @@ export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean 
   });
 }
 
+export function parkPendingOarQuestionsForSession(deps: StoreDeps, sessionId: string): number {
+  const marker = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
+  const rows = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.role, 'assistant'), like(chiefMessage.content, `%${marker}%`)))
+    .all();
+  let parked = 0;
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (
+      content === null ||
+      content.status !== 'pending' ||
+      content.parkedAt !== undefined ||
+      oarCardSessionIdOf(content) !== sessionId ||
+      !isOarQuestionCardForSession(content, sessionId)
+    ) {
+      continue;
+    }
+    const at = nowMs();
+    writeQuestion(deps.db, row.threadId, row.id, { ...content, parkedAt: at }, at);
+    publishQuestion(deps, row.threadId, row.id);
+    chiefQuestionWakeups.notify(row.id);
+    parked += 1;
+  }
+  return parked;
+}
+
 export function closeTaskCardsForSession(
   deps: StoreDeps,
   sessionId: string,

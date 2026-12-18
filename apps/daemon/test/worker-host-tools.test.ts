@@ -82,7 +82,8 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 describe('worker HostTools', () => {
   test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
     const { config, paths } = fixture();
-    expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
+    const tools = createOarHostTools(config, paths, workerFor(paths));
+    expect(tools.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
       'attach_file',
@@ -90,6 +91,9 @@ describe('worker HostTools', () => {
       'read_mention',
       'get_secret',
     ]);
+    const askUser = toolOf(tools, 'ask_user');
+    expect(askUser.description).toContain('prototype');
+    expect(askUser.description).toContain('keeps the task waiting');
   });
 
   test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {
