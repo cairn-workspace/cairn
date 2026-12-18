@@ -246,6 +246,27 @@ export function markReusedGreen({ repo, sha, testedSha, run }) {
   );
 }
 
+export function emptyCommitsFromLog(logOutput) {
+  return logOutput
+    .split('\0')
+    .map((block) => block.trim().split('\n').filter(Boolean))
+    .filter((lines) => lines.length === 1)
+    .map(([sha]) => sha);
+}
+
+export function emptyCommitsAhead({
+  cwd = process.cwd(),
+  base = 'origin/main',
+  head = 'HEAD',
+} = {}) {
+  const log = execFileSync(
+    'git',
+    ['log', '--no-merges', '--name-only', '--format=%x00%H', `${base}..${head}`],
+    { cwd, encoding: 'utf8' },
+  );
+  return emptyCommitsFromLog(log);
+}
+
 export function pushToMain({
   sha,
   mainTip,
@@ -394,6 +415,13 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     if (!stamped.ok) {
       console.error(
         '[push-queue] could not stamp the owner trailer (a dirty tree or a conflict); fix that and run it again. Nothing was pushed.',
+      );
+      process.exit(1);
+    }
+    const empty = emptyCommitsAhead();
+    if (empty.length > 0) {
+      console.error(
+        `[push-queue] not pushed: ${empty.map((sha) => sha.slice(0, 9)).join(', ')} change no files. To rerun a flaky preflight, run node scripts/ops/preflight.mjs --wait again on the same head; it reruns the failed jobs. Drop each empty commit with git rebase --onto <sha>^ <sha>.`,
       );
       process.exit(1);
     }

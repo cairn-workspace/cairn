@@ -122,6 +122,71 @@ export function preflightRun(runs, sha, ref, { priorRunIds = null } = {}) {
   );
 }
 
+const RERUNNABLE_CONCLUSIONS = new Set(['failure', 'timed_out', 'cancelled']);
+
+export function decideExistingRun(runs, sha, ref) {
+  const mine = runs
+    .filter(
+      (run) => run.path === CI_WORKFLOW_PATH && run.head_sha === sha && run.head_branch === ref,
+    )
+    .sort((a, b) => b.id - a.id);
+  const latest = mine[0];
+  if (!latest) return { action: 'push', run: null };
+  if (latest.status !== 'completed' || latest.conclusion === 'success') {
+    return { action: 'adopt', run: latest };
+  }
+  if (RERUNNABLE_CONCLUSIONS.has(latest.conclusion)) return { action: 'rerun', run: latest };
+  return { action: 'push', run: null };
+}
+
+export function rerunFailedJobsArgs(repo, runId) {
+  return ['api', '--method', 'POST', `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`];
+}
+
+export function rerunAttemptRun(runs, previous) {
+  return (
+    runs.find(
+      (run) => run.id === previous.id && (run.run_attempt ?? 1) > (previous.run_attempt ?? 1),
+    ) ?? null
+  );
+}
+
+export function reuseRunForUnchangedTip({
+  existing,
+  sha,
+  ref,
+  requestRerun,
+  readRuns,
+  sleep,
+  log,
+}) {
+  const decision = decideExistingRun(existing, sha, ref);
+  if (decision.action === 'push') return null;
+  const { run } = decision;
+  if (decision.action === 'adopt') {
+    log(`[preflight] ${sha.slice(0, 9)} already has a ci run (${run.status}); reusing it`);
+    return { ok: true, run };
+  }
+  log(
+    `[preflight] ${sha.slice(0, 9)} is already on its preflight branch and run ${run.id} ended ${run.conclusion}; rerunning its failed jobs instead of pushing`,
+  );
+  if (!requestRerun(run.id)) {
+    return { ok: false, error: `[preflight] could not rerun the failed jobs of ${run.html_url}` };
+  }
+  const appearance = waitForPreflightRun({
+    readRun: () => rerunAttemptRun(readRuns(), run),
+    sleep,
+    log,
+  });
+  if (!appearance.run) {
+    return {
+      ok: false,
+      error: `[preflight] requested a rerun of ${run.html_url} but no new attempt appeared after ${(appearance.elapsedMs / 1000).toFixed(1)}s`,
+    };
+  }
+  return { ok: true, run: appearance.run };
+}
+
 export const PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS = 5 * 60_000;
 
 export function waitForPreflightRun({
@@ -700,8 +765,9 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     const prePushMoved = movedHeadError();
     if (prePushMoved) return { ok: false, exitCode: 1, error: prePushMoved };
     let priorRunIds = new Set();
+    let existing = [];
     try {
-      const existing =
+      existing =
         ghJson([
           'api',
           `repos/${repo}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(ref)}&per_page=100`,
@@ -722,6 +788,28 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       encoding: 'utf8',
     });
     const laneRefGone = laneRefListing.status === 0 && laneRefListing.stdout.trim() === '';
+    if (laneRefListing.status === 0 && laneRefListing.stdout.startsWith(sha)) {
+      const reused = reuseRunForUnchangedTip({
+        existing,
+        sha,
+        ref,
+        log: console.log,
+        sleep,
+        requestRerun: (runId) =>
+          spawnSync('gh', rerunFailedJobsArgs(repo, runId), { stdio: 'inherit' }).status === 0,
+        readRuns: () =>
+          ghJson([
+            'api',
+            `repos/${repo}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(ref)}&per_page=100`,
+          ])?.workflow_runs ?? [],
+      });
+      if (reused) {
+        if (!reused.ok) return { ok: false, exitCode: 1, error: reused.error };
+        history[historyKey] = recordedEntries;
+        writePreflightHistory(historyPath, history);
+        return reused;
+      }
+    }
     const push = spawnSync(
       'git',
       [
