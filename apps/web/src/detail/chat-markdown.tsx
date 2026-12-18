@@ -35,6 +35,7 @@ import {
   chatBubbleGroups,
   type ListItem,
   parseChatMarkdown,
+  streamingBubbleGroups,
   type TableAlign,
   type TaskItem,
   type TaskState,
@@ -688,7 +689,13 @@ function visibleBlocksForMode(blocks: ChatBlock[], inlineOnly: boolean): ChatBlo
   return [{ kind: 'para', segments: [{ text: labels.join(' · ') }] }];
 }
 
-function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
+const MarkdownBlock = memo(function MarkdownBlock({
+  block,
+  depth,
+}: {
+  block: ChatBlock;
+  depth: number;
+}) {
   const reply = useContext(ReplyContext);
   const messageId = useContext(GenuiMessageIdContext);
   const inlineOnly = useContext(InlineOnlyContext);
@@ -815,7 +822,7 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
         </p>
       );
   }
-}
+});
 
 function MarkdownBlocks({
   blocks,
@@ -1070,6 +1077,7 @@ function ReplyGroup({
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,
   bubbles = false,
+  streaming = false,
   inlineOnly = false,
   highlight,
   fileMessageId,
@@ -1082,6 +1090,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   fileMessageId?: string | undefined;
   filePaths?: string[] | undefined;
   bubbles?: boolean;
+  streaming?: boolean;
   inlineOnly?: boolean;
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
@@ -1100,7 +1109,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
           },
     [conversationId, fileMessageId, filePaths],
   );
-  const groups = useMemo(() => (bubbles ? chatBubbleGroups(text) : null), [bubbles, text]);
+  const groups = useMemo(
+    () => (bubbles ? (streaming ? streamingBubbleGroups(text) : chatBubbleGroups(text)) : null),
+    [bubbles, streaming, text],
+  );
   const blocks = useMemo(() => (bubbles ? null : parseChatMarkdown(text)), [bubbles, text]);
   const painted = useMemo(
     () => (groups === null ? [] : groups.map((group) => surface !== undefined && group.bubble)),

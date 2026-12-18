@@ -593,36 +593,57 @@ interface TopBlock {
   source: string;
 }
 
-function topBlocks(text: string): TopBlock[] {
-  const out: TopBlock[] = [];
-  let spaced = false;
-  const normalized = normalizeSource(text);
+interface TopToken {
+  start: number;
+  end: number;
+  spacedBefore: boolean;
+  tops: TopBlock[];
+}
+
+interface LexedTops {
+  tokens: TopToken[];
+  hasLinkDefs: boolean;
+}
+
+function lexTops(normalized: string, from: number, spacedBefore: boolean): LexedTops {
+  const tokens: TopToken[] = [];
+  let spaced = spacedBefore;
+  const src = normalized.slice(from);
+  const lexed = md.lexer(src);
   let offset = 0;
-  for (const token of md.lexer(normalized)) {
-    const found = normalized.indexOf(token.raw, offset);
+  for (const token of lexed) {
+    const found = src.indexOf(token.raw, offset);
     const tokenOffset = found === -1 ? offset : found;
     offset = tokenOffset + token.raw.length;
     if (token.type === 'space') {
       spaced = true;
       continue;
     }
-    const blocks = blockOf(token, tokenOffset);
+    const start = from + tokenOffset;
+    const blocks = blockOf(token, start);
     const runSources =
       token.type === 'list' && blocks.length > 1
         ? listRuns(token as Tokens.List).map((run) =>
             run.items.map((item) => item.raw.trim()).join('\n'),
           )
         : null;
-    blocks.forEach((block, n) => {
-      out.push({
+    tokens.push({
+      start,
+      end: start + token.raw.length,
+      spacedBefore: spaced,
+      tops: blocks.map((block, n) => ({
         block,
         spaced: spaced && n === 0,
         source: runSources?.[n] ?? token.raw.trim(),
-      });
+      })),
     });
     spaced = endsWithBlankLine(token.raw);
   }
-  return out;
+  return { tokens, hasLinkDefs: Object.keys(lexed.links).length > 0 };
+}
+
+function topBlocks(text: string): TopBlock[] {
+  return lexTops(normalizeSource(text), 0, false).tokens.flatMap((token) => token.tops);
 }
 
 const MARKDOWN_CACHE_MAX_ENTRIES = 256;
@@ -678,11 +699,9 @@ const UNBUBBLED = new Set<ChatBlock['kind']>([
   'rule',
 ]);
 
-export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
-  const cached = readCache(bubbleGroupsCache, text);
-  if (cached !== undefined) return cached;
+function groupTops(tops: readonly TopBlock[]): ChatBubbleGroup[] {
   const groups: ChatBubbleGroup[] = [];
-  for (const { block, spaced, source } of topBlocks(text)) {
+  for (const { block, spaced, source } of tops) {
     const bubble = !UNBUBBLED.has(block.kind);
     const open = groups.at(-1);
     if (open !== undefined && bubble && open.bubble) {
@@ -693,5 +712,64 @@ export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
     }
     groups.push({ bubble, blocks: [block], spaced: [false], source });
   }
-  return writeCache(bubbleGroupsCache, text, groups);
+  return groups;
+}
+
+export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
+  const cached = readCache(bubbleGroupsCache, text);
+  if (cached !== undefined) return cached;
+  return writeCache(bubbleGroupsCache, text, groupTops(topBlocks(text)));
+}
+
+interface StreamingParse {
+  normalized: string;
+  lexed: LexedTops;
+  groups: ChatBubbleGroup[];
+}
+
+const STREAMING_PARSES_KEPT = 4;
+const streamingParses: StreamingParse[] = [];
+
+function resumableParse(normalized: string): StreamingParse | null {
+  let best: StreamingParse | null = null;
+  for (const parse of streamingParses) {
+    if (parse.lexed.hasLinkDefs || !normalized.startsWith(parse.normalized)) continue;
+    if (best === null || parse.normalized.length > best.normalized.length) best = parse;
+  }
+  return best;
+}
+
+function relex(normalized: string, previous: StreamingParse | null): LexedTops {
+  const kept = previous?.lexed.tokens ?? [];
+  const resumeAt = kept.length - 2;
+  const resume = kept[resumeAt];
+  if (previous === null || resume === undefined) return lexTops(normalized, 0, false);
+  const tail = lexTops(normalized, resume.start, resume.spacedBefore);
+  if (tail.hasLinkDefs) return lexTops(normalized, 0, false);
+  const [first, ...rest] = tail.tokens;
+  const unchanged =
+    first !== undefined &&
+    first.start === resume.start &&
+    first.end === resume.end &&
+    first.end <= previous.normalized.length;
+  return {
+    tokens: [...kept.slice(0, resumeAt), ...(unchanged ? [resume, ...rest] : tail.tokens)],
+    hasLinkDefs: tail.hasLinkDefs,
+  };
+}
+
+export function streamingBubbleGroups(text: string): ChatBubbleGroup[] {
+  const normalized = normalizeSource(text);
+  const previous = resumableParse(normalized);
+  if (previous !== null && previous.normalized === normalized) return previous.groups;
+  const lexed = relex(normalized, previous);
+  const parse: StreamingParse = {
+    normalized,
+    lexed,
+    groups: groupTops(lexed.tokens.flatMap((token) => token.tops)),
+  };
+  if (previous !== null) streamingParses.splice(streamingParses.indexOf(previous), 1);
+  streamingParses.push(parse);
+  if (streamingParses.length > STREAMING_PARSES_KEPT) streamingParses.shift();
+  return parse.groups;
 }

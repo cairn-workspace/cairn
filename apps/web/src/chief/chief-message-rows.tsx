@@ -1086,12 +1086,9 @@ function LiveStreamingContent({
       <ChatMarkdown
         text={effectiveStreamingText}
         bubbles
+        streaming
         run={replyRun}
-        surface={(children, surfaceRun) => (
-          <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
-            {children}
-          </MessageBubble>
-        )}
+        surface={STATIC_COORDINATOR_SURFACE}
         trailing={trailingTasks}
       />
     </div>
