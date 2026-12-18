@@ -66,6 +66,7 @@ import { useI18n } from '../i18n/provider.js';
 import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch-bus.js';
 import { prefetchNewestPage } from '../oar/newest-page.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { blankClickColumn } from '../overlay/blank-click.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { settingsHref } from '../settings/settings-href.js';
@@ -1796,6 +1797,7 @@ export const HomeC = memo(function HomeC({
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <section
           ref={stageRef}
+          {...blankClickColumn}
           data-testid="home-c"
           inert={layout.chatInert || taskFloating}
           aria-hidden={layout.chatInert || taskFloating || undefined}

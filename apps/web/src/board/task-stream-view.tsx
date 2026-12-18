@@ -22,6 +22,7 @@ import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
+import { blankClickColumn } from '../overlay/blank-click.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { DrawerHead } from './drawer-head.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
@@ -236,6 +237,7 @@ export function TaskStreamView({
     const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
     return (
       <div
+        {...blankClickColumn}
         data-testid="helper-stream-view"
         data-session-id={openedHelper.id}
         data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
@@ -304,6 +306,7 @@ export function TaskStreamView({
 
   return (
     <div
+      {...blankClickColumn}
       data-testid="task-stream-view"
       data-session-id={sessionId ?? ''}
       className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
