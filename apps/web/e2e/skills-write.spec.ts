@@ -198,7 +198,6 @@ test('live edit: row click opens 3rd-level doc view with multi-file switch, inli
   await expect(detail.getByRole('tab').first()).toHaveText('SKILL.md');
   await expect(detail).not.toContainText('Cairn 技能');
   await expect(detail).not.toContainText('删除此技能');
-  await page.getByTestId('skill-detail-more').click();
   await page.getByTestId('skill-detail-delete').click();
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toContainText('删除技能？');

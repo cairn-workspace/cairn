@@ -3479,7 +3479,4 @@ export const EN: Record<string, string> = {
   离线无法清理: 'Offline — cannot clean',
   '已发送清理指令，稍候刷新结果': 'Cleanup requested — refreshing status soon',
   '清理失效软链失败，请重试。': 'Could not clean broken symlinks. Try again.',
-  '当前尚未编写正文内容，点击右上角「编辑」补充执行步骤。':
-    'No body content yet. Select Edit in the top-right to add instructions.',
-  '此技能暂未包含正文说明。': 'This skill has no body content yet.',
 };
