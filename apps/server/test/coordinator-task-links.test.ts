@@ -360,4 +360,21 @@ describe('normalizeCoordinatorTaskLinks', () => {
       ),
     ).toBe('这个 [UI 重设计 2](todo:todo-ui-redesign-2) 目前还没有合并。');
   });
+
+  test('upgrades bare todo:<id> in prose while skipping inline code, fenced blocks, custom links, and adjacent schemes', () => {
+    expect(
+      normalizeCoordinatorTaskLinks(
+        '主修复已由 todo:t-ui2 同步排查，注意与 todo:t-html。',
+        candidates,
+      ),
+    ).toBe('主修复已由 [UI 重设计 2](todo:t-ui2) 同步排查，注意与 [修复 HTML 溢出](todo:t-html)。');
+
+    const preserved = [
+      '代码 `todo:t-ui2`、非任务 todos:t-ui2、前缀 my-todo:t-ui2、未知 todo:unknown-id 与 [自定义](todo:t-ui2) 保持原样。',
+      '```ts',
+      'const ref = "todo:t-ui2";',
+      '```',
+    ].join('\n');
+    expect(normalizeCoordinatorTaskLinks(preserved, candidates)).toBe(preserved);
+  });
 });

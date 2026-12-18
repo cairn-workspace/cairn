@@ -97,6 +97,10 @@ export const ThreadUnreadContext = createContext<ReadonlySet<string> | null>(nul
 const TASK_NUMBER_LABEL = /^#\d+$/;
 const TASK_NUMBER = /((?:任务|\btask)\s*)?#(\d+)/gi;
 const NOT_A_TASK_NUMBER = /(?:[\w/]|\b(?:PR|issue|pull)\s*)$/i;
+const BARE_TODO_TOKEN = /todo:([A-Za-z0-9_-]+)/g;
+const BARE_TODO_BEFORE_BLOCKER = /[A-Za-z0-9_/:.-]/;
+const OPAQUE_TODO_ID =
+  /^(?:(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9_-]{20}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const TITLE_QUOTES: Record<string, string> = { '「': '」', '“': '”', '"': '"', '《': '》' };
 const PAREN_CLOSE: Record<string, string> = { '（': '）', '(': ')' };
 const QUOTED_TITLE =
@@ -480,7 +484,7 @@ function MentionChip({ seg, gluedAfter = false }: { seg: DocSegment; gluedAfter?
   const href = mentionHref(seg, useThreadHref());
   const todoId = seg.mentionKind === 'todo' ? seg.mentionId : undefined;
   const label =
-    todoId != null && TASK_NUMBER_LABEL.test(seg.text)
+    todoId != null && (seg.text === '' || TASK_NUMBER_LABEL.test(seg.text))
       ? (glances?.get(todoId)?.title ?? t('任务'))
       : seg.text;
   if (seg.mentionKind === 'agent') return <span data-slot="agent-mention">{label}</span>;
@@ -559,12 +563,44 @@ function breakTokens(text: string): ReactNode {
   );
 }
 
+function linkBareTodoIds(
+  text: string,
+  glances: ReadonlyMap<string, TodoGlance> | null,
+): DocSegment[] | null {
+  if (!text.includes('todo:')) return null;
+  const out: DocSegment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(BARE_TODO_TOKEN)) {
+    const id = match[1];
+    if (id === undefined || match.index < cursor) continue;
+    const before = match.index > 0 ? (text[match.index - 1] ?? '') : '';
+    if (before !== '' && BARE_TODO_BEFORE_BLOCKER.test(before)) continue;
+    const known = glances?.get(id);
+    if (known !== undefined) {
+      if (known.internal === true) continue;
+    } else if (!OPAQUE_TODO_ID.test(id)) {
+      continue;
+    }
+    if (match.index > cursor) out.push({ text: text.slice(cursor, match.index) });
+    out.push({
+      text: known?.title ?? '',
+      style: 'mention',
+      mentionKind: 'todo',
+      mentionId: id,
+    });
+    cursor = match.index + match[0].length;
+  }
+  if (out.length === 0) return null;
+  if (cursor < text.length) out.push({ text: text.slice(cursor) });
+  return out;
+}
+
 function linkTaskReferences(
   text: string,
-  glances: ReadonlyMap<string, TodoGlance>,
+  glances: ReadonlyMap<string, TodoGlance> | null,
   matchBareTitle: boolean,
 ): DocSegment[] | null {
-  if (matchBareTitle) {
+  if (matchBareTitle && glances !== null) {
     const trimmed = text.trim();
     const exact = taskTitleIndex(glances).get(trimmed.toLowerCase());
     if (exact !== undefined) {
@@ -582,13 +618,28 @@ function linkTaskReferences(
       return out;
     }
   }
-  const byNumber = linkTaskNumbers(text, glances);
-  if (!HAS_TITLE_QUOTE.test(text)) return byNumber;
-  const byTitle = taskTitleIndex(glances);
-  const base: DocSegment[] = byNumber ?? [{ text }];
-  let changed = byNumber !== null;
-  const out: DocSegment[] = [];
+  const byTodoId = linkBareTodoIds(text, glances);
+  if (glances === null) return byTodoId;
+  const byTitle = HAS_TITLE_QUOTE.test(text) ? taskTitleIndex(glances) : null;
+  const base: DocSegment[] = byTodoId ?? [{ text }];
+  let changed = byTodoId !== null;
+  const withNumbers: DocSegment[] = [];
   for (const part of base) {
+    if (part.style === 'mention') {
+      withNumbers.push(part);
+      continue;
+    }
+    const numbered = linkTaskNumbers(part.text, glances);
+    if (numbered !== null) {
+      changed = true;
+      withNumbers.push(...numbered);
+    } else {
+      withNumbers.push(part);
+    }
+  }
+  if (byTitle === null) return changed ? withNumbers : null;
+  const out: DocSegment[] = [];
+  for (const part of withNumbers) {
     if (part.style === 'mention') {
       out.push(part);
       continue;
@@ -630,7 +681,7 @@ function withTaskLinks(
   matchBareTitle = false,
 ): ReactNode {
   const leaf = (piece: string) => (breakable ? breakTokens(piece) : piece);
-  const parts = glances === null ? null : linkTaskReferences(text, glances, matchBareTitle);
+  const parts = linkTaskReferences(text, glances, matchBareTitle);
   if (parts === null) return leaf(text);
   const nodes: ReactNode[] = [];
   for (let i = 0; i < parts.length; i += 1) {

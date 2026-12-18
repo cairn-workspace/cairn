@@ -633,9 +633,13 @@ function attachmentTokenByIdInOwnerText(text: string, teamId: string): Map<strin
 function resolveSteerOwnerAttachments(
   deps: CoordinatorMcpDeps,
   text: string,
+  targetSessionId: string,
 ): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
   const threadId = deps.threadId;
   if (!threadId) return { text, grantAttachmentIds: [] };
+  const alreadyGranted = new Set<string>(
+    deps.store.readSessionMetadata(targetSessionId)?.grantedAttachmentIds ?? [],
+  );
   const granted = new Set<string>(
     ownerAuthorizedAttachmentIdsInText(deps.db, deps.teamId, threadId, text),
   );
@@ -670,7 +674,7 @@ function resolveSteerOwnerAttachments(
         if (row === undefined || !isOwnerChiefMessageRow(row)) continue;
         const msgText = extractChiefMessageText(row.content, '');
         for (const [id, token] of attachmentTokenByIdInOwnerText(msgText, deps.teamId)) {
-          if (granted.has(id)) continue;
+          if (granted.has(id) || alreadyGranted.has(id)) continue;
           granted.add(id);
           missingTokens.push(token);
         }
@@ -678,9 +682,7 @@ function resolveSteerOwnerAttachments(
     }
   }
   const relayedText =
-    missingTokens.length > 0
-      ? `${text}\n\n[Owner attachments from this message]\n${missingTokens.join('\n')}`
-      : text;
+    missingTokens.length > 0 ? `${text.trimEnd()}\n\n${missingTokens.join('\n')}` : text;
   return { text: relayedText, grantAttachmentIds: [...granted] };
 }
 
@@ -1616,7 +1618,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (row.status === 'stopping') {
           throw new HttpError(409, 'Worker is stopping');
         }
-        const steerForward = resolveSteerOwnerAttachments(deps, text);
+        const steerForward = resolveSteerOwnerAttachments(deps, text, targetSessionId);
         const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
         const liveBefore = isLiveOarInputStatus(row.status);
         await relayOarWorkerInput(

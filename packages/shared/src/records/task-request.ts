@@ -126,6 +126,13 @@ export function renderReplyText(text: string): string {
 
 const FORWARDED_OWNER_OPEN = '[Forwarded verbatim from the owner]';
 const FORWARDED_OWNER_CLOSE = '[End of forwarded owner message]';
+const OWNER_ATTACHMENTS_MARKER = '[Owner attachments from this message]';
+const COORDINATOR_CONTEXT_OPEN = '[Context from Coordinator]';
+const COORDINATOR_CONTEXT_CLOSE = '[End of Coordinator context]';
+const COORDINATOR_BRIEFING_OPEN_PREFIX = '[Briefing from the Coordinator:';
+const COORDINATOR_BRIEFING_CLOSE = '[End of Coordinator briefing]';
+const FORWARDED_ATTACHMENT_LINE =
+  /^ {0,3}(?:!?\[[^\]\n]*\]\(attachment:[^)\s]+\)|attachment:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+\.[a-z0-9]{1,10})?)\s*$/;
 
 function quoteOwnerSegmentText(text: string): string {
   const quoted = text
@@ -138,6 +145,90 @@ function quoteOwnerSegmentText(text: string): string {
 function unquoteOwnerLine(line: string): string {
   if (line === '>') return '';
   return line.startsWith('> ') ? line.slice(2) : line;
+}
+
+function stripClosedMarkerBlock(
+  text: string,
+  isOpen: (line: string) => boolean,
+  isClose: (line: string) => boolean,
+): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let removed = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (isOpen(line)) {
+      let closeIdx = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (isClose(lines[j] ?? '')) {
+          closeIdx = j;
+          break;
+        }
+      }
+      if (closeIdx !== -1) {
+        removed = true;
+        i = closeIdx;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return removed ? out.join('\n') : text;
+}
+
+function stripOwnerAttachmentsMarker(text: string): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let removed = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (line.trim() === OWNER_ATTACHMENTS_MARKER) {
+      let nextIdx = i + 1;
+      while (nextIdx < lines.length && (lines[nextIdx] ?? '').trim() === '') {
+        nextIdx++;
+      }
+      if (nextIdx < lines.length && FORWARDED_ATTACHMENT_LINE.test(lines[nextIdx] ?? '')) {
+        removed = true;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  if (!removed) return text;
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function stripInjectedWorkerMarkers(text: string): string {
+  let current = text;
+  let removed = false;
+  const withoutContext = stripClosedMarkerBlock(
+    current,
+    (line) => line.trim() === COORDINATOR_CONTEXT_OPEN,
+    (line) => line.trim() === COORDINATOR_CONTEXT_CLOSE,
+  );
+  if (withoutContext !== current && withoutContext.trim() !== '') {
+    current = withoutContext;
+    removed = true;
+  }
+  const withoutBriefing = stripClosedMarkerBlock(
+    current,
+    (line) => line.trimStart().startsWith(COORDINATOR_BRIEFING_OPEN_PREFIX),
+    (line) => line.trim() === COORDINATOR_BRIEFING_CLOSE,
+  );
+  if (withoutBriefing !== current && withoutBriefing.trim() !== '') {
+    current = withoutBriefing;
+    removed = true;
+  }
+  const withoutAttachmentsHeader = stripOwnerAttachmentsMarker(current);
+  if (withoutAttachmentsHeader !== current) {
+    current = withoutAttachmentsHeader;
+    removed = true;
+  }
+  if (!removed) return text;
+  return current.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function ownerWordsOfWorkerPrompt(prompt: string): string {
@@ -155,7 +246,9 @@ export function ownerWordsOfWorkerPrompt(prompt: string): string {
     }
     open.push(unquoteOwnerLine(line));
   }
-  return blocks.length === 0 ? prompt : blocks.join('\n\n');
+  return blocks.length === 0
+    ? stripInjectedWorkerMarkers(prompt)
+    : blocks.map((block) => stripOwnerAttachmentsMarker(block)).join('\n\n');
 }
 
 function renderTaskSegmentsAndBriefing(
