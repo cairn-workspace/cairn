@@ -55,6 +55,7 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
   const e2eScript = path.join(binDir, 'e2e-affected.mjs');
   const preflightScript = path.join(binDir, 'preflight.mjs');
   const pushQueueScript = path.join(binDir, 'push-queue.mjs');
+  const s175Script = path.join(binDir, 'run-s175-gates.mjs');
 
   fs.writeFileSync(
     heavyScript,
@@ -133,7 +134,9 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
     'utf8',
   );
 
-  return { logFile, heavyScript, e2eScript, preflightScript, pushQueueScript };
+  fs.writeFileSync(s175Script, 'process.exit(0);\n', 'utf8');
+
+  return { logFile, heavyScript, e2eScript, preflightScript, pushQueueScript, s175Script };
 }
 
 function readInvocations(logFile) {
@@ -174,6 +177,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
             CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
         },
@@ -237,6 +241,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
             CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
         },
@@ -302,6 +307,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
             CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
         },
