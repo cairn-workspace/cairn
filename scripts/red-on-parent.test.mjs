@@ -119,12 +119,44 @@ describe('red-on-parent', () => {
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.equal(existsSync(marker), true, 'command never started');
-    assert.equal(readFileSync(join(repo, 'src/add.mjs'), 'utf8'), BUGGY);
+    assert.equal(readFileSync(join(repo, 'src/add.mjs'), 'utf8'), FIXED);
+    assert.equal(git(repo, ['worktree', 'list']).split('\n').length, 2);
     child.kill('SIGINT');
     assert.equal(await exited, 130);
     rmSync(marker, { force: true });
+    assert.equal(git(repo, ['worktree', 'list']).split('\n').length, 1);
     assert.equal(readFileSync(join(repo, 'src/add.mjs'), 'utf8'), FIXED);
     assert.equal(git(repo, ['status', '--porcelain']), '');
+  });
+
+  it('leaves the caller tree on the fixed source while the command runs in a copy', async () => {
+    const { repo } = createFixture();
+    write(repo, 'src/add.mjs', `${FIXED}// uncommitted\n`);
+    const marker = `${repo}-started`;
+    const release = `${repo}-release`;
+    const slow = [
+      "const fs = require('node:fs');",
+      "const sawParent = fs.readFileSync('src/add.mjs', 'utf8').includes('a - b');",
+      `fs.writeFileSync(${JSON.stringify(marker)}, process.cwd() + String.fromCharCode(10) + sawParent);`,
+      `const wait = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) clearInterval(wait); }, 20);`,
+    ].join('\n');
+    const child = spawn('node', [SCRIPT, '--', 'node', '-e', slow], { cwd: repo, stdio: 'ignore' });
+    const exited = new Promise((resolveExit) => child.on('close', (code) => resolveExit(code)));
+    const deadline = Date.now() + 15000;
+    while (!existsSync(marker) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(existsSync(marker), true, 'command never started');
+    assert.equal(readFileSync(join(repo, 'src/add.mjs'), 'utf8'), `${FIXED}// uncommitted\n`);
+    assert.equal(git(repo, ['status', '--porcelain']), 'M src/add.mjs');
+    const [commandCwd, sawParent] = readFileSync(marker, 'utf8').split('\n');
+    assert.notEqual(commandCwd, repo);
+    assert.equal(sawParent, 'true');
+    writeFileSync(release, '');
+    assert.equal(await exited, 1);
+    rmSync(marker, { force: true });
+    rmSync(release, { force: true });
+    assert.equal(existsSync(commandCwd), false);
   });
 
   it('refuses without touching anything when the tree has unresolved conflicts', () => {
@@ -140,7 +172,7 @@ describe('red-on-parent', () => {
     assert.match(result.stderr, /cannot reverse-apply/);
     assert.equal(git(repo, ['status', '--porcelain']), before);
     assert.equal(readFileSync(join(repo, 'src/add.mjs'), 'utf8'), content);
-    assert.equal(existsSync(join(repo, '.git', 'red-on-parent.patch')), false);
+    assert.equal(git(repo, ['worktree', 'list']).split('\n').length, 1);
   });
 
   it('honours --tests to decide which paths stay in place', () => {
