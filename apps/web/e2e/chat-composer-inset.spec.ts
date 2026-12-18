@@ -33,8 +33,19 @@ async function open(page: Page, surface: Surface, activeAfterSend = false) {
   await mockLive(page, state, (path, route, json) => {
     if (path === '/api/teams/t1/chief/threads' && route.request().method() === 'GET')
       return json([{ ...THREAD, activeRun: running ? { phase: 'chief' } : null }]);
-    if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST')
+    if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
+      const sent = route.request().postDataJSON() as { content: string; clientMessageId?: string };
       running = activeAfterSend;
+      const message: Row = {
+        id: `n${state.messages.length + 1}`,
+        role: 'user',
+        content: sent.content,
+        createdAt: Date.now(),
+        ...(sent.clientMessageId ? { clientMessageId: sent.clientMessageId } : {}),
+      };
+      state.messages = [...state.messages, message];
+      return json({ thread: { ...THREAD, activeRun: running ? { phase: 'chief' } : null }, message }, 201);
+    }
     return undefined;
   });
   await page.route('**/api/uploads/grant', (route) =>
@@ -56,7 +67,9 @@ async function send(page: Page, scope: ReturnType<Surface['scope']>) {
   const input = scope.getByTestId('chief-composer-input');
   await input.fill('测试');
   await input.press('Enter');
-  await expect(scope.getByTestId('chief-stream').getByText('测试', { exact: true })).toBeVisible();
+  const sentBubble = scope.getByTestId('chief-bubble').filter({ hasText: '测试' });
+  await expect(sentBubble).toBeVisible();
+  await expect(sentBubble).not.toHaveAttribute('data-delivery', 'sending');
   await expect
     .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), STREAM))
     .toBe(true);
@@ -69,7 +82,7 @@ async function sendAndReply(
   reply: string,
 ) {
   await send(page, scope);
-  const row: Row = { id: 'reply-1', role: 'assistant', content: reply, createdAt: 9_000 };
+  const row: Row = { id: 'reply-1', role: 'assistant', content: reply, createdAt: Date.now() + 10 };
   state.messages = [...state.messages, row];
   await page.evaluate(
     ([u, message]) =>
@@ -95,9 +108,21 @@ async function clearance(page: Page, scope: ReturnType<Surface['scope']>) {
 }
 
 async function expectClear(page: Page, scope: ReturnType<Surface['scope']>) {
+  const spacerPresent = await scope.evaluate((root) => {
+    const spacer = root.querySelector<HTMLElement>('[data-slot="turn-anchor-spacer"]');
+    return (spacer?.offsetHeight ?? 0) > 0;
+  });
+  if (spacerPresent) {
+    const body = scope.getByTestId('chief-body');
+    await body.hover();
+    await page.mouse.wheel(0, -1200);
+    const jump = scope.getByTestId('jump-to-latest');
+    await expect(jump).toHaveAttribute('data-active', 'true');
+    await jump.click();
+  }
   await expect.poll(async () => (await clearance(page, scope)).gap).toBeLessThanOrEqual(2);
   await expect.poll(async () => (await clearance(page, scope)).room).toBeGreaterThanOrEqual(0);
-  expect((await clearance(page, scope)).room).toBeLessThanOrEqual(40);
+  await expect.poll(async () => (await clearance(page, scope)).room).toBeLessThanOrEqual(40);
 }
 
 for (const viewport of VIEWPORTS) {
@@ -135,20 +160,25 @@ for (const viewport of VIEWPORTS) {
         await expectClear(page, scope);
       });
 
-      test('a long landed reply keeps following and ends clear of the composer fade', async ({ page }) => {
+      test('a long landed reply keeps the reply start above the composer fade and ends clear after jumping', async ({
+        page,
+      }) => {
         const { state, scope } = await open(page, surface, true);
         await send(page, scope);
-        const row: Row = { id: 'reply-long', role: 'assistant', content: LONG_REPLY, createdAt: 9_000 };
+        const row: Row = { id: 'reply-long', role: 'assistant', content: LONG_REPLY, createdAt: Date.now() + 10 };
         state.messages = [...state.messages, row];
         await page.evaluate(
           ([u, message]) =>
             window.__es.find((es) => es.url.includes(u as string))?.emit({ type: 'message', message }),
           [STREAM, row] as const,
         );
+        await expect(scope.getByText('第 0 段', { exact: false })).toBeInViewport();
+        await expect(scope.getByText('第 23 段', { exact: false })).not.toBeInViewport();
+        const jump = scope.getByTestId('jump-to-latest');
+        await expect(jump).toHaveAttribute('data-active', 'true');
+        await jump.click();
         await expect(scope.getByText('第 23 段', { exact: false })).toBeVisible();
-        await expect
-          .poll(async () => (await clearance(page, scope)).gap)
-          .toBeLessThanOrEqual(2);
+        await expectClear(page, scope);
       });
     });
   }

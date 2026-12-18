@@ -9,11 +9,26 @@ import { useMessageScroller } from '../ui/message-scroller.js';
 export const FOLLOW_THRESHOLD = 40;
 export const JUMP_THRESHOLD = 120;
 
-type ReaderFollow = { readerLeft: boolean; setReaderLeft: (left: boolean) => void };
+export function spacerHeightOf(node: HTMLElement): number {
+  const spacer = node.querySelector<HTMLElement>('[data-slot="turn-anchor-spacer"]');
+  return spacer?.offsetHeight ?? 0;
+}
+
+export function realGapOf(node: HTMLElement): number {
+  return node.scrollHeight - spacerHeightOf(node) - node.scrollTop - node.clientHeight;
+}
+
+type ReaderFollow = {
+  readerLeft: boolean;
+  setReaderLeft: (left: boolean) => void;
+  turnAnchored?: boolean;
+  setTurnAnchored?: (anchored: boolean) => void;
+};
 
 export const ReaderFollowContext = createContext<ReaderFollow>({
   readerLeft: false,
   setReaderLeft: () => {},
+  turnAnchored: false,
 });
 
 export const useReaderLeft = () => useContext(ReaderFollowContext).readerLeft;
@@ -24,8 +39,6 @@ const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' ']);
 const DISCLOSURE = '[aria-expanded]:not([aria-haspopup])';
 const SETTLED_FRAMES = 3;
 const MAX_SETTLE_FRAMES = 120;
-
-const gapOf = (node: HTMLElement) => node.scrollHeight - node.scrollTop - node.clientHeight;
 
 export function whenHeightSettles(node: { scrollHeight: number }, then: () => void) {
   const from = node.scrollHeight;
@@ -46,14 +59,18 @@ export function whenHeightSettles(node: { scrollHeight: number }, then: () => vo
 }
 
 export function useReaderFollow() {
-  const { setReaderLeft } = useContext(ReaderFollowContext);
+  const { setReaderLeft, turnAnchored = false, setTurnAnchored } = useContext(ReaderFollowContext);
+  const turnAnchoredRef = useRef(turnAnchored);
+  turnAnchoredRef.current = turnAnchored;
   const returningRef = useRef(false);
   const touchYRef = useRef(0);
   const lastScrollTopRef = useRef<number | null>(null);
   return useMemo(() => {
     const scrollUp = (node: HTMLDivElement, by: number) => {
-      if (node.scrollTop <= 0 || gapOf(node) + by <= FOLLOW_THRESHOLD) return;
+      const hasSpacer = spacerHeightOf(node) > 0;
+      if (node.scrollTop <= 0 || (!hasSpacer && realGapOf(node) + by <= FOLLOW_THRESHOLD)) return;
       returningRef.current = false;
+      setTurnAnchored?.(false);
       flushSync(() => setReaderLeft(true));
     };
     const scrollDown = () => {
@@ -62,6 +79,7 @@ export function useReaderFollow() {
     return {
       follow: () => {
         returningRef.current = false;
+        setTurnAnchored?.(false);
         setReaderLeft(false);
       },
       viewportProps: {
@@ -92,10 +110,13 @@ export function useReaderFollow() {
           if (disclosure === null) return;
           const node = event.currentTarget;
           returningRef.current = false;
+          setTurnAnchored?.(false);
           flushSync(() => setReaderLeft(true));
           if (disclosure.getAttribute('aria-expanded') !== 'true') return;
           whenHeightSettles(node, () => {
-            if (gapOf(node) <= FOLLOW_THRESHOLD) setReaderLeft(false);
+            if (spacerHeightOf(node) === 0 && realGapOf(node) <= FOLLOW_THRESHOLD) {
+              setReaderLeft(false);
+            }
           });
         },
         onScroll: (event: React.UIEvent<HTMLDivElement>) => {
@@ -103,24 +124,27 @@ export function useReaderFollow() {
           const prevTop = lastScrollTopRef.current;
           lastScrollTopRef.current = node.scrollTop;
           if (returningRef.current) {
-            if (gapOf(node) <= FOLLOW_THRESHOLD) {
+            if (spacerHeightOf(node) === 0 && realGapOf(node) <= FOLLOW_THRESHOLD) {
               returningRef.current = false;
+              setTurnAnchored?.(false);
               setReaderLeft(false);
             }
             return;
           }
           if (
+            !turnAnchoredRef.current &&
             prevTop !== null &&
             node.scrollTop < prevTop - 20 &&
-            gapOf(node) > FOLLOW_THRESHOLD &&
+            realGapOf(node) > FOLLOW_THRESHOLD &&
             !isVirtuosoScrollPinned(node)
           ) {
+            setTurnAnchored?.(false);
             setReaderLeft(true);
           }
         },
       },
     };
-  }, [setReaderLeft]);
+  }, [setReaderLeft, setTurnAnchored]);
 }
 
 const JUMP_BTN_CLS =
@@ -143,18 +167,23 @@ export function JumpToLatestButton({
   label: string;
 } & Omit<React.ComponentProps<'button'>, 'children' | 'className'>) {
   const { scrollToEnd } = useMessageScroller();
-  const { readerLeft, setReaderLeft } = useContext(ReaderFollowContext);
+  const {
+    readerLeft,
+    setReaderLeft,
+    turnAnchored = false,
+    setTurnAnchored,
+  } = useContext(ReaderFollowContext);
   const [active, setActive] = useState(false);
   const followingRef = useRef(false);
   const snapperRef = useRef(createBottomSnapController());
   const anchorRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    if (readerLeft) {
+    if (readerLeft || turnAnchored) {
       followingRef.current = false;
       snapperRef.current.reset();
     }
-  }, [readerLeft]);
+  }, [readerLeft, turnAnchored]);
 
   useEffect(() => {
     const root = anchorRef.current?.closest('[data-slot="message-scroller"]');
@@ -162,10 +191,10 @@ export function JumpToLatestButton({
       null) as HTMLElement | null;
     if (!viewport) return;
     const sync = () => {
-      if (followingRef.current) {
+      if (followingRef.current && spacerHeightOf(viewport) === 0) {
         snapperRef.current.snap(viewport);
       }
-      setActive(gapOf(viewport) > threshold);
+      setActive(realGapOf(viewport) > threshold);
     };
     let frame = 0;
     const scheduleSync = () => {
@@ -190,6 +219,8 @@ export function JumpToLatestButton({
     const ro = new ResizeObserver(scheduleSync);
     ro.observe(viewport);
     for (const child of viewport.children) ro.observe(child);
+    const spacer = viewport.querySelector('[data-slot="turn-anchor-spacer"]');
+    if (spacer) ro.observe(spacer);
     return () => {
       stopFollowing();
       snapperRef.current.reset();
@@ -225,9 +256,19 @@ export function JumpToLatestButton({
               setActive(false);
               followingRef.current = true;
               snapperRef.current.reset();
+              const root = anchorRef.current?.closest('[data-slot="message-scroller"]');
+              const viewport = root?.querySelector('[data-slot="message-scroller-viewport"]');
+              const spacer = viewport?.querySelector<HTMLElement>(
+                '[data-slot="turn-anchor-spacer"]',
+              );
+              if (spacer) spacer.style.height = '0px';
+              setTurnAnchored?.(false);
               setReaderLeft(false);
               props.onClick?.(e);
               scrollToEnd({ behavior: 'instant' });
+              if (viewport instanceof HTMLElement) {
+                snapperRef.current.snap(viewport);
+              }
             }}
           />
         }
