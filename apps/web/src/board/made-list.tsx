@@ -97,11 +97,13 @@ export function MadeRow({
   meta,
   fresh = false,
   onOpen,
+  onIntent,
 }: {
   todo: TodoRecord;
   meta: string;
   fresh?: boolean;
   onOpen: () => void;
+  onIntent?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLLIElement | null>(null);
@@ -128,6 +130,8 @@ export function MadeRow({
         variant="ghost"
         aria-label={todo.title}
         title={todo.title}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         onClick={onOpen}
         className="h-auto min-h-14 w-full justify-start gap-3 rounded-(--radius-control) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)"
       >

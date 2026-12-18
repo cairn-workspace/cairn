@@ -199,9 +199,13 @@ export interface VirtuosoStreamProps {
 }
 
 const BASE_FIRST_ITEM_INDEX = 100_000;
-const TOP_LOAD_EDGE = 200;
+const TOP_RETRY_EDGE = 200;
 const DEFAULT_ITEM_HEIGHT = 64;
 const VIRTUALIZE_MIN_ROWS = 21;
+
+function topLoadEdgeOf(scrollParent: HTMLElement): number {
+  return Math.max(800, Math.round(scrollParent.clientHeight * 1.5));
+}
 
 interface CommittedStreamLayout {
   cacheKey: string;
@@ -522,6 +526,9 @@ export function VirtuosoStream({
       lastCommitSyncedHeightRef.current = null;
       sawInitialScrollRef.current = false;
     } else if (!areKeysEqual(previous.keys, keys)) {
+      if (headShift > 0) {
+        wheelUpGuardRef.current.clear();
+      }
       if (anchorProposal !== null && anchorProposal.gestures === readerGesturesRef.current) {
         const live = pendingAnchorRef.current;
         if (live !== null && Date.now() <= live.until) {
@@ -637,6 +644,7 @@ export function VirtuosoStream({
       return;
     }
     if (Math.abs(delta) > 0.5) {
+      if (delta > 0) wheelUpGuardRef.current.clear();
       scrollParent.scrollTop += delta;
       if (scrollParent.scrollTop > 50) {
         anchor.shifted = true;
@@ -964,7 +972,7 @@ export function VirtuosoStream({
         pinBottomRef.current &&
         snapFrameRef.current === 0 &&
         pendingHeightBounceSnapRef.current;
-      const needsTopLoadCheck = settledRef.current && currentTop <= TOP_LOAD_EDGE;
+      const needsTopLoadCheck = settledRef.current && currentTop <= topLoadEdgeOf(scrollParent);
       if (!needsScrollUpCheck && !checkBounceRecover && !needsTopLoadCheck) return;
       const currentHeight = scrollParent.scrollHeight;
       const prevHeight = lastScrollHeightRef.current;
@@ -1051,6 +1059,28 @@ export function VirtuosoStream({
       configurable: true,
       writable: true,
     });
+    const prevScrollByDesc = Object.getOwnPropertyDescriptor(scrollParent, 'scrollBy');
+    const hasScrollBy = typeof scrollParent.scrollBy === 'function';
+    const baseScrollBy = hasScrollBy ? scrollParent.scrollBy.bind(scrollParent) : null;
+    const guardedScrollBy = (options?: ScrollToOptions | number, y?: number) => {
+      if (baseScrollBy === null) return;
+      const top = typeof options === 'number' ? y : options?.top;
+      if (typeof top === 'number' && top > 0) {
+        wheelUpGuardRef.current.clear();
+      }
+      if (typeof options === 'number') {
+        baseScrollBy(options, y ?? 0);
+      } else {
+        baseScrollBy(options);
+      }
+    };
+    if (hasScrollBy) {
+      Object.defineProperty(scrollParent, 'scrollBy', {
+        value: guardedScrollBy,
+        configurable: true,
+        writable: true,
+      });
+    }
     scrollParent.addEventListener('wheel', onWheel, { passive: true });
     scrollParent.addEventListener('touchmove', onTouchMove, { passive: true });
     scrollParent.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -1062,6 +1092,13 @@ export function VirtuosoStream({
         Object.defineProperty(scrollParent, 'scrollTo', prevScrollToDesc);
       } else {
         Reflect.deleteProperty(scrollParent, 'scrollTo');
+      }
+      if (hasScrollBy) {
+        if (prevScrollByDesc !== undefined) {
+          Object.defineProperty(scrollParent, 'scrollBy', prevScrollByDesc);
+        } else {
+          Reflect.deleteProperty(scrollParent, 'scrollBy');
+        }
       }
       scrollParent.removeEventListener('wheel', onWheel);
       scrollParent.removeEventListener('touchmove', onTouchMove);
@@ -1117,7 +1154,7 @@ export function VirtuosoStream({
   useEffect(() => {
     if (scrollParent === null || !hasEarlier) return;
     const onUserScroll = () => {
-      if (scrollParent.scrollTop <= TOP_LOAD_EDGE) {
+      if (scrollParent.scrollTop <= TOP_RETRY_EDGE) {
         maybeLoadEarlier(true);
       }
     };

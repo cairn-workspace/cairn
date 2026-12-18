@@ -1,4 +1,5 @@
 import { isInfoOutput } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { PackageCheck, Search, SearchX } from 'lucide-react';
 import { useContext, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -15,6 +16,8 @@ import { Empty } from '../components/ui/empty.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { prefetchWorkerSession } from '../oar/prefetch-worker.js';
+import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { artifactKey } from './artifact/artifact-route.js';
 import { OpenFileContext } from './file-pane.js';
 import { primaryPage, sizeLabel } from './made-files.js';
@@ -143,6 +146,7 @@ export function WorkPanel({
   const { t } = useI18n();
   const title = t('成果');
   const { live: connected, teamId } = useLiveData();
+  const queryClient = useQueryClient();
   const projectNames = useProjectNames();
   const { search } = useLocation();
   const fixture = resolveScenario(new URLSearchParams(search));
@@ -156,6 +160,14 @@ export function WorkPanel({
     if (page !== undefined && openFile !== undefined)
       openFile({ name: page.name, key: artifactKey(page.attachmentId, page.name) });
     else onOpenThread(todo.id);
+  };
+  const intentMade = (todo: TodoRecord) => {
+    if (!connected) return;
+    const page = todo.madeKind === 'page' ? primaryPage(todo.deliverables) : undefined;
+    if (page !== undefined && openFile !== undefined) return;
+    const sessionId = oarSessionIdOfTodo(todo);
+    if (sessionId === null) return;
+    prefetchWorkerSession(queryClient, { teamId, todoId: todo.id, sessionId });
   };
   const archivedQ = useArchivedTodos(teamId, connected && tab === 'archived');
   const archivedLive = useMemo(
@@ -244,6 +256,7 @@ export function WorkPanel({
                   relativeTime(todo.phaseAt, now, t),
                   projectOf(todo),
                 ])}
+                onIntent={() => intentMade(todo)}
                 onOpen={() => openMade(todo)}
               />
             ))}

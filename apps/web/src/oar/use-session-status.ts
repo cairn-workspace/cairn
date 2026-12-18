@@ -8,7 +8,7 @@ export function useOarSessionStatus(sessionId: string | null): OarSessionStatus 
   const query = useQuery({
     ...oarSessionQuery(sessionId),
     enabled: live && sessionId !== null,
-    refetchOnMount: 'always',
+    staleTime: 5_000,
   });
   return query.data?.status ?? null;
 }

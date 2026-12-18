@@ -2058,6 +2058,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
             }),
           );
 
+        let wroteAny = false;
         const send = (event: StreamServerEvent): void => {
           if (event.type === 'records') {
             const fresh = event.records.filter((record) => record.globalSeq > lastGlobalSeq);
@@ -2069,11 +2070,13 @@ export function createOarStreamRoutes(ctx: AppContext) {
               sessionId,
               records: wireRecords,
             };
+            wroteAny = true;
             conn.send({ data: JSON.stringify(wire), id: String(lastGlobalSeq) });
             return;
           }
           if (event.type === 'checkpoint') {
             if (event.checkpoint.viewKind !== viewKind) return;
+            wroteAny = true;
             conn.send({ data: serializeCheckpointEvent(event.checkpoint) });
             return;
           }
@@ -2083,6 +2086,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
             afterSeq: event.afterSeq,
             expectedSeq: event.expectedSeq,
           });
+          wroteAny = true;
           conn.send({ data: JSON.stringify(wire) });
         };
 
@@ -2140,6 +2144,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
               sentReplayCheckpointSeq = replayCheckpoint.globalSeq;
               sentReplayCheckpointCreatedAt = replayCheckpoint.createdAt;
               sentReplayCheckpointWire = serializeCheckpointEvent(replayCheckpoint);
+              wroteAny = true;
               conn.send({ data: sentReplayCheckpointWire });
             }
             let replayMatchIndex = -1;
@@ -2179,6 +2184,9 @@ export function createOarStreamRoutes(ctx: AppContext) {
                 }
               }
               send(event);
+            }
+            if (!overflowed && !wroteAny) {
+              conn.send({ data: '' });
             }
             await held;
           }

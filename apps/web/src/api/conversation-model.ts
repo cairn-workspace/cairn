@@ -175,6 +175,7 @@ function useScopedModelControl(
     queryKey: key,
     queryFn: () => api.get<ConversationModel>(path),
     enabled: live && id !== null,
+    staleTime: 30_000,
   });
   const save = useMutation({
     meta: { action: '切换模型' },

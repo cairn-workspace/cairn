@@ -16,6 +16,7 @@ export interface HelperSubRowsProps {
   now: number;
   defaultOpen?: boolean;
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
+  onIntentHelper?: ((helper: OarSession) => void) | undefined;
 }
 
 export function HelperSubRows({
@@ -23,6 +24,7 @@ export function HelperSubRows({
   now,
   defaultOpen = false,
   onOpenHelper,
+  onIntentHelper,
 }: HelperSubRowsProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
@@ -37,6 +39,7 @@ export function HelperSubRows({
     const modeKey = helperWorkspaceModeLabelKey(helper.workspaceMode);
     const statusKey = helperStatusLabelKey(helper);
     const age = compactAge(helper.updatedAt, now);
+    const warm = () => onIntentHelper?.(helper);
     return (
       <button
         key={helper.id}
@@ -44,6 +47,8 @@ export function HelperSubRows({
         data-testid="helper-sub-row"
         data-helper-id={helper.id}
         data-workspace-mode={helper.workspaceMode ?? 'shared'}
+        onPointerEnter={warm}
+        onFocus={warm}
         onClick={() => onOpenHelper?.(helper)}
         className="flex h-7 w-full items-center gap-2 rounded-(--radius-tile) px-2 text-left text-caption text-content-secondary hover:bg-(--sidebar-hover) hover:text-foreground"
       >

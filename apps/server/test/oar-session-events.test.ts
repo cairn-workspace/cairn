@@ -890,4 +890,51 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
     disposables.push(() => valid.close());
     expect(valid.status).toBe(200);
   });
+
+  test('flushes an immediate keepalive chunk when afterSeq equals latestGlobalSeq and still delivers live appends', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'one' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'two' } },
+    ]);
+
+    const ctrl = new AbortController();
+    const startedAt = Date.now();
+    const res = await s.app.request(`/api/oar/sessions/${sessionId}/events?afterSeq=2`, {
+      headers: ownerHeaders(),
+      signal: ctrl.signal,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toBeNull();
+    const reader = res.body!.getReader();
+    try {
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('SSE initial keepalive timed out after 1000ms')), 1000),
+        ),
+      ]);
+      const elapsedMs = Date.now() - startedAt;
+      expect(elapsedMs).toBeLessThan(1000);
+      expect(chunk.done).toBe(false);
+      const text = new TextDecoder().decode(chunk.value);
+      expect(text).toContain('data:');
+    } finally {
+      ctrl.abort();
+      void reader.cancel().catch(() => {});
+    }
+
+    const liveStream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=2`);
+    disposables.push(() => liveStream.close());
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'three' } },
+    ]);
+    const liveEvent = await liveStream.next((data) => data.type === 'records');
+    expect(recordSeqs(liveEvent)).toEqual([3]);
+  });
 });

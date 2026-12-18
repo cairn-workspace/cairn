@@ -108,6 +108,7 @@ interface CachedStreamEntry {
   fingerprint: StreamFileFingerprint;
   validBytes: number;
   records: StreamFileRecord[];
+  summary: StreamSummary;
 }
 
 const DEFAULT_MAX_CACHED_SESSIONS = 64;
@@ -1177,7 +1178,12 @@ export class OarStreamStore implements RecordStream {
 
   summarize(sessionId: string): StreamSummary {
     this.requireSession(sessionId);
-    return foldStreamSummary(EMPTY_STREAM_SUMMARY, this.readFileRecords(sessionId));
+    const records = this.readFileRecords(sessionId);
+    const cached = this.readCache.get(sessionId);
+    if (cached !== undefined && cached.records === records) {
+      return cached.summary;
+    }
+    return foldStreamSummary(EMPTY_STREAM_SUMMARY, records);
   }
 
   /** Synchronous full read for trace/list projections; reads never rewrite the file. */
@@ -1434,6 +1440,7 @@ export class OarStreamStore implements RecordStream {
           const parsed = parseStreamBytes(sessionId, deltaBytes, cached.records.length + 1);
           if (parsed.records.length > 0) {
             for (const record of parsed.records) cached.records.push(record);
+            cached.summary = foldStreamSummary(cached.summary, parsed.records);
             this.totalCachedRecords += parsed.records.length;
           }
           cached.validBytes += parsed.consumedBytes;
@@ -1481,6 +1488,7 @@ export class OarStreamStore implements RecordStream {
         fingerprint: cacheFp,
         validBytes: parsed.consumedBytes,
         records: parsed.records,
+        summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, parsed.records),
       });
       seedOarStreamTail(path, sessionId, parsed.records);
     } else {
@@ -1525,6 +1533,7 @@ export class OarStreamStore implements RecordStream {
       fp.fileSize === existing.validBytes + writtenBytes
     ) {
       for (const record of accepted) existing.records.push(record);
+      existing.summary = foldStreamSummary(existing.summary, accepted);
       existing.fingerprint = fp;
       existing.validBytes = fp.fileSize;
       this.totalCachedRecords += accepted.length;
@@ -1538,6 +1547,7 @@ export class OarStreamStore implements RecordStream {
         fingerprint: fp,
         validBytes: fp.fileSize,
         records: [...accepted],
+        summary: foldStreamSummary(EMPTY_STREAM_SUMMARY, accepted),
       });
       recordOarStreamTailAppend(path, sessionId, accepted, writtenBytes, accepted);
       return fp;

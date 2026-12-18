@@ -1565,4 +1565,102 @@ describe('OAR stream store', () => {
       },
     });
   });
+
+  test('caches and incrementally updates summarize across cold read, append, and external file append', async () => {
+    const { EMPTY_STREAM_SUMMARY, foldStreamSummary } = await import('@cairn/shared');
+    const { appendFileSync } = await import('node:fs');
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const writer = new OarStreamStore({ db, streamsDir: dir, now: () => 9_000 });
+    const reader = new OarStreamStore({ db, streamsDir: dir, now: () => 9_000 });
+    const session = await writer.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    await writer.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [
+        { oarSeq: 0, at: 10, kind: 'user', payload: { text: 'first prompt' } },
+        {
+          oarSeq: 1,
+          at: 20,
+          kind: 'tool',
+          payload: { event: 'tool_call', stage: 'started', callId: 'c1', name: 'Read' },
+        },
+        {
+          oarSeq: 2,
+          at: 30,
+          kind: 'assistant',
+          payload: { text: 'working on it' },
+        },
+      ],
+    });
+
+    const writerSummary1 = writer.summarize(session.id);
+    const writerSummary2 = writer.summarize(session.id);
+    expect(writerSummary2).toBe(writerSummary1);
+    expect(writerSummary1).toEqual(
+      foldStreamSummary(EMPTY_STREAM_SUMMARY, writer.readAll(session.id)),
+    );
+
+    const readerCold1 = reader.summarize(session.id);
+    const readerCold2 = reader.summarize(session.id);
+    expect(readerCold2).toBe(readerCold1);
+    expect(readerCold1).toEqual(
+      foldStreamSummary(EMPTY_STREAM_SUMMARY, reader.readAll(session.id)),
+    );
+
+    await writer.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 3,
+          at: 40,
+          kind: 'tool',
+          payload: { event: 'tool_call', stage: 'ended', callId: 'c1', status: 'completed' },
+        },
+        { oarSeq: 4, at: 50, kind: 'assistant', payload: { text: 'finished tool' } },
+      ],
+    });
+
+    const writerAfterAppend1 = writer.summarize(session.id);
+    const writerAfterAppend2 = writer.summarize(session.id);
+    expect(writerAfterAppend2).toBe(writerAfterAppend1);
+    expect(writerAfterAppend1).not.toBe(writerSummary1);
+    expect(writerAfterAppend1).toEqual(
+      foldStreamSummary(EMPTY_STREAM_SUMMARY, writer.readAll(session.id)),
+    );
+
+    const readerAfterAppend1 = reader.summarize(session.id);
+    const readerAfterAppend2 = reader.summarize(session.id);
+    expect(readerAfterAppend2).toBe(readerAfterAppend1);
+    expect(readerAfterAppend1).toEqual(writerAfterAppend1);
+
+    appendFileSync(
+      join(dir, `${session.id}.jsonl`),
+      `${JSON.stringify({
+        v: 1,
+        sessionId: session.id,
+        globalSeq: 6,
+        runEpoch: 1,
+        oarSeq: 5,
+        at: 60,
+        kind: 'assistant',
+        payload: { text: 'external tail record' },
+      })}\n`,
+      'utf8',
+    );
+
+    const readerAfterExternal1 = reader.summarize(session.id);
+    const readerAfterExternal2 = reader.summarize(session.id);
+    expect(readerAfterExternal2).toBe(readerAfterExternal1);
+    expect(readerAfterExternal1).not.toBe(readerAfterAppend1);
+    expect(readerAfterExternal1).toEqual(
+      foldStreamSummary(EMPTY_STREAM_SUMMARY, reader.readAll(session.id)),
+    );
+  });
 });

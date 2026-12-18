@@ -3,8 +3,8 @@ import { mergeStreamRecords } from './stream-model.js';
 
 export const STREAM_CACHE_DB_NAME = 'cairn-oar-stream-cache';
 export const STREAM_CACHE_STORE_NAME = 'snapshots';
-export const DEFAULT_MAX_TAIL = 50;
-export const DEFAULT_MAX_SESSIONS = 8;
+export const DEFAULT_MAX_TAIL = 200;
+export const DEFAULT_MAX_SESSIONS = 24;
 
 /**
  * Structural subset of the IndexedDB API. The browser implementation is
@@ -63,6 +63,8 @@ export interface StreamCacheSaveInput {
 }
 
 export interface StreamCache {
+  peek?(sessionId: string): StreamCacheSnapshot | null;
+  warm?(): void;
   load(sessionId: string): Promise<StreamCacheSnapshot | null>;
   save(sessionId: string, input?: StreamCacheSaveInput): Promise<StreamCacheSnapshot | null>;
   mergeTail(
@@ -353,6 +355,17 @@ export function createStreamCache(options: StreamCacheOptions = {}): StreamCache
   };
 
   return {
+    peek(sessionId) {
+      const snapshot = memory.get(sessionId);
+      if (snapshot === undefined) return null;
+      touch(sessionId, snapshot);
+      return snapshotCopy(snapshot);
+    },
+
+    warm() {
+      void ensureReady();
+    },
+
     async load(sessionId) {
       await ensureReady();
       const snapshot = memory.get(sessionId);

@@ -255,16 +255,32 @@ describe('createStreamCache mergeTail', () => {
     expect(seqs(loaded?.records ?? [])).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it('trims the default tail to the newest 50 records', async () => {
+  it('trims the default tail to the newest 200 records', async () => {
     const fake = createFakeIdb();
     const cache = createStreamCache({ idbFactory: fake.factory });
 
-    await cache.save('session-1', { records: recordsFrom(1, 60) });
+    await cache.save('session-1', { records: recordsFrom(1, DEFAULT_MAX_TAIL + 10) });
     const loaded = await cache.load('session-1');
 
+    expect(DEFAULT_MAX_TAIL).toBe(200);
     expect(loaded?.records).toHaveLength(DEFAULT_MAX_TAIL);
     expect(loaded?.records.at(0)?.globalSeq).toBe(11);
-    expect(loaded?.records.at(-1)?.globalSeq).toBe(60);
+    expect(loaded?.records.at(-1)?.globalSeq).toBe(DEFAULT_MAX_TAIL + 10);
+  });
+
+  it('supports warm() hydration and synchronous peek()', async () => {
+    const fake = createFakeIdb();
+    const writer = createStreamCache({ idbFactory: fake.factory });
+    await writer.save('session-warm', { records: recordsFrom(1, 25) });
+
+    const reader = createStreamCache({ idbFactory: fake.factory });
+    expect(reader.peek?.('session-warm')).toBeNull();
+    reader.warm?.();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const peeked = reader.peek?.('session-warm');
+    expect(peeked?.records).toHaveLength(25);
+    expect(peeked?.records.at(0)?.globalSeq).toBe(1);
+    expect(peeked?.records.at(-1)?.globalSeq).toBe(25);
   });
 
   it('preserves the stored checkpoint when only the tail grows', async () => {

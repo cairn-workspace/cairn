@@ -1,4 +1,5 @@
 import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import {
@@ -27,7 +28,9 @@ import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { groupHelpersByParent } from '../oar/helper-sessions.js';
 import { HelperSubRows } from '../oar/helper-sub-rows.js';
+import { prefetchHelperSession, prefetchWorkerSession } from '../oar/prefetch-worker.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { sharedStreamCache } from '../oar/stream-cache.js';
 import { toastArchived } from './archive-toast.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
@@ -336,6 +339,7 @@ function PanelTaskRow({
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
+  const queryClient = useQueryClient();
   const mutations = useApiMutations(teamId);
   const { markDone, dialogs } = useMarkDone(entry.todo);
   const copy: TaskRowCopy = taskRowCopy(entry, undefined, lookup);
@@ -349,6 +353,10 @@ function PanelTaskRow({
       <HelperSubRows
         helpers={helpers}
         now={now}
+        onIntentHelper={(helper) => {
+          if (!live) return;
+          prefetchHelperSession(queryClient, { teamId, helperSessionId: helper.id });
+        }}
         onOpenHelper={(helper) => {
           if (onOpenHelper !== undefined) {
             onOpenHelper(helper, entry.todo);
@@ -370,6 +378,15 @@ function PanelTaskRow({
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const question = entry.question;
+  const rowSessionId = oarSessionIdOfTodo(entry.todo);
+  const onIntent = useCallback(() => {
+    if (!live || question !== undefined || rowSessionId === null) return;
+    prefetchWorkerSession(queryClient, {
+      teamId,
+      todoId: entry.todo.id,
+      sessionId: rowSessionId,
+    });
+  }, [entry.todo.id, live, queryClient, question, rowSessionId, teamId]);
   const open = () =>
     question === undefined
       ? onOpenThread(entry.todo.id)
@@ -497,6 +514,7 @@ function PanelTaskRow({
           />
         }
         below={below}
+        onIntent={onIntent}
         onOpen={open}
         open={expanded}
         grow={moved}
@@ -617,6 +635,47 @@ export function TasksPanel({
     row.focus({ preventScroll: true });
   }, [returnedTaskId]);
   const { live: connected, teamId } = useLiveData();
+  const queryClient = useQueryClient();
+  const topWarmTargets = [
+    ...groups.needs_input,
+    ...groups.failed,
+    ...groups.working,
+    ...groups.up_next,
+    ...groups.resolved,
+  ]
+    .filter((entry) => entry.question === undefined)
+    .map((entry) => ({
+      todoId: entry.todo.id,
+      sessionId: oarSessionIdOfTodo(entry.todo),
+    }))
+    .filter((item): item is { todoId: string; sessionId: string } => item.sessionId !== null)
+    .slice(0, 3);
+  const topWarmKey = topWarmTargets.map((item) => `${item.todoId}:${item.sessionId}`).join(',');
+  useEffect(() => {
+    if (!connected || !active) return;
+    sharedStreamCache().warm?.();
+    if (topWarmKey === '') return;
+    const targets = topWarmKey.split(',').map((part) => {
+      const [todoId = '', sessionId = ''] = part.split(':');
+      return { todoId, sessionId };
+    });
+    const warmTop = () => {
+      for (const target of targets) {
+        if (target.todoId === '' || target.sessionId === '') continue;
+        prefetchWorkerSession(queryClient, {
+          teamId,
+          todoId: target.todoId,
+          sessionId: target.sessionId,
+        });
+      }
+    };
+    if (typeof globalThis.requestIdleCallback === 'function') {
+      const handle = globalThis.requestIdleCallback(warmTop, { timeout: 250 });
+      return () => globalThis.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(warmTop, 150);
+    return () => clearTimeout(timer);
+  }, [active, connected, queryClient, teamId, topWarmKey]);
   const mutations = useApiMutations(teamId);
   const [archivingFailed, setArchivingFailed] = useState(false);
   const archiveAllFailed = async () => {

@@ -467,9 +467,9 @@ export function WorkerConversationView({
     () => ({
       model,
       context,
-      loading: state.status === 'loading',
+      loading: state.status === 'loading' && state.records.length === 0,
     }),
-    [model, context, state.status],
+    [model, context, state.status, state.records.length],
   );
 
   const unsupported = useMemo(

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { randomId } from '../lib/random-id.js';
+import { peekWorkerSessionMemory } from './session-memory-store.js';
+import { sharedStreamCache } from './stream-cache.js';
 import {
+  controlRejectionOfRecords,
   createOarWorkerStreamController,
   OAR_WORKER_CONTROL_OPERATIONS,
   type OarWorkerControlCapabilities,
@@ -9,6 +12,7 @@ import {
   type OarWorkerStreamControllerOptions,
   type OarWorkerStreamState,
 } from './stream-controller.js';
+import { displayItemOfStreamRecord } from './stream-model.js';
 
 export interface OarWorkerStreamDependencies {
   createController?: (options: OarWorkerStreamControllerOptions) => OarWorkerStreamController;
@@ -29,6 +33,59 @@ function loadingState(sessionId: string): OarWorkerStreamState {
     error: null,
     capabilities: {},
     controlRejection: null,
+  };
+}
+
+function initialStateForSession(
+  sessionId: string,
+  capabilities: OarWorkerControlCapabilities | undefined,
+  useSharedStores: boolean,
+): OarWorkerStreamState {
+  if (!useSharedStores) {
+    return {
+      ...loadingState(sessionId),
+      capabilities: capabilities ?? {},
+    };
+  }
+  const memory = peekWorkerSessionMemory(sessionId);
+  if (memory !== null && memory.records.length > 0) {
+    return {
+      sessionId,
+      status: 'loading',
+      afterSeq: memory.afterSeq,
+      hasOlder: memory.hasOlder,
+      loadingOlder: false,
+      olderLoaded: memory.olderLoaded,
+      loadOlderError: null,
+      records: memory.records,
+      items: memory.items,
+      error: null,
+      capabilities: capabilities ?? {},
+      controlRejection: controlRejectionOfRecords(memory.records),
+      summary: memory.summary,
+    };
+  }
+  const cached = sharedStreamCache().peek?.(sessionId) ?? null;
+  if (cached !== null) {
+    const records = cached.records.filter((record) => record.sessionId === sessionId);
+    if (records.length > 0) {
+      const latestCachedSeq = records.reduce(
+        (latest, record) => Math.max(latest, record.globalSeq),
+        cached.checkpoint?.globalSeq ?? 0,
+      );
+      return {
+        ...loadingState(sessionId),
+        afterSeq: latestCachedSeq,
+        records,
+        items: records.map(displayItemOfStreamRecord),
+        capabilities: capabilities ?? {},
+        controlRejection: controlRejectionOfRecords(records),
+      };
+    }
+  }
+  return {
+    ...loadingState(sessionId),
+    capabilities: capabilities ?? {},
   };
 }
 
@@ -58,13 +115,17 @@ export function useOarWorkerStreamController({
 } & OarWorkerStreamDependencies): OarWorkerStreamControllerHandle {
   const factory = createController ?? createOarWorkerStreamController;
   const newClientMessageId = createClientMessageId ?? randomId;
+  const useSharedStores = createController === undefined;
   const [controller, setController] = useState<OarWorkerStreamController | null>(null);
-  const [state, setState] = useState<OarWorkerStreamState>(() => loadingState(sessionId));
+  const [state, setState] = useState<OarWorkerStreamState>(() =>
+    initialStateForSession(sessionId, capabilities, useSharedStores),
+  );
 
   useEffect(() => {
     const next = factory({
       sessionId,
       ...(capabilities === undefined ? {} : { capabilities }),
+      ...(createController === undefined ? { backgroundBackfillOlder: true } : {}),
     });
     setController(next);
     setState(next.getState());
@@ -73,7 +134,7 @@ export function useOarWorkerStreamController({
       unsubscribe();
       next.dispose();
     };
-  }, [capabilities, factory, sessionId]);
+  }, [capabilities, createController, factory, sessionId]);
 
   const sendInput = useCallback(
     async (text: string): Promise<void> => {
@@ -88,6 +149,9 @@ export function useOarWorkerStreamController({
     await controller.loadOlder?.();
   }, [controller]);
 
-  const visible = state.sessionId === sessionId ? state : loadingState(sessionId);
+  const visible =
+    state.sessionId === sessionId
+      ? state
+      : initialStateForSession(sessionId, capabilities, useSharedStores);
   return { state: visible, sendInput, loadOlder };
 }

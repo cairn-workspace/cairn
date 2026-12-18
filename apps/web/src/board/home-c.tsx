@@ -108,7 +108,7 @@ import {
   prefetchSettingsShell,
   scheduleWorkbenchChunkWarmup,
 } from '../lib/route-prefetch-bus.js';
-import { prefetchNewestPage } from '../oar/newest-page.js';
+import { prefetchWorkerSession } from '../oar/prefetch-worker.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
@@ -846,13 +846,15 @@ export const HomeC = memo(function HomeC({
   const openTaskView = useCallback(
     (id: string | null) => {
       const sessionId = oarSessionIdOfTodo(liveTodosRef.current.find((item) => item.id === id));
-      if (sessionId !== null) prefetchNewestPage(sessionId);
+      if (id !== null && (sessionId !== null || live)) {
+        prefetchWorkerSession(qc, { teamId, todoId: id, sessionId });
+      }
       if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
         sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
       }
       navigateToPanelState({ pane: 'tasks', file: null, taskId: id }, { replace: true });
     },
-    [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
+    [activePane, convKey, lifecycleCtx, live, navigateToPanelState, qc, sidePanelVisible, teamId],
   );
   const selectSideFile = useCallback(
     (target: FileTarget) => {

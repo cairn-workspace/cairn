@@ -12,6 +12,11 @@ import type {
   StreamTarget,
   StreamTransport,
 } from '../api/sse-connection.js';
+import {
+  requestStreamTicket,
+  type StreamTicketReply,
+  streamTargetOf,
+} from '../api/stream-target.js';
 import { randomId } from '../lib/random-id.js';
 import {
   type ReadOarSessionRecordsOptions,
@@ -22,6 +27,10 @@ import {
 } from './api.js';
 import { NEWEST_PAGE_QUERY, takePrefetchedNewestPage } from './newest-page.js';
 import {
+  sharedWorkerSessionMemoryStore,
+  type WorkerSessionMemoryStore,
+} from './session-memory-store.js';
+import {
   type StreamCache,
   type StreamCacheSaveInput,
   type StreamCacheSnapshot,
@@ -30,6 +39,7 @@ import {
 import {
   type OarStreamTargetResolver,
   type OarWorkerStreamSubscription,
+  oarSessionEventsTarget,
   resolveOarSessionEventsTarget,
   type SubscribeOarWorkerStreamOptions,
   subscribeOarWorkerStream,
@@ -188,6 +198,8 @@ export interface OarWorkerStreamControllerOptions {
   afterSeq?: number;
   limit?: number;
   cache?: OarStreamCache;
+  memoryStore?: WorkerSessionMemoryStore | null;
+  backgroundBackfillOlder?: boolean;
   readWindow?: (
     sessionId: string,
     options: ReadOarSessionRecordsOptions,
@@ -273,11 +285,16 @@ function asError(value: unknown): Error {
 function cachedJoiningPage(
   cached: readonly StreamRecord[],
   page: readonly StreamRecord[],
+  latestGlobalSeq: number,
 ): readonly StreamRecord[] {
+  const bounded = cached.filter((record) => record.globalSeq <= latestGlobalSeq);
   const pageStart = page[0]?.globalSeq;
-  const cachedEnd = cached[cached.length - 1]?.globalSeq;
-  if (pageStart === undefined || cachedEnd === undefined) return cached;
-  return cachedEnd >= pageStart - 1 ? cached : [];
+  const pageEnd = page[page.length - 1]?.globalSeq;
+  const cachedStart = bounded[0]?.globalSeq;
+  const cachedEnd = bounded[bounded.length - 1]?.globalSeq;
+  if (pageStart === undefined || pageEnd === undefined) return bounded;
+  if (cachedStart === undefined || cachedEnd === undefined) return [];
+  return cachedEnd >= pageStart - 1 && cachedStart <= pageEnd + 1 ? bounded : [];
 }
 
 export function createOarWorkerStreamController(
@@ -287,11 +304,20 @@ export function createOarWorkerStreamController(
   const readWindow = options.readWindow ?? readOarSessionRecords;
   const sendInputRequest = options.sendInput ?? sendOarWorkerInput;
   const createClientMessageId = options.createClientMessageId ?? randomId;
-  const cache = options.cache ?? sharedStreamCache();
+  const useSharedStores = options.readWindow === undefined;
+  const cache: OarStreamCache | null =
+    options.cache !== undefined ? options.cache : useSharedStores ? sharedStreamCache() : null;
+  const memoryStore =
+    options.memoryStore !== undefined
+      ? options.memoryStore
+      : useSharedStores && options.cache === undefined
+        ? sharedWorkerSessionMemoryStore()
+        : null;
 
   let closed = false;
   let initialReadSettled = false;
   let subscription: OarWorkerStreamSubscription | null = null;
+  let backfillTimer: ReturnType<typeof setTimeout> | null = null;
   const displayItemCache = new WeakMap<StreamRecord, OarStreamDisplayItem>();
   const mapDisplayItems = (records: readonly StreamRecord[]): OarStreamDisplayItem[] => {
     const mapped = new Array<OarStreamDisplayItem>(records.length);
@@ -307,21 +333,76 @@ export function createOarWorkerStreamController(
     }
     return mapped;
   };
-  let state: OarWorkerStreamState = {
-    sessionId,
-    status: 'loading',
-    afterSeq: nonNegativeSeq(options.afterSeq),
-    hasOlder: false,
-    loadingOlder: false,
-    olderLoaded: false,
-    loadOlderError: null,
-    records: [],
-    items: [],
-    error: null,
-    capabilities: options.capabilities ?? {},
-    controlRejection: null,
-    summary: null,
-  };
+
+  const allowMemorySeed = options.afterSeq === undefined && options.limit === undefined;
+  const memoryHit = allowMemorySeed ? (memoryStore?.peek(sessionId) ?? null) : null;
+  const cacheHit =
+    allowMemorySeed && memoryHit === null ? (cache?.peek?.(sessionId) ?? null) : null;
+  const cachedSyncRecords =
+    cacheHit?.records.filter((record) => record.sessionId === sessionId) ?? [];
+  const cachedSyncSeq = cachedSyncRecords.reduce(
+    (latest, record) => Math.max(latest, record.globalSeq),
+    cacheHit?.checkpoint?.globalSeq ?? 0,
+  );
+
+  if (memoryHit !== null && memoryHit.records.length > 0) {
+    for (let index = 0; index < memoryHit.records.length; index += 1) {
+      const rec = memoryHit.records[index];
+      const item = memoryHit.items[index];
+      if (rec !== undefined && item !== undefined) {
+        displayItemCache.set(rec, item);
+      }
+    }
+  }
+
+  let state: OarWorkerStreamState =
+    memoryHit !== null && memoryHit.records.length > 0
+      ? {
+          sessionId,
+          status: 'loading',
+          afterSeq: memoryHit.afterSeq,
+          hasOlder: memoryHit.hasOlder,
+          loadingOlder: false,
+          olderLoaded: memoryHit.olderLoaded,
+          loadOlderError: null,
+          records: memoryHit.records,
+          items: memoryHit.items,
+          error: null,
+          capabilities: options.capabilities ?? {},
+          controlRejection: controlRejectionOfRecords(memoryHit.records),
+          summary: memoryHit.summary,
+        }
+      : cachedSyncRecords.length > 0
+        ? {
+            sessionId,
+            status: 'loading',
+            afterSeq: cachedSyncSeq,
+            hasOlder: false,
+            loadingOlder: false,
+            olderLoaded: false,
+            loadOlderError: null,
+            records: cachedSyncRecords,
+            items: mapDisplayItems(cachedSyncRecords),
+            error: null,
+            capabilities: options.capabilities ?? {},
+            controlRejection: controlRejectionOfRecords(cachedSyncRecords),
+            summary: null,
+          }
+        : {
+            sessionId,
+            status: 'loading',
+            afterSeq: nonNegativeSeq(options.afterSeq),
+            hasOlder: false,
+            loadingOlder: false,
+            olderLoaded: false,
+            loadOlderError: null,
+            records: [],
+            items: [],
+            error: null,
+            capabilities: options.capabilities ?? {},
+            controlRejection: null,
+            summary: null,
+          };
   const listeners = new Set<(next: OarWorkerStreamState) => void>();
 
   const emit = (): void => {
@@ -344,14 +425,31 @@ export function createOarWorkerStreamController(
   };
 
   const persistSnapshot = (input: StreamCacheSaveInput): void => {
+    if (cache === null) return;
     void cache.save(sessionId, input).catch(logCacheError);
   };
 
   const persistTail = (records: readonly StreamRecord[]): void => {
+    if (cache === null) return;
     void cache.mergeTail(sessionId, records).catch(logCacheError);
   };
 
+  const persistMemory = (): void => {
+    if (memoryStore === null || state.records.length === 0) return;
+    memoryStore.save({
+      sessionId,
+      records: state.records,
+      items: state.items,
+      afterSeq: state.afterSeq,
+      hasOlder: state.hasOlder === true,
+      olderLoaded: state.olderLoaded === true,
+      summary: state.summary ?? null,
+      updatedAt: Date.now(),
+    });
+  };
+
   const hydrateFromCache = async (): Promise<void> => {
+    if (cache === null) return;
     let snapshot: StreamCacheSnapshot | null;
     try {
       snapshot = await cache.load(sessionId);
@@ -396,6 +494,7 @@ export function createOarWorkerStreamController(
         records,
       }),
     });
+    persistMemory();
     persistTail(scoped);
   };
 
@@ -429,53 +528,12 @@ export function createOarWorkerStreamController(
         onGap: subscriberOptions.onGap,
       }));
 
-  const initialize = async (): Promise<void> => {
-    const readOptions: ReadOarSessionRecordsOptions = {
-      ...NEWEST_PAGE_QUERY,
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
-      ...(options.afterSeq === undefined ? {} : { afterSeq: options.afterSeq }),
-    };
-
-    try {
-      const response = await (takePrefetchedNewestPage(sessionId) ??
-        readWindow(sessionId, readOptions));
-      if (closed) return;
-      initialReadSettled = true;
-      const page = response.records.filter((record) => record.sessionId === sessionId);
-      const records = mergeStreamRecords(cachedJoiningPage(state.records, page), page);
-      const afterSeq = nextStreamAfterSeq({
-        afterSeq: state.afterSeq,
-        latestGlobalSeq: response.latestGlobalSeq,
-        records,
-      });
-      publish({
-        records,
-        items: mapDisplayItems(records),
-        afterSeq,
-        hasOlder: response.nextBeforeSeq !== null,
-        summary: response.summary,
-      });
-      persistSnapshot({ checkpoint: response.checkpoint, records });
-      if (closed) return;
-      subscription = subscribe({
-        sessionId,
-        afterSeq,
-        resolveTarget: options.resolveTarget,
-        onRecords: handleRecords,
-        onCheckpoint: handleCheckpoint,
-        onStatus: handleStatus,
-      });
-    } catch (error) {
-      if (closed) return;
-      publish({ status: 'error', error: asError(error) });
-    }
-  };
-
   const loadOlder = async (): Promise<void> => {
     if (closed || state.loadingOlder === true || state.hasOlder !== true) return;
     const earliest = state.records[0]?.globalSeq;
     if (typeof earliest !== 'number' || earliest <= 0) {
       publish({ hasOlder: false });
+      persistMemory();
       return;
     }
     publish({ loadingOlder: true, loadOlderError: null });
@@ -497,6 +555,7 @@ export function createOarWorkerStreamController(
         olderLoaded: state.olderLoaded === true || scoped.length > 0,
         loadOlderError: null,
       });
+      persistMemory();
     } catch (error) {
       if (closed) return;
       publish({ loadingOlder: false, loadOlderError: asError(error).message });
@@ -504,15 +563,149 @@ export function createOarWorkerStreamController(
     }
   };
 
+  const initialize = async (): Promise<void> => {
+    const readOptions: ReadOarSessionRecordsOptions = {
+      ...NEWEST_PAGE_QUERY,
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+      ...(options.afterSeq === undefined ? {} : { afterSeq: options.afterSeq }),
+    };
+
+    const useInlineTicket =
+      options.subscribeStream === undefined && options.resolveTarget === undefined;
+    let pendingTicket: Promise<StreamTicketReply | null> | null = useInlineTicket
+      ? requestStreamTicket().catch(() => null)
+      : null;
+    const resolveTarget: OarStreamTargetResolver | undefined = useInlineTicket
+      ? async (request) => {
+          if (pendingTicket !== null) {
+            const ticket = await pendingTicket;
+            pendingTicket = null;
+            return streamTargetOf(oarSessionEventsTarget(request), ticket, {
+              allowWebSocket: false,
+            });
+          }
+          return resolveOarSessionEventsTarget(request);
+        }
+      : options.resolveTarget;
+
+    try {
+      const prefetched = allowMemorySeed ? takePrefetchedNewestPage(sessionId) : null;
+      let response: OarSessionRecordsResponse;
+      let preservedHistory = false;
+      if (prefetched !== null) {
+        response = await prefetched;
+      } else if (
+        allowMemorySeed &&
+        memoryHit !== null &&
+        memoryHit.records.length > 0 &&
+        memoryHit.afterSeq > 0
+      ) {
+        const deltaLimit = 500;
+        const delta = await readWindow(sessionId, {
+          viewKind: 'worker',
+          afterSeq: memoryHit.afterSeq,
+          limit: deltaLimit,
+        });
+        const lastDeltaSeq =
+          delta.records[delta.records.length - 1]?.globalSeq ?? memoryHit.afterSeq;
+        const hadGap = delta.records.length >= deltaLimit && delta.latestGlobalSeq > lastDeltaSeq;
+        if (hadGap) {
+          response = await readWindow(sessionId, readOptions);
+        } else {
+          response = delta;
+          preservedHistory = true;
+        }
+      } else {
+        response = await readWindow(sessionId, readOptions);
+      }
+      if (closed) return;
+      initialReadSettled = true;
+      const page = response.records.filter((record) => record.sessionId === sessionId);
+      const baseRecords = preservedHistory
+        ? state.records
+        : cachedJoiningPage(state.records, page, response.latestGlobalSeq);
+      const contiguous =
+        baseRecords.length > 0 &&
+        (preservedHistory ||
+          page.length === 0 ||
+          (baseRecords[baseRecords.length - 1]?.globalSeq ?? 0) >= (page[0]?.globalSeq ?? 0) - 1);
+      const records =
+        preservedHistory && page.length === 0
+          ? state.records
+          : mergeStreamRecords(baseRecords, page);
+      const afterSeq = nextStreamAfterSeq({
+        afterSeq:
+          preservedHistory || baseRecords.length > 0
+            ? state.afterSeq
+            : nonNegativeSeq(options.afterSeq),
+        latestGlobalSeq: response.latestGlobalSeq,
+        records,
+      });
+      const hasOlder =
+        preservedHistory || (contiguous && memoryHit !== null)
+          ? (state.hasOlder ?? false)
+          : response.nextBeforeSeq !== null;
+      const olderLoaded =
+        preservedHistory || (contiguous && memoryHit !== null)
+          ? (state.olderLoaded ?? false)
+          : false;
+      publish({
+        records,
+        items: mapDisplayItems(records),
+        afterSeq,
+        hasOlder,
+        olderLoaded,
+        summary: response.summary,
+      });
+      persistMemory();
+      persistSnapshot({ checkpoint: response.checkpoint, records });
+      if (closed) return;
+      subscription = subscribe({
+        sessionId,
+        afterSeq,
+        resolveTarget,
+        onRecords: handleRecords,
+        onCheckpoint: handleCheckpoint,
+        onStatus: handleStatus,
+      });
+      if (
+        options.backgroundBackfillOlder === true &&
+        !closed &&
+        state.hasOlder === true &&
+        state.olderLoaded !== true
+      ) {
+        backfillTimer = setTimeout(() => {
+          backfillTimer = null;
+          if (!closed && state.hasOlder === true && state.olderLoaded !== true) {
+            void loadOlder();
+          }
+        }, 150);
+      }
+    } catch (error) {
+      if (closed) return;
+      publish({ status: 'error', error: asError(error) });
+    }
+  };
+
   const close = (): void => {
     if (closed) return;
     closed = true;
+    if (backfillTimer !== null) {
+      clearTimeout(backfillTimer);
+      backfillTimer = null;
+    }
     subscription?.close();
     subscription = null;
     listeners.clear();
   };
 
-  void hydrateFromCache();
+  if (
+    cache !== null &&
+    !(memoryHit !== null && memoryHit.records.length > 0) &&
+    cachedSyncRecords.length === 0
+  ) {
+    void hydrateFromCache();
+  }
   void initialize();
 
   return {

@@ -31,6 +31,7 @@ import { failureCauseCopy } from './thread-copy.js';
 import { useNarrow } from './use-narrow.js';
 
 interface ChangesBridgeState {
+  todoId: string;
   key: string;
   view: TaskShipView | null;
   running: boolean;
@@ -54,18 +55,20 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
 }
 
 function ChangesStateBridge({
+  todoId,
   view,
   running,
   onSync,
 }: {
+  todoId: string;
   view: TaskShipView | null;
   running: boolean;
   onSync: (next: ChangesBridgeState) => void;
 }) {
   const key = buildChangesViewKey(view, running);
   useEffect(() => {
-    onSync({ key, view, running });
-  }, [key, onSync, running, view]);
+    onSync({ todoId, key, view, running });
+  }, [key, onSync, running, todoId, view]);
   return null;
 }
 
@@ -197,12 +200,10 @@ export function TaskStreamView({
     mark: 'compact',
   }).chip;
   const [changesOpen, setChangesOpen] = useState(false);
-  const [changesState, setChangesState] = useState<ChangesBridgeState>({
-    key: 'none:0',
-    view: null,
-    running: false,
-  });
-  const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
+  const [changesState, setChangesState] = useState<ChangesBridgeState | null>(null);
+  const activeChanges = changesState?.todoId === todo.id ? changesState : null;
+  const changesView = activeChanges?.view ?? null;
+  const shipping = todo.ship?.state === 'shipping' || changesView?.state === 'shipping';
   const chip = headStatusOf(todo.phase, streamStatus, shipping);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
@@ -214,23 +215,31 @@ export function TaskStreamView({
     (row) => row.id === todo.projectId,
   );
   const syncChangesState = useCallback((next: ChangesBridgeState) => {
-    setChangesState((prev) => (prev.key === next.key ? prev : next));
+    setChangesState((prev) =>
+      prev !== null && prev.todoId === next.todoId && prev.key === next.key ? prev : next,
+    );
   }, []);
   const renderChanges = useCallback(
     ({ summary, running }: { summary: StreamSummary | null; running: boolean }) => {
       if (sessionId === null) return null;
       const view = taskShipView({ ship: todo.ship, project, latest: summary?.gitReceipt ?? null });
-      return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
+      return (
+        <ChangesStateBridge
+          todoId={todo.id}
+          view={view}
+          running={running}
+          onSync={syncChangesState}
+        />
+      );
     },
-    [project, sessionId, syncChangesState, todo.ship],
+    [project, sessionId, syncChangesState, todo.id, todo.ship],
   );
   useEffect(() => {
     setChangesOpen(false);
-    setChangesState({ key: 'none:0', view: null, running: false });
   }, [todo.id]);
   useEffect(() => {
-    if (changesState.view === null) setChangesOpen(false);
-  }, [changesState.view]);
+    if (changesView === null) setChangesOpen(false);
+  }, [changesView]);
   useKeyCommand('task.back', () => {
     if (openedHelper !== null) {
       setOpenedHelper(null);
@@ -351,9 +360,9 @@ export function TaskStreamView({
         ) : (
           <HeadStatus tone={taskStatus(todo.phase).tone} label={t(taskStatus(todo.phase).word)} />
         )}
-        {sessionId !== null && changesState.view !== null && (
+        {sessionId !== null && changesView !== null && (
           <TaskChangesToggle
-            view={changesState.view}
+            view={changesView}
             open={changesOpen}
             onToggle={() => setChangesOpen((prev) => !prev)}
           />
@@ -392,10 +401,10 @@ export function TaskStreamView({
               {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
             />
           </div>
-          {changesOpen && changesState.view !== null && (
+          {changesOpen && changesView !== null && (
             <TaskChangesPanel
               sessionId={sessionId}
-              view={changesState.view}
+              view={changesView}
               onClose={() => setChangesOpen(false)}
             />
           )}
