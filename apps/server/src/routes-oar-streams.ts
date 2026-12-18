@@ -812,7 +812,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     });
     const store = oarStreamStoreOf(ctx);
     const surfaced = surfaceWorkerSessionAttachments(
-      { db: ctx.db, store, ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}) },
+      { db: ctx.db, store, ...(ctx.convHub === undefined ? { convHub: ctx.convHub } : {}) },
       {
         sessionIds: [bound.id],
         teamId: runner.teamId,
