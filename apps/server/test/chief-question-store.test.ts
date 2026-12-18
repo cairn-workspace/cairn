@@ -12,13 +12,15 @@ import {
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
   askQuestionContentOf,
+  CHIEF_TURN_END_REASON,
+  cancelPendingQuestions,
   chiefQuestionWakeups,
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
 } from '../src/services/chief-question-store.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar-card-markers.js';
-import { bootServer } from './helpers.js';
+import { bootServer, type TestServer } from './helpers.js';
 
 function questionPayload(
   requestId: string,
@@ -34,30 +36,36 @@ function questionPayload(
   };
 }
 
+function setupThread(s: TestServer): string {
+  const chiefRow = ensureChief({ db: s.db, hub: s.ctx.hub, user: s.user }, s.team.id);
+  const threadId = newChiefThreadId(newUuidv7());
+  const now = nowMs();
+  s.db
+    .insert(chiefThreadTable)
+    .values({
+      id: threadId,
+      chiefId: chiefRow.id,
+      userId: s.user.id,
+      teamId: s.team.id,
+      title: 'Question Store Test Thread',
+      createdAt: now,
+      updatedAt: now,
+      sessionRuntime: 'pi',
+      sessionId: '',
+      sessionOpenedAt: now,
+      toolDefHashes: {},
+      toolResultHashes: {},
+    })
+    .run();
+  return threadId;
+}
+
 describe('chief-question-store parkPendingOarQuestionsForSession', () => {
   test('parks only pending unparked question cards bound to the target session', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
-    const chiefRow = ensureChief({ db: s.db, hub: s.ctx.hub, user: s.user }, s.team.id);
-    const threadId = newChiefThreadId(newUuidv7());
+    const threadId = setupThread(s);
     const now = nowMs();
-    s.db
-      .insert(chiefThreadTable)
-      .values({
-        id: threadId,
-        chiefId: chiefRow.id,
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'Question Store Test Thread',
-        createdAt: now,
-        updatedAt: now,
-        sessionRuntime: 'pi',
-        sessionId: '',
-        sessionOpenedAt: now,
-        toolDefHashes: {},
-        toolResultHashes: {},
-      })
-      .run();
 
     const sessionId = 'sess-park-target';
     const sessionMarker = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
@@ -169,5 +177,57 @@ describe('chief-question-store parkPendingOarQuestionsForSession', () => {
     expect(readCard('q-already-parked')?.parkedAt).toBe(12_345);
     expect(readCard('q-answered')?.parkedAt).toBeUndefined();
     expect(readCard('q-other-session')?.parkedAt).toBeUndefined();
+  });
+});
+
+describe('chief-question-store cancelPendingQuestions', () => {
+  test('leaves parked pending questions open by default and cancels them only when includeParked is true', () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const threadId = setupThread(s);
+    const now = nowMs();
+
+    s.db
+      .insert(chiefMessageTable)
+      .values([
+        {
+          id: 'q-unparked-1',
+          threadId,
+          role: 'assistant',
+          content: JSON.stringify(questionPayload('q-unparked-1', { status: 'pending' })),
+          createdAt: now,
+        },
+        {
+          id: 'q-parked-1',
+          threadId,
+          role: 'assistant',
+          content: JSON.stringify(
+            questionPayload('q-parked-1', { status: 'pending', parkedAt: 12_345 }),
+          ),
+          createdAt: now + 1,
+        },
+      ])
+      .run();
+
+    cancelPendingQuestions({ db: s.db, convHub: s.convHub }, threadId, '对话已结束');
+
+    const readCard = (id: string) =>
+      askQuestionContentOf(
+        s.db.select().from(chiefMessageTable).where(eq(chiefMessageTable.id, id)).get()?.content,
+      );
+
+    expect(readCard('q-unparked-1')?.status).toBe('cancelled');
+    expect(readCard('q-unparked-1')?.cancelKind).toBe('skipped');
+    expect(readCard('q-parked-1')?.status).toBe('pending');
+    expect(readCard('q-parked-1')?.parkedAt).toBe(12_345);
+
+    cancelPendingQuestions({ db: s.db, convHub: s.convHub }, threadId, CHIEF_TURN_END_REASON, {
+      includeParked: true,
+      cancelKind: 'turn_ended',
+    });
+
+    expect(readCard('q-parked-1')?.status).toBe('cancelled');
+    expect(readCard('q-parked-1')?.cancelKind).toBe('turn_ended');
+    expect(readCard('q-parked-1')?.cancelReason).toBe(CHIEF_TURN_END_REASON);
   });
 });
