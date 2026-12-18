@@ -26,12 +26,14 @@ export function ModelPickerPopup({
   popupTestId,
   popupClassName,
   align = 'end',
+  side = 'bottom',
   children,
 }: {
   trigger: PickerTrigger;
   popupTestId: string;
   popupClassName?: string;
   align?: 'start' | 'end';
+  side?: 'top' | 'bottom';
   children: (frame: { nav: BrowserNav; sheet: boolean; close: () => void }) => ReactNode;
 }) {
   const sheet = useNarrow();
@@ -77,6 +79,9 @@ export function ModelPickerPopup({
           showCloseButton={false}
           data-testid={popupTestId}
           className={cn(MODEL_SHEET_CLS, popupClassName)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') event.stopPropagation();
+          }}
         >
           <DialogTitle className="sr-only">{trigger.label}</DialogTitle>
           <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 flex-none rounded-full bg-border" />
@@ -88,13 +93,16 @@ export function ModelPickerPopup({
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger {...triggerProps}>{face}</PopoverTrigger>
       <PopoverContent
-        side="bottom"
+        side={side}
         align={align}
         sideOffset={6}
         collisionPadding={16}
         data-testid={popupTestId}
         aria-label={trigger.label}
         className={cn(MODEL_POPOVER_CLS, popupClassName)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') event.stopPropagation();
+        }}
       >
         {body}
       </PopoverContent>
