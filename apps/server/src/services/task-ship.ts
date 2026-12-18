@@ -3,6 +3,7 @@ import {
   latestGitReceipt,
   type OarWorkerShipSpec,
   type StreamRecord,
+  shipClientMessageId,
   type TaskShip,
   type TaskShipConflictReason,
   taskShipSchema,
@@ -75,10 +76,6 @@ export function buildCoordinatorShipPromptSection(
     '',
     ...blocks,
   ].join('\n');
-}
-
-export function shipClientMessageId(shipId: string): string {
-  return `ship-${shipId}`;
 }
 
 export function buildDefaultShipPrompt(input: {

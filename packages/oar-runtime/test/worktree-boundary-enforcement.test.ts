@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StreamRecordInput } from '@cairn/shared';
+import { type StreamRecordInput, SYSTEM_INPUT } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   type OarRuntimeClient,
@@ -137,7 +137,8 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
 
   test('runOarWorkerSession records a boundary violation and steers the live worker back to its worktree', async () => {
     const { worktreeDir, foreignCheckout } = makeTempFixture();
-    const delivered: Array<{ input: string; when?: string }> = [];
+    const delivered: Array<{ input: string; when?: string; origin?: unknown }> = [];
+    const prompted: unknown[] = [];
     const appended: StreamRecordInput[] = [];
     let emitParts!: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void;
 
@@ -155,7 +156,8 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
           emitParts = observer;
           return () => {};
         },
-        prompt: async () => {
+        prompt: async (_input, opts) => {
+          prompted.push(opts?.origin);
           emitParts([
             {
               at: 10,
@@ -183,7 +185,11 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
           return { kind: 'accepted' };
         },
         deliver: async (input, opts) => {
-          delivered.push({ input, ...(opts?.when !== undefined ? { when: opts.when } : {}) });
+          delivered.push({
+            input,
+            ...(opts?.when !== undefined ? { when: opts.when } : {}),
+            origin: opts?.origin,
+          });
           return {
             landed: 'steered',
             inputId: `steer-${delivered.length}`,
@@ -200,7 +206,8 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
         sessionId: 'sess-boundary-live',
         runEpoch: 1,
         runtime: 'pi',
-        prompt: 'Update README.md',
+        prompt: 'The quota wait is over. Resume the work you paused.',
+        promptOrigin: SYSTEM_INPUT.quotaResumed,
         cwd: worktreeDir,
         worktreeBoundary: {
           worktreeCwd: worktreeDir,
@@ -228,6 +235,8 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
     expect(delivered[0]?.when).toBe('now');
     expect(delivered[0]?.input).toContain(foreignCheckout);
     expect(delivered[0]?.input).toContain(worktreeDir);
+    expect(delivered[0]?.origin).toEqual({ kind: 'automation', source: 'worktree-boundary' });
+    expect(prompted).toEqual([{ kind: 'automation', source: 'quota-resumed' }]);
     expect(
       appended.some(
         (r) =>

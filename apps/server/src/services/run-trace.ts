@@ -24,6 +24,7 @@ import {
   type RunUsage,
   runTracePath,
   type StreamRecord,
+  systemInputSourceOf,
   systemRowOf,
 } from '@cairn/shared';
 import { and, asc, desc, eq, lt, notLike, or, type SQL, sql } from 'drizzle-orm';
@@ -530,6 +531,18 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         if (text === null) break;
         const trimmed = text.trim();
         if (trimmed === '') break;
+        const systemSource = systemInputSourceOf(payload);
+        if (systemSource !== null) {
+          push({
+            kind: 'note',
+            id,
+            at: record.at,
+            text: trimmed,
+            noteKind: 'system',
+            systemSource,
+          });
+          break;
+        }
         if (!sawPrompt) {
           sawPrompt = true;
           push({ kind: 'prompt', id, at: record.at, text: trimmed });

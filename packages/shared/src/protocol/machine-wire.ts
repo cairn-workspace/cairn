@@ -28,6 +28,7 @@ import {
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
 } from '../records/stream.js';
+import { inputOriginSchema } from '../records/system-input.js';
 import { verifyVerdictSchema } from '../records/verify.js';
 import { skillInjectionFactsSchema } from '../skill-injection-check.js';
 import {
@@ -538,6 +539,7 @@ export const machineOarWorkerEventSchema = z
     workspace: oarWorkerWorkspaceSchema.optional(),
     runEpoch: z.number().int().positive(),
     clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
+    promptOrigin: inputOriginSchema.optional(),
     appendSystemPrompt: z.string().min(1).optional(),
     env: z.record(z.string(), z.string()).optional(),
     secretNames: z.array(z.string().min(1).max(200)).optional(),

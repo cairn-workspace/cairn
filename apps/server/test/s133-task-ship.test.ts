@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { RUNNER_PROTOCOL_VERSION, SYSTEM_INPUT } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
@@ -1182,6 +1182,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       const dispatched = redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
         sessionId,
         prompt: 'The quota wait is over. Resume the work you paused.',
+        promptOrigin: SYSTEM_INPUT.quotaResumed,
         clientMessageId: 'quota-resume-test',
       });
       expect(dispatched).toEqual({ runEpoch: 3 });
@@ -1424,6 +1425,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
           sessionId,
           prompt: 'The quota wait is over. Resume the work you paused.',
+          promptOrigin: SYSTEM_INPUT.quotaResumed,
           clientMessageId: 'quota-resume-atomic',
         }),
       ).toThrow('injected_followup_resume_failure');

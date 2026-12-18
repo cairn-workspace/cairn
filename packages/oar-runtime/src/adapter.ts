@@ -8,6 +8,7 @@ import {
   type MachineOarWorkerEvent,
   redactSecrets,
   type StreamRecordInput,
+  SYSTEM_INPUT,
 } from '@cairn/shared';
 
 export const VERIFIER_DISALLOWED_TOOLS = [
@@ -1690,7 +1691,10 @@ export async function runOarWorkerSession(
           },
         ]);
         void session
-          .deliver(formatWorktreeBoundarySteer(violation), { when: 'now' })
+          .deliver(formatWorktreeBoundarySteer(violation), {
+            when: 'now',
+            origin: SYSTEM_INPUT.worktreeBoundary,
+          })
           .catch(() => {});
       }
     };
@@ -1862,10 +1866,15 @@ export async function runOarWorkerSession(
         session.capabilities?.images !== false
           ? input.promptImages
           : undefined;
+      const promptOptions =
+        promptImages === undefined && input.promptOrigin === undefined
+          ? undefined
+          : {
+              ...(promptImages !== undefined ? { images: promptImages } : {}),
+              ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
+            };
       const promptOutcome = await raceTerminal(
-        promptImages !== undefined
-          ? session.prompt(input.prompt, { images: promptImages })
-          : session.prompt(input.prompt),
+        session.prompt(input.prompt, promptOptions),
         terminalSeen,
       );
       if (!promptOutcome.terminal && promptOutcome.value.kind === 'rejected') {

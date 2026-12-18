@@ -57,6 +57,7 @@ import {
   stepTraceStateOf,
   streamToolRuntimeOf,
 } from './stream-model.js';
+import { systemInputLabel } from './system-input-label.js';
 import { VirtuosoStream } from './virtuoso-stream.js';
 
 export type OarStreamDisplayMode = 'coordinator' | 'worker';
@@ -335,6 +336,22 @@ function UserRow({ input }: { input: unknown }) {
           </MessageBubble>
         </MessageContent>
       </Message>
+    </div>
+  );
+}
+
+function SystemInputRow({ input }: { input: unknown }) {
+  const { t } = useI18n();
+  if (!isObject(input)) return null;
+  const source = stringValue(safeGet(input, 'source'));
+  const text = stringValue(safeGet(input, 'text')) ?? '';
+  return (
+    <div data-testid="oar-stream-system-input" className="flex min-w-0 flex-col gap-1.5">
+      <NoticeLine
+        layout="separator"
+        label={t(systemInputLabel(source))}
+        detail={{ lines: [], raw: text }}
+      />
     </div>
   );
 }
@@ -713,6 +730,8 @@ export const OarStreamItemView = memo(function OarStreamItemView({
   switch (kind) {
     case 'user':
       return <UserRow input={item} />;
+    case 'notice':
+      return <SystemInputRow input={item} />;
     case 'assistant':
       return <AssistantRow input={item} />;
     case 'thinking':

@@ -157,12 +157,14 @@ describe('s31 quota release redispatches', () => {
       sessionId?: string;
       runEpoch?: number;
       prompt?: string;
+      promptOrigin?: unknown;
       env?: Record<string, string>;
       appendSystemPrompt?: string;
     };
     expect(dispatched.sessionId).toBe(session.id);
     expect(dispatched.runEpoch).toBe(2);
     expect(dispatched.prompt).toContain('wait is over');
+    expect(dispatched.promptOrigin).toEqual({ kind: 'automation', source: 'quota-resumed' });
     expect(dispatched.env?.S31_QUOTA_TOKEN).toBe('s31-secret-value-123');
     expect(dispatched.appendSystemPrompt).toContain(
       'Always run s31 verification checks before reporting.',

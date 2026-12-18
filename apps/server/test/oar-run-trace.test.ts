@@ -353,6 +353,34 @@ describe('readRunTrace on an OAR worker session', () => {
     ]);
   });
 
+  test('shows an input Cairn injected as a system note, not as the owner', async () => {
+    const w = world();
+    const stream = await workerSession(w, 2_000);
+    const steer = '[Workspace boundary violation] Stop accessing external checkouts.';
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run it' } },
+      {
+        kind: 'user',
+        payload: {
+          control: 'steer',
+          input: steer,
+          origin: { kind: 'automation', source: 'worktree-boundary' },
+        },
+      },
+      { kind: 'user', payload: { control: 'steer', input: 'Use staging.', origin: { kind: 'user' } } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'completed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, true, { streamsDir: w.streamsDir });
+    expect(trace.items.map((item) => item.kind)).toEqual(['prompt', 'note', 'user']);
+    expect(trace.items[1]).toMatchObject({
+      kind: 'note',
+      noteKind: 'system',
+      systemSource: 'worktree-boundary',
+      text: steer,
+    });
+  });
+
   test('caps tool values in preview but returns them in full, and redacts secrets', async () => {
     const w = world();
     const stream = await workerSession(w, 2_000);

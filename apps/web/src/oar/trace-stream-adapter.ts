@@ -63,12 +63,21 @@ export function mapTraceItemToDisplay(
         text: `${item.stepKind} · ${item.status}`,
       };
     case 'note':
+      if (item.noteKind === 'system') {
+        return { ...base, kind: 'notice', text: item.text, source: item.systemSource ?? 'other' };
+      }
+      return {
+        ...base,
+        kind: 'lifecycle',
+        state: item.status ?? null,
+        text: item.text,
+      };
     case 'model':
       return {
         ...base,
         kind: 'lifecycle',
-        state: item.kind === 'note' ? (item.status ?? null) : (item.model ?? null),
-        text: item.kind === 'note' ? item.text : (item.model ?? 'model'),
+        state: item.model ?? null,
+        text: item.model ?? 'model',
       };
   }
 }

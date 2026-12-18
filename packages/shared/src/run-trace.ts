@@ -63,7 +63,8 @@ export const runTraceItemSchema = z.discriminatedUnion('kind', [
     at,
     text: z.string(),
     /** OAR questions and approvals surface as notes until the run UI grows dedicated rows. */
-    noteKind: z.enum(['question', 'approval', 'raw']).optional(),
+    noteKind: z.enum(['question', 'approval', 'raw', 'system']).optional(),
+    systemSource: z.string().optional(),
     recordKind: z.string().optional(),
     requestId: z.string().nullable().optional(),
     status: z.string().nullable().optional(),

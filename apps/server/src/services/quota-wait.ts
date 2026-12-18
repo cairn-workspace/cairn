@@ -1,4 +1,10 @@
-import type { ModelRef, QuotaBlock, QuotaWait, UserRecord } from '@cairn/shared';
+import {
+  type ModelRef,
+  type QuotaBlock,
+  type QuotaWait,
+  SYSTEM_INPUT,
+  type UserRecord,
+} from '@cairn/shared';
 import { eq, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, type QuotaWaitRow, session, todo } from '../db/schema.js';
@@ -338,6 +344,7 @@ function releaseOne(
   text: string,
   state: 'resumed' | 'switched',
 ): boolean {
+  const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
   if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return false;
@@ -350,6 +357,7 @@ function releaseOne(
   const dispatched = redispatchQuotaParkedWorker(dispatchDeps, {
     sessionId: row.id,
     prompt: text,
+    promptOrigin,
     clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
   });
   if (dispatched === null) return false;

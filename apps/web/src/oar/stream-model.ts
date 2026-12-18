@@ -13,6 +13,7 @@ import {
   ownerWordsOfWorkerPrompt,
   type Phase,
   type StreamRecord,
+  systemInputSourceOf,
 } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
@@ -56,6 +57,11 @@ interface OarDisplayBase {
 export interface OarUserDisplay extends OarDisplayBase {
   kind: 'user';
   markdown: string;
+}
+
+export interface OarNoticeDisplay extends OarDisplayBase {
+  kind: 'notice';
+  source: string;
 }
 
 export interface OarAssistantDisplay extends OarDisplayBase {
@@ -122,6 +128,7 @@ export interface OarRawDisplay extends OarDisplayBase {
 
 export type OarStreamDisplayItem =
   | OarUserDisplay
+  | OarNoticeDisplay
   | OarAssistantDisplay
   | OarThinkingDisplay
   | OarToolDisplay
@@ -1080,6 +1087,10 @@ export function displayItemOfStreamRecord(record: StreamRecord): OarStreamDispla
   const status = explicitStatus(payload);
   switch (record.kind) {
     case 'user': {
+      const source = systemInputSourceOf(payload);
+      if (source !== null) {
+        return { ...baseOf(record, title, text, status), kind: 'notice', source, payload };
+      }
       const ownerText = ownerWordsOfWorkerPrompt(text);
       return {
         ...baseOf(record, title, ownerText, status),
@@ -1204,8 +1215,10 @@ function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisp
  * boundaries (user, tool, question, approval, error) end a run.
  */
 /** The text a prompt, steer or queue request sent to the runtime. */
+const isInputItem = (item: OarStreamDisplayItem) => item.kind === 'user' || item.kind === 'notice';
+
 function sentUserInput(item: OarStreamDisplayItem): string | null {
-  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (!isInputItem(item) || !isObject(item.payload)) return null;
   if (nonEmptyString(safeGet(item.payload, 'control')) === null) return null;
   return nonEmptyString(safeGet(item.payload, 'input'));
 }
@@ -1215,14 +1228,14 @@ function sentUserInput(item: OarStreamDisplayItem): string | null {
  * instruction) at the settled epoch before resuming, and the resumed runtime then records its own prompt of it.
  */
 function recordedUserInput(item: OarStreamDisplayItem): string | null {
-  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (!isInputItem(item) || !isObject(item.payload)) return null;
   if (nonEmptyString(safeGet(item.payload, 'clientMessageId')) === null) return null;
   return nonEmptyString(safeGet(item.payload, 'text'));
 }
 
 /** The text of the runtime's own `user_message` frame, which repeats a sent request once it runs. */
 function echoedUserInput(item: OarStreamDisplayItem): string | null {
-  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (!isInputItem(item) || !isObject(item.payload)) return null;
   if (safeGet(item.payload, 'event') !== 'user_message') return null;
   return nonEmptyString(safeGet(item.payload, 'input'));
 }

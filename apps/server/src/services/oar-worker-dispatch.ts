@@ -13,6 +13,7 @@ import {
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
+  type InputOrigin,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerDisposeEventSchema,
@@ -34,6 +35,7 @@ import {
   runnerProtocolOf,
   type SecretBox,
   type StreamRecord,
+  shipClientMessageId,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -1197,6 +1199,7 @@ export function buildOarWorkerEventPlan(
     runEpoch: number;
     clientMessageId: string;
     prompt: string;
+    promptOrigin?: InputOrigin | undefined;
     projectId: string | null;
     workspaceOverride?: OarWorkerWorkspace | undefined;
     model?: string | undefined;
@@ -1279,6 +1282,7 @@ export function buildOarWorkerEventPlan(
     sessionId: input.sessionId,
     runtime: input.runtime,
     prompt: input.prompt,
+    ...(input.promptOrigin !== undefined ? { promptOrigin: input.promptOrigin } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
     runEpoch: input.runEpoch,
     clientMessageId: input.clientMessageId,
@@ -2463,7 +2467,7 @@ export function reconcileOarWorkerPresence(
  */
 export function redispatchQuotaParkedWorker(
   deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; prompt: string; clientMessageId: string },
+  input: { sessionId: string; prompt: string; promptOrigin: InputOrigin; clientMessageId: string },
 ): { runEpoch: number } | null {
   const row = sessionRow(deps.db, input.sessionId);
   if (
@@ -2550,6 +2554,7 @@ export function redispatchQuotaParkedWorker(
         sessionId: row.id,
         runtime: effectiveRuntime,
         prompt: epochRestart?.prompt ?? input.prompt,
+        ...(epochRestart === undefined ? { promptOrigin: input.promptOrigin } : {}),
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? input.clientMessageId,
         projectId,
@@ -2769,7 +2774,7 @@ function pendingShipForFollowup(
   clientMessageId: string,
 ): { shipId: string } | null {
   const pendingShip = deps.store.readSessionMetadata(sessionId)?.pendingShip;
-  return pendingShip != null && clientMessageId === `ship-${pendingShip.shipId}`
+  return pendingShip != null && clientMessageId === shipClientMessageId(pendingShip.shipId)
     ? pendingShip
     : null;
 }
@@ -2779,7 +2784,8 @@ function shipSpecForClientMessage(
   clientMessageId: string,
 ): OarWorkerShipSpec | undefined {
   const pendingShip = meta?.pendingShip;
-  if (pendingShip == null || clientMessageId !== `ship-${pendingShip.shipId}`) return undefined;
+  if (pendingShip == null || clientMessageId !== shipClientMessageId(pendingShip.shipId))
+    return undefined;
   return {
     shipId: pendingShip.shipId,
     targetBranch: pendingShip.targetBranch,
@@ -2807,7 +2813,11 @@ function shipFollowupOwningEpoch(
   const meta = deps.store.readSessionMetadata(sessionId);
   const pendingShip = meta?.pendingShip;
   if (pendingShip == null) return undefined;
-  const followup = followupByClientMessage(deps.db, sessionId, `ship-${pendingShip.shipId}`);
+  const followup = followupByClientMessage(
+    deps.db,
+    sessionId,
+    shipClientMessageId(pendingShip.shipId),
+  );
   if (
     followup === undefined ||
     followup.targetEpoch !== runEpoch ||
@@ -3594,7 +3604,7 @@ async function resumeSettledSessionWithFollowup(
   const priorMetaForShip = deps.store.readSessionMetadata(fresh.id);
   const isShipFollowup =
     priorMetaForShip?.pendingShip != null &&
-    followup.clientMessageId === `ship-${priorMetaForShip.pendingShip.shipId}`;
+    followup.clientMessageId === shipClientMessageId(priorMetaForShip.pendingShip.shipId);
 
   const nextEpoch = fresh.runEpoch + 1;
   const plan = followupStartEventPlan(
@@ -3668,7 +3678,8 @@ async function relayFollowupToLiveSession(
   }
   const meta = deps.store.readSessionMetadata(row.id);
   const isShipFollowup =
-    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`;
+    meta?.pendingShip != null &&
+    followup.clientMessageId === shipClientMessageId(meta.pendingShip.shipId);
   const needsWarmIdleReset =
     row.status === 'warm_idle' && meta?.pendingModelSwitchEpoch === row.runEpoch;
   if (isShipFollowup || needsWarmIdleReset) {

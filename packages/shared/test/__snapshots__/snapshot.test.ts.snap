@@ -3637,6 +3637,28 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
+        "promptOrigin": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "notification",
+                "automation",
+              ],
+              "type": "string",
+            },
+            "source": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "kind",
+          ],
+          "type": "object",
+        },
         "runEpoch": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,

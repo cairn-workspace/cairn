@@ -474,6 +474,64 @@ describe('task conversation capability gating', () => {
   });
 });
 
+describe('inputs Cairn injected into a worker', () => {
+  const BOUNDARY =
+    '[Workspace boundary violation] Your tool call (bash) accessed /srv/other, which is outside your assigned worktree /w/task.';
+  const QUOTA = 'The zen quota wait is over. Resume the work you paused for rate limiting.';
+
+  test.each([
+    [
+      'a boundary steer',
+      [
+        itemOf(
+          'user',
+          {
+            control: 'steer',
+            input: BOUNDARY,
+            origin: { kind: 'automation', source: 'worktree-boundary' },
+          },
+          1,
+        ),
+        itemOf('user', { event: 'user_message', input: BOUNDARY }, 2),
+      ],
+      '已提醒任务只在自己的工作区内操作',
+    ],
+    [
+      'a quota resume',
+      [
+        itemOf(
+          'user',
+          { control: 'prompt', input: QUOTA, origin: { kind: 'automation', source: 'quota-resumed' } },
+          1,
+        ),
+        itemOf('user', { event: 'user_message', input: QUOTA }, 2),
+      ],
+      '额度已恢复，任务继续',
+    ],
+    [
+      'the 合并 instruction',
+      [itemOf('user', { text: 'Ship it now.', clientMessageId: 'ship-1' }, 1)],
+      '开始合并',
+    ],
+  ] as const)('%s is one notice row, never the owner\'s bubble', (_name, items, label) => {
+    const rows = workerChiefStream([...items, assistantItem('On it.', 3)], 'running');
+    expect(rows.filter((row) => row.kind === 'user')).toEqual([]);
+    expect(rows.filter((row) => row.kind === 'note').map((row) => row.text)).toEqual([label]);
+  });
+
+  test('the owner\'s own steer stays the owner\'s bubble', () => {
+    const rows = workerChiefStream(
+      [
+        itemOf('user', { text: 'Use the staging bucket.', clientMessageId: 'c-1' }, 1),
+        itemOf('user', { control: 'steer', input: 'Use the staging bucket.', origin: { kind: 'user' } }, 2),
+        itemOf('user', { event: 'user_message', input: 'Use the staging bucket.' }, 3),
+      ],
+      'running',
+    );
+    expect(rows.map((row) => row.kind)).toEqual(['user']);
+  });
+});
+
 describe('useOarWorkerStreamController', () => {
   test('creates a controller for the session and disposes it on unmount', async () => {
     const { host } = installPresenceDom();
