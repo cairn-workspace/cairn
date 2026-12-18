@@ -94,7 +94,7 @@ jobs:
           import sys
 
           tier = sys.argv[1]
-          entries = [{"kind": "journeys"}]
+          entries = [{"kind": "journeys"}, {"kind": "perf"}]
           if tier == "full":
               entries += [{"kind": "e2e", "shard": shard, "total": 8} for shard in range(1, 9)]
           elif tier == "affected":
@@ -322,10 +322,10 @@ jobs:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/e2e-affected.mjs --shard=${{ matrix.entry.shard }}/${{ matrix.entry.total }}
       - name: Build the web UI
-        if: matrix.entry.kind == 'journeys'
+        if: matrix.entry.kind == 'journeys' || matrix.entry.kind == 'perf'
         run: pnpm --filter @cairn/web build
       - name: UI smoothness gate (replayed Coordinator turns, budgets in apps/web/perf/budgets.json)
-        if: matrix.entry.kind == 'journeys'
+        if: matrix.entry.kind == 'perf'
         run: pnpm --filter @cairn/web perf
       - name: Walk release journeys in a browser
         if: matrix.entry.kind == 'journeys'

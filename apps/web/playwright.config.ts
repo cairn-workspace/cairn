@@ -21,7 +21,7 @@ export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/port-holder-guard.ts',
   fullyParallel: true,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
   workers,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,

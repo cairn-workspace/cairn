@@ -26,7 +26,8 @@ export async function runPlaywright(specs, { full = false, port = '8398' } = {})
     '--reporter=list',
     ...specs.map((spec) => `e2e/${spec}`),
   ];
-  if (!full) args.push('--workers', process.env.E2E_AFFECTED_WORKERS ?? '2');
+  if (!full)
+    args.push('--workers', process.env.E2E_AFFECTED_WORKERS ?? (process.env.CI ? '3' : '2'));
   const env = { ...process.env, E2E_PORT: port };
   process.exit(await runOwned('pnpm', args, { cwd: WEB_DIR, env, name: 'e2e' }));
 }
