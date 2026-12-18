@@ -522,13 +522,13 @@ export function ProvidersSection() {
           {selected?.editor}
         </ProviderPanel>
       </div>
-      <AccountDialogsHost />
+      {active && <AccountDialogsHost />}
       {addFlowMounted && (
         <Suspense fallback={null}>
           <AddProviderFlow
             teamId={teamId}
             live={live}
-            view={addView}
+            view={active ? addView : 'closed'}
             onViewChange={updateAddView}
             {...(live ? { found: foundImport } : {})}
             connectError={connectError}

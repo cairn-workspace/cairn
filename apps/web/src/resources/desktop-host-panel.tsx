@@ -5,11 +5,13 @@ import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
 import { desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { useCachedHostStatus, writeCachedHostStatus } from './desktop-host-cache.js';
 import { HostChangeDialog, hostOriginOf } from './host-change-dialog.js';
 
 export function DesktopHostPanel() {
   const { t } = useI18n();
+  const active = useEmbeddedShellActive();
   const bridge = desktopHost();
   const status = useCachedHostStatus(bridge);
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,7 @@ export function DesktopHostPanel() {
         </div>
       </div>
       <HostChangeDialog
-        open={changing}
+        open={active && changing}
         status={status}
         bridge={bridge}
         onClose={() => setChanging(false)}

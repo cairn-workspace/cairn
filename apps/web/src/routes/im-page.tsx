@@ -517,7 +517,7 @@ export function ImConnectionsPage() {
           <SettingsCard>{PLATFORM_ORDER.flatMap(platformRows)}</SettingsCard>
         </QueryBoundary>
       </div>
-      {connectingSlack && (
+      {active && connectingSlack && (
         <SlackConnectDialog
           pending={mutations.connectSlack.isPending}
           onClose={() => setConnectingSlack(false)}
@@ -532,7 +532,7 @@ export function ImConnectionsPage() {
           }
         />
       )}
-      {wechatLogin !== null && (
+      {active && wechatLogin !== null && (
         <WechatLoginDialog
           key={wechatLogin.loginId}
           teamId={teamId}
@@ -547,7 +547,7 @@ export function ImConnectionsPage() {
         />
       )}
       <DeleteConfirm
-        open={deleting !== null}
+        open={active && deleting !== null}
         busy={mutations.deleteConnection.isPending}
         title={t('删除连接？')}
         name={deleting === null ? '' : connectionName(deleting)}
