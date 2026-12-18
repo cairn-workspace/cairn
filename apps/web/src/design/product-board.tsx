@@ -54,10 +54,22 @@ export function ProductBoardSection() {
           <NotificationBanner onEnable={() => setLastAction('enable notifications')} />
         </Labeled>
         <Labeled label="QuotaNotice, one lane">
-          <QuotaNotice infos={QUOTA_ONE} />
+          <QuotaNotice
+            infos={QUOTA_ONE}
+            onSwitchModel={(model, ids) =>
+              setLastAction(`switch ${ids.length} tasks to ${model.provider}/${model.modelId}`)
+            }
+            onDismiss={() => setLastAction('dismiss quota notice')}
+          />
         </Labeled>
         <Labeled label="QuotaNotice, several lanes">
-          <QuotaNotice infos={QUOTA_MANY} />
+          <QuotaNotice
+            infos={QUOTA_MANY}
+            onSwitchModel={(model, ids) =>
+              setLastAction(`switch ${ids.length} tasks to ${model.provider}/${model.modelId}`)
+            }
+            onDismiss={() => setLastAction('dismiss quota notice')}
+          />
         </Labeled>
       </Specimen>
       <Specimen

@@ -2936,6 +2936,15 @@ export const EN: Record<string, string> = {
   '{lane}：额度用完 · {probe} 恢复': '{lane}: out of quota · resumes {probe}',
   '改用 {model}': 'Use {model}',
   '换模型失败，请重试。': 'Could not switch the model. Try again.',
+  '正在切换…': 'Switching…',
+  切换后立即用新模型继续这个任务: 'Resumes this task on the new model right away',
+  '将为这 {count} 个暂停任务切换模型并继续': 'Switches all {count} paused tasks and resumes them',
+  '已切换 {switched} 个任务，另有 {failed} 个任务切换失败。':
+    'Switched {switched} task(s); {failed} failed to switch.',
+  '已切换 {switched} 个任务，另有 {pending} 个任务已保存模型，执行机就绪后继续。':
+    'Switched {switched} task(s); saved the model for {pending} more to resume once a Runner is ready.',
+  '已保存新模型，当前没有可立即接手的在线执行机，就绪后自动继续。':
+    'Saved the new model; no online Runner can take over right now, so tasks will resume once one is ready.',
   跟随项目默认: 'Follow project default',
   限流中: 'Rate limited',
   '限流中 · {time} 恢复': 'Rate limited · resumes {time}',

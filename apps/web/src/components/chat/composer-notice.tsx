@@ -113,7 +113,7 @@ export function ComposerNotice({
         className ?? COMPOSER_NOTICE_WRAP_CLS,
       )}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || onDismiss === undefined) return;
+        if (event.defaultPrevented || event.key !== 'Escape' || onDismiss === undefined) return;
         event.stopPropagation();
         onDismiss();
       }}
