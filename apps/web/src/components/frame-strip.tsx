@@ -9,6 +9,20 @@ import {
 
 const ROWS = Array.from({ length: FRAME_STRIP_ROWS }, (_, row) => row);
 
+const installedKeyframes = new Set<number>();
+
+function ensureFrameStripKeyframes(columns: number): string {
+  const head = typeof document === 'undefined' ? undefined : document.head;
+  if (head !== undefined && !installedKeyframes.has(columns)) {
+    const sheet = document.createElement('style');
+    sheet.dataset.frameStrip = String(columns);
+    sheet.textContent = frameStripKeyframes(columns);
+    head.appendChild(sheet);
+    installedKeyframes.add(columns);
+  }
+  return frameStripAnimationName(columns);
+}
+
 const rowArt = new WeakMap<StrokeStrip, ReactElement[]>();
 
 function stripRowArt(strip: StrokeStrip): ReactElement[] {
@@ -56,13 +70,10 @@ export function FrameStrip({
 }) {
   const art = stripRowArt(strip);
   const columns = strip.frames.length / FRAME_STRIP_ROWS;
-  const animationName = frameStripAnimationName(columns);
+  const animationName = ensureFrameStripKeyframes(columns);
   const style = { '--frame-cols': columns } as CSSProperties;
   return (
     <span aria-hidden="true" data-testid={testId} className="frame-strip" style={style}>
-      <style href={animationName} precedence="frame-strip">
-        {frameStripKeyframes(columns)}
-      </style>
       {ROWS.map((row) => (
         <span
           key={row}
