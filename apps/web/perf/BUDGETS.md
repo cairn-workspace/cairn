@@ -17,6 +17,20 @@ Ceilings in `budgets.json` are today's measured level plus the margin needed to 
 | Browser process tree PSS | `memory.pssMb` | 450 MB | 180-312 MB | 60 MB | Proportional memory of every browser process; headless Chromium on Linux, so compare trends, not the absolute value. |
 | Initial JavaScript, gzipped | `initialJsGzipKb` | 480 KB | 450.6 KB | smaller | Entry plus every preloaded chunk in `index.html`. Replaces Gate 7's entry check, which measured a 2.2 KB bootstrap chunk. |
 
+## Desktop window (daily, Mac mini, not on the merge path)
+
+The tables above are Chromium; the desktop app is WKWebView, where the same CSS costs differently. Playwright WebKit on Linux does not reproduce the gap (software compositing: 58-81 % of a core with the stepped strip, 60 % without), so the check that can tell is the real Tauri window.
+
+`scripts/ops/desktop-idle-cost.mjs` runs daily from tw-dev (`cairn-desktop-idle.timer`): it serves the built web app with the replay shim (`desktop/inject.ts`, the same fixtures and mocked API as the gate, 400 history rows) over an ssh tunnel to the mini, opens a test build of the Tauri shell with its own bundle id (`~/cairn-perf/Cairn.app`, built by `desktop/mini-setup.sh`) and samples the shell plus its WebContent, GPU and Networking processes (`desktop/measure.py`) for a settled thread, a reply being waited for and a reply streaming, then holds streaming for an hour for memory growth. The window must be on screen. Ceilings are in `desktop/budgets.json`; each timed state is measured up to 3 times and passes if any run is inside. A pass writes `~/.local/state/cairn/desktop-idle/last.json` and nothing else; a breach, or a run that could not measure, also files one `[auto:failure]` issue (same fingerprint updates the open one) and exits 1.
+
+| State | Ceiling (median, % of one core) | Before (main, 180 s) | After |
+|---|---|---|---|
+| Settled thread | 3 | 1.2 | 0.8 |
+| Waiting for a reply | 10 | 26.1 (19-27) | 3-5 (best of 3 runs) |
+| Streaming | 15 | 25.7 (17-32) | 9.2 |
+
+Cause of the before numbers: the logo loader's stroke strip ran `steps(48)` on `transform`. WebKit does not composite a stepped transform animation, so the page restyled on every frame for as long as the thinking row or any busy spiral showed (WebContent 18-20 %, shell 4-5 %). The strip is now one `linear` animation with a held keyframe span per column (`frameStripKeyframes`), same frames, composited. `test/frame-strip-motion.test.ts` fails on a stepped strip.
+
 ## Flicker definition (machine-checked)
 
 A replay is flicker-free when it produces none of these, counted by `probes.ts`:

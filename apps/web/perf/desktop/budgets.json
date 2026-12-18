@@ -1,0 +1,5 @@
+{
+  "note": "One core = 100 %. Measured in the real Tauri window on the Mac mini; see apps/web/perf/BUDGETS.md.",
+  "cpuMedianPercent": { "settled": 3, "waiting": 10, "streaming": 15 },
+  "memory": { "totalMaxMb": 900, "growthMaxMb": 120 }
+}

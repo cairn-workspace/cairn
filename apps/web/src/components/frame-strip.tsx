@@ -1,5 +1,11 @@
 import type { CSSProperties, ReactElement } from 'react';
-import { FRAME_STRIP_ROWS, type StrokeStrip, stripRows } from '../lib/frame-strip.js';
+import {
+  FRAME_STRIP_ROWS,
+  frameStripAnimationName,
+  frameStripKeyframes,
+  type StrokeStrip,
+  stripRows,
+} from '../lib/frame-strip.js';
 
 const ROWS = Array.from({ length: FRAME_STRIP_ROWS }, (_, row) => row);
 
@@ -49,14 +55,20 @@ export function FrameStrip({
   'data-testid'?: string;
 }) {
   const art = stripRowArt(strip);
-  const style = { '--frame-cols': strip.frames.length / FRAME_STRIP_ROWS } as CSSProperties;
+  const columns = strip.frames.length / FRAME_STRIP_ROWS;
+  const animationName = frameStripAnimationName(columns);
+  const style = { '--frame-cols': columns } as CSSProperties;
   return (
     <span aria-hidden="true" data-testid={testId} className="frame-strip" style={style}>
+      <style href={animationName} precedence="frame-strip">
+        {frameStripKeyframes(columns)}
+      </style>
       {ROWS.map((row) => (
         <span
           key={row}
           className="frame-strip-row"
           style={{
+            animationName,
             animationDuration: `${durationMs}ms`,
             animationDelay: `${(-((FRAME_STRIP_ROWS - row) % FRAME_STRIP_ROWS) * durationMs) / FRAME_STRIP_ROWS}ms`,
           }}

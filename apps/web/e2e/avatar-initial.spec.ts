@@ -80,7 +80,7 @@ test('the Coordinator shows the animated Cairn logo loader under the reply it is
   await expect(frames.locator('.frame-strip-row')).toHaveCount(3);
   await expect(frames.locator('.frame-strip-row').first()).toHaveCSS(
     'animation-name',
-    'frame-strip-row-of-3',
+    /^frame-strip-\d+$/,
   );
   await expect(replies.first().getByTestId('typing-dots')).toHaveCount(0);
 });

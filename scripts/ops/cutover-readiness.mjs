@@ -17,6 +17,7 @@ const QA_TIMER_UNITS = [
   'cairn-self-use-scorecard.timer',
   'cairn-unknown-bugs-nightly.timer',
   'cairn-main-path-probe.timer',
+  'cairn-desktop-idle.timer',
 ];
 
 function safeExecJson(cmd, args, cwd) {

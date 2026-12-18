@@ -58,11 +58,26 @@ export function frameCountFor(durationMs: number): number {
   return FRAME_STRIP_ROWS * Math.round((durationMs * 60) / 1000 / FRAME_STRIP_ROWS);
 }
 
+const round = (value: number) => Number(value.toFixed(4));
+const KEYFRAME_EPSILON_PERCENT = 0.0005;
+const WINDOW_PERCENT = 100 / FRAME_STRIP_ROWS;
+
+export function frameStripAnimationName(columns: number): string {
+  return `frame-strip-${columns}`;
+}
+
+export function frameStripKeyframes(columns: number): string {
+  const stops = Array.from({ length: columns }, (_, k) => {
+    const from = (k / columns) * WINDOW_PERCENT;
+    const to = ((k + 1) / columns) * WINDOW_PERCENT - KEYFRAME_EPSILON_PERCENT;
+    return `${round(from)}%,${round(to)}%{transform:translateX(${round((-k / columns) * 100)}%)}`;
+  });
+  return `@keyframes ${frameStripAnimationName(columns)}{${stops.join('')}${round(WINDOW_PERCENT)}%,100%{transform:translateX(-100%)}}`;
+}
+
 export function frameMidpoints(count: number): number[] {
   return Array.from({ length: count }, (_, k) => ((k + 0.5) / count) * 100);
 }
-
-const round = (value: number) => Number(value.toFixed(3));
 
 export interface StripStroke {
   key: string;

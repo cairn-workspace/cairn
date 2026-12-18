@@ -768,18 +768,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   overflow: hidden;
 }
 
-@keyframes frame-strip-row-of-3 {
-  0% {
-    transform: none;
-  }
-  33.3333% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(-100%);
-  }
-}
-
 .frame-strip {
   position: absolute;
   inset: 0;
@@ -794,9 +782,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   inset-block: 0;
   left: 0;
   width: calc(var(--frame-cols) * 100%);
-  animation-name: frame-strip-row-of-3;
-  animation-timing-function: steps(var(--frame-cols));
+  animation-timing-function: linear;
   animation-iteration-count: infinite;
+  will-change: transform;
 }
 
 .cairn-logo-loader-base {
