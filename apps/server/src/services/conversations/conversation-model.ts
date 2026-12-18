@@ -11,10 +11,12 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
+import { requireWritableThread } from '../coordinator/helpers.js';
 import type { ChiefDeps } from '../coordinator/service.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { taskDefaultModel, workerRunModel } from '../oar/oar-worker-dispatch.js';
+import { assertTodoWritable } from '../projects/project-writable.js';
 import { stoppedChiefModel, stoppedWorkerSessionModel } from '../providers/model-pick.js';
 import { getModelSources } from '../providers/providers.js';
 import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
@@ -145,6 +147,7 @@ export function setThreadModel(
   model: TopModel | null,
 ): ConversationModel {
   const thread = requireThread(deps, teamId, threadId);
+  requireWritableThread(deps.db, thread);
   if (model !== null) requireOfferedModel(deps.db, teamId, model);
   const before = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
   saveThreadModel(deps.db, threadId, model);
@@ -193,7 +196,7 @@ export function setTaskModel(
   model: TopModel | null,
 ): ConversationModel {
   const row = requireTask(deps.db, teamId, todoId);
-  if (row.archivedAt !== null) throw taskArchived();
+  assertTodoWritable(deps.db, row);
   if (model !== null) requireOfferedModel(deps.db, teamId, model);
   saveTaskModel(deps.db, row, model);
   const record = getTodo(deps, todoId);
