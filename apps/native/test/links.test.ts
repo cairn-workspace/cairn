@@ -21,6 +21,18 @@ describe('links from the web view', () => {
     expect(classifyLink('mailto:a@b.c', context).kind).toBe('system-browser');
   });
 
+  it('keeps the query of a same-origin link, so only native screens open natively', () => {
+    const coordinator = {
+      hostOrigin: 'https://cairn.example.com',
+      isNativeRoute: (p: string) => p === '/app' || p.startsWith('/app?project='),
+    };
+    expect(classifyLink('/app?project=p1&chat=1', coordinator)).toEqual({
+      kind: 'native',
+      route: '/app?project=p1&chat=1',
+    });
+    expect(classifyLink('/app?task=t1', coordinator)).toEqual({ kind: 'inside' });
+  });
+
   it('routes cairn: links to native screens and refuses unknown schemes', () => {
     expect(classifyLink('cairn://native/hosts', context)).toEqual({
       kind: 'native',

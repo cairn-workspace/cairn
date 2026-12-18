@@ -24,9 +24,8 @@ export function classifyLink(rawHref: string, context: LinkContext): LinkVerdict
   }
   if (!BROWSER_SCHEMES.has(url.protocol)) return { kind: 'refuse' };
   if (url.origin === context.hostOrigin) {
-    return context.isNativeRoute(url.pathname)
-      ? { kind: 'native', route: url.pathname }
-      : { kind: 'inside' };
+    const route = `${url.pathname}${url.search}`;
+    return context.isNativeRoute(route) ? { kind: 'native', route } : { kind: 'inside' };
   }
   return { kind: 'system-browser', url: url.toString() };
 }

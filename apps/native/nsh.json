@@ -38,6 +38,12 @@
       "env": ["CAIRN_NATIVE_GATE", "CAIRN_NATIVE_HOST", "CAIRN_NATIVE_ROUTE", "CAIRN_NATIVE_SCREEN", "CAIRN_NATIVE_TELEMETRY_URL", "CAIRN_NATIVE_UPDATE_URL"]
     }
   },
+  "resolve": {
+    "alias": {
+      "@earendil-works/pi-ai": "./src/shims/pi-ai.ts",
+      "@earendil-works/pi-ai/providers/all": "./src/shims/pi-ai.ts"
+    }
+  },
   "macos": {
     "infoPlist": { "LSMinimumSystemVersion": "14.0" }
   }

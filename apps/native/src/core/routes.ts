@@ -2,6 +2,7 @@ import type { JSX } from 'nsh';
 
 export interface NativeRoute {
   pattern: string;
+  matches?: (path: string) => boolean;
   render?: () => JSX.Element;
 }
 
@@ -13,7 +14,7 @@ export function registerNativeRoute(route: NativeRoute): void {
 
 export function matchNativeRoute(path: string): NativeRoute | null {
   for (const route of registry.values()) {
-    if (route.pattern === path) return route;
+    if (route.pattern === path || route.matches?.(path) === true) return route;
     if (route.pattern.endsWith('/*') && path.startsWith(route.pattern.slice(0, -1))) return route;
   }
   return null;

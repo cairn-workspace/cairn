@@ -1,8 +1,10 @@
+import './shims/intl-plural.js';
 import { locale, mount, signal, UrlScheme } from 'nsh';
 import { Application, currentWindow, Window } from 'nsh/desktop';
 import process from 'process';
 import { routeForDeepLink } from './core/deeplink.js';
 import { registerNativeRoute } from './core/routes.js';
+import './coordinator/register.js';
 import { AboutScreen } from './screens/AboutScreen.js';
 import { HostsScreen } from './screens/HostsScreen.js';
 import { stopAwake } from './shell/awake.js';

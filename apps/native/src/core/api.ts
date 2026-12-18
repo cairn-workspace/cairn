@@ -6,6 +6,10 @@ import type {
   TodoRecord,
   UserRecord,
 } from '@cairn/shared';
+import { ApiError } from '../../../web/src/api/api-error.js';
+import { ServerUnreachableError } from '../../../web/src/lib/send-errors.js';
+
+export { ApiError };
 
 export interface BootstrapPayload {
   user: UserRecord;
@@ -28,12 +32,22 @@ export interface StreamEvent {
   [key: string]: unknown;
 }
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
+async function failure(res: Response, what: string): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
+  return new ApiError(
+    res.status,
+    body?.error ?? `${what} failed: ${res.status}`,
+    body?.reason,
+    body,
+  );
+}
+
+async function reach(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof TypeError) throw new ServerUnreachableError(error);
+    throw error;
   }
 }
 
@@ -56,9 +70,11 @@ export function createCairnClient(options: CairnClientOptions) {
   };
   const url = (path: string) => new URL(path, options.origin).toString();
 
-  async function getJson<T>(path: string): Promise<T> {
-    const res = await options.fetch(url(path), { method: 'GET', headers: headers() });
-    if (!res.ok) throw new ApiError(res.status, `GET ${path} failed: ${res.status}`);
+  async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+    const res = await reach(() =>
+      options.fetch(url(path), { method: 'GET', headers: headers(), signal }),
+    );
+    if (!res.ok) throw await failure(res, `GET ${path}`);
     return (await res.json()) as T;
   }
 
@@ -66,13 +82,17 @@ export function createCairnClient(options: CairnClientOptions) {
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body: unknown,
+    signal?: AbortSignal,
   ): Promise<T> {
-    const res = await options.fetch(url(path), {
-      method,
-      headers: { ...headers(), 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new ApiError(res.status, `${method} ${path} failed: ${res.status}`);
+    const res = await reach(() =>
+      options.fetch(url(path), {
+        method,
+        headers: { ...headers(), 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      }),
+    );
+    if (!res.ok) throw await failure(res, `${method} ${path}`);
     return (res.status === 204 ? undefined : await res.json()) as T;
   }
 
@@ -90,7 +110,7 @@ export function createCairnClient(options: CairnClientOptions) {
         headers: headers(),
       });
       if (res.status === 404 || res.status === 405) return { ticket: null, transport: null };
-      if (!res.ok) throw new ApiError(res.status, `stream ticket failed: ${res.status}`);
+      if (!res.ok) throw await failure(res, 'stream ticket');
       const body = (await res.json()) as { ticket?: string; transport?: string };
       return { ticket: body.ticket ?? null, transport: body.transport ?? null };
     },
@@ -101,8 +121,7 @@ export function createCairnClient(options: CairnClientOptions) {
         headers: { ...headers(), accept: 'text/event-stream' },
         signal,
       });
-      if (!res.ok || res.body === null)
-        throw new ApiError(res.status, `stream open failed: ${res.status}`);
+      if (!res.ok || res.body === null) throw await failure(res, 'stream open');
       return res;
     },
     getJson,
