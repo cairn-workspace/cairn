@@ -6,7 +6,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, project, type SessionMergeConflict, session, todo } from '../db/schema.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -277,7 +277,10 @@ export async function handBackForMainCatchUp(
           baseBranch: target.baseBranch,
           source: target.source,
         }),
-        clientMessageId: mainCatchUpClientMessageId(conflict.baseSha),
+        clientMessageId: mainCatchUpClientMessageId(
+          conflict.baseSha,
+          deps.store.readSessionMetadata(target.sessionId)?.pendingShip?.shipId ?? newRecordId(),
+        ),
       },
       { origin: 'coordinator' },
     );

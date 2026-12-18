@@ -62,7 +62,7 @@ describe('a task that cannot merge because main moved', () => {
       globalSeq: 5,
       at: 5,
       kind: 'user',
-      payload: { text: '在最新主干上重做', clientMessageId: mainCatchUpClientMessageId('a'.repeat(40)) },
+      payload: { text: '在最新主干上重做', clientMessageId: mainCatchUpClientMessageId('a'.repeat(40), 'ship_1') },
     } as never);
     expect(prompt.kind).toBe('notice');
     expect(systemInputLabel('main-catch-up')).toBe('开始接上最新主干');

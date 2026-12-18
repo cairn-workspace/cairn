@@ -30,8 +30,8 @@ export function shipClientMessageId(shipId: string): string {
   return `${SHIP_CLIENT_MESSAGE_PREFIX}${shipId}`;
 }
 
-export function mainCatchUpClientMessageId(baseSha: string): string {
-  return `${MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX}${baseSha}`;
+export function mainCatchUpClientMessageId(baseSha: string, shipId: string): string {
+  return `${MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX}${baseSha}-${shipId}`;
 }
 
 export function isMainCatchUpClientMessageId(clientMessageId: string): boolean {

@@ -38,6 +38,8 @@ const conflictAt = (baseSha: string) => ({
 });
 const CONFLICT_A: WorkspaceTestMergeResult = { status: 'conflict', ...conflictAt(MAIN_A) };
 const CLEAN_A: WorkspaceTestMergeResult = { status: 'clean', baseSha: MAIN_A };
+const catchUpAt = (baseSha: string) =>
+  new RegExp(`^${mainCatchUpClientMessageId(baseSha, 'ship_')}`);
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -287,7 +289,7 @@ async function board(opts: { repoKind?: 'github' | 'local' } = {}) {
     const from = sent.length;
     expect((await pressMerge()).status).toBe(202);
     await answerTestMerge(CONFLICT_A, from);
-    await expect.poll(() => frameAt(2)?.clientMessageId).toBe(mainCatchUpClientMessageId(MAIN_A));
+    await expect.poll(() => frameAt(2)?.clientMessageId).toMatch(catchUpAt(MAIN_A));
   };
   return {
     srv,
@@ -425,7 +427,7 @@ describe('pressing 合并 tests against main at that moment', () => {
     const from = t.sent.length;
     await t.finishTurn(2, 'Merged main.');
     await t.answerTestMerge({ status: 'conflict', ...conflictAt(MAIN_B) }, from);
-    await expect.poll(() => t.frameAt(3)?.clientMessageId).toBe(mainCatchUpClientMessageId(MAIN_B));
+    await expect.poll(() => t.frameAt(3)?.clientMessageId).toMatch(catchUpAt(MAIN_B));
     expect(t.catchUps()).toHaveLength(2);
     expect(t.stuckNotices()).toHaveLength(0);
     expect(t.task().mergeConflict).toEqual({ state: 'handing_back' });
@@ -461,6 +463,18 @@ describe('pressing 合并 tests against main at that moment', () => {
     expect(t.sessionRow()?.ship).toBeNull();
     expect(t.stuckNotices()).toHaveLength(0);
     expect((await t.pressMerge()).status).toBe(202);
+  });
+
+  test('pressing 合并 again after stopping a catch-up catches up again against the same main', async () => {
+    const t = await board();
+    await t.catchUpThenAnswer();
+    await t.postStatus(2, 'active');
+    expect((await t.pressStop()).status).toBe(200);
+    const from = t.sent.length;
+    expect((await t.pressMerge()).status).toBe(202);
+    await t.answerTestMerge(CONFLICT_A, from);
+    await expect.poll(() => t.frameAt(3)?.clientMessageId).toMatch(catchUpAt(MAIN_A));
+    expect(t.catchUps()).toHaveLength(2);
   });
 
   test('the owner stopping the merge turn ends the merge so it can be pressed again', async () => {
