@@ -18,7 +18,13 @@ import { useI18n } from '../i18n/provider.js';
 import { artifactKey } from './artifact/artifact-route.js';
 import { OpenFileContext } from './file-pane.js';
 import { primaryPage, sizeLabel } from './made-files.js';
-import { groupMade, MADE_GROUP_LABEL, madeGroupOf, matchesMadeQuery } from './made-groups.js';
+import {
+  groupMade,
+  MADE_GROUP_LABEL,
+  type MadeKindGroup,
+  madeGroupOf,
+  matchesMadeQuery,
+} from './made-groups.js';
 import { MadeList, MadeRow, MadeSkeleton } from './made-list.js';
 import { MadeSearch } from './made-search.js';
 import { useArchivedProjectIds } from './project-archive.js';
@@ -112,6 +118,18 @@ export function madeTodosOf(
   );
 }
 
+export function madeListOf(
+  todos: readonly TodoRecord[],
+  archivedProjects: ReadonlySet<string>,
+  archived: boolean,
+  matches: (todo: TodoRecord, group: MadeKindGroup) => boolean = () => true,
+): TodoRecord[] {
+  return madeTodosOf(todos, archivedProjects, archived).filter((todo) => {
+    const group = madeGroupOf(todo);
+    return group !== null && matches(todo, group);
+  });
+}
+
 export function WorkPanel({
   todos,
   projectId = null,
@@ -155,13 +173,9 @@ export function WorkPanel({
   const showProject = projectId === null;
   const projectOf = (todo: TodoRecord) =>
     showProject ? projectNames.get(todo.projectId) : undefined;
-  const made = source.filter((todo) => {
-    const group = madeGroupOf(todo);
-    return (
-      group !== null &&
-      matchesMadeQuery(todo.title, projectOf(todo), query, t(MADE_GROUP_LABEL[group]))
-    );
-  });
+  const made = madeListOf(source, archivedProjects, tab === 'archived', (todo, group) =>
+    matchesMadeQuery(todo.title, projectOf(todo), query, t(MADE_GROUP_LABEL[group])),
+  );
   const groups = groupMade(made, now);
   const activeQuery: QueryLike | undefined =
     tab === 'archived' && connected ? archivedQ : todosQuery;

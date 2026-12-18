@@ -1,7 +1,7 @@
 import type { MadeKind, TodoRecord } from '../fixtures/records.js';
 import { dayIndex } from './rel-time.js';
 
-type MadeKindGroup = Exclude<MadeKind, 'code'> | 'dataset' | 'link' | 'other';
+export type MadeKindGroup = Exclude<MadeKind, 'code'> | 'dataset' | 'link' | 'other';
 
 export type MadeGroupKey = MadeKindGroup | 'earlier';
 

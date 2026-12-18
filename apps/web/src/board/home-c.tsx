@@ -187,7 +187,7 @@ import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
   advancedRouteSync,
-  madeTodosOf,
+  madeListOf,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
@@ -1447,7 +1447,7 @@ export const HomeC = memo(function HomeC({
 
   const archivedProjects = useArchivedProjectIds(activeScenarioFixture);
   const madeCount = useMemo(
-    () => madeTodosOf(scoped, archivedProjects, false).length,
+    () => madeListOf(scoped, archivedProjects, false).length,
     [scoped, archivedProjects],
   );
   // The 成果 count is a conclusion: none while the tasks load (a skeleton after the A4 delay) or failed to load.
