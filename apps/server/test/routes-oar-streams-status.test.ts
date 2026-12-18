@@ -6,6 +6,7 @@ import {
   chiefMessage as chiefMessageTable,
   chiefThread as chiefThreadTable,
   machine as machineTable,
+  notification as notificationTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
@@ -739,5 +740,123 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
         .get()?.content,
     );
     expect(closedCard?.status).toBe('cancelled');
+  });
+
+  test('explicit owner stop on a completed session closes preserved parked ask_user cards', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    s.ctx.oarQuestionParkMs = 40;
+    const { mToken, sessionId } = setupWorker(s, 'stop-completed-parked');
+
+    await s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-stop-completed-1',
+        questions: [{ header: '选择', question: '选 A 还是 B？', options: [{ label: 'A' }] }],
+      }),
+    });
+    await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+
+    const stopRes = await s.app.request(`/api/oar/sessions/${sessionId}/stop`, {
+      method: 'POST',
+      headers: authHeaders(OWNER_TOKEN),
+      body: JSON.stringify({}),
+    });
+    expect(stopRes.status).toBe(200);
+    const closedCard = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'req-stop-completed-1'))
+        .get()?.content,
+    );
+    expect(closedCard?.status).toBe('cancelled');
+  });
+
+  test('unwatched worker completing with NEEDS_OWNER routes lifecycle notification as build_review', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    onTestFinished(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-unwatched-needs-owner' });
+    const mToken = `machine-token-${machineId}`;
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(mToken) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const projectId = newUuidv7();
+    s.db
+      .insert(projectTable)
+      .values({ id: projectId, name: 'proj-unwatched-needs-owner', teamId: s.team.id })
+      .run();
+    const now = nowMs();
+    const sessionId = newRecordId();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        projectId,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const todoId = newRecordId();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: 'unwatched-needs-owner',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: sessionId,
+      })
+      .run();
+
+    await oarStreamStoreOf(s.ctx).append({
+      sessionId,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: now + 1,
+          kind: 'assistant',
+          payload: { text: '方案对比完成。\nNEEDS_OWNER: 请决定采用方案 A 还是方案 B' },
+        },
+      ],
+    });
+
+    const completeRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: authHeaders(mToken),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    expect(completeRes.status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
+    const notifTypes = s.db
+      .select()
+      .from(notificationTable)
+      .where(eq(notificationTable.entityId, todoId))
+      .all()
+      .map((n) => n.type);
+    expect(notifTypes).toContain('build_review');
+    expect(notifTypes).not.toContain('todo_done');
   });
 });
