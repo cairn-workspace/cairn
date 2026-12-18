@@ -349,6 +349,7 @@ pub fn setup(app: &AppHandle) {
     {
         macos::ensure_delegate(app);
         macos::request_authorization_on_startup(app);
+        crate::icon_cache::sync_current_bundle_on_startup(app);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;
