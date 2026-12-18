@@ -186,4 +186,49 @@ describe('foldTaskCards', () => {
     expect(folded.startedBy.get(earlier)).toEqual(['a1']);
     expect(folded.startedBy.has(live)).toBe(false);
   });
+
+  test('cards dispatched before a mid-turn steer fold into the active streaming row while waiting for the reply', () => {
+    const steer: ChiefStreamItem = { kind: 'user', id: 'u2', text: 'also check dark mode', pending: 'steering' };
+    const live: ChiefStreamItem = { kind: 'streaming', label: '处理中…' };
+    const folded = foldTaskCards(rows(user, card('a1'), card('b2'), steer, live));
+    expect(folded.rows.map((row) => row.item.kind)).toEqual(['user', 'user', 'streaming']);
+    expect(folded.startedBy.get(live)).toEqual(['a1', 'b2']);
+  });
+
+  test('cards after an interim chief segment and a mid-turn steer fold into the active streaming row', () => {
+    const seg: ChiefStreamItem = { kind: 'robot', id: 'chief-msg-step1-seg-0', seconds: '', markdown: '我先去派发任务。' };
+    const steer: ChiefStreamItem = { kind: 'user', id: 'u2', text: '顺便测一下移动端', pending: 'steering' };
+    const live: ChiefStreamItem = { kind: 'streaming', label: '处理中…' };
+    const folded = foldTaskCards(rows(user, seg, card('a1'), steer, live));
+    expect(folded.rows.map((row) => row.item.kind)).toEqual(['user', 'robot', 'user', 'streaming']);
+    expect(folded.startedBy.get(live)).toEqual(['a1']);
+    expect(folded.startedBy.has(seg)).toBe(false);
+  });
+
+  test('cards from an errored or stopped turn without a reply are never swallowed by a later turn live row', () => {
+    const nextUser: ChiefStreamItem = { kind: 'user', id: 'u2', text: 'try again' };
+    const live: ChiefStreamItem = { kind: 'streaming', label: '处理中…' };
+
+    const erroredTurn: ChiefStreamItem = { kind: 'error', id: 'e1', text: 'boom' };
+    const foldedError = foldTaskCards(rows(user, card('a1'), erroredTurn, nextUser, live));
+    expect(foldedError.rows.map((row) => row.item.kind)).toEqual([
+      'user',
+      'task-card',
+      'error',
+      'user',
+      'streaming',
+    ]);
+    expect(foldedError.startedBy.has(live)).toBe(false);
+
+    const stoppedTurn: ChiefStreamItem = { kind: 'stopped', id: 's1', todos: [] };
+    const foldedStopped = foldTaskCards(rows(user, card('a1'), stoppedTurn, nextUser, live));
+    expect(foldedStopped.rows.map((row) => row.item.kind)).toEqual([
+      'user',
+      'task-card',
+      'stopped',
+      'user',
+      'streaming',
+    ]);
+    expect(foldedStopped.startedBy.has(live)).toBe(false);
+  });
 });
