@@ -1,4 +1,4 @@
-import type { StreamRecord } from '@cairn/shared';
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON, OAR_TASK_ENDED_REASON, type StreamRecord } from '@cairn/shared';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -415,6 +415,74 @@ describe('OarStreamView questions and approvals', () => {
     );
     expect(answered).toContain('data-testid="oar-approval-history"');
     expect(stripHtmlTags(answered)).toContain('已批准');
+  });
+
+  test('cancelled worker questions preserve cancelKind and legacy cancelReason for QuestionReceipt copy', () => {
+    const baseQuestions = [
+      {
+        header: '方向',
+        question: '先做哪一种？',
+        options: [{ label: '方案 A' }, { label: '方案 B' }],
+      },
+    ];
+    const byNewMessage = renderView(
+      [
+        item(
+          'question',
+          {
+            requestId: 'q-worker-msg',
+            status: 'cancelled',
+            cancelKind: 'superseded_by_message',
+            cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+            questions: baseQuestions,
+            answers: null,
+          },
+          12,
+        ),
+      ],
+      'worker',
+    );
+    expect(stripHtmlTags(byNewMessage)).toContain('因新消息关闭');
+    expect(stripHtmlTags(byNewMessage)).not.toContain('已在对话里回复');
+    expect(byNewMessage).toContain('lucide-ban');
+    expect(byNewMessage).not.toContain('lucide-circle-check');
+
+    const legacyByMessage = renderView(
+      [
+        item(
+          'question',
+          {
+            requestId: 'q-worker-legacy',
+            cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+            questions: baseQuestions,
+            answers: null,
+          },
+          13,
+        ),
+      ],
+      'worker',
+    );
+    expect(stripHtmlTags(legacyByMessage)).toContain('因新消息关闭');
+    expect(stripHtmlTags(legacyByMessage)).not.toContain('已跳过');
+
+    const taskEnded = renderView(
+      [
+        item(
+          'question',
+          {
+            requestId: 'q-worker-ended',
+            status: 'cancelled',
+            cancelKind: 'task_ended',
+            cancelReason: OAR_TASK_ENDED_REASON,
+            questions: baseQuestions,
+            answers: null,
+          },
+          14,
+        ),
+      ],
+      'worker',
+    );
+    expect(stripHtmlTags(taskEnded)).toContain('任务已结束');
   });
 });
 

@@ -1,5 +1,6 @@
 import type {
   ApprovalDecision,
+  AskUserCancelKind,
   ChiefGetResponse,
   ChiefModelFallbackReason,
   ChiefPendingMessage,
@@ -644,6 +645,7 @@ export function askQuestionOfContent(content: unknown): {
     multiSelect?: boolean;
   }[];
   answers: { header: string; choices?: string[]; text?: string }[] | null;
+  cancelKind?: AskUserCancelKind;
   cancelReason?: string;
   todoId?: string;
   forwardedTodoId?: string;
@@ -670,6 +672,7 @@ export function askQuestionOfContent(content: unknown): {
     status: row.data.status,
     questions: row.data.questions,
     answers: row.data.answers,
+    ...(row.data.cancelKind !== undefined ? { cancelKind: row.data.cancelKind } : {}),
     ...(row.data.cancelReason !== undefined ? { cancelReason: row.data.cancelReason } : {}),
     ...(row.data.provenance?.startsWith(WATCH_PROVENANCE_PREFIX)
       ? { todoId: row.data.provenance.slice(WATCH_PROVENANCE_PREFIX.length) }
@@ -1474,6 +1477,7 @@ function computeChiefStream(
         status: ask.status,
         questions: ask.questions,
         answers: ask.answers,
+        ...(ask.cancelKind !== undefined ? { cancelKind: ask.cancelKind } : {}),
         ...(ask.cancelReason !== undefined ? { cancelReason: ask.cancelReason } : {}),
         ...(ask.todoId !== undefined ? { todoId: ask.todoId } : {}),
         ...(ask.forwardedTodoId !== undefined ? { forwardedTodoId: ask.forwardedTodoId } : {}),

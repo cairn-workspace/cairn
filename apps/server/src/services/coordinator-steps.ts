@@ -353,6 +353,7 @@ export function finishCoordinatorTurn(
   if (outcome.status === 'success') convertProviderSchedules(deps, stepRow, runtime, nowMs());
   cancelPendingQuestions(deps, stepRow.buildId, CHIEF_TURN_END_REASON, {
     includeParked: outcome.status === 'stopped',
+    cancelKind: 'turn_ended',
   });
   const threadRow = db
     .select({ teamId: chiefThread.teamId, projectId: chiefThread.projectId })

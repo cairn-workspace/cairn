@@ -1,5 +1,5 @@
 import { groupToolActivity, toolGroupSummary, type ViewPart } from '@botiverse/oar/observe';
-import type { ApprovalDecision, AskUserAnswer } from '@cairn/shared';
+import { type ApprovalDecision, type AskUserAnswer, askUserCancelKindSchema } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
 import {
@@ -188,6 +188,23 @@ function chiefQuestionItem(
   const answers = answersOf(input);
   const status = statusOf(nonEmptyString(safeGet(input, 'status')), answers);
   if (status === 'answered' && (answers === null || answers.length === 0)) return null;
+  const payload = safeGet(input, 'payload');
+  const payloadObject = isObject(payload) ? payload : null;
+  const cancelReason =
+    nonEmptyString(safeGet(input, 'cancelReason')) ??
+    nonEmptyString(safeGet(input, 'cancel_reason')) ??
+    (payloadObject === null
+      ? null
+      : (nonEmptyString(safeGet(payloadObject, 'cancelReason')) ??
+        nonEmptyString(safeGet(payloadObject, 'cancel_reason'))));
+  const rawCancelKind =
+    nonEmptyString(safeGet(input, 'cancelKind')) ??
+    nonEmptyString(safeGet(input, 'cancel_kind')) ??
+    (payloadObject === null
+      ? null
+      : (nonEmptyString(safeGet(payloadObject, 'cancelKind')) ??
+        nonEmptyString(safeGet(payloadObject, 'cancel_kind'))));
+  const parsedCancelKind = askUserCancelKindSchema.safeParse(rawCancelKind);
   const globalSeq = numberValue(safeGet(input, 'globalSeq'));
   const requestId =
     nonEmptyString(safeGet(input, 'requestId')) ??
@@ -200,6 +217,8 @@ function chiefQuestionItem(
       id: nonEmptyString(safeGet(input, 'id')) ?? requestId,
       requestId,
       status,
+      ...(parsedCancelKind.success ? { cancelKind: parsedCancelKind.data } : {}),
+      ...(cancelReason !== null ? { cancelReason } : {}),
       questions: questions.map((question) => ({
         header: question.header ?? '',
         question: question.question,

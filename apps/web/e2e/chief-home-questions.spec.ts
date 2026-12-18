@@ -857,7 +857,7 @@ test('Skip takes the card away with a five-second undo; undo keeps the question,
   ]);
 });
 
-test('a card closed by an ordinary owner message leaves no card and a 已在对话里回复 receipt', async ({ page }) => {
+test('a card closed by an ordinary owner message leaves no card and a 因新消息关闭 receipt', async ({ page }) => {
   const asked = JSON.parse(ONE.messages[1]!.content as string);
   await mockLive(page, {
     ...ONE,
@@ -878,8 +878,12 @@ test('a card closed by an ordinary owner message leaves no card and a 已在对�
   await expect(page.getByText('Use whichever is already verified')).toBeVisible();
   await expect(cardA(page)).toHaveCount(0);
   await expect.poll(() => receipts(page)).toEqual([
-    ['已在对话里回复', 'relay-186 cannot run glm-5.3-flash. Which model?'],
+    ['因新消息关闭', 'relay-186 cannot run glm-5.3-flash. Which model?'],
   ]);
+  const receipt = page.getByTestId('chief-stream').getByTestId('chief-question-receipt');
+  await expect(receipt).toHaveAttribute('data-cancel-kind', 'superseded_by_message');
+  await expect(receipt.locator('svg.lucide-ban')).toHaveCount(1);
+  await expect(receipt.locator('svg.lucide-circle-check')).toHaveCount(0);
 });
 
 const VERY_LONG = {
@@ -1302,3 +1306,85 @@ test('multi-question pending card step tabs allow direct jump and mark completed
   await expect(card.getByTestId('chief-question-text')).toContainText('钥匙串自动解锁');
   await expect(card.getByTestId('chief-question-step-0').locator('svg')).toHaveCount(1);
 });
+
+for (const vp of [
+  { name: '1440px', width: 1440, height: 900 },
+  { name: '390px', width: 390, height: 760 },
+]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`sending an unrelated message closes a pending multi-question AskUser card with 因新消息关闭 and never 已在对话里回复 (${vp.name}, ${theme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript((t) => localStorage.setItem('cairn-theme', t), theme);
+      const state = {
+        threads: [THREAD],
+        messages: [
+          { id: 'u1', role: 'user', content: '确认设置页面细节', createdAt: 10 },
+          {
+            id: 'q-pending',
+            role: 'assistant',
+            createdAt: 20,
+            content: JSON.stringify({
+              kind: 'ask_user_question',
+              requestId: 'ask-pending-unrelated',
+              status: 'pending',
+              questions: SCHEME_A_QUESTIONS,
+              answers: null,
+            }),
+          },
+        ],
+        todos: [],
+      };
+      await mockLive(page, state, (path, route, json) => {
+        if (path !== `/api/conversations/${THREAD.id}/messages` || route.request().method() !== 'POST') {
+          return undefined;
+        }
+        const content = (route.request().postDataJSON() as { content: string }).content;
+        state.messages = state.messages.map((row) =>
+          row.id === 'q-pending'
+            ? {
+                ...row,
+                content: JSON.stringify({
+                  ...JSON.parse(row.content as string),
+                  status: 'cancelled',
+                  cancelKind: 'superseded_by_message',
+                  cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+                }),
+              }
+            : row,
+        );
+        state.messages.push({ id: 'u-unrelated', role: 'user', content, createdAt: 30 });
+        return json({ thread: THREAD }, 201);
+      });
+      await page.goto('/app');
+      const stream = page.getByTestId('chief-stream');
+      await expect(stream.getByTestId('chief-question')).toBeVisible();
+
+      const composer = page.getByTestId('chief-composer-input');
+      await composer.fill('顺便帮我查一下今天为什么构建失败');
+      await composer.press('Enter');
+
+      await expect(stream.getByTestId('chief-question')).toHaveCount(0);
+      await expect(stream.getByText('顺便帮我查一下今天为什么构建失败')).toBeVisible();
+      const receipt = stream.getByTestId('chief-question-receipt');
+      await expect(receipt).toBeVisible();
+      await expect(receipt).toHaveAttribute('data-cancel-kind', 'superseded_by_message');
+      await expect(receipt).toContainText('因新消息关闭');
+      await expect(receipt).toContainText('3 个提问未作答');
+      await expect(receipt).not.toContainText('已在对话里回复');
+      await expect(receipt).not.toContainText('已在对话中回复');
+      await expect(receipt.locator('svg.lucide-ban')).toHaveCount(1);
+      await expect(receipt.locator('svg.lucide-circle-check')).toHaveCount(0);
+
+      await receipt.getByTestId('question-receipt-toggle').click();
+      const list = receipt.getByTestId('question-receipt-list');
+      await expect(list).toBeVisible();
+      expect(await list.evaluate((el) => getComputedStyle(el).textAlign)).toBe('left');
+      await expect(list).toContainText('macOS 钥匙串自动解锁功能真实生效');
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+  }
+}

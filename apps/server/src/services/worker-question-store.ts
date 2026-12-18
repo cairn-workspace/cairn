@@ -1,7 +1,9 @@
 import {
   ASK_USER_QUESTION_KIND,
+  type AskUserCancelKind,
   type AskUserQuestionContent,
   askUserQuestionContentSchema,
+  resolveAskUserCancelKind,
   type TaskDecision,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -123,7 +125,7 @@ function settleForwardedCard(
   const row = deps.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
   const card = row === undefined ? null : askQuestionContentOf(row.content);
   if (row === undefined || card === null || card.status !== 'pending') return;
-  const { cancelReason: _drop, ...rest } = card;
+  const { cancelReason: _drop, cancelKind: _dropKind, ...rest } = card;
   writeCard(
     deps.db,
     row.threadId,
@@ -132,6 +134,7 @@ function settleForwardedCard(
       ...rest,
       status: worker.status,
       answers: worker.answers,
+      ...(worker.cancelKind !== undefined ? { cancelKind: worker.cancelKind } : {}),
       ...(worker.cancelReason !== undefined ? { cancelReason: worker.cancelReason } : {}),
       ...(worker.answeredAt !== undefined ? { answeredAt: worker.answeredAt } : {}),
       ...(worker.answeredBy !== undefined ? { answeredBy: worker.answeredBy } : {}),
@@ -175,13 +178,15 @@ export function cancelPendingWorkerQuestions(
   deps: StoreDeps,
   buildId: string,
   reason: string,
+  cancelKind?: AskUserCancelKind,
 ): void {
+  const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   for (const row of pendingRows(deps.db, buildId)) {
     updateWorkerQuestion(
       deps,
       buildId,
       row.id,
-      { ...row.content, status: 'cancelled', cancelReason: reason },
+      { ...row.content, status: 'cancelled', cancelKind: resolvedCancelKind, cancelReason: reason },
       row.createdAt,
     );
   }

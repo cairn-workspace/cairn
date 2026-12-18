@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+  AGENT_TURN_END_REASON,
+  OAR_TASK_ENDED_REASON,
+} from '../agent-text.js';
 import { agentTodoItemSchema } from '../agent-todo.js';
 import {
   renderAttachmentRefsToLabels,
@@ -507,12 +512,33 @@ export const ANSWER_DELIVERY_VIAS = ['poll', 'steer', 'session-start'] as const;
 export const answerDeliveryViaSchema = z.enum(ANSWER_DELIVERY_VIAS);
 export type AnswerDeliveryVia = z.infer<typeof answerDeliveryViaSchema>;
 
+export const ASK_USER_CANCEL_KINDS = [
+  'skipped',
+  'superseded_by_message',
+  'task_ended',
+  'turn_ended',
+] as const;
+export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
+export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
+
+export function resolveAskUserCancelKind(item: {
+  cancelKind?: AskUserCancelKind | undefined;
+  cancelReason?: string | undefined;
+}): AskUserCancelKind {
+  if (item.cancelKind !== undefined) return item.cancelKind;
+  if (item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON) return 'superseded_by_message';
+  if (item.cancelReason === OAR_TASK_ENDED_REASON) return 'task_ended';
+  if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
+  return 'skipped';
+}
+
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
   requestId: z.string().min(1),
   status: z.enum(['pending', 'answered', 'cancelled']),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   answers: z.array(askUserAnswerSchema).nullable(),
+  cancelKind: askUserCancelKindSchema.optional(),
   cancelReason: z.string().optional(),
   parkedAt: z.number().int().optional(),
   provenance: provenanceSchema.optional(),

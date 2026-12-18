@@ -1,3 +1,4 @@
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -8,10 +9,10 @@ import type { ChiefQuestionItem } from '../src/chief/question-item.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
-function page(children: ReactNode): string {
+function page(children: ReactNode, locale: 'zh' | 'en' = 'zh'): string {
   return renderToStaticMarkup(
     createElement(MemoryRouter, {
-      children: createElement(I18nProvider, { initialLocale: 'zh', children }),
+      children: createElement(I18nProvider, { initialLocale: locale, children }),
     }),
   );
 }
@@ -157,5 +158,39 @@ describe('an answered question leaves one receipt', () => {
     );
     expect(text(turnEnded)).toContain('回合已结束');
     expect(text(turnEnded)).not.toContain('已跳过');
+  });
+
+  test('a question closed because the owner sent another message says 因新消息关闭 with a Ban icon, never 已在对话里回复', () => {
+    for (const item of [
+      { ...ask(), status: 'cancelled' as const, cancelKind: 'superseded_by_message' as const },
+      { ...ask(), status: 'cancelled' as const, cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON },
+    ]) {
+      const html = page(createElement(QuestionReceipt, { item }));
+      const plain = text(html);
+      expect(plain).toContain('因新消息关闭');
+      expect(plain).not.toContain('已在对话里回复');
+      expect(plain).not.toContain('已在对话中回复');
+      expect(html).toContain('data-cancel-kind="superseded_by_message"');
+      expect(html).toContain('lucide-ban');
+      expect(html).not.toContain('lucide-circle-check');
+
+      const enHtml = page(createElement(QuestionReceipt, { item }), 'en');
+      const enPlain = text(enHtml);
+      expect(enPlain).toContain('Closed by new message');
+      expect(enPlain).not.toContain('Replied in chat');
+    }
+
+    const explicitSkip = page(
+      createElement(QuestionReceipt, {
+        item: {
+          ...ask(),
+          status: 'cancelled',
+          cancelKind: 'skipped',
+          cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+        },
+      }),
+    );
+    expect(text(explicitSkip)).toContain('已跳过');
+    expect(text(explicitSkip)).not.toContain('因新消息关闭');
   });
 });

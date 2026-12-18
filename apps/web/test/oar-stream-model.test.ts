@@ -198,6 +198,21 @@ describe('displayItemOfStreamRecord', () => {
       status: 'answered',
       answers: [{ header: '方向', choices: ['小步落地'], text: null }],
     });
+
+    const cancelled = displayItemOfStreamRecord(
+      record('question', {
+        requestId: 'q-3',
+        question: '是否继续？',
+        cancelKind: 'superseded_by_message',
+        cancelReason: 'closed by message',
+      }),
+    );
+    expect(cancelled).toMatchObject({
+      kind: 'question',
+      status: 'cancelled',
+      cancelKind: 'superseded_by_message',
+      cancelReason: 'closed by message',
+    });
   });
 
   it('maps approvals and usage counters into structured fields', () => {

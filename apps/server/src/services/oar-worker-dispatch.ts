@@ -4143,7 +4143,7 @@ export async function relayOarWorkerInput(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionId,
       ASK_CLOSED_BY_MESSAGE_REASON,
-      { includeParked: true, parkedOnly: true },
+      { includeParked: true, parkedOnly: true, cancelKind: 'superseded_by_message' },
     );
   }
   const existing = getFollowup(deps.db, sessionId, clientMessageId);
