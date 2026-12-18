@@ -9,7 +9,7 @@ import {
   discoverShellEnvironment,
   SHELL_ENV_RESOLVED_VAR,
   sanitizeWorkerEnvironment,
-} from './shell-env.js';
+} from '../src/node/shell-env.js';
 
 function applyOarOverlay(
   base: Readonly<Record<string, string | undefined>>,
@@ -108,6 +108,19 @@ describe('shell-env (backed by upstream shell-env)', () => {
     expect(second).toBe(false);
   });
 
+  test.each([
+    ['win32', 'C:\\bin;C:\\cairn-overlay-old\\bin;D:\\tools', 'C:\\bin;D:\\tools'],
+    ['linux', '/bin:/tmp/cairn-overlay-old/bin:/opt/tools', '/bin:/opt/tools'],
+    ['darwin', '/bin:/tmp/cairn-overlay-old/bin:/opt/tools', '/bin:/opt/tools'],
+  ] as const)(
+    'strips stale paths before skipping login on %s',
+    async (platform, PATH, expected) => {
+      const env = { PATH, [SHELL_ENV_RESOLVED_VAR]: '1' };
+      expect(await applyLoginShellEnv({ platform, env })).toBe(false);
+      expect(env.PATH).toBe(expected);
+    },
+  );
+
   test('applyShellEnvironment replaces case-insensitive PATH keys on win32', () => {
     const winEnv: NodeJS.ProcessEnv = { Path: 'C:\\Windows\\System32' };
     applyShellEnvironment(winEnv, { PATH: 'C:\\tools;C:\\Windows\\System32' }, 'win32');
@@ -160,7 +173,6 @@ describe('sanitizeWorkerEnvironment', () => {
     expect('OAR_SUBAGENT_DEPTH' in overlay).toBe(false);
     expect('SSH_AUTH_SOCK' in overlay).toBe(false);
 
-    // Real subprocess verification: stripped keys vanish while OAR_SUBAGENT_DEPTH & SSH_AUTH_SOCK survive
     const childEnv = applyOarOverlay(hostEnv, overlay);
     const spawned = spawnSync(
       process.execPath,
