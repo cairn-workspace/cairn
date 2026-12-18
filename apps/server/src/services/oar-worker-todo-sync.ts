@@ -314,7 +314,7 @@ export function surfaceWorkerSessionAttachments(
     sessionIds: readonly string[];
     teamId: string;
     projectId: string | null;
-    threadId: string;
+    threadId: string | (() => string);
   },
 ): SurfacedSessionAttachments {
   const creatorValues = args.sessionIds.filter(Boolean).map((sid) => `oar-session:${sid}`);
@@ -330,10 +330,11 @@ export function surfaceWorkerSessionAttachments(
     .orderBy(asc(attachment.createdAt))
     .all();
   if (rows.length === 0) return { deliverables: [], latestCreatedAt: null };
+  const threadId = typeof args.threadId === 'function' ? args.threadId() : args.threadId;
   if (deps.store !== undefined) {
     grantThreadCoordinatorAttachments(
       { db: deps.db, store: deps.store, teamId: args.teamId },
-      args.threadId,
+      threadId,
       rows.map((att) => att.id),
     );
   }
@@ -342,7 +343,7 @@ export function surfaceWorkerSessionAttachments(
     .from(chiefMessage)
     .where(
       and(
-        eq(chiefMessage.threadId, args.threadId),
+        eq(chiefMessage.threadId, threadId),
         inArray(
           chiefMessage.id,
           rows.map((att) => `worker-attach-${att.id}`),
@@ -359,14 +360,14 @@ export function surfaceWorkerSessionAttachments(
     const safeName = att.fileName.replace(/[[\]\r\n]/g, ' ');
     const stored = upsertChiefMessage(deps.db, {
       id: `worker-attach-${att.id}`,
-      threadId: args.threadId,
+      threadId,
       projectId: args.projectId,
       role: 'assistant',
       content: formatAttachmentToken(safeName, att.storageKey),
       createdAt,
     });
     latestCreatedAt = Math.max(latestCreatedAt ?? 0, stored.createdAt);
-    deps.convHub?.publishMessage(args.threadId, stored);
+    deps.convHub?.publishMessage(threadId, stored);
   }
   return { deliverables: freshRows, latestCreatedAt };
 }
@@ -379,7 +380,7 @@ export function surfaceWorkerDeliverables(
     sessionId?: string;
     sessionIds?: readonly string[];
     record: TodoRecord;
-    threadId: string;
+    threadId: string | (() => string);
   },
 ): SurfacedDeliverable[] {
   const sessionIds = [
@@ -406,11 +407,15 @@ export function parkOarWorkerTodoForQuestion(
   if (record === null || record.archivedAt !== null || record.phase === 'closed') {
     return record;
   }
-  const threadId = wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
+  let threadId: string | null = null;
+  const resolveThreadId = () => {
+    threadId ??= wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
+    return threadId;
+  };
   surfaceWorkerDeliverables(deps, {
     sessionId: sessionRow.id,
     record,
-    threadId,
+    threadId: resolveThreadId,
   });
   if (record.phase === 'needs_input' || !canTransitionPhase(record.phase, 'needs_input')) {
     return record;
@@ -420,7 +425,7 @@ export function parkOarWorkerTodoForQuestion(
     record.id,
     'needs_input',
     { lastRunAt: nowMs() },
-    { silentNotification: true, silentSettleThreadId: threadId },
+    { silentNotification: true, silentSettleThreadId: resolveThreadId() },
   );
   return getTodo(deps, record.id);
 }
@@ -633,7 +638,7 @@ export function settleOarWorkerTodoStopped(
     surfaceWorkerDeliverables(deps, {
       sessionId: sessionRow.id,
       record,
-      threadId: wakeThreadOf(deps, record, sess?.parentChiefThreadId),
+      threadId: () => wakeThreadOf(deps, record, sess?.parentChiefThreadId),
     });
   }
   if (row.phase === 'todo' || isEndedPhase(row.phase)) return getTodo(deps, row.id);
