@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { type OarRuntimeSession, OarWorkerControl } from '../src/adapter.js';
 import {
   OarWorkerLifecycle,
   type WorkerLifecycleClock,
@@ -206,5 +207,74 @@ describe('OAR session lifecycle', () => {
     await restoredWarm.whenSettled();
     expect(restoredWarm.phase).toBe('disposed');
     expect(warmDisposeCalls()).toBe(1);
+  });
+
+  test('does not emit unhandledRejection on keepalive expiry, disposed-restore cleanup, or stopClosed failures while preserving rejection for awaiters', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const fake = createFakeClock();
+      const lifecycle1 = new OarWorkerLifecycle({
+        sessionId: 'session-keepalive-reject',
+        handle: {
+          nativeSessionId: 'native-k',
+          async dispose() {
+            throw new Error('dispose ipc broken');
+          },
+        },
+        keepaliveTtlMs: 100,
+        clock: fake.clock,
+      });
+      lifecycle1.enterWarmIdle();
+      fake.advance(100);
+
+      const lifecycle2 = new OarWorkerLifecycle({
+        sessionId: 'session-disposed-reject',
+        handle: createHandle('native-r').handle,
+        initialState: 'disposed',
+        cleanupDescendants: async () => {
+          throw new Error('reaper failed');
+        },
+      });
+
+      const makeSession = (id: string): OarRuntimeSession => ({
+        id,
+        rawEvents: () => () => {},
+        prompt: async () => ({ kind: 'accepted' }),
+        deliver: async () => ({
+          landed: 'prompted',
+          inputId: 'in-1',
+          result: { kind: 'accepted' },
+        }),
+        abort: async () => {
+          throw new Error('abort ipc dead');
+        },
+        dispose: async () => {
+          throw new Error('dispose ipc dead');
+        },
+      });
+
+      const attachedControl = new OarWorkerControl();
+      attachedControl.attach(makeSession('native-c1'));
+      attachedControl.stopClosed();
+
+      const deferredControl = new OarWorkerControl();
+      deferredControl.stopClosed();
+      deferredControl.attach(makeSession('native-c2'));
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      expect(unhandled).toEqual([]);
+      await expect(lifecycle1.whenSettled()).rejects.toThrow('dispose ipc broken');
+      await expect(lifecycle1.drain()).rejects.toThrow('dispose ipc broken');
+      await expect(lifecycle2.whenSettled()).rejects.toThrow('reaper failed');
+      await expect(attachedControl.abort()).rejects.toThrow('abort ipc dead');
+      await expect(deferredControl.dispose()).rejects.toThrow('dispose ipc dead');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 });
