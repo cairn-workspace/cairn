@@ -4,9 +4,22 @@ import {
   installNetworkGuard,
   takeUnstubbedNetworkCalls,
 } from '../../../scripts/test-network-guard.mjs';
-import { cleanupTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 
 installNetworkGuard({ suite: 'daemon' });
+const isolatedUserHome = makeTestTempDir('cairn-daemon-user-home-');
+for (const key of ['HOME', 'USERPROFILE']) process.env[key] = isolatedUserHome;
+for (const key of [
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+  'CODEBUDDY_CONFIG_DIR',
+  'GEMINI_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_STATE_HOME',
+]) {
+  delete process.env[key];
+}
 process.env.CAIRN_AGENT_IMPORT_HOME = fileURLToPath(new URL('./no-agent-config', import.meta.url));
 
 afterEach(() => {
