@@ -16,9 +16,9 @@ it('a manager under test with a fake vendor home never reads outside its temp di
   const mgr = new RunnerAccountsManager({ home });
   await mgr.snapshot();
 
-  expect(homedir().startsWith(tmpdir())).toBe(true);
-  for (const key of ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CODEX_HOME']) {
-    const value = process.env[key];
-    if (value !== undefined) expect(value.startsWith(tmpdir())).toBe(true);
+  expect(homedir()).toContain('cairn-daemon-user-home-');
+  expect(process.env.USERPROFILE).toBe(homedir());
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CODEBUDDY_CONFIG_DIR', 'XDG_DATA_HOME']) {
+    expect(process.env[key]).toBeUndefined();
   }
 });
