@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { conversationOf, sidePanelOpen, storedPaneShown } from '../src/board/app-sidebar.js';
+import {
+  conversationOf,
+  leaveProjectTarget,
+  sidePanelOpen,
+  storedPaneShown,
+} from '../src/board/app-sidebar.js';
 import {
   conversationPanelKey,
   resetSidePanelStoreForTest,
@@ -50,5 +55,30 @@ describe('sidebar side-panel check', () => {
     sidePanelStore.openPane(conversationPanelKey(null), 'tasks');
     sidePanelStore.collapse();
     expect(openHere('')).toBe(false);
+  });
+});
+
+describe('leaveProjectTarget', () => {
+  it('strips project and conversation params when archiving the open project', () => {
+    expect(
+      leaveProjectTarget(
+        '?project=proj-a&chat=1&task=task-1&pane=tasks&tab=running&thread=th-1&artifact=a-1&memories=1&memoryId=m-1',
+        'proj-a',
+      ),
+    ).toEqual({ pathname: '/app', search: '' });
+  });
+
+  it('keeps global fixture params while leaving the archived project', () => {
+    expect(
+      leaveProjectTarget(
+        '?scenario=home-c&sim=1&project=proj-a&chat=1&task=task-1&pane=tasks',
+        'proj-a',
+      ),
+    ).toEqual({ pathname: '/app', search: '?scenario=home-c&sim=1' });
+  });
+
+  it('returns null when another project or Coordinator is open', () => {
+    expect(leaveProjectTarget('?project=proj-b&chat=1&pane=tasks', 'proj-a')).toBeNull();
+    expect(leaveProjectTarget('?pane=tasks', 'proj-a')).toBeNull();
   });
 });

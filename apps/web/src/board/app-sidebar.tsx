@@ -44,6 +44,7 @@ import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
 import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
+import { coordinatorSearch } from './open-composer.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import {
   BoardSidebar,
@@ -63,6 +64,14 @@ export const SIDEBAR_STORAGE_KEY = 'cairn.sidebar-collapsed';
 
 export function conversationOf(search: string): string {
   return conversationPanelKey(new URLSearchParams(search).get('project'));
+}
+
+export function leaveProjectTarget(
+  search: string,
+  projectId: string,
+): { pathname: '/app'; search: string } | null {
+  if (new URLSearchParams(search).get('project') !== projectId) return null;
+  return { pathname: '/app', search: coordinatorSearch(search) };
 }
 
 export function storedPaneShown(conversation: string): boolean {
@@ -252,10 +261,8 @@ export const AppSidebar = memo(function AppSidebar({
   const editFixture = (id: string, patch: Partial<SidebarProject>) =>
     setFixtureEdits((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   const leaveIfOpen = (id: string) => {
-    const params = new URLSearchParams(locationSearch);
-    if (params.get('project') !== id) return;
-    params.delete('project');
-    navigate({ pathname: '/app', search: `?${params}` });
+    const target = leaveProjectTarget(locationSearch, id);
+    if (target !== null) navigate(target);
   };
   const nameOf = (id: string) => projects?.find((project) => project.id === id)?.name;
   const inGroup = (group: string) => (projects ?? []).filter((project) => project.group === group);
