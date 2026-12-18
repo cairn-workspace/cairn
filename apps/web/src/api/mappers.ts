@@ -86,6 +86,7 @@ import {
 import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
+import { isStartingOwnerTurn, outageMachinesOf } from './chief-turn-state.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
   quota: '主模型 {from} 额度用完，这轮改用 {to}',
@@ -1596,6 +1597,13 @@ export function mapChief(
   const collected =
     active === null ? null : collectChiefStream(opts.messages, pendingIds, { opening });
   const chiefStream: ChiefStreamItem[] = collected === null ? [] : [...collected.items];
+  const startingOwnerTurn = isStartingOwnerTurn({
+    running,
+    active,
+    outage: env.outage,
+    eventTurn: collected?.eventTurn === true,
+    stream: chiefStream,
+  });
   const trailingTools = collected?.trailingTools ?? [];
   let waitingTurn: ChiefContent['waitingTurn'];
   if (running && collected?.eventTurn !== true) {
@@ -1665,19 +1673,7 @@ export function mapChief(
           running: active.activeRun != null,
           runningStepId: opts.activity?.stepId ?? null,
         });
-  const outageMachines =
-    env.outage?.reason === 'runner-offline'
-      ? [
-          ...new Set(
-            opts.threads.flatMap((thread) =>
-              thread.turnQueue?.blocked?.kind === 'machine-offline' &&
-              thread.turnQueue.waitingFor != null
-                ? [thread.turnQueue.waitingFor.name]
-                : [],
-            ),
-          ),
-        ]
-      : [];
+  const outageMachines = outageMachinesOf(env.outage, opts.threads);
   return {
     bound,
     ...(bound && env.agentActor
@@ -1709,7 +1705,7 @@ export function mapChief(
         ? { runningTool: active.activeRun.tool.toolName }
         : {}),
     ...(waitingTurn !== undefined ? { waitingTurn } : {}),
-    ...(active?.turnRunning === false ? { noRunningTurn: true } : {}),
+    ...(active?.turnRunning === false && !startingOwnerTurn ? { noRunningTurn: true } : {}),
     ...(active?.waitingRerun != null ? { waitingRerun: true } : {}),
     ...(opts.draft !== undefined ? { draft: opts.draft } : {}),
     ...(env.outage != null ? { outage: env.outage } : {}),

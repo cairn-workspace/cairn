@@ -252,9 +252,12 @@ function syncScrollerMinHeight(
   );
   if (!Number.isFinite(declaredHeight) || declaredHeight <= 0) return null;
   const actualHeight = Math.ceil(el.getBoundingClientRect().height);
+  const marginTop = Number.parseFloat(el.style.marginTop || '0');
+  const occupiedHeight = actualHeight + (Number.isFinite(marginTop) ? marginTop : 0);
   const currentMin = Number.parseFloat(scroller.style.getPropertyValue('min-height'));
   const maxSafeMin = declaredHeight + Math.max(0, clientHeight - 200);
   if (el.childElementCount > 0 && actualHeight > declaredHeight) {
+    scroller.style.removeProperty('max-height');
     const nextMin = Math.min(actualHeight, maxSafeMin);
     if (nextMin > declaredHeight) {
       if (currentMin !== nextMin) {
@@ -263,14 +266,33 @@ function syncScrollerMinHeight(
     } else if (Number.isFinite(currentMin) && currentMin > 0) {
       scroller.style.removeProperty('min-height');
     }
-  } else if (
-    Number.isFinite(currentMin) &&
-    currentMin > 0 &&
-    (allowShrink || el.childElementCount === 0 || declaredHeight >= currentMin)
-  ) {
-    scroller.style.removeProperty('min-height');
+  } else {
+    if (
+      Number.isFinite(currentMin) &&
+      currentMin > 0 &&
+      (allowShrink || el.childElementCount === 0 || declaredHeight >= currentMin)
+    ) {
+      scroller.style.removeProperty('min-height');
+    }
+    const currentMax = Number.parseFloat(scroller.style.getPropertyValue('max-height'));
+    const shrinkDelta = declaredHeight - occupiedHeight;
+    const atBottom = el.style.paddingBottom === '' || el.style.paddingBottom === '0px';
+    if (el.childElementCount > 0 && atBottom && shrinkDelta > 0 && shrinkDelta <= 128) {
+      if (currentMax !== occupiedHeight) {
+        scroller.style.setProperty('max-height', `${occupiedHeight}px`);
+      }
+    } else if (Number.isFinite(currentMax) && currentMax > 0) {
+      scroller.style.removeProperty('max-height');
+    }
   }
   return declaredHeight;
+}
+
+function clearScrollerHeightClamp(el: HTMLDivElement | null): void {
+  const scroller = el?.parentElement?.parentElement;
+  if (scroller == null || !scroller.hasAttribute('data-virtuoso-scroller')) return;
+  scroller.style.removeProperty('min-height');
+  scroller.style.removeProperty('max-height');
 }
 
 const VirtuosoScroller = forwardRef<HTMLDivElement, ScrollerProps & { context?: ListContext }>(
@@ -519,6 +541,7 @@ export function VirtuosoStream({
     if (focusIndex !== null) {
       pinBottomRef.current = false;
       justPinnedRef.current = false;
+      clearScrollerHeightClamp(listElementRef.current);
     } else if (
       previous.followOutput &&
       !followOutput &&
@@ -527,6 +550,7 @@ export function VirtuosoStream({
     ) {
       pinBottomRef.current = false;
       justPinnedRef.current = false;
+      clearScrollerHeightClamp(listElementRef.current);
     } else if (!previous.followOutput && followOutput && initialScroll === 'bottom') {
       pinBottomRef.current = true;
       justPinnedRef.current = true;
@@ -878,6 +902,7 @@ export function VirtuosoStream({
         pinBottomRef.current = false;
         userLeftBottomRef.current = true;
         settledRef.current = true;
+        clearScrollerHeightClamp(listElementRef.current);
         wheelUpGuardRef.current.arm(scrollParent.scrollTop);
         setInitialJumpDone(true);
       } else if (event.deltaY > 0) {
@@ -890,6 +915,7 @@ export function VirtuosoStream({
       pinBottomRef.current = false;
       userLeftBottomRef.current = true;
       settledRef.current = true;
+      clearScrollerHeightClamp(listElementRef.current);
       setInitialJumpDone(true);
     };
     const onScroll = () => {
@@ -957,6 +983,7 @@ export function VirtuosoStream({
             pendingHeightBounceSnapRef.current = false;
             pinBottomRef.current = false;
             userLeftBottomRef.current = true;
+            clearScrollerHeightClamp(listElementRef.current);
           }
         }
         if (
@@ -1185,6 +1212,7 @@ export function VirtuosoStream({
         snapToBottom();
       }
     } else {
+      clearScrollerHeightClamp(listElementRef.current);
       alignAnchor();
     }
   }, [scrollParent, snapToBottom, alignAnchor, recordObservedScrollHeight]);

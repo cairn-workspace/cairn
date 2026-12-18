@@ -214,6 +214,7 @@ const BackgroundPageHost = memo(function BackgroundPageHost({
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const prevPageLocationRef = useRef<Location | null>(null);
+  const prevSendingKeysRef = useRef<Set<string>>(new Set());
   const mountedRouteRef = useRef(false);
   const tree = useMemo(() => {
     let routed: ReactNode = (
@@ -288,18 +289,32 @@ const BackgroundPageHost = memo(function BackgroundPageHost({
       prevPageLocationRef.current !== null && prevPageLocationRef.current !== pageLocation;
     const isFirstRealRoute = !mountedRouteRef.current;
     prevPageLocationRef.current = pageLocation;
+    const nextSendingKeys = new Set<string>();
+    for (const item of chiefRootApi.surface.chiefData.stream ?? []) {
+      if (item.kind === 'user' && item.delivery === 'sending' && item.outboxKey !== undefined) {
+        nextSendingKeys.add(item.outboxKey);
+      }
+    }
+    let hasNewSending = false;
+    for (const key of nextSendingKeys) {
+      if (!prevSendingKeysRef.current.has(key)) {
+        hasNewSending = true;
+        break;
+      }
+    }
+    prevSendingKeysRef.current = nextSendingKeys;
     if (pageLocation.pathname !== '/') {
       mountedRouteRef.current = true;
     }
     const nextRoot = entry.root;
-    if (isInitialMount || isFirstRealRoute || !locationChanged) {
+    if (isInitialMount || isFirstRealRoute || (!locationChanged && !hasNewSending)) {
       startTransition(() => {
         nextRoot.render(tree);
       });
     } else {
       nextRoot.render(tree);
     }
-  }, [tree, pageLocation]);
+  }, [tree, pageLocation, chiefRootApi]);
 
   useLayoutEffect(() => {
     const hostEl = hostRef.current;
