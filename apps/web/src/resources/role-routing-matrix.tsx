@@ -9,7 +9,6 @@ import {
 } from '../api/model-routing.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
-import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -43,9 +42,6 @@ export function RoleRoutingMatrix({
   const rows = buildRoleMatrixRows({ settings, targets, options });
   return (
     <section data-testid="routing-section" className={cn('flex min-w-0 flex-col gap-2', className)}>
-      <div className="flex min-w-0 items-baseline justify-between gap-3 px-1">
-        <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('总管用的模型')}</h3>
-      </div>
       <div
         data-testid="role-routing-matrix"
         className="divide-y divide-border-subtle overflow-hidden rounded-(--radius-card) bg-card shadow-(--e1)"
