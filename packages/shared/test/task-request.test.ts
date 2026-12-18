@@ -340,6 +340,36 @@ describe('ownerWordsOfWorkerPrompt', () => {
     const unterminated = '[Forwarded verbatim from the owner]\n> 半截';
     expect(ownerWordsOfWorkerPrompt(unterminated)).toBe(unterminated);
   });
+
+  it('strips legacy [Owner attachments from this message] header while keeping attachment tokens', () => {
+    const steeredWithMarkdownTokens =
+      '请检查这两张截图\n\n[Owner attachments from this message]\n![pasted-image-1.png](attachment:t1/img1.png)\n![pasted-image-2.png](attachment:t1/img2.png)';
+    expect(ownerWordsOfWorkerPrompt(steeredWithMarkdownTokens)).toBe(
+      '请检查这两张截图\n\n![pasted-image-1.png](attachment:t1/img1.png)\n![pasted-image-2.png](attachment:t1/img2.png)',
+    );
+
+    const steeredWithBareToken =
+      '看看这张图\n\n[Owner attachments from this message]\nattachment:att123';
+    expect(ownerWordsOfWorkerPrompt(steeredWithBareToken)).toBe('看看这张图\n\nattachment:att123');
+  });
+
+  it('keeps literal user mentions of [Owner attachments from this message] when no attachment lines follow', () => {
+    const inlineQuestion =
+      '然后这个 [Owner attachments from this message]，这个是什么东西啊？没看懂。';
+    expect(ownerWordsOfWorkerPrompt(inlineQuestion)).toBe(inlineQuestion);
+
+    const standaloneLiteral = '[Owner attachments from this message]\n这里并没有附带图片';
+    expect(ownerWordsOfWorkerPrompt(standaloneLiteral)).toBe(standaloneLiteral);
+  });
+
+  it('strips injected Coordinator briefing and context blocks from fallback worker prompts', () => {
+    const fallbackPrompt =
+      "请修复悬停浮卡组件\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\napps/web/src/detail/segments.tsx\n[End of Coordinator briefing]";
+    expect(ownerWordsOfWorkerPrompt(fallbackPrompt)).toBe('请修复悬停浮卡组件');
+
+    const unterminatedBriefing = '请修复悬停浮卡组件\n\n[Briefing from the Coordinator: unclosed';
+    expect(ownerWordsOfWorkerPrompt(unterminatedBriefing)).toBe(unterminatedBriefing);
+  });
 });
 
 describe('classifyDifficulty', () => {

@@ -291,4 +291,62 @@ describe('a Markdown task link names the task by its title (C15)', () => {
     );
     expect(spaced).not.toContain('data-slot="task-mention-cluster"');
   });
+
+  test('bare todo:<id> tokens in prose render as task mention chips while preserving inline code, fences, and adjacent schemes', () => {
+    const opaqueId = 'WsGWbL4zXMM99uxLmfCvj';
+    const glances = new Map<string, TodoGlance>([
+      [opaqueId, { phase: 'building', seq: 18, title: '排查派发过程图标不一致' }],
+      ['t-internal', { phase: 'building', seq: 19, title: '内部研究任务', internal: true }],
+    ]);
+
+    const linked = page(
+      createElement(ChatMarkdown, {
+        text: `主修复已由 todo:${opaqueId} 同步排查。`,
+      }),
+      glances,
+    );
+    expect(linked).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/);
+    expect(linked).toMatch(/<span [^>]*data-glyph="working"/);
+    expect(plain(linked)).toBe('主修复已由 排查派发过程图标不一致执行中 同步排查。');
+
+    const withPunct = page(
+      createElement(ChatMarkdown, { text: `见 todo:${opaqueId}。` }),
+      glances,
+    );
+    expect(withPunct).toMatch(
+      /<span[^>]*data-slot="task-mention-cluster"[^>]*>.*?data-slot="task-mention".*?<span[^>]*>。<\/span><\/span>/s,
+    );
+
+    const boldBare = page(
+      createElement(ChatMarkdown, { text: `由 **todo:${opaqueId}** 负责` }),
+      glances,
+    );
+    expect(boldBare).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/);
+
+    for (const gl of [null, new Map<string, TodoGlance>()]) {
+      const unknownOpaque = page(
+        createElement(ChatMarkdown, { text: `主修复已由 todo:${opaqueId} 同步排查。` }),
+        gl,
+      );
+      expect(unknownOpaque).toMatch(
+        /<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/,
+      );
+      expect(plain(unknownOpaque)).toBe('主修复已由 任务 同步排查。');
+    }
+
+    const negativeCases = [
+      `\`todo:${opaqueId}\``,
+      `\`\`\`\ntodo:${opaqueId}\n\`\`\``,
+      `todos:${opaqueId}`,
+      `my-todo:${opaqueId}`,
+      `https://example.com/todo:${opaqueId}`,
+      'todo:',
+      'todo:done',
+      'todo:t-internal',
+    ];
+    for (const text of negativeCases) {
+      const markup = page(createElement(ChatMarkdown, { text }), glances);
+      expect(markup, text).not.toContain('data-slot="task-mention"');
+    }
+  });
 });

@@ -29,6 +29,7 @@ import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js'
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { toast, toastError } from '../components/ui/toaster.js';
+import type { TodoGlance } from '../detail/segments.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
@@ -73,11 +74,13 @@ export function workerChiefStream(
       switch (item.kind) {
         case 'user': {
           const clientMessageId = clientMessageIdOf(item.payload);
+          const content = item.markdown || item.text;
           return [
             {
               kind: 'user',
               id: item.id,
-              text: item.markdown || item.text,
+              text: content,
+              markdown: content,
               createdAt,
               ...(clientMessageId !== undefined ? { outboxKey: clientMessageId } : {}),
             },
@@ -219,6 +222,7 @@ export function useWorkerSends(
             (entry): ChiefStreamItem => ({
               kind: 'user',
               text: entry.text,
+              markdown: entry.text,
               outboxKey: entry.key,
               createdAt: entry.createdAt,
               ...(entry.state === 'sent' ? {} : { delivery: entry.state }),
@@ -294,6 +298,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
   endedEmpty?: ReactNode;
+  todoGlances?: ReadonlyMap<string, TodoGlance> | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -315,6 +320,7 @@ export function WorkerConversation({
   onOpenHelper,
   onStopHelper,
   endedEmpty = null,
+  todoGlances,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -375,6 +381,7 @@ export function WorkerConversation({
       onOpenHelper={onOpenHelper}
       onStopHelper={onStopHelper}
       endedEmpty={endedEmpty}
+      todoGlances={todoGlances}
     />
   );
 }
@@ -395,6 +402,7 @@ export function WorkerConversationView({
   onOpenHelper,
   onStopHelper,
   endedEmpty = null,
+  todoGlances,
 }: {
   sessionId: string;
   draftScope: string;
@@ -411,6 +419,7 @@ export function WorkerConversationView({
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
   onStopHelper?: ((helperId: string) => void) | undefined;
   endedEmpty?: ReactNode;
+  todoGlances?: ReadonlyMap<string, TodoGlance> | undefined;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -599,6 +608,7 @@ export function WorkerConversationView({
         stepStreamStatus={badge}
         streamKey={`worker:${sessionId}`}
         chief={chief}
+        {...(todoGlances !== undefined ? { todoGlances } : {})}
         composerFacts={composerFacts}
         mentionGroups={mentionGroups}
         onSend={steerUnsupported ? undefined : sends.send}

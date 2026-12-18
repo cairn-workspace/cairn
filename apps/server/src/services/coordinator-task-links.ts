@@ -18,6 +18,8 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 const HTML_TAG_AT =
   /<(?:https?:\/\/[^\s<>]+|\/[A-Za-z][A-Za-z0-9-]*\s*|[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'=<>`\n]+))?)*\s*\/?)>/y;
 const BARE_URL_AT = /https?:\/\/[\x21-\x27\x2a-\x3b\x3d\x3f-\x7e]+/y;
+const BARE_TODO_AT = /todo:([A-Za-z0-9_-]+)/y;
+const BARE_TODO_BEFORE_BLOCKER = /[A-Za-z0-9_/:.-]/;
 
 const DELIMITER_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['**「', '」**'],
@@ -276,6 +278,22 @@ function rewriteNonFencedChunk(
         proseStart = pos;
         continue;
       }
+    } else if (
+      ch === 't' &&
+      chunk.startsWith('todo:', pos) &&
+      (pos === 0 || !BARE_TODO_BEFORE_BLOCKER.test(chunk[pos - 1] ?? ''))
+    ) {
+      BARE_TODO_AT.lastIndex = pos;
+      const bareTodo = BARE_TODO_AT.exec(chunk);
+      const todoId = bareTodo?.[1];
+      const known = todoId !== undefined ? byId.get(todoId) : undefined;
+      if (bareTodo !== null && known !== undefined) {
+        flushProse(pos);
+        out += taskLink(known.id, known.title);
+        pos += bareTodo[0].length;
+        proseStart = pos;
+        continue;
+      }
     }
     pos += 1;
   }
@@ -293,7 +311,9 @@ export function normalizeCoordinatorTaskLinks(
   if (byId.size === 0) return text;
   const present = unique.filter((item) => text.includes(item.title));
   const hasRawIdLink = [...byId.keys()].some((id) => text.includes(`](${id})`));
-  if (present.length === 0 && !hasRawIdLink) return text;
+  const hasBareTodoRef =
+    text.includes('todo:') && [...byId.keys()].some((id) => text.includes(`todo:${id}`));
+  if (present.length === 0 && !hasRawIdLink && !hasBareTodoRef) return text;
 
   const matcher = compileProseMatcher(present);
   const parts = text.split(/(\r?\n)/);

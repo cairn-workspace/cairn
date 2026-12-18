@@ -67,6 +67,16 @@ describe('displayItemOfStreamRecord', () => {
     });
   });
 
+  it('strips legacy [Owner attachments from this message] marker while keeping forwarded attachment tokens', () => {
+    const steered =
+      '请排查这个问题\n\n[Owner attachments from this message]\n![shot.png](attachment:t1/s1.png)';
+    expect(displayItemOfStreamRecord(record('user', { text: steered }))).toMatchObject({
+      kind: 'user',
+      text: '请排查这个问题\n\n![shot.png](attachment:t1/s1.png)',
+      markdown: '请排查这个问题\n\n![shot.png](attachment:t1/s1.png)',
+    });
+  });
+
   it('maps tool calls with name, input, output, and an inferred terminal status', () => {
     const input = { path: 'README.md' };
     const output = { content: 'README 已读取' };

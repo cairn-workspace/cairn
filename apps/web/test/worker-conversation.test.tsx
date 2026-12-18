@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
 import {
   type ChiefDisclosure,
   discloseSteps,
@@ -221,12 +222,67 @@ describe('a task conversation is the Coordinator conversation at the steps discl
   test('the owner message and the reply are the Coordinator bubbles', () => {
     const [sent, , reply] = rowsAt('steps');
     if (sent === undefined || reply === undefined) throw new Error('expected rows');
+    expect(sent.item).toMatchObject({
+      kind: 'user',
+      text: '新建 hello.txt',
+      markdown: '新建 hello.txt',
+    });
     const sentHtml = rowHtml(sent.item);
     expect(sentHtml).toContain('data-testid="chief-bubble"');
     expect(sentHtml).toContain('新建 hello.txt');
     const replyHtml = rowHtml(reply.item);
     expect(replyHtml).toContain('data-testid="chief-reply"');
     expect(replyHtml).toContain('已创建 hello.txt');
+  });
+
+  test('legacy steered worker user record hides [Owner attachments from this message], surfaces attachment tiles, and renders bare todo:<id> as a task chip', () => {
+    const linkedId = 'WsGWbL4zXMM99uxLmfCvj';
+    const steeredItem = itemOf(
+      'user',
+      {
+        event: 'user_message',
+        input:
+          `主修复已由 todo:${linkedId} 同步排查。\n\n` +
+          '[Owner attachments from this message]\n' +
+          '![pasted-image-1.png](attachment:t1/img1.png)\n' +
+          '![pasted-image-2.png](attachment:t1/img2.png)',
+      },
+      1,
+    );
+    const todoGlances = new Map<string, TodoGlance>([
+      [linkedId, { phase: 'building', seq: 12, title: '排查派发过程图标不一致' }],
+    ]);
+    const rows = workerChiefStream([steeredItem], null);
+    const [row] = discloseSteps(
+      groupThreadEvents(rows.map((item, i) => ({ item, i }))),
+      'steps',
+    );
+    if (row === undefined) throw new Error('expected steered user row');
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
+          children: createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(TodoGlanceContext.Provider, {
+                value: todoGlances,
+                children: createElement(MessageScrollerProvider, {
+                  children: createElement(MessageScroller, {
+                    children: createElement(ChiefStreamRow, { item: row.item }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(html).not.toContain('[Owner attachments from this message]');
+    expect(html.match(/data-testid="chief-sent-attachment"/g)).toHaveLength(2);
+    expect(html).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/);
+    expect(html).toContain('排查派发过程图标不一致');
+    expect(html).toContain('执行中');
   });
 
   test('at the steps level the worker steps between them fold into one closed trace', () => {
@@ -831,7 +887,7 @@ describe('a follow-up to a worker', () => {
     await act(async () => probe.current()?.send('继续运行'));
     expect(sendInput).toHaveBeenCalledWith('继续运行');
     expect(probe.current()?.rows).toMatchObject([
-      { kind: 'user', text: '继续运行', delivery: 'sending' },
+      { kind: 'user', text: '继续运行', markdown: '继续运行', delivery: 'sending' },
     ]);
     await act(async () => resolve());
     expect(probe.current()?.rows).toHaveLength(1);

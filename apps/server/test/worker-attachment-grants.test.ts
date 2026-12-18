@@ -346,6 +346,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
 
     const inputEvent = events.find((ev) => ev.type === 'oar.worker.input');
     expect(String(inputEvent?.text ?? '')).toContain(`![live.png](attachment:${currentKey})`);
+    expect(String(inputEvent?.text ?? '')).not.toContain('[Owner attachments from this message]');
     expect(String(inputEvent?.text ?? '')).not.toContain(earlierKey);
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'current-att-002')).status).toBe(
       200,
@@ -769,5 +770,86 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect(
       (await readWorkerAttachment(s, runner.token, sessionId, 'future-queued-att')).status,
     ).toBe(403);
+  });
+
+  test('steer_task skips attachments already granted to the worker session and forwards only new ones without bracketed header', async () => {
+    const s = bootServer();
+    const runner = seedMachine(s, 'mac-steer-dedupe');
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, runner.id, (ev) => {
+      events.push(ev as Record<string, unknown>);
+    });
+    const projectId = seedProject(s, 'cairn');
+    const { sessionId, todoId } = seedWorkerWithTodo(s, { machineId: runner.id, projectId });
+    const threadId = 'chief-thread-steer-dedupe';
+    seedThread(s, threadId);
+
+    const firstKey = seedImageAttachment(s, 'dedupe-att-001', 'first.png');
+    const secondKey = seedImageAttachment(s, 'dedupe-att-002', 'second.png');
+    const now = nowMs();
+
+    s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: 'msg-dedupe-1',
+          threadId,
+          role: 'user',
+          origin: 'user',
+          content: `![first.png](attachment:${firstKey})\n先修第一处`,
+          createdAt: now,
+        },
+        {
+          id: 'msg-dedupe-2',
+          threadId,
+          role: 'user',
+          origin: 'user',
+          content: `![second.png](attachment:${secondKey})\n再补第二处`,
+          createdAt: now + 50,
+        },
+      ])
+      .run();
+
+    const steerFirst = coordinatorTool(s, 'steer_task', {
+      threadId,
+      turnOwnerMessageIds: () => ['msg-dedupe-1'],
+    });
+    await steerFirst({
+      todoId,
+      text: '先看第一张截图',
+    });
+
+    const firstInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
+    expect(String(firstInput?.text ?? '')).toContain(`![first.png](attachment:${firstKey})`);
+    expect(String(firstInput?.text ?? '')).not.toContain('[Owner attachments from this message]');
+
+    const steerSameAgain = coordinatorTool(s, 'steer_task', {
+      threadId,
+      turnOwnerMessageIds: () => ['msg-dedupe-1'],
+    });
+    await steerSameAgain({
+      todoId,
+      text: '同一轮追问，不带新图',
+    });
+
+    const secondInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
+    expect(String(secondInput?.text ?? '')).toBe('同一轮追问，不带新图');
+
+    const steerWithNew = coordinatorTool(s, 'steer_task', {
+      threadId,
+      turnOwnerMessageIds: () => ['msg-dedupe-1', 'msg-dedupe-2'],
+    });
+    await steerWithNew({
+      todoId,
+      text: '老板新发了一张图',
+    });
+
+    const thirdInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
+    expect(String(thirdInput?.text ?? '')).not.toContain(firstKey);
+    expect(String(thirdInput?.text ?? '')).toContain(`![second.png](attachment:${secondKey})`);
+    expect(String(thirdInput?.text ?? '')).not.toContain('[Owner attachments from this message]');
+    expect((await readWorkerAttachment(s, runner.token, sessionId, 'dedupe-att-002')).status).toBe(
+      200,
+    );
   });
 });
