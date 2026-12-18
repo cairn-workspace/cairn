@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { setDrawerOpen } from '../board/narrow-drawer.js';
 import {
   consumeBootSearchShortcut,
   hasBlockingLayer,
@@ -39,5 +40,8 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
       setOpen((value) => !value);
     }
   }, [keys]);
+  useEffect(() => {
+    if (open) setDrawerOpen(false);
+  }, [open]);
   return { open, setOpen, query, setQuery };
 }
