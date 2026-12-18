@@ -1,13 +1,13 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, type Mock, test, vi } from 'vitest';
 import { returnFocusAfterUnmount } from '../src/hooks/focus-return.js';
 
 interface FakeEl {
   isConnected: boolean;
-  focus: ReturnType<typeof vi.fn>;
+  focus: Mock<(options?: FocusOptions) => void>;
 }
 
 function el(isConnected = true): FakeEl {
-  return { isConnected, focus: vi.fn() };
+  return { isConnected, focus: vi.fn<(options?: FocusOptions) => void>() };
 }
 
 function stage(active: unknown) {
@@ -22,21 +22,21 @@ describe('returnFocusAfterUnmount', () => {
   test('focus that fell to the page goes back to the trigger', () => {
     const trigger = el();
     stage('body');
-    returnFocusAfterUnmount(() => trigger as unknown as HTMLElement);
+    returnFocusAfterUnmount(() => trigger);
     expect(trigger.focus).toHaveBeenCalledOnce();
   });
 
   test('focus that already moved to another control stays there', () => {
     const trigger = el();
     stage(el());
-    returnFocusAfterUnmount(() => trigger as unknown as HTMLElement);
+    returnFocusAfterUnmount(() => trigger);
     expect(trigger.focus).not.toHaveBeenCalled();
   });
 
   test('a trigger that is gone is not focused', () => {
     const trigger = el(false);
     stage('body');
-    returnFocusAfterUnmount(() => trigger as unknown as HTMLElement);
+    returnFocusAfterUnmount(() => trigger);
     expect(trigger.focus).not.toHaveBeenCalled();
   });
 });

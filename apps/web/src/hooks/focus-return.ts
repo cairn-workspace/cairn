@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 
-type Target = () => HTMLElement | null;
+interface Focusable {
+  isConnected: boolean;
+  focus(options?: FocusOptions): void;
+}
+
+type Target = () => Focusable | null;
 
 function pointerDriven(): boolean {
   return document.documentElement.dataset.pointerFocus !== undefined;
@@ -11,7 +16,7 @@ function focusDropped(): boolean {
   return focused === null || focused === document.body;
 }
 
-function focusIfDropped(...candidates: readonly (HTMLElement | null)[]): void {
+function focusIfDropped(...candidates: readonly (Focusable | null)[]): void {
   if (!focusDropped()) return;
   const target = candidates.find((el) => el?.isConnected === true);
   target?.focus({ preventScroll: true });
