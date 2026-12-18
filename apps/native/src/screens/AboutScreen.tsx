@@ -1,5 +1,6 @@
 import { Text, View } from 'nsh';
-import { updateView } from '../shell/state.js';
+import { copyFor, updateLine } from '../shell/copy.js';
+import { lang, updateView } from '../shell/state.js';
 import { NSH_VERSION, shellVersion } from '../shell/version.js';
 import { color } from '../theme/theme.js';
 
@@ -15,7 +16,7 @@ export function AboutScreen() {
         style={{ fontSize: 13, color: color('ink2') }}
       >{`${shellVersion()} · NSH ${NSH_VERSION}`}</Text>
       <Text testID="about-update" style={{ fontSize: 13, color: color('ink2') }}>
-        {updateView().status}
+        {updateLine(updateView(), copyFor(lang()))}
       </Text>
     </View>
   );

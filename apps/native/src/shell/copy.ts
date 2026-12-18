@@ -1,3 +1,5 @@
+import type { UpdateView } from './state.js';
+
 export type Lang = 'en' | 'zh';
 
 const en = {
@@ -6,6 +8,9 @@ const en = {
   checkUpdates: 'Check for Updates…',
   checking: 'Checking for Updates…',
   upToDate: 'Cairn is up to date',
+  updateDownloading: 'Downloading update',
+  updateInstalling: 'Installing update…',
+  updateFailed: 'Couldn’t check for updates. Try again later.',
   updateAvailable: 'Update available',
   restartToUpdate: 'Restart to Update',
   changeHost: 'Change Host…',
@@ -48,6 +53,9 @@ const zh: { [K in keyof typeof en]: string } = {
   checkUpdates: '检查更新…',
   checking: '正在检查更新…',
   upToDate: 'Cairn 已是最新版本',
+  updateDownloading: '正在下载更新',
+  updateInstalling: '正在安装更新…',
+  updateFailed: '暂时无法检查更新，请稍后再试',
   updateAvailable: '有可用更新',
   restartToUpdate: '重启并更新',
   changeHost: '更换主机…',
@@ -92,4 +100,25 @@ export function copyFor(lang: Lang): Copy {
 
 export function langOf(tag: string | null | undefined): Lang {
   return tag?.toLowerCase().startsWith('zh') === true ? 'zh' : 'en';
+}
+
+export function updateLine(view: UpdateView, copy: Copy): string {
+  switch (view.status) {
+    case 'idle':
+      return '';
+    case 'checking':
+      return copy.checking;
+    case 'current':
+      return copy.upToDate;
+    case 'available':
+      return `${copy.updateAvailable} ${view.version}`;
+    case 'downloading':
+      return `${copy.updateDownloading} ${view.version} · ${Math.round(view.percent)}%`;
+    case 'ready':
+      return `${copy.restartToUpdate} ${view.version}`;
+    case 'installing':
+      return copy.updateInstalling;
+    case 'error':
+      return copy.updateFailed;
+  }
 }

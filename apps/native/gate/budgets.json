@@ -1,0 +1,9 @@
+{
+  "ceilings": {
+    "frame.mainMaxMs": 32,
+    "js.commitMaxMs": 32,
+    "gc.longestMs": 16,
+    "memory.mb": 250,
+    "flicker.remountTotal": 2
+  }
+}

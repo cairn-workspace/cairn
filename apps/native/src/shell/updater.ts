@@ -5,7 +5,7 @@ import { emitToPage } from '../webhost/ref.js';
 import { type UpdateView, updateView } from './state.js';
 
 export const DEFAULT_FEED =
-  'https://github.com/xiechimon/cairn/releases/download/desktop-preview/nsh-latest.json';
+  'https://github.com/xiechimon/cairn/releases/download/desktop-native/latest.json';
 
 const CHECK_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;

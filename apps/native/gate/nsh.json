@@ -1,0 +1,15 @@
+{
+  "name": "Cairn Gate",
+  "id": "com.xiechimon.cairn.gate",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "GateApp.tsx",
+  "window": { "defaultSize": { "width": 1280, "height": 820 }, "title": "Cairn Gate" },
+  "capabilities": {
+    "windows": true,
+    "process": {
+      "env": ["CAIRN_NATIVE_GATE", "CAIRN_NATIVE_FIXTURE", "CAIRN_NATIVE_GATE_FAULT"]
+    }
+  },
+  "macos": { "infoPlist": { "LSMinimumSystemVersion": "14.0" } }
+}

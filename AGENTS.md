@@ -8,6 +8,7 @@
 | `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
 | `apps/tauri/` | Tauri 2 desktop shell and native integration only | — |
+| `apps/native/` | NSH desktop shell: tray, menus, hosts, updater, web view host, native screens | `apps/native/AGENTS.md` |
 | `packages/shared/` | Cross-package types and utilities | — |
 | `workers/` | Small edge workers used by the product | — |
 | `integration/` | Cross-process integration tests | — |

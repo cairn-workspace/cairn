@@ -1,7 +1,7 @@
-import process from 'process';
-import { List, Text, View, cleanup, computed, mount, signal } from 'nsh';
+import { cleanup, computed, effect, List, mount, signal, Text, View } from 'nsh';
 import { Input } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import process from 'process';
 import longReply from '../../web/perf/fixtures/long-reply.json';
 import thinkReply from '../../web/perf/fixtures/think-reply.json';
 import toolsHeavy from '../../web/perf/fixtures/tools-heavy.json';
@@ -78,6 +78,7 @@ function Typing() {
   );
 }
 
+const streaming = computed(() => thinking() !== '' || reply() !== '');
 const footerKey = computed(() => (fault === 'remount' ? streamTick() : 0));
 
 function busyWait(ms: number): void {
@@ -106,7 +107,6 @@ function apply(ev: TimelineEvent['ev']): void {
     case 'text_delta':
       reply.set(reply() + String(ev.text));
       streamTick.set(streamTick() + 1);
-      if (fault === 'block') busyWait(40);
       break;
     default:
       break;
@@ -116,17 +116,30 @@ function apply(ev: TimelineEvent['ev']): void {
 function Footer() {
   return (
     <View>
-      {typing() ? <Typing /> : null}
-      {thinking() !== '' || reply() !== '' ? <StreamRow /> : null}
+      <If when={typing()}>
+        <Typing />
+      </If>
+      <If when={streaming()}>
+        <StreamRow />
+      </If>
     </View>
   );
 }
 
 function Gate() {
+  if (fault === 'block') {
+    effect(() => {
+      streamTick();
+      busyWait(40);
+    });
+  }
   console.error(`gate-start fixture=${fixtureName} fault=${fault}`);
   for (const entry of fixture.timeline) setTimeout(() => apply(entry.ev), entry.t);
   const last = fixture.timeline[fixture.timeline.length - 1]?.t ?? 0;
-  setTimeout(() => console.error(`gate-done remounts=${remounts} rows=${rows().length}`), last + 1500);
+  setTimeout(
+    () => console.error(`gate-done remounts=${remounts} rows=${rows().length}`),
+    last + 1500,
+  );
   return (
     <View testID="gate" style={{ flex: 1, backgroundColor: color('canvas') }}>
       <List
@@ -143,7 +156,11 @@ function Gate() {
         {(row) => <MessageRow row={row} />}
       </List>
       <View style={{ padding: 10 }}>
-        <Input testID="composer" placeholder="Message" style={{ height: 32, fontSize: 14, color: color('ink') }} />
+        <Input
+          testID="composer"
+          placeholder="Message"
+          style={{ height: 32, fontSize: 14, color: color('ink') }}
+        />
       </View>
     </View>
   );

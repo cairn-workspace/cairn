@@ -24,6 +24,12 @@ export function hasCode(paths) {
   return paths.length === 0 || paths.some((path) => !DOC_ONLY.test(path));
 }
 
+const NATIVE_GATE_PATHS = /^(apps\/native\/|apps\/web\/perf\/(fixtures\/|budgets\.json))/;
+
+export function needsNativeGate(paths) {
+  return paths.some((path) => NATIVE_GATE_PATHS.test(path));
+}
+
 export function prepushPlan(paths, mode = 'local') {
   const steps = [
     ['node', 'scripts/ops/secret-scan.mjs'],
@@ -49,6 +55,9 @@ export function prepushPlan(paths, mode = 'local') {
       'pnpm --filter @xiechimon/cairn db:generate && { [ ! -d apps/server/drizzle ] || { git add -N apps/server/drizzle && git diff --exit-code apps/server/drizzle; }; }',
     ],
   );
+  if (mode === 'local' && needsNativeGate(paths)) {
+    steps.push(['scripts/ops/mini-run.sh', '--', 'bash', 'apps/native/gate/run.sh']);
+  }
   return steps;
 }
 

@@ -8,7 +8,8 @@ set -euo pipefail
 #           the .secret), OUT_DIR, BASE_URL
 # Optional: TAURI_SIGNING_KEY (path to the minisign secret key; adds a Tauri manifest),
 #           TEST_APP_ID (throwaway builds: other bundle id and its own data folder),
-#           ALLOW_HTTP=1 (loopback test feeds only)
+#           ALLOW_HTTP=1 (loopback test feeds only), PREBUILT_RUNNER=1 (skip the 3 minute own-runner
+#           build; the archive is larger)
 
 : "${VERSION:?}" "${NSH_UPDATE_PUBLIC_KEY:?}" "${NSH_UPDATE_SECRET_KEY:?}" "${OUT_DIR:?}" "${BASE_URL:?}"
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,23 +36,22 @@ PY
 
 PACK="$STAMPED/pack"
 mkdir -p "$PACK" "$OUT_DIR"
-(cd "$STAMPED/app" && nsh package src/App.tsx --target macos --sign - -o "$PACK")
+NSH_PATH="$PATH"
+[ "${PREBUILT_RUNNER:-}" = 1 ] && NSH_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/.cargo/bin' | paste -sd: -)"
+(cd "$STAMPED/app" && PATH="$NSH_PATH" nsh package src/App.tsx --target macos --sign - -o "$PACK")
 
 ARCHIVE="Cairn-$VERSION-macos-aarch64.tar.gz"
 APP="$PACK/Cairn.app"
-cat > "$APP/Contents/MacOS/cairn-tauri" <<'SHIM'
-#!/bin/sh
-exec "$(dirname "$0")/Cairn" "$@"
-SHIM
-chmod +x "$APP/Contents/MacOS/cairn-tauri"
+ln -s Cairn "$APP/Contents/MacOS/cairn-tauri"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
-(cd "$PACK" && tar -czf "$OUT_DIR/$ARCHIVE" Cairn.app)
+(cd "$PACK" && COPYFILE_DISABLE=1 tar -czf "$OUT_DIR/$ARCHIVE" Cairn.app)
 cp -R "$APP" "$OUT_DIR/Cairn.app"
 
 (cd "$STAMPED/app" && nsh update-manifest "$OUT_DIR/$ARCHIVE" --key "$NSH_UPDATE_SECRET_KEY" --base-url "$BASE_URL" -o "$OUT_DIR")
-mv "$OUT_DIR/latest.json" "$OUT_DIR/nsh-latest.json"
-[ -f "$OUT_DIR/latest.json.sig" ] && mv "$OUT_DIR/latest.json.sig" "$OUT_DIR/nsh-latest.json.sig"
+mkdir -p "$OUT_DIR/nsh"
+mv "$OUT_DIR/latest.json" "$OUT_DIR/nsh/latest.json"
+mv "$OUT_DIR/latest.json.sig" "$OUT_DIR/nsh/latest.json.sig"
 
 if [ -n "${TAURI_SIGNING_KEY:-}" ]; then
   cargo tauri signer sign -f "$TAURI_SIGNING_KEY" -p "${TAURI_SIGNING_KEY_PASSWORD:-}" "$OUT_DIR/$ARCHIVE" >/dev/null
