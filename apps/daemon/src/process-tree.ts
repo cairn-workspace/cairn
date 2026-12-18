@@ -148,27 +148,20 @@ export class ProcessTree {
     }
   }
 
-  private anyKnownAlive(): boolean {
-    const exists = (pid: number) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-      }
-    };
-    return exists(-this.rootPid) || [...this.members].some(exists);
-  }
-
   async snapshot(): Promise<void> {
     await this.collect(false);
   }
 
   async kill(): Promise<void> {
-    await this.collect(true);
+    const initial = await this.collect(true);
+    if (!initial.some((row) => !row.zombie)) return;
     this.signalAll('SIGTERM');
     const graceEnds = Date.now() + this.graceMs;
-    while (Date.now() < graceEnds && this.anyKnownAlive()) await sleep(POLL_MS);
+    while (Date.now() < graceEnds) {
+      await sleep(POLL_MS);
+      const live = await this.collect(false);
+      if (!live.some((row) => !row.zombie)) return;
+    }
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const live = await this.collect(true);
       if (!live.some((row) => !row.zombie)) return;
