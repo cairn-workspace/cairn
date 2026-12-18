@@ -428,6 +428,7 @@ interface ChiefStreamRowProps {
   onWithdraw?: ((messageId: string, text: string) => void) | undefined;
   unsentActions?: UnsentActions | undefined;
   entering?: boolean;
+  animateStatusEnter?: boolean;
   joinsPrev?: boolean;
   joinsNext?: boolean;
   blockGap?: boolean;
@@ -948,11 +949,13 @@ function QueueWaitStreamingRow({
   joinsPrev,
   joinsNext,
   started,
+  animateStatusEnter = true,
 }: {
   item: Extract<GroupedRow['item'], { kind: 'streaming' }>;
   joinsPrev: boolean;
   joinsNext: boolean;
   started: readonly string[];
+  animateStatusEnter?: boolean;
 }) {
   const visibleStarted = useVisibleStarted(started);
   return (
@@ -973,6 +976,7 @@ function QueueWaitStreamingRow({
             label={item.label}
             labelVars={item.labelVars}
             startedAt={item.startedAt}
+            animateEnter={animateStatusEnter}
             typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
           />
         </MessageContent>
@@ -1014,13 +1018,15 @@ function LiveStreamingContent({
   started,
   liveHasText,
   onHasText,
+  animateStatusEnter = true,
 }: {
   item: Extract<GroupedRow['item'], { kind: 'streaming' }>;
   joinsPrev: boolean;
   joinsNext: boolean;
   started: readonly string[];
   liveHasText: boolean;
-  onHasText: () => void;
+  onHasText: (has: boolean) => void;
+  animateStatusEnter?: boolean;
 }) {
   const { live } = useLiveData();
   const liveStream = useContext(ChiefLiveStreamContext);
@@ -1050,8 +1056,8 @@ function LiveStreamingContent({
   const effectiveStreamingLabelVars = liveActivity?.vars ?? item.labelVars;
   const hasStreamingText = effectiveStreamingText !== undefined && effectiveStreamingText !== '';
   useLayoutEffect(() => {
-    if (hasStreamingText && !liveHasText) {
-      onHasText();
+    if (hasStreamingText !== liveHasText) {
+      onHasText(hasStreamingText);
     }
   }, [hasStreamingText, liveHasText, onHasText]);
   const whole = effectiveStreamingText ?? '';
@@ -1070,26 +1076,8 @@ function LiveStreamingContent({
     () => (unmentioned.length > 0 ? <InlineStartedTasks todoIds={unmentioned} live /> : undefined),
     [unmentioned],
   );
-  if (!hasStreamingText) {
-    return (
-      <>
-        {visibleStarted.length > 0 && (
-          <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
-            <InlineStartedTasks todoIds={visibleStarted} live standalone />
-          </MessageBubble>
-        )}
-        <LiveRow
-          variant="chief"
-          label={effectiveStreamingLabel}
-          labelVars={effectiveStreamingLabelVars}
-          startedAt={item.startedAt}
-          typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
-        />
-      </>
-    );
-  }
   const replyRun = runAttr(joinsPrev, joinsNext);
-  const bubble = (
+  const bubble = hasStreamingText ? (
     <div
       data-testid="chief-streaming-text"
       data-run={replyRun}
@@ -1107,10 +1095,16 @@ function LiveStreamingContent({
         trailing={trailingTasks}
       />
     </div>
-  );
+  ) : null;
   return (
     <>
-      {hasBody ? (
+      {!hasStreamingText ? (
+        visibleStarted.length > 0 && (
+          <MessageBubble side="coordinator" className="mb-1.5 max-w-full">
+            <InlineStartedTasks todoIds={visibleStarted} live standalone />
+          </MessageBubble>
+        )
+      ) : hasBody && bubble !== null ? (
         <MessageMeta side="coordinator" streaming actions={{ text: whole }}>
           {bubble}
         </MessageMeta>
@@ -1121,13 +1115,17 @@ function LiveStreamingContent({
           </MessageBubble>
         )
       )}
-      <div className="mt-1">
+      <div className={cn('flex', hasStreamingText && 'mt-1')}>
         <LiveRow
           variant="chief"
           label={effectiveStreamingLabel}
           labelVars={effectiveStreamingLabelVars}
           startedAt={item.startedAt}
-          typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, TYPING_JOINED_CLS)}
+          animateEnter={animateStatusEnter}
+          typingClassName={cn(
+            REPLY_BUBBLE_SKIN_CLS,
+            (hasStreamingText || joinsPrev) && TYPING_JOINED_CLS,
+          )}
         />
       </div>
     </>
@@ -1279,6 +1277,7 @@ function RobotReplyContent({
 function AssistantReplyRow({
   item,
   entering,
+  animateStatusEnter = true,
   joinsPrev,
   joinsNext,
   blockGap,
@@ -1286,6 +1285,7 @@ function AssistantReplyRow({
 }: {
   item: Extract<GroupedRow['item'], { kind: 'robot' | 'streaming' }>;
   entering: boolean;
+  animateStatusEnter?: boolean;
   joinsPrev: boolean;
   joinsNext: boolean;
   blockGap: boolean;
@@ -1296,12 +1296,12 @@ function AssistantReplyRow({
   const hadStreamedTextRef = useRef(false);
   const hasText =
     item.kind === 'streaming' && ((item.text !== undefined && item.text !== '') || liveHasText);
-  if (hasText) hadStreamedTextRef.current = true;
+  if (item.kind === 'streaming') hadStreamedTextRef.current = hasText;
   const morphRowRef = useTypingToReplyMorph(
-    item.kind === 'robot' ? 'reply' : hasText ? 'reply' : 'typing',
+    item.kind === 'robot' ? 'reply' : hasText ? 'other' : 'typing',
   );
-  const handleHasText = useCallback(() => {
-    setLiveHasText(true);
+  const handleHasText = useCallback((next: boolean) => {
+    setLiveHasText(next);
   }, []);
   const robotMarkdown =
     item.kind === 'robot'
@@ -1339,6 +1339,7 @@ function AssistantReplyRow({
               started={started}
               liveHasText={liveHasText}
               onHasText={handleHasText}
+              animateStatusEnter={animateStatusEnter}
             />
           ) : (
             <RobotReplyContent
@@ -1363,6 +1364,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   onWithdraw,
   unsentActions,
   entering = false,
+  animateStatusEnter = true,
   joinsPrev = false,
   joinsNext = false,
   blockGap = false,
@@ -1431,12 +1433,14 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         joinsPrev={joinsPrev}
         joinsNext={joinsNext}
         started={started}
+        animateStatusEnter={animateStatusEnter}
       />
     );
   return (
     <AssistantReplyRow
       item={item}
       entering={entering}
+      animateStatusEnter={animateStatusEnter}
       joinsPrev={joinsPrev}
       joinsNext={joinsNext}
       blockGap={blockGap}

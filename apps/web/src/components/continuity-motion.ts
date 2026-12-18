@@ -17,11 +17,8 @@ export interface MorphBox {
 
 const EASE_OUT_EXPO = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const FLIP_DURATION_MS = 240;
-const STAGE_ENTER_MS = 200;
 const TYPING_MORPH_MS = 240;
-const TYPING_MORPH_GHOST_MS = 110;
 const TYPING_MORPH_TEXT_MS = 180;
-const TYPING_MORPH_TEXT_DELAY_MS = 35;
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -181,60 +178,15 @@ export function animateTypingToReplyMorph(
     if (child instanceof HTMLElement && typeof child.animate === 'function') {
       child.animate(
         [
-          { opacity: 0, transform: 'translate3d(0, 4px, 0)' },
+          { opacity: 0.4, transform: 'translate3d(0, 3px, 0)' },
           { opacity: 1, transform: 'translate3d(0, 0, 0)' },
         ],
         {
           duration: TYPING_MORPH_TEXT_MS,
-          delay: TYPING_MORPH_TEXT_DELAY_MS,
           easing: EASE_OUT_EXPO,
-          fill: 'backwards',
+          fill: 'none',
         },
       );
-    }
-  }
-
-  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-    const ghost = document.createElement('span');
-    ghost.setAttribute('aria-hidden', 'true');
-    ghost.dataset.slot = 'typing-morph-ghost';
-    ghost.style.position = 'absolute';
-    ghost.style.top = '0';
-    ghost.style.left = '0';
-    ghost.style.width = `${prev.width}px`;
-    ghost.style.height = `${prev.height}px`;
-    ghost.style.display = 'inline-flex';
-    ghost.style.alignItems = 'center';
-    ghost.style.justifyContent = 'center';
-    ghost.style.gap = '4px';
-    ghost.style.pointerEvents = 'none';
-    ghost.style.zIndex = '1';
-    for (let i = 0; i < 3; i += 1) {
-      const dot = document.createElement('span');
-      dot.style.width = '6px';
-      dot.style.height = '6px';
-      dot.style.borderRadius = '9999px';
-      dot.style.background = 'var(--text-secondary)';
-      ghost.append(dot);
-    }
-    bubble.append(ghost);
-    if (typeof ghost.animate === 'function') {
-      const ghostAnim = ghost.animate(
-        [
-          { opacity: 0.78, transform: 'scale(1)' },
-          { opacity: 0, transform: 'scale(0.84)' },
-        ],
-        {
-          duration: TYPING_MORPH_GHOST_MS,
-          easing: 'ease-out',
-          fill: 'forwards',
-        },
-      );
-      const removeGhost = () => ghost.remove();
-      ghostAnim.addEventListener('finish', removeGhost, { once: true });
-      ghostAnim.addEventListener('cancel', removeGhost, { once: true });
-    } else {
-      ghost.remove();
     }
   }
 

@@ -52,8 +52,7 @@ export function LivePulse({ className }: { className?: string }) {
 
 export const TYPING_JOINED_CLS = 'rounded-es-(--radius-tile)';
 
-const TYPING_PILL =
-  'inline-flex h-9 w-fit items-center gap-2 rounded-full bg-secondary px-4 reply-enter';
+const TYPING_PILL = 'inline-flex h-9 w-fit items-center gap-2 rounded-full bg-secondary px-4';
 
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {
   const { t } = useI18n();
@@ -69,6 +68,7 @@ export interface LiveRowProps {
   startedAt?: number | null;
   quiet?: boolean;
   disclosure?: { expand: string; collapse: string } | null;
+  animateEnter?: boolean;
   typingClassName?: string;
   children?: ReactNode;
 }
@@ -80,11 +80,13 @@ export function LiveRow({
   startedAt = null,
   quiet = false,
   disclosure = null,
+  animateEnter = true,
   typingClassName,
   children,
 }: LiveRowProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const [enterClass] = useState(() => (animateEnter ? 'reply-enter' : ''));
   const secs = useLiveSeconds(variant === 'chief' ? startedAt : null);
   const labelCls = 'chat-streaming-label truncate shimmer motion-reduce:shimmer-none';
   const body = (
@@ -102,7 +104,7 @@ export function LiveRow({
         role="status"
         aria-label={labelText}
         data-testid="typing-dots"
-        className={cn(TYPING_PILL, typingClassName, 'max-w-full')}
+        className={cn(TYPING_PILL, enterClass, typingClassName, 'max-w-full')}
       >
         <LogoLoader />
         {labelText.length > 0 && (

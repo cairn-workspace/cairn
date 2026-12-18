@@ -1596,6 +1596,22 @@ export function mapChief(
   const collected =
     active === null ? null : collectChiefStream(opts.messages, pendingIds, { opening });
   const chiefStream: ChiefStreamItem[] = collected === null ? [] : [...collected.items];
+  let lastRecorded: ChiefStreamItem | undefined;
+  for (let i = chiefStream.length - 1; i >= 0; i -= 1) {
+    const candidate = chiefStream[i];
+    if (candidate !== undefined && candidate.kind !== 'task-card') {
+      lastRecorded = candidate;
+      break;
+    }
+  }
+  const startingOwnerTurn =
+    running &&
+    active?.turnRunning === false &&
+    active.turnQueue == null &&
+    active.waitingRerun == null &&
+    env.outage == null &&
+    collected?.eventTurn !== true &&
+    lastRecorded?.kind === 'user';
   const trailingTools = collected?.trailingTools ?? [];
   let waitingTurn: ChiefContent['waitingTurn'];
   if (running && collected?.eventTurn !== true) {
@@ -1709,7 +1725,7 @@ export function mapChief(
         ? { runningTool: active.activeRun.tool.toolName }
         : {}),
     ...(waitingTurn !== undefined ? { waitingTurn } : {}),
-    ...(active?.turnRunning === false ? { noRunningTurn: true } : {}),
+    ...(active?.turnRunning === false && !startingOwnerTurn ? { noRunningTurn: true } : {}),
     ...(active?.waitingRerun != null ? { waitingRerun: true } : {}),
     ...(opts.draft !== undefined ? { draft: opts.draft } : {}),
     ...(env.outage != null ? { outage: env.outage } : {}),

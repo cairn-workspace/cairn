@@ -70,10 +70,20 @@ export function workerChiefStream(
     (item): ChiefStreamItem[] => {
       const createdAt = item.at;
       switch (item.kind) {
-        case 'user':
+        case 'user': {
           // 「合并」 relays the ship instruction as the task's next input: it reads as the event, not as the owner's words.
           if (isShipInput(item.payload)) return [{ kind: 'note', id: item.id, text: '开始合并' }];
-          return [{ kind: 'user', id: item.id, text: item.markdown || item.text, createdAt }];
+          const clientMessageId = clientMessageIdOf(item.payload);
+          return [
+            {
+              kind: 'user',
+              id: item.id,
+              text: item.markdown || item.text,
+              createdAt,
+              ...(clientMessageId !== undefined ? { outboxKey: clientMessageId } : {}),
+            },
+          ];
+        }
         case 'assistant':
           return [{ kind: 'robot', id: item.id, markdown: item.markdown, seconds: '', createdAt }];
         case 'tool':
@@ -103,10 +113,15 @@ export function workerChiefStream(
 
 /** The input 「合并」 relays carries the client message id `ship-<shipId>` (server `shipClientMessageId`). */
 function isShipInput(payload: unknown): boolean {
+  const id = clientMessageIdOf(payload);
+  return id?.startsWith('ship-') ?? false;
+}
+
+function clientMessageIdOf(payload: unknown): string | undefined {
   if (typeof payload !== 'object' || payload === null || !('clientMessageId' in payload))
-    return false;
+    return undefined;
   const id = payload.clientMessageId;
-  return typeof id === 'string' && id.startsWith('ship-');
+  return typeof id === 'string' && id.length > 0 ? id : undefined;
 }
 
 interface WorkerSend {
@@ -115,10 +130,19 @@ interface WorkerSend {
   state: 'sending' | 'sent' | 'failed';
   createdAt: number;
   echoesBefore: number;
+  tailId: string | null;
 }
 
 const echoesOf = (stream: readonly ChiefStreamItem[], text: string) =>
   stream.filter((item) => item.kind === 'user' && item.text === text).length;
+
+const tailIdOf = (stream: readonly ChiefStreamItem[]): string | null => {
+  for (let i = stream.length - 1; i >= 0; i -= 1) {
+    const item = stream[i];
+    if (item !== undefined && 'id' in item && item.id !== undefined) return item.id;
+  }
+  return null;
+};
 
 /**
  * The owner's follow-ups to a worker, shown at once: `sending` until the relay answers, then a plain message until the
@@ -131,6 +155,7 @@ export function useWorkerSends(
   recorded: readonly ChiefStreamItem[],
 ): {
   rows: ChiefStreamItem[];
+  stream: ChiefStreamItem[];
   send: (text: string) => void;
   unsent: UnsentSends;
 } {
@@ -155,21 +180,58 @@ export function useWorkerSends(
     },
     [sendInput, settle],
   );
-  const rows = useMemo(() => {
-    if (sends.length === 0) return EMPTY_WORKER_SEND_ROWS;
-    const filtered = sends.filter(
-      (entry) => entry.state !== 'sent' || echoesOf(recorded, entry.text) <= entry.echoesBefore,
-    );
-    if (filtered.length === 0) return EMPTY_WORKER_SEND_ROWS;
-    return filtered.map(
-      (entry): ChiefStreamItem => ({
-        kind: 'user',
-        text: entry.text,
-        outboxKey: entry.key,
-        createdAt: entry.createdAt,
-        ...(entry.state === 'sent' ? {} : { delivery: entry.state }),
-      }),
-    );
+  const { rows, stream } = useMemo(() => {
+    if (sends.length === 0) return { rows: EMPTY_WORKER_SEND_ROWS, stream: [...recorded] };
+    const merged = [...recorded];
+    const claimedIndices = new Set<number>();
+    const matchedKeys = new Set<string>();
+    for (const entry of sends) {
+      if (entry.state === 'failed') continue;
+      const idx = merged.findIndex(
+        (item, index) =>
+          !claimedIndices.has(index) && item.kind === 'user' && item.outboxKey === entry.key,
+      );
+      if (idx >= 0) {
+        claimedIndices.add(idx);
+        matchedKeys.add(entry.key);
+      }
+    }
+    for (const entry of sends) {
+      if (entry.state === 'failed' || matchedKeys.has(entry.key)) continue;
+      const tailIdx =
+        entry.tailId !== null
+          ? merged.findIndex((item) => 'id' in item && item.id === entry.tailId)
+          : -1;
+      const startAt = tailIdx >= 0 ? tailIdx + 1 : 0;
+      const threshold = tailIdx >= 0 ? 0 : entry.echoesBefore;
+      let sameTextCount = 0;
+      for (let i = startAt; i < merged.length; i += 1) {
+        const item = merged[i];
+        if (item === undefined || item.kind !== 'user' || item.text !== entry.text) continue;
+        if (!claimedIndices.has(i) && sameTextCount >= threshold) {
+          claimedIndices.add(i);
+          matchedKeys.add(entry.key);
+          merged[i] = { ...item, outboxKey: entry.key };
+          break;
+        }
+        sameTextCount += 1;
+      }
+    }
+    const unlanded = sends.filter((entry) => !matchedKeys.has(entry.key));
+    const nextRows =
+      unlanded.length === 0
+        ? EMPTY_WORKER_SEND_ROWS
+        : unlanded.map(
+            (entry): ChiefStreamItem => ({
+              kind: 'user',
+              text: entry.text,
+              outboxKey: entry.key,
+              createdAt: entry.createdAt,
+              ...(entry.state === 'sent' ? {} : { delivery: entry.state }),
+            }),
+          );
+    const nextStream = nextRows.length === 0 ? merged : [...merged, ...nextRows];
+    return { rows: nextRows, stream: nextStream };
   }, [sends, recorded]);
   const send = useCallback(
     (text: string) => {
@@ -179,6 +241,7 @@ export function useWorkerSends(
         state: 'sending',
         createdAt: Date.now(),
         echoesBefore: echoesOf(recordedRef.current, text),
+        tailId: tailIdOf(recordedRef.current),
       };
       setSends((current) => [...current, entry]);
       deliver(entry);
@@ -191,8 +254,16 @@ export function useWorkerSends(
       retry: (key) => {
         const entry = sendsRef.current.find((candidate) => candidate.key === key);
         if (entry === undefined) return;
-        settle(key, 'sending');
-        deliver(entry);
+        const retried: WorkerSend = {
+          ...entry,
+          state: 'sending',
+          echoesBefore: echoesOf(recordedRef.current, entry.text),
+          tailId: tailIdOf(recordedRef.current),
+        };
+        setSends((current) =>
+          current.map((candidate) => (candidate.key === key ? retried : candidate)),
+        );
+        deliver(retried);
       },
       discard: (key) => {
         const entry = sendsRef.current.find((candidate) => candidate.key === key);
@@ -202,7 +273,7 @@ export function useWorkerSends(
     }),
     [deliver, settle],
   );
-  return { rows, send, unsent };
+  return { rows, stream, send, unsent };
 }
 
 export interface WorkerConversationProps extends OarWorkerStreamDependencies {
@@ -367,10 +438,7 @@ export function WorkerConversationView({
     [state.items, badge, switchNotes],
   );
   const sends = useWorkerSends(sendInput, recorded);
-  const stream = useMemo(
-    () => (sends.rows.length === 0 ? recorded : [...recorded, ...sends.rows]),
-    [recorded, sends.rows],
-  );
+  const stream = sends.stream;
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
   const subagentPaths = state.summary?.subagentPaths;
   const nativeSubagents = useMemo(() => nativeSubagentsOf(subagentPaths ?? []), [subagentPaths]);

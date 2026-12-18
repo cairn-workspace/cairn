@@ -1729,6 +1729,13 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueryData<ChiefThread[]>(threadsKey, (threads) =>
           upsertChiefThread(threads, result.thread),
         );
+        const chiefKey = ['chief', teamId, result.thread.id] as const;
+        if (qc.getQueryData(chiefKey) === undefined) {
+          const fallback = qc.getQueryData(['chief', teamId, null]);
+          if (fallback !== undefined) {
+            qc.setQueryData(chiefKey, fallback);
+          }
+        }
         cacheMessage(qc, result.thread.id, result.message);
         invalidateChiefScope(result.thread.id);
       },

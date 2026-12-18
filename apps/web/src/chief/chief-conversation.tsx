@@ -472,17 +472,21 @@ export const ChiefConversation = memo(function ChiefConversation({
   const userKeyAtSendRef = useRef<string | number | null>(null);
   const prevStreamKeyRef = useRef(streamKey);
   useEffect(() => {
-    if (prevStreamKeyRef.current === streamKey) return;
+    const prevKey = prevStreamKeyRef.current;
+    if (prevKey === streamKey) return;
     prevStreamKeyRef.current = streamKey;
+    const claimedEmptyThread = prevKey === '' && streamKey !== '';
     setReplyQuotes((cur) => (cur.length === 0 ? cur : []));
     setHighlightedSource(null);
     setPreview(null);
     setDismissedFailure(null);
     setRetryingFailure(null);
     retryingRef.current = null;
-    followSentRef.current = false;
-    userKeyAtSendRef.current = null;
-    setEnteringKey(null);
+    if (!claimedEmptyThread) {
+      followSentRef.current = false;
+      userKeyAtSendRef.current = null;
+      setEnteringKey(null);
+    }
     if (focusMessageId !== null) return;
     reader.follow();
   }, [streamKey, reader, focusMessageId]);
@@ -911,6 +915,51 @@ export const ChiefConversation = memo(function ChiefConversation({
       ),
     ] as const;
   }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure, stepStreamStatus]);
+  const currentLiveStreamingIndex = streamLayout.grouped.findIndex(
+    ({ item }) => item.kind === 'streaming' && item.blocked !== true,
+  );
+  const currentLiveRowKey =
+    currentLiveStreamingIndex >= 0 ? String(streamLayout.keys[currentLiveStreamingIndex]) : null;
+  const [turnStreamingState, setTurnStreamingState] = useState<{
+    streamKey: string;
+    firstKey: string | null;
+    claimedFromEmpty: boolean;
+  }>(() => ({ streamKey, firstKey: currentLiveRowKey, claimedFromEmpty: false }));
+  if (turnStreamingState.streamKey !== streamKey) {
+    if (
+      turnStreamingState.streamKey === '' &&
+      streamKey !== '' &&
+      turnStreamingState.firstKey !== null
+    ) {
+      setTurnStreamingState({
+        streamKey,
+        firstKey: turnStreamingState.firstKey,
+        claimedFromEmpty: true,
+      });
+    } else {
+      setTurnStreamingState({
+        streamKey,
+        firstKey: currentLiveRowKey,
+        claimedFromEmpty: false,
+      });
+    }
+  } else if (
+    currentLiveRowKey === null &&
+    chief.running !== true &&
+    turnStreamingState.firstKey !== null
+  ) {
+    setTurnStreamingState({ streamKey, firstKey: null, claimedFromEmpty: false });
+  } else if (currentLiveRowKey !== null && turnStreamingState.firstKey === null) {
+    setTurnStreamingState({
+      streamKey,
+      firstKey: currentLiveRowKey,
+      claimedFromEmpty: false,
+    });
+  }
+  const animateLiveStatusEnter =
+    currentLiveRowKey === null ||
+    (!turnStreamingState.claimedFromEmpty &&
+      (turnStreamingState.firstKey === null || currentLiveRowKey === turnStreamingState.firstKey));
   const focusStreamIndex = useMemo(() => {
     if (focusMessageId === null || focusMessageId === '') return null;
     const index = streamLayout.grouped.findIndex(
@@ -1038,6 +1087,7 @@ export const ChiefConversation = memo(function ChiefConversation({
                 entry.item.id !== undefined &&
                 arrivedReplies.has(entry.item.id))
             }
+            animateStatusEnter={entry.item.kind === 'streaming' ? animateLiveStatusEnter : true}
             onWithdraw={withdrawOnRow}
             {...(unsentActionsOnRow !== undefined ? { unsentActions: unsentActionsOnRow } : {})}
             joinsPrev={run?.joinsPrev === true}
@@ -1053,6 +1103,7 @@ export const ChiefConversation = memo(function ChiefConversation({
     },
     [
       activeEnteringKey,
+      animateLiveStatusEnter,
       arrivedReplies,
       withdrawOnRow,
       unsentActionsOnRow,

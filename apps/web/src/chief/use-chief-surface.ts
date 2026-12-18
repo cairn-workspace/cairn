@@ -220,13 +220,51 @@ export function applyLiveTextToChiefStream(
   );
 }
 
+export function applyOptimisticChiefSend(
+  chief: ChiefContent,
+  stream: ChiefStreamItem[],
+  options: {
+    connected: boolean;
+    bound: boolean;
+    hasOutage: boolean;
+    sendInFlight: boolean;
+    unlanded: readonly ChiefStreamItem[];
+  },
+): ChiefContent {
+  const blocked =
+    chief.waitingRerun === true ||
+    chief.waitingTurn !== undefined ||
+    stream.some(
+      (item) =>
+        item.kind === 'streaming' && (item.blocked === true || item.queueWait !== undefined),
+    );
+  const optimisticWorking =
+    options.connected &&
+    options.bound &&
+    !options.hasOutage &&
+    !blocked &&
+    (options.sendInFlight ||
+      options.unlanded.some((item) => item.kind === 'user' && item.delivery === 'sending'));
+  if (!optimisticWorking) return { ...chief, stream };
+  const next: ChiefContent = { ...chief, running: true, stream };
+  delete next.noRunningTurn;
+  return next;
+}
+
 export function appendOptimisticChiefStream(
   stream: readonly ChiefStreamItem[],
   unlanded: readonly ChiefStreamItem[],
-  options: { connected: boolean; bound: boolean; hasOutage: boolean; sendInFlight?: boolean },
+  options: {
+    connected: boolean;
+    bound: boolean;
+    hasOutage: boolean;
+    sendInFlight?: boolean;
+    blocked?: boolean;
+  },
 ): ChiefStreamItem[] {
   const combined = [...stream, ...unlanded];
-  if (!options.connected || !options.bound || options.hasOutage) return combined;
+  if (!options.connected || !options.bound || options.hasOutage || options.blocked === true)
+    return combined;
   const sending =
     options.sendInFlight === true ||
     unlanded.some((item) => item.kind === 'user' && item.delivery === 'sending');
@@ -594,19 +632,30 @@ export function useChiefSurface(
       channel,
       knownClientIds,
     );
-    return {
-      ...liveChief,
-      stream: appendOptimisticChiefStream(
-        keepSentKeys(liveChief.stream ?? [], chiefOutbox),
-        unlanded,
-        {
-          connected,
-          bound: liveChief.bound !== false,
-          hasOutage: liveChief.outage != null,
-          sendInFlight,
-        },
-      ),
-    };
+    const bound = liveChief.bound !== false;
+    const hasOutage = liveChief.outage != null;
+    const existingStream = keepSentKeys(liveChief.stream ?? [], chiefOutbox);
+    const blocked =
+      liveChief.waitingRerun === true ||
+      liveChief.waitingTurn !== undefined ||
+      existingStream.some(
+        (item) =>
+          item.kind === 'streaming' && (item.blocked === true || item.queueWait !== undefined),
+      );
+    const stream = appendOptimisticChiefStream(existingStream, unlanded, {
+      connected,
+      bound,
+      hasOutage,
+      sendInFlight,
+      blocked,
+    });
+    return applyOptimisticChiefSend(liveChief, stream, {
+      connected,
+      bound,
+      hasOutage,
+      sendInFlight,
+      unlanded,
+    });
   }, [
     liveChief,
     outbox,

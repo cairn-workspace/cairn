@@ -264,12 +264,19 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
   await landReply(page, history, paragraph(0));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
+  const replyRace: Row = {
+    id: 'reply-race',
+    role: 'assistant',
+    content: paragraph(1),
+    createdAt: 20_000,
+  };
+  history.push(replyRace);
   await viewport(page).evaluate(
     (node, [u, message]) => {
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
       window.__es.find((es) => es.url.includes(u))?.emit({ type: 'message', message });
     },
-    [streamUrl, { id: 'reply-race', role: 'assistant', content: paragraph(1), createdAt: 20_000 }] as const,
+    [streamUrl, replyRace] as const,
   );
   await expect(row(page, paragraph(1).trim())).toBeVisible();
   await heightSettled(page);
@@ -554,5 +561,301 @@ for (const width of [1440, 390]) {
     await expect(home(page).getByTestId('typing-dots')).toHaveCount(0);
     expect(await viewport(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await evidenceShot(page, `settled-reply-${width}.png`);
+  });
+}
+
+for (const { width, colorScheme } of [
+  { width: 1440, colorScheme: 'dark' as const },
+  { width: 390, colorScheme: 'light' as const },
+]) {
+  test(`sending stays flicker-free through POST confirmation, streaming, and seg-0 tool seal at ${width}px in ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    type ThreadShape = typeof THREAD & {
+      turnRunning?: boolean;
+      turnQueue?: unknown;
+      waitingRerun?: string | null;
+      activeRun?: { phase: string; tool?: { toolName: string } } | null;
+    };
+    const messages = historyOf(60);
+    let currentThread: ThreadShape = { ...THREAD };
+    const state = {
+      threads: [currentThread],
+      messages: [...messages],
+    };
+    let postReturned!: () => void;
+    const postDone = new Promise<void>((resolve) => {
+      postReturned = resolve;
+    });
+    await mockLive(page, state, (p, route, json) => {
+      if (p === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
+        return (async () => {
+          const body = route.request().postDataJSON() as {
+            content: string;
+            clientMessageId?: string;
+          };
+          await new Promise((resolve) => setTimeout(resolve, 140));
+          const userMsg = {
+            id: 'u-live-1',
+            role: 'user',
+            content: body.content,
+            ...(body.clientMessageId ? { clientMessageId: body.clientMessageId } : {}),
+            createdAt: 10_000,
+          };
+          state.messages = [...state.messages, userMsg];
+          currentThread = {
+            ...THREAD,
+            updatedAt: 10_000,
+            activeRun: { phase: 'chief' },
+            turnRunning: false,
+            turnQueue: null,
+            waitingRerun: null,
+          };
+          state.threads = [currentThread];
+          postReturned();
+          await json({ thread: currentThread, message: userMsg }, 201);
+        })();
+      }
+      return undefined;
+    });
+
+    await page.goto('/app');
+    await expect(row(page, 'answer 59')).toBeInViewport();
+    await expect
+      .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
+      .toBe(true);
+    const sentText = '验证发消息全过程无闪烁';
+    const input = home(page).getByTestId('chief-composer-input');
+    await expect(input).toBeVisible();
+    await input.fill(sentText);
+
+    await page.evaluate((textToSend) => {
+      type ProbeWindow = Window & {
+        __sendProbeMarkSealed?: () => void;
+        __sendProbeStop?: () => {
+          vanishedSendFrames: number;
+          idleOrQueuedFrames: number;
+          ghostCount: number;
+          replyEnterCount: number;
+          sameDotsAcrossDelta: boolean;
+          dotsBeforeDeltaSeen: boolean;
+          dotsDuringDeltaSeen: boolean;
+          activeSamples: number;
+        };
+      };
+      const host = document.querySelector('[data-testid="chief-home"]') ?? document.body;
+      let vanishedSendFrames = 0;
+      let idleOrQueuedFrames = 0;
+      let ghostCount = host.querySelectorAll('[data-slot="typing-morph-ghost"]').length;
+      let replyEnterCount = 0;
+      let started = false;
+      let sealed = false;
+      let ended = false;
+      let dotsBeforeDelta: Element | null = null;
+      let dotsDuringDelta: Element | null = null;
+      let sameDotsAcrossDelta = true;
+      let activeSamples = 0;
+      (window as ProbeWindow).__sendProbeMarkSealed = () => {
+        sealed = true;
+      };
+      const queuedOrIdlePlaceholders = new Set([
+        '给 Coordinator 发消息',
+        'Message the Coordinator',
+        '尚未开始，新消息会排在后面',
+        'New messages queue behind it',
+      ]);
+
+      const onAnimationStart = (ev: Event) => {
+        const anim = ev as AnimationEvent;
+        const target = anim.target as Element | null;
+        if (
+          anim.animationName === 'reply-enter' &&
+          target?.closest('[data-testid="typing-dots"]') !== null
+        ) {
+          replyEnterCount += 1;
+        }
+      };
+      host.addEventListener('animationstart', onAnimationStart, true);
+
+      const observer = new MutationObserver(() => {
+        const ghosts = host.querySelectorAll('[data-slot="typing-morph-ghost"]').length;
+        if (ghosts > 0) ghostCount += ghosts;
+      });
+      observer.observe(host, { childList: true, subtree: true });
+
+      let rafId = 0;
+      const tick = () => {
+        const drafts = (
+          host.querySelector('[data-testid="chief-composer-input"]')?.textContent ?? ''
+        ).trim();
+        const userMatched = Array.from(host.querySelectorAll('[data-testid="chief-msg"]')).some(
+          (node) => node.textContent?.includes(textToSend),
+        );
+        const settled = Array.from(host.querySelectorAll('[data-testid="chief-msg"]')).some((node) =>
+          node.textContent?.includes('已完成全部核查'),
+        );
+        if (!started && drafts.length === 0) started = true;
+        if (started && !ended) {
+          if (settled) {
+            ended = true;
+          } else {
+            activeSamples += 1;
+            if (!userMatched) vanishedSendFrames += 1;
+            const sendBtnCount = host.querySelectorAll('[data-testid="chief-composer-send"]').length;
+            const stopBtnCount = host.querySelectorAll('[data-testid="chief-composer-stop"]').length;
+            const ph =
+              host.querySelector('[data-testid="chief-composer-placeholder"]')?.textContent?.trim() ??
+              host.querySelector('[data-testid="chief-composer-input"]')?.getAttribute('aria-placeholder')?.trim() ??
+              '';
+            if (sendBtnCount > 0 || stopBtnCount === 0 || queuedOrIdlePlaceholders.has(ph)) {
+              idleOrQueuedFrames += 1;
+            }
+            const dotsEl = host.querySelector('[data-testid="typing-dots"]');
+            const hasStreamText = Array.from(
+              host.querySelectorAll('[data-testid="chief-streaming-text"]'),
+            ).some((node) => (node.textContent ?? '').trim().length > 0);
+            if (!sealed && dotsEl !== null && !hasStreamText) {
+              dotsBeforeDelta ??= dotsEl;
+            }
+            if (!sealed && dotsEl !== null && hasStreamText) {
+              dotsDuringDelta ??= dotsEl;
+              if (dotsBeforeDelta !== null && dotsEl !== dotsBeforeDelta) {
+                sameDotsAcrossDelta = false;
+              }
+            }
+          }
+        }
+        const ghosts = host.querySelectorAll('[data-slot="typing-morph-ghost"]').length;
+        if (ghosts > 0) ghostCount += ghosts;
+        if (!ended) rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+
+      (window as ProbeWindow).__sendProbeStop = () => {
+        ended = true;
+        cancelAnimationFrame(rafId);
+        observer.disconnect();
+        host.removeEventListener('animationstart', onAnimationStart, true);
+        return {
+          vanishedSendFrames,
+          idleOrQueuedFrames,
+          ghostCount,
+          replyEnterCount,
+          sameDotsAcrossDelta,
+          dotsBeforeDeltaSeen: dotsBeforeDelta !== null,
+          dotsDuringDeltaSeen: dotsDuringDelta !== null,
+          activeSamples,
+        };
+      };
+    }, sentText);
+
+    await input.press('Enter');
+    await postDone;
+    await page.waitForTimeout(80);
+
+    currentThread = {
+      ...THREAD,
+      updatedAt: 10_005,
+      activeRun: { phase: 'chief' },
+      turnRunning: true,
+      turnQueue: null,
+      waitingRerun: null,
+    };
+    state.threads = [currentThread];
+    await page.evaluate(() => {
+      window.__es.find((es) => !es.url.includes('/conversations/'))?.emit({ type: 'chief.updated' });
+    });
+    await emit(page, { type: 'activity', activity: { phase: 'thinking' } });
+    await page.waitForTimeout(50);
+    await emit(page, { type: 'text_delta', text: '先检查前置状态，' });
+    await expect(home(page).getByTestId('chief-streaming-text')).toContainText('先检查前置状态');
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
+
+    const seg0Msg = {
+      id: 'chief-msg-step-live-1-seg-0',
+      role: 'assistant',
+      content: '先检查前置状态，',
+      createdAt: 10_010,
+    };
+    const toolMsg = {
+      id: 't-seg0',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'call-seg0',
+          name: 'read_file',
+          arguments: { path: 'a.ts' },
+          result: { ok: true },
+          startedAt: 10_011,
+          endedAt: 10_012,
+        },
+      },
+      createdAt: 10_012,
+    };
+    await page.evaluate(() => {
+      (window as Window & { __sendProbeMarkSealed?: () => void }).__sendProbeMarkSealed?.();
+    });
+    state.messages = [...state.messages, seg0Msg, toolMsg];
+    await emit(page, { type: 'message', message: seg0Msg });
+    await emit(page, { type: 'message', message: toolMsg });
+    await emit(page, { type: 'activity', activity: { phase: 'tool', tool: 'read_file' } });
+    await page.waitForTimeout(60);
+    await emit(page, { type: 'text_delta', text: '开始汇总结论。' });
+    await expect(home(page).getByTestId('chief-streaming-text')).toContainText('开始汇总结论');
+
+    const finalMsg = {
+      id: 'a-final',
+      role: 'assistant',
+      content: '已完成全部核查。',
+      createdAt: 10_020,
+    };
+    state.messages = [...state.messages, finalMsg];
+    currentThread = {
+      ...THREAD,
+      updatedAt: 10_020,
+      activeRun: null,
+    };
+    state.threads = [currentThread];
+    await emit(page, { type: 'message', message: finalMsg });
+    await emit(page, {
+      type: 'step',
+      step: {
+        id: 'step-live-1',
+        buildId: THREAD.id,
+        kind: 'chief',
+        machineId: null,
+        createdAt: 10_000,
+        status: 'done',
+        checkpointCommit: null,
+        skillInjection: null,
+      },
+    });
+    await page.evaluate(() => {
+      window.__es.find((es) => !es.url.includes('/conversations/'))?.emit({ type: 'chief.updated' });
+    });
+
+    await expect(home(page).getByTestId('typing-dots')).toHaveCount(0);
+    await expect(
+      home(page).getByTestId('chief-msg').filter({ hasText: '已完成全部核查。' }),
+    ).toHaveCount(1);
+
+    const probe = await page.evaluate(() =>
+      (window as Window & { __sendProbeStop: () => Record<string, unknown> }).__sendProbeStop(),
+    );
+    expect(probe.activeSamples).toBeGreaterThan(3);
+    expect(probe.vanishedSendFrames).toBe(0);
+    expect(probe.idleOrQueuedFrames).toBe(0);
+    expect(probe.ghostCount).toBe(0);
+    expect(probe.dotsBeforeDeltaSeen).toBe(true);
+    expect(probe.dotsDuringDeltaSeen).toBe(true);
+    expect(probe.sameDotsAcrossDelta).toBe(true);
+    expect(probe.replyEnterCount).toBeLessThanOrEqual(1);
+    expect(await viewport(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await evidenceShot(page, `send-no-flicker-${width}-${colorScheme}.png`);
   });
 }
