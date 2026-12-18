@@ -79,8 +79,9 @@ export const taskShipSchema = z.object({
 export type TaskShip = z.infer<typeof taskShipSchema>;
 
 export const taskMergeConflictSchema = z.object({
-  state: z.enum(['detected', 'handing_back', 'stuck']),
+  state: z.enum(['handing_back', 'stuck']),
   files: z.array(z.string().min(1).max(512)).max(200),
+  behind: z.number().int().positive().optional(),
   reason: z.string().min(1).max(2000).optional(),
 });
 export type TaskMergeConflict = z.infer<typeof taskMergeConflictSchema>;

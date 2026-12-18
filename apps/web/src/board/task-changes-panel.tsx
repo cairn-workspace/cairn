@@ -220,11 +220,7 @@ function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): strin
         ? t('{count} 个改动文件 · 未能合并', { count: fileCount })
         : t('未能合并');
     case 'conflict':
-      return view.phase === 'handing_back'
-        ? t('正在接上最新主干')
-        : view.phase === 'stuck'
-          ? t('接不上最新主干')
-          : t('和主干有冲突');
+      return view.phase === 'handing_back' ? t('正在接上最新主干') : t('接不上最新主干');
   }
 }
 
@@ -237,7 +233,7 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
       ? 'bg-destructive'
       : view.state === 'shipping' || (view.state === 'conflict' && view.phase === 'handing_back')
         ? 'bg-running animate-pulse'
-        : view.state === 'ready' || view.state === 'conflict'
+        : view.state === 'ready'
           ? 'bg-(--waiting-ink)'
           : view.state === 'shipped'
             ? 'bg-(--diff-add-fg)'
@@ -311,11 +307,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
   const statusText = summarizeStatus(view, files.length, t);
   const handingBack = view.state === 'conflict' && view.phase === 'handing_back';
   const isShipping = view.state === 'shipping' || handingBack || shipPending;
-  const canShip =
-    view.state === 'ready' ||
-    view.state === 'failed' ||
-    view.state === 'shipping' ||
-    (view.state === 'conflict' && view.phase === 'stuck');
+  const canShip = view.state === 'ready' || view.state === 'failed' || view.state === 'shipping';
   const receipt = view.state === 'ready' || view.state === 'shipping' ? view.receipt : null;
   const branch =
     receipt && typeof receipt.branch === 'string' && receipt.branch.trim() !== ''
@@ -388,8 +380,6 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
             <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
           ) : view.state === 'failed' || (view.state === 'conflict' && view.phase === 'stuck') ? (
             <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
-          ) : view.state === 'conflict' && view.phase === 'detected' ? (
-            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-(--waiting-ink)" />
           ) : isShipping ? (
             <RingSpinner className="size-3.5 shrink-0" />
           ) : (
@@ -424,13 +414,11 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
               <span>
                 {isShipping
                   ? t('合并中…')
-                  : view.state === 'conflict'
-                    ? t('重新接上主干')
-                    : view.state === 'failed'
-                      ? t('重试合并')
-                      : view.custom
-                        ? t('交付')
-                        : t('合并')}
+                  : view.state === 'failed'
+                    ? t('重试合并')
+                    : view.custom
+                      ? t('交付')
+                      : t('合并')}
               </span>
             </Button>
           ) : null}
@@ -498,15 +486,22 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
             data-testid="task-changes-conflict"
             className="m-3 flex items-start gap-2 rounded-(--radius-control) bg-secondary/60 px-3 py-2 text-caption text-foreground"
           >
-            <p className="m-0 min-w-0 break-words leading-relaxed">
-              {view.phase === 'detected'
-                ? t('这个任务和主干改了同一处，稍后会自动交回给它，让它在最新主干上重做。')
-                : view.phase === 'handing_back'
+            <div className="min-w-0">
+              <p className="m-0 break-words leading-relaxed">
+                {view.phase === 'handing_back'
                   ? t('它正在最新主干上重做这些改动，重新跑检查、重新截图，完成后回到待合并。')
-                  : t('{reason}。你可以在对话里告诉它怎么处理，或重新接一次。', {
+                  : t('{reason}。到对话里告诉它怎么处理。', {
                       reason: view.reason ?? t('它没能接上最新主干'),
                     })}
-            </p>
+              </p>
+              {view.behind !== null ? (
+                <p className="m-0 mt-0.5 text-content-secondary">
+                  {t('主干比任务开工时新增了 {count} 个提交，下面是两边都改过的文件', {
+                    count: view.behind,
+                  })}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

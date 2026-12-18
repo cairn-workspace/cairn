@@ -17,6 +17,7 @@ export type TaskShipView =
       phase: TaskMergeConflict['state'];
       target: string | null;
       files: readonly string[];
+      behind: number | null;
       reason: string | null;
     };
 
@@ -71,6 +72,7 @@ export function taskShipView(input: {
       phase: conflict.state,
       target: project.baseBranch ?? null,
       files: conflict.files,
+      behind: conflict.behind ?? null,
       reason: conflict.reason ?? null,
     };
   const custom = (project.shipInstruction ?? '').trim() !== '';

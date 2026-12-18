@@ -103,9 +103,6 @@ function headStatusOf(
   if (todo.mergeConflict?.state === 'stuck') {
     return { tone: 'failed', label: '接不上最新主干' };
   }
-  if (todo.mergeConflict?.state === 'detected') {
-    return { tone: 'confirm', label: '和主干有冲突' };
-  }
   const ended = (end: TodoRecord['phase']) => {
     const { tone, word } = taskStatus(end);
     return { tone, label: word };

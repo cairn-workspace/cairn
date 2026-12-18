@@ -21,8 +21,6 @@ export function mergeConflictPhrase(
   const conflict = todo.mergeConflict;
   if (conflict == null) return null;
   switch (conflict.state) {
-    case 'detected':
-      return { key: '和主干有冲突，稍后自动接上最新主干' };
     case 'handing_back':
       return { key: '正在接上最新主干' };
     case 'stuck': {

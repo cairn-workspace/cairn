@@ -256,17 +256,9 @@ export const SERVER_TEXT = {
     zh: '任务「{task}」：合并没有完成，合并步被停止。',
     en: 'Task "{task}": the merge did not finish because the merge step was stopped.',
   },
-  merge_conflict_handback_notice: {
-    zh: '任务「{task}」和主干有冲突，已交回它在最新主干上重做，完成后会回到待合并。',
-    en: 'Task "{task}" conflicts with main. It is handed back to redo its change on the latest main and returns to waiting to merge when done.',
-  },
-  merge_conflict_resolved_notice: {
-    zh: '任务「{task}」已接上最新主干，重新截了图，等你合并。',
-    en: 'Task "{task}" caught up with the latest main and re-took its screenshots. It is waiting for you to merge.',
-  },
   merge_conflict_stuck_notice: {
-    zh: '任务「{task}」接不上最新主干：{reason}。到任务里看一下。',
-    en: 'Task "{task}" could not catch up with the latest main: {reason}. Take a look in the task.',
+    zh: '任务「{task}」接不上最新主干：{reason}。到任务里告诉它怎么处理。',
+    en: 'Task "{task}" could not catch up with the latest main: {reason}. Tell it what to do in the task.',
   },
   merge_failed_notice: {
     zh: '任务「{task}」：合并没有成功：{detail}',
