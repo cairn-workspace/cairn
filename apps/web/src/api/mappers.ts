@@ -1480,6 +1480,20 @@ function computeChiefStream(
       });
       continue;
     }
+    if (m.role === 'assistant' && m.id.startsWith('worker-attach-')) {
+      const visible = visibleChiefMessageText(m);
+      if (visible !== null) {
+        items.push({
+          kind: 'robot',
+          markdown: visible.text,
+          seconds: '',
+          id: m.id,
+          createdAt: m.createdAt,
+          ...rowProject(m),
+        });
+      }
+      continue;
+    }
     if (eventTurn && m.role === 'assistant') continue;
     const rawText = textOfContent(m.content).trim();
     if (rawText === '') {

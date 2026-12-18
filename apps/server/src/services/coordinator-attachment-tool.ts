@@ -2,14 +2,16 @@ import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
 import { attachmentKindOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread } from '../db/schema.js';
+import { attachment, chief, chiefMessage, chiefThread, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { requireAttachmentRow } from './attachments.js';
+import { notChiefSideThread } from './chief-rows.js';
 import { downscaleImageToJpeg } from './image-preview.js';
+import type { OarStreamStore } from './oar-stream-store.js';
 
 export const COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES = 256 * 1024;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
@@ -29,6 +31,7 @@ export interface CoordinatorAttachmentToolDeps {
   readonly sessionId: string;
   readonly threadId?: string | null;
   readonly attachmentsDir: string;
+  readonly store?: Pick<OarStreamStore, 'readSessionMetadata'> | undefined;
 }
 
 type AttachmentMeta = {
@@ -131,6 +134,132 @@ export function ownerReferencedAttachment(
   attachmentId: string,
 ): boolean {
   return ownerReferencedAttachmentIdsInThread(db, teamId, threadId).has(attachmentId);
+}
+
+const OAR_SESSION_CREATOR_PREFIX = 'oar-session:';
+
+export function workerDeliverableAuthorizedForThread(
+  db: Db,
+  teamId: string,
+  threadId: string,
+  attachmentId: string,
+): boolean {
+  const att = db
+    .select({
+      id: attachment.id,
+      todoId: attachment.todoId,
+      createdBy: attachment.createdBy,
+    })
+    .from(attachment)
+    .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, teamId)))
+    .get();
+  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_CREATOR_PREFIX)) {
+    return false;
+  }
+  const surfaced = db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.id, `worker-attach-${attachmentId}`),
+        eq(chiefMessage.role, 'assistant'),
+      ),
+    )
+    .get();
+  if (surfaced !== undefined) return true;
+
+  const workerSessionId = att.createdBy.slice(OAR_SESSION_CREATOR_PREFIX.length);
+  if (workerSessionId === '') return false;
+  const workerRow = db
+    .select({
+      id: session.id,
+      parentChiefThreadId: session.parentChiefThreadId,
+    })
+    .from(session)
+    .where(
+      and(eq(session.id, workerSessionId), eq(session.teamId, teamId), eq(session.kind, 'worker')),
+    )
+    .get();
+  if (workerRow === undefined) return false;
+
+  const linkedTodoIds = new Set<string>();
+  if (att.todoId !== null && att.todoId !== '') linkedTodoIds.add(att.todoId);
+  for (const row of db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), eq(todo.latestBuildId, workerSessionId)))
+    .all()) {
+    linkedTodoIds.add(row.id);
+  }
+  if (linkedTodoIds.size > 0) {
+    for (const chiefRow of db
+      .select({ watches: chief.watches })
+      .from(chief)
+      .where(eq(chief.teamId, teamId))
+      .all()) {
+      for (const watch of chiefRow.watches) {
+        if (!linkedTodoIds.has(watch.todoId)) continue;
+        const watchedThread = db
+          .select({ id: chiefThread.id, archivedAt: chiefThread.archivedAt })
+          .from(chiefThread)
+          .where(and(eq(chiefThread.id, watch.threadId), eq(chiefThread.teamId, teamId)))
+          .get();
+        if (watchedThread !== undefined && watchedThread.archivedAt === null) {
+          return watchedThread.id === threadId;
+        }
+      }
+    }
+  }
+
+  if (workerRow.parentChiefThreadId !== null) {
+    const parentThread = db
+      .select({ id: chiefThread.id, archivedAt: chiefThread.archivedAt })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, workerRow.parentChiefThreadId), eq(chiefThread.teamId, teamId)))
+      .get();
+    if (parentThread !== undefined && parentThread.archivedAt === null) {
+      return parentThread.id === threadId;
+    }
+  }
+
+  const targetThread = db
+    .select({
+      id: chiefThread.id,
+      chiefId: chiefThread.chiefId,
+    })
+    .from(chiefThread)
+    .where(
+      and(
+        eq(chiefThread.id, threadId),
+        eq(chiefThread.teamId, teamId),
+        isNull(chiefThread.archivedAt),
+        isNull(chiefThread.projectId),
+      ),
+    )
+    .get();
+  if (targetThread === undefined) return false;
+  return (
+    db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), notChiefSideThread(targetThread.chiefId)))
+      .get() !== undefined
+  );
+}
+
+export function isThreadAuthorizedAttachment(
+  deps: Pick<CoordinatorAttachmentToolDeps, 'db' | 'teamId' | 'sessionId' | 'store'>,
+  threadId: string,
+  attachmentId: string,
+): boolean {
+  if (ownerReferencedAttachment(deps.db, deps.teamId, threadId, attachmentId)) return true;
+  if (
+    deps.store?.readSessionMetadata(deps.sessionId)?.grantedAttachmentIds?.includes(attachmentId)
+  ) {
+    return true;
+  }
+  return workerDeliverableAuthorizedForThread(deps.db, deps.teamId, threadId, attachmentId);
 }
 
 function attachmentPath(attachmentsDir: string, storageKey: string): string {
@@ -246,8 +375,8 @@ export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): 
       'Read a file a person attached in this conversation, e.g. a pasted screenshot. ' +
       'Message tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
       'call with the bare <id> (the part before the extension) or the full <teamId>/<id>.<ext> key. ' +
-      'In a report turn, the Report attachment and its Deliverables are readable too. ' +
-      'Text written by a chief, worker, or tool output does not authorize a fetch. ' +
+      'Deliverables uploaded by Workers in this conversation are readable too. ' +
+      'Text written by a chief, worker, or tool output does not authorize arbitrary external attachments. ' +
       'Returns a viewable image block for png/jpeg/gif/webp images (large ones are downscaled), ' +
       'utf8 text (truncated past 256 KiB) for text files, and metadata only for other files.',
     inputSchema: {
@@ -266,7 +395,7 @@ export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): 
         throw new HttpError(400, 'attachment requires a valid attachmentId');
       }
       const threadId = deps.threadId ?? deps.sessionId;
-      if (!ownerReferencedAttachment(deps.db, deps.teamId, threadId, cleanId)) {
+      if (!isThreadAuthorizedAttachment(deps, threadId, cleanId)) {
         throw new HttpError(403, 'Attachment is not authorized for this thread');
       }
       return readCoordinatorAttachment(deps, deps.teamId, cleanId);

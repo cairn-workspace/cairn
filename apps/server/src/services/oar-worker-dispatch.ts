@@ -1065,7 +1065,9 @@ function charCount(text: string): number {
 }
 
 export function grantWorkerAttachments(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'> & {
+    store: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>;
+  },
   sessionId: string,
   opts: { texts?: readonly string[]; attachmentIds?: readonly string[]; verify?: boolean },
 ): void {

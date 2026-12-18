@@ -23,6 +23,7 @@ import {
   gitReceiptHasChanges,
   OAR_WORKER_RESULT_MAX_CHARS,
   reconcileOpeningWorkerSessions,
+  settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar-worker-todo-sync.js';
 import { ensureResearchProject } from '../src/services/projects.js';
@@ -2274,6 +2275,218 @@ describe('a finished worker lands in the section that matches what the owner doe
     });
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
       'building',
+    );
+  });
+
+  test('non-completed terminal statuses (rate_limited, failed, interrupted, disposed) and stopped workers surface attach_file HTML reports and grant Coordinator session access', async () => {
+    for (const terminalStatus of ['rate_limited', 'failed', 'interrupted', 'disposed'] as const) {
+      const s = bootServer({ authToken: `owner-token-${terminalStatus}` });
+      disposables.push(() => s.dispose());
+      insertMachine(s, { name: `sync-deliverable-${terminalStatus}` });
+      const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+      const research = ensureResearchProject(s.db, s.team.id);
+      const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+      const now = Date.now();
+      s.db
+        .insert(chiefThread)
+        .values({
+          id: THREAD_ID,
+          chiefId: chiefRow.id,
+          userId: s.user.id,
+          teamId: s.team.id,
+          title: 'Coordinator',
+          sessionRuntime: 'pi',
+          sessionId: '',
+          sessionOpenedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      const coordSession = await store.createSessionIfAbsent({
+        teamId: s.team.id,
+        kind: 'coordinator',
+        runtime: 'pi',
+        parentChiefThreadId: THREAD_ID,
+        dispatchClientMessageId: THREAD_ID,
+      });
+
+      const workerSession = (
+        await store.createSessionIfAbsent({
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'pi',
+          parentChiefThreadId: THREAD_ID,
+        })
+      ).session;
+      const todoId = `todo-deliverable-${terminalStatus}`;
+      s.db
+        .insert(todoTable)
+        .values({
+          id: todoId,
+          teamId: s.team.id,
+          projectId: research.id,
+          title: `Render report (${terminalStatus})`,
+          spec: 'Make HTML acceptance report',
+          phase: 'building',
+          phaseAt: now,
+          seqNum: 1,
+          latestBuildId: workerSession.id,
+        })
+        .run();
+
+      const attached = attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+        {
+          sessionId: workerSession.id,
+          requestId: `req-${terminalStatus}`,
+          todoId,
+          fileName: 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
+          contentBase64: Buffer.from(
+            '<!doctype html><html><body>验收报告</body></html>',
+            'utf8',
+          ).toString('base64'),
+        },
+      );
+
+      await store.append({
+        sessionId: workerSession.id,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: now + 1,
+            kind: 'assistant',
+            payload: { text: '报告已生成，但回复正文未粘贴 attachment token。' },
+          },
+        ],
+      });
+
+      await syncOarWorkerTodoStatus(
+        {
+          db: s.db,
+          hub: s.hub,
+          convHub: s.convHub,
+          user: s.user,
+          store,
+        },
+        {
+          id: workerSession.id,
+          teamId: s.team.id,
+          kind: 'worker',
+        },
+        terminalStatus,
+      );
+
+      const surfaced = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `worker-attach-${attached.id}`))
+        .get();
+      expect(surfaced?.role).toBe('assistant');
+      expect(surfaced?.content).toBe(
+        `![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:${attached.key})`,
+      );
+      expect(store.readSessionMetadata(coordSession.session.id)?.grantedAttachmentIds).toContain(
+        attached.id,
+      );
+      if (terminalStatus !== 'disposed') {
+        const wakeRow = s.db
+          .select()
+          .from(coordinatorInput)
+          .where(eq(coordinatorInput.threadId, THREAD_ID))
+          .get();
+        expect(wakeRow?.content).toContain('oar-ff8eb99f5018bf5d3db914f6bc35b920.html');
+      }
+    }
+
+    const stoppedServer = bootServer({ authToken: 'owner-token-stopped-deliverable' });
+    disposables.push(() => stoppedServer.dispose());
+    insertMachine(stoppedServer, { name: 'sync-deliverable-stopped' });
+    const stoppedStore = new OarStreamStore({
+      db: stoppedServer.db,
+      streamsDir: join(stoppedServer.homeDir, 'streams'),
+    });
+    const stoppedResearch = ensureResearchProject(stoppedServer.db, stoppedServer.team.id);
+    const stoppedChief = ensureChief(
+      { db: stoppedServer.db, hub: stoppedServer.hub, user: stoppedServer.user },
+      stoppedServer.team.id,
+    );
+    const stoppedNow = Date.now();
+    stoppedServer.db
+      .insert(chiefThread)
+      .values({
+        id: THREAD_ID,
+        chiefId: stoppedChief.id,
+        userId: stoppedServer.user.id,
+        teamId: stoppedServer.team.id,
+        title: 'Coordinator',
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: stoppedNow,
+        createdAt: stoppedNow,
+        updatedAt: stoppedNow,
+      })
+      .run();
+    const stoppedWorker = (
+      await stoppedStore.createSessionIfAbsent({
+        teamId: stoppedServer.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        parentChiefThreadId: THREAD_ID,
+      })
+    ).session;
+    stoppedServer.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-deliverable-stopped',
+        teamId: stoppedServer.team.id,
+        projectId: stoppedResearch.id,
+        title: 'Stopped report',
+        spec: 'Make HTML acceptance report',
+        phase: 'building',
+        phaseAt: stoppedNow,
+        seqNum: 1,
+        latestBuildId: stoppedWorker.id,
+      })
+      .run();
+    const stoppedAttached = attachOarWorkerFile(
+      {
+        db: stoppedServer.db,
+        attachmentsDir: stoppedServer.attachmentsDir,
+        convHub: stoppedServer.convHub,
+      },
+      {
+        sessionId: stoppedWorker.id,
+        requestId: 'req-stopped',
+        todoId: 'todo-deliverable-stopped',
+        fileName: 'stopped-report.html',
+        contentBase64: Buffer.from(
+          '<!doctype html><html><body>stopped</body></html>',
+          'utf8',
+        ).toString('base64'),
+      },
+    );
+    settleOarWorkerTodoStopped(
+      {
+        db: stoppedServer.db,
+        hub: stoppedServer.hub,
+        convHub: stoppedServer.convHub,
+        user: stoppedServer.user,
+      },
+      {
+        id: stoppedWorker.id,
+        teamId: stoppedServer.team.id,
+        kind: 'worker',
+      },
+    );
+    const stoppedSurfaced = stoppedServer.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${stoppedAttached.id}`))
+      .get();
+    expect(stoppedSurfaced?.content).toBe(
+      `![stopped-report.html](attachment:${stoppedAttached.key})`,
     );
   });
 });
