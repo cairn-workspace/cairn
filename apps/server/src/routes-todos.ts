@@ -119,7 +119,6 @@ export function createTodoRoutes(ctx: AppContext) {
             teamId: ctx.team.id,
             sessionId: prior.latestBuildId,
             choice: body.model,
-            resolvedNext: result.next,
           },
         );
         if (synced.rateLimited && synced.modelChanged) {

@@ -49,7 +49,98 @@ function seedRunner(s: TestServer): string {
   return machineId;
 }
 
+async function stoppedTaskOnClaude(
+  s: TestServer,
+  projectId: string,
+  machineId: string,
+  sessionId: string,
+): Promise<string> {
+  const createdRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: sessionId,
+    spec: 'spec',
+  });
+  expect(createdRes.status).toBe(201);
+  const created = (await createdRes.json()) as { id: string };
+  const now = Date.now();
+  s.db
+    .insert(session)
+    .values({
+      id: sessionId,
+      teamId: s.team.id,
+      projectId,
+      kind: 'worker',
+      runtime: 'claude',
+      runtimeSessionId: `native-${sessionId}`,
+      machineId,
+      status: 'rate_limited',
+      runEpoch: 1,
+      nextGlobalSeq: 1,
+      epochCursors: {},
+      checkpointEveryRecords: 1000,
+      createdAt: now - 5_000,
+      updatedAt: now - 1_000,
+    })
+    .run();
+  oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+    prompt: 'finish the task',
+    accountId: 'acct-claude',
+  });
+  s.db
+    .update(todo)
+    .set({ latestBuildId: sessionId, phase: 'building' })
+    .where(eq(todo.id, created.id))
+    .run();
+  return created.id;
+}
+
+async function noticeProvider(s: TestServer, sessionId: string): Promise<string> {
+  const res = await req(s.app, 'GET', `/api/oar/sessions/${sessionId}`);
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    session: { status: string; runtime: string; account?: { vendor: string } | null };
+  };
+  expect(body.session.status).toBe('rate_limited');
+  return body.session.account?.vendor ?? body.session.runtime;
+}
+
 describe('PUT /api/todos/:id/model', () => {
+  test('a stopped task names the provider that ran out until its switch to another provider has moved it', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const machineId = seedRunner(s);
+    const projectId = await postProject(s.app, 'todo-model-pending-switch');
+    const codebuddy = { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null };
+
+    const failedTodoId = await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-failed');
+    const failed = await req(s.app, 'PUT', `/api/todos/${failedTodoId}/model`, {
+      model: codebuddy,
+    });
+    expect(failed.status).toBe(200);
+    expect(await noticeProvider(s, 'sess-switch-failed')).toBe('claude');
+
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    let summaryStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      summaryStarted = resolve;
+    });
+    let finishSummary!: (brief: string | null) => void;
+    s.ctx.oarHandoffSummarize = () => {
+      summaryStarted();
+      return new Promise((resolve) => {
+        finishSummary = resolve;
+      });
+    };
+    const pendingTodoId = await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-pending');
+    const switching = req(s.app, 'PUT', `/api/todos/${pendingTodoId}/model`, { model: codebuddy });
+    await started;
+    expect(await noticeProvider(s, 'sess-switch-pending')).toBe('claude');
+
+    finishSummary(null);
+    expect((await switching).status).toBe(200);
+    const moved = s.db.select().from(session).where(eq(session.id, 'sess-switch-pending')).get();
+    expect(moved).toMatchObject({ status: 'opening', runtime: 'codebuddy', runEpoch: 2 });
+  });
+
   test('hands off only when linked worker session is rate_limited and model actually changed', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());

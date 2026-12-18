@@ -1896,37 +1896,20 @@ export function createOarStreamRoutes(ctx: AppContext) {
       if (linked !== undefined) {
         assertProjectWritable(ctx.db, linked.teamId, linked.projectId);
       }
-      const priorSession = ctx.db
-        .select({ status: session.status, runtime: session.runtime })
-        .from(session)
-        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-        .get();
-      const priorMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
-      const result = setWorkerSessionModel(
+      const switched = setWorkerSessionModel(
         { ...svcOf(ctx), store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
         ctx.team.id,
         sessionId,
         body.model,
       );
-      const nextMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
-      const nextSession = ctx.db
-        .select({ runtime: session.runtime })
-        .from(session)
-        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-        .get();
-      const changed =
-        priorSession?.runtime !== nextSession?.runtime ||
-        priorMeta?.model !== nextMeta?.model ||
-        priorMeta?.modelChoice?.provider !== body.model?.provider ||
-        priorMeta?.modelChoice?.modelId !== body.model?.modelId;
-      if (priorSession?.status === 'rate_limited' && changed) {
+      if (switched.handOff) {
         await handoffOarSession(oarHandoffDepsOf(ctx), {
           sessionId,
           model: body.model,
         }).catch(() => undefined);
         return c.json(workerSessionModel(ctx.db, ctx.team.id, sessionId, oarStreamStoreOf(ctx)));
       }
-      return c.json(result);
+      return c.json(switched.model);
     })
 
     .post('/api/oar/sessions/:id/model', async (c) => {

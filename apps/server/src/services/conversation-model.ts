@@ -1,6 +1,5 @@
 import {
   type ConversationModel,
-  canonicalHarnessWireModel,
   isChiefSideThreadId,
   type ModelRef,
   machineOarWorkerDisposeEventSchema,
@@ -13,11 +12,10 @@ import { HttpError, notFound, taskArchived } from '../lib/errors.js';
 import type { BuildDeps } from './builds.js';
 import type { ChiefDeps } from './chief.js';
 import { saveTaskModel, saveThreadModel, type TodoRow } from './conversation-model-store.js';
-import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { stoppedChiefModel, stoppedWorkerSessionModel } from './model-pick.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { taskDefaultModel } from './oar-worker-dispatch.js';
+import { taskDefaultModel, workerRunModel } from './oar-worker-dispatch.js';
 import { getModelSources } from './providers.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
 import { coordinatorProfile, type TeamRoutingSnapshot } from './routing-rules.js';
@@ -236,7 +234,6 @@ export function syncWorkerSessionModel(
     teamId: string;
     sessionId: string;
     choice: TopModel | null;
-    resolvedNext: ModelRef | null;
   },
 ): { rateLimited: boolean; modelChanged: boolean } {
   const row = deps.db
@@ -251,40 +248,23 @@ export function syncWorkerSessionModel(
     .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
     .get();
   if (row === undefined) return { rateLimited: false, modelChanged: false };
-  const targetRef = input.choice ?? input.resolvedNext;
-  const targetRuntime =
-    targetRef === null
-      ? undefined
-      : harnessRuntimeForTeamProvider(deps.db, input.teamId, targetRef.provider);
-  const wireModel =
-    targetRef === null || targetRuntime === undefined
-      ? undefined
-      : canonicalHarnessWireModel(targetRuntime, targetRef.modelId, targetRef.provider);
   const meta = deps.store.readSessionMetadata(input.sessionId);
+  const next = workerRunModel(deps.db, input.teamId, row.runtime, input.choice, meta?.model);
   const rateLimited = row.status === 'rate_limited';
   const ended = isEndedOarSessionStatus(row.status);
-  const runtimeChanged = targetRuntime !== undefined && row.runtime !== targetRuntime;
   const modelChanged =
-    runtimeChanged ||
-    (wireModel !== undefined && wireModel !== meta?.model) ||
+    next.runtime !== row.runtime ||
+    next.model !== meta?.model ||
     (input.choice !== null &&
       (meta?.modelChoice?.provider !== input.choice.provider ||
         meta?.modelChoice?.modelId !== input.choice.modelId));
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(meta ?? {}),
-    model: wireModel,
+    model: next.model,
     modelChoice: input.choice,
     pendingModelSwitchEpoch: ended || rateLimited ? undefined : row.runEpoch,
     accountId: undefined,
   });
-  if ((ended || rateLimited) && runtimeChanged) {
-    deps.db
-      .update(session)
-      .set({ runtime: targetRuntime, runtimeSessionId: null, updatedAt: Date.now() })
-      .where(and(eq(session.id, input.sessionId), eq(session.teamId, input.teamId)))
-      .run();
-    return { rateLimited, modelChanged };
-  }
   if (row.status === 'warm_idle' && row.machineId !== null) {
     deps.machineHub?.sendToMachine(
       row.machineId,
@@ -313,9 +293,9 @@ export function workerSessionModel(
   const projectDefault = refOf(taskDefaultModel(db, teamId));
   const choice = meta?.modelChoice ?? null;
   const next =
-    choice !== null
-      ? { provider: choice.provider, modelId: choice.modelId }
-      : (parseSessionModelRef(meta?.model, row.runtime) ?? projectDefault);
+    meta?.modelChoice === undefined
+      ? (parseSessionModelRef(meta?.model, row.runtime) ?? projectDefault)
+      : (refOf(choice) ?? projectDefault);
   const running = runningModel(db, sessionId, null, { db });
   return {
     choice,
@@ -331,29 +311,18 @@ export function setWorkerSessionModel(
   teamId: string,
   sessionId: string,
   model: TopModel | null,
-): ConversationModel {
+): { model: ConversationModel; handOff: boolean } {
   requireWorkerSession(deps.db, teamId, sessionId);
   const linked = linkedTodoForSession(deps.db, teamId, sessionId);
   if (linked !== undefined) {
     const result = setTaskModel(deps, teamId, linked.id, model);
-    syncWorkerSessionModel(deps, {
-      teamId,
-      sessionId,
-      choice: model,
-      resolvedNext: result.next,
-    });
-    return result;
+    const synced = syncWorkerSessionModel(deps, { teamId, sessionId, choice: model });
+    return { model: result, handOff: synced.rateLimited && synced.modelChanged };
   }
   if (model !== null) requireOfferedModel(deps.db, teamId, model);
-  const resolvedNext =
-    model !== null
-      ? { provider: model.provider, modelId: model.modelId }
-      : refOf(taskDefaultModel(deps.db, teamId));
-  syncWorkerSessionModel(deps, {
-    teamId,
-    sessionId,
-    choice: model,
-    resolvedNext,
-  });
-  return workerSessionModel(deps.db, teamId, sessionId, deps.store);
+  const synced = syncWorkerSessionModel(deps, { teamId, sessionId, choice: model });
+  return {
+    model: workerSessionModel(deps.db, teamId, sessionId, deps.store),
+    handOff: synced.rateLimited && synced.modelChanged,
+  };
 }

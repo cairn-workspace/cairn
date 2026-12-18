@@ -1,5 +1,4 @@
 import {
-  canonicalHarnessWireModel,
   type HarnessRuntime,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
@@ -23,7 +22,6 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { requireOfferedModel } from './conversation-model.js';
 import { saveTaskModel } from './conversation-model-store.js';
-import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { TeamStreamHub } from './events.js';
 import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './handoff-text.js';
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
@@ -34,11 +32,12 @@ import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   isRunnerEligibleForDispatch,
+  pickedWorkerModel,
   resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
   sessionWorkspaceOnRunner,
-  taskDefaultModel,
   workerAccountOnRunner,
+  workerRunModel,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
@@ -325,16 +324,6 @@ function linkedProjectId(db: Db, sessionId: string): string | null {
   );
 }
 
-function handoffEffortOf(
-  runtime: HarnessRuntime,
-  thinkingLevel?: string | null,
-): string | undefined {
-  const trimmed = thinkingLevel?.trim();
-  if (!trimmed) return undefined;
-  if (runtime === 'devin' && trimmed === 'off') return 'none';
-  return trimmed;
-}
-
 function selectHandoffRunner(
   deps: OarSessionHandoffDeps,
   currentMachineId: string | null,
@@ -374,7 +363,7 @@ type TodoRow = typeof todo.$inferSelect;
 interface HandoffRoute {
   runtime: HarnessRuntime;
   runtimeChanged: boolean;
-  modelChoice: TopModel | null;
+  modelChoice: TopModel | null | undefined;
   wireModel: string | undefined;
   effort: string | undefined;
 }
@@ -386,32 +375,14 @@ function handoffRoute(
   linkedTodoRow: TodoRow | undefined,
   model: TopModel | null | undefined,
 ): HandoffRoute {
-  const modelChoice =
-    model !== undefined
-      ? model
-      : (linkedTodoRow?.routeOverride?.model ?? metadata?.modelChoice ?? null);
-  const defaultModel = model === null ? taskDefaultModel(deps.db, deps.teamId) : null;
-  const runtime: HarnessRuntime =
-    modelChoice !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, modelChoice.provider)
-      : defaultModel !== null
-        ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, defaultModel.provider)
-        : row.runtime;
-  const wireModel =
-    modelChoice !== null
-      ? canonicalHarnessWireModel(runtime, modelChoice.modelId, modelChoice.provider)
-      : defaultModel !== null
-        ? canonicalHarnessWireModel(runtime, defaultModel.modelId, defaultModel.provider)
-        : metadata?.model;
+  const picked = model !== undefined ? model : pickedWorkerModel(linkedTodoRow, metadata);
+  const run = workerRunModel(deps.db, deps.teamId, row.runtime, picked, metadata?.model);
   return {
-    runtime,
-    runtimeChanged: runtime !== row.runtime || model !== undefined || modelChoice !== null,
-    modelChoice,
-    wireModel,
-    effort: handoffEffortOf(
-      runtime,
-      modelChoice?.thinkingLevel ?? defaultModel?.thinkingLevel ?? null,
-    ),
+    runtime: run.runtime,
+    runtimeChanged: run.runtime !== row.runtime || model !== undefined || run.choice !== null,
+    modelChoice: picked,
+    wireModel: run.model,
+    effort: run.effort,
   };
 }
 
@@ -644,7 +615,7 @@ export async function handoffOarSession(
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
     ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
-    modelChoice: route.modelChoice,
+    ...(route.modelChoice !== undefined ? { modelChoice: route.modelChoice } : {}),
     pendingModelSwitchEpoch: undefined,
   });
   if (linkedTodoRow !== undefined) {

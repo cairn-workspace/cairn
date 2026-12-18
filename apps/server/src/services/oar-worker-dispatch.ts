@@ -31,6 +31,7 @@ import {
   RETRY_PARKED_MARK,
   RETRY_STREAK_LIMIT,
   type RequiredCapabilities,
+  type RouteOverride,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
@@ -38,6 +39,7 @@ import {
   type StreamRecord,
   shipClientMessageId,
   type TodoRecord,
+  type TopModel,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -305,6 +307,40 @@ export function resolveHarnessEffort(
   if (!trimmed) return undefined;
   if (runtime === 'devin' && trimmed === 'off') return 'none';
   return trimmed;
+}
+
+export interface WorkerRunModel {
+  choice: TaskModelChoice | null;
+  runtime: HarnessRuntime;
+  model: string | undefined;
+  effort: string | undefined;
+}
+
+export function pickedWorkerModel(
+  linkedTodo: { routeOverride: RouteOverride | null } | undefined,
+  meta: OarSessionStreamMetadata | null,
+): TopModel | null | undefined {
+  return linkedTodo?.routeOverride?.model ?? meta?.modelChoice;
+}
+
+export function workerRunModel(
+  db: Db,
+  teamId: string,
+  lastRuntime: HarnessRuntime,
+  picked: TaskModelChoice | null | undefined,
+  lastModel: string | undefined,
+): WorkerRunModel {
+  const choice = picked === undefined ? null : (picked ?? taskDefaultModel(db, teamId));
+  if (choice === null) {
+    return { choice, runtime: lastRuntime, model: lastModel, effort: undefined };
+  }
+  const runtime = harnessRuntimeForTeamProvider(db, teamId, choice.provider);
+  return {
+    choice,
+    runtime,
+    model: canonicalHarnessWireModel(runtime, choice.modelId, choice.provider),
+    effort: resolveHarnessEffort(runtime, choice.thinkingLevel),
+  };
 }
 
 export function resolveWorkerRouteCandidates(
@@ -2679,18 +2715,17 @@ export async function resumeQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : typeof priorMetadata?.model === 'string'
-        ? priorMetadata.model
-        : undefined;
-  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
+  const {
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+    effort: effectiveEffort,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
   const placesWorkspace = (runner: FullMachineRow) =>
     sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
   let targetRunner: FullMachineRow | null = null;
@@ -3687,16 +3722,17 @@ function followupStartEventPlan(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : priorMetadata?.model;
-  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
+  const {
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+    effort: effectiveEffort,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
   const runtimeChanged = effectiveRuntime !== row.runtime;
   const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
   const effectiveAccountId =
@@ -3731,23 +3767,20 @@ function resolveFollowupRunner(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : typeof priorMetadata?.model === 'string'
-        ? priorMetadata.model
-        : undefined;
+  const {
+    choice,
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
   const runtimeChanged = effectiveRuntime !== row.runtime;
   const allowRetarget =
-    row.machineId === null ||
-    runtimeChanged ||
-    row.runtimeSessionId === null ||
-    overrideModel !== null;
+    row.machineId === null || runtimeChanged || row.runtimeSessionId === null || choice !== null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     const existing = deps.db
       .select()
