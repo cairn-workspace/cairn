@@ -220,6 +220,7 @@ describe('task side panel stream', () => {
       html.indexOf('data-testid="side-panel-head"'),
       html.indexOf('data-testid="task-stream-panel"'),
     );
+    expect(head).not.toContain('border-b');
     for (const part of ['task-stream-back', 'task-stream-title', 'side-panel-close']) {
       expect(head).toContain(`data-testid="${part}"`);
     }
@@ -230,6 +231,31 @@ describe('task side panel stream', () => {
     expect(html.match(/data-testid="task-stream-back"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="返回"');
     expect(html).toContain('Docs from dispatch');
+  });
+
+  test('docked task view renders title inside the single head row and closes with task-stream-back', () => {
+    const html = renderToStaticMarkup(
+      providers(
+        createElement(TaskStreamView, {
+          todo: todo({ latestBuildId: 'session-1', oarSessionId: 'session-1' }),
+          docked: true,
+          onBack: () => {},
+          onClose: () => {},
+          toolbarSlot: null,
+          createController: fakeController,
+        }),
+      ) as never,
+    );
+    const head = html.slice(
+      html.indexOf('data-testid="side-panel-head"'),
+      html.indexOf('data-testid="task-stream-panel"'),
+    );
+    expect(head).toContain('h-8.5');
+    expect(head).not.toContain('border-b');
+    expect(head).toContain('data-testid="task-stream-title"');
+    expect(head).toContain('data-testid="task-stream-back"');
+    expect(head).toContain('aria-label="收起"');
+    expect(head).not.toContain('data-testid="side-panel-close"');
   });
 
   test('a parked task without a session shows a quiet title and status instead of a panel', () => {

@@ -557,6 +557,8 @@ export interface TasksPanelProps {
   questions: readonly StandaloneQuestion[];
   projectId: string | null;
   now: number;
+  openThreadId?: string | null;
+  dockedTask?: boolean;
   returnedTaskId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
@@ -578,6 +580,8 @@ export function TasksPanel({
   questions,
   projectId,
   now,
+  openThreadId = null,
+  dockedTask = false,
   returnedTaskId = null,
   onOpenThread,
   onOpenQuestion,
@@ -607,7 +611,21 @@ export function TasksPanel({
   }, [active]);
   useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), active && selectedTodos.length > 0);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const prevOpenThreadIdRef = useRef<string | null>(openThreadId);
   useEffect(() => {
+    if (dockedTask) {
+      const closedId = prevOpenThreadIdRef.current;
+      prevOpenThreadIdRef.current = openThreadId;
+      if (closedId === null || openThreadId !== null) return;
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-flip-id="${CSS.escape(closedId)}"] [data-slot="task-row"]`,
+      );
+      if (row == null) return;
+      row.scrollIntoView({ block: 'nearest' });
+      row.focus({ preventScroll: true });
+      return;
+    }
+    prevOpenThreadIdRef.current = openThreadId;
     if (returnedTaskId === null) return;
     const row = listRef.current?.querySelector<HTMLElement>(
       `[data-flip-id="${CSS.escape(returnedTaskId)}"] [data-slot="task-row"]`,
@@ -615,7 +633,23 @@ export function TasksPanel({
     if (row == null) return;
     row.scrollIntoView({ block: 'nearest' });
     row.focus({ preventScroll: true });
-  }, [returnedTaskId]);
+  }, [dockedTask, openThreadId, returnedTaskId]);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!dockedTask || openThreadId === null || list === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const rows = [...list.querySelectorAll<HTMLElement>('[data-thread-row]')];
+      const at = rows.findIndex((row) => row.contains(event.target as Node));
+      const next = at === -1 ? undefined : rows[at + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next === undefined) return;
+      event.preventDefault();
+      next.focus();
+      next.click();
+    };
+    list.addEventListener('keydown', onKey);
+    return () => list.removeEventListener('keydown', onKey);
+  }, [dockedTask, openThreadId]);
   const { live: connected, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const [archivingFailed, setArchivingFailed] = useState(false);
@@ -682,7 +716,7 @@ export function TasksPanel({
           moved={moved.has(entry.todo.id)}
           selected={picked.has(entry.todo.id)}
           selectionActive={picked.size > 0}
-          open={entry.todo.id === returnedTaskId}
+          open={dockedTask ? entry.todo.id === openThreadId : entry.todo.id === returnedTaskId}
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
           onOpenThread={onOpenThread}
@@ -733,7 +767,7 @@ export function TasksPanel({
         errorTitle={t('任务未能加载')}
         empty={null}
       >
-        {activeCount > 0 ? (
+        {activeCount > 0 && (
           <div className="flex flex-col gap-2">
             {ACTIVE_SECTIONS.map((section) => {
               const n = count(section);
@@ -770,8 +804,6 @@ export function TasksPanel({
               );
             })}
           </div>
-        ) : (
-          note(t('现在没有进行中的任务'))
         )}
         <div className={ROW_STACK}>
           <FoldSection

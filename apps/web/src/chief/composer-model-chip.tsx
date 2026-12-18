@@ -25,8 +25,8 @@ import {
 } from './model-pane-data.js';
 import { PaneFooter } from './model-pane-footer.js';
 
-const PILL_CLS =
-  'relative z-1 inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent pl-2 pr-2.5 text-caption font-medium text-content-secondary select-none hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2';
+const PILL_BASE_CLS =
+  'relative z-1 inline-flex h-6 max-w-full min-w-0 shrink cursor-pointer items-center rounded-full border-0 bg-transparent text-caption font-medium text-content-secondary select-none hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2';
 
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
@@ -123,7 +123,7 @@ function ModelPicker({
         aria-hidden
         className={cn(
           'size-3.5 flex-none text-content-secondary',
-          mark === 'compact' && 'hidden @[24rem]/task-view:block',
+          mark === 'compact' && 'hidden @[40rem]/task-view:block',
         )}
         strokeWidth={1.75}
       />
@@ -163,7 +163,13 @@ function ModelPicker({
       data-pill-zone="model"
       aria-label={label}
       title={name}
-      className={cn(FOCUS_RING_INSET, PILL_CLS)}
+      className={cn(
+        FOCUS_RING_INSET,
+        PILL_BASE_CLS,
+        outNow
+          ? 'gap-1 px-1.5 @[26rem]/composer:gap-1.5 @[26rem]/composer:pl-2 @[26rem]/composer:pr-2.5'
+          : 'w-6 justify-center gap-0 px-0 @[26rem]/composer:w-auto @[26rem]/composer:justify-start @[26rem]/composer:gap-1.5 @[26rem]/composer:pl-2 @[26rem]/composer:pr-2.5',
+      )}
     >
       {outNow && (
         <span
@@ -174,13 +180,13 @@ function ModelPicker({
         </span>
       )}
       {modelMark('size-3.5 flex-none')}
-      <span className="min-w-0 truncate" title={name}>
+      <span className="hidden min-w-0 truncate @[26rem]/composer:inline" title={name}>
         {name}
       </span>
       {model.fromNextTurn && (
         <span
           data-testid="composer-model-next-turn"
-          className="flex-none rounded-(--radius-tile) bg-(--menu-hover) px-1.5 text-caption"
+          className="hidden flex-none rounded-(--radius-tile) bg-(--menu-hover) px-1.5 text-caption @[32rem]/composer:inline"
         >
           {t('下一轮起')}
         </span>
@@ -258,9 +264,9 @@ export function useComposerModel(
           to={settingsHref('routing')}
           data-testid="composer-model-source"
           data-pill-zone="model"
-          className={cn(FOCUS_RING_INSET, PILL_CLS, 'no-underline')}
+          className={cn(FOCUS_RING_INSET, PILL_BASE_CLS, 'gap-1.5 pl-2 pr-2.5 no-underline')}
         >
-          {t('接入模型来源')}
+          <span className="min-w-0 truncate">{t('接入模型来源')}</span>
         </Link>
       ),
       menuRow: null,

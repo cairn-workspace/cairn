@@ -349,7 +349,7 @@ test('C46: in the task drawer a 机器 | 文件内容 | 所在目录 reply table
       : undefined,
   );
   await page.goto(`/app?pane=tasks&task=${TASK.id}`);
-  const drawer = page.locator('aside.side-panel');
+  const drawer = page.locator('aside.side-panel:has([data-testid="task-stream-view"])');
   const table = drawer.getByTestId('md-table');
   await expect(table).toHaveCount(1);
   await table.scrollIntoViewIfNeeded();

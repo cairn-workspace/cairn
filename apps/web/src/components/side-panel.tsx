@@ -251,7 +251,18 @@ function ResizeHandle({
   );
 }
 
-const RESIZABLE_PANEL = ':scope > aside.side-panel:not([data-docked])';
+const RESIZABLE_PANEL =
+  ':scope > [data-slot="docked-panel-slot"], :scope > aside.side-panel:not([data-docked])';
+
+function readDockPanelWidth(panel: HTMLElement | null): number | null {
+  if (panel === null) return null;
+  if (panel.offsetWidth > 0) return panel.offsetWidth;
+  if (panel.dataset.slot === 'docked-panel-slot') {
+    const inner = panel.querySelector<HTMLElement>('[data-slot="docked-panel-inner"]');
+    if (inner !== null && inner.offsetWidth > 0) return inner.offsetWidth;
+  }
+  return panel.offsetWidth;
+}
 
 function useDockRow(node: HTMLElement | null): { row: number; panel: number | null } | null {
   const [size, setSize] = useState<{ row: number; panel: number | null } | null>(null);
@@ -267,7 +278,7 @@ function useDockRow(node: HTMLElement | null): { row: number; panel: number | nu
         if (panel !== null) resized.observe(panel);
         watched = panel;
       }
-      const next = { row: parent.clientWidth, panel: panel?.offsetWidth ?? null };
+      const next = { row: parent.clientWidth, panel: readDockPanelWidth(panel) };
       setSize((last) => (last?.row === next.row && last.panel === next.panel ? last : next));
     };
     resized.observe(parent);
@@ -352,9 +363,10 @@ export function SidePanel({
           } as CSSProperties
         }
         className={cn(
-          'side-panel sheet @container/side-panel relative flex w-(--side-panel-w) min-w-0 flex-none flex-col',
-          layout?.floating === true &&
-            'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--popover-edge) after:hidden',
+          'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-none flex-col overflow-hidden',
+          layout?.floating === true
+            ? 'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) w-(--side-panel-w) shadow-(--popover-edge) after:hidden'
+            : 'relative ml-(--sheet-gap) w-[calc(var(--side-panel-w)-var(--sheet-gap))]',
           hidden && 'hidden',
         )}
       >

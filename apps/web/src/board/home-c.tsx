@@ -137,7 +137,7 @@ import {
 } from './side-panel-panes.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
-import { OpenedTaskDrawer } from './task-stream-view.js';
+import { OpenedTaskDrawer, TaskStreamView } from './task-stream-view.js';
 import { TasksPanel, useDetailsListMemory } from './tasks-panel.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
@@ -664,6 +664,13 @@ export const HomeC = memo(function HomeC({
     () => (archivedOpenedQ.data ?? []).map(toDisplayTodo),
     [archivedOpenedQ.data],
   );
+  const openedTodo =
+    openedTaskId === null
+      ? null
+      : (todos.find((item) => item.id === openedTaskId) ??
+        archivedOpenedTodos.find((item) => item.id === openedTaskId) ??
+        null);
+  const taskDocked = wide && activePane === 'tasks' && urlArtifact === null && openedTodo !== null;
   const [loadingDraft, setLoadingDraft] = useState(() => ({ conversation: convKey, text: '' }));
   const loadingText = loadingDraft.conversation === convKey ? loadingDraft.text : '';
   const setLoadingText = useCallback(
@@ -784,6 +791,16 @@ export const HomeC = memo(function HomeC({
       navigateToPanelState({ pane: 'tasks', file: null, taskId: id }, { replace: true });
     },
     [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
+  );
+  const handleOpenTaskFromList = useCallback(
+    (id: string) => {
+      if (taskDocked && openedTaskId === id) {
+        openTaskView(null);
+        return;
+      }
+      openTaskView(id);
+    },
+    [taskDocked, openedTaskId, openTaskView],
   );
   const selectSideFile = useCallback(
     (target: FileTarget) => {
@@ -1343,13 +1360,15 @@ export const HomeC = memo(function HomeC({
               entries={scopedTasks.entries}
               folds={detailsList.folds}
               onToggleFold={detailsList.toggleFold}
+              openThreadId={taskDocked ? openedTaskId : null}
+              dockedTask={wide}
               returnedTaskId={detailsList.returnedTaskId}
               questions={scopedTasks.questions}
               projectId={projectId}
               now={now}
               onOpenQuestion={openQuestion}
               query={tasksQuery}
-              onOpenThread={openTaskView}
+              onOpenThread={handleOpenTaskFromList}
               readOnly={archived !== null}
               active={detailsInSection}
             />
@@ -1460,7 +1479,7 @@ export const HomeC = memo(function HomeC({
           <OpenedTaskDrawer
             todos={todos}
             archivedTodos={archivedOpenedTodos}
-            openedTaskId={openedTaskId}
+            openedTaskId={taskDocked ? null : openedTaskId}
             onOpenTask={openTaskView}
             onClose={collapsePanel}
             toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
@@ -1600,6 +1619,26 @@ export const HomeC = memo(function HomeC({
       {rawWorkPanel}
     </DockedPanelSlideSlot>
   );
+  const dockedTaskPanel =
+    taskDocked && openedTodo !== null ? (
+      <SubtreeErrorBoundary resetKey={openedTodo.id}>
+        <SidePanel
+          docked
+          label={openedTodo.title}
+          onDismiss={() => openTaskView(null)}
+          testId="docked-task-panel"
+        >
+          <TaskStreamView
+            key={openedTodo.id}
+            todo={openedTodo}
+            docked
+            onBack={() => openTaskView(null)}
+            onClose={collapsePanel}
+            toolbarSlot={null}
+          />
+        </SidePanel>
+      </SubtreeErrorBoundary>
+    ) : null;
   const openModelSetup = useCallback(
     (coordinatorOnly: boolean) => {
       if (coordinatorOnly) {
@@ -1741,6 +1780,7 @@ export const HomeC = memo(function HomeC({
               />
             )}
           </section>
+          {dockedTaskPanel}
           {workPanel}
         </div>
         {phoneChrome}
@@ -1796,6 +1836,7 @@ export const HomeC = memo(function HomeC({
             />
           </ConversationBoundary>
         </section>
+        {dockedTaskPanel}
         {workPanel}
       </div>
       {phoneChrome}

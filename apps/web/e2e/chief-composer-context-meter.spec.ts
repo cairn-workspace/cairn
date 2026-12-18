@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { AGENT, mockLive, THREAD } from './chief-home-mock';
+import { AGENT, mockLive, TASK, THREAD } from './chief-home-mock';
 
 test('the context meter sits inside the status pill before send in the composer, hides percent below 75%, and opens its reading', async ({
   page,
@@ -160,4 +160,112 @@ test('the status pill omits the down chevron, keeps 24px concentric geometry, an
   expect(Math.abs((openIndBox?.width ?? 0) - (modelBox?.width ?? 0))).toBeLessThanOrEqual(1.5);
   await page.keyboard.press('Escape');
   await expect(pill).not.toHaveAttribute('data-open', 'true');
+});
+
+test('narrow composer containers collapse the status pill model name and preserve editor typing room even at 82%', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      todos: [
+        {
+          ...TASK,
+          phase: 'building',
+        },
+      ],
+    },
+    (path, route, json) => {
+      if (path === `/api/oar/sessions/${TASK.latestBuildId}/records`) {
+        return json({
+          sessionId: TASK.latestBuildId,
+          records: [
+            {
+              sessionId: TASK.latestBuildId,
+              runEpoch: 1,
+              oarSeq: 1,
+              globalSeq: 1,
+              at: 1000,
+              kind: 'usage',
+              payload: { usage: { context: { tokens: 164_000, contextWindow: 200_000, compactAt: 180_000 } } },
+            },
+          ],
+          checkpoint: null,
+          latestGlobalSeq: 1,
+          nextBeforeSeq: null,
+          summary: { throughSeq: 1, gitReceipt: null, subagentPaths: [], editedFiles: [] },
+        });
+      }
+      if (path === `/api/todos/${TASK.id}/model`) {
+        return json({
+          choice: null,
+          next: { provider: 'r3-gw', modelId: 'claude-sonnet-5' },
+          projectDefault: { provider: 'r3-gw', modelId: 'claude-sonnet-5' },
+          fromNextTurn: false,
+          out: null,
+        });
+      }
+      if (path === '/api/teams/t1/model-sources') {
+        return json({
+          sources: [
+            {
+              runtime: 'pi',
+              provider: 'r3-gw',
+              providerLabel: 'R3 网关',
+              installed: true,
+              models: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5 (Very Long Name)' }],
+            },
+          ],
+        });
+      }
+      return undefined;
+    },
+  );
+  await page.addInitScript(() => localStorage.setItem('cairn.side-panel-width', '360'));
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  const taskView = page.getByTestId('task-stream-view');
+  const composer = taskView.locator('.chief-composer');
+  const input = composer.getByTestId('chief-composer-input');
+  const pill = composer.getByTestId('composer-status-pill');
+  const modelBtn = pill.getByTestId('composer-model-pill');
+  await expect(input).toBeVisible();
+  await expect(pill.getByTestId('composer-context-percent')).toHaveText('82%');
+
+  const narrowMetrics = await composer.evaluate((root) => {
+    const inputEl = root.querySelector('[data-testid="chief-composer-input"]');
+    const modelEl = root.querySelector('[data-testid="composer-model-pill"]');
+    const labelSpan = modelEl?.querySelector('span[title]');
+    return {
+      composerW: root.getBoundingClientRect().width,
+      inputW: inputEl?.getBoundingClientRect().width ?? 0,
+      modelW: modelEl?.getBoundingClientRect().width ?? 0,
+      labelHidden: labelSpan ? getComputedStyle(labelSpan).display === 'none' : false,
+    };
+  });
+  expect(narrowMetrics.composerW).toBeLessThan(416);
+  expect(narrowMetrics.labelHidden).toBe(true);
+  expect(Math.round(narrowMetrics.modelW)).toBe(24);
+  expect(narrowMetrics.inputW).toBeGreaterThanOrEqual(140);
+
+  await page.setViewportSize({ width: 1680, height: 900 });
+  const dockedComposer = page.getByTestId('docked-task-panel').locator('.chief-composer');
+  await expect(dockedComposer).toBeVisible();
+  await dockedComposer.getByTestId('composer-model-pill').hover();
+  await expect(dockedComposer.getByTestId('composer-status-pill')).toHaveAttribute('data-engaged', 'true');
+  const dockedMetrics = await dockedComposer.evaluate((root) => {
+    const inputEl = root.querySelector('[data-testid="chief-composer-input"]');
+    const modelEl = root.querySelector('[data-testid="composer-model-pill"]');
+    const labelSpan = modelEl?.querySelector('span[title]');
+    return {
+      composerW: root.getBoundingClientRect().width,
+      inputW: inputEl?.getBoundingClientRect().width ?? 0,
+      labelVisible: labelSpan ? getComputedStyle(labelSpan).display !== 'none' : false,
+    };
+  });
+  expect(dockedMetrics.composerW).toBeGreaterThanOrEqual(416);
+  expect(dockedMetrics.labelVisible).toBe(true);
+  expect(dockedMetrics.inputW).toBeGreaterThanOrEqual(160);
 });
