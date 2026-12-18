@@ -257,8 +257,8 @@ export const SERVER_TEXT = {
     en: 'Task "{task}": the merge did not finish because the merge step was stopped.',
   },
   merge_conflict_stuck_notice: {
-    zh: '任务「{task}」接不上最新主干：{reason}。到任务里告诉它怎么处理。',
-    en: 'Task "{task}" could not catch up with the latest main: {reason}. Tell it what to do in the task.',
+    zh: '任务「{task}」接不上最新主干：{reason}',
+    en: 'Task "{task}" could not catch up with the latest main: {reason}',
   },
   merge_failed_notice: {
     zh: '任务「{task}」：合并没有成功：{detail}',

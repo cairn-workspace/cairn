@@ -23,12 +23,8 @@ export function mergeConflictPhrase(
   switch (conflict.state) {
     case 'handing_back':
       return { key: '正在接上最新主干' };
-    case 'stuck': {
-      const reason = oneLine(conflict.reason ?? '');
-      return reason !== ''
-        ? { key: '接不上最新主干：{reason}', params: { reason } }
-        : { key: '接不上最新主干，需要你看' };
-    }
+    case 'stuck':
+      return { key: '接不上最新主干：{reason}', params: { reason: oneLine(conflict.reason) } };
   }
 }
 
@@ -161,14 +157,8 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'waiting_merge':
-      if (todo.mergeConflict != null) {
-        return {
-          state: STATUS_WORDS.waitingMerge,
-          reason:
-            todo.mergeConflict.state === 'stuck'
-              ? '接不上最新主干，需要你看'
-              : (mergeConflictPhrase(todo)?.key ?? '和主干有冲突'),
-        };
+      if (todo.mergeConflict?.state === 'stuck') {
+        return { state: STATUS_WORDS.waitingMerge, reason: '接不上最新主干' };
       }
       return todo.ship?.state === 'failed'
         ? {

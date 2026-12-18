@@ -135,7 +135,7 @@ export function taskRowCopy(
       if (todo.phase === 'waiting_merge') {
         const conflict = mergeConflictPhrase(todo);
         if (conflict !== null)
-          return { ...base, word: '待合并', what: conflict, where: '到任务里查看' };
+          return { ...base, word: '待合并', what: conflict, where: '到任务里回答' };
         const what: Phrase =
           todo.ship?.state === 'failed'
             ? (() => {

@@ -569,14 +569,8 @@ export const EN: Record<string, string> = {
   '合并未能完成，可重试或继续调整': 'Merge did not complete. Retry or adjust',
   正在接上最新主干: 'Catching up with the latest main',
   '接不上最新主干：{reason}': 'Could not catch up with main: {reason}',
-  '接不上最新主干，需要你看': 'Could not catch up with main. Needs your look',
   接不上最新主干: 'Could not catch up with main',
-  '它正在最新主干上重做这些改动，重新跑检查、重新截图，完成后回到待合并。':
-    'It is redoing these changes on the latest main, re-running checks and re-taking screenshots. It returns to waiting to merge when done.',
-  '{reason}。到对话里告诉它怎么处理。': '{reason}. Tell it what to do in the conversation.',
-  '主干比任务开工时新增了 {count} 个提交，下面是两边都改过的文件':
-    'Main has {count} new commits since the task started. These files changed on both sides',
-  它没能接上最新主干: 'It could not catch up with main',
+  冲突: 'Conflict',
   到任务里查看改动并合并: 'Open the task to review changes and merge',
   '任务已完成，发送消息即可继续': 'The task is done. Send a message to continue',
   '你停下了它，发送消息即可重新开始': 'You stopped it. Send a message to start it again',

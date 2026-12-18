@@ -13,12 +13,11 @@ export type TaskShipView =
   | { state: 'pull-request'; prUrl: string; reason: string | null }
   | { state: 'failed'; target: string | null; reason: string | null; detail: string | null }
   | {
-      state: 'conflict';
-      phase: TaskMergeConflict['state'];
+      state: 'stuck';
+      receipt: GitReceipt | null;
       target: string | null;
-      files: readonly string[];
-      behind: number | null;
-      reason: string | null;
+      conflictFiles: readonly string[];
+      reason: string;
     };
 
 type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch' | 'shipInstruction'>;
@@ -66,14 +65,14 @@ export function taskShipView(input: {
 }): TaskShipView | null {
   const { latest, project, ship, conflict } = input;
   if (project?.repoKind !== 'github' && project?.repoKind !== 'local') return null;
-  if (conflict != null)
+  if (conflict?.state === 'handing_back') return null;
+  if (conflict?.state === 'stuck')
     return {
-      state: 'conflict',
-      phase: conflict.state,
+      state: 'stuck',
+      receipt: latest?.receipt ?? null,
       target: project.baseBranch ?? null,
-      files: conflict.files,
-      behind: conflict.behind ?? null,
-      reason: conflict.reason ?? null,
+      conflictFiles: conflict.files,
+      reason: conflict.reason,
     };
   const custom = (project.shipInstruction ?? '').trim() !== '';
   if (ship?.state === 'shipping')

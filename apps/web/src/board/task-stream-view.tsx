@@ -50,8 +50,8 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
       return `pr:${view.prUrl}:${view.reason ?? ''}:${runFlag}`;
     case 'failed':
       return `failed:${view.target ?? ''}:${view.reason ?? ''}:${runFlag}`;
-    case 'conflict':
-      return `conflict:${view.phase}:${view.files.join(',')}:${view.reason ?? ''}:${runFlag}`;
+    case 'stuck':
+      return `stuck:${view.receipt?.headSha ?? ''}:${view.conflictFiles.join(',')}:${view.reason}:${runFlag}`;
   }
 }
 
@@ -89,19 +89,13 @@ export interface TaskStreamViewProps extends StreamDependencies {
 }
 
 function headStatusOf(
-  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'mergeConflict'>,
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn'>,
   status: OarStreamBadgeStatus | null,
   shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   const { phase } = todo;
   if (shipping) {
     return { tone: 'running', label: '合并中' };
-  }
-  if (todo.mergeConflict?.state === 'handing_back') {
-    return { tone: 'running', label: '正在接上最新主干' };
-  }
-  if (todo.mergeConflict?.state === 'stuck') {
-    return { tone: 'failed', label: '接不上最新主干' };
   }
   const ended = (end: TodoRecord['phase']) => {
     const { tone, word } = taskStatus(end);
