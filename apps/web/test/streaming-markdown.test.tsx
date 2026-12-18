@@ -20,7 +20,7 @@ vi.mock('../src/detail/segments.js', async (importOriginal) => {
 
 import { ChatMarkdown } from '../src/detail/chat-markdown.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { chatBubbleGroups, streamingBubbleGroups } from '../src/lib/markdown.js';
+import { chatBubbleGroups, mayContainUnbubbledBlock, streamingBubbleGroups } from '../src/lib/markdown.js';
 
 const REPLY = [
   '# 排查结果',
@@ -118,5 +118,39 @@ describe('a streaming reply', () => {
     render('第一段写完了。\n\n第二段还在写');
     expect(segmentRenders.get('第一段写完了。')).toBe(1);
     expect(segmentRenders.get('第二段还在写')).toBe(1);
+  });
+
+  it('parses CRLF and lone CR streaming replies identically to the finished reply at every length', () => {
+    const crlf = [
+      'Alpha line 1',
+      'Alpha line 2',
+      'Alpha line 3',
+      '',
+      '```ts',
+      'const a = 1;',
+      'const b = 2;',
+      '```',
+      '',
+      'Beta line 1',
+      'Beta line 2',
+      '',
+      'Gamma line 1',
+      'Gamma line 2',
+      '',
+      'Delta final',
+    ].join('\r\n');
+    for (let end = 1; end <= crlf.length; end += 1) {
+      const prefix = crlf.slice(0, end);
+      expect(streamingBubbleGroups(prefix), JSON.stringify(prefix)).toEqual(chatBubbleGroups(prefix));
+    }
+
+    const loneCr = '第一段\r\r```ts\rconst x = 1;\r```\r\r第二段\r\r第三段';
+    for (let end = 1; end <= loneCr.length; end += 1) {
+      const prefix = loneCr.slice(0, end);
+      expect(streamingBubbleGroups(prefix), JSON.stringify(prefix)).toEqual(chatBubbleGroups(prefix));
+    }
+
+    expect(mayContainUnbubbledBlock('intro\r    indented')).toBe(true);
+    expect(mayContainUnbubbledBlock('intro\r---')).toBe(true);
   });
 });
