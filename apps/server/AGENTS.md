@@ -112,6 +112,8 @@ Routing should prefer the active desktop/web surface when the owner is present a
 
 Schedules are server-owned persistent state. A schedule wake should create or trigger exactly the work requested, even across server restarts. Missed/late behavior must be explicit; do not silently skip user-visible scheduled work.
 
+The owning project's `archivedAt` timestamp is the read-only source of truth across project-owned resources: once a project is archived, every schedule write, delete, pause, resume, or manual run path across REST routes and MCP tools (`automationsToolInputSchema` mutating actions) must reject mutations with HTTP `409` via `assertScheduleProjectWritable` and `assertScheduleTargetActive`, resolving legacy schedule rows with `projectId === null` through their owning todo or thread. Reads stay allowed, unarchiving restores writes, and deleting or pausing a schedule on an archived todo or thread remains allowed while its project is active.
+
 ## Copy and identity
 
 Channel copy is user-facing product copy. Say what happened and what action is available. Automated messages should identify as Cairn/agent output where the channel requires it, and must not leak private repo paths, secrets or raw exception text.

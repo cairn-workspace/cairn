@@ -11,10 +11,12 @@ import { HttpError, parseWith } from '../lib/errors.js';
 import { listAutomationRuns } from './automation-pipeline.js';
 import { runScheduleNow } from './schedule-run.js';
 import {
+  assertScheduleProjectWritable,
   assertValidTimezone,
   createSchedule,
   deleteSchedule,
   listSchedules,
+  notifyScheduleClock,
   ownerTimeZone,
   type ScheduleDeps,
   setScheduleEnabled,
@@ -193,11 +195,13 @@ export function executeAutomationsTool(
     }
     case 'pause': {
       const row = requireRow(deps.db, input.id, ctx.teamId);
+      assertScheduleProjectWritable(deps.db, ctx.teamId, row);
       deps.db
         .update(schedule)
         .set({ enabled: false, nextRunAt: null, pausedReason: input.reason ?? 'paused' })
         .where(and(eq(schedule.id, row.id), eq(schedule.teamId, ctx.teamId)))
         .run();
+      notifyScheduleClock(deps.db, deps);
       return toScheduleRecord(deps, requireRow(deps.db, input.id, ctx.teamId));
     }
     case 'resume': {
