@@ -2,6 +2,7 @@ import type { ModelRef } from '@cairn/shared';
 import type { ModelOption } from '../fixtures/records.js';
 import { type ListedProvider, listedKeyOf } from '../resources/listed-providers.js';
 import { matchesQuery, type PickOption } from './filter-picker.js';
+import { modelNameFor } from './model-name.js';
 import { modelKey } from './model-select-core.js';
 import type { ProviderMark } from './providers/provider-panel.js';
 
@@ -77,7 +78,11 @@ export function browserProviders({
     group.rows.push({
       key: modelKey(option),
       option,
-      label: option.modelName,
+      label: modelNameFor({
+        modelId: option.modelId,
+        provider: option.provider,
+        catalogName: option.modelName,
+      }),
       current: sameModel(current, option),
       disabled: state.disabled,
       note: state.note,

@@ -1,9 +1,9 @@
 import {
-  type MachineRecord,
   type McpServerRecord,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
   type ModelSourceRuntime,
+  normalizeModelDisplayName,
   type SkillRecord,
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
@@ -168,7 +168,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
         provider,
         providerLabel,
         modelId: m.id,
-        modelName: m.name,
+        modelName: normalizeModelDisplayName(m.id, m.name),
         ...(source.machineId !== undefined ? { machineId: source.machineId } : {}),
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),

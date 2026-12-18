@@ -7,10 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import { workerToolsRefusal } from '../src/services/dispatch-eligibility.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
 import { openCoordinatorOarSession } from '../src/services/oar-coordinator-runtime.js';
 import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
 import { getModelSources } from '../src/services/providers.js';
 import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+import { listLiveModelCatalog } from '../src/services/top-models.js';
 
 function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
   const db = openMemoryDb();
@@ -37,7 +39,7 @@ function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
 }
 
 describe('s287 catalog OAR harness discovery, availability, and worker/coordinator dispatch', () => {
-  it('exposes codebuddy hy4flash-free as runnable in getModelSources', () => {
+  it('exposes codebuddy hy4flash-free with distinct Free label in getModelSources, listLiveModelCatalog, and model-catalog', () => {
     const { db, teamId } = seedTeamAndMachine([
       {
         runtime: 'codebuddy',
@@ -47,6 +49,7 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
         authState: 'logged_in',
         models: [
           { id: 'hy4flash-free', name: 'Hy4 flash' },
+          { id: 'hy4flash', name: 'Hy4 flash' },
           { id: 'hy4std', name: 'Hy4' },
         ],
         probedAt: Date.now(),
@@ -59,7 +62,32 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     expect(cb?.installed).toBe(true);
     expect(cb?.runnable).toBe(true);
     expect(cb?.auth?.state).toBe('logged-in');
-    expect(cb?.models.some((m) => m.id === 'hy4flash-free')).toBe(true);
+    expect(cb?.models.map((m) => ({ id: m.id, name: m.name }))).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+    ]);
+
+    const liveCatalog = listLiveModelCatalog(db, teamId, { provider: 'codebuddy' });
+    expect(liveCatalog.sources[0]?.models.map((m) => ({ id: m.id, name: m.name }))).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+    ]);
+
+    const teamCatalog = loadTeamModelCatalog(db, teamId);
+    expect(resolveTeamModelEntry(teamCatalog, 'codebuddy/hy4flash-free')).toMatchObject({
+      provider: 'codebuddy',
+      providerLabel: 'CodeBuddy',
+      modelId: 'hy4flash-free',
+      modelName: 'Hy4 flash Free',
+    });
+    expect(resolveTeamModelEntry(teamCatalog, 'codebuddy/hy4flash')).toMatchObject({
+      provider: 'codebuddy',
+      providerLabel: 'CodeBuddy',
+      modelId: 'hy4flash',
+      modelName: 'Hy4 flash',
+    });
   });
 
   it('machineRuntimeAvailable checks capabilities.runtimes for catalog OAR harnesses', () => {

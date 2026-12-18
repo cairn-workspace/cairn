@@ -14,6 +14,7 @@ import {
   type ModelSourceModel,
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
+  normalizeModelDisplayName,
   OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRuntimeInventoryEntry,
@@ -255,7 +256,7 @@ export function listDevinSources(
     models: catalogOf(
       row.capabilities?.devin?.models ?? [],
       row.capabilities?.devin?.installed === true,
-    ).map((model) => ({ ...model })),
+    ).map((model) => ({ ...model, name: normalizeModelDisplayName(model.id, model.name) })),
     ...(row.capabilities?.devin?.version !== undefined
       ? { version: row.capabilities.devin.version }
       : {}),
@@ -283,7 +284,11 @@ export function listAntigravitySources(
         installed: report.installed,
         hostname: row.name,
         machineId: row.id,
-        models: models.map((model) => ({ ...model, slot: 'builtin' as const })),
+        models: models.map((model) => ({
+          ...model,
+          name: normalizeModelDisplayName(model.id, model.name),
+          slot: 'builtin' as const,
+        })),
       },
     ];
   });
@@ -338,7 +343,7 @@ export function listCatalogOarHarnessSources(
         harness.id === 'claude' ? canonicalClaudeModels(entry.models ?? []) : (entry.models ?? []);
       const models: ModelSourceModel[] = reportedModels.map((m) => ({
         id: m.id,
-        name: m.name !== '' ? m.name : m.id,
+        name: normalizeModelDisplayName(m.id, m.name),
         liveness: getModelLiveness(teamId, harness.id, m.id),
         ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
       }));
@@ -395,7 +400,7 @@ export function getModelSources(
       );
       const models =
         stored.length > 0
-          ? stored.map((m) => ({ id: m.id, name: m.name !== '' ? m.name : m.id }))
+          ? stored.map((m) => ({ id: m.id, name: normalizeModelDisplayName(m.id, m.name) }))
           : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
       return {
         key: `provider:${p.id}`,
@@ -432,7 +437,7 @@ export function getModelSources(
             hostname: hostname(),
             models: srv.models.map((m) => ({
               id: m.id,
-              name: m.name !== '' ? m.name : m.id,
+              name: normalizeModelDisplayName(m.id, m.name),
               liveness: getModelLiveness(teamId, srv.providerId, m.id),
               ...asTask(piThinking(cfg, m.id)),
               ...asInServer(inServerThinking(cfg, m.id)),

@@ -13,6 +13,7 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  normalizeModelDisplayName,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
@@ -453,7 +454,7 @@ export async function probeManagedRuntime(
         if (mapped.length >= MAX_MODELS) break;
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
-        const name = (m.displayName ?? m.id).trim().slice(0, 256) || id;
+        const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
         mapped.push({
           id,
