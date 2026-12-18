@@ -193,21 +193,21 @@ export function taskRowCopy(
       const what: Phrase =
         dead.length > 0
           ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
-          : handingBack
-            ? { key: '正在接上最新主干' }
-            : retryPhrase !== null
-              ? retryPhrase
-              : waiting !== null
-                ? waiting
-                : todo.quotaWait != null
-                  ? quotaResumePhrase(
-                      todo.quotaWait.kind,
-                      todo.quotaWait.userResumeAt ?? todo.quotaWait.probeAt,
-                      todo.quotaWait.modelId,
-                      todo.quotaWait.userResumeAt != null,
-                    )
-                  : todo.waitingOn?.on === 'quota'
-                    ? { key: threadCopy(todo).reason }
+          : retryPhrase !== null
+            ? retryPhrase
+            : waiting !== null
+              ? waiting
+              : todo.quotaWait != null
+                ? quotaResumePhrase(
+                    todo.quotaWait.kind,
+                    todo.quotaWait.userResumeAt ?? todo.quotaWait.probeAt,
+                    todo.quotaWait.modelId,
+                    todo.quotaWait.userResumeAt != null,
+                  )
+                : todo.waitingOn?.on === 'quota'
+                  ? { key: threadCopy(todo).reason }
+                  : handingBack
+                    ? { key: '正在接上最新主干' }
                     : todo.owner === 'coordinator'
                       ? { key: 'Coordinator 在跟进' }
                       : todo.phase === 'failed'
