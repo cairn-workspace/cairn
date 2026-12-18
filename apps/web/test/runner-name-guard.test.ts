@@ -36,7 +36,7 @@ test('the registered name and the raw hostname are read only where a key or a di
   ).toEqual([]);
   expect(
     filesMatching(/\bmachine\??\.hostname\b|\bm\??\.hostname\b|capabilities\??\.hostname/, [
-      'src/resources/machine-row.tsx',
+      'src/resources/machine-detail-view.tsx',
       'src/api/mappers-resources.ts',
     ]),
   ).toEqual([]);

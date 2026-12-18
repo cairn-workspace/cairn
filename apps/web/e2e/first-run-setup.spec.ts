@@ -538,12 +538,12 @@ test('desktop first run lets a new machine connect directly to an existing Cairn
   await page.exposeFunction('recordHostCall', (method: string, arg: unknown) => {
     calls.push({ method, arg });
     if (method === 'addRemote') {
-      const input = arg as { name: string; url: string };
+      const input = arg as { name?: string; url: string };
       return {
         activeId: 'local',
         connections: [
           { id: 'local', kind: 'local', name: 'This computer', url: null },
-          { id: 'remote-studio', kind: 'remote', name: input.name, url: input.url },
+          { id: 'remote-studio', kind: 'remote', name: input.name ?? input.url, url: input.url },
         ],
         residentSupported: false,
         residentInstalled: false,
@@ -601,7 +601,7 @@ test('desktop first run lets a new machine connect directly to an existing Cairn
     .toEqual([
       {
         method: 'addRemote',
-        arg: { name: 'studio-mac', url: 'https://studio-mac.tail4c2a.ts.net' },
+        arg: { url: 'https://studio-mac.tail4c2a.ts.net' },
       },
       { method: 'switch', arg: 'remote-studio' },
     ]);

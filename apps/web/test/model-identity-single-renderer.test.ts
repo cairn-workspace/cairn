@@ -26,6 +26,7 @@ const DRAWS_A_RUNTIME_VENDOR_OR_PROVIDER = new Set([
   'oar/worker-helpers-bar.tsx',
   'resources/create-provider-dialog.tsx',
   'resources/listed-providers.ts',
+  'resources/machine-row.tsx',
   'resources/provider-preset-icon.tsx',
   'resources/runner-runtimes-panel.tsx',
 ]);

@@ -331,7 +331,7 @@ test('host.change: 更换主机… in the desktop menu bar or tray opens the 更
   await sendMenu(page, 'change-host');
   const dialog = page.getByTestId('host-change-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('host-change-target')).toHaveText([/Mac mini/, /新地址/]);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['https://mini.tail4c2a.ts.net', /新地址/]);
   expect(await page.evaluate(() => window.hostCalls)).toEqual([]);
 });
 

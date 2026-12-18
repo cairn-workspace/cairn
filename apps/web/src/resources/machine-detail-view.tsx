@@ -2,7 +2,7 @@ import type { MachineCapabilities } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
+import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useAlignMachineRuntimes } from '../api/runner-runtimes.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -18,8 +18,13 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { harnessAlignmentDisplay, runnerDiskSummary, runnerUpdateSummary } from './machine-row.js';
+import {
+  harnessAlignmentDisplay,
+  MachineDeleteConfirm,
+  runnerDiskSummary,
+  runnerUpdateSummary,
+  useMachineActions,
+} from './machine-row.js';
 import { RunnerRuntimesPanel } from './runner-runtimes-panel.js';
 
 export function MachineDetailView({
@@ -38,13 +43,21 @@ export function MachineDetailView({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
-  const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
   const alignMachineRuntimes = useAlignMachineRuntimes(teamId);
 
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
 
   const machineId = machine.id ?? '';
+  const {
+    confirmOpen,
+    setConfirmOpen,
+    checkUpdates,
+    makeDefault,
+    remove,
+    isCheckingUpdates,
+    isPatchingDefault,
+    isDeleting,
+  } = useMachineActions({ machineId, onDeleted });
   const online = machine.online !== false;
   const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
   const updateSummary = runnerUpdateSummary(capabilities, online, t);
@@ -68,32 +81,6 @@ export function MachineDetailView({
     );
   };
 
-  const checkUpdates = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    checkRuntimeUpdates.mutate(
-      { machineId },
-      {
-        onSuccess: () => toastSuccess(t('已让这台执行机立即检查运行环境更新。')),
-        onError: (error) =>
-          toastError(t('检查运行环境更新未能启动，请检查执行机连接后重试。'), error),
-      },
-    );
-  };
-
-  const makeDefault = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    mutations.patchMachine.mutate(
-      { id: machineId, body: { isDefault: true } },
-      { onError: (error) => toastError(t('设为默认执行机失败，请重试。'), error) },
-    );
-  };
-
   const cleanBrokenSymlinksNow = () => {
     if (!live) {
       blockDemoWrite();
@@ -106,22 +93,6 @@ export function MachineDetailView({
         onError: (error) => toastError(t('清理失效软链失败，请重试。'), error),
       },
     );
-  };
-
-  const remove = () => {
-    if (mutations.deleteMachine.isPending) return;
-    if (!live) {
-      setConfirmOpen(false);
-      blockDemoWrite();
-      return;
-    }
-    mutations.deleteMachine.mutate(machineId, {
-      onSuccess: () => {
-        setConfirmOpen(false);
-        onDeleted?.();
-      },
-      onError: (error) => toastError(t('删除执行机失败，请重试。'), error),
-    });
   };
 
   const osName = machinePlatformLabel(machine);
@@ -201,7 +172,7 @@ export function MachineDetailView({
                 variant="secondary"
                 size="sm"
                 data-testid="machine-detail-default"
-                disabled={machine.id == null || mutations.patchMachine.isPending}
+                disabled={machine.id == null || isPatchingDefault}
                 onClick={makeDefault}
               >
                 {t('设为默认执行机')}
@@ -211,7 +182,7 @@ export function MachineDetailView({
               variant="secondary"
               size="sm"
               data-testid="machine-detail-check-updates"
-              disabled={!online || machine.id == null || checkRuntimeUpdates.isPending}
+              disabled={!online || machine.id == null || isCheckingUpdates}
               onClick={checkUpdates}
             >
               {t('检查更新')}
@@ -221,7 +192,7 @@ export function MachineDetailView({
               size="sm"
               data-testid="machine-detail-delete"
               className="text-tint-fail-ink hover:bg-tint-fail/15"
-              disabled={machine.id == null || mutations.deleteMachine.isPending}
+              disabled={machine.id == null || isDeleting}
               onClick={() => setConfirmOpen(true)}
             >
               {t('删除执行机')}
@@ -418,16 +389,12 @@ export function MachineDetailView({
 
       <RunnerRuntimesPanel machine={machine} online={online} />
 
-      <DeleteConfirm
+      <MachineDeleteConfirm
         open={confirmOpen}
-        busy={mutations.deleteMachine.isPending}
-        title={t('删除执行机？')}
-        name={<MachineName machine={machine} all={machines} />}
-        consequence={t('此操作不可撤销。')}
-        ariaLabel={t('删除执行机')}
-        onClose={() => {
-          if (!mutations.deleteMachine.isPending) setConfirmOpen(false);
-        }}
+        busy={isDeleting}
+        machine={machine}
+        machines={machines}
+        onClose={() => setConfirmOpen(false)}
         onConfirm={remove}
       />
     </div>

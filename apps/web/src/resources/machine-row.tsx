@@ -157,42 +157,18 @@ export function harnessAlignmentDisplay(
   };
 }
 
-export function MachineRowView({
-  machine,
-  machines,
-  isDefault,
-  highlighted = false,
-  onOpen,
+export function useMachineActions({
+  machineId,
+  onDeleted,
 }: {
-  machine: MachineRow;
-  machines: MachineRow[];
-  isDefault: boolean;
-  highlighted?: boolean;
-  onOpen?: () => void;
+  machineId: string;
+  onDeleted?: () => void;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
-  const machineId = machine.id ?? '';
-  const online = machine.online !== false;
-  const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
-  const updateSummary = runnerUpdateSummary(capabilities, online, t);
-  const diskSummary = runnerDiskSummary(capabilities, online, t);
-  const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
   const [confirmOpen, setConfirmOpen] = useState(false);
-
-  const syncHealth = machine.syncHealth ?? null;
-  const syncIssueCount =
-    syncHealth === null ? 0 : syncHealth.warnings.length + syncHealth.brokenSymlinks.length;
-  const hasSyncAnomaly =
-    syncHealth !== null &&
-    (syncHealth.globalInstructionsStatus === 'conflict' || syncIssueCount > 0);
-
-  const installedRuntimes = (capabilities?.runtimes ?? []).filter(
-    (entry) => entry.installState === 'available',
-  );
-  const acpCount = (capabilities?.acp?.agents ?? []).length;
 
   const checkUpdates = () => {
     if (!live) {
@@ -228,10 +204,100 @@ export function MachineRowView({
       return;
     }
     mutations.deleteMachine.mutate(machineId, {
-      onSuccess: () => setConfirmOpen(false),
+      onSuccess: () => {
+        setConfirmOpen(false);
+        onDeleted?.();
+      },
       onError: (error) => toastError(t('删除执行机失败，请重试。'), error),
     });
   };
+
+  return {
+    confirmOpen,
+    setConfirmOpen,
+    checkUpdates,
+    makeDefault,
+    remove,
+    isCheckingUpdates: checkRuntimeUpdates.isPending,
+    isPatchingDefault: mutations.patchMachine.isPending,
+    isDeleting: mutations.deleteMachine.isPending,
+  };
+}
+
+export function MachineDeleteConfirm({
+  open,
+  busy,
+  machine,
+  machines,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  busy: boolean;
+  machine: MachineRow;
+  machines: MachineRow[];
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <DeleteConfirm
+      open={open}
+      busy={busy}
+      title={t('删除执行机？')}
+      name={<MachineName machine={machine} all={machines} />}
+      consequence={t('此操作不可撤销。')}
+      ariaLabel={t('删除执行机')}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+export function MachineRowView({
+  machine,
+  machines,
+  isDefault,
+  highlighted = false,
+  onOpen,
+}: {
+  machine: MachineRow;
+  machines: MachineRow[];
+  isDefault: boolean;
+  highlighted?: boolean;
+  onOpen?: () => void;
+}) {
+  const { t } = useI18n();
+  const machineId = machine.id ?? '';
+  const online = machine.online !== false;
+  const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
+  const updateSummary = runnerUpdateSummary(capabilities, online, t);
+  const diskSummary = runnerDiskSummary(capabilities, online, t);
+  const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
+  const {
+    confirmOpen,
+    setConfirmOpen,
+    checkUpdates,
+    makeDefault,
+    remove,
+    isCheckingUpdates,
+    isPatchingDefault,
+    isDeleting,
+  } = useMachineActions({ machineId });
+
+  const syncHealth = machine.syncHealth ?? null;
+  const syncIssueCount =
+    syncHealth === null ? 0 : syncHealth.warnings.length + syncHealth.brokenSymlinks.length;
+  const hasSyncAnomaly =
+    syncHealth !== null &&
+    (syncHealth.globalInstructionsStatus === 'conflict' || syncIssueCount > 0);
+
+  const installedRuntimes = (capabilities?.runtimes ?? []).filter(
+    (entry) => entry.installState === 'available',
+  );
+  const acpCount = (capabilities?.acp?.agents ?? []).length;
 
   const osName = machinePlatformLabel(machine);
   const hw = capabilities?.hardware;
@@ -399,7 +465,7 @@ export function MachineRowView({
             <KeyedMenuItem
               shortcut="F"
               data-testid="machine-menu-default"
-              disabled={isDefault || machine.id == null || mutations.patchMachine.isPending}
+              disabled={isDefault || machine.id == null || isPatchingDefault}
               onClick={makeDefault}
             >
               {isDefault ? t('已是默认执行机') : t('设为默认执行机')}
@@ -407,7 +473,7 @@ export function MachineRowView({
             <KeyedMenuItem
               shortcut="U"
               data-testid="machine-menu-check-updates"
-              disabled={!online || machine.id == null || checkRuntimeUpdates.isPending}
+              disabled={!online || machine.id == null || isCheckingUpdates}
               reason={online ? undefined : t('离线')}
               onClick={checkUpdates}
             >
@@ -417,7 +483,7 @@ export function MachineRowView({
               shortcut="D"
               confirms
               data-testid="machine-menu-delete"
-              disabled={machine.id == null || mutations.deleteMachine.isPending}
+              disabled={machine.id == null || isDeleting}
               title={t('删除后，这台执行机要重新注册才能再接任务')}
               onClick={() => setConfirmOpen(true)}
             >
@@ -426,16 +492,12 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
-      <DeleteConfirm
+      <MachineDeleteConfirm
         open={confirmOpen}
-        busy={mutations.deleteMachine.isPending}
-        title={t('删除执行机？')}
-        name={<MachineName machine={machine} all={machines} />}
-        consequence={t('此操作不可撤销。')}
-        ariaLabel={t('删除执行机')}
-        onClose={() => {
-          if (!mutations.deleteMachine.isPending) setConfirmOpen(false);
-        }}
+        busy={isDeleting}
+        machine={machine}
+        machines={machines}
+        onClose={() => setConfirmOpen(false)}
         onConfirm={remove}
       />
     </div>
