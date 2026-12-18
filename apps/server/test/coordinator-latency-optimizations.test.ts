@@ -30,13 +30,15 @@ import {
 } from '../src/services/chief.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { setCoordinatorWake } from '../src/services/coordinator-context.js';
+import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import {
   COORDINATOR_MEMORY_FLUSH_PROMPT,
   OarCoordinatorSupervisor,
 } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { bootServer, insertMachine, req, seedRoute, type TestServer } from './helpers.js';
+import { insertConnector } from './fake-mcp-connector.js';
+import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
 const disposables: Array<() => Promise<void> | void> = [];
@@ -751,7 +753,35 @@ describe('coordinator latency optimizations', () => {
       },
     };
 
-    const supervisor = makeSupervisor(s, runtime);
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store: new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') }),
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
+      connectorBroker: {
+        deps: {
+          db: s.db,
+          mcp: {
+            db: s.db,
+            box: s.secretBox,
+            mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
+            fetch: globalThis.fetch,
+            oauthFetch: globalThis.fetch,
+            oauthState: newMcpOAuthState(),
+          },
+          reposDir: s.reposDir,
+          hub: s.hub,
+          convHub: s.convHub,
+          user: s.user,
+        },
+      },
+    });
+    disposables.push(() => supervisor.disposeAll());
 
     await supervisor.runTurn({
       teamId: s.team.id,
@@ -762,20 +792,22 @@ describe('coordinator latency optimizations', () => {
     });
     expect(openedOptions).toHaveLength(1);
 
-    insertMachine(s, {
-      name: 'mac-mini-live-tool',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        machineTools: [
-          {
-            name: 'desktop_snapshot',
-            description: 'Capture desktop screenshot',
-            inputSchema: { type: 'object', properties: {} },
-            ready: true,
-          },
-        ],
-      },
+    insertConnector(s, {
+      slug: 'github',
+      toolsJson: [
+        {
+          name: 'get_issue',
+          description: 'Read issue',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'push_files',
+          description: 'Write files',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+      ],
     });
 
     await supervisor.runTurn({
@@ -786,7 +818,8 @@ describe('coordinator latency optimizations', () => {
       messageId: 'step-tools-2',
     });
     expect(openedOptions).toHaveLength(1);
-    expect(prompts[1]).toContain('machine_desktop_snapshot');
+    expect(prompts[1]).toContain('connector_github__get_issue');
+    expect(prompts[1]).not.toContain('connector_github__push_files');
   });
 
   test('deduplicates concurrent prewarm and turn open and honors prewarmMainThreads on startup', async () => {

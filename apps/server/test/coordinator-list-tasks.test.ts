@@ -347,7 +347,7 @@ describe('coordinator list_tasks', () => {
       })
       .where(eq(machine.id, h.laptop))
       .run();
-    const describe = () =>
+    const mounted = () =>
       buildCoordinatorMcpTools({
         db: h.s.db,
         store: h.store,
@@ -364,13 +364,9 @@ describe('coordinator list_tasks', () => {
         memorySearch: vi.fn(() => ({ items: [] })),
         memoryWrite: vi.fn(() => ({ ok: true })),
         automations: vi.fn(() => ({ ok: true })),
-      }).find((entry) => entry.name === 'machine_browser_navigate')?.description;
-    const before = describe();
-    expect(before).toBe(
-      'ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). Open a URL. Machines: laptop. Call list_tasks to see which are online now.',
-    );
+      });
+    expect(mounted().some((entry) => entry.name === 'machine_browser_navigate')).toBe(false);
     h.s.db.update(machine).set({ online: false }).where(eq(machine.id, h.laptop)).run();
-    expect(describe()).toBe(before);
     const listed = (await h.invoke('list_tasks', {})) as Listed;
     expect(listed.machines.find((row) => row.name === 'laptop')?.online).toBe(false);
   });

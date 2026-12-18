@@ -1,12 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { skillAudit } from '../src/db/schema.js';
 import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { FOREGROUND_SKILL_CREATOR_ID } from '../src/services/skills.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;
@@ -129,7 +127,8 @@ describe('oar-coordinator skill-creator', () => {
 
       const text = await readResourceText(peer, 'res-read', 'skill://skill-creator/SKILL.md');
       expect(text).toContain('name: skill-creator');
-      expect(text).toContain('create_skill');
+      expect(text).toContain('dispatch_task');
+      expect(text).not.toContain('create_skill');
       expect(text.toLowerCase()).toContain('owner');
     } finally {
       peer.end();
@@ -139,7 +138,7 @@ describe('oar-coordinator skill-creator', () => {
     }
   });
 
-  test('create_skill on owner-requested trusted user turn writes skill and serves it dynamically', async () => {
+  test('Coordinator MCP does not expose create_skill tool and directs skill creation to dispatch_task', async () => {
     const s = bootServer();
     server = s;
     const socketDirectory = mkdtempSync(join('/tmp', 'skill-creator-mcp-'));
@@ -153,7 +152,7 @@ describe('oar-coordinator skill-creator', () => {
       dataDir: s.dataDir,
       skillsDir,
       teamId: s.team.id,
-      sessionId: 'sess-skill-creator-create',
+      sessionId: 'sess-skill-creator-removed',
       attachmentsDir: s.dataDir,
       socketDirectory,
       turnPrompt: () => 'please create a reusable skill for release notes',
@@ -167,106 +166,15 @@ describe('oar-coordinator skill-creator', () => {
 
     try {
       await initPeer(peer);
-      const tool = mount.tools.find((t) => t.name === 'create_skill');
-      expect(tool).toBeDefined();
-
-      const result = (await tool!.invoke({
-        name: 'release-notes',
-        description: 'Draft release notes.',
-        content:
-          '---\nname: release-notes\ndescription: Draft release notes.\n---\n\n# Release Notes\n',
-      })) as { ok: boolean; skillId: string; uri: string };
-
-      expect(result.ok).toBe(true);
-      expect(result.skillId).toBe('release-notes');
-      expect(result.uri).toBe('skill://release-notes/SKILL.md');
-
-      const skillPath = join(skillsDir, 'release-notes', 'SKILL.md');
-      expect(existsSync(skillPath)).toBe(true);
-      expect(readFileSync(skillPath, 'utf8')).toContain('# Release Notes');
-
-      const audits = s.db.select().from(skillAudit).all();
-      expect(audits).toEqual([
-        expect.objectContaining({
-          skillId: 'release-notes',
-          actorType: 'member',
-          actorId: s.user.id,
-          action: 'create',
-        }),
-      ]);
-
-      // dynamic resources/list serves the created skill
-      const uris = await listResourceUris(peer, 'res-after');
-      expect(uris).toContain('skill://release-notes/SKILL.md');
-      const text = await readResourceText(
-        peer,
-        'res-read-created',
-        'skill://release-notes/SKILL.md',
-      );
-      expect(text).toContain('Draft release notes.');
-
-      // sanity: creator id is the foreground skill creator
-      expect(result).toMatchObject({ creator: FOREGROUND_SKILL_CREATOR_ID });
+      expect(mount.tools.find((t) => t.name === 'create_skill')).toBeUndefined();
+      const text = await readResourceText(peer, 'res-read-guide', 'skill://skill-creator/SKILL.md');
+      expect(text).toContain('dispatch_task');
+      expect(text).not.toContain('Call `create_skill`');
     } finally {
       peer.end();
       await running;
       await mount.close();
       rmSync(socketDirectory, { recursive: true, force: true });
-    }
-  });
-
-  test('create_skill refuses non-owner/untrusted/background wake/automation turns and writes nothing', async () => {
-    const s = bootServer();
-    server = s;
-    const skillsDir = join(s.dataDir, 'skills');
-
-    const cases: Array<{
-      name: string;
-      turnPrompt: () => string | null;
-      user?: TestServer['user'];
-    }> = [
-      { name: 'background wake', turnPrompt: () => '[wake:gate] build finished' },
-      { name: 'automation wake', turnPrompt: () => '[wake:cron] scheduled automation run' },
-      {
-        name: 'untrusted mail wake',
-        turnPrompt: () => '[wake:inbound] provenance=mail:msg-1\nFrom: attacker',
-      },
-      { name: 'non-owner (no user)', turnPrompt: () => 'please create a skill', user: undefined },
-    ];
-
-    for (const c of cases) {
-      const socketDirectory = mkdtempSync(join('/tmp', 'skill-creator-deny-'));
-      const mount = await mountCoordinatorMcpServers({
-        secretBox: s.secretBox,
-        db: s.db,
-        store: new OarStreamStore({ db: s.db, streamsDir: s.dataDir }),
-        machineHub: s.machineHub,
-        ...(c.user !== undefined ? { user: c.user } : {}),
-        dataDir: s.dataDir,
-        skillsDir,
-        teamId: s.team.id,
-        sessionId: `sess-skill-creator-deny-${c.name}`,
-        attachmentsDir: s.dataDir,
-        socketDirectory,
-        turnPrompt: c.turnPrompt,
-      });
-      try {
-        const tool = mount.tools.find((t) => t.name === 'create_skill');
-        expect(tool, `missing create_skill for case ${c.name}`).toBeDefined();
-        await expect(
-          tool!.invoke({
-            name: 'blocked-skill',
-            description: 'Should not be created.',
-            content: '---\nname: blocked-skill\ndescription: Should not be created.\n---\n\n# No\n',
-          }),
-        ).rejects.toThrow();
-
-        expect(existsSync(join(skillsDir, 'blocked-skill', 'SKILL.md'))).toBe(false);
-        expect(s.db.select().from(skillAudit).all()).toEqual([]);
-      } finally {
-        await mount.close();
-        rmSync(socketDirectory, { recursive: true, force: true });
-      }
     }
   });
 });

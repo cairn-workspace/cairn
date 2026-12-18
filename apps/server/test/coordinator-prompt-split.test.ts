@@ -54,7 +54,8 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('genui');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('ask_user');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('attach_file');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('attach_file');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('Machine tools');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('dispatch_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('list_tasks');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');

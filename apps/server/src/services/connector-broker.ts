@@ -134,8 +134,17 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
   return defs;
 }
 
-export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[] {
-  return connectorToolDescriptorsForTeam(db, teamId).map((def) => ({
+export function connectorToolDefsForTeam(
+  db: Db,
+  teamId: string,
+  options?: { readonly readOnlyOnly?: boolean },
+): RemoteToolDef[] {
+  const descriptors = connectorToolDescriptorsForTeam(db, teamId);
+  const filtered =
+    options?.readOnlyOnly === true
+      ? descriptors.filter((def) => def.annotations?.readOnlyHint === true)
+      : descriptors;
+  return filtered.map((def) => ({
     name: def.name,
     description: def.description,
     ...(def.inputSchema === undefined ? {} : { parameters: def.inputSchema }),

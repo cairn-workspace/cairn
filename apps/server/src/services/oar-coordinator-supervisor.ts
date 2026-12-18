@@ -406,8 +406,8 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'Check live state via tools before answering; never guess or claim no visibility.',
   '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (owner text/files forwarded verbatim; optional `briefing`). Omit machine names on dispatch; never emit IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
   'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
-  'Verify proof (`steer_task` on gaps). Machine tools ONLY for computer/browser.',
-  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (HTML prototypes via `attach_file` first; never nest).',
+  'Verify proof (`steer_task` on gaps). Workers handle computer/browser/HTML/skills.',
+  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (never nest HTML/images; workers render inline).',
 ].join('\n');
 
 function toolSnapshotPath(streamsDir: string, sessionId: string): string {
@@ -692,7 +692,7 @@ export class OarCoordinatorSupervisor {
         : baseCredentialFingerprint;
     const toolsFingerprint = [
       this.deps.connectorBroker !== undefined
-        ? connectorToolDefsForTeam(this.deps.db, teamId)
+        ? connectorToolDefsForTeam(this.deps.db, teamId, { readOnlyOnly: true })
             .map((d) => d.name)
             .sort()
             .join(',')

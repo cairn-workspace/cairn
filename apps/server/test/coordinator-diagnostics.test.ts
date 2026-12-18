@@ -162,8 +162,10 @@ describe('coordinator diagnostics', () => {
       expect(body.coordinator.coreToolsPresent).toBe(true);
       expect(body.coordinator.missingCoreTools).toEqual([]);
       expect(body.coordinator.offeredTools).toContain('dispatch_task');
-      expect(body.coordinator.offeredTools).toContain('machine_browser_navigate');
-      expect(body.coordinator.offeredTools).toContain('machine_browser_snapshot');
+      expect(body.coordinator.offeredTools).not.toContain('machine_browser_navigate');
+      expect(body.coordinator.offeredTools).not.toContain('machine_browser_snapshot');
+      expect(body.coordinator.offeredTools).not.toContain('attach_file');
+      expect(body.coordinator.offeredTools).not.toContain('create_skill');
       expect(body.coordinator.offeredTools).not.toContain(
         connectorToolName('linear', 'list_issues'),
       );

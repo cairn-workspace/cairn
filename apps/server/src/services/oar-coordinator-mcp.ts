@@ -14,7 +14,6 @@ import {
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserQuestionSchema,
-  chiefIdFormat,
   derivePlaceholderTitle,
   type GitIdentity,
   imPlatformOfTranscriptRow,
@@ -51,8 +50,6 @@ import { HttpError, notFound, parseWith, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
-import { attachOarCoordinatorFile } from './agent-attachments.js';
-import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { attachmentIdsInUserText } from './attachment-authorization.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
@@ -65,7 +62,7 @@ import {
   createOrGetQuestion,
   holdForQuestion,
 } from './chief-questions.js';
-import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
+import { upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
 import {
   type ConnectorBrokerDeps,
@@ -96,12 +93,6 @@ import {
 } from './coordinator-tool-summary.js';
 import { type ConversationStreamHub, TeamStreamHub } from './events.js';
 import { machineRowDisplayName } from './machine-display.js';
-import {
-  callMachineTool,
-  coordinatorMachineToolName,
-  machineToolMounts,
-  resolveMachineToolMachine,
-} from './machine-tool-calls.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
@@ -117,13 +108,7 @@ import {
 import { ensureResearchProject } from './projects.js';
 import type { VapidKeys } from './push.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
-import {
-  createLocalSkill,
-  FOREGROUND_SKILL_CREATOR_ID,
-  listSkillFiles,
-  readSkillFile,
-  scanLocalSkills,
-} from './skills.js';
+import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import { startOarSessionShip } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo, setTodoArchived } from './todos.js';
@@ -236,9 +221,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'memory_search',
   'memory_write',
   'automations',
-  'attach_file',
   'attachment',
-  'create_skill',
 ] as const;
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -253,7 +236,6 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'memory_search',
   'memory_write',
   'automations',
-  'attach_file',
   'attachment',
 ]);
 
@@ -959,27 +941,6 @@ function recordTodoWithoutStarting(
   };
 }
 
-function objectSchemaWithMachine(
-  inputSchema: Readonly<Record<string, unknown>>,
-): HostToolDefinition['inputSchema'] {
-  const properties =
-    typeof inputSchema.properties === 'object' && inputSchema.properties !== null
-      ? { ...(inputSchema.properties as Record<string, unknown>) }
-      : {};
-  const required = Array.isArray(inputSchema.required)
-    ? inputSchema.required.filter((entry): entry is string => typeof entry === 'string')
-    : [];
-  return {
-    ...inputSchema,
-    type: 'object',
-    properties: {
-      machine: { type: 'string', description: 'machine name or id' },
-      ...properties,
-    },
-    required: [...new Set(['machine', ...required])],
-  } as HostToolDefinition['inputSchema'];
-}
-
 const COORDINATOR_ACTION_COPY: Record<string, string> = {
   archive_project: 'Archive a project. It stays readable and can be unarchived.',
   unarchive_project: 'Unarchive a project so it can be changed again.',
@@ -1078,26 +1039,6 @@ function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] 
   });
 }
 
-function resolveCoordinatorBrowserActivityTitle(deps: CoordinatorMcpDeps): string | null {
-  const prompt = deps.turnPrompt?.() ?? null;
-  if (prompt !== null) {
-    const body = prompt
-      .replace(/^\[(?:worker_completion|ask_user_followup|automation_wake)\]\r?\n/, '')
-      .trim();
-    const derived = derivePlaceholderTitle(body);
-    if (derived !== '') return derived;
-  }
-  if (deps.threadId) {
-    const row = deps.db
-      .select({ title: chiefThread.title })
-      .from(chiefThread)
-      .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
-      .get();
-    if (row?.title) return row.title;
-  }
-  return PLACEHOLDER_TITLE_FALLBACK;
-}
-
 function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: 'search_history',
@@ -1123,67 +1064,6 @@ function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
         ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
       }),
   };
-}
-
-function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
-  return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
-    const machineNames = [...new Set(machines.map((machineRow) => machineRow.name))]
-      .sort((a, b) => a.localeCompare(b))
-      .join(', ');
-    return {
-      name: coordinatorMachineToolName(tool.name),
-      description: `ONLY when the owner explicitly asks to view or operate a computer/browser. NEVER use for project repo, code, GitHub issue/PR/release, or CI lookups (use dispatch_task). ${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineNames}. Call list_tasks to see which are online now.`,
-      inputSchema: objectSchemaWithMachine(tool.inputSchema),
-      invoke: async (args) => {
-        const machineName = args.machine;
-        if (typeof machineName !== 'string' || machineName.trim() === '') {
-          throw new HttpError(400, `${coordinatorMachineToolName(tool.name)} requires machine`);
-        }
-        const toolArgs = { ...args };
-        delete toolArgs.machine;
-        const target = resolveMachineToolMachine(deps.db, deps.teamId, machineName);
-        const chiefId =
-          deps.user !== undefined ? chiefIdFormat(deps.user.id, deps.teamId) : undefined;
-        const isBrowser = tool.name.startsWith('browser_');
-        const scopePrefix = isBrowser ? 'browser' : 'desktop';
-        const scopeKey =
-          chiefId !== undefined
-            ? `${scopePrefix}:${chiefId}`
-            : `${scopePrefix}:session-${deps.sessionId}`;
-        let endBrowserActivity: (() => void) | undefined;
-        if (isBrowser && target !== undefined) {
-          if (deps.user !== undefined) {
-            pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
-          }
-          endBrowserActivity = beginAgentBrowserActivity({
-            db: deps.db,
-            hub: deps.hub,
-            teamId: deps.teamId,
-            scopeKey,
-            machineId: target.id,
-            title: resolveCoordinatorBrowserActivityTitle(deps),
-            todoId: null,
-            threadId: deps.threadId ?? null,
-          });
-        }
-        try {
-          const outcome = await callMachineTool(
-            { db: deps.db, machineHub: deps.machineHub },
-            {
-              teamId: deps.teamId,
-              machine: machineName,
-              tool: tool.name,
-              args: toolArgs,
-              scopeKey,
-            },
-          );
-          return outcome;
-        } finally {
-          endBrowserActivity?.();
-        }
-      },
-    };
-  });
 }
 
 export function buildCoordinatorSkillResources(
@@ -1234,11 +1114,8 @@ export function buildCoordinatorSkillResources(
   return merged;
 }
 
-export function coordinatorToolNames(db: Db, teamId: string): string[] {
-  return [
-    ...COORDINATOR_CORE_TOOL_NAMES,
-    ...machineToolMounts(db, teamId).map(({ tool }) => coordinatorMachineToolName(tool.name)),
-  ];
+export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
+  return [...COORDINATOR_CORE_TOOL_NAMES];
 }
 
 function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {
@@ -2285,101 +2162,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         });
       },
     },
-    {
-      name: 'attach_file',
-      description:
-        'Attach a file to the Coordinator thread, recording a thread-scoped Artifact version with SHA-256 dedupe. Provide raw UTF-8 `content` (preferred for .html interactive prototypes, .md, .svg, .json, or text) or `contentBase64` (for binary files). `.html` files render inline in the conversation as sandboxed interactive cards.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          fileName: { type: 'string' },
-          content: {
-            type: 'string',
-            description:
-              'UTF-8 text content (preferred for .html prototypes, .md, .svg, .json, etc.). Provide either content or contentBase64.',
-          },
-          contentBase64: {
-            type: 'string',
-            description:
-              'Base64-encoded bytes (for binary files like PNG/PDF). Provide either content or contentBase64.',
-          },
-          caption: { type: 'string' },
-          threadId: { type: 'string' },
-        },
-        required: ['fileName'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const fileName = str(args, 'fileName');
-        const rawContent = typeof args.content === 'string' ? args.content : undefined;
-        const contentBase64 =
-          typeof args.contentBase64 === 'string'
-            ? args.contentBase64
-            : rawContent !== undefined
-              ? Buffer.from(rawContent, 'utf8').toString('base64')
-              : undefined;
-        if (!fileName || contentBase64 === undefined) {
-          throw new HttpError(400, 'attach_file requires fileName and content or contentBase64');
-        }
-        const caption = str(args, 'caption');
-        const requestedThreadId = str(args, 'threadId');
-        const threadId = requestedThreadId ?? deps.threadId ?? deps.sessionId;
-        const threadRow = threadId.startsWith('chief-')
-          ? deps.db
-              .select({ id: chiefThread.id, projectId: chiefThread.projectId })
-              .from(chiefThread)
-              .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
-              .get()
-          : undefined;
-        if (requestedThreadId !== undefined) {
-          const anyThread = deps.db
-            .select({ id: chiefThread.id })
-            .from(chiefThread)
-            .where(eq(chiefThread.id, requestedThreadId))
-            .get();
-          if (anyThread !== undefined && threadRow === undefined) {
-            throw notFound(`thread ${requestedThreadId}`);
-          }
-          if (requestedThreadId.startsWith('chief-') && threadRow === undefined) {
-            throw notFound(`thread ${requestedThreadId}`);
-          }
-        }
-        const attached = attachOarCoordinatorFile(
-          {
-            db: deps.db,
-            attachmentsDir: deps.attachmentsDir,
-          },
-          {
-            sessionId: deps.sessionId,
-            threadId,
-            fileName,
-            contentBase64,
-            ...(caption !== undefined ? { caption } : {}),
-          },
-        );
-        if (threadRow !== undefined) {
-          const storedAttachment = upsertChiefMessage(deps.db, {
-            id: `attach-${attached.id}`,
-            threadId,
-            projectId: deps.projectId ?? threadRow.projectId ?? null,
-            role: 'assistant',
-            content: attached.token,
-            createdAt: nowMs(),
-          });
-          deps.convHub?.publishMessage(threadId, storedAttachment);
-        }
-        return {
-          ...attached,
-          shownInline: threadRow !== undefined,
-          note: 'Attached and rendered inline in the conversation. Do NOT paste raw HTML or repeat the attachment token in your reply text; briefly summarize the deliverable instead.',
-        };
-      },
-    },
     coordinatorAttachmentTool(deps),
     {
       name: 'ask_user',
       description:
-        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first so Cairn renders .html prototypes inline above the card).',
+        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card).',
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const questions = parseWith(
@@ -2448,72 +2235,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
-    {
-      name: 'create_skill',
-      description:
-        'Create a local reusable skill (SKILL.md) when the owner explicitly asks for one. Only works on an owner-requested trusted user turn.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: 'Skill id / directory name' },
-          description: { type: 'string', description: 'One-line skill description' },
-          content: {
-            type: 'string',
-            description: 'Full SKILL.md content including YAML frontmatter',
-          },
-        },
-        required: ['name', 'description', 'content'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const prompt = deps.turnPrompt?.() ?? null;
-        // refuse wake/background/automation turns, untrusted turns, and missing owner context
-        const trigger = prompt === null ? null : parseChiefTrigger(prompt);
-        const untrusted = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
-        if (trigger !== 'user' || untrusted || !deps.user) {
-          throw new HttpError(
-            403,
-            'create_skill is only allowed on an owner-requested trusted user turn',
-          );
-        }
-        const skillsDir = deps.skillsDir;
-        if (!skillsDir) {
-          throw new HttpError(500, 'create_skill is not configured: skillsDir is missing');
-        }
-        const name = str(args, 'name');
-        const description = str(args, 'description');
-        const content = str(args, 'content');
-        if (!name || !description || !content) {
-          throw new HttpError(400, 'create_skill requires name, description, and content');
-        }
-        const record = createLocalSkill(
-          {
-            db: deps.db,
-            skillsDir,
-            teamId: deps.teamId,
-            actor: { type: 'member', id: deps.user.id },
-          },
-          {
-            name,
-            description,
-            files: [{ path: 'SKILL.md', content }],
-          },
-        );
-        return {
-          ok: true,
-          skillId: record.id,
-          name: record.name,
-          uri: `skill://${record.id}/SKILL.md`,
-          creator: FOREGROUND_SKILL_CREATOR_ID,
-        };
-      },
-    },
   ];
 
   const connectorTools: HostToolDefinition[] = [];
   if (deps.connectorBroker !== undefined) {
     const broker = deps.connectorBroker;
-    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId);
+    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId, { readOnlyOnly: true });
     for (const def of connectorDefs) {
       const rawParams = def.parameters;
       const inputSchema = (
@@ -2567,15 +2294,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tool,
     alwaysLoad: COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(tool.name),
   }));
-  const deferredMachine = machineToolHostTools(deps).map((tool) => ({
-    ...tool,
-    alwaysLoad: false,
-  }));
   return [
     ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
-    ...deferredMachine,
     ...connectorTools,
   ]
     .map((tool) =>

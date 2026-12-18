@@ -16,6 +16,7 @@ import {
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
   connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   createTokenBrokerFetch,
   type DnsLookupFn,
   executeConnectorToolCall,
@@ -169,6 +170,46 @@ describe('connectorToolDefsForTeam', () => {
         cursor: { type: 'string' },
       },
     });
+    s.dispose();
+  });
+
+  test('filters connectorToolDefsForTeam to readOnlyHint === true when readOnlyOnly is set while preserving worker descriptors', () => {
+    const { s } = world();
+    insertConnector(s, {
+      slug: 'github',
+      toolsJson: [
+        {
+          name: 'get_issue',
+          description: 'read',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'push_files',
+          description: 'write',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+        {
+          name: 'merge_pr',
+          description: 'write unannotated',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+    });
+    expect(
+      connectorToolDefsForTeam(s.db, s.team.id, { readOnlyOnly: true }).map((d) => d.name),
+    ).toEqual(['connector_github__get_issue']);
+    expect(connectorToolDefsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
+      'connector_github__get_issue',
+      'connector_github__push_files',
+      'connector_github__merge_pr',
+    ]);
+    expect(connectorToolDescriptorsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
+      'connector_github__get_issue',
+      'connector_github__push_files',
+      'connector_github__merge_pr',
+    ]);
     s.dispose();
   });
 });

@@ -830,8 +830,6 @@ export function verifySkillIntegrity(
   };
 }
 
-export const FOREGROUND_SKILL_CREATOR_ID = 'skill-creator';
-
 export interface SkillAuditActor {
   type: 'member' | 'agent';
   id: string;

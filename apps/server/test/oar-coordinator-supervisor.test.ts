@@ -15,21 +15,19 @@ import type {
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  designVersion,
   machine as machineTable,
   notification,
   project,
   provider as providerTable,
   schedule as scheduleTable,
   session as sessionTable,
-  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -46,7 +44,7 @@ import {
 } from '../src/services/chief.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
+import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
@@ -69,6 +67,7 @@ import { ProviderCredentialStateMachine } from '../src/services/provider-state-m
 import { sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { createSchedule } from '../src/services/schedules.js';
+import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-coordinator-supervisor';
@@ -515,17 +514,21 @@ describe('OAR Coordinator Supervisor', () => {
     for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
       expect(names).toContain(alwaysName);
     }
-    expect(names).toContain('mcp_search_tools');
-    expect(names).toContain('mcp_call_tool');
+    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
+      expect(names).toContain(coreName);
+    }
     expect(names).not.toContain('machine_browser_navigate');
-    expect(names).not.toContain('archive_todos');
+    expect(names).not.toContain('attach_file');
+    expect(names).not.toContain('create_skill');
     expect(names).not.toContain('cua_driver');
     expect(names).not.toContain('agent_browser');
     const mountedNames = mount.tools.map((t) => t.name);
     for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
       expect(mountedNames).toContain(coreName);
     }
-    expect(mountedNames).toContain('machine_browser_navigate');
+    expect(mountedNames).not.toContain('machine_browser_navigate');
+    expect(mountedNames).not.toContain('attach_file');
+    expect(mountedNames).not.toContain('create_skill');
 
     const callTool = async (name: string, args: Record<string, unknown>) => {
       const res = (await client.request('tools/call', { name, arguments: args })) as {
@@ -542,34 +545,6 @@ describe('OAR Coordinator Supervisor', () => {
         return { text };
       }
     };
-
-    const machineToolPromise = callTool('machine_browser_navigate', {
-      machine: 'runner-coord-mcp-1',
-      url: 'https://example.com',
-    });
-    await vi.waitFor(() => {
-      expect(
-        sentEvents.some(
-          ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
-        ),
-      ).toBe(true);
-    });
-    const machineToolEvent = sentEvents.find(
-      ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
-    )?.event;
-    if (
-      machineToolEvent?.type !== 'machine.tool' ||
-      typeof machineToolEvent.requestId !== 'string'
-    ) {
-      throw new Error('missing machine.tool event');
-    }
-    expect(
-      acceptMachineToolResult(machineHub as never, machineId, machineToolEvent.requestId, {
-        connectionId: 'conn-coord-mcp',
-        result: { ok: true, text: 'opened example.com' },
-      }),
-    ).toBe(true);
-    await expect(machineToolPromise).resolves.toEqual({ text: 'opened example.com' });
 
     // 1. dispatch_task
     const dispatched = await callTool('dispatch_task', {
@@ -668,27 +643,12 @@ describe('OAR Coordinator Supervisor', () => {
     const autoRes = await callTool('automations', { action: 'list' });
     expect(autoRes.ok).toBe(true);
     expect(automationCalls.length).toBe(1);
-
-    // 8. attach_file -> thread-scoped Artifact v1 and v2
-    const v1 = await callTool('attach_file', {
-      fileName: 'architecture.md',
-      contentBase64: Buffer.from('# Architecture v1').toString('base64'),
-      caption: 'Arch v1',
-    });
-    expect(v1.id).toBeTruthy();
-    const v2 = await callTool('attach_file', {
-      fileName: 'architecture.md',
-      contentBase64: Buffer.from('# Architecture v2').toString('base64'),
-      caption: 'Arch v2',
-    });
-    expect(v2.id).toBeTruthy();
-
-    const versions = s.db
-      .select()
-      .from(designVersion)
-      .where(eq(designVersion.scopeKey, 'thread:thread-mcp-1'))
-      .all();
-    expect(versions.map((v) => v.seq)).toEqual([1, 2]);
+    await expect(
+      callTool('attach_file', {
+        fileName: 'architecture.md',
+        contentBase64: Buffer.from('# Architecture v1').toString('base64'),
+      }),
+    ).rejects.toThrow(/unknown tool: attach_file/);
   });
 
   test('a follow-up to a warm_idle worker relays oar.worker.input in the same epoch', async () => {
@@ -1302,6 +1262,23 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const threadId = seedChiefThread(s);
+    const connectorBroker = {
+      deps: {
+        db: s.db,
+        mcp: {
+          db: s.db,
+          box: s.secretBox,
+          mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
+          fetch: globalThis.fetch,
+          oauthFetch: globalThis.fetch,
+          oauthState: newMcpOAuthState(),
+        },
+        reposDir: s.reposDir,
+        hub: s.hub,
+        convHub: s.convHub,
+        user: s.user,
+      },
+    };
 
     const supervisor1 = new OarCoordinatorSupervisor({
       db: s.db,
@@ -1311,6 +1288,7 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
+      connectorBroker,
     });
     disposables.push(() => supervisor1.disposeAll());
     const epoch1Result = await supervisor1.runTurn({
@@ -1333,6 +1311,7 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
+      connectorBroker,
     });
     disposables.push(() => supervisor2.disposeAll());
     const epoch2Turn1 = await supervisor2.runTurn({
@@ -1347,20 +1326,22 @@ describe('OAR Coordinator Supervisor', () => {
     expect(prompts[1]).not.toContain('[Tools updated]');
     await supervisor2.disposeAll();
 
-    insertMachine(s, {
-      name: 'newly-added-runner',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        machineTools: [
-          {
-            name: 'click',
-            ready: true,
-            description: 'Click at coordinates',
-            inputSchema: { type: 'object', properties: {} },
-          },
-        ],
-      },
+    insertConnector(s, {
+      slug: 'github',
+      toolsJson: [
+        {
+          name: 'get_issue',
+          description: 'Read issue',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'push_files',
+          description: 'Write files',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+      ],
     });
 
     const supervisor3 = new OarCoordinatorSupervisor({
@@ -1371,6 +1352,7 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
+      connectorBroker,
     });
     disposables.push(() => supervisor3.disposeAll());
     const epoch3Turn1 = await supervisor3.runTurn({
@@ -1382,7 +1364,8 @@ describe('OAR Coordinator Supervisor', () => {
     expect(epoch3Turn1.status).toBe('completed');
     expect(epoch3Turn1.runEpoch).toBe(3);
     expect(prompts[2]).toContain('[Tools updated]');
-    expect(prompts[2]).toContain('machine_click');
+    expect(prompts[2]).toContain('connector_github__get_issue');
+    expect(prompts[2]).not.toContain('connector_github__push_files');
 
     const epoch3Turn2 = await supervisor3.runTurn({
       teamId: s.team.id,
@@ -1599,7 +1582,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
   });
 
-  test('attach_file accepts UTF-8 HTML content inline and rejects foreign-team threadId', async () => {
+  test('rejects retired attach_file tool call on Coordinator MCP even for same-team or foreign-team threadId', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -1610,37 +1593,6 @@ describe('OAR Coordinator Supervisor', () => {
       runtime: 'pi',
     });
     const threadId = seedChiefThread(s, 'chief-html-replies-1');
-    const published: Array<{ threadId: string; id: string }> = [];
-    const convHub = {
-      publishMessage: (tid: string, row: { id: string }) => {
-        published.push({ threadId: tid, id: row.id });
-      },
-    } as never;
-
-    const foreignTeamId = 'team-foreign-s7';
-    const foreignChiefId = 'chief-foreign-s7';
-    const foreignThreadId = 'chief-foreign-thread-s7';
-    const now = nowMs();
-    s.db.insert(teamTable).values({ id: foreignTeamId, name: 'Foreign', createdAt: now }).run();
-    s.db
-      .insert(chief)
-      .values({ id: foreignChiefId, userId: s.user.id, teamId: foreignTeamId, createdAt: now })
-      .run();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: foreignThreadId,
-        chiefId: foreignChiefId,
-        userId: s.user.id,
-        teamId: foreignTeamId,
-        title: 'Foreign',
-        sessionRuntime: 'pi',
-        sessionId: '',
-        sessionOpenedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
 
     const mount = await mountCoordinatorMcpServers({
       secretBox: s.secretBox,
@@ -1652,7 +1604,6 @@ describe('OAR Coordinator Supervisor', () => {
         connectionId: () => undefined,
         onDisconnect: () => () => {},
       },
-      convHub,
       hub: s.hub,
       user: s.user,
       teamId: s.team.id,
@@ -1677,39 +1628,16 @@ describe('OAR Coordinator Supervisor', () => {
       clientInfo: { name: 'test', version: '1.0.0' },
     });
 
-    // 1. UTF-8 .html attach_file persists inline chief_message + design_version
-    const htmlRes = (await client.request('tools/call', {
-      name: 'attach_file',
-      arguments: {
-        fileName: 'prototype.html',
-        content: '<!doctype html><html><body><h1>Hi</h1></body></html>',
-        caption: 'UI Prototype',
-      },
-    })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(htmlRes.isError, htmlRes.content[0]?.text).not.toBe(true);
-    const htmlParsed = JSON.parse(htmlRes.content[0]?.text ?? '{}') as Record<string, unknown>;
-    expect(htmlParsed.shownInline).toBe(true);
-    expect(htmlParsed.versionSeq).toBe(1);
-    const attachMsg = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `attach-${htmlParsed.id as string}`))
-      .get();
-    expect(attachMsg?.role).toBe('assistant');
-    expect(attachMsg?.content).toBe(htmlParsed.token);
-    expect(published).toContainEqual({ threadId, id: `attach-${htmlParsed.id as string}` });
-
-    // 2. S7: foreign team threadId rejected
-    const foreignRes = (await client.request('tools/call', {
-      name: 'attach_file',
-      arguments: {
-        fileName: 'evil.html',
-        content: '<html></html>',
-        threadId: foreignThreadId,
-      },
-    })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(foreignRes.isError).toBe(true);
-    expect(foreignRes.content[0]?.text).toContain('not found');
+    await expect(
+      client.request('tools/call', {
+        name: 'attach_file',
+        arguments: {
+          fileName: 'prototype.html',
+          content: '<!doctype html><html><body><h1>Hi</h1></body></html>',
+        },
+      }),
+    ).rejects.toThrow(/unknown tool: attach_file/);
+    expect(mount.tools.some((t) => t.name === 'attach_file')).toBe(false);
   });
 
   test('self-heals Anthropic thinking signature mismatch on resumed session by opening fresh native session with bounded handoff', async () => {

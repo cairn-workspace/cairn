@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
 import { markPresence } from '../src/services/machines.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -230,7 +229,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
     });
   });
 
-  test('Coordinator routes cua-driver machine_* tools across tw-dev, Ians-Mac-mini, and xmonsMac-3574', async () => {
+  test('Coordinator does not mount machine_* desktop tools even when runners advertise them', async () => {
     const s = boot();
     const launchAppTool: MachineTool = {
       name: 'launch_app',
@@ -241,18 +240,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
       },
       ready: true,
     };
-    const twDev = insertMachine(s, {
-      name: 'tw-dev',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        osPlatform: 'linux',
-        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
-        desktop: { ready: true },
-        machineTools: [launchAppTool],
-      },
-    });
-    const macMini = insertMachine(s, {
+    insertMachine(s, {
       name: 'Ians-Mac-mini',
       capabilities: {
         mcpServers: [],
@@ -266,80 +254,18 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         machineTools: [launchAppTool],
       },
     });
-    const macBook = insertMachine(s, {
-      name: 'xmonsMac-3574',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        osPlatform: 'darwin',
-        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
-        desktop: {
-          ready: false,
-          reason: 'needs-permission',
-          detail: 'Missing macOS Accessibility permission for CuaDriver.app',
-          permissions: { accessibility: 'denied', screenRecording: 'granted' },
-        },
-        machineTools: [
-          {
-            ...launchAppTool,
-            ready: false,
-            unavailableReason: 'Missing macOS Accessibility permission for CuaDriver.app',
-          },
-        ],
-      },
-    });
-
-    const dispatched: Array<{ machineId: string; event: MachineStreamEvent }> = [];
-    const connected = new Set([twDev, macMini, macBook]);
-    const fakeHub = {
-      isConnected: (id: string) => connected.has(id),
-      connectionId: (id: string) => (connected.has(id) ? `conn-${id}` : undefined),
-      onDisconnect: () => () => {},
-      sendToMachine: (id: string, ev: MachineStreamEvent) => {
-        if (!connected.has(id)) return false;
-        dispatched.push({ machineId: id, event: ev });
-        if (ev.type === 'machine.tool') {
-          queueMicrotask(() => {
-            acceptMachineToolResult(fakeHub, id, ev.requestId, {
-              connectionId: `conn-${id}`,
-              result: { ok: true, text: `launched on ${id}` },
-            });
-          });
-        }
-        return true;
-      },
-    };
 
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       store,
-      machineHub: fakeHub,
+      machineHub: s.machineHub,
       secretBox: s.secretBox,
       teamId: s.team.id,
       sessionId: 'coord-s112',
       attachmentsDir: s.attachmentsDir,
     });
-    const machineLaunch = tools.find((t) => t.name === 'machine_launch_app');
-    expect(machineLaunch).toBeDefined();
-
-    await expect(
-      machineLaunch?.invoke({ machine: 'Ians-Mac-mini', bundle_id: 'com.apple.TextEdit' }),
-    ).resolves.toBe(`launched on ${macMini}`);
-    await expect(machineLaunch?.invoke({ machine: 'tw-dev', name: 'gnote' })).resolves.toBe(
-      `launched on ${twDev}`,
-    );
-    expect(dispatched[0]?.event).toMatchObject({
-      type: 'machine.tool',
-      tool: 'launch_app',
-      args: { bundle_id: 'com.apple.TextEdit' },
-    });
-    expect(
-      dispatched[0]?.event.type === 'machine.tool' ? dispatched[0].event.scopeKey : '',
-    ).toMatch(/^desktop:/);
-
-    await expect(
-      machineLaunch?.invoke({ machine: 'xmonsMac-3574', bundle_id: 'com.apple.TextEdit' }),
-    ).rejects.toThrow(/Missing macOS Accessibility permission/);
+    expect(tools.some((t) => t.name === 'machine_launch_app')).toBe(false);
+    expect(tools.some((t) => t.name.startsWith('machine_'))).toBe(false);
   });
 });

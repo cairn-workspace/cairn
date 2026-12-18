@@ -174,8 +174,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'create', prompt: 'run', cron: '* * * * *', precheck: 'echo x' }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
@@ -255,12 +253,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
           precheck: 'echo ok',
         }),
       ).resolves.toEqual({ ok: true });
-      await expect(invoke('attach_file', { fileName: 'note.txt', content: 'ok' })).resolves.toEqual(
-        expect.objectContaining({ id: expect.any(String) }),
-      );
-      await expect(invoke('machine_browser_navigate', {})).rejects.toMatchObject({
-        status: 400,
-      });
     }
 
     expect(spies.memoryWrite).toHaveBeenCalledTimes(2);
@@ -278,8 +270,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['stop_task', { sessionId: workerSessionId }],
       ['inspect_task', { sessionId: workerSessionId }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
@@ -313,8 +303,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['stop_task', { sessionId: workerSessionId }],
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
