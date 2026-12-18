@@ -455,7 +455,7 @@ export const ComposerSurface = memo(function ComposerSurface({
               data-engaged={pillGlide.engaged ? 'true' : undefined}
               data-open={pillGlide.isOpen ? 'true' : undefined}
               {...pillGlide.bind}
-              className="relative inline-flex h-7 min-w-0 max-w-full shrink items-center gap-0.5 rounded-full p-0.5"
+              className="relative inline-flex h-7 min-w-0 max-w-[clamp(7rem,calc(100cqi-17rem),26rem)] shrink items-center gap-0.5 rounded-full p-0.5"
             >
               <span
                 aria-hidden="true"

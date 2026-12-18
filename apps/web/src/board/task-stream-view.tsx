@@ -1,4 +1,5 @@
 import type { AccountSwitchRecord, OarSession, StreamSummary } from '@cairn/shared';
+import { cn } from 'cn';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
@@ -74,6 +75,7 @@ interface StreamDependencies extends OarWorkerStreamDependencies {
 
 export interface TaskStreamViewProps extends StreamDependencies {
   todo: TodoRecord;
+  docked?: boolean;
   onBack: () => void;
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
@@ -163,6 +165,7 @@ function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
  */
 export function TaskStreamView({
   todo,
+  docked = false,
   onBack,
   onClose,
   toolbarSlot,
@@ -236,7 +239,12 @@ export function TaskStreamView({
         data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
         className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
-        <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
+        <DrawerHead
+          toolbarSlot={toolbarSlot}
+          onClose={docked ? onBack : onClose}
+          closeLabel={docked ? t('收起') : t('关闭')}
+          closeTestId={docked ? 'task-stream-back' : 'side-panel-close'}
+        >
           <IconTooltip
             label={t('返回')}
             side="bottom"
@@ -300,35 +308,39 @@ export function TaskStreamView({
     >
       <DrawerHead
         toolbarSlot={toolbarSlot}
-        subRow={
-          <h2
-            data-testid="task-stream-title"
-            title={todo.title}
-            className="m-0 w-full min-w-0 truncate text-ui leading-5 font-semibold text-foreground"
-          >
-            {todo.title}
-          </h2>
-        }
-        onClose={onClose}
+        onClose={docked ? onBack : onClose}
+        closeLabel={docked ? t('收起') : t('关闭')}
+        closeTestId={docked ? 'task-stream-back' : 'side-panel-close'}
       >
-        <IconTooltip
-          label={t('返回')}
-          side="bottom"
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              data-testid="task-stream-back"
-              aria-label={t('返回')}
-              onClick={onBack}
-              className={PANE_ICON_BTN}
-            />
-          }
+        {!docked && (
+          <IconTooltip
+            label={t('返回')}
+            side="bottom"
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="task-stream-back"
+                aria-label={t('返回')}
+                onClick={onBack}
+                className={PANE_ICON_BTN}
+              />
+            }
+          >
+            <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
+          </IconTooltip>
+        )}
+        <h2
+          data-testid="task-stream-title"
+          title={todo.title}
+          className={cn(
+            'm-0 min-w-10 flex-1 truncate text-ui leading-5 font-medium text-foreground',
+            docked ? 'pr-1 pl-1.5' : 'px-1',
+          )}
         >
-          <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
-        </IconTooltip>
-        <span className="flex-1" />
+          {todo.title}
+        </h2>
         {headModel}
         {sessionId !== null ? (
           chip !== null && (

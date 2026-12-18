@@ -5,7 +5,7 @@ import { tops } from './live-stability';
 
 const HOME = '/app?scenario=home-c';
 
-const panel = (page: Page) => page.getByRole('complementary', { name: '任务' });
+const panel = (page: Page) => page.getByRole('complementary', { name: '任务', exact: true });
 const madePanel = (page: Page) => page.getByRole('complementary', { name: '成果' });
 const schedulesPanel = (page: Page) => page.getByRole('complementary', { name: '定时' });
 const drawerToggle = (page: Page) => page.getByTestId('drawer-toggle');
@@ -448,12 +448,13 @@ test('the menu offers Mark done on open tasks only and follows the checkbox', as
   await expect(page.getByRole('alertdialog', { name: '停止并标记完成' })).toBeVisible();
 });
 
-test('an empty section says so in one quiet line with no action, and an empty schedule list offers New schedule', async ({
+test('an empty active Details omits the placeholder line, and an empty schedule list offers New schedule', async ({
   page,
 }) => {
   for (const scenario of ['home-c-empty', 'home-c-quiet']) {
     await page.goto(`/app?scenario=${scenario}&pane=tasks`);
-    await expect(panel(page)).toContainText('现在没有进行中的任务');
+    await expect(panel(page).getByTestId('tasks-section')).toHaveCount(0);
+    await expect(panel(page)).not.toContainText('现在没有进行中的任务');
     await expect(panel(page).getByRole('button', { name: '添加任务' })).toHaveCount(0);
     await openFold(page, 'next');
     await expect(panel(page).getByTestId('details-fold-next')).toContainText('接下来没有安排');
@@ -484,13 +485,14 @@ async function mockSlowTasks(page: Page, tasks: unknown[]) {
   );
 }
 
-test('with nothing in progress Details says so once the tasks load, and the queued task waits in the Up next fold', async ({
+test('with nothing in progress Details lists no active section once tasks load, and the queued task waits in the Up next fold', async ({
   page,
 }) => {
   await mockSlowTasks(page, [queued]);
   await page.goto('/app?pane=tasks');
   await expect(panel(page).getByTestId('details-fold-next-toggle')).toHaveText('接下来1');
-  await expect(panel(page)).toContainText('现在没有进行中的任务');
+  await expect(panel(page).getByTestId('tasks-section')).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('现在没有进行中的任务');
   await openFold(page, 'next');
   await expect(panel(page).locator('[data-section="up_next"]')).toContainText('Draft the release notes');
 });
@@ -1218,12 +1220,14 @@ test('going back from a task opened in 已完成 finds the fold still open at th
 
   await row.getByText('已完成的任务 20').click();
   await expect(page.getByTestId('task-stream-title')).toHaveText('已完成的任务 20');
+  await expect(panel(page)).toBeVisible();
+  await expect(row).toHaveAttribute('aria-current', 'true');
   await page.getByTestId('task-stream-back').click();
 
   await expect(panel(page).getByTestId('details-fold-done-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(row).toBeInViewport();
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(top);
-  await expect(row).toHaveAttribute('aria-current', 'true');
+  await expect(row).not.toHaveAttribute('aria-current', 'true');
   await expect(row).toBeFocused();
 });
 
@@ -1271,10 +1275,10 @@ test('a task with a long history shows its newest reply without waiting for the 
   await page.goto('/app?pane=tasks');
   await openFold(page, 'done');
   await panel(page).getByText('检查整个仓库').click();
-  await expect(panel(page).getByText('这是最新的回复')).toBeVisible({ timeout: 1500 });
+  await expect(page.getByTestId('task-stream-view').getByText('这是最新的回复')).toBeVisible({ timeout: 1500 });
 });
 
-test('an opened task is the Coordinator conversation under the drawer head, its composer docked at the bottom', async ({
+test('on wide desktop an opened task docks in the middle beside stationary Details, keeps a single-row head, and toggles closed', async ({
   page,
 }) => {
   const at = Date.now() - 60_000;
@@ -1296,38 +1300,87 @@ test('an opened task is the Coordinator conversation under the drawer head, its 
       messageId: 'm-4',
     }),
   ];
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, route, json) =>
+  await mockLive(page, { threads: [THREAD], messages: [], tasks: [taskEntry({ section: 'working' })], todos: [TASK] }, (path, route, json) =>
     path === `/api/oar/sessions/${TASK.latestBuildId}/records`
       ? json(sessionRecordsBody(TASK.latestBuildId, records, route))
       : undefined,
   );
-  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
-  const drawer = page.locator('aside.side-panel');
-  const head = drawer.getByTestId('side-panel-head');
+  await page.setViewportSize({ width: 1680, height: 800 });
+  await page.goto('/app?pane=tasks');
+  const detailsDrawer = panel(page);
+  const row = detailsDrawer.locator('[data-slot="task-row"]').filter({ hasText: TASK.title });
+  await row.click();
+
+  const docked = page.getByTestId('docked-task-panel');
+  await expect(docked).toBeVisible();
+  await expect(docked).toHaveAttribute('data-docked', '');
+  await expect(detailsDrawer).toBeVisible();
+  await expect(detailsDrawer.getByRole('tab')).toHaveCount(3);
+  await expect(row).toHaveAttribute('aria-current', 'true');
+
+  const head = docked.getByTestId('side-panel-head');
   await expect(head).toHaveCount(1);
   await expect(head.getByTestId('task-stream-title')).toHaveText(TASK.title);
   await expect(head.getByTestId('task-stream-back')).toBeVisible();
-  await expect(head.getByTestId('side-panel-close')).toBeVisible();
-  await expect(drawer.getByRole('tab')).toHaveCount(0);
-  await expect(drawer.getByTestId('chief-bubble')).toContainText('新建 hello.txt');
-  await expect(drawer.getByTestId('chief-reply')).toContainText('已创建 hello.txt');
-  // The drawer is a narrow column: a long reply takes most of its width, and its meta moves into the press menu
-  // instead of squeezing the bubble to leave room beside it.
-  const widths = await drawer.evaluate((aside) => ({
+  const headBox = await head.boundingBox();
+  expect(headBox?.height ?? 99).toBeLessThanOrEqual(38);
+
+  const boxes = await page.evaluate(() =>
+    ['[data-testid="home-c"]', '[data-testid="docked-task-panel"]', 'aside[aria-label="任务"]'].map((selector) => {
+      const box = document.querySelector(selector)!.getBoundingClientRect();
+      return [Math.round(box.left), Math.round(box.right)];
+    }),
+  );
+  expect(boxes[0]![1]).toBeLessThanOrEqual(boxes[1]![0]);
+  expect(boxes[1]![1]).toBeLessThanOrEqual(boxes[2]![0]);
+
+  await expect(docked.getByTestId('chief-bubble')).toContainText('新建 hello.txt');
+  await expect(docked.getByTestId('chief-reply')).toContainText('已创建 hello.txt');
+  const widths = await docked.evaluate((aside) => ({
     stream: aside.querySelector('[data-testid="chief-stream"]')?.getBoundingClientRect().width ?? 0,
     reply: aside.querySelector('[data-testid="chief-reply"]')?.getBoundingClientRect().width ?? 0,
   }));
-  expect(widths.reply).toBeGreaterThan(widths.stream * 0.7);
-  await drawer.getByTestId('chief-reply').hover();
-  await expect(drawer.locator('[data-slot="message-meta"]')).toHaveCount(0);
-  await expect(drawer.getByTestId('oar-stream-steps-toggle')).toHaveAttribute('aria-expanded', 'false');
-  await expect(drawer.getByTestId('chief-composer-input')).toHaveCount(1);
-  const gap = await drawer.evaluate((aside) => {
+  expect(widths.reply).toBeGreaterThan(widths.stream * 0.65);
+  await expect(docked.getByTestId('oar-stream-steps-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(docked.getByTestId('chief-composer-input')).toHaveCount(1);
+  const gap = await docked.evaluate((aside) => {
     const block = aside.querySelector('[data-testid="chief-composer-block"]');
     return block === null ? null : aside.getBoundingClientRect().bottom - block.getBoundingClientRect().bottom;
   });
   expect(gap).not.toBeNull();
   expect(gap ?? Infinity).toBeLessThanOrEqual(24);
-  await head.getByTestId('task-stream-back').click();
-  await expect(drawer.getByRole('tab')).toHaveCount(3);
+
+  const handle = detailsDrawer.getByTestId('side-panel-resize');
+  const hBox = await handle.boundingBox();
+  if (hBox === null) throw new Error('missing resize handle');
+  await page.mouse.move(hBox.x + hBox.width / 2, hBox.y + hBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hBox.x - 100, hBox.y + hBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const afterResize = await page.evaluate(() => {
+    const mid = document.querySelector('[data-testid="docked-task-panel"]')!.getBoundingClientRect();
+    const right = document.querySelector('aside[aria-label="任务"]')!.getBoundingClientRect();
+    return { midRight: Math.round(mid.right), rightLeft: Math.round(right.left) };
+  });
+  expect(afterResize.midRight).toBeLessThanOrEqual(afterResize.rightLeft);
+
+  await row.click();
+  await expect(docked).toHaveCount(0);
+  await expect(detailsDrawer).toBeVisible();
+  await expect(detailsDrawer.getByRole('tab')).toHaveCount(3);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await row.click();
+  await expect(docked).toHaveAttribute('data-docked', 'floating');
+  await expect(detailsDrawer).toBeVisible();
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(docked).toHaveCount(0);
+  const undocked = page.getByTestId('task-stream-view');
+  await expect(undocked).toBeVisible();
+  await undocked.getByTestId('chief-reply').hover();
+  await expect(undocked.locator('[data-slot="message-meta"]')).toHaveCount(0);
+  await expect(undocked.getByTestId('task-stream-back')).toBeVisible();
+  await undocked.getByTestId('task-stream-back').click();
+  await expect(detailsDrawer.getByRole('tab')).toHaveCount(3);
 });

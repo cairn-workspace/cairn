@@ -1933,7 +1933,6 @@ export const EN: Record<string, string> = {
   尚未开始: 'Not started',
   '给 Coordinator 发消息': 'Message the Coordinator',
   接下来没有安排: 'Nothing is lined up next',
-  现在没有进行中的任务: 'Nothing is in progress right now',
   暂无已完成的任务: 'No finished tasks',
   定时未能加载: 'Schedules could not be loaded',
   正在加载定时: 'Loading schedules',

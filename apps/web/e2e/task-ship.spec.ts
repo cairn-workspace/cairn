@@ -278,11 +278,12 @@ test('a project sets its 合并方式, sent as written, and clearing it returns 
 
 for (const locale of ['en', 'zh'] as const) {
   for (const size of [
-    { name: '1440 desktop', width: 1440, height: 900, drawer: null },
-    { name: '390 phone', width: 390, height: 844, drawer: null },
-    { name: '1920 desktop, 350 px drawer', width: 1920, height: 1080, drawer: 350 },
+    { name: '1440 desktop', width: 1440, height: 900, drawer: null, docked: true },
+    { name: '390 phone', width: 390, height: 844, drawer: null, docked: false },
+    { name: '1920 desktop, 350 px drawer', width: 1920, height: 1080, drawer: 350, docked: true },
+    { name: '1024 tablet, 350 px drawer', width: 1024, height: 900, drawer: 350, docked: false },
   ]) {
-    test(`the task drawer shows the whole status and keeps every control inside its row (${locale}, ${size.name})`, async ({
+    test(`the task drawer shows single-row head, whole status, composer typing room (${locale}, ${size.name})`, async ({
       page,
     }) => {
       await page.addInitScript(
@@ -319,10 +320,15 @@ for (const locale of ['en', 'zh'] as const) {
         const composer = root.querySelector('.chief-composer');
         const title = root.querySelector('[data-testid="task-stream-title"]');
         const status = root.querySelector('[data-testid="task-stream-status"]');
+        const editor = root.querySelector('[data-testid="chief-composer-input"]');
         const chip = head?.querySelector('[data-testid="composer-model-chip"]') ?? null;
         return {
           viewWidth: root.getBoundingClientRect().width,
+          headHeight: head?.getBoundingClientRect().height ?? 0,
           titleWidth: title?.getBoundingClientRect().width ?? 0,
+          titleMidY: title ? title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2 : 0,
+          statusMidY: status ? status.getBoundingClientRect().top + status.getBoundingClientRect().height / 2 : 0,
+          editorWidth: editor?.getBoundingClientRect().width ?? 0,
           clippedStatus: [status, ...(status?.querySelectorAll('*') ?? [])]
             .filter((el): el is Element => el !== null && el.scrollWidth > el.clientWidth + 0.5)
             .map((el) => el.tagName.toLowerCase()),
@@ -334,8 +340,12 @@ for (const locale of ['en', 'zh'] as const) {
       expect(measured.head).toEqual([]);
       expect(measured.composer).toEqual([]);
       expect(measured.clippedStatus).toEqual([]);
+      expect(measured.headHeight).toBeLessThanOrEqual(38);
+      expect(Math.abs(measured.titleMidY - measured.statusMidY)).toBeLessThanOrEqual(4);
       expect(measured.titleWidth).toBeGreaterThanOrEqual(40);
-      if (size.drawer !== null) expect(measured.viewWidth).toBeLessThanOrEqual(360);
+      expect(measured.editorWidth).toBeGreaterThanOrEqual(140);
+      if (size.drawer !== null && size.docked) expect(measured.viewWidth).toBeGreaterThanOrEqual(440);
+      if (size.drawer !== null && !size.docked) expect(measured.viewWidth).toBeLessThanOrEqual(420);
       if (!phone) {
         expect(measured.chip).not.toBeNull();
         expect(Math.round(measured.chip?.width ?? 0)).toBe(Math.round(measured.chip?.height ?? -1));

@@ -99,15 +99,14 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(html).toContain('data-testid="task-ship-button"');
 
     const headHtml = render(
-      <DrawerHead
-        toolbarSlot={null}
-        subRow={<h2 data-testid="task-stream-title">完整任务标题防压碎验证</h2>}
-        onClose={() => {}}
-      >
-        <span />
+      <DrawerHead toolbarSlot={null} onClose={() => {}}>
+        <h2 data-testid="task-stream-title" className="min-w-10 flex-1 truncate">
+          完整任务标题防压碎验证
+        </h2>
       </DrawerHead>,
     );
     expect(headHtml).toContain('h-8.5');
+    expect(headHtml).not.toContain('border-b');
     expect(headHtml).toContain('data-testid="task-stream-title"');
 
     let calledUrl = '';

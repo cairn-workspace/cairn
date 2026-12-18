@@ -34,10 +34,12 @@ describe('UI Redesign v2 structural invariants', () => {
   test('D1-A wires a single compact dual-zone composer status pill without inert env pill or bloating 46px height', () => {
     const composer = readWeb('src/chief/composer-surface.tsx');
     const modelChip = readWeb('src/chief/composer-model-chip.tsx');
+    const meterRing = readWeb('src/chief/context-meter-ring.tsx');
     expect(composer).toContain('composer-status-pill');
     expect(composer).toContain('data-slot="composer-status-pill"');
     expect(composer).toContain('data-slot="composer-pill-indicator"');
     expect(composer).toContain('data-slot="composer-pill-divider"');
+    expect(composer).toContain('max-w-[clamp(7rem,calc(100cqi-17rem),26rem)]');
     expect(composer).not.toContain('border border-border bg-(--tonal)');
     expect(composer).not.toContain('composer-env-pill');
     expect(composer).toContain('useComposerModel');
@@ -47,8 +49,11 @@ describe('UI Redesign v2 structural invariants', () => {
     expect(composer).toContain('py-2.25');
     expect(modelChip).toContain('composer-model-pill');
     expect(modelChip).toContain('data-pill-zone="model"');
+    expect(modelChip).toContain('hidden min-w-0 truncate @[26rem]/composer:inline');
+    expect(modelChip).toContain('hidden @[40rem]/task-view:block');
     expect(modelChip).not.toContain('ChevronDown');
     expect(modelChip).toContain("side={pill ? 'top' : 'bottom'}");
+    expect(meterRing).toContain('flex-none');
   });
 
   test('D2 keeps the 390px PhoneTabs exactly as main has them', () => {
