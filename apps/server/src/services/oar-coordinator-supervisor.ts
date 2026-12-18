@@ -53,11 +53,8 @@ import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
 import { compactionWindow, evaluatePreTtlIdleCompaction } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
-import {
-  activateCoordinatorAccount,
-  selectCoordinatorAccount,
-  settleCoordinatorQuotaFailure,
-} from './coordinator-account.js';
+import { activateCoordinatorAccount, selectCoordinatorAccount } from './coordinator-account.js';
+import { settleCoordinatorQuotaFailure } from './coordinator-account-switch.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   consumeCoordinatorInput,

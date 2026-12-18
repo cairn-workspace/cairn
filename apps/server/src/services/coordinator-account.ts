@@ -10,18 +10,14 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import { machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import type { AccountSwitchHost } from './account-switch-effects.js';
 import {
   isRunnerVendorAccountEligible,
-  isTeamAutomaticAccountSwitchingEnabled,
   resolveNextRunnerVendorAccount,
-  retireRunnerAccountOnQuota,
-  writeCoordinatorAccountSwitchedNotice,
-} from './automatic-account-switch.js';
-import { machineRowDisplayName } from './machine-display.js';
+} from './runner-account-eligibility.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -44,7 +40,7 @@ export type CoordinatorAccountSelection =
       readonly retryAt: number | null;
     };
 
-function localMachineRow(
+export function localMachineRow(
   db: Pick<Db, 'select'>,
   teamId: string,
   vendor: AccountVendor,
@@ -60,7 +56,10 @@ function localMachineRow(
     );
 }
 
-function earliestResumeAt(accounts: readonly MachineAccountEntry[], now: number): number | null {
+export function earliestResumeAt(
+  accounts: readonly MachineAccountEntry[],
+  now: number,
+): number | null {
   let earliest: number | null = null;
   for (const entry of accounts) {
     if (entry.paused || entry.state === 'signed-out' || entry.state === 'expired') continue;
@@ -132,74 +131,8 @@ export function selectCoordinatorAccount(
   };
 }
 
-export type CoordinatorQuotaSettlement =
-  | { readonly kind: 'switched'; readonly toAccountId: string }
-  | { readonly kind: 'exhausted'; readonly retryAt: number | null };
-
-export function settleCoordinatorQuotaFailure(
-  ctx: Pick<AppContext, 'db' | 'hub' | 'user'> & {
-    machineHub: Pick<AppContext['machineHub'], 'sendToMachine'>;
-    logger?: Pick<NonNullable<AppContext['logger']>, 'warn'>;
-  },
-  input: {
-    readonly teamId: string;
-    readonly runtime: HarnessRuntime;
-    readonly fromAccountId: string;
-    readonly resetsAt: number | null;
-  },
-): CoordinatorQuotaSettlement {
-  const vendor = accountVendorOfHarnessRuntime(input.runtime);
-  const row = vendor === null ? undefined : localMachineRow(ctx.db, input.teamId, vendor);
-  const caps = parseStoredCapabilities(row?.capabilities);
-  const pool = vendor === null ? undefined : caps?.accounts?.[vendor];
-  if (vendor === null || row === undefined || pool === undefined) {
-    return { kind: 'exhausted', retryAt: input.resetsAt };
-  }
-  const now = nowMs();
-  if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.teamId)) {
-    return { kind: 'exhausted', retryAt: input.resetsAt };
-  }
-  const nextAccount = resolveNextRunnerVendorAccount(pool, input.fromAccountId, now);
-  const retired = retireRunnerAccountOnQuota(ctx, {
-    machineRow: row,
-    caps,
-    vendor,
-    fromAccountId: input.fromAccountId,
-    nextAccount,
-    resetsAt: input.resetsAt,
-    now,
-  });
-  if (nextAccount === null || !retired) {
-    const refreshed = parseStoredCapabilities(
-      localMachineRow(ctx.db, input.teamId, vendor)?.capabilities,
-    );
-    return {
-      kind: 'exhausted',
-      retryAt: earliestResumeAt(refreshed?.accounts?.[vendor]?.accounts ?? [], now),
-    };
-  }
-  try {
-    const fromLabel = pool.accounts.find((a) => a.id === input.fromAccountId)?.label;
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId: input.teamId,
-      machineId: row.id,
-      machineName: machineRowDisplayName(row),
-      vendor,
-      fromLabel: fromLabel ?? input.fromAccountId,
-      toLabel: nextAccount.label || nextAccount.id,
-      automatic: true,
-      moved: 0,
-    });
-  } catch (err) {
-    ctx.logger?.warn({ err, machineId: row.id }, 'failed to write account_switched notice');
-  }
-  return { kind: 'switched', toAccountId: nextAccount.id };
-}
-
 export function activateCoordinatorAccount(
-  ctx: Pick<AppContext, 'db' | 'hub'> & {
-    machineHub: Pick<AppContext['machineHub'], 'sendToMachine'>;
-  },
+  ctx: AccountSwitchHost,
   input: { readonly teamId: string; readonly selection: CoordinatorAccountSelectionSelected },
 ): void {
   const { selection } = input;
