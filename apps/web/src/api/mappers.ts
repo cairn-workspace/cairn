@@ -87,6 +87,7 @@ import { formatClockTime } from '../lib/date-format.js';
 import { activityLabel } from './activity.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 import { isStartingOwnerTurn, outageMachinesOf } from './chief-turn-state.js';
+import { workerAttachItemOf } from './worker-attach-item.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
   quota: '主模型 {from} 额度用完，这轮改用 {to}',
@@ -1485,18 +1486,9 @@ function computeChiefStream(
       });
       continue;
     }
-    if (m.role === 'assistant' && m.id.startsWith('worker-attach-')) {
-      const visible = visibleChiefMessageText(m);
-      if (visible !== null) {
-        items.push({
-          kind: 'robot',
-          markdown: visible.text,
-          seconds: '',
-          id: m.id,
-          createdAt: m.createdAt,
-          ...rowProject(m),
-        });
-      }
+    const workerAttach = workerAttachItemOf(m);
+    if (workerAttach !== null) {
+      items.push(workerAttach);
       continue;
     }
     if (eventTurn && m.role === 'assistant') continue;
