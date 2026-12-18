@@ -355,11 +355,7 @@ export function SearchPanel({
 
   const go = (target: string) => {
     const [pathname = '/app', rawQuery] = target.split('?');
-    const nextSearch =
-      pathname === '/app' || pathname === '/app/schedules' || pathname.startsWith('/app/project/')
-        ? coordinatorSearch(search)
-        : search;
-    const merged = new URLSearchParams(nextSearch);
+    const merged = new URLSearchParams(coordinatorSearch(search));
     if (rawQuery !== undefined) {
       for (const [k, v] of new URLSearchParams(rawQuery)) merged.set(k, v);
     }
