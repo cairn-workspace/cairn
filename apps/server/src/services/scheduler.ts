@@ -27,6 +27,7 @@ import {
   markAutomationRunWakeFailed,
   recordAutomationSkippedRunning,
 } from './automation-pipeline.js';
+import { retireSupersededWorkerSessions } from './build-stop.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -617,6 +618,7 @@ export function createScheduler(
     sweepZombieQueuedTodos(deps, now);
     const oarWorkers = deps.oarWorkers?.();
     if (oarWorkers !== undefined) sweepWaitingTaskTests(oarWorkers, now);
+    retireSupersededWorkerSessions(deps);
     if (!quotaWaitsSweeping) {
       quotaWaitsSweeping = true;
       pending.push(

@@ -86,6 +86,8 @@ Review outcomes belong in product state. When a task is part of a landing flow, 
 
 Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers. A follow-up whose epoch fails before doing any work is reopened at most `RETRY_STREAK_LIMIT` times for the same cause (a deterministic cause: once); the session then stays `failed` with the cause until the owner sends new input (a Coordinator steer does not reset the budget). The Coordinator gets one `[wake:failed]`, when the follow-up stops; a failure that will be retried wakes nothing (`resumeRelayedFollowupsOnTerminalStatus`, `failedEpochRetryOwed`).
 
+A task runs one worker session at a time: the task row's `latestBuildId` is the current one, and `todo_run` (kept by SQLite triggers on every write of that pointer) is the run history the task view pages through. Each scheduler tick retires any session in a task's history that is no longer its current one (`retireSupersededWorkerSessions`): a running turn is aborted, an idle or quota-waiting session is disposed, so a replaced session never resumes. `build-stop-superseded-session.test.ts` locks this.
+
 ## Task orchestration
 
 The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.

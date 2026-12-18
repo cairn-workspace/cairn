@@ -3,6 +3,7 @@ import {
   machineOarWorkerAbortEventSchema,
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerStopTaskEventSchema,
+  type OarSessionStatus,
   type ThreadMessageDelivery,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -362,7 +363,7 @@ export function dispatchOarWorkerSession(
 
 export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
 
-const ENDED_OAR_SESSION_STATUSES: readonly string[] = [
+export const ENDED_OAR_SESSION_STATUSES: readonly OarSessionStatus[] = [
   'completed',
   'failed',
   'disposed',
@@ -370,7 +371,7 @@ const ENDED_OAR_SESSION_STATUSES: readonly string[] = [
 ];
 
 export function isEndedOarSessionStatus(status: string): boolean {
-  return ENDED_OAR_SESSION_STATUSES.includes(status);
+  return (ENDED_OAR_SESSION_STATUSES as readonly string[]).includes(status);
 }
 
 export function sendOarWorkerControl(
