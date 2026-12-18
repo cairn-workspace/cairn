@@ -1,13 +1,16 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach } from 'vitest';
 import {
   installNetworkGuard,
   takeUnstubbedNetworkCalls,
 } from '../../../scripts/test-network-guard.mjs';
-import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
 
 installNetworkGuard({ suite: 'daemon' });
-const isolatedUserHome = makeTestTempDir('cairn-daemon-user-home-');
+const isolatedUserHome = mkdtempSync(join(tmpdir(), 'cairn-daemon-user-home-'));
 for (const key of ['HOME', 'USERPROFILE']) process.env[key] = isolatedUserHome;
 for (const key of [
   'CLAUDE_CONFIG_DIR',
@@ -36,6 +39,7 @@ afterAll(() => {
       throw new Error(`daemon test made unstubbed network calls:\n${calls.join('\n')}`);
     }
   } finally {
+    rmSync(isolatedUserHome, { recursive: true, force: true });
     cleanupTestTempDirs();
   }
 });
