@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { X } from '../../icons/index.js';
 import { useKeyCommand } from '../../keymap/keymap.js';
+import { useEmbeddedShellActive } from '../../pages/embedded-shell.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from './button.js';
 import {
@@ -51,12 +52,14 @@ export function AlertDialogShell({
   finalFocus,
 }: AlertDialogShellProps) {
   const { t } = useI18n();
+  const shellActive = useEmbeddedShellActive();
+  const effectiveOpen = open && shellActive;
   const canDismiss = dismissible && !busy;
-  useKeyCommand('dialog.dismiss', onClose, open && canDismiss);
+  useKeyCommand('dialog.dismiss', onClose, effectiveOpen && canDismiss);
 
   return (
     <AlertDialogPrimitive.Root
-      open={open}
+      open={effectiveOpen}
       onOpenChange={(next: boolean) => {
         if (!next && canDismiss) onClose();
       }}

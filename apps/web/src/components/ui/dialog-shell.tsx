@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { X } from '../../icons/index.js';
+import { useEmbeddedShellActive } from '../../pages/embedded-shell.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { InfoTip } from '../info-tip.js';
 import { Button } from './button.js';
@@ -239,9 +240,11 @@ export function DialogShell({
 }: DialogShellProps) {
   const { t } = useI18n();
   const nested = useContext(InsideDialogShell);
+  const shellActive = useEmbeddedShellActive();
+  const effectiveOpen = open && shellActive;
   const canDismiss = dismissible && !busy;
-  const { shellId, restore } = useReturnFocus(open, returnFocusTo);
-  useViewportDismissal(shellId, viewportRoot && canDismiss && open, onClose);
+  const { shellId, restore } = useReturnFocus(effectiveOpen, returnFocusTo);
+  useViewportDismissal(shellId, viewportRoot && canDismiss && effectiveOpen, onClose);
 
   const handleOpenChange = (next: boolean, details?: { reason?: string; event?: Event }) => {
     if (next || !canDismiss) return;
@@ -265,7 +268,7 @@ export function DialogShell({
       ? `fixed inset-0${backdropClassName == null ? '' : ` ${backdropClassName}`}`
       : `fixed inset-0 flex items-center justify-center${customBackdropMotion ? '' : ' duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0'}${backdropClassName == null ? '' : ` ${backdropClassName}`}`;
     return (
-      <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange} modal>
+      <DialogPrimitive.Root open={effectiveOpen} onOpenChange={handleOpenChange} modal>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop
             data-slot="dialog-overlay"
@@ -335,7 +338,7 @@ export function DialogShell({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange} modal>
+    <Dialog open={effectiveOpen} onOpenChange={handleOpenChange} modal>
       <DialogContent
         initialFocus={initialFocus}
         finalFocus={restore}
