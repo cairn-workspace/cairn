@@ -93,4 +93,19 @@ describe('s186 changes panel & header craft', () => {
     expect(html).not.toContain('underline');
     expect(html).not.toContain('rounded-full bg-secondary');
   });
+  test('a failed merge shows why it failed on one quiet line, full text on hover', () => {
+    const view: TaskShipView = {
+      state: 'failed',
+      target: 'cairn/task-s186',
+      reason: '自定义合并指令执行后远端目标分支未更新。',
+      detail:
+        '合并指令退出码 1：\ncomment-source-gate (exit 1)\n[preflight] fast gate failed; nothing was pushed.',
+    };
+    const html = renderWithProviders(
+      <TaskChangesPanel sessionId="sess-1" view={view} onClose={() => {}} />,
+    );
+    expect(html).toContain('data-testid="task-changes-detail"');
+    expect(html).toContain('合并指令退出码 1 · [preflight] fast gate failed; nothing was pushed.');
+    expect(html).toContain('title="合并指令退出码 1：');
+  });
 });

@@ -1927,6 +1927,103 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
+  it('settled failed ship keeps the receipt detail so the owner sees why the merge failed', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, unsubscribe } = seedMachine(srv, 'mach_detail');
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_detail_1',
+        todoId: 'todo_detail_1',
+        sessionId: 'sess_detail_ship_0001',
+        machineId,
+      });
+      srv.db.update(project).set({ name: 'Proj PR' }).where(eq(project.id, 'proj_detail_1')).run();
+
+      const shipRes = await srv.app.request('/api/oar/sessions/sess_detail_ship_0001/ship', {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+
+      const store = oarStreamStoreOf(srv.ctx);
+      const taskSha = '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9';
+      await store.append({
+        sessionId: 'sess_detail_ship_0001',
+        runEpoch: 2,
+        records: [
+          {
+            oarSeq: 0,
+            at: nowMs(),
+            kind: 'assistant',
+            payload: {
+              text: '合并没有完成。',
+            },
+          },
+          {
+            oarSeq: 1,
+            at: nowMs() + 1,
+            kind: 'tool',
+            payload: {
+              type: 'git_receipt',
+              name: 'git_receipt',
+              title: 'Git receipt',
+              stage: 'ended',
+              result: 'ok',
+              output: {
+                branch: 'cairn/task-sess_detail_ship_0001',
+                headSha: taskSha,
+                ahead: 1,
+                files: ['src/column-count.ts'],
+                pushed: true,
+                reason: null,
+                ship: {
+                  state: 'failed',
+                  target: 'cairn/task-sess_detail_ship_0001',
+                  headSha: taskSha,
+                  reason: '自定义合并指令执行后远端目标分支未更新。',
+                  detail: '合并指令退出码 1：\nfast gate failed: comment-source-gate (exit 1)',
+                  at: nowMs() + 1,
+                },
+              },
+              text: 'Git receipt',
+            },
+          },
+        ],
+      });
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const statusRes = await srv.app.request(
+        '/api/machine/oar/sessions/sess_detail_ship_0001/status',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: authHeader,
+          },
+          body: JSON.stringify({
+            sessionId: 'sess_detail_ship_0001',
+            runEpoch: 2,
+            status: 'completed',
+            runtimeSessionId: 'rt_sess_detail_ship_0001',
+          }),
+        },
+      );
+      expect(statusRes.status).toBe(200);
+
+      const sessAfterJson = (await (
+        await srv.app.request('/api/oar/sessions/sess_detail_ship_0001')
+      ).json()) as {
+        session: {
+          ship?: { state: string; reason?: string; detail?: string };
+        };
+      };
+      expect(sessAfterJson.session.ship?.state).toBe('failed');
+      expect(sessAfterJson.session.ship?.detail).toContain('合并指令退出码 1');
+      expect(sessAfterJson.session.ship?.detail).toContain('comment-source-gate');
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('Coordinator ship_task tool triggers startOarSessionShip, reopens todo & Chief watch, and wakes Coordinator with 1-sentence shipped prompt', async () => {
     const srv = bootServer();
     const { chief, chiefThread, coordinatorInput } = await import('../src/db/schema.js');

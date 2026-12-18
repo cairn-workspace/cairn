@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveEvidenceDir, runGit } from './integrate-slice.mjs';
 import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
+import { recordShipOutcome } from './ship-outcome.mjs';
 
 const OPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'main';
@@ -53,7 +54,10 @@ function parseArgs(argv) {
   return args;
 }
 
+let outcomeWorktree = process.cwd();
+
 function fail(message, code = 1) {
+  recordShipOutcome(outcomeWorktree, { exitCode: code, output: message });
   process.stderr.write(`${message}\n`);
   process.exit(code);
 }
@@ -202,6 +206,7 @@ function main() {
   }
 
   const worktreeDir = args.worktree || process.cwd();
+  outcomeWorktree = worktreeDir;
   const baseBranch = args.base || BASE_BRANCH;
   const localOnly = process.env.CAIRN_INTEGRATE_LOCAL_ONLY === '1';
 
@@ -260,6 +265,7 @@ function main() {
       if (integrateRes.stdout) {
         process.stdout.write(integrateRes.stdout);
       }
+      recordShipOutcome(worktreeDir, { exitCode: 0, output: integrateRes.stdout ?? '' });
       return;
     }
 

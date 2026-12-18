@@ -207,6 +207,53 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
+  it('records exit code and output tail of a failed gate where the runner can read it', () => {
+    const rootDir = makeTempDir('cairn-ship-outcome-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'lane/outcome']);
+      fs.writeFileSync(path.join(cloneDir, 'f.txt'), 'f\n', 'utf8');
+      git(cloneDir, ['add', 'f.txt']);
+      git(cloneDir, ['commit', '-m', 'feat: f']);
+
+      const stubs = createStubScripts(rootDir);
+      fs.writeFileSync(
+        stubs.preflightScript,
+        "process.stderr.write('fast gate failed: comment-source-gate exit 1\\n'); process.exit(1);\n",
+        'utf8',
+      );
+      const res = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 'outcome', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: {
+            ...process.env,
+            XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+            CAIRN_E2E_SCRIPT: stubs.e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+          },
+          encoding: 'utf8',
+        },
+      );
+      assert.notEqual(res.status, 0);
+      const gitDir = git(cloneDir, ['rev-parse', '--absolute-git-dir']);
+      const outcome = JSON.parse(
+        fs.readFileSync(path.join(gitDir, 'cairn-ship-outcome.json'), 'utf8'),
+      );
+      assert.equal(outcome.exitCode, res.status);
+      assert.equal(outcome.head, git(cloneDir, ['rev-parse', 'HEAD']));
+      assert.match(outcome.tail, /fast gate failed: comment-source-gate exit 1/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   it('refuses to ship when working tree is dirty', () => {
     const rootDir = makeTempDir('cairn-ship-dirty-');
     try {

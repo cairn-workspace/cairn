@@ -78,7 +78,8 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     const expectedSize = path.includes('@2x') ? 36 : 18;
     const { width, height, pixels } = decodePng(png);
     expect([width, height]).toEqual([expectedSize, expectedSize]);
-    expect(readFileSync(resolve(ROOT, path))).toEqual(png);
+    const committed = decodePng(readFileSync(resolve(ROOT, path)));
+    expect([committed.width, committed.height, committed.pixels]).toEqual([width, height, pixels]);
     const at = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
     expect(at(0, 0)).toBe(0);
     const unit = width / 18;

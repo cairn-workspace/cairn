@@ -5,7 +5,7 @@ export type TaskShipView =
   | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
   | { state: 'shipped'; target: string | null; headSha: string | null }
   | { state: 'pull-request'; prUrl: string; reason: string | null }
-  | { state: 'failed'; target: string | null; reason: string | null };
+  | { state: 'failed'; target: string | null; reason: string | null; detail: string | null };
 
 type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch' | 'shipInstruction'>;
 
@@ -21,9 +21,24 @@ function serverWouldShip(receipt: GitReceipt, ship: TaskShip | null | undefined)
   );
 }
 
+export function shipDetailLine(detail: string): string {
+  const lines = detail
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  const first = (lines[0] ?? '').replace(/[：:]$/, '');
+  const last = lines.length > 1 ? (lines.at(-1) ?? '') : '';
+  return last === '' ? first : `${first} · ${last}`;
+}
+
 function shipViewOf(ship: TaskShip): TaskShipView {
   if (ship.state === 'failed')
-    return { state: 'failed', target: ship.target ?? null, reason: ship.reason ?? null };
+    return {
+      state: 'failed',
+      target: ship.target ?? null,
+      reason: ship.reason ?? null,
+      detail: ship.detail ?? null,
+    };
   if (ship.prUrl !== undefined)
     return { state: 'pull-request', prUrl: ship.prUrl, reason: ship.reason ?? null };
   return { state: 'shipped', target: ship.target ?? null, headSha: ship.headSha ?? null };

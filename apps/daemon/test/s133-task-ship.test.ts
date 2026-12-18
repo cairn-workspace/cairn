@@ -831,4 +831,88 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
     expect(shipReceipt?.ship?.target).toBe(customTarget);
     expect(shipReceipt?.ship?.headSha).toBe(customSha);
   });
+  describe('custom shipInstruction that leaves main untouched explains itself', () => {
+    async function runFailedCustomShip(
+      sid: string,
+      onShipTurn: (cwd: string) => Promise<void>,
+    ): Promise<{ ship?: { state?: string; reason?: string; detail?: string } }> {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir } = await seedBareMirror(tmpRoot);
+      const workspace = {
+        repoKind: 'github',
+        projectId: 'proj-gh-custom-fail',
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add a file',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: 'cm-fail-1',
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Run the gate',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: 'ship-fail-1',
+            commitIdentity: IDENTITY,
+            ship: { shipId: `ship_${sid}`, targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) fs.writeFileSync(join(event.cwd!, 'f.txt'), 'f\n');
+          else await onShipTurn(event.cwd!);
+        },
+      );
+      return receipts.at(-1) as { ship?: { state?: string; reason?: string; detail?: string } };
+    }
+
+    test('records the gate exit code and a redacted tail of its output in ship.detail', async () => {
+      const leaked = ['ghp', '_', 'a'.repeat(36)].join('');
+      const receipt = await runFailedCustomShip('sess_custom_fail_0001', async (cwd) => {
+        const gitDir = (await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd })).trim();
+        fs.writeFileSync(
+          join(gitDir, 'cairn-ship-outcome.json'),
+          JSON.stringify({
+            exitCode: 1,
+            at: Date.now(),
+            tail: `fast gate failed: comment-source-gate (exit 1)\ntoken ${leaked}`,
+          }),
+        );
+      });
+      expect(receipt.ship?.state).toBe('failed');
+      expect(receipt.ship?.detail).toContain('合并指令退出码 1');
+      expect(receipt.ship?.detail).toContain('comment-source-gate (exit 1)');
+      expect(receipt.ship?.detail).not.toContain(leaked);
+    });
+
+    test('says so when the instruction left no result at all', async () => {
+      const receipt = await runFailedCustomShip('sess_custom_fail_0002', async () => {});
+      expect(receipt.ship?.state).toBe('failed');
+      expect(receipt.ship?.detail).toContain('没有找到合并指令的执行结果');
+    });
+
+    test('ignores an outcome left by an earlier ship attempt', async () => {
+      const receipt = await runFailedCustomShip('sess_custom_fail_0003', async (cwd) => {
+        const gitDir = (await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd })).trim();
+        fs.writeFileSync(
+          join(gitDir, 'cairn-ship-outcome.json'),
+          JSON.stringify({ exitCode: 1, at: Date.now() - 3_600_000, tail: 'stale failure' }),
+        );
+      });
+      expect(receipt.ship?.detail).toContain('没有找到合并指令的执行结果');
+      expect(receipt.ship?.detail).not.toContain('stale failure');
+    });
+  });
 });

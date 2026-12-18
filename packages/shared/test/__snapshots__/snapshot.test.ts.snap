@@ -11488,6 +11488,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "minimum": -9007199254740991,
                       "type": "integer",
                     },
+                    "detail": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
                     "headSha": {
                       "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
                       "type": "string",
@@ -21551,6 +21556,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
               "type": "integer",
+            },
+            "detail": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
             },
             "headSha": {
               "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",

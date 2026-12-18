@@ -23,7 +23,7 @@ import type { TFunc } from '../i18n/translate.js';
 import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import { shipOarSession } from '../oar/api.js';
-import type { TaskShipView } from './task-ship.js';
+import { shipDetailLine, type TaskShipView } from './task-ship.js';
 
 export type ChangesDiffLineKind = keyof typeof DIFF_LINE_SKIN;
 
@@ -460,7 +460,18 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
             className="m-3 flex items-start gap-2 rounded-(--radius-control) bg-secondary/60 px-3 py-2 text-caption text-foreground"
           >
             <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-            <p className="m-0 min-w-0 break-words leading-relaxed">{view.reason}</p>
+            <div className="min-w-0">
+              <p className="m-0 break-words leading-relaxed">{view.reason}</p>
+              {view.detail ? (
+                <p
+                  data-testid="task-changes-detail"
+                  title={view.detail}
+                  className="m-0 mt-0.5 truncate text-content-secondary"
+                >
+                  {shipDetailLine(view.detail)}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

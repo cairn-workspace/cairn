@@ -403,6 +403,7 @@ export function settleOarSessionShipIfPending(input: {
         ...(receipt.ship.target !== undefined ? { target: receipt.ship.target } : {}),
         ...(receipt.ship.headSha !== undefined ? { headSha: receipt.ship.headSha } : {}),
         reason,
+        ...(receipt.ship.detail !== undefined ? { detail: receipt.ship.detail } : {}),
         at,
       });
     }

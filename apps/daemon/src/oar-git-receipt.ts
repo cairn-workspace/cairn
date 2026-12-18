@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -9,6 +9,7 @@ import {
   localCommitIdentity,
   type OarWorkerShipSpec,
   type ProjectLandingMode,
+  redactSecrets,
   type StreamAppendRequest,
   type StreamRecordInput,
   type TaskShip,
@@ -111,6 +112,37 @@ function receiptOf(input: {
 export interface ActiveWorkspaceShipContext {
   readonly spec: OarWorkerShipSpec;
   readonly beforeRefs: ReadonlyMap<string, string>;
+  readonly startedAt: number;
+}
+
+const SHIP_OUTCOME_FILE = 'cairn-ship-outcome.json';
+const SHIP_DETAIL_TAIL_CHARS = 1200;
+const NO_SHIP_OUTCOME_DETAIL =
+  '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。';
+
+export async function customShipDetail(cwd: string, startedAt: number): Promise<string> {
+  let outcome: { exitCode?: unknown; at?: unknown; tail?: unknown };
+  try {
+    const gitDir = await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd });
+    outcome = JSON.parse(readFileSync(join(gitDir.trim(), SHIP_OUTCOME_FILE), 'utf8'));
+  } catch {
+    return NO_SHIP_OUTCOME_DETAIL;
+  }
+  if (
+    typeof outcome.exitCode !== 'number' ||
+    typeof outcome.at !== 'number' ||
+    outcome.at < startedAt
+  ) {
+    return NO_SHIP_OUTCOME_DETAIL;
+  }
+  const tail = String(
+    redactSecrets(typeof outcome.tail === 'string' ? outcome.tail.trim() : '').value,
+  ).slice(-SHIP_DETAIL_TAIL_CHARS);
+  const head =
+    outcome.exitCode === 0
+      ? '合并指令退出码 0，但远端目标分支没有变化'
+      : `合并指令退出码 ${outcome.exitCode}`;
+  return tail === '' ? head : `${head}：\n${tail}`;
 }
 
 export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, string>> {
@@ -529,6 +561,11 @@ async function buildWorkspaceGitReceipt(input: {
     const remoteTaskSha = finalRefs.get(input.branch) ?? null;
     const finalHeadSha = headSha ?? remoteTaskSha;
     const taskPushed = remoteTaskSha !== null;
+    const detail = input.ship.spec.customInstruction
+      ? await customShipDetail(input.cwd, input.ship.startedAt)
+      : taskPushError !== null
+        ? `push failed: ${taskPushError}`
+        : undefined;
     const failReason = input.ship.spec.customInstruction
       ? '自定义合并指令执行后远端目标分支未更新。'
       : `未能直接推送到 ${targetBranch}，已推送任务分支 ${input.branch}。`;
@@ -545,6 +582,7 @@ async function buildWorkspaceGitReceipt(input: {
         target: taskPushed ? input.branch : targetBranch,
         ...(finalHeadSha !== null ? { headSha: finalHeadSha } : {}),
         reason: failReason,
+        ...(detail !== undefined ? { detail } : {}),
         at,
       },
     });

@@ -914,7 +914,7 @@ export async function connectOarMachineRunner(
       sessionId,
       listRemoteHeadRefs(cwd)
         .catch(() => new Map<string, string>())
-        .then((beforeRefs) => ({ spec, beforeRefs })),
+        .then((beforeRefs) => ({ spec, beforeRefs, startedAt: Date.now() })),
     );
   };
   const disposedWorkerResult = {
