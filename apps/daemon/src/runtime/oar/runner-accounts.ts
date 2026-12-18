@@ -98,11 +98,13 @@ export interface RunnerAccountsManagerOptions {
   ) => Promise<OpencodeAuthProbeResult>;
   readonly disableHostProbes?: boolean;
   readonly probeTimeoutMs?: number;
+  readonly usageProbeTimeoutMs?: number;
   readonly now?: () => number;
   readonly onChange?: () => void;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
 
 interface ProbedUsageRecord {
   readonly fingerprint: string;
@@ -422,6 +424,7 @@ export class RunnerAccountsManager {
   ) => Promise<OpencodeAuthProbeResult>;
   private readonly disableHostProbes: boolean;
   private readonly probeTimeoutMs: number;
+  private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
   private readonly onChange?: () => void;
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
@@ -437,6 +440,7 @@ export class RunnerAccountsManager {
     this.statePath = join(options.home, 'accounts', 'state.json');
     this.disableHostProbes = options.disableHostProbes === true;
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
     this.onChange = options.onChange;
     this.probeOpencodeAuth =
@@ -779,10 +783,10 @@ export class RunnerAccountsManager {
             (
               runtime.accountUsage as unknown as (
                 installation: unknown,
-                opts?: { env?: Record<string, string> },
+                opts?: { env?: Record<string, string>; timeoutMs?: number },
               ) => Promise<unknown>
-            )(inst, { env: probeEnv }),
-            this.probeTimeoutMs,
+            )(inst, { env: probeEnv, timeoutMs: this.usageProbeTimeoutMs }),
+            this.usageProbeTimeoutMs,
             null,
           )
         : Promise.resolve(null);
