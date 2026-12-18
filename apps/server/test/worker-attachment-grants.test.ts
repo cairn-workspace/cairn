@@ -356,6 +356,90 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     );
   });
 
+  test('dispatch_task after the owner answers a question card forwards the answers as owner words, not the card payload', async () => {
+    const s = bootServer();
+    const runner = seedMachine(s, 'mac-dispatch-answer');
+    const prompts: string[] = [];
+    s.machineHub.subscribeMachine(s.team.id, runner.id, (event) => {
+      const sent = event as { type?: unknown; prompt?: unknown };
+      if (sent.type === 'oar.worker' && typeof sent.prompt === 'string') prompts.push(sent.prompt);
+    });
+    const threadId = 'chief-thread-dispatch-answer';
+    seedThread(s, threadId);
+    const answerKey = seedImageAttachment(s, 'answer-dispatch-att', 'answer.png');
+    const requestId = 'ask-0d1e2f3a4b5c';
+    const now = nowMs();
+    s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: 'msg-ask-merge',
+          threadId,
+          role: 'user',
+          origin: 'user',
+          content: '为什么好多没有完成合并的',
+          createdAt: now - 5_000,
+        },
+        {
+          id: requestId,
+          threadId,
+          role: 'assistant',
+          content: JSON.stringify({
+            kind: 'ask_user_question',
+            requestId,
+            status: 'answered',
+            questions: [
+              {
+                header: '合并待确认',
+                question: '这 3 条任务要现在合并到 main 吗？',
+                options: [{ label: '全部合并到 main' }, { label: '先逐条看报告再决定' }],
+              },
+              { header: '补充', question: '还有要补充的截图吗？', options: [] },
+            ],
+            answers: [
+              { header: '合并待确认', choices: ['全部合并到 main'] },
+              { header: '补充', text: `看这张 ![answer.png](attachment:${answerKey})` },
+            ],
+            askedFor: ['msg-ask-merge'],
+            answeredAt: now,
+            answeredBy: 'person',
+          }),
+          createdAt: now - 1_000,
+        },
+      ])
+      .run();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'input-answer',
+        threadId,
+        stepId: 'step-answer',
+        kind: 'initial',
+        state: 'pending',
+        content: '你之前提的问题，用户现在答复了',
+        ownerMessageIds: ['msg-ask-merge', requestId],
+        createdAt: now,
+      })
+      .run();
+
+    const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
+    const res = (await dispatch({
+      title: '合并待确认的任务',
+      briefing: '按答复合并 3 条任务',
+      machineId: runner.id,
+    })) as { workerSessionId: string };
+
+    const prompt = prompts.join('\n');
+    expect(prompt).not.toContain('ask_user_question');
+    expect(prompt).toContain('合并待确认: 这 3 条任务要现在合并到 main 吗？');
+    expect(prompt).toContain('> 合并待确认: 全部合并到 main');
+    expect(prompt).toContain(`![answer.png](attachment:${answerKey})`);
+    expect(
+      (await readWorkerAttachment(s, runner.token, res.workerSessionId, 'answer-dispatch-att'))
+        .status,
+    ).toBe(200);
+  });
+
   test('dispatch_task grants earlier-turn owner screenshot referenced in briefing and rejects spoofed attachments', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-dispatch-earlier');

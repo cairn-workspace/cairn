@@ -558,6 +558,15 @@ export const askUserQuestionContentSchema = z.object({
 });
 export type AskUserQuestionContent = z.infer<typeof askUserQuestionContentSchema>;
 
+export function askUserAnswersText(
+  content: Pick<AskUserQuestionContent, 'questions'>,
+  answers: readonly AskUserAnswer[],
+): string {
+  const lines = answers.map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
+  if (content.questions.length === 1) return lines[0] ?? '';
+  return content.questions.map((question, i) => `${question.header}: ${lines[i] ?? ''}`).join('\n');
+}
+
 export const askUserAnswerBodySchema = z.object({
   answers: z.array(askUserAnswerSchema).min(1),
 });

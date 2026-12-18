@@ -1,6 +1,7 @@
 import {
   type AskUserAnswer,
   type AskUserQuestionContent,
+  askUserAnswersText,
   redactSecrets,
   type StepActionOrigin,
   TASK_CLOSED,
@@ -390,12 +391,6 @@ export async function answerTaskQuestion(
   return { ...result, buildId: sent.conversationId, delivered: sent.delivered };
 }
 
-function answersAsText(content: AskUserQuestionContent, answers: readonly AskUserAnswer[]): string {
-  const lines = answers.map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
-  if (content.questions.length === 1) return lines[0] ?? '';
-  return content.questions.map((question, i) => `${question.header}: ${lines[i] ?? ''}`).join('\n');
-}
-
 export async function answerForwardedCard(
   deps: BuildDeps,
   teamId: string,
@@ -415,7 +410,7 @@ export async function answerForwardedCard(
     {
       todoId: card.forwardedFrom.todoId,
       requestId: card.forwardedFrom.requestId,
-      answer: answersAsText(card, validated),
+      answer: askUserAnswersText(card, validated),
     },
     'person',
   );

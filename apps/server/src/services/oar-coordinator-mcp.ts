@@ -13,6 +13,7 @@ import {
 } from '@cairn/oar-runtime';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserAnswersText,
   askUserQuestionSchema,
   derivePlaceholderTitle,
   type GitIdentity,
@@ -27,6 +28,7 @@ import {
   type SecretBox,
   SLICE1_ACTIONS,
   type TaskRequest,
+  type TaskSegment,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
@@ -54,7 +56,7 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch, safeTaskLink } from './chief.js';
-import { ASK_PARKED_REASON } from './chief-question-store.js';
+import { ASK_PARKED_REASON, askQuestionContentOf } from './chief-question-store.js';
 import {
   ASK_PARK_MS,
   announceQuestion,
@@ -555,21 +557,46 @@ function resolveDispatchTodoOrigin(
     .all();
   const transcriptById = new Map(transcriptRows.map((row) => [row.id, row]));
 
-  const request: TaskRequest = {
-    segments: ownerMessageIds.map((messageId) => {
-      const row = transcriptById.get(messageId);
-      return {
+  const segments = ownerMessageIds.flatMap((messageId): TaskSegment[] => {
+    const row = transcriptById.get(messageId);
+    const card = askQuestionContentOf(row?.content);
+    if (card === null) {
+      return [
+        {
+          author: 'owner',
+          sourceRef: null,
+          text: extractChiefMessageText(row?.content, fallbackText),
+          source: { kind: 'chat', threadId, messageId, span: 'whole' },
+        },
+      ];
+    }
+    if (card.status !== 'answered' || card.answers === null) return [];
+    return [
+      {
         author: 'owner',
         sourceRef: null,
-        text: extractChiefMessageText(row?.content, fallbackText),
-        source: {
-          kind: 'chat',
-          threadId,
-          messageId,
-          span: 'whole',
+        text: askUserAnswersText(card, card.answers),
+        source: { kind: 'answer', threadId, requestId: messageId, span: 'whole' },
+        context: {
+          messages: [
+            {
+              threadId,
+              messageId,
+              role: 'assistant',
+              text: card.questions
+                .map((question) => `${question.header}: ${question.question}`)
+                .join('\n'),
+            },
+          ],
+          incomplete: false,
         },
-      };
-    }),
+      },
+    ];
+  });
+  if (segments.length === 0) return { turnOrigin: 'typed' };
+
+  const request: TaskRequest = {
+    segments,
     siblings: [],
     difficulty: null,
     titleSource: 'coordinator',
