@@ -1363,11 +1363,11 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
         ? new Error(`the runner did not enroll within ${waitMs} ms`, { cause: error })
         : error;
     return await runTeardownAndRethrow(primary, [
-      () => clearTimeout(giveUp),
-      () => stop.abort(),
-      () => runner?.dispose(),
-      () => stopServer(),
-      () => restoreBrowserEnv(),
+      ['runner enrollment timer', () => clearTimeout(giveUp)],
+      ['runner abort', () => stop.abort()],
+      ['runner dispose', () => runner?.dispose()],
+      ['runner http close', () => stopServer()],
+      ['browser env restore', () => restoreBrowserEnv()],
     ]);
   }
 }
