@@ -1,13 +1,15 @@
 import type { ModelSource, ProviderRecord, ThinkingLevel, TopModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { Download, Plus, TriangleAlert, X } from 'lucide-react';
+import { Plus, TriangleAlert, X } from 'lucide-react';
 import { toModelOptions } from '../api/mappers.js';
 import { suggestAvailableModel } from '../api/model-routing.js';
-import { FilterPicker } from '../components/filter-picker.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { ModelIdentity, SourceMark } from '../components/model-identity.js';
+import { ModelBrowser } from '../components/model-browser.js';
+import { browserProviders, staleRowState } from '../components/model-browser-data.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
-import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
+import { ModelPickerPopup } from '../components/model-picker-popup.js';
+import { modelGroupName } from '../components/model-select-core.js';
 import {
   SortableGripButton,
   type SortableItemBind,
@@ -20,14 +22,6 @@ import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
 import { hasThinkingLevelChoices, ThinkingLevelSelect } from './thinking-level-select.js';
 
-export interface ImportableProviderGroup {
-  key: string;
-  label: string;
-  runtime: string;
-  provider: string;
-  models: ModelOption[];
-}
-
 export type FrequentModelsChangeMeta =
   | 'reorder'
   | {
@@ -35,8 +29,6 @@ export type FrequentModelsChangeMeta =
       added: TopModel[];
       providerLabel?: string;
     };
-
-const IMPORT_ALL_VALUE = '__import_all__';
 
 const frequentKey = (model: Pick<TopModel, 'provider' | 'modelId'>) =>
   JSON.stringify([model.provider, model.modelId]);
@@ -85,28 +77,6 @@ export function addableModelOptions(
         .map((o) => [frequentKey(o), o]),
     ).values(),
   ];
-}
-
-export function importableProviderGroups(
-  addable: readonly ModelOption[],
-): ImportableProviderGroup[] {
-  const groups = new Map<string, ImportableProviderGroup>();
-  for (const option of addable) {
-    const key = modelGroupKey(option);
-    const existing = groups.get(key);
-    if (existing !== undefined) {
-      existing.models.push(option);
-    } else {
-      groups.set(key, {
-        key,
-        label: modelGroupName(option),
-        runtime: option.runtime,
-        provider: option.provider,
-        models: [option],
-      });
-    }
-  }
-  return [...groups.values()].filter((group) => group.models.length > 0);
 }
 
 export function mergeImportedModels(
@@ -345,7 +315,6 @@ export function FrequentModelsCard({
     onChange(deduped);
   };
   const addable = addableModelOptions(models, importOptions);
-  const providerGroups = importableProviderGroups(addable);
   const byKey = new Map(models.map((m) => [frequentKey(m), m]));
   const reserveThinkingSlot = models.some((model) => {
     const opt = optionOf(model, options);
@@ -371,102 +340,60 @@ export function FrequentModelsCard({
           }
         : {})}
       action={
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {providerGroups.length > 0 && (
-            <FilterPicker
-              options={[
-                {
-                  value: IMPORT_ALL_VALUE,
-                  label: t('导入全部可用模型'),
-                  icon: <Download aria-hidden="true" className="size-4" />,
-                  note: t('{count} 个模型', { count: addable.length }),
-                  group: IMPORT_ALL_VALUE,
-                  groupLabel: '',
-                  uncounted: true,
-                },
-                ...providerGroups.map((group) => {
-                  return {
-                    value: group.key,
-                    label: group.label,
-                    icon: <SourceMark provider={group.provider} runtime={group.runtime} />,
-                    note: t('{count} 个模型', { count: group.models.length }),
-                    group: 'providers',
-                    groupLabel: t('服务商'),
-                    keywords: `${group.provider} ${group.runtime} ${group.models
-                      .map((m) => `${m.modelName} ${m.modelId}`)
-                      .join(' ')}`,
-                  };
-                }),
-              ]}
-              value={null}
-              onPick={(key) => {
-                if (key === IMPORT_ALL_VALUE) {
-                  importTargets(addable);
-                  return;
-                }
-                const group = providerGroups.find((item) => item.key === key);
-                if (group !== undefined) {
-                  importTargets(group.models, group.label);
-                }
-              }}
-              label={t('按服务商导入')}
-              placeholder={t('搜索服务商…')}
-              noun={t('服务商')}
-              countLabel={(count) => t('{count} 个服务商', { count })}
-              align="end"
-              trigger={<Button variant="ghost" size="sm" />}
-              triggerTestId="frequent-models-import"
-              popupTestId="frequent-models-import-menu"
-              triggerContent={
-                <>
-                  <Download aria-hidden />
-                  {t('按服务商导入')}
-                </>
-              }
-              rowClassName="frequent-models-import-row"
-            />
-          )}
-          <FilterPicker
-            options={addable.map((o) => {
-              return {
-                value: frequentKey(o),
-                label: o.modelName,
-                icon: <ModelIdentity mark model={o} />,
-                detail: modelGroupName(o),
-                group: modelGroupKey(o),
-                groupLabel: modelGroupName(o),
-                keywords: `${o.modelId} ${o.runtime}`,
-              };
-            })}
-            value={null}
-            onPick={(key) => {
-              const o = addable.find((row) => frequentKey(row) === key);
-              if (o !== undefined) {
-                onChange([
-                  ...models,
-                  { provider: o.provider, modelId: o.modelId, thinkingLevel: null },
-                ]);
-              }
-            }}
-            disabled={addable.length === 0}
-            label={t('添加模型')}
-            placeholder={t('搜索模型或服务商')}
-            noun={t('模型')}
-            countLabel={(count) => t('{count} 个模型', { count })}
-            align="end"
-            trigger={
-              <Button variant="secondary" size="sm" className="max-sm:h-11 pointer-coarse:h-11" />
-            }
-            triggerTestId="frequent-models-add"
-            triggerContent={
+        <ModelPickerPopup
+          popupTestId="frequent-models-add-picker"
+          trigger={{
+            label: t('添加模型'),
+            content: (
               <>
                 <Plus aria-hidden />
                 {t('添加模型')}
               </>
-            }
-            rowClassName="frequent-models-add-row"
-          />
-        </div>
+            ),
+            testId: 'frequent-models-add',
+            disabled: addable.length === 0,
+            className: 'max-sm:h-11 pointer-coarse:h-11',
+            render: <Button variant="secondary" size="sm" />,
+          }}
+        >
+          {({ nav, sheet, close }) => (
+            <ModelBrowser
+              providers={browserProviders({ options: addable, rowState: staleRowState(t) })}
+              nav={nav}
+              sheet={sheet}
+              label={t('添加模型')}
+              head={{
+                label: t('全部添加'),
+                detail: t('{count} 个模型', { count: addable.length }),
+                selected: false,
+                onPick: () => {
+                  importTargets(addable);
+                  close();
+                },
+                testId: 'frequent-models-import-all',
+              }}
+              providerAction={(provider) => {
+                const all = [...provider.shown, ...provider.folded].map((row) => row.option);
+                return all.length < 2
+                  ? null
+                  : {
+                      label: t('全部添加（{count} 个）', { count: all.length }),
+                      onPick: () => {
+                        importTargets(all, provider.label);
+                        close();
+                      },
+                    };
+              }}
+              onPick={(option) => {
+                onChange([
+                  ...models,
+                  { provider: option.provider, modelId: option.modelId, thinkingLevel: null },
+                ]);
+                close();
+              }}
+            />
+          )}
+        </ModelPickerPopup>
       }
     >
       {models.length === 0 ? (

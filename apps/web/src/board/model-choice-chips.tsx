@@ -1,6 +1,7 @@
 import type { PickModelBody, UsableFavorite } from '@cairn/shared';
 import type { ReactNode } from 'react';
 import { type ModelChoiceScope, useModelChoices, usePickModel } from '../api/model-choices.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -48,7 +49,11 @@ function ModelChoiceChips({
           )
         }
       >
-        {busy && <RingSpinner data-icon="inline-start" />}
+        {busy ? (
+          <RingSpinner data-icon="inline-start" />
+        ) : (
+          <ModelIdentity mark model={model} markClassName="size-3.5" />
+        )}
         {t('改用 {model}', { model: model.name })}
       </Button>
     );

@@ -231,7 +231,7 @@ test('the change control opens the model picker, and confirming saves the model 
   const world = fresh();
   await open(page, world);
   const coordinator = page.getByTestId('first-run-pick-coordinator');
-  await coordinator.getByRole('combobox').click();
+  await coordinator.getByRole('button', { name: /^换一个/ }).click();
   await page.getByRole('option', { name: 'Claude Sonnet 5.5' }).click();
   await expect(coordinator).toContainText('Claude Sonnet 5.5');
   expect(world.patches).toEqual([]);
@@ -462,7 +462,7 @@ test('a provider with some broken models reads partly usable, and step 2 lists n
   await expect(relay).toContainText('gone-model');
   await expect(relay).toContainText('服务商没有这个模型');
   await page.getByRole('button', { name: '下一步：确认模型' }).click();
-  await page.getByTestId('first-run-pick-coordinator').getByRole('combobox').click();
+  await page.getByTestId('first-run-pick-coordinator').getByRole('button', { name: /^换一个/ }).click();
   await expect(page.getByRole('option', { name: 'Claude Opus 5.5' }).first()).toBeVisible();
   await expect(page.getByRole('option', { name: 'Gone model' })).toHaveCount(0);
 });
@@ -522,7 +522,7 @@ test('Choose lists what was found; sign-in and already-added providers cannot be
 
 test('the change menu groups models by provider name without a generic heading', async ({ page }) => {
   await open(page, fresh());
-  await page.getByTestId('first-run-pick-coordinator').getByRole('combobox').click();
+  await page.getByTestId('first-run-pick-coordinator').getByRole('button', { name: /^换一个/ }).click();
   const menu = page.locator('.routing-rule-model-menu:visible');
   await expect(menu.getByRole('option', { name: 'Claude Opus 5.5' })).toBeVisible();
   await expect(menu).not.toContainText('服务商');

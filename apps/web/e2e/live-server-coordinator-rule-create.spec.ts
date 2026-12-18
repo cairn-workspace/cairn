@@ -53,7 +53,11 @@ test('a fresh install creates the coordinator rule in the UI and the Coordinator
   await expect(coordinatorRow.locator('.routing-rule-level-select')).toHaveCount(0);
 
   await coordinatorRow.locator('.routing-rule-model-select').click();
-  await page.locator('.routing-rule-model-menu .routing-rule-model-row', { hasText: 'e2e-model' }).click();
+  await page
+    .locator('.routing-rule-model-menu')
+    .getByTestId('model-option')
+    .filter({ hasText: 'e2e-model' })
+    .click();
 
   await expect(coordinatorRow).toContainText('e2e-model');
   const settingsBody = (await (

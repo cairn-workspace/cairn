@@ -1,4 +1,4 @@
-import type { RouteUse, TeamRoutingSettings, ThinkingLevel } from '@cairn/shared';
+import type { ModelRef, RouteUse, TeamRoutingSettings, ThinkingLevel } from '@cairn/shared';
 import { cn } from 'cn';
 import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -21,6 +21,7 @@ export function RoleRoutingMatrix({
   settings,
   targets,
   options,
+  pinned,
   onSave,
   fixer,
   coordinatorDefaultHint,
@@ -29,6 +30,7 @@ export function RoleRoutingMatrix({
   settings: TeamRoutingSettings;
   targets: readonly RoutingTargetRow[];
   options: ModelOption[];
+  pinned?: readonly ModelRef[];
   onSave: (
     use: RouteUse,
     body: { provider: string; modelId: string; thinkingLevel: ThinkingLevel | null },
@@ -119,6 +121,7 @@ export function RoleRoutingMatrix({
                   use={row.use}
                   rule={ruleModel}
                   options={options}
+                  {...(pinned === undefined ? {} : { pinned })}
                   onPick={(picked) =>
                     onSave(row.use, {
                       provider: picked.provider,

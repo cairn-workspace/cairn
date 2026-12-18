@@ -17,12 +17,14 @@ import {
   useAccountHosts,
   useAccountSwitchSettings,
 } from '../../api/runner-accounts.js';
-import { ModelPanes, type PaneColumn, PaneFooter } from '../../chief/model-panes.js';
+import { chosenRef, conversationProviders, modelNameOf } from '../../chief/model-pane-data.js';
+import { PaneFooter } from '../../chief/model-pane-footer.js';
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream-model.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
+import { ModelBrowser, useBrowserNav } from '../model-browser.js';
 import { Button } from '../ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.js';
@@ -201,11 +203,15 @@ export function SwitchModelAction({ model }: { model: ModelControl | null }) {
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
   const [open, setOpen] = useState(false);
-  const [column, setColumn] = useState<PaneColumn>('provider');
+  const nav = useBrowserNav();
   if (model === null || model.model === null || model.noModel) return null;
   const currentModel = model.model;
-  const handleOpenChange = (next: boolean) => {
-    if (!next) setColumn('provider');
+  const handleOpenChange = (next: boolean, details?: { reason: string; cancel: () => void }) => {
+    if (!next && details?.reason === 'escape-key' && nav.escape()) {
+      details.cancel();
+      return;
+    }
+    if (!next) nav.reset();
     setOpen(next);
   };
   return (
@@ -225,20 +231,33 @@ export function SwitchModelAction({ model }: { model: ModelControl | null }) {
         aria-label={t('切换模型')}
         className="max-h-(--available-height) w-130 max-w-(--available-width) gap-0 overflow-hidden p-0"
       >
-        <ModelPanes
+        <ModelBrowser
           key={loading ? 'loading' : 'ready'}
-          model={currentModel}
-          options={options}
-          favorites={favorites}
+          providers={conversationProviders({
+            model: currentModel,
+            options,
+            favorites,
+            t,
+            now: Date.now(),
+          })}
+          nav={nav}
+          label={t('切换模型')}
           loading={loading}
-          column={column}
-          onColumnChange={setColumn}
           sheet={false}
-          onChoose={(choice) => {
-            model.choose(choice);
+          head={{
+            label: t('跟随项目默认'),
+            detail: modelNameOf(currentModel.projectDefault, options),
+            selected: currentModel.choice === null,
+            onPick: () => {
+              model.choose(null);
+              handleOpenChange(false);
+            },
+            testId: 'model-follow',
+          }}
+          onPick={(option) => {
+            model.choose(chosenRef(option, favorites));
             handleOpenChange(false);
           }}
-          onLeave={() => handleOpenChange(false)}
         />
         <PaneFooter onLeave={() => handleOpenChange(false)} />
       </PopoverContent>

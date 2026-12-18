@@ -176,7 +176,7 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
     expect(html).not.toContain('cairn#99');
 
     expect(readSrc('src/overlay/mention-inline.tsx')).toContain('w-84');
-    expect(readSrc('src/chief/model-panes.tsx')).not.toContain('role="application"');
+    expect(readSrc('src/components/model-browser.tsx')).not.toContain('role="application"');
     const composerSrc = readSrc('src/chief/composer-surface.tsx');
     expect(composerSrc).toContain('data-testid="composer-status-pill"');
     expect(composerSrc).not.toContain('data-testid="composer-env-pill"');

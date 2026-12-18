@@ -1,7 +1,11 @@
 import type { ConversationModel, TopModel } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
-import { modelNameOf, needsModelSource, providerPanes } from '../src/chief/model-pane-data.js';
+import {
+  conversationProviders,
+  modelNameOf,
+  needsModelSource,
+} from '../src/chief/model-pane-data.js';
 import type { ModelOption } from '../src/fixtures/records.js';
 import { translate } from '../src/i18n/translate.js';
 
@@ -40,31 +44,38 @@ const model = (overrides: Partial<ConversationModel> = {}): ConversationModel =>
 });
 
 const panes = (m: ConversationModel, favorites: readonly TopModel[] = FAVORITES) =>
-  providerPanes({ model: m, options: OPTIONS, favorites, t, now: NOW });
+  conversationProviders({ model: m, options: OPTIONS, favorites, t, now: NOW });
 
-test('the picker lists only the favourite models, grouped under their provider', () => {
+test('each provider lists its favourite models first and folds the rest behind one row', () => {
   expect(
-    panes(model()).map((provider) => [provider.label, provider.models.map((row) => row.label)]),
+    panes(model()).map((provider) => [
+      provider.label,
+      provider.shown.map((row) => row.label),
+      provider.folded.map((row) => row.label),
+    ]),
   ).toEqual([
-    ['Relay A', ['Kimi K3']],
-    ['Relay B', ['Qwen 4']],
+    ['Relay A', ['Kimi K3'], ['GLM-5']],
+    ['Relay B', ['Qwen 4'], ['GLM-5']],
   ]);
 });
 
-test('no favourites leaves no provider to list', () => {
-  expect(panes(model(), [])).toEqual([]);
+test('without favourites every model is listed and nothing is folded', () => {
+  expect(
+    panes(model(), []).map((provider) => [provider.label, provider.shown.map((row) => row.label)]),
+  ).toEqual([
+    ['Relay A', ['GLM-5', 'Kimi K3']],
+    ['Relay B', ['GLM-5', 'Qwen 4']],
+  ]);
 });
 
-test('the current model is listed under its provider and marked, even when it is no favourite', () => {
+test('a current model that is no favourite opens its fold and is marked', () => {
   const list = panes(
     model({ choice: { provider: 'relay-b', modelId: 'glm-5', thinkingLevel: null } }),
   );
   const relayB = list.find((provider) => provider.label === 'Relay B');
   expect(relayB?.holdsCurrent).toBe(true);
-  expect(relayB?.models.map((row) => [row.label, row.current])).toEqual([
-    ['Qwen 4', false],
-    ['GLM-5', true],
-  ]);
+  expect(relayB?.foldStartsOpen).toBe(true);
+  expect(relayB?.folded.map((row) => [row.label, row.current])).toEqual([['GLM-5', true]]);
   expect(list.find((provider) => provider.label === 'Relay A')?.holdsCurrent).toBe(false);
 });
 
@@ -82,11 +93,12 @@ test('a provider out of quota stays in place, greyed, with every model unpickabl
     }),
   );
   expect(list.map((provider) => provider.label)).toEqual(['Relay A', 'Relay B']);
-  expect(list[0]?.out).toBe(true);
   expect(list[0]?.outNote).toBe('额度用完 · 15:00 恢复');
-  expect(list[0]?.models.every((row) => row.disabled)).toBe(true);
-  expect(list[1]?.out).toBe(false);
-  expect(list[1]?.models.every((row) => !row.disabled)).toBe(true);
+  expect([...(list[0]?.shown ?? []), ...(list[0]?.folded ?? [])].every((row) => row.disabled)).toBe(
+    true,
+  );
+  expect(list[1]?.outNote).toBeNull();
+  expect(list[1]?.shown.every((row) => !row.disabled)).toBe(true);
 });
 
 test('a single rate-limited model greys only itself', () => {
@@ -101,9 +113,9 @@ test('a single rate-limited model greys only itself', () => {
       },
     }),
   );
-  expect(list[1]?.out).toBe(false);
-  expect(list[1]?.models.map((row) => [row.disabled, row.note])).toEqual([[true, '限流中']]);
-  expect(list[0]?.models.every((row) => !row.disabled)).toBe(true);
+  expect(list[1]?.outNote).toBeNull();
+  expect(list[1]?.shown.map((row) => [row.disabled, row.note])).toEqual([[true, '限流中']]);
+  expect(list[0]?.shown.every((row) => !row.disabled)).toBe(true);
 });
 
 test('the chip names the provider only when two providers offer the same model name', () => {
@@ -143,12 +155,12 @@ test('a runtime a runner reports but nobody added in providers offers no model',
 
 test('a favourite whose provider is no longer added is not listed', () => {
   expect(
-    providerPanes({
+    conversationProviders({
       model: model(),
       options: OPTIONS.filter((o) => o.provider === 'relay-a'),
       favorites: FAVORITES,
       t,
       now: NOW,
-    }).map((provider) => [provider.label, provider.models.map((row) => row.label)]),
+    }).map((provider) => [provider.label, provider.shown.map((row) => row.label)]),
   ).toEqual([['Relay A', ['Kimi K3']]]);
 });

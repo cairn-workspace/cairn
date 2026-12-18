@@ -1,17 +1,16 @@
-import type { RouteUse, RoutingRuleRecord } from '@cairn/shared';
+import type { ModelRef, RouteUse, RoutingRuleRecord } from '@cairn/shared';
+import { cn } from 'cn';
 import { ROUTE_USE_LABELS } from '../../api/model-routing.js';
 import type { ModelOption } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
-import { FilterPicker } from '../filter-picker.js';
+import { PICKER_TRIGGER_CLS, PICKER_TRIGGER_GHOST_CLS } from '../filter-picker.js';
+import { ModelBrowser } from '../model-browser.js';
+import { browserProviders, staleRowState } from '../model-browser-data.js';
 import { ModelIdentity } from '../model-identity.js';
-import { modelGroupKey, modelGroupName } from '../model-select-core.js';
+import { ModelPickerPopup } from '../model-picker-popup.js';
+import { modelGroupName } from '../model-select-core.js';
 
 export type RuleModel = Pick<RoutingRuleRecord, 'provider' | 'modelId'>;
-
-export const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
-  JSON.stringify([option.provider, option.modelId]);
-
-export const FOLLOW_DEFAULT = 'follow-default';
 
 export function unavailableModelNote(
   provider: string | null | undefined,
@@ -32,6 +31,7 @@ export function ModelPicker({
   use,
   rule,
   options,
+  pinned,
   onPick,
   trigger,
   triggerClassName,
@@ -43,6 +43,7 @@ export function ModelPicker({
   use: RouteUse;
   rule: RuleModel | null;
   options: ModelOption[];
+  pinned?: readonly ModelRef[];
   onPick: (option: ModelOption) => void;
   trigger?: { label: string; className: string };
   triggerClassName?: string;
@@ -54,110 +55,93 @@ export function ModelPicker({
   const { t } = useI18n();
   const picked = currentOption(rule, options);
   const shownId = picked?.modelId ?? rule?.modelId ?? '';
-  const byKey = new Map(options.map((o) => [modelKey(o), o]));
-  const rows = [...byKey.values()];
-  return (
-    <FilterPicker
-      disabled={disabled}
-      variant={variant}
-      options={[
-        ...(followDefault === undefined
-          ? []
-          : [
-              {
-                value: FOLLOW_DEFAULT,
-                label: followDefault.label,
-                group: FOLLOW_DEFAULT,
-                uncounted: true,
-                groupLabel: '',
-              },
-            ]),
-        ...rows.map((o) => {
-          return {
-            value: modelKey(o),
-            label:
-              o.liveness === 'dead'
-                ? t('{model}（已下架）', { model: o.modelName })
-                : o.updateRequired !== undefined
-                  ? t('{model}（需要更新 Cairn）', { model: o.modelName })
-                  : o.modelName,
-            icon: <ModelIdentity mark model={o} />,
-            detail: modelGroupName(o),
-            group: modelGroupKey(o),
-            groupLabel: modelGroupName(o),
-            disabled: o.liveness === 'dead' || o.updateRequired !== undefined,
-            keywords: `${o.modelId} ${o.runtime}`,
-          };
-        }),
-      ]}
-      value={
-        picked !== undefined
-          ? modelKey(picked)
-          : followDefault !== undefined && rule === null
-            ? FOLLOW_DEFAULT
-            : null
-      }
-      onPick={(key) => {
-        if (key === FOLLOW_DEFAULT) {
-          followDefault?.onPick();
-          return;
-        }
-        const option = byKey.get(key);
-        if (option !== undefined) onPick(option);
-      }}
-      label={
-        pickerLabel ??
-        (trigger === undefined
-          ? t('{use} 的模型', { use: t(ROUTE_USE_LABELS[use]) })
-          : t('{label}（{use} 的模型）', {
-              label: trigger.label,
-              use: t(ROUTE_USE_LABELS[use]),
-            }))
-      }
-      placeholder={t('搜索模型或服务商')}
-      noun={t('模型')}
-      countLabel={(count) => t('{count} 个模型', { count })}
-      align="end"
-      triggerClassName={
-        triggerClassName ??
-        trigger?.className ??
-        'routing-rule-model-select w-auto max-w-104 min-w-0 max-sm:max-w-full'
-      }
-      triggerContent={
-        trigger !== undefined ? (
-          trigger.label
-        ) : followDefault !== undefined && rule === null ? (
-          <>
-            <span className="min-w-0 truncate">{followDefault.label}</span>
-            {followDefault.detail !== null && (
-              <span className="min-w-0 truncate text-ui text-content-secondary">
-                {followDefault.detail}
-              </span>
-            )}
-          </>
-        ) : shownId === '' ? (
-          t('未设置模型')
+  const label =
+    pickerLabel ??
+    (trigger === undefined
+      ? t('{use} 的模型', { use: t(ROUTE_USE_LABELS[use]) })
+      : t('{label}（{use} 的模型）', {
+          label: trigger.label,
+          use: t(ROUTE_USE_LABELS[use]),
+        }));
+  const content =
+    trigger !== undefined ? (
+      trigger.label
+    ) : followDefault !== undefined && rule === null ? (
+      <>
+        <span className="min-w-0 truncate">{followDefault.label}</span>
+        {followDefault.detail !== null && (
+          <span className="min-w-0 truncate text-ui text-content-secondary">
+            {followDefault.detail}
+          </span>
+        )}
+      </>
+    ) : shownId === '' ? (
+      t('未设置模型')
+    ) : (
+      <>
+        <ModelIdentity
+          model={{ modelId: shownId, provider: picked?.provider ?? rule?.provider ?? null }}
+          options={options}
+          className="max-w-full"
+        />
+        {picked === undefined ? (
+          <span className="min-w-0 truncate text-content-secondary">
+            {unavailableModelNote(rule?.provider, t('不可用'))}
+          </span>
         ) : (
-          <>
-            <ModelIdentity
-              model={{ modelId: shownId, provider: picked?.provider ?? rule?.provider ?? null }}
-              options={options}
-              className="max-w-full"
-            />
-            {picked === undefined ? (
-              <span className="min-w-0 truncate text-content-secondary">
-                {unavailableModelNote(rule?.provider, t('不可用'))}
-              </span>
-            ) : (
-              <span className="min-w-0 truncate text-ui text-content-secondary">
-                {modelGroupName(picked)}
-              </span>
-            )}
-          </>
-        )
-      }
+          <span className="min-w-0 truncate text-ui text-content-secondary">
+            {modelGroupName(picked)}
+          </span>
+        )}
+      </>
+    );
+  return (
+    <ModelPickerPopup
+      popupTestId="routing-model-picker"
       popupClassName="routing-rule-model-menu"
-      rowClassName="routing-rule-model-row"
-    />
+      trigger={{
+        label,
+        content,
+        disabled,
+        className: cn(
+          variant === 'ghost' ? PICKER_TRIGGER_GHOST_CLS : PICKER_TRIGGER_CLS,
+          triggerClassName ??
+            trigger?.className ??
+            'routing-rule-model-select w-auto max-w-104 min-w-0 max-sm:max-w-full',
+        ),
+      }}
+    >
+      {({ nav, sheet, close }) => (
+        <ModelBrowser
+          providers={browserProviders({
+            options,
+            ...(pinned === undefined ? {} : { pinned }),
+            current: picked ?? null,
+            rowState: staleRowState(t),
+          })}
+          nav={nav}
+          sheet={sheet}
+          label={label}
+          {...(followDefault === undefined
+            ? {}
+            : {
+                head: {
+                  label: followDefault.label,
+                  detail: followDefault.detail,
+                  selected: rule === null,
+                  onPick: () => {
+                    followDefault.onPick();
+                    close();
+                  },
+                  testId: 'model-follow',
+                },
+              })}
+          onPick={(option) => {
+            onPick(option);
+            close();
+          }}
+        />
+      )}
+    </ModelPickerPopup>
   );
 }

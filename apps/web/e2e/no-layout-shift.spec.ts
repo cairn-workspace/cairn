@@ -353,7 +353,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const freq = page.getByTestId('frequent-models');
     await expectNoLayoutShift(page, freq, 'routing rule save failure toast', async () => {
       await page.getByTestId('role-matrix-row-coordinator').locator('.routing-rule-model-select').click();
-      await page.locator('.routing-rule-model-row').first().click();
+      await page.locator('.routing-rule-model-menu').getByTestId('model-option').first().click();
       await expect(page.locator('[data-sonner-toast]').filter({ hasText: '保存失败，请重试。' })).toBeVisible();
     });
   });

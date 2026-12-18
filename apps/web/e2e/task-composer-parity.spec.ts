@@ -302,7 +302,7 @@ test('at desktop width the task head picks the task model through the task route
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
-  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
   await expect(picker).toHaveCount(0);
   await expect.poll(() => server.modelPuts.length).toBe(1);
   expect(server.modelPuts[0]).toMatchObject({ model: OTHER_MODEL });
@@ -322,7 +322,7 @@ test('a pending task without a session allows specifying a model on desktop and 
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
-  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
   await expect.poll(() => server.pendingModelPuts.length).toBe(1);
   expect(server.pendingModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
   await expect(chip).toContainText('Claude Opus 5');
@@ -332,7 +332,7 @@ test('a pending task without a session allows specifying a model on desktop and 
   await chip.click();
   const sheet = page.getByTestId('composer-model-picker');
   await expect(sheet).toBeVisible();
-  await sheet.getByTestId('composer-model-follow').click();
+  await sheet.getByTestId('model-follow').click();
   await expect.poll(() => server.pendingModelPuts.length).toBe(2);
   expect(server.pendingModelPuts[1]).toMatchObject({ model: null });
 });
@@ -349,7 +349,7 @@ test('full-page worker stream view allows switching model through the session mo
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
-  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
   await expect.poll(() => server.sessionModelPuts.length).toBe(1);
   expect(server.sessionModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
   await expect(chip).toContainText('Claude Opus 5');
@@ -434,7 +434,7 @@ test('at phone width a task composer offers the Coordinator composer controls, i
   await page.getByRole('menu', { name: '更多' }).getByTestId('composer-model-row').click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
-  await picker.getByTestId('composer-model-option').filter({ hasText: 'Claude Opus 5' }).click();
+  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
   await expect.poll(() => server.modelPuts.length).toBe(1);
   expect(server.modelPuts[0]).toMatchObject({ model: OTHER_MODEL });
 });

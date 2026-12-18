@@ -53,6 +53,12 @@ describe('one renderer draws every model', () => {
     ['a GPT model on Codex', { modelId: 'gpt-5.5', provider: 'codex' }, 'openai'],
     ['a SWE model on Devin', { modelId: 'swe-2-1-medium', provider: 'devin' }, 'swe'],
     ['a provider-keyed model id', { modelId: 'openrouter/deepseek-v4' }, 'deepseek'],
+    ['Hunyuan on CodeBuddy', { modelId: 'hy4flash', provider: 'codebuddy' }, 'hunyuan'],
+    ['Hunyuan on an OpenCode relay', { modelId: 'opencode-go/hy4-flash', provider: 'opencode' }, 'hunyuan'],
+    ['Nemotron on OpenCode', { modelId: 'opencode/nemotron-3.5-lightning-free', provider: 'opencode' }, 'nvidia'],
+    ['MAI on Copilot', { modelId: 'github-copilot/mai-code-2', provider: 'opencode' }, 'microsoft'],
+    ['Step on CodeBuddy', { modelId: 'step-5', provider: 'codebuddy' }, 'stepfun'],
+    ['LongCat on OpenCode Go', { modelId: 'opencode-go/longcat-2.5', provider: 'opencode' }, 'longcat'],
     ['an unknown model on a relay', { modelId: 'e2e-model', provider: 'e2e-relay' }, 'other'],
   ])("%s carries its own family's mark, never its runtime's", (_case, model, family) => {
     const html = renderToStaticMarkup(createElement(ModelIdentity, { model }));
@@ -94,10 +100,9 @@ describe('one renderer draws every model', () => {
 
   test('a runtime or source mark is drawn only beside a runtime or source name', () => {
     const SOURCE_ROWS = new Set([
-      'chief/model-panes.tsx',
+      'components/model-browser.tsx',
       'components/accounts/account-parts.tsx',
       'design/components-more.tsx',
-      'resources/frequent-models-card.tsx',
     ]);
     const users = sourceFiles(SRC)
       .filter((path) => /\b(EngineMark|EngineLabel|engineMarkFor|SourceMark)\b/.test(readFileSync(path, 'utf8')))

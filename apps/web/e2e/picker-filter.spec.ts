@@ -66,24 +66,21 @@ async function open(page: Page, patches: unknown[]) {
     .locator('.routing-rule-model-select');
 }
 
-test('C19: a long model list filters as you type, by model or provider, and Escape clears before it closes', async ({
+test('C19: a long model list opens on its search, which lists matches from every provider; Escape clears before it closes', async ({
   page,
 }) => {
   const patches: unknown[] = [];
   const trigger = await open(page, patches);
   await trigger.click();
-  await expect(page.getByRole('combobox', { name: '筛选模型' })).toBeFocused();
   const menu = page.locator('.routing-rule-model-menu');
-  const field = menu.locator('[data-slot="picker-filter"]');
-  await expect(menu.locator('.routing-rule-model-row')).toHaveCount(13);
-  await expect(menu).toContainText('输入可筛选');
-  expect((await field.boundingBox())?.height ?? 0).toBeLessThanOrEqual(1);
-  await expect(menu.getByText('domestic-claude', { exact: true })).toBeVisible();
+  await expect(menu.getByTestId('model-search')).toBeFocused();
+  const rows = menu.getByTestId('model-option');
+  await expect(menu.getByTestId('model-provider')).toHaveText([/domestic-proxy\s*5/, /domestic-claude\s*8/]);
+  await expect(rows).toHaveCount(5);
 
   await page.keyboard.type('opus48');
-  await expect(field.getByRole('combobox')).toHaveValue('opus48');
-  expect((await field.boundingBox())?.height ?? 0).toBeGreaterThan(20);
-  const rows = menu.locator('.routing-rule-model-row');
+  await expect(menu.getByTestId('model-search')).toHaveValue('opus48');
+  await expect(menu.getByTestId('model-providers')).toHaveCount(0);
   await expect(rows).toHaveText([
     /claude-opus-4-8\s*domestic-proxy/,
     /claude-opus-4-8\s*domestic-claude/,
@@ -91,18 +88,19 @@ test('C19: a long model list filters as you type, by model or provider, and Esca
 
   await page.keyboard.press('Escape');
   await expect(menu).toBeVisible();
-  await expect(rows).toHaveCount(13);
+  await expect(rows).toHaveCount(5);
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 
   await trigger.click();
-  await expect(page.getByRole('combobox', { name: '筛选模型' })).toBeFocused();
+  await expect(menu.getByTestId('model-search')).toBeFocused();
   await page.keyboard.type('gpt-9');
   await expect(menu).toContainText('没有匹配「gpt-9」的模型');
 
   await page.keyboard.press('Escape');
   await page.keyboard.type('opus domestic-claude');
   await expect(rows).toHaveCount(5);
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(menu).toBeHidden();
@@ -126,8 +124,8 @@ test('a model picker with nothing to pick says so instead of opening an empty ba
   await trigger.click();
   const menu = page.locator('.routing-rule-model-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.locator('.routing-rule-model-row')).toHaveCount(0);
-  await expect(menu).toContainText('暂无可选的模型');
+  await expect(menu.getByTestId('model-option')).toHaveCount(0);
+  await expect(menu.getByTestId('model-empty')).toHaveText('暂无可选的模型');
   expect((await menu.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
 });
 
@@ -147,7 +145,7 @@ test('C20: the trigger names the picked model with its provider', async ({ page 
   const patches: unknown[] = [];
   const trigger = await open(page, patches);
   await trigger.click();
-  await expect(page.getByRole('combobox', { name: '筛选模型' })).toBeFocused();
+  await expect(page.getByTestId('model-search')).toBeFocused();
   await page.keyboard.type('opus-4-8 proxy');
   await page.keyboard.press('Enter');
   await expect.poll(() => patches).toEqual([{ provider: 'proxy', modelId: 'claude-opus-4-8' }]);

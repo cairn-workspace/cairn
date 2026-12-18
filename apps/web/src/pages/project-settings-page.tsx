@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type To, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useModelCatalog } from '../api/conversation-model.js';
 import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
@@ -200,6 +201,7 @@ function ProjectModels({
   const options = toModelOptions(
     live ? (sourcesQ.data?.sources ?? []) : (fixture.resources?.providerSources ?? []),
   );
+  const { favorites } = useModelCatalog();
   const save = (choice: ProjectModelChoice | null) => {
     if (project === undefined) return;
     if (!live) {
@@ -220,6 +222,7 @@ function ProjectModels({
         testId="project-model-coordinator"
         rule={project?.modelOverrides?.coordinator ?? null}
         options={options}
+        pinned={favorites}
         disabled={disabled}
         followDefault={{
           label: t('跟随团队默认'),

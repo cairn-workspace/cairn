@@ -1476,8 +1476,6 @@ export const EN: Record<string, string> = {
   打开模型设置: 'Open model settings',
   复制原始错误: 'Copy original error',
   '更新 Cairn': 'Update Cairn',
-  '{model}（已下架）': '{model} (delisted)',
-  '{model}（需要更新 Cairn）': '{model} (needs a Cairn update)',
   '需要更新 Cairn': 'Needs a Cairn update',
   '更新 Cairn 后才能接新任务': 'Takes new tasks after a Cairn update',
   '磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
@@ -1751,9 +1749,6 @@ export const EN: Record<string, string> = {
   重置: 'Reset',
   '重置 {project} 的模型设置': 'Reset model settings for {project}',
   常用模型: 'Frequently used models',
-  按服务商导入: 'Import by provider',
-  导入全部可用模型: 'Import all available models',
-  '{count} 个服务商': '{count#1 provider|# providers}',
   '已从 {provider} 导入 {count} 个模型': 'Imported {count#1 model|# models} from {provider}',
   '已导入全部 {count} 个可用模型': 'Imported all {count#1 available model|# available models}',
   'Coordinator 只从这里挑选任务模型；你在聊天里点名其他模型时，它会先加进这里。':
@@ -2439,6 +2434,10 @@ export const EN: Record<string, string> = {
   '暂无可选的{noun}': 'Nothing to pick yet',
   输入可筛选: 'Type to filter',
   '{count} 个模型': '{count#1 model|# models}',
+  '其他 {count} 个模型': '{count#1 other model|# other models}',
+  '全部添加（{count} 个）': 'Add all {count}',
+  全部添加: 'Add all',
+  搜索结果: 'Search results',
   '{count} 个任务': '{count#1 task|# tasks}',
   '{count} 个分支': '{count#1 branch|# branches}',
   '{count} 个仓库': '{count#1 repo|# repos}',
@@ -2984,8 +2983,6 @@ export const EN: Record<string, string> = {
   正在使用: 'In use',
   添加常用模型: 'Add frequent models',
   编辑常用模型: 'Edit frequent models',
-  '暂无常用模型。在设置里加几个，之后在这里按服务商切换。':
-    'No frequent models yet. Add a few in Settings, then switch between providers here.',
   用密码登录: 'Sign in with password',
   '这台服务器尚未设置登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。':
     'This server has no sign-in password yet. Set one in a signed-in Cairn under Settings → Remote access, or run {command} on the server.',

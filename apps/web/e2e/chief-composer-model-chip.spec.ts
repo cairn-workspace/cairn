@@ -5,7 +5,7 @@ import { AGENT, mockLive, THREAD } from './chief-home-mock';
 // the composer's plus menu.
 const modelRowChip = (page: Page) => page.getByTestId('panel-model-row').getByTestId('composer-model-chip');
 
-test('the 模型 row ends in the value rows\' up/down chevron and the two panes list only the favourite models', async ({
+test('the 模型 row ends in the value rows\' up/down chevron and each provider lists its favourite models first', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c-models&pane=memory');
@@ -16,12 +16,12 @@ test('the 模型 row ends in the value rows\' up/down chevron and the two panes 
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
-  await expect(picker.getByTestId('composer-model-follow')).toContainText('跟随项目默认');
-  const providers = picker.getByTestId('composer-model-provider');
+  await expect(picker.getByTestId('model-follow')).toContainText('跟随项目默认');
+  const providers = picker.getByTestId('model-provider');
   await expect(providers).toHaveCount(2);
   await expect(providers.first()).toContainText('R3 网关');
-  await expect(providers.first().getByTestId('composer-model-current-dot')).toHaveCount(0);
-  const models = picker.getByTestId('composer-model-option');
+  await expect(providers.first().getByTestId('model-current-dot')).toHaveCount(0);
+  const models = picker.getByTestId('model-option');
   await expect(models).toHaveCount(2);
   await expect(models.nth(0)).toContainText('Claude Sonnet 5（R3 网关）');
   await expect(models.nth(1)).toContainText('GPT-5.2（R3 网关）');
@@ -36,16 +36,16 @@ test('the 模型 row ends in the value rows\' up/down chevron and the two panes 
   await expect(chip).toContainText('claude-opus-4-5');
   await chip.click();
   await expect(
-    page.getByTestId('composer-model-picker').getByTestId('composer-model-provider').nth(1),
+    page.getByTestId('composer-model-picker').getByTestId('model-provider').nth(1),
   ).toContainText('Claude Code');
   await expect(
     page
       .getByTestId('composer-model-picker')
-      .getByTestId('composer-model-provider')
+      .getByTestId('model-provider')
       .nth(1)
-      .getByTestId('composer-model-current-dot'),
+      .getByTestId('model-current-dot'),
   ).toHaveCount(1);
-  await page.getByTestId('composer-model-follow').click();
+  await page.getByTestId('model-follow').click();
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
 });
 
@@ -56,23 +56,23 @@ test('the keyboard moves down a column, into the models, back, and Escape steps 
   const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
-  await expect(picker.getByTestId('composer-model-follow')).toBeFocused();
+  await expect(picker.getByTestId('model-follow')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(picker.getByTestId('composer-model-provider').first()).toBeFocused();
+  await expect(picker.getByTestId('model-provider').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(picker.getByTestId('composer-model-provider').nth(1)).toBeFocused();
+  await expect(picker.getByTestId('model-provider').nth(1)).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(picker.getByTestId('composer-model-option').first()).toBeFocused();
-  await expect(picker.getByTestId('composer-model-option').first()).toContainText(
+  await expect(picker.getByTestId('model-option').first()).toBeFocused();
+  await expect(picker.getByTestId('model-option').first()).toContainText(
     'claude-opus-4-5',
   );
   await page.keyboard.press('ArrowLeft');
-  await expect(picker.getByTestId('composer-model-provider').nth(1)).toBeFocused();
+  await expect(picker.getByTestId('model-provider').nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Escape');
   await expect(picker).toBeVisible();
-  await expect(picker.getByTestId('composer-model-provider').nth(1)).toBeFocused();
+  await expect(picker.getByTestId('model-provider').nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
@@ -90,30 +90,45 @@ test('a provider out of quota stays in place, opens to its models and cannot be 
   const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
-  const providers = picker.getByTestId('composer-model-provider');
+  const providers = picker.getByTestId('model-provider');
   await expect(providers).toHaveCount(2);
   await expect(providers.nth(1)).toHaveAttribute('data-out', 'true');
   await providers.nth(1).click();
-  await expect(picker.getByTestId('composer-model-out-note')).toContainText('额度用完');
-  const models = picker.getByTestId('composer-model-option');
+  await expect(picker.getByTestId('model-out-note')).toContainText('额度用完');
+  const models = picker.getByTestId('model-option');
   await expect(models).toHaveCount(2);
   await models.first().click({ force: true });
   await expect(picker).toBeVisible();
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
 });
 
-test('without favourites the picker still follows the project default and points to Settings', async ({
+test('without favourites the picker lists every model under its provider, nothing folded', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c-models-none&pane=memory');
   const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
-  await expect(picker.getByTestId('composer-model-follow')).toContainText('跟随项目默认');
-  await expect(picker.getByTestId('composer-model-empty')).toContainText('暂无常用模型');
-  await expect(picker.getByTestId('composer-model-provider')).toHaveCount(0);
-  await picker.getByTestId('composer-model-add-favorites').click();
-  await expect(page).toHaveURL(/\/app\/settings\/routing#frequent-models$/);
+  await expect(picker.getByTestId('model-follow')).toContainText('跟随项目默认');
+  await expect(picker.getByTestId('model-provider')).toHaveCount(2);
+  await expect(picker.getByTestId('model-option')).toHaveCount(3);
+  await expect(picker.getByTestId('model-fold')).toHaveCount(0);
+});
+
+test('a provider folds its other models behind one row that opens them in place', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c-models&pane=memory');
+  await modelRowChip(page).click();
+  const picker = page.getByTestId('composer-model-picker');
+  const fold = picker.getByTestId('model-fold');
+  await expect(fold).toHaveText('其他 1 个模型');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(picker.getByTestId('model-option')).toHaveCount(3);
+  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 4.5' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(modelRowChip(page)).toContainText('Claude Opus 4.5（R3 网关）');
 });
 
 test.describe('phone', () => {
@@ -131,7 +146,7 @@ test.describe('phone', () => {
     await row.click();
     const sheet = page.getByTestId('composer-model-picker');
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByTestId('composer-model-follow')).toContainText('跟随项目默认');
+    await expect(sheet.getByTestId('model-follow')).toContainText('跟随项目默认');
     const tabs = sheet.getByRole('tab');
     await expect(tabs).toHaveCount(2);
     await expect
@@ -141,11 +156,11 @@ test.describe('phone', () => {
       })
       .toEqual([0, 390, 844]);
     const tabBox = await tabs.first().boundingBox();
-    const modelBox = await sheet.getByTestId('composer-model-option').first().boundingBox();
+    const modelBox = await sheet.getByTestId('model-option').first().boundingBox();
     expect(modelBox!.y).toBeGreaterThan(tabBox!.y + tabBox!.height - 1);
     expect(modelBox!.height).toBeGreaterThanOrEqual(44);
     await tabs.nth(1).click();
-    await sheet.getByTestId('composer-model-option').first().click();
+    await sheet.getByTestId('model-option').first().click();
     await expect(sheet).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -201,14 +216,13 @@ test('opened before the model list arrives, the picker shows it loading, then op
   await page.getByTestId('drawer-tab-advanced').click();
   await modelRowChip(page).click();
   const picker = page.getByTestId('composer-model-picker');
-  await expect(picker.getByTestId('composer-model-loading')).toBeVisible();
-  await expect(picker.getByTestId('composer-model-empty')).toHaveCount(0);
+  await expect(picker.getByTestId('model-loading')).toBeVisible();
 
   release();
-  const providers = picker.getByTestId('composer-model-provider');
+  const providers = picker.getByTestId('model-provider');
   await expect(providers).toHaveCount(2);
   await expect(providers.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await expect(picker.getByTestId('composer-model-option')).toHaveText(['claude-opus-5']);
+  await expect(picker.getByTestId('model-option')).toHaveText(['claude-opus-5']);
 });
 
 test('the picker shows each model name and the project default in full beside its note', async ({
@@ -219,7 +233,7 @@ test('the picker shows each model name and the project default in full beside it
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
   const clipped = await picker.evaluate((root) =>
-    [...root.querySelectorAll('[data-testid="composer-model-option"] span, [data-testid="composer-model-follow"] span')]
+    [...root.querySelectorAll('[data-testid="model-option"] span, [data-testid="model-follow"] span')]
       .filter((node) => node.childElementCount === 0 && node.scrollWidth > node.clientWidth + 1)
       .map((node) => node.textContent),
   );

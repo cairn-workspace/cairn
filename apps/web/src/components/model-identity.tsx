@@ -28,6 +28,11 @@ const COLORED_MARKS = {
   moonshot: createColoredLobeMark('moonshot'),
   mistral: createColoredLobeMark('mistral'),
   xiaomimimo: createColoredLobeMark('xiaomimimo'),
+  hunyuan: createColoredLobeMark('hunyuan'),
+  nvidia: createColoredLobeMark('nvidia'),
+  microsoft: createColoredLobeMark('microsoft'),
+  stepfun: createColoredLobeMark('stepfun'),
+  longcat: createColoredLobeMark('longcat'),
 } as const satisfies Record<string, MarkComponent>;
 
 export function engineRuntimeOf(engineOrRuntime: string | null | undefined): string | null {
@@ -66,6 +71,11 @@ export type ModelFamily =
   | 'moonshot'
   | 'mistral'
   | 'mimo'
+  | 'hunyuan'
+  | 'nvidia'
+  | 'microsoft'
+  | 'stepfun'
+  | 'longcat'
   | 'other';
 
 const FAMILY_MARKS: Record<ModelFamily, MarkComponent> = {
@@ -81,6 +91,11 @@ const FAMILY_MARKS: Record<ModelFamily, MarkComponent> = {
   moonshot: COLORED_MARKS.moonshot,
   mistral: COLORED_MARKS.mistral,
   mimo: COLORED_MARKS.xiaomimimo,
+  hunyuan: COLORED_MARKS.hunyuan,
+  nvidia: COLORED_MARKS.nvidia,
+  microsoft: COLORED_MARKS.microsoft,
+  stepfun: COLORED_MARKS.stepfun,
+  longcat: COLORED_MARKS.longcat,
   other: Box,
 };
 
@@ -97,6 +112,11 @@ const FAMILY_BY_MODEL_ID: readonly (readonly [ModelFamily, RegExp])[] = [
   ['moonshot', /^(kimi|moonshot)/],
   ['mistral', /^(mistral|codestral|pixtral|ministral)/],
   ['mimo', /^(mimo|xiaomi)/],
+  ['hunyuan', /^(hy\d|hunyuan)/],
+  ['nvidia', /^(nemotron|nvidia)/],
+  ['microsoft', /^(mai-|phi-?\d)/],
+  ['stepfun', /^step-?\d/],
+  ['longcat', /^longcat/],
 ];
 
 const FAMILY_BY_VENDOR: readonly (readonly [ModelFamily, RegExp])[] = [
@@ -111,6 +131,11 @@ const FAMILY_BY_VENDOR: readonly (readonly [ModelFamily, RegExp])[] = [
   ['moonshot', /^(moonshot|kimi)/],
   ['mistral', /^mistral/],
   ['mimo', /^(xiaomi|mimo)/],
+  ['hunyuan', /^(tencent|hunyuan)/],
+  ['nvidia', /^nvidia/],
+  ['microsoft', /^(microsoft|azure)/],
+  ['stepfun', /^stepfun/],
+  ['longcat', /^(longcat|meituan)/],
 ];
 
 export function modelFamilyOf(ref: ModelRef): ModelFamily {

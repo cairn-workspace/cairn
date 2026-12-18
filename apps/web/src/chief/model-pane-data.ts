@@ -1,28 +1,14 @@
 import type { ConversationModel, ModelRef, TopModel } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
+import {
+  type BrowserProvider,
+  browserProviders,
+  staleRowState,
+} from '../components/model-browser-data.js';
 import { modelNameFor } from '../components/model-name.js';
-import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
-import { modelKey } from '../components/settings/model-picker.js';
+import { modelGroupName } from '../components/model-select-core.js';
 import type { ModelOption } from '../fixtures/records.js';
 import type { TFunc } from '../i18n/translate.js';
-
-export interface PaneModel {
-  key: string;
-  option: ModelOption;
-  label: string;
-  current: boolean;
-  disabled: boolean;
-  note: string | null;
-}
-
-export interface PaneProvider {
-  key: string;
-  label: string;
-  models: PaneModel[];
-  holdsCurrent: boolean;
-  out: boolean;
-  outNote: string | null;
-}
 
 export function sameRef(a: ModelRef | null | undefined, option: ModelOption): boolean {
   return a != null && a.provider === option.provider && a.modelId === option.modelId;
@@ -68,57 +54,35 @@ export function modelNameOf(
   return twin ? `${name} · ${modelGroupName(option)}` : name;
 }
 
-export function providerPanes(input: {
+export function conversationProviders(input: {
   model: ConversationModel;
   options: readonly ModelOption[];
   favorites: readonly TopModel[];
   t: TFunc;
   now: number;
-}): PaneProvider[] {
+}): BrowserProvider[] {
   const { model, t } = input;
-  const unique = [...new Map(input.options.map((o) => [modelKey(o), o])).values()];
   const reason = outReason(model, t, input.now);
-  const listed = input.favorites.flatMap((favorite) => {
-    const option = unique.find(
-      (o) => o.provider === favorite.provider && o.modelId === favorite.modelId,
-    );
-    return option === undefined ? [] : [option];
+  const stale = staleRowState(t);
+  return browserProviders({
+    options: input.options,
+    pinned: input.favorites,
+    current: model.choice,
+    rowState: (option) => {
+      if (isOut(model, option))
+        return {
+          disabled: true,
+          note: reason,
+          wholeProviderOut: model.out?.wholeProvider === true ? reason : null,
+        };
+      const state = stale(option);
+      if (state.note !== null) return state;
+      return {
+        disabled: false,
+        note: sameRef(model.projectDefault, option) ? t('项目默认') : null,
+      };
+    },
   });
-  const choice = optionOf(model.choice, unique);
-  const shown =
-    choice === undefined || listed.some((o) => modelKey(o) === modelKey(choice))
-      ? listed
-      : [...listed, choice];
-  const groups = new Map<string, PaneProvider>();
-  for (const option of shown) {
-    const key = modelGroupKey(option);
-    const group = groups.get(key) ?? {
-      key,
-      label: modelGroupName(option),
-      models: [],
-      holdsCurrent: false,
-      out: false,
-      outNote: null,
-    };
-    const out = isOut(model, option);
-    const stale = option.liveness === 'dead' || option.updateRequired !== undefined;
-    const current = sameRef(model.choice, option);
-    group.models.push({
-      key: modelKey(option),
-      option,
-      label: option.modelName,
-      current,
-      disabled: out || stale,
-      note: out ? reason : null,
-    });
-    group.holdsCurrent = group.holdsCurrent || current;
-    if (out && model.out?.wholeProvider === true) {
-      group.out = true;
-      group.outNote = reason;
-    }
-    groups.set(key, group);
-  }
-  return [...groups.values()];
 }
 
 export function chosenRef(option: ModelOption, favorites: readonly TopModel[]): TopModel {

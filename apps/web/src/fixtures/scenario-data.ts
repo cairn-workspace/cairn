@@ -1,4 +1,4 @@
-import type { TeamRoutingSettings } from '@cairn/shared';
+import type { ModelSource, TeamRoutingSettings } from '@cairn/shared';
 import {
   accountsDefault,
   accountsEmpty,
@@ -225,6 +225,59 @@ const homeCModels: FixtureSet = {
   },
 };
 
+const CATALOG_SOURCES: ModelSource[] = [
+  ...(homeCModels.resources?.providerSources ?? []),
+  {
+    runtime: 'codebuddy',
+    provider: 'codebuddy',
+    providerLabel: 'CodeBuddy',
+    installed: true,
+    runnable: true,
+    hostname: 'tw-dev',
+    models: [
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+      { id: 'claude-opus-5', name: 'Claude Opus 5' },
+      { id: 'gpt-5.5', name: 'GPT-5.5' },
+      { id: 'deepseek-v4', name: 'DeepSeek V4' },
+      { id: 'glm-5.3', name: 'GLM-5.3' },
+      { id: 'kimi-k3', name: 'Kimi K3' },
+      { id: 'step-5', name: 'Step-5' },
+    ],
+  },
+  {
+    runtime: 'opencode',
+    provider: 'opencode',
+    providerLabel: 'OpenCode',
+    installed: true,
+    runnable: true,
+    hostname: 'tw-dev',
+    models: [
+      { id: 'opencode/nemotron-3.5-super-vl-free', name: 'Nemotron 3.5 Super VL Free' },
+      { id: 'github-copilot/mai-code-2', name: 'MAI Code 2' },
+      { id: 'opencode-go/longcat-2.5', name: 'LongCat-2.5' },
+      { id: 'opencode-go/minimax-m3', name: 'MiniMax M3' },
+      { id: 'opencode-go/qwen-4-coder', name: 'Qwen 4 Coder' },
+      { id: 'opencode/big-pickle', name: 'Big Pickle' },
+    ],
+  },
+];
+
+const modelCatalog: FixtureSet = {
+  ...homeCModels,
+  resources: {
+    ...RESOURCES,
+    ...homeCModels.resources,
+    providerSources: CATALOG_SOURCES,
+    topModels: [
+      ...(homeCModels.resources?.topModels ?? []),
+      { provider: 'codebuddy', modelId: 'hy4flash', thinkingLevel: null },
+      { provider: 'codebuddy', modelId: 'claude-opus-5', thinkingLevel: null },
+    ],
+    routingSettings: ROUTING_SETTINGS,
+  },
+};
+
 const scenarios = {
   '01': boardDefault,
   '01b': boardDefault,
@@ -273,6 +326,7 @@ const scenarios = {
   'home-c-computers': homeCComputers,
   'home-c-retry': homeCRetry,
   'home-c-models': homeCModels,
+  'model-catalog': modelCatalog,
   'home-c-models-out': {
     ...homeCModels,
     modelOut: {

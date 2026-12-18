@@ -1,5 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
+
+
+async function modelRow(menu: Locator, provider: string, model: string) {
+  await menu.getByTestId('model-provider').filter({ hasText: provider }).click();
+  const fold = menu.getByTestId('model-fold');
+  if ((await fold.count()) > 0 && (await fold.getAttribute('aria-expanded')) === 'false')
+    await fold.click();
+  return menu.getByTestId('model-option').filter({ hasText: model });
+}
 
 test('role routing matrix with no rules shows the Coordinator hint, and no Runner or policy controls', async ({
   page,
@@ -71,14 +80,13 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
   const coordinatorMenu = page.locator('.routing-rule-model-menu:visible');
   await expect(coordinatorMenu.getByText('Claude Code', { exact: true })).toBeVisible();
   await expect(coordinatorMenu.getByText('Claude Code（Coordinator 用不了）')).toHaveCount(0);
-  await expect(
-    coordinatorMenu.locator('.routing-rule-model-row', { hasText: 'claude-haiku-4-5' }),
-  ).not.toHaveAttribute('data-disabled', '');
-  await expect(
-    coordinatorMenu.locator('.routing-rule-model-row', { hasText: 'GPT-5.2' }),
-  ).not.toHaveAttribute(
-    'data-disabled',
-    '',
+  await expect(await modelRow(coordinatorMenu, 'Claude Code', 'claude-haiku-4-5')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await expect(await modelRow(coordinatorMenu, 'R3 网关', 'GPT-5.2')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
   );
   await page.keyboard.press('Escape');
 
@@ -89,12 +97,14 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
     .click();
   const piOnly = page.locator('.routing-rule-model-menu');
   await expect(piOnly.getByText('Claude Code', { exact: true })).toBeVisible();
-  await expect(
-    piOnly.locator('.routing-rule-model-row', { hasText: 'claude-haiku-4-5' }),
-  ).not.toHaveAttribute('data-disabled', '');
-  await expect(
-    piOnly.locator('.routing-rule-model-row', { hasText: 'GPT-5.2' }),
-  ).not.toHaveAttribute('data-disabled', '');
+  await expect(await modelRow(piOnly, 'Claude Code', 'claude-haiku-4-5')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await expect(await modelRow(piOnly, 'R3 网关', 'GPT-5.2')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
 });
 
 test('rules that cannot run say why, say what 修复 does, and every one offers it', async ({
@@ -226,7 +236,11 @@ test('adding, tuning and removing a frequently used model saves the whole list',
   await expect(card.locator('h2 + p')).toHaveCount(0);
   await expect(card.getByTestId('info-tip')).toHaveCount(0);
   await card.getByTestId('frequent-models-add').click();
-  await page.locator('.frequent-models-add-row', { hasText: 'GLM-5.3' }).click();
+  await page
+    .getByTestId('frequent-models-add-picker')
+    .getByTestId('model-option')
+    .filter({ hasText: 'GLM-5.3' })
+    .click();
   await expect
     .poll(() => puts)
     .toEqual([[{ provider: 'relay', modelId: 'glm-5.3', thinkingLevel: null }]]);
@@ -298,9 +312,9 @@ test('a stored Devin model shows available and the picker offers the Devin group
   await expect(page.getByRole('option')).toHaveText(['默认（高）', '中', '高', '最大']);
   await page.keyboard.press('Escape');
   await card.getByTestId('frequent-models-add').click();
-  const menu = page.locator('[data-slot="select-content"][aria-label="添加模型"]');
+  const menu = page.getByTestId('frequent-models-add-picker');
   await expect(menu.getByText('Devin', { exact: true })).toBeVisible();
-  await menu.locator('.frequent-models-add-row', { hasText: 'SWE-2 Flash' }).click();
+  await (await modelRow(menu, 'Devin', 'SWE-2 Flash')).click();
   await expect
     .poll(() => puts.at(-1))
     .toEqual([
@@ -947,17 +961,13 @@ test('import by provider lists only configured providers with addable models, de
   const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
 
-  await card.getByTestId('frequent-models-import').click();
-  const menu = page.getByTestId('frequent-models-import-menu');
+  await card.getByTestId('frequent-models-add').click();
+  const menu = page.getByTestId('frequent-models-add-picker');
   await expect(menu).toBeVisible();
-  const importRows = menu.locator('.frequent-models-import-row');
-  await expect(importRows).toHaveCount(3);
-  await expect(importRows.nth(0)).toContainText('导入全部可用模型');
-  await expect(importRows.nth(0)).toContainText('3 个模型');
-  await expect(importRows.nth(1)).toContainText('Domestic Proxy');
-  await expect(importRows.nth(1)).toContainText('1 个模型');
-  await expect(importRows.nth(2)).toContainText('Devin');
-  await expect(importRows.nth(2)).toContainText('2 个模型');
+  const importAll = menu.getByTestId('frequent-models-import-all');
+  await expect(importAll).toContainText('全部添加');
+  await expect(importAll).toContainText('3 个模型');
+  await expect(menu.getByTestId('model-provider')).toHaveText([/Domestic Proxy\s*1/, /Devin\s*2/]);
   for (const hidden of [
     'Already Full Provider',
     'Empty Provider',
@@ -968,7 +978,9 @@ test('import by provider lists only configured providers with addable models, de
     await expect(menu).not.toContainText(hidden);
   }
 
-  await importRows.nth(2).click();
+  await menu.getByTestId('model-provider').filter({ hasText: 'Devin' }).click();
+  await expect(menu.getByTestId('model-provider-action')).toHaveText('全部添加（2 个）');
+  await menu.getByTestId('model-provider-action').click();
   await expect
     .poll(() => puts.at(-1))
     .toEqual([
@@ -990,11 +1002,8 @@ test('import by provider lists only configured providers with addable models, de
     ]);
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
 
-  await card.getByTestId('frequent-models-import').click();
-  await page
-    .getByTestId('frequent-models-import-menu')
-    .locator('.frequent-models-import-row', { hasText: '导入全部可用模型' })
-    .click();
+  await card.getByTestId('frequent-models-add').click();
+  await page.getByTestId('frequent-models-import-all').click();
   await expect
     .poll(() => puts.at(-1))
     .toEqual([
@@ -1005,20 +1014,19 @@ test('import by provider lists only configured providers with addable models, de
       { provider: 'devin', modelId: 'swe-2-flash-medium', thinkingLevel: null },
     ]);
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(5);
-  await expect(card.getByTestId('frequent-models-import')).toHaveCount(0);
+  await expect(card.getByTestId('frequent-models-add')).toBeDisabled();
 
   const allToast = page.locator('[data-sonner-toast]', { hasText: '已导入全部 3 个可用模型' });
   await expect(allToast).toBeVisible();
   await allToast.locator('button', { hasText: '撤销' }).click();
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
-  await expect(card.getByTestId('frequent-models-import')).toBeVisible();
+  await expect(card.getByTestId('frequent-models-add')).toBeEnabled();
 
   failPut = true;
-  await card.getByTestId('frequent-models-import').click();
-  await page
-    .getByTestId('frequent-models-import-menu')
-    .locator('.frequent-models-import-row', { hasText: 'Devin' })
-    .click();
+  await card.getByTestId('frequent-models-add').click();
+  const retryMenu = page.getByTestId('frequent-models-add-picker');
+  await retryMenu.getByTestId('model-provider').filter({ hasText: 'Devin' }).click();
+  await retryMenu.getByTestId('model-provider-action').click();
   await expect(
     page.locator('[data-sonner-toast]', { hasText: '保存失败，请重试。' }),
   ).toBeVisible();
@@ -1028,7 +1036,7 @@ test('import by provider lists only configured providers with addable models, de
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
 });
 
-test('import by provider renders cleanly at 1440px and 390px in light and dark modes without horizontal overflow', async ({
+test('the add-model picker renders cleanly at 1440px and 390px in light and dark modes without horizontal overflow', async ({
   page,
 }) => {
   const combos = [
@@ -1042,7 +1050,6 @@ test('import by provider renders cleanly at 1440px and 390px in light and dark m
     await page.emulateMedia({ colorScheme: combo.colorScheme });
     await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
     const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
-    await expect(card.getByTestId('frequent-models-import')).toBeVisible();
     await expect(card.getByTestId('frequent-models-add')).toBeVisible();
     const overflow = await card.evaluate(
       (el) =>
@@ -1050,8 +1057,8 @@ test('import by provider renders cleanly at 1440px and 390px in light and dark m
         document.documentElement.scrollWidth > window.innerWidth + 1,
     );
     expect(overflow, `${combo.width}px ${combo.colorScheme}`).toBe(false);
-    await card.getByTestId('frequent-models-import').click();
-    const menu = page.getByTestId('frequent-models-import-menu');
+    await card.getByTestId('frequent-models-add').click();
+    const menu = page.getByTestId('frequent-models-add-picker');
     await expect(menu).toBeVisible();
     const menuBox = await menu.boundingBox();
     expect(menuBox).not.toBeNull();

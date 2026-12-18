@@ -2,11 +2,12 @@ import type { ModelSource, TopModel } from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
+import type { ModelOption } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   addableModelOptions,
   FrequentModelsCard,
-  importableProviderGroups,
   mergeImportedModels,
   toConfiguredImportOptions,
   undoImportedModels,
@@ -95,6 +96,15 @@ const SOURCES: ModelSource[] = [
   },
 ];
 
+const providersOf = (addable: readonly ModelOption[]) =>
+  browserProviders({ options: addable, rowState: staleRowState((source) => source) }).map(
+    (provider) => ({
+      key: provider.key,
+      label: provider.label,
+      ids: [...provider.shown, ...provider.folded].map((row) => row.option.modelId),
+    }),
+  );
+
 describe('frequent models import by provider', () => {
   test('only configured and logged-in providers with addable models > 0 are listed', () => {
     const options = toConfiguredImportOptions(SOURCES);
@@ -102,9 +112,8 @@ describe('frequent models import by provider', () => {
       { provider: 'relay-a', modelId: 'glm-5.3', thinkingLevel: 'high' },
     ];
     const addable = addableModelOptions(existing, options);
-    const groups = importableProviderGroups(addable);
 
-    expect(groups.map((g) => ({ key: g.key, label: g.label, ids: g.models.map((m) => m.modelId) }))).toEqual([
+    expect(providersOf(addable)).toEqual([
       { key: 'pi/relay-a', label: 'Relay A', ids: ['qwen-3'] },
       { key: 'devin', label: 'Devin', ids: ['swe-2-1-medium', 'swe-2-flash-medium'] },
     ]);
@@ -116,9 +125,9 @@ describe('frequent models import by provider', () => {
       { provider: 'relay-a', modelId: 'glm-5.3', thinkingLevel: 'high' },
       { provider: 'relay-a', modelId: 'qwen-3', thinkingLevel: null },
     ];
-    const groups = importableProviderGroups(addableModelOptions(existing, options));
-
-    expect(groups.map((g) => g.label)).toEqual(['Devin']);
+    expect(providersOf(addableModelOptions(existing, options)).map((g) => g.label)).toEqual([
+      'Devin',
+    ]);
   });
 
   test('merges imported models with deduplication while preserving existing order and thinking levels', () => {
@@ -148,8 +157,8 @@ describe('frequent models import by provider', () => {
       { provider: 'pi', modelId: 'glm-5.3', thinkingLevel: 'medium' },
     ];
     const addable = addableModelOptions(existing, options);
-    const relay = importableProviderGroups(addable).find((g) => g.key === 'pi/relay-a');
-    expect(relay?.models.map((m) => m.modelId)).toEqual(['qwen-3']);
+    const relay = providersOf(addable).find((g) => g.key === 'pi/relay-a');
+    expect(relay?.ids).toEqual(['qwen-3']);
 
     const { next, added } = mergeImportedModels(existing, options.filter((o) => o.provider === 'relay-a'));
     expect(added).toEqual([{ provider: 'relay-a', modelId: 'qwen-3', thinkingLevel: null }]);
@@ -176,7 +185,7 @@ describe('frequent models import by provider', () => {
     ]);
   });
 
-  test('renders the import-by-provider trigger only when at least one addable model exists', () => {
+  test('one 添加模型 entry adds a model or a whole provider, and is off when nothing is addable', () => {
     const options = toConfiguredImportOptions(SOURCES);
     const withAddable = renderToStaticMarkup(
       createElement(I18nProvider, {
@@ -188,8 +197,8 @@ describe('frequent models import by provider', () => {
         }),
       }),
     );
-    expect(withAddable).toContain('data-testid="frequent-models-import"');
-    expect(withAddable).toContain('按服务商导入');
+    expect(withAddable).not.toContain('data-testid="frequent-models-import"');
+    expect(withAddable).not.toContain('按服务商导入');
     expect(withAddable).toContain('data-testid="frequent-models-add"');
     expect(withAddable).not.toContain('data-variant="primary"');
 
@@ -209,7 +218,7 @@ describe('frequent models import by provider', () => {
         }),
       }),
     );
-    expect(noneAddable).not.toContain('data-testid="frequent-models-import"');
+    expect(noneAddable).toMatch(/data-testid="frequent-models-add"[^>]*disabled|disabled[^>]*data-testid="frequent-models-add"/);
   });
 
   test('preserves configured model sources whose installed flag is omitted such as pi API-key providers', () => {

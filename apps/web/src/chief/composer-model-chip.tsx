@@ -5,14 +5,23 @@ import { type ReactNode, useState } from 'react';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
+import { ModelBrowser, useBrowserNav } from '../components/model-browser.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
 import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
-import { isOut, modelNameOf, needsModelSource, optionOf, outReason } from './model-pane-data.js';
-import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
+import {
+  chosenRef,
+  conversationProviders,
+  isOut,
+  modelNameOf,
+  needsModelSource,
+  optionOf,
+  outReason,
+} from './model-pane-data.js';
+import { PaneFooter } from './model-pane-footer.js';
 
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
@@ -43,7 +52,7 @@ function ModelPicker({
 }) {
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
-  const [column, setColumn] = useState<PaneColumn>('provider');
+  const nav = useBrowserNav();
   const name = modelNameOf(model.next, options) ?? t('跟随项目默认');
   const current = optionOf(model.next, options);
   const modelMark = (className: string) => (
@@ -57,30 +66,36 @@ function ModelPicker({
   const outNow = current !== undefined && isOut(model, current);
   const label = t('这个对话的模型：{model}', { model: name });
   const change = (next: boolean, details?: { reason: string; cancel: () => void }) => {
-    if (!next && details?.reason === 'escape-key' && column === 'model') {
+    if (!next && details?.reason === 'escape-key' && nav.escape()) {
       details.cancel();
-      setColumn('provider');
       return;
     }
-    if (!next) setColumn('provider');
+    if (!next) nav.reset();
     onOpenChange(next);
   };
   const panes = (
     <>
-      <ModelPanes
+      <ModelBrowser
         key={loading ? 'loading' : 'ready'}
-        model={model}
-        options={options}
-        favorites={favorites}
+        providers={conversationProviders({ model, options, favorites, t, now: Date.now() })}
+        nav={nav}
+        label={t('模型')}
         loading={loading}
-        column={column}
-        onColumnChange={setColumn}
         sheet={sheet}
-        onChoose={(choice) => {
-          control.choose(choice);
+        head={{
+          label: t('跟随项目默认'),
+          detail: modelNameOf(model.projectDefault, options),
+          selected: model.choice === null,
+          onPick: () => {
+            control.choose(null);
+            change(false);
+          },
+          testId: 'model-follow',
+        }}
+        onPick={(option) => {
+          control.choose(chosenRef(option, favorites));
           change(false);
         }}
-        onLeave={() => change(false)}
       />
       <PaneFooter onLeave={() => change(false)} />
     </>

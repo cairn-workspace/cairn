@@ -264,8 +264,10 @@ test('settings: the project Coordinator picker lists models of every runtime the
   await page.goto(`/app/project/${LOCAL_PROJECT_ID}/settings`);
   await page.getByTestId('project-model-coordinator').locator('.routing-rule-model-select').click();
   const menu = page.locator('.routing-rule-model-menu');
+  await menu.getByTestId('model-provider').filter({ hasText: 'Claude Code' }).click();
   await expect(menu.getByText('opus', { exact: true })).toBeVisible();
   await expect(menu.getByText('follow-default')).toHaveCount(0);
+  await menu.getByTestId('model-provider').filter({ hasText: 'Anthropic' }).click();
   await menu.getByText('Claude Haiku 5.5').click();
   await expect.poll(() => stub.patches.length).toBe(1);
   expect(stub.patches[0]?.body).toEqual({

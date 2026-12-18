@@ -1,5 +1,6 @@
 import type {
   CoordinatorDefault,
+  ModelRef,
   ProjectModelOverrides,
   ProviderRecord,
   RouteUse,
@@ -128,6 +129,7 @@ export function RuleRow({
   status,
   rule,
   options,
+  pinned,
   onSave,
   followDefault,
   testId,
@@ -138,6 +140,7 @@ export function RuleRow({
   status: ReactNode;
   rule: (RuleModel & Partial<Pick<RoutingRuleRecord, 'thinkingLevel'>>) | null;
   options: ModelOption[];
+  pinned?: readonly ModelRef[];
   onSave: (body: {
     provider: string;
     modelId: string;
@@ -180,6 +183,7 @@ export function RuleRow({
             use={use}
             rule={rule}
             options={options}
+            {...(pinned === undefined ? {} : { pinned })}
             disabled={disabled}
             {...(followDefault !== undefined ? { followDefault } : {})}
             onPick={(option) =>
@@ -483,6 +487,7 @@ export function ModelRulesSection({
           settings={settings}
           targets={targets}
           options={options}
+          pinned={frequent}
           onSave={save}
           fixer={fixer}
           coordinatorDefaultHint={coordinatorDefaultHint}

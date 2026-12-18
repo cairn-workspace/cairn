@@ -50,6 +50,9 @@ export const LOBEHUB_BRAND_FILLS: Record<LobeMarkKey, readonly string[]> = {
   apple: ['currentColor'],
   github: ['currentColor'],
   notion: ['currentColor'],
+  hunyuan: ['#0053E0'],
+  stepfun: ['currentColor'],
+  longcat: ['currentColor'],
 };
 
 export function createColoredLobeMark(key: LobeMarkKey): ComponentType<SVGProps<SVGSVGElement>> {
