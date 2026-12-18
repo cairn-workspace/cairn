@@ -4,9 +4,6 @@ import { attachmentIdFromKey } from '../detail/attachment-chip.js';
 import { isInlineArtifactKey } from './artifact/inline-artifact.js';
 import { kindFor } from './artifact/viewers/file-kind.js';
 
-export const ARTIFACT_PARAM = 'artifact';
-export const ARTIFACT_NAME_PARAM = 'artifactName';
-
 export interface FileTarget {
   name: string;
   key: string;

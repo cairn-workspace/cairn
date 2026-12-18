@@ -58,7 +58,7 @@ import {
 } from '../components/ui/message-scroller.js';
 import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
-import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
+import type { ChiefContent } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import {
@@ -70,19 +70,11 @@ import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { useFileDrop } from '../overlay/file-drop.js';
 import type { MentionGroups } from '../overlay/mention-token.js';
 import { useServerDraft } from '../overlay/use-server-draft.js';
-import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
-import {
-  asKnownIdsSet,
-  ChiefLiveStreamContext,
-  ChiefStreamRow,
-  chiefStreamRowKey,
-  chiefStreamRowKeys,
-} from './chief-message-rows.js';
+import { asKnownIdsSet, ChiefLiveStreamContext, ChiefStreamRow } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
 import { useOptionalChiefRoot } from './chief-root.js';
-import { chiefRowShows } from './chief-row-kinds.js';
-import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
+import { todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
 import {
@@ -106,15 +98,9 @@ import {
   stagedQuote,
 } from './reply-source-highlight.js';
 import { SelectionReply } from './selection-reply.js';
-import {
-  type ChiefDisclosure,
-  collapseThinkingRuns,
-  discloseSteps,
-  type GroupedRow,
-  groupThreadEvents,
-  type StreamRow,
-} from './thread-activity.js';
-import { streamDividers } from './time-dividers.js';
+import { layoutStream, type StreamLayout, workingRowLast } from './stream-layout.js';
+import { chiefStreamRowKey } from './stream-row-keys.js';
+import type { ChiefDisclosure } from './thread-activity.js';
 import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failure.js';
 
 const SCROLLER_ROOT_CLS =
@@ -165,81 +151,6 @@ function buildGlancesMap(
   }
   byArchived.set(archived, result);
   return result;
-}
-
-interface StreamLayout {
-  grouped: GroupedRow[];
-  keys: (string | number)[];
-  pinned: number[];
-  runs: BubbleRun[];
-  started: ReadonlyMap<GroupedRow['item'], readonly string[]>;
-  dividers: (number | null)[];
-  lastAt: number | null;
-}
-
-function layoutStream(
-  list: readonly StreamRow[],
-  previousAt: number | null,
-  cardFailure: string | null,
-  focusMessageId: string | null,
-  disclosure: ChiefDisclosure,
-  stepStreamStatus: OarStreamBadgeStatus | null = null,
-): StreamLayout {
-  const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
-  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure, stepStreamStatus).filter(
-    ({ item }) => chiefRowShows(item, cardFailure),
-  );
-  const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
-  return {
-    grouped,
-    keys: chiefStreamRowKeys(grouped),
-    pinned: grouped.flatMap(({ item }, n) =>
-      (item.kind === 'question' && item.status === 'pending') ||
-      (focusMessageId !== null && 'id' in item && item.id === focusMessageId)
-        ? [n]
-        : [],
-    ),
-    runs: bubbleRuns(grouped, previousAt, { cardFailure, startedBy }),
-    started: startedBy,
-    dividers,
-    lastAt,
-  };
-}
-
-export function workingRowLast(stream: readonly ChiefStreamItem[]): readonly ChiefStreamItem[] {
-  const at = stream.findIndex((item) => item.kind === 'streaming');
-  const working = stream[at];
-  const after = stream.slice(at + 1);
-  if (
-    working === undefined ||
-    working.kind !== 'streaming' ||
-    after.length === 0 ||
-    after.some((item) => item.kind !== 'user')
-  )
-    return stream;
-  const streamedText =
-    working.blocked !== true && working.text !== undefined && working.text !== ''
-      ? working.text
-      : null;
-  if (streamedText !== null) {
-    const hasVisibleUserAfter = after.some(
-      (item) => item.kind === 'user' && item.pending !== 'queued' && item.pending !== 'held',
-    );
-    if (!hasVisibleUserAfter) return stream;
-    const { text: _drop, ...indicator } = working;
-    return [
-      ...stream.slice(0, at),
-      {
-        kind: 'robot',
-        id: 'live-pre-steer-text',
-        markdown: streamedText,
-        seconds: '',
-      },
-      ...after,
-      indicator,
-    ];
-  }
-  return [...stream.slice(0, at), ...after, working];
 }
 
 import { CHIEF_DRAFT_STORAGE_KEY } from './draft-keys.js';

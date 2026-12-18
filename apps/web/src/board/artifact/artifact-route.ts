@@ -1,7 +1,8 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
+import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from '../artifact-params.js';
+import type { FileTarget } from '../file-pane.js';
 import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../work-panel.js';
 

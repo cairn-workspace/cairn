@@ -8,7 +8,7 @@ import {
 import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
-import { ATTACHMENT_LINE } from '../overlay/attachment-paste.js';
+import { ATTACHMENT_LINE } from './attachment-line.js';
 import { citationLabel } from './truncate-middle.js';
 
 export type TableAlign = 'left' | 'center' | 'right' | null;

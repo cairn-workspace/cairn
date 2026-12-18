@@ -8,7 +8,7 @@ import { activityLabel } from '../src/api/activity.js';
 import { liveTextStore } from '../src/api/live-thinking.js';
 import { mapChief } from '../src/api/mappers.js';
 import { cacheMessage } from '../src/api/message-cache.js';
-import { workingRowLast } from '../src/chief/chief-conversation.js';
+import { workingRowLast } from '../src/chief/stream-layout.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import { applyLiveTextToChiefStream } from '../src/chief/use-chief-surface.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';

@@ -47,14 +47,11 @@ import {
 import { streamEventQueryEffect } from '../src/api/sse-team-events.js';
 import { applyTeamStreamEvent } from '../src/api/team-stream-cache.js';
 import { ChiefConversation, ChiefScrollProvider } from '../src/chief/chief-conversation.js';
-import {
-  ChiefLiveStreamContext,
-  ChiefStreamRow,
-  chiefStreamRowKeys,
-} from '../src/chief/chief-message-rows.js';
+import { ChiefLiveStreamContext, ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import { ChiefRoot, useOptionalChiefRoot } from '../src/chief/chief-root.js';
 import { CoordinatorGlyph } from '../src/chief/chief-status-mark.js';
 import { useDesktopActivityReport } from '../src/chief/desktop-activity.js';
+import { chiefStreamRowKeys } from '../src/chief/stream-row-keys.js';
 import { useChiefSurface } from '../src/chief/use-chief-surface.js';
 import { MachineIdentityContext } from '../src/components/machine-identity-context.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';

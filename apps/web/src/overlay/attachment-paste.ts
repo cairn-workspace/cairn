@@ -1,6 +1,7 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { AttachmentError, attachFile } from '../api/attachments.js';
 import { toast } from '../components/ui/toaster.js';
+import { ATTACHMENT_LINE } from '../lib/attachment-line.js';
 
 export interface ClipboardFileItem {
   kind: string;
@@ -46,8 +47,6 @@ export function insertAttachmentTokens(
 }
 
 const GENERIC_IMAGE_NAME = /^image\.[a-z0-9]+$/i;
-
-export const ATTACHMENT_LINE = /^ {0,3}!\[([^\]]*)\]\(attachment:([^)]+)\)\s*$/;
 
 export interface AttachmentToken {
   name: string;

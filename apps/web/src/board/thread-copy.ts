@@ -1,7 +1,7 @@
 import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
 import { taskStatus } from '../phase.js';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
+import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './artifact-params.js';
 import { STATUS_WORDS } from './status-words.js';
 
 const RUNNING_PHASES: ReadonlySet<TodoRecord['phase']> = new Set([

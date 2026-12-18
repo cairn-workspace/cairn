@@ -28,13 +28,13 @@ import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
+import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './artifact-params.js';
 import {
   type BrowserLiveStatus,
   BrowserLiveView,
   type BrowserTab,
   releaseBrowserStream,
 } from './browser-live-view.js';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 
 const RENEW_MS = 15_000;

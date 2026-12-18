@@ -1,5 +1,6 @@
 import { ARTIFACT_FROM_PARAM, withArtifact } from './artifact/artifact-route.js';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
+import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './artifact-params.js';
+import type { FileTarget } from './file-pane.js';
 import type { SidePanelPane } from './side-panel-panes.js';
 import { THREAD_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASK_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
