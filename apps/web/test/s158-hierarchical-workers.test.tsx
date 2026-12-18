@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   groupHelpersByParent,
+  helperCheckCounts,
+  helperCheckOf,
   helperStatusLabelKey,
   helperWorkspaceModeLabelKey,
   nativeSubagentsOf,
@@ -46,6 +48,10 @@ function renderZh(node: ReturnType<typeof createElement>): string {
   );
 }
 
+const visibleText = (html: string) => html.replace(/<[^>]*>/g, ' ');
+const helperIdsInOrder = (html: string) =>
+  [...html.matchAll(/data-helper-id="([^"]+)"/g)].map((match) => match[1]);
+
 describe('s158 P4 hierarchical workers UI', () => {
   it('renders offline brand icons from @botiverse/oar/brands and monochrome initial fallback for ACP', () => {
     const claudeUri = runtimeBrandIconUri('claude', 'light');
@@ -61,27 +67,58 @@ describe('s158 P4 hierarchical workers UI', () => {
     expect(fallbackHtml).toContain('>A<');
   });
 
-  it('groups helpers by parentSessionId and renders 共享/独立 sub-rows with completed folding', () => {
-    const sharedHelper = makeHelper({ id: 'h-1', runtime: 'codex', workspaceMode: 'shared', status: 'active' });
-    const ownHelper = makeHelper({ id: 'h-2', runtime: 'claude', workspaceMode: 'own', status: 'active' });
+  it('groups helpers by parentSessionId and lists them as one flat check list, completed ones last', () => {
     const doneHelper = makeHelper({ id: 'h-3', runtime: 'pi', workspaceMode: 'own', status: 'completed' });
+    const sharedHelper = makeHelper({ id: 'h-1', runtime: 'codex', workspaceMode: 'shared', status: 'active' });
+    const failedHelper = makeHelper({ id: 'h-4', runtime: 'opencode', status: 'failed' });
+    const askingHelper = makeHelper({ id: 'h-5', runtime: 'claude', status: 'waiting_question' });
 
-    const grouped = groupHelpersByParent([sharedHelper, ownHelper, doneHelper]);
-    expect(grouped.get('worker-1')?.length).toBe(3);
+    const grouped = groupHelpersByParent([doneHelper, sharedHelper, failedHelper, askingHelper]);
+    expect(grouped.get('worker-1')?.length).toBe(4);
     expect(helperWorkspaceModeLabelKey('shared')).toBe('共享');
     expect(helperWorkspaceModeLabelKey('own')).toBe('独立');
 
     const html = renderZh(
       createElement(HelperSubRows, {
-        helpers: [sharedHelper, ownHelper, doneHelper],
+        helpers: [doneHelper, sharedHelper, failedHelper, askingHelper],
         now: 1_700_000_120_000,
         defaultOpen: true,
       }),
     );
-    expect(html).toContain('助手 3');
-    expect(html).toContain('共享');
-    expect(html).toContain('独立');
-    expect(html).toContain('已完成 1');
+    expect(html).toContain('助手 4');
+    expect(html).not.toContain('task-helper-completed-toggle');
+    expect(html).not.toContain('已完成 1');
+    expect(helperIdsInOrder(html)).toEqual(['h-5', 'h-4', 'h-1', 'h-3']);
+    expect(visibleText(html)).not.toMatch(/共享|独立/);
+    expect(html).toContain('aria-label="Codex · 共享 · 运行中"');
+  });
+
+  it('maps every helper status onto one check glyph and tone', () => {
+    const check = (status: OarSession['status'], queuedAt: number | null = null) =>
+      helperCheckOf({ status, queuedAt });
+    expect(check('active')).toEqual({ glyph: 'working', tone: 'quiet' });
+    expect(check('opening')).toEqual({ glyph: 'working', tone: 'quiet' });
+    expect(check('opening', 1)).toEqual({ glyph: 'queued', tone: 'quiet' });
+    expect(check('waiting_question')).toEqual({ glyph: 'attention', tone: 'waiting' });
+    expect(check('needs_attention')).toEqual({ glyph: 'attention', tone: 'waiting' });
+    expect(check('failed')).toEqual({ glyph: 'failed', tone: 'failed' });
+    expect(check('completed')).toEqual({ glyph: 'done', tone: 'settled' });
+    expect(check('interrupted')).toEqual({ glyph: 'closed', tone: 'settled' });
+    expect(check('rate_limited')).toEqual({ glyph: 'queued', tone: 'quiet' });
+  });
+
+  it('summarises a collapsed list as one count per glyph, needs-you first', () => {
+    const counts = helperCheckCounts([
+      makeHelper({ id: 'a', status: 'completed' }),
+      makeHelper({ id: 'b', status: 'active' }),
+      makeHelper({ id: 'c', status: 'active' }),
+      makeHelper({ id: 'd', status: 'waiting_approval' }),
+    ]);
+    expect(counts).toEqual([
+      { glyph: 'attention', tone: 'waiting', count: 1 },
+      { glyph: 'working', tone: 'quiet', count: 2 },
+      { glyph: 'done', tone: 'settled', count: 1 },
+    ]);
   });
 
   it('E21: omits helper sub-rows and worker helpers bar when a task has no helpers or native subagents', () => {
@@ -120,38 +157,37 @@ describe('s158 P4 hierarchical workers UI', () => {
         helpers: [makeHelper({ id: 'h-active', runtime: 'codex', workspaceMode: 'shared', status: 'active' })],
         nativeSubagents,
         defaultOpen: true,
-        onStopHelper: () => {},
       }),
     );
     expect(html).toContain('data-testid="worker-helpers-section"');
     expect(html).toContain('data-testid="worker-native-subagents-section"');
-    expect(html).toContain('内置子智能体');
-    expect(html).toContain('只读');
-    expect(html).toContain('内置子智能体未拆分');
     expect(html).toContain('Explore');
+    expect(visibleText(html).match(/只读/g) ?? []).toHaveLength(0);
+    expect(html).toContain('aria-label="只读，用量未单独拆分"');
   });
 
-  it('E5 & E6: shows single-helper stop only for active helpers and omits stop once interrupted', () => {
-    const activeHtml = renderZh(
+  it('draws the worker helpers block as rows above the composer, not a card', () => {
+    const html = renderZh(
+      createElement(WorkerHelpersBar, {
+        helpers: [makeHelper({ id: 'h-active' })],
+        nativeSubagents: [],
+        defaultOpen: true,
+      }),
+    );
+    const bar = /<div[^>]*data-testid="worker-helpers-bar"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(bar).not.toMatch(/\bborder\b|bg-card|radius-card/);
+  });
+
+  it('E5 & E6: the helpers block carries no stop of its own; the opened helper stops from its composer', () => {
+    const html = renderZh(
       createElement(WorkerHelpersBar, {
         helpers: [makeHelper({ id: 'h-run', status: 'active' })],
         nativeSubagents: [],
         defaultOpen: true,
-        onStopHelper: () => {},
       }),
     );
-    expect(activeHtml).toContain('data-testid="worker-helper-stop"');
-
-    const stoppedHtml = renderZh(
-      createElement(WorkerHelpersBar, {
-        helpers: [makeHelper({ id: 'h-stopped', status: 'interrupted' })],
-        nativeSubagents: [],
-        defaultOpen: true,
-        onStopHelper: () => {},
-      }),
-    );
-    expect(stoppedHtml).not.toContain('data-testid="worker-helper-stop"');
-    expect(helperStatusLabelKey(makeHelper({ id: 'h-stopped', status: 'interrupted' }))).toBe('已停止');
+    expect(html).not.toContain('worker-helper-stop');
+    expect(html).not.toContain('停止');
   });
 
   it('E12: represents helper waiting_question under parent task status without leaking standalone questions', () => {
@@ -169,7 +205,7 @@ describe('s158 P4 hierarchical workers UI', () => {
     expect(html).toContain('data-helper-id="h-q"');
   });
 
-  it('E25: failed helper exposes continue only and never renders fork or retry-from-step', () => {
+  it('E25: a failed helper opens like any other row and never offers fork or retry-from-step', () => {
     const html = renderZh(
       createElement(WorkerHelpersBar, {
         helpers: [makeHelper({ id: 'h-fail', status: 'failed' })],
@@ -178,8 +214,9 @@ describe('s158 P4 hierarchical workers UI', () => {
         onOpenHelper: () => {},
       }),
     );
-    expect(html).toContain('data-testid="worker-helper-continue"');
-    expect(html).toContain('继续');
+    expect(html).toContain('data-helper-id="h-fail"');
+    expect(html).toContain('data-glyph="failed"');
+    expect(html).not.toContain('worker-helper-continue');
     expect(html).not.toContain('从某一步重试');
     expect(html).not.toContain('forkHelper');
     expect(html).not.toContain('fork_helper');

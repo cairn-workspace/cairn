@@ -227,7 +227,6 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
   helpers?: readonly OarSession[] | undefined;
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -247,7 +246,6 @@ export function WorkerConversation({
   onAccountSwitch,
   helpers = [],
   onOpenHelper,
-  onStopHelper,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -306,7 +304,6 @@ export function WorkerConversation({
       changes={changesNode}
       helpers={helpers}
       onOpenHelper={onOpenHelper}
-      onStopHelper={onStopHelper}
     />
   );
 }
@@ -325,7 +322,6 @@ export function WorkerConversationView({
   changes = null,
   helpers = [],
   onOpenHelper,
-  onStopHelper,
 }: {
   sessionId: string;
   draftScope: string;
@@ -340,7 +336,6 @@ export function WorkerConversationView({
   changes?: ReactNode;
   helpers?: readonly OarSession[];
   onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -377,23 +372,6 @@ export function WorkerConversationView({
   const resetsAt = useMemo(
     () => (rateLimited || switching ? limitResetsAt(state.items) : null),
     [rateLimited, switching, state.items],
-  );
-  const handleStopHelper = useCallback(
-    (helperId: string) => {
-      if (onStopHelper !== undefined) {
-        onStopHelper(helperId);
-        return;
-      }
-      stopOarWorker(helperId).then(
-        (result) => {
-          if (!result.aborted) {
-            toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-          }
-        },
-        (error: unknown) => toastError(t('停止失败，请重试。'), error),
-      );
-    },
-    [onStopHelper, t],
   );
   const hasHelpersBar = helpers.length > 0 || nativeSubagents.length > 0;
   const composerFacts = useMemo<ComposerFacts>(
@@ -588,7 +566,6 @@ export function WorkerConversationView({
                   helpers={helpers}
                   nativeSubagents={nativeSubagents}
                   onOpenHelper={onOpenHelper}
-                  onStopHelper={handleStopHelper}
                 />
               )}
               {notices}

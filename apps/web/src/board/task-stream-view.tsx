@@ -83,7 +83,6 @@ export interface TaskStreamViewProps extends StreamDependencies {
   toolbarSlot: ReactNode;
   helpers?: readonly OarSession[] | undefined;
   initialHelper?: OarSession | null | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 function statusChipOf(
@@ -94,8 +93,6 @@ function statusChipOf(
     return { tone: 'running', label: '合并中' };
   }
   switch (status) {
-    case 'running':
-      return { tone: 'running', label: '运行中' };
     case 'waiting_merge':
       return { tone: 'confirm', label: '待合并' };
     case 'done':
@@ -183,7 +180,6 @@ export function TaskStreamView({
   toolbarSlot,
   helpers = [],
   initialHelper = null,
-  onStopHelper,
   createController,
   createClientMessageId,
   capabilities,
@@ -344,13 +340,14 @@ export function TaskStreamView({
           {todo.title}
         </h2>
         {headModel}
-        {sessionId !== null ? (
-          chip !== null && (
-            <HeadStatus tone={chip.tone} label={t(chip.label)} status={streamStatus ?? ''} />
-          )
-        ) : (
-          <HeadStatus tone={phaseStatusTone(todo.phase)} label={t(PHASE_UI[todo.phase].chip)} />
-        )}
+        {sessionId !== null
+          ? chip !== null && (
+              <HeadStatus tone={chip.tone} label={t(chip.label)} status={streamStatus ?? ''} />
+            )
+          : todo.phase !== 'planning' &&
+            todo.phase !== 'building' && (
+              <HeadStatus tone={phaseStatusTone(todo.phase)} label={t(PHASE_UI[todo.phase].chip)} />
+            )}
         {sessionId !== null && changesState.view !== null && (
           <TaskChangesToggle
             view={changesState.view}
@@ -384,7 +381,6 @@ export function TaskStreamView({
               rateLimited={streamStatus === 'limited' || model?.model?.out != null}
               helpers={helpers}
               onOpenHelper={setOpenedHelper}
-              onStopHelper={onStopHelper}
               changes={renderChanges}
               {...(capabilities !== undefined ? { capabilities } : {})}
               {...(createController !== undefined ? { createController } : {})}
