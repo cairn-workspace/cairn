@@ -10,7 +10,15 @@ import { type MockState, mockLive, TEAM } from './chief-home-mock';
 export const NOW = Date.now();
 const HOUR = 3_600_000;
 
-type Vendor = 'claude' | 'codex' | 'devin' | 'opencode' | 'antigravity' | 'xai' | 'copilot';
+type Vendor =
+  | 'claude'
+  | 'codex'
+  | 'devin'
+  | 'opencode'
+  | 'antigravity'
+  | 'codebuddy'
+  | 'xai'
+  | 'copilot';
 
 export interface Account {
   id: string;
