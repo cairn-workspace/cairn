@@ -430,7 +430,49 @@ export function QuestionCard({
       onKeyDown={onKeyDown}
       className={cn(CARD_CLS, enter && 'dock-enter')}
     >
-      <div className="flex min-h-0 flex-[0_1_auto] items-start gap-2 overflow-y-auto overscroll-contain pt-3 pr-2 pb-1 pl-4 [scrollbar-width:thin]">
+      {questions.length > 1 && (
+        <div
+          data-testid="chief-question-steps"
+          className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3 py-2"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {questions.map((prompt, index) => {
+              const done = questionDraftComplete(drafts[index], prompt);
+              const title = prompt.header.trim();
+              return (
+                <Button
+                  key={index}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  data-testid={`chief-question-step-${index}`}
+                  aria-current={index === step ? 'step' : undefined}
+                  className={cn(
+                    'h-6 max-w-44 gap-1 rounded-(--radius-tile) px-2 font-medium text-content-secondary',
+                    index === step && 'bg-(--menu-hover) text-foreground',
+                  )}
+                  onClick={() => commit(drafts, index)}
+                >
+                  {done ? (
+                    <Check
+                      aria-hidden
+                      strokeWidth={2}
+                      className="size-3.5 flex-none text-running"
+                    />
+                  ) : (
+                    <span className="flex-none tabular-nums">{index + 1}</span>
+                  )}
+                  <span className="min-w-0 truncate">
+                    {title !== '' ? title : t('问题 {n}', { n: index + 1 })}
+                  </span>
+                </Button>
+              );
+            })}
+          </div>
+          <StepPager at={step} total={questions.length} onMove={(to) => commit(drafts, to)} />
+        </div>
+      )}
+      <div className="flex min-h-0 flex-[0_1_auto] items-start gap-2 overflow-y-auto overscroll-contain px-4 pt-3 pb-1 [scrollbar-width:thin]">
         <div
           id={headId}
           data-testid="chief-question-text"
@@ -439,9 +481,6 @@ export function QuestionCard({
         >
           <ChatMarkdown text={question.question} inlineOnly />
         </div>
-        {questions.length > 1 && (
-          <StepPager at={step} total={questions.length} onMove={(to) => commit(drafts, to)} />
-        )}
       </div>
       <div
         ref={listRef}

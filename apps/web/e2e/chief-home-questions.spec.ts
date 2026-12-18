@@ -1,4 +1,4 @@
-import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON, OAR_TASK_ENDED_REASON } from '@cairn/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
@@ -264,8 +264,8 @@ test('every pending request is its own card in stream order; a row answers at on
   await expect.poll(() => answered.length).toBe(2);
   await expect(question).toHaveCount(0);
   await expect.poll(() => receipts(page)).toEqual([
-    ['relay-186 cannot run glm-5.3-flash. Which model?', 'Claude subscription'],
-    ['This touches a protected path. Who merges it?', 'Send it to ian'],
+    ['Model · #74', 'Claude subscription'],
+    ['Merge · #2271', 'Send it to ian'],
   ]);
   await expect(page.getByTestId('chief-question-receipt').last()).toBeInViewport();
   await expect(page).toHaveTitle('Cairn');
@@ -592,7 +592,7 @@ test('a multi-question request sends nothing and starts no turn until its last q
     ],
   });
   await expect.poll(() => receipts(page)).toEqual([
-    ['Which theme?', 'Dark', 'Which sections?', 'Details'],
+    ['Theme', 'Dark', 'Sections', 'Details'],
   ]);
   await expect(stream.getByTestId('chief-bubble')).toHaveCount(bubblesBefore);
   expect(posts).toHaveLength(1);
@@ -600,19 +600,21 @@ test('a multi-question request sends nothing and starts no turn until its last q
   await expect(receipt).toHaveAttribute('data-variant', 'answer');
   const answers = receipt.getByTestId('chief-question-receipt-answer');
   await expect(answers).toHaveCount(2);
-  await expect(answers.first()).toHaveAttribute('data-side', 'owner');
-  await expect(receipt.getByText('回答 ·').first()).toBeVisible();
+  await expect(receipt.locator('[data-slot="message-bubble"]')).toHaveCount(1);
+  await expect(receipt.locator('[data-slot="message-bubble"]')).toHaveAttribute('data-side', 'owner');
+  await expect(receipt.getByText('已回答 2 个问题')).toBeVisible();
   const look = await receipt.evaluate((el) => {
     const owner = document.querySelector('[data-testid="chief-bubble"][data-side="owner"]')!.getBoundingClientRect();
-    const bubble = el.querySelector<HTMLElement>('[data-testid="chief-question-receipt-answer"]')!;
+    const bubble = el.querySelector<HTMLElement>('[data-slot="message-bubble"][data-side="owner"]')!;
     const label = el.querySelector<HTMLElement>('[data-testid="chief-question-receipt-question"]')!;
+    const answer = el.querySelector<HTMLElement>('[data-testid="chief-question-receipt-answer"]')!;
     return {
       rightAligned: Math.abs(owner.right - bubble.getBoundingClientRect().right) < 1,
-      quieter: getComputedStyle(label).color !== getComputedStyle(bubble).color,
-      chips: el.querySelectorAll('button').length,
+      quieter: getComputedStyle(label).color !== getComputedStyle(answer).color,
+      bubbles: el.querySelectorAll('[data-slot="message-bubble"]').length,
     };
   });
-  expect(look).toEqual({ rightAligned: true, quieter: true, chips: 0 });
+  expect(look).toEqual({ rightAligned: true, quieter: true, bubbles: 1 });
   await page.screenshot({ path: test.info().outputPath('answered-request.png') });
 });
 
@@ -854,7 +856,7 @@ test('Skip takes the card away with a five-second undo; undo keeps the question,
   await expect(card).toHaveCount(0);
   await expect.poll(() => cancelled.length, { timeout: 8000 }).toBe(1);
   await expect.poll(() => receipts(page), { timeout: 8000 }).toEqual([
-    ['relay-186 cannot run glm-5.3-flash. Which model?', '已跳过'],
+    ['已跳过', 'relay-186 cannot run glm-5.3-flash. Which model?'],
   ]);
 });
 
@@ -879,7 +881,7 @@ test('a card closed by an ordinary owner message leaves no card and a 已在对�
   await expect(page.getByText('Use whichever is already verified')).toBeVisible();
   await expect(cardA(page)).toHaveCount(0);
   await expect.poll(() => receipts(page)).toEqual([
-    ['relay-186 cannot run glm-5.3-flash. Which model?', '已在对话里回复'],
+    ['已在对话里回复', 'relay-186 cannot run glm-5.3-flash. Which model?'],
   ]);
 });
 
@@ -1151,4 +1153,155 @@ test('embedded attachment tokens never render images or prototype cards inside Q
   await expect(card.getByTestId('chief-question-option-0-0')).toBeVisible();
   await expect(card.getByTestId('chief-question-option-0-1')).toBeVisible();
   await expect(card.getByTestId('chief-question-option-0-2')).toBeVisible();
+});
+
+const SCHEME_A_QUESTIONS = [
+  {
+    header: '信息架构',
+    question: '「设置 / 执行机」页面希望采用哪种信息架构与交互方式？（另外三套方案均已同步去掉底部重复的「当前主机版本」）',
+    options: [
+      { label: '方案 A：极简列表 + 点击进详情页', recommended: true },
+      { label: '方案 B：分组卡片平铺' },
+    ],
+  },
+  {
+    header: '钥匙串解锁',
+    question: '已核实 macOS 钥匙串自动解锁功能真实生效（仅在登录后锁屏恢复时走系统远程桌面认证）。你希望把它放在哪里管理？',
+    options: [
+      { label: '迁入「密钥与环境变量」独立分组', recommended: true },
+      { label: '留在「执行机详情」系统权限区' },
+    ],
+  },
+  {
+    header: '别名处理',
+    question: '底部出现的「Cairn 台湾直连」是早期本地配置遗留别名，且添加新地址时会自动截取域名生成或覆盖简称。接下来希望如何处理？',
+    options: [
+      { label: '彻底取消别名与重命名，只展示纯网址', recommended: true },
+      { label: '保留手动别名，关闭自动截取域名' },
+    ],
+  },
+];
+
+for (const vp of [
+  { name: '1440px', width: 1440, height: 900 },
+  { name: '390px', width: 390, height: 760 },
+]) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`Scheme A multi-question receipts collapse 任务已结束 and merge answers cleanly (${vp.name}, ${theme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.addInitScript((t) => localStorage.setItem('cairn-theme', t), theme);
+      await mockLive(page, {
+        threads: [THREAD],
+        messages: [
+          { id: 'u1', role: 'user', content: '确认设置页面与别名处理方式', createdAt: 10 },
+          {
+            id: 'q-ended',
+            role: 'assistant',
+            createdAt: 20,
+            content: JSON.stringify({
+              kind: 'ask_user_question',
+              requestId: 'ask-ended-3',
+              status: 'cancelled',
+              cancelReason: OAR_TASK_ENDED_REASON,
+              questions: SCHEME_A_QUESTIONS,
+              answers: null,
+            }),
+          },
+          {
+            id: 'q-answered',
+            role: 'assistant',
+            createdAt: 30,
+            content: JSON.stringify({
+              kind: 'ask_user_question',
+              requestId: 'ask-answered-3',
+              status: 'answered',
+              questions: SCHEME_A_QUESTIONS,
+              answers: [
+                { header: '信息架构', choices: ['方案 A：极简列表 + 点击进详情页'] },
+                { header: '钥匙串解锁', choices: ['迁入「密钥与环境变量」独立分组'] },
+                { header: '别名处理', choices: ['彻底取消别名与重命名，只展示纯网址'] },
+              ],
+            }),
+          },
+        ],
+        todos: [],
+      });
+      await page.goto('/app');
+      const stream = page.getByTestId('chief-stream');
+      const endedReceipt = stream.locator('[data-testid="chief-question-receipt"][data-request-id="ask-ended-3"]');
+      await expect(endedReceipt).toBeVisible();
+      expect((await endedReceipt.innerText()).match(/任务已结束/g)).toHaveLength(1);
+      await expect(endedReceipt).toContainText('3 个提问未作答');
+      const markerBox = (await endedReceipt.locator('[data-slot="marker"]').boundingBox())!;
+      expect(markerBox.height).toBeLessThan(48);
+
+      await endedReceipt.getByTestId('question-receipt-toggle').click();
+      const endedList = endedReceipt.getByTestId('question-receipt-list');
+      await expect(endedList).toBeVisible();
+      expect(await endedList.evaluate((el) => getComputedStyle(el).textAlign)).toBe('left');
+      await expect(endedList).toContainText('macOS 钥匙串自动解锁功能真实生效');
+      await expect(endedList).toContainText('Cairn 台湾直连');
+
+      const ansReceipt = stream.locator('[data-testid="chief-question-receipt"][data-request-id="ask-answered-3"]');
+      await expect(ansReceipt.locator('[data-slot="message-bubble"]')).toHaveCount(1);
+      await expect(ansReceipt.locator('[data-slot="message-bubble"]')).toHaveAttribute('data-side', 'owner');
+      await expect(ansReceipt).toContainText('已回答 3 个问题');
+      await expect(ansReceipt).toContainText('信息架构');
+      await expect(ansReceipt).toContainText('钥匙串解锁');
+      await expect(ansReceipt).toContainText('别名处理');
+      await expect(ansReceipt).toContainText('方案 A：极简列表 + 点击进详情页');
+      await expect(ansReceipt).toContainText('迁入「密钥与环境变量」独立分组');
+      await expect(ansReceipt).toContainText('彻底取消别名与重命名，只展示纯网址');
+      const rightAligned = await ansReceipt.evaluate((el) => {
+        const owner = document.querySelector('[data-testid="chief-bubble"][data-side="owner"]')!.getBoundingClientRect();
+        const bubble = el.querySelector<HTMLElement>('[data-slot="message-bubble"][data-side="owner"]')!;
+        return Math.abs(owner.right - bubble.getBoundingClientRect().right) < 1;
+      });
+      expect(rightAligned).toBe(true);
+
+      await ansReceipt.getByTestId('question-receipt-toggle').click();
+      const fullPrompts = ansReceipt.getByTestId('question-receipt-full-question');
+      await expect(fullPrompts).toHaveCount(3);
+      await expect(fullPrompts.nth(1)).toContainText('macOS 钥匙串自动解锁功能真实生效');
+      await ansReceipt.getByTestId('question-receipt-toggle').click();
+      await expect(fullPrompts).toHaveCount(0);
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+test('multi-question pending card step tabs allow direct jump and mark completed steps', async ({ page }) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [
+      { id: 'u1', role: 'user', content: '确认设置页面细节', createdAt: 10 },
+      {
+        id: 'q-pending',
+        role: 'assistant',
+        createdAt: 20,
+        content: JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: 'ask-pending-3',
+          status: 'pending',
+          questions: SCHEME_A_QUESTIONS,
+          answers: null,
+        }),
+      },
+    ],
+    todos: [],
+  });
+  await page.goto('/app');
+  const card = page.getByTestId('chief-stream').getByTestId('chief-question');
+  await expect(card.getByTestId('chief-question-steps')).toBeVisible();
+  await card.getByTestId('chief-question-step-1').click();
+  await expect(card.getByTestId('chief-question-text')).toContainText('钥匙串自动解锁');
+  await card.getByTestId('chief-question-step-0').click();
+  await expect(card.getByTestId('chief-question-text')).toContainText('信息架构');
+  await card.getByTestId('chief-question-option-0-0').click();
+  await expect(card.getByTestId('chief-question-text')).toContainText('钥匙串自动解锁');
+  await expect(card.getByTestId('chief-question-step-0').locator('svg')).toHaveCount(1);
 });
