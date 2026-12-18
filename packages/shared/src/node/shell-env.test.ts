@@ -255,14 +255,15 @@ describe('sanitizeWorkerEnvironment', () => {
     const worktreeDir = mkdtempSync(join(tmpdir(), 'cairn-worker-env-'));
     try {
       const childEnv = applyOarOverlay(hostEnv, overlay);
+      const pwd = process.platform === 'win32' ? 'pwd -W' : 'pwd';
       const spawned = spawnSync(
         'sh',
-        ['-c', 'printf "%s\\n%s\\n%s" "$(pwd)" "$OLDPWD" "$CAIRN_JOURNEY_REPO"'],
+        ['-c', `printf "%s\\n%s\\n%s" "$(${pwd})" "$OLDPWD" "$CAIRN_JOURNEY_REPO"`],
         { cwd: worktreeDir, env: childEnv, encoding: 'utf8' },
       );
       expect(spawned.status).toBe(0);
       const [reportedPwd, reportedOldpwd, reportedJourneyRepo] = spawned.stdout.split('\n');
-      expect(reportedPwd).toBe(realpathSync(worktreeDir));
+      expect(realpathSync.native(reportedPwd ?? '')).toBe(realpathSync.native(worktreeDir));
       expect(reportedOldpwd).toBe('');
       expect(reportedJourneyRepo).toBe('');
     } finally {

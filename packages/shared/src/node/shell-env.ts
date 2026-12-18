@@ -1,4 +1,4 @@
-import { delimiter } from 'node:path';
+import { delimiter, posix, win32 } from 'node:path';
 import { shellEnv } from 'shell-env';
 
 export const SHELL_ENV_RESOLVED_VAR = 'CAIRN_SHELL_ENV_RESOLVED';
@@ -179,12 +179,12 @@ export async function discoverShellEnvironment(
       if (!LOGIN_SHELL_ENV_SET.has(key) || typeof value !== 'string' || value.length === 0)
         continue;
       if (key === 'PATH') {
-        const cleaned = stripStaleOverlayPath(stripAppImagePrefix(value, appDir), delimiter);
+        const cleaned = stripStaleOverlayPath(stripAppImagePrefix(value, appDir), posix.delimiter);
         const inheritedClean = stripStaleOverlayPath(
           stripAppImagePrefix(inherited.PATH, appDir),
-          delimiter,
+          posix.delimiter,
         );
-        const merged = mergePath(cleaned, inheritedClean, delimiter);
+        const merged = mergePath(cleaned, inheritedClean, posix.delimiter);
         if (merged) patch.PATH = merged;
       } else if (inherited[key] === undefined || inherited[key] === '') {
         patch[key] = value;
@@ -227,7 +227,7 @@ export async function applyLoginShellEnv(
 ): Promise<boolean> {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  const pathDelim = platform === 'win32' ? ';' : delimiter;
+  const pathDelim = platform === 'win32' ? win32.delimiter : posix.delimiter;
   if (platform === 'win32') {
     const pathKeys = Object.keys(env).filter(
       (key) => key.toUpperCase() === 'PATH' && typeof env[key] === 'string',

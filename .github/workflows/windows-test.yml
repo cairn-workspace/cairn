@@ -87,9 +87,14 @@ jobs:
         shell: pwsh
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Run Windows shell-env & CodeBuddy compat tests
+      - name: Run Windows shell environment tests
         shell: pwsh
-        run: |
-          pnpm --filter @cairn/shared exec vitest run src/node/shell-env.test.ts
-          pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
-          pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
+        run: pnpm --filter @cairn/shared exec vitest run src/node/shell-env.test.ts
+
+      - name: Run Windows CodeBuddy runtime tests
+        shell: pwsh
+        run: pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
+
+      - name: Run Windows CodeBuddy runner tests
+        shell: pwsh
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
