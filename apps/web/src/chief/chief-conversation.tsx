@@ -1950,6 +1950,7 @@ export const ChiefConversation = memo(function ChiefConversation({
               </MessageScroller>
               <SelectionReply
                 containerRef={viewportRef}
+                bottomObstacleRef={composerDockRef}
                 enabled={sendQuoted !== undefined && composerReplacement == null}
                 onAddQuote={stageQuote}
                 onSendQuote={(draft, text) => {
@@ -1962,7 +1963,7 @@ export const ChiefConversation = memo(function ChiefConversation({
               <div
                 ref={composerDockRef}
                 data-slot="composer-dock"
-                className="pointer-events-none absolute inset-x-0 bottom-0 z-(--z-floating) flex max-h-[65%] flex-col [&>*]:pointer-events-auto"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-(--z-floating) flex max-h-full min-h-0 flex-col [&>*]:pointer-events-auto"
               >
                 {composerDockContent}
               </div>

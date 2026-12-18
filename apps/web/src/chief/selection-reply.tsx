@@ -28,6 +28,7 @@ import {
   replyableText,
   scrolledAway,
   type VerticalSpan,
+  visibleConversationBounds,
 } from './selection-reply-model.js';
 
 interface Target {
@@ -91,11 +92,13 @@ function targetOf(container: HTMLElement): Target | null {
 
 export function SelectionReply({
   containerRef,
+  bottomObstacleRef,
   enabled,
   onAddQuote,
   onSendQuote,
 }: {
   containerRef: RefObject<HTMLElement | null>;
+  bottomObstacleRef?: RefObject<HTMLElement | null>;
   enabled: boolean;
   onAddQuote: (draft: ReplyQuoteDraft, text: string) => void;
   onSendQuote: (draft: ReplyQuoteDraft, text: string) => void;
@@ -249,11 +252,15 @@ export function SelectionReply({
   const firstLineRect = firstLineRectOf(target.sourceElement);
   const measuredHeight = floatRef.current?.offsetHeight ?? 0;
   const estimatedHeight = Math.max(measuredHeight, boxOpen ? 44 : 36);
+  const { bounds, bottomInset } = visibleConversationBounds(
+    target.conversation.getBoundingClientRect(),
+    bottomObstacleRef?.current?.getBoundingClientRect().top,
+  );
   const popupSide = chooseSelectionPopupSide({
     selectionRect,
     firstLineRect,
     popupHeight: estimatedHeight,
-    bounds: target.conversation.getBoundingClientRect(),
+    bounds,
     sideOffset: 6,
     collisionPadding: 12,
   });
@@ -267,7 +274,7 @@ export function SelectionReply({
           side={popupSide}
           align="center"
           sideOffset={6}
-          collisionPadding={{ top: 12, right: 12, bottom: 0, left: 12 }}
+          collisionPadding={{ top: 12, right: 12, bottom: bottomInset, left: 12 }}
           collisionBoundary={target.conversation}
           className="isolate z-(--z-popover)"
         >

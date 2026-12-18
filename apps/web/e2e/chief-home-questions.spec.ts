@@ -761,7 +761,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer rests on the sheet in the popover fill: resting e1 edge at rest, soft-glow focus ring on pointer click, typing, and keyboard focus (${theme})`, async ({
+  test(`the composer floats in Scheme A liquid glass: resting glass edge at rest, soft-glow focus ring on pointer click, typing, and keyboard focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -778,27 +778,26 @@ for (const theme of ['light', 'dark'] as const) {
             .map((layer) => layer.trim())
             .filter((layer) => !layer.startsWith('rgba(0, 0, 0, 0)'));
         const probe = document.createElement('div');
-        probe.style.boxShadow = 'var(--e1)';
-        probe.style.backgroundColor = 'var(--popover)';
+        probe.style.boxShadow = 'var(--composer-glass-edge)';
         el.parentElement?.append(probe);
-        const material = getComputedStyle(probe);
-        const want = { edge: visible(material.boxShadow), fill: material.backgroundColor };
-        probe.style.boxShadow = 'var(--focus-glow-surface)';
+        const wantEdge = visible(getComputedStyle(probe).boxShadow).join(', ');
+        probe.style.boxShadow = 'var(--focus-glow-composer)';
         const wantFocusEdge = visible(getComputedStyle(probe).boxShadow).join(', ');
         probe.remove();
         const style = getComputedStyle(el);
+        const core = el.querySelector('[data-slot="composer-glass-core"]');
+        const coreStyle = core === null ? null : getComputedStyle(core);
+        const coreBackdrop =
+          coreStyle === null
+            ? ''
+            : coreStyle.backdropFilter || coreStyle.getPropertyValue('-webkit-backdrop-filter');
         const edge = visible(style.boxShadow);
-        const blurs = edge
-          .filter((layer) => !layer.endsWith('inset'))
-          .map((layer) => Number.parseFloat(layer.replace(/rgba?\([^)]*\)/, '').trim().split(/\s+/)[2] ?? '0'));
         return {
           edge: edge.join(', '),
           wantFocusEdge,
-          restingEdge: edge.join(', ') === want.edge.join(', '),
-          aroundEveryside: edge.some((layer) => / 0px 0px 0px 1px$/.test(layer)),
-          noFloatingShadow: Math.max(0, ...blurs) <= 4,
-          popoverFill: style.backgroundColor === want.fill,
-          radius: style.borderTopLeftRadius,
+          restingEdge: edge.join(', ') === wantEdge,
+          glassBackdrop: coreBackdrop.includes('blur('),
+          pillRadius: Number.parseFloat(style.borderTopLeftRadius) >= 20,
           height: Math.round(el.getBoundingClientRect().height),
         };
       });
@@ -807,10 +806,8 @@ for (const theme of ['light', 'dark'] as const) {
       edge: undefined,
       wantFocusEdge: undefined,
       restingEdge: true,
-      aroundEveryside: true,
-      noFloatingShadow: true,
-      popoverFill: true,
-      radius: '12px',
+      glassBackdrop: true,
+      pillRadius: true,
       height: 46,
     });
     const target = composer.locator('[data-compose-target]');
