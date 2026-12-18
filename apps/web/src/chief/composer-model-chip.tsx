@@ -10,6 +10,7 @@ import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
+import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
 import { isOut, modelNameOf, needsModelSource, optionOf, outReason } from './model-pane-data.js';
 import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
 
@@ -188,7 +189,10 @@ function ModelPicker({
     <PopoverTrigger
       data-testid="composer-model-pill"
       aria-label={label}
-      className="inline-flex h-6 max-w-44 min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors outline-none select-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground"
+      className={cn(
+        FOCUS_RING_INSET,
+        'inline-flex h-6 max-w-44 min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors select-none hover:bg-(--menu-hover) hover:text-foreground aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground',
+      )}
     >
       {outNow && (
         <span

@@ -249,7 +249,7 @@ describe('P1-02: running indicator convergence and semantic StatusChip', () => {
 
     const sidebarProject = readSrc('components/shell/sidebar-project.tsx');
     expect(sidebarProject).toContain("waiting != null ? 'bg-(--card-button)' : 'bg-running'");
-    expect(sidebarProject).toContain('<RingSpinner className="size-3.5 text-running" />');
+    expect(sidebarProject).toContain('<StatusGlyph kind="working"');
 
     const appCss = readSrc('styles/app.css');
     expect(appCss).toMatch(/\[data-mark="running"\]\s*\{[^}]*border-color:\s*var\(--running\);/);

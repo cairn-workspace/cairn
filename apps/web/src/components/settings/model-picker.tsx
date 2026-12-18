@@ -17,9 +17,7 @@ export function unavailableModelNote(
   provider: string | null | undefined,
   unavailable: string,
 ): string {
-  return provider == null || provider === '' || provider === 'pi'
-    ? unavailable
-    : `${provider} · ${unavailable}`;
+  return provider == null || provider === '' ? unavailable : `${provider} · ${unavailable}`;
 }
 
 export function currentOption(rule: RuleModel | null, options: readonly ModelOption[]) {
@@ -123,7 +121,7 @@ export function ModelPicker({
       triggerClassName={
         triggerClassName ??
         trigger?.className ??
-        'routing-rule-model-select w-auto max-w-104 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:max-w-full max-sm:text-ui'
+        'routing-rule-model-select w-auto max-w-104 min-w-0 max-sm:max-w-full'
       }
       triggerContent={
         trigger !== undefined ? (

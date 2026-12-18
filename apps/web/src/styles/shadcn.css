@@ -269,7 +269,7 @@
   --secondary: #262626;
   --secondary-foreground: #ededec;
   --muted: #262626;
-  --muted-foreground: #a8a8a6;
+  --muted-foreground: #b4b4b2;
   --accent: #262626;
   --accent-foreground: #ededec;
   --destructive: #ffa39c;
@@ -283,7 +283,7 @@
   --sidebar-ink: var(--text-secondary);
   --tree-line: #4a4a49;
   --surface-tertiary: #2c2c2c;
-  --text-secondary: #a8a8a6;
+  --text-secondary: #b4b4b2;
   --text-faint: #7c7c7a;
   --icon: var(--text-secondary);
   --card-button: #ebb550;

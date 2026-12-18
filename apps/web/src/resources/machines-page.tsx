@@ -6,7 +6,7 @@ import { mapMachines } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { EmptyState } from '../components/empty-state.js';
 import { QueryBoundary } from '../components/query-state.js';
-import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
+import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -71,35 +71,34 @@ export function MachinesPage() {
           className="mt-6"
           empty={noMachines}
         >
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className="flex w-full items-center justify-between gap-3 px-1">
-              <h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('已接入的执行机')}</h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="max-sm:h-11 pointer-coarse:h-11"
-                onClick={() => setAddOpen(true)}
-              >
-                <Plus aria-hidden strokeWidth={1.75} />
-                {t('添加执行机')}
-              </Button>
-            </div>
-            <div data-testid="machine-list" className="flex min-w-0 flex-col gap-3">
-              {machines.map((machine) => (
-                <div
-                  key={machine.id ?? machine.registeredName}
-                  className="overflow-hidden rounded-(--radius-card) bg-card shadow-(--e1)"
+          <SettingsPanel
+            header={
+              <div className="flex w-full items-center justify-between gap-3">
+                <h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('已接入的执行机')}</h2>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  onClick={() => setAddOpen(true)}
                 >
-                  <MachineRowView
-                    machine={machine}
-                    machines={machines}
-                    isDefault={machine.id != null && machine.id === defaultMachineId}
-                    highlighted={machine.id != null && machine.id === targetMachineId}
-                  />
-                </div>
+                  <Plus aria-hidden strokeWidth={1.75} />
+                  {t('添加执行机')}
+                </Button>
+              </div>
+            }
+          >
+            <div data-testid="machine-list" className="flex min-w-0 flex-col">
+              {machines.map((machine) => (
+                <MachineRowView
+                  key={machine.id ?? machine.registeredName}
+                  machine={machine}
+                  machines={machines}
+                  isDefault={machine.id != null && machine.id === defaultMachineId}
+                  highlighted={machine.id != null && machine.id === targetMachineId}
+                />
               ))}
             </div>
-          </div>
+          </SettingsPanel>
         </QueryBoundary>
         <DesktopHostPanel />
       </div>

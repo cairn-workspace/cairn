@@ -636,26 +636,7 @@ export function SettingsDialog({
             data-tauri-drag-region="deep"
             className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 pr-3 pl-4"
           >
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h1 className="m-0 flex-none text-title font-title text-foreground">{t('设置')}</h1>
-              {shown !== undefined && (
-                <>
-                  <span aria-hidden="true" className="flex-none text-ui text-content-secondary">
-                    ·
-                  </span>
-                  <h2
-                    data-testid="settings-head"
-                    className="m-0 min-w-0 truncate text-title font-title text-foreground"
-                  >
-                    {t(shown.label)}
-                  </h2>
-                  <div
-                    ref={setTitleMetaSlot}
-                    className="flex flex-none items-center empty:hidden"
-                  />
-                </>
-              )}
-            </div>
+            <h1 className="m-0 text-title font-title text-foreground">{t('设置')}</h1>
             {closeButton}
           </header>
         )}

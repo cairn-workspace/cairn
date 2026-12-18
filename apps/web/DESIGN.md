@@ -8,7 +8,7 @@ colors:
   tint-wait: '#f3e6c8'; tint-wait-soft: '#f8efdc'; tint-wait-ink: '#6e4900'; tint-quiet: '#ebebec'; tint-quiet-soft: '#ededed'; tint-quiet-ink: '#5f6165'; tint-fail: '#fee9e7'; tint-fail-soft: '#fff3f2'; tint-fail-ink: '#c41e2a'
 colors-dark:
   canvas: '#121212'; sheet: '#191919'; card: '#242424'; popover: '#2e2e2e'; select: '#383838'; group: 'rgb(255 255 255 / 0.03)'; hover: 'rgb(255 255 255 / 0.05)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#7c7c7a'
-  ink: '#ededec'; ink-2: '#a8a8a6'; ink-3: '#7c7c7a'; icon: '#a8a8a6'; primary: '#1c63c7'; on-primary: '#ffffff'; focus: '#4cabff'; link: '#4cabff'; danger: '#ffa39c'
+  ink: '#ededec'; ink-2: '#b4b4b2'; ink-3: '#7c7c7a'; icon: '#b4b4b2'; primary: '#1c63c7'; on-primary: '#ffffff'; focus: '#4cabff'; link: '#4cabff'; danger: '#ffa39c'
   attention: '#ebb550'; attention-text: '#ebb550'; on-attention: '#1a1404'; attention-hover: '#33290f'; count-badge: '#1c63c7'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(255 255 255 / 0.08)'; menu-press: 'rgb(255 255 255 / 0.15)'; search-field: 'rgb(255 255 255 / 0.1)'; tooltip: '#2e2e2e'; backdrop: 'rgb(0 0 0 / 0.5)'
   running: '#3fb950'; running-text: '#3fb950'; running-bar: '#3fb950'; running-track: '#2c2c2c'; danger-line: '#8c4a3e'; pebble-waiting: '#e0a838'; pebble-review: '#7fa3cc'
   pebble-working: '#3fb950'; pebble-idle: '#7c7c7a'; pebble-resolved: '#424241'; tint-working: '#142134'; tint-working-soft: '#111a29'; tint-working-ink: '#4cabff'

@@ -81,10 +81,7 @@ export function ThinkingLevelSelect({
       <SelectTrigger
         variant="ghost"
         aria-label={label}
-        className={cn(
-          'w-auto flex-none border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:data-[size=default]:h-11 max-sm:text-ui pointer-coarse:data-[size=default]:h-11',
-          className,
-        )}
+        className={cn('w-auto flex-none shadow-none', className)}
       >
         <SelectValue>
           <span className="text-content-secondary">{t('思考')}</span>
