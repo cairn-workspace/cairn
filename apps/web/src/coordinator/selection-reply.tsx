@@ -75,6 +75,7 @@ function firstLineRectOf(source: HTMLElement): VerticalSpan | null {
 }
 
 function targetOf(container: HTMLElement): Target | null {
+  if (container.closest('[inert]') !== null) return null;
   const selection = container.ownerDocument.getSelection();
   if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
@@ -194,6 +195,35 @@ export function SelectionReply({
   const marked = useMemo(() => (target === null ? [] : [target.range]), [target]);
   const rowMoves = useQuoteMarks(marked);
 
+  useEffect(() => {
+    if (target === null) return;
+    const conversation = target.conversation;
+    if (conversation.closest('[inert]') !== null) {
+      dismiss();
+      return;
+    }
+    const doc = conversation.ownerDocument;
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target != null && floatRef.current?.contains(event.target as Node) !== true) {
+        dismiss();
+      }
+    };
+    doc.addEventListener('focusin', onFocusIn, true);
+    let observer: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver(() => {
+        if (conversation.closest('[inert]') !== null) dismiss();
+      });
+      for (let el: HTMLElement | null = conversation; el !== null; el = el.parentElement) {
+        observer.observe(el, { attributes: true, attributeFilter: ['inert'] });
+      }
+    }
+    return () => {
+      doc.removeEventListener('focusin', onFocusIn, true);
+      observer?.disconnect();
+    };
+  }, [target, dismiss]);
+
   useLayoutEffect(() => {
     if (boxOpen && target !== null && inputEl !== null) {
       inputRef.current?.focus({ preventScroll: true });
@@ -301,6 +331,12 @@ export function SelectionReply({
         >
           <PopoverPrimitive.Popup
             ref={floatRef}
+            onKeyDown={(event) => {
+              if (isImeComposing(event) || event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              dismiss();
+            }}
             initialFocus={false}
             finalFocus={false}
             role={boxOpen ? undefined : 'toolbar'}
