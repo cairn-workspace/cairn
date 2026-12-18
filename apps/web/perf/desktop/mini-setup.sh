@@ -14,7 +14,7 @@ ssh "$MINI" 'zsh -s' <<'REMOTE'
 set -e
 export PATH=$HOME/.cargo/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 cd ~/cairn-perf/tauri/src-tauri
-mkdir -p resources
+mkdir -p resources && touch resources/placeholder.txt
 [ -f ~/cairn-perf/signing.key ] || cargo tauri signer generate --ci -w ~/cairn-perf/signing.key -p "" > /dev/null 2>&1
 python3 - "$(cat ~/cairn-perf/signing.key.pub)" <<'PY'
 import json, sys
