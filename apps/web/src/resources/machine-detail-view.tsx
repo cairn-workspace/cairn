@@ -19,6 +19,7 @@ import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import {
+  autoDispatchActionLabel,
   harnessAlignmentDisplay,
   MachineDeleteConfirm,
   runnerDiskSummary,
@@ -53,11 +54,13 @@ export function MachineDetailView({
     setConfirmOpen,
     checkUpdates,
     makeDefault,
+    setAcceptsAutoDispatch,
     remove,
     isCheckingUpdates,
-    isPatchingDefault,
+    isPatching,
     isDeleting,
   } = useMachineActions({ machineId, onDeleted });
+  const acceptsAutoDispatch = machine.acceptsAutoDispatch !== false;
   const online = machine.online !== false;
   const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
   const updateSummary = runnerUpdateSummary(capabilities, online, t);
@@ -172,12 +175,21 @@ export function MachineDetailView({
                 variant="secondary"
                 size="sm"
                 data-testid="machine-detail-default"
-                disabled={machine.id == null || isPatchingDefault}
+                disabled={machine.id == null || isPatching}
                 onClick={makeDefault}
               >
                 {t('设为默认执行机')}
               </Button>
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="machine-detail-auto-dispatch"
+              disabled={machine.id == null || isPatching}
+              onClick={() => setAcceptsAutoDispatch(!acceptsAutoDispatch)}
+            >
+              {autoDispatchActionLabel(acceptsAutoDispatch, t)}
+            </Button>
             <Button
               variant="secondary"
               size="sm"

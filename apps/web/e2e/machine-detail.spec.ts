@@ -43,3 +43,18 @@ test('menu delete opens a confirm layer first, cancel does not delete', async ({
   expect(deletes).toBe(0);
   await expect(page).toHaveURL(new RegExp(`machine=${REMOTE}`));
 });
+
+test('a machine with auto tasks paused is marked in the list and its hero and menu offer to resume', async ({
+  page,
+}) => {
+  await page.goto('/app/settings/machines?scenario=runners-order');
+  const quiet = page.getByTestId('machine-item').filter({ hasText: 'build-linux' });
+  const normal = page.getByTestId('machine-item').filter({ hasText: 'mac-mini' });
+  await expect(quiet.getByTestId('machine-item-no-auto-dispatch')).toHaveText('不接自动任务');
+  await expect(normal.getByTestId('machine-item-no-auto-dispatch')).toHaveCount(0);
+  await normal.getByTestId('machine-menu').click();
+  await expect(page.getByTestId('machine-menu-auto-dispatch')).toHaveText(/暂停接自动任务/);
+  await page.keyboard.press('Escape');
+  await quiet.getByTestId('machine-item-open').click();
+  await expect(page.getByTestId('machine-detail-auto-dispatch')).toHaveText('恢复接自动任务');
+});

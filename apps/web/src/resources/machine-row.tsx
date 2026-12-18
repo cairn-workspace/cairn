@@ -157,6 +157,10 @@ export function harnessAlignmentDisplay(
   };
 }
 
+export function autoDispatchActionLabel(acceptsAutoDispatch: boolean, t: TFunc): string {
+  return acceptsAutoDispatch ? t('暂停接自动任务') : t('恢复接自动任务');
+}
+
 export function useMachineActions({
   machineId,
   onDeleted,
@@ -196,6 +200,17 @@ export function useMachineActions({
     );
   };
 
+  const setAcceptsAutoDispatch = (on: boolean) => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    mutations.patchMachine.mutate(
+      { id: machineId, body: { acceptsAutoDispatch: on } },
+      { onError: (error) => toastError(t('保存失败，请重试。'), error) },
+    );
+  };
+
   const remove = () => {
     if (mutations.deleteMachine.isPending) return;
     if (!live) {
@@ -217,9 +232,10 @@ export function useMachineActions({
     setConfirmOpen,
     checkUpdates,
     makeDefault,
+    setAcceptsAutoDispatch,
     remove,
     isCheckingUpdates: checkRuntimeUpdates.isPending,
-    isPatchingDefault: mutations.patchMachine.isPending,
+    isPatching: mutations.patchMachine.isPending,
     isDeleting: mutations.deleteMachine.isPending,
   };
 }
@@ -281,11 +297,13 @@ export function MachineRowView({
     setConfirmOpen,
     checkUpdates,
     makeDefault,
+    setAcceptsAutoDispatch,
     remove,
     isCheckingUpdates,
-    isPatchingDefault,
+    isPatching,
     isDeleting,
   } = useMachineActions({ machineId });
+  const acceptsAutoDispatch = machine.acceptsAutoDispatch !== false;
 
   const syncHealth = machine.syncHealth ?? null;
   const syncIssueCount =
@@ -344,6 +362,15 @@ export function MachineRowView({
                   className="flex-none font-normal"
                 >
                   {t('默认')}
+                </Badge>
+              )}
+              {!acceptsAutoDispatch && (
+                <Badge
+                  variant="outline"
+                  data-testid="machine-item-no-auto-dispatch"
+                  className="flex-none font-normal text-content-secondary"
+                >
+                  {t('不接自动任务')}
                 </Badge>
               )}
               {!online && (
@@ -465,10 +492,18 @@ export function MachineRowView({
             <KeyedMenuItem
               shortcut="F"
               data-testid="machine-menu-default"
-              disabled={isDefault || machine.id == null || isPatchingDefault}
+              disabled={isDefault || machine.id == null || isPatching}
               onClick={makeDefault}
             >
               {isDefault ? t('已是默认执行机') : t('设为默认执行机')}
+            </KeyedMenuItem>
+            <KeyedMenuItem
+              shortcut="A"
+              data-testid="machine-menu-auto-dispatch"
+              disabled={machine.id == null || isPatching}
+              onClick={() => setAcceptsAutoDispatch(!acceptsAutoDispatch)}
+            >
+              {autoDispatchActionLabel(acceptsAutoDispatch, t)}
             </KeyedMenuItem>
             <KeyedMenuItem
               shortcut="U"
