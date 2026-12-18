@@ -1,7 +1,6 @@
 import {
   distinctAccountName,
   type ModelSource,
-  orderByKeys,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   type ProviderRecord,
@@ -25,7 +24,6 @@ import { useLiveData } from '../api/provider.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { useResetClock } from '../components/accounts/account-usage.js';
-import { listedVendors } from '../components/accounts/account-vendors.js';
 import {
   AccountVendorDetail,
   accountVendorItem,
@@ -42,6 +40,7 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import type { AddProviderView } from './add-provider-flow.js';
+import { listedProviders, type TeamListing } from './listed-providers.js';
 import {
   applyListResponse,
   initialProviderRefresh,
@@ -55,7 +54,6 @@ import {
   FAILURE_SENTENCE,
   type ProviderEditActions,
   providerKind,
-  providerMark,
   TeamProviderEditor,
 } from './provider-editors.js';
 import { providerRowStatus, teamProviderStatusView } from './subscription-detail.js';
@@ -90,14 +88,14 @@ function deadModelIds(sources: readonly ModelSource[]): ReadonlyMap<string, Read
 }
 
 function teamEntries(
-  providers: readonly ProviderRecord[],
+  listings: readonly TeamListing[],
   dead: ReadonlyMap<string, ReadonlySet<string>>,
   connections: readonly RoutingConnection[],
   checks: ProviderRowChecks,
   actionsFor: (record: ProviderRecord) => ProviderEditActions,
   t: TFunc,
 ): Entry[] {
-  return providers.map((record) => {
+  return listings.map(({ key, name, Mark, record }) => {
     const deadModels = dead.get(record.providerId) ?? NO_DEAD_MODELS;
     const status = providerRowStatus(
       teamProviderStatusView(record, connections, checks[record.id], t),
@@ -109,13 +107,13 @@ function teamEntries(
     );
     return {
       item: {
-        id: `provider:${record.id}`,
-        name: record.label,
+        id: key,
+        name,
         secondary:
           providerKind(record) === 'API key'
             ? t('按量计费')
             : distinctAccountName(record.label, record.accountName),
-        Mark: providerMark(record),
+        Mark,
         ...status,
       },
       editor: (
@@ -162,7 +160,9 @@ export function ProvidersSection() {
     searchParams.get('oauth') === 'error' ? oauthReasonCopy(searchParams.get('reason'), t) : null,
   );
   const saveOrder = useSaveProviderOrder(teamId);
-  const [fixtureOrder, setFixtureOrder] = useState<string[] | null>(null);
+  const [fixtureOrder, setFixtureOrder] = useState<readonly string[] | null>(
+    () => fixture.resources?.providerOrder ?? null,
+  );
   const [providerChecks, setProviderChecks] = useState<ProviderRowChecks>({});
   const refreshStates = useRef(new Map<string, ProviderRefreshState>());
   const refreshing = useRef(new Set<string>());
@@ -423,29 +423,29 @@ export function ProvidersSection() {
       onError: (error) => toastError(t('顺序未能保存，已恢复原来的顺序。'), error),
     });
   };
-  const entries = orderByKeys(
-    teamEntries(providers, deadModelIds(sources), connections, providerChecks, actionsFor, t),
-    (entry) => [entry.item.id],
-    order,
-  );
   const accountHosts = useAccountHosts();
   const resetClock = useResetClock();
-  const vendorEntries = orderByKeys(
-    listedVendors(accountHosts.hosts).map((vendor) => ({
-      item: accountVendorItem(vendor, accountHosts, t, (ts) => resetClock(ts, now)),
-      editor: (
-        <AccountVendorDetail
-          vendor={vendor}
-          accountHosts={accountHosts}
-          providers={providers}
-          onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
-          onAddProvider={() => updateAddView('picker')}
-        />
-      ),
-    })),
-    (entry) => [entry.item.id],
-    order,
+  const listed = listedProviders({ hosts: accountHosts.hosts, providers, order });
+  const entries = teamEntries(
+    listed.teams,
+    deadModelIds(sources),
+    connections,
+    providerChecks,
+    actionsFor,
+    t,
   );
+  const vendorEntries = listed.vendors.map((listing) => ({
+    item: accountVendorItem(listing, accountHosts, t, (ts) => resetClock(ts, now)),
+    editor: (
+      <AccountVendorDetail
+        vendor={listing.vendor}
+        accountHosts={accountHosts}
+        providers={providers}
+        onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
+        onAddProvider={() => updateAddView('picker')}
+      />
+    ),
+  }));
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const reorderProviders = (nextProviderIds: string[]) => {
     const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;

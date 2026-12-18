@@ -1,5 +1,5 @@
-import type { ModelSource, TopModel } from '@cairn/shared';
-import { createElement } from 'react';
+import type { ModelSource, ProviderRecord, TopModel } from '@cairn/shared';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
@@ -12,6 +12,7 @@ import {
   toConfiguredImportOptions,
   undoImportedModels,
 } from '../src/resources/frequent-models-card.js';
+import { listedProviders } from '../src/resources/listed-providers.js';
 
 const SOURCES: ModelSource[] = [
   {
@@ -96,14 +97,39 @@ const SOURCES: ModelSource[] = [
   },
 ];
 
+const RELAY_A: ProviderRecord = {
+  kind: 'custom',
+  id: 'prov-relay-a',
+  providerId: 'relay-a',
+  label: 'Relay A',
+  baseUrl: 'https://relay.example.invalid/v1',
+  api: 'openai-completions',
+  authHeader: true,
+  compat: { supportsDeveloperRole: false },
+  models: [],
+  createdBy: 'u-test',
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+const { vendors, teams } = listedProviders({ hosts: [], providers: [RELAY_A], order: null });
+const LISTED = [...vendors, ...teams];
+
 const providersOf = (addable: readonly ModelOption[]) =>
-  browserProviders({ options: addable, rowState: staleRowState((source) => source) }).map(
-    (provider) => ({
+  browserProviders({
+    options: addable,
+    rowState: staleRowState((source) => source),
+    listed: LISTED,
+  })
+    .map((provider) => ({
       key: provider.key,
       label: provider.label,
       ids: [...provider.shown, ...provider.folded].map((row) => row.option.modelId),
-    }),
-  );
+    }))
+    .filter((provider) => provider.ids.length > 0);
+
+const inApp = (node: ReactNode) =>
+  renderToStaticMarkup(createElement(I18nProvider, { initialLocale: 'zh', children: node }));
 
 describe('frequent models import by provider', () => {
   test('only configured and logged-in providers with addable models > 0 are listed', () => {
@@ -114,8 +140,8 @@ describe('frequent models import by provider', () => {
     const addable = addableModelOptions(existing, options);
 
     expect(providersOf(addable)).toEqual([
-      { key: 'pi/relay-a', label: 'Relay A', ids: ['qwen-3'] },
-      { key: 'devin', label: 'Devin', ids: ['swe-2-1-medium', 'swe-2-flash-medium'] },
+      { key: 'account:devin', label: 'Devin', ids: ['swe-2-1-medium', 'swe-2-flash-medium'] },
+      { key: 'provider:prov-relay-a', label: 'Relay A', ids: ['qwen-3'] },
     ]);
   });
 
@@ -157,7 +183,7 @@ describe('frequent models import by provider', () => {
       { provider: 'pi', modelId: 'glm-5.3', thinkingLevel: 'medium' },
     ];
     const addable = addableModelOptions(existing, options);
-    const relay = providersOf(addable).find((g) => g.key === 'pi/relay-a');
+    const relay = providersOf(addable).find((g) => g.key === 'provider:prov-relay-a');
     expect(relay?.ids).toEqual(['qwen-3']);
 
     const { next, added } = mergeImportedModels(existing, options.filter((o) => o.provider === 'relay-a'));
@@ -187,15 +213,8 @@ describe('frequent models import by provider', () => {
 
   test('one 添加模型 entry adds a model or a whole provider, and is off when nothing is addable', () => {
     const options = toConfiguredImportOptions(SOURCES);
-    const withAddable = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(FrequentModelsCard, {
-          models: [],
-          options,
-          onChange: () => {},
-        }),
-      }),
+    const withAddable = inApp(
+      createElement(FrequentModelsCard, { models: [], options, onChange: () => {} }),
     );
     expect(withAddable).not.toContain('data-testid="frequent-models-import"');
     expect(withAddable).not.toContain('按服务商导入');
@@ -208,15 +227,8 @@ describe('frequent models import by provider', () => {
       { provider: 'devin', modelId: 'swe-2-1-medium', thinkingLevel: null },
       { provider: 'devin', modelId: 'swe-2-flash-medium', thinkingLevel: null },
     ];
-    const noneAddable = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(FrequentModelsCard, {
-          models: allListed,
-          options,
-          onChange: () => {},
-        }),
-      }),
+    const noneAddable = inApp(
+      createElement(FrequentModelsCard, { models: allListed, options, onChange: () => {} }),
     );
     expect(noneAddable).toMatch(/data-testid="frequent-models-add"[^>]*disabled|disabled[^>]*data-testid="frequent-models-add"/);
   });

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { AGENT, mockLive, PROJECT, THREAD } from './chief-home-mock';
+import { mockLive, PROJECT, THREAD } from './chief-home-mock';
 
 // The drawer's 高级 tab (owner pick 12-11, 分组小标题): one list in three groups under the Details tab's section labels,
 // and every row ends in the part that says what it is. A value row shows its value and the up/down chevron and opens its
@@ -51,10 +51,8 @@ const color = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el
 test('the Coordinator with a failed run: three groups, value rows, places to go and the alert', async ({ page }) => {
   await page.goto(COORDINATOR_WITH_ALERT);
   await expect(advanced(page).locator('h3')).toHaveText(['这个对话', '记录', '管理']);
-  expect(await rowsOf(group(page, 'identity'))).toEqual([
-    { label: '模型', tail: 'Claude Sonnet 5（R3 网关）', kind: 'value' },
-    { label: '图标', tail: '', kind: 'value' },
-  ]);
+  expect(await rowsOf(group(page, 'identity'))).toEqual([{ label: '图标', tail: '', kind: 'value' }]);
+  await expect(page.getByTestId('panel-model-row')).toHaveCount(0);
   expect(await rowsOf(group(page, 'records'))).toEqual([
     { label: '记忆', tail: '', kind: 'nav' },
     { label: '定时', tail: '', kind: 'nav' },
@@ -75,23 +73,17 @@ test('the Coordinator with a failed run: three groups, value rows, places to go 
 
   // A value row opens its picker in place: no page change behind it.
   const at = page.url();
-  await page.getByTestId('panel-model-row').getByTestId('composer-model-chip').click();
-  await expect(page.getByTestId('composer-model-picker')).toBeVisible();
-  expect(page.url()).toBe(at);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('composer-model-picker')).toHaveCount(0);
   await page.getByTestId('project-icon-trigger').click();
   await expect(page.getByTestId('project-icon-picker')).toBeVisible();
   expect(page.url()).toBe(at);
 });
 
-test('a project with no failed run and no model source: 接入模型来源 goes to Settings, 归档 is an action', async ({
+test('a project with no failed run: 归档 is an action', async ({
   page,
 }) => {
   await page.goto(PROJECT_WITHOUT_ALERT);
   await expect(advanced(page).locator('h3')).toHaveText(['这个项目', '记录', '管理']);
   expect(await rowsOf(group(page, 'identity'))).toEqual([
-    { label: '模型', tail: '接入模型来源', kind: 'nav' },
     { label: '图标', tail: '', kind: 'value' },
     { label: '分组', tail: '未分组', kind: 'value' },
   ]);
@@ -107,7 +99,6 @@ test('a project with no failed run and no model source: 接入模型来源 goes 
   ]);
   await expect(page.getByTestId('advanced-trace-alert')).toHaveCount(0);
   await expect(advanced(page)).not.toContainText('查看');
-  await expect(page.getByTestId('panel-model-row')).toHaveAttribute('href', '/app/settings/routing');
 
   // 归档 reads in body ink like every row label, not the quiet ink of a disabled one.
   const archive = page.getByTestId('advanced-row-archive');
@@ -138,11 +129,7 @@ const memory = (id: string, projectId: string | null) => ({
   updatedAt: 1,
 });
 
-const SONNET = { provider: 'r3-gw', modelId: 'claude-sonnet-5' };
-
-/** A live team with one model source, three team memories and one in cairn, which is filed under Sandboxes. A
- * conversation's model arrives once `modelArrives` settles. */
-async function openLive(page: Page, modelArrives: Promise<void> = Promise.resolve()) {
+async function openLive(page: Page) {
   await mockLive(
     page,
     {
@@ -150,7 +137,7 @@ async function openLive(page: Page, modelArrives: Promise<void> = Promise.resolv
       messages: [],
       projects: [{ ...PROJECT, group: 'Sandboxes', archivedAt: null }],
     },
-    (path, route, json) => {
+    (path, _route, json) => {
       if (path === '/api/teams/t1/memories')
         return json([
           memory('m-1', null),
@@ -158,45 +145,6 @@ async function openLive(page: Page, modelArrives: Promise<void> = Promise.resolv
           memory('m-3', null),
           memory('m-p', 'proj-1'),
         ]);
-      if (path === '/api/teams/t1/model-sources')
-        return json({
-          sources: [
-            {
-              runtime: 'pi',
-              provider: 'r3-gw',
-              providerLabel: 'R3 网关',
-              installed: true,
-              models: [{ id: 'claude-sonnet-5', name: 'Claude Sonnet 5' }],
-            },
-          ],
-        });
-      if (path === '/api/teams/t1/chief') {
-        const forThread = new URL(route.request().url()).searchParams.has('threadId');
-        return (forThread ? modelArrives : Promise.resolve()).then(() =>
-          json({
-            chief: {
-              id: 'chief-u1-t1',
-              userId: 'u1',
-              teamId: 't1',
-              agent: { agentId: 'agent-1' },
-              lastTurnAt: null,
-              createdAt: 0,
-              tz: null,
-            },
-            agentActor: AGENT,
-            context: null,
-            watches: [],
-            wakes: [],
-            conversationModel: {
-              choice: null,
-              next: SONNET,
-              projectDefault: SONNET,
-              fromNextTurn: false,
-              out: null,
-            },
-          }),
-        );
-      }
       return undefined;
     },
   );
@@ -214,46 +162,20 @@ test('live: a count shows where there is one, and a filed project shows its grou
   await expect(page.getByTestId('advanced-row-memory')).toHaveText('记忆1');
   await expect(page.getByTestId('advanced-row-group')).toContainText('Sandboxes');
   expect(await rowsOf(group(page, 'identity'))).toEqual([
-    { label: '模型', tail: 'Claude Sonnet 5', kind: 'value' },
     { label: '图标', tail: '', kind: 'value' },
     { label: '分组', tail: 'Sandboxes', kind: 'value' },
   ]);
 });
 
-test('live: while the conversation’s model loads, the 模型 row holds its place with a skeleton', async ({
-  page,
-}) => {
-  let release: () => void = () => undefined;
-  await openLive(
-    page,
-    new Promise<void>((resolve) => {
-      release = resolve;
-    }),
-  );
-  await page.goto('/app?pane=memory');
-  const modelRow = page.getByTestId('panel-model-row');
-  await expect(modelRow.getByTestId('advanced-model-loading')).toBeVisible();
-  await expect(modelRow).toHaveText('模型');
-  const memoryTop = () =>
-    page.getByTestId('advanced-row-memory').evaluate((el) => el.getBoundingClientRect().top);
-  const before = await memoryTop();
-
-  release();
-  await expect(modelRow.getByTestId('composer-model-chip')).toContainText('Claude Sonnet 5');
-  await expect(modelRow.getByTestId('advanced-model-loading')).toHaveCount(0);
-  expect(await memoryTop()).toBe(before);
-});
-
 test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('the 高级 tab carries the same groups and rows at touch height, and the model opens as a sheet', async ({
+  test('the 高级 tab carries the same groups and rows at touch height', async ({
     page,
   }) => {
     await page.goto(COORDINATOR_WITH_ALERT);
     await expect(advanced(page).locator('h3')).toHaveText(['这个对话', '记录', '管理']);
     expect((await rowsOf(advanced(page))).map((row) => [row.label, row.kind])).toEqual([
-      ['模型', 'value'],
       ['图标', 'value'],
       ['记忆', 'nav'],
       ['定时', 'nav'],
@@ -265,17 +187,6 @@ test.describe('on the phone', () => {
       .locator('[data-slot="drawer-row"]')
       .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
     expect(new Set(heights)).toEqual(new Set([44]));
-
-    await page.getByTestId('panel-model-row').getByTestId('composer-model-chip').tap();
-    const sheet = page.getByTestId('composer-model-picker');
-    await expect(sheet).toBeVisible();
-    // The sheet spans the screen once it has slid in; nothing scrolls sideways.
-    await expect
-      .poll(async () => {
-        const box = await sheet.boundingBox();
-        return box === null ? null : [Math.round(box.x), Math.round(box.width)];
-      })
-      .toEqual([0, 390]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });

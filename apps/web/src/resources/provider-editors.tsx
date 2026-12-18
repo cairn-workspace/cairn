@@ -11,11 +11,10 @@ import {
   type UpstreamModelsResult,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Download, MoreHorizontal, Play, Server, X } from 'lucide-react';
+import { Download, MoreHorizontal, Play, X } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { keepNewerProvider } from '../api/provider-freshness.js';
 import { relativeTime } from '../board/rel-time.js';
-import { AnthropicMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
@@ -23,7 +22,6 @@ import { ModelIdentity } from '../components/model-identity.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import {
   ProviderEditorHead,
-  type ProviderMark,
   type ProviderTone,
   SignInAgainButton,
   TONE_DOT,
@@ -43,6 +41,7 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
+import { providerMark } from './listed-providers.js';
 import {
   dropModelCheck,
   type ModelCheck,
@@ -52,7 +51,6 @@ import {
   selectVisibleChecks,
   startModelChecks,
 } from './provider-check-state.js';
-import { presetMarkOf } from './provider-preset-icon.js';
 import { QuotaSection } from './subscription-quota.js';
 import { UpstreamModelPicker } from './upstream-model-picker.js';
 
@@ -72,13 +70,6 @@ export function providerKind(record: ProviderRecord): string {
   if (isOAuthPreset(record.providerId)) return 'OAuth';
   if ((PROVIDER_PRESET_IDS as readonly string[]).includes(record.providerId)) return 'API key';
   return '自定义端点';
-}
-
-export function providerMark(record: ProviderRecord): ProviderMark {
-  const preset = presetMarkOf(record.providerId);
-  if (preset !== undefined) return preset;
-  if (record.api === 'anthropic-messages') return AnthropicMark;
-  return Server;
 }
 
 export function CommitInput({

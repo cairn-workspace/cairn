@@ -1,4 +1,4 @@
-import type { ModelSource, TeamRoutingSettings } from '@cairn/shared';
+import type { TeamRoutingSettings } from '@cairn/shared';
 import {
   accountsDefault,
   accountsEmpty,
@@ -130,6 +130,7 @@ import {
   makeRef,
   sessionsRef,
 } from './home-c.js';
+import { MODEL_CATALOG_RESOURCES } from './model-catalog.js';
 import { readmeEn, readmeZh } from './readme.js';
 import type { FixtureSet } from './records.js';
 import { RESOURCES } from './resources.js';
@@ -225,55 +226,12 @@ const homeCModels: FixtureSet = {
   },
 };
 
-const CATALOG_SOURCES: ModelSource[] = [
-  ...(homeCModels.resources?.providerSources ?? []),
-  {
-    runtime: 'codebuddy',
-    provider: 'codebuddy',
-    providerLabel: 'CodeBuddy',
-    installed: true,
-    runnable: true,
-    hostname: 'tw-dev',
-    models: [
-      { id: 'hy4flash', name: 'Hy4 flash' },
-      { id: 'hy4std', name: 'Hy4' },
-      { id: 'claude-opus-5', name: 'Claude Opus 5' },
-      { id: 'gpt-5.5', name: 'GPT-5.5' },
-      { id: 'deepseek-v4', name: 'DeepSeek V4' },
-      { id: 'glm-5.3', name: 'GLM-5.3' },
-      { id: 'kimi-k3', name: 'Kimi K3' },
-      { id: 'step-5', name: 'Step-5' },
-    ],
-  },
-  {
-    runtime: 'opencode',
-    provider: 'opencode',
-    providerLabel: 'OpenCode',
-    installed: true,
-    runnable: true,
-    hostname: 'tw-dev',
-    models: [
-      { id: 'opencode/nemotron-3.5-super-vl-free', name: 'Nemotron 3.5 Super VL Free' },
-      { id: 'github-copilot/mai-code-2', name: 'MAI Code 2' },
-      { id: 'opencode-go/longcat-2.5', name: 'LongCat-2.5' },
-      { id: 'opencode-go/minimax-m3', name: 'MiniMax M3' },
-      { id: 'opencode-go/qwen-4-coder', name: 'Qwen 4 Coder' },
-      { id: 'opencode/big-pickle', name: 'Big Pickle' },
-    ],
-  },
-];
-
 const modelCatalog: FixtureSet = {
-  ...homeCModels,
+  ...homeC,
   resources: {
     ...RESOURCES,
-    ...homeCModels.resources,
-    providerSources: CATALOG_SOURCES,
-    topModels: [
-      ...(homeCModels.resources?.topModels ?? []),
-      { provider: 'codebuddy', modelId: 'hy4flash', thinkingLevel: null },
-      { provider: 'codebuddy', modelId: 'claude-opus-5', thinkingLevel: null },
-    ],
+    ...homeC.resources,
+    ...MODEL_CATALOG_RESOURCES,
     routingSettings: ROUTING_SETTINGS,
   },
 };
@@ -338,11 +296,8 @@ const scenarios = {
     },
   },
   'home-c-models-none': {
-    ...homeC,
-    resources: {
-      ...homeC.resources,
-      providerSources: homeCModels.resources?.providerSources ?? [],
-    },
+    ...homeCModels,
+    resources: { ...RESOURCES, ...homeCModels.resources, topModels: [] },
   },
   'sessions-ref': sessionsRef,
   'make-ref': makeRef,

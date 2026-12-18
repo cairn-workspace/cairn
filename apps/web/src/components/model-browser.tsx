@@ -4,15 +4,18 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import type { ModelOption } from '../fixtures/records.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
+import { useListedProviders } from '../resources/listed-providers.js';
 import { FILTER_THRESHOLD } from './filter-picker.js';
 import {
+  type BrowserCatalog,
   type BrowserProvider,
   type BrowserRow,
+  browserProviders,
   modelCount,
   type SearchHit,
   searchModels,
 } from './model-browser-data.js';
-import { ModelIdentity, SourceMark } from './model-identity.js';
+import { ModelIdentity } from './model-identity.js';
 import { Button } from './ui/button.js';
 import { SearchField, SearchInput } from './ui/search-field.js';
 import { Skeleton } from './ui/skeleton.js';
@@ -137,6 +140,7 @@ function ProviderRow({
   rowRef: (node: HTMLButtonElement | null) => void;
 }) {
   const { t } = useI18n();
+  const count = provider.shown.length + provider.folded.length;
   return (
     <Button
       ref={rowRef}
@@ -145,16 +149,17 @@ function ProviderRow({
       aria-selected={shown}
       tabIndex={highlighted ? 0 : -1}
       data-testid="model-provider"
+      data-provider-key={provider.key}
       data-out={provider.outNote !== null || undefined}
       className={cn(
         ROW_CLS,
         tab && 'h-11 w-auto flex-none rounded-full',
         shown && 'bg-(--menu-hover)',
-        provider.outNote !== null && 'text-content-secondary',
+        (provider.outNote !== null || count === 0) && 'text-content-secondary',
       )}
       onClick={onShow}
     >
-      <SourceMark provider={provider.firstModel.provider} runtime={provider.firstModel.runtime} />
+      <provider.Mark aria-hidden className="size-4 flex-none text-content-secondary" />
       <span className="min-w-0 truncate text-left">{provider.label}</span>
       {provider.holdsCurrent && (
         <span
@@ -164,10 +169,8 @@ function ProviderRow({
           <span className="sr-only">{t('正在使用')}</span>
         </span>
       )}
-      {!tab && (
-        <span className="ml-auto flex-none text-ui text-content-secondary">
-          {provider.shown.length + provider.folded.length}
-        </span>
+      {!tab && count > 0 && (
+        <span className="ml-auto flex-none text-ui text-content-secondary">{count}</span>
       )}
     </Button>
   );
@@ -226,7 +229,34 @@ function paneRem(providers: readonly BrowserProvider[], action: boolean) {
   return Math.min(MAX_PANE_REM, Math.max(MIN_PANE_REM, tallest * ROW_REM + 0.5));
 }
 
+type BrowserProps = {
+  nav: BrowserNav;
+  onPick: (option: ModelOption) => void;
+  sheet: boolean;
+  label: string;
+  head?: BrowserHead;
+  providerAction?: ProviderAction;
+  loading?: boolean;
+  empty?: ReactNode;
+};
+
 export function ModelBrowser({
+  catalog,
+  loading = false,
+  ...props
+}: BrowserProps & { catalog: BrowserCatalog }) {
+  const listed = useListedProviders();
+  return (
+    <BrowserBody
+      key={listed.loading ? 'listing' : 'listed'}
+      providers={browserProviders({ ...catalog, listed: listed.providers })}
+      loading={loading || listed.loading}
+      {...props}
+    />
+  );
+}
+
+function BrowserBody({
   providers,
   nav,
   onPick,
@@ -236,22 +266,18 @@ export function ModelBrowser({
   providerAction,
   loading = false,
   empty,
-}: {
-  providers: readonly BrowserProvider[];
-  nav: BrowserNav;
-  onPick: (option: ModelOption) => void;
-  sheet: boolean;
-  label: string;
-  head?: BrowserHead;
-  providerAction?: ProviderAction;
-  loading?: boolean;
-  empty?: ReactNode;
-}) {
+}: BrowserProps & { providers: readonly BrowserProvider[] }) {
   const { t } = useI18n();
   const { column, setColumn, query, setQuery } = nav;
   const initial = Math.max(
     0,
-    providers.findIndex((provider) => provider.holdsCurrent),
+    [
+      (provider: BrowserProvider) => provider.holdsCurrent,
+      (provider: BrowserProvider) => provider.holdsInUse,
+      (provider: BrowserProvider) => modelCount([provider]) > 0,
+    ]
+      .map((opensOn) => providers.findIndex(opensOn))
+      .find((index) => index >= 0) ?? 0,
   );
   const headCount = head === undefined ? 0 : 1;
   const [shownIndex, setShownIndex] = useState(initial);
@@ -260,13 +286,13 @@ export function ModelBrowser({
   );
   const [modelHi, setModelHi] = useState(0);
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
-  const [searchFocused, setSearchFocused] = useState(!sheet);
+  const searchable = modelCount(providers) > FILTER_THRESHOLD;
+  const [searchFocused, setSearchFocused] = useState(!sheet && searchable);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const search = useRef<HTMLInputElement>(null);
   const shown = providers[shownIndex] ?? providers[0];
   const searching = query.trim() !== '';
   const hits: SearchHit[] = searching ? searchModels(providers, query) : [];
-  const searchable = modelCount(providers) > FILTER_THRESHOLD;
 
   const items: ListItem[] = searching
     ? hits.map((hit) => ({ kind: 'model', row: hit.row, provider: hit.provider }))
@@ -296,6 +322,11 @@ export function ModelBrowser({
     if (focusKey === null) search.current?.focus();
     else rows.current.get(focusKey)?.focus();
   }, [focusKey]);
+  const shownTab = sheet ? `p${shownIndex + headCount}` : null;
+  useEffect(() => {
+    if (shownTab !== null)
+      rows.current.get(shownTab)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shownTab]);
 
   const bind = (key: string) => (node: HTMLButtonElement | null) => {
     if (node === null) rows.current.delete(key);
@@ -486,6 +517,14 @@ export function ModelBrowser({
           {shown.outNote}
         </p>
       )}
+      {!searching && shown !== undefined && shown.outNote === null && items.length === 0 && (
+        <p
+          data-testid="model-provider-empty"
+          className="m-0 px-3 py-5 text-center text-ui text-content-secondary"
+        >
+          {t('暂无可选的{noun}', { noun: t('模型') })}
+        </p>
+      )}
       {searching && items.length === 0 && (
         <p
           data-testid="model-no-match"
@@ -552,7 +591,7 @@ export function ModelBrowser({
         </div>
       )}
       {headRow}
-      {providers.length === 0 ? (
+      {modelCount(providers) === 0 ? (
         loading ? (
           <BrowserLoading sheet={sheet} />
         ) : (

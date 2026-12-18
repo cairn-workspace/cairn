@@ -1,7 +1,9 @@
 import type { ModelRef } from '@cairn/shared';
 import type { ModelOption } from '../fixtures/records.js';
+import { type ListedProvider, listedKeyOf } from '../resources/listed-providers.js';
 import { matchesQuery, type PickOption } from './filter-picker.js';
-import { modelGroupKey, modelGroupName, modelKey } from './model-select-core.js';
+import { modelKey } from './model-select-core.js';
+import type { ProviderMark } from './providers/provider-panel.js';
 
 export interface BrowserRow {
   key: string;
@@ -15,11 +17,12 @@ export interface BrowserRow {
 export interface BrowserProvider {
   key: string;
   label: string;
-  firstModel: ModelOption;
+  Mark: ProviderMark;
   shown: BrowserRow[];
   folded: BrowserRow[];
   foldStartsOpen: boolean;
   holdsCurrent: boolean;
+  holdsInUse: boolean;
   outNote: string | null;
 }
 
@@ -43,30 +46,33 @@ export const staleRowState =
 const sameModel = (ref: ModelRef | null | undefined, option: ModelOption) =>
   ref != null && ref.provider === option.provider && ref.modelId === option.modelId;
 
+export interface BrowserCatalog {
+  options: readonly ModelOption[];
+  pinned?: readonly ModelRef[];
+  current?: ModelRef | null;
+  inUse?: ModelRef | null;
+  rowState: RowStateOf;
+}
+
 export function browserProviders({
   options,
   pinned,
   current = null,
+  inUse = null,
   rowState,
-}: {
-  options: readonly ModelOption[];
-  pinned?: readonly ModelRef[];
-  current?: ModelRef | null;
-  rowState: RowStateOf;
-}): BrowserProvider[] {
+  listed,
+}: BrowserCatalog & { listed: readonly ListedProvider[] }): BrowserProvider[] {
   const unique = [...new Map(options.map((option) => [modelKey(option), option])).values()];
   const pinRank = new Map<string, number>();
   for (const [i, ref] of (pinned ?? []).entries()) {
     const key = modelKey({ provider: ref.provider ?? '', modelId: ref.modelId });
     if (!pinRank.has(key)) pinRank.set(key, i);
   }
-  const groups = new Map<
-    string,
-    { firstModel: ModelOption; rows: BrowserRow[]; outNote: string | null }
-  >();
+  const groups = new Map<string, { rows: BrowserRow[]; outNote: string | null }>();
   for (const option of unique) {
-    const key = modelGroupKey(option);
-    const group = groups.get(key) ?? { firstModel: option, rows: [], outNote: null };
+    const key = listedKeyOf(option, listed);
+    if (key === null) continue;
+    const group = groups.get(key) ?? { rows: [], outNote: null };
     const state = rowState(option);
     group.rows.push({
       key: modelKey(option),
@@ -79,26 +85,23 @@ export function browserProviders({
     if (state.wholeProviderOut != null) group.outNote = state.wholeProviderOut;
     groups.set(key, group);
   }
-  const firstPin = (rows: readonly BrowserRow[]) =>
-    Math.min(...rows.map((row) => pinRank.get(row.key) ?? Number.POSITIVE_INFINITY));
-  const ordered = [...groups.entries()]
-    .map(([key, group], index) => ({ key, group, index, pin: firstPin(group.rows) }))
-    .sort((a, b) => a.pin - b.pin || a.index - b.index);
-  return ordered.map(({ key, group }) => {
-    const pins = group.rows
+  return listed.map(({ key, name, Mark }) => {
+    const { rows, outNote } = groups.get(key) ?? { rows: [], outNote: null };
+    const pins = rows
       .filter((row) => pinRank.has(row.key))
       .sort((a, b) => (pinRank.get(a.key) ?? 0) - (pinRank.get(b.key) ?? 0));
-    const shown = pins.length > 0 ? pins : group.rows;
-    const folded = pins.length > 0 ? group.rows.filter((row) => !pinRank.has(row.key)) : [];
+    const shown = pins.length > 0 ? pins : rows;
+    const folded = pins.length > 0 ? rows.filter((row) => !pinRank.has(row.key)) : [];
     return {
       key,
-      label: modelGroupName(group.firstModel),
-      firstModel: group.firstModel,
+      label: name,
+      Mark,
       shown,
       folded,
       foldStartsOpen: folded.some((row) => row.current),
-      holdsCurrent: group.rows.some((row) => row.current),
-      outNote: group.outNote,
+      holdsCurrent: rows.some((row) => row.current),
+      holdsInUse: rows.some((row) => sameModel(inUse, row.option)),
+      outNote,
     };
   });
 }

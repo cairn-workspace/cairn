@@ -261,13 +261,21 @@ test('settings: the project Coordinator picker lists models of every runtime the
       },
     }),
   );
+  await page.route('**/api/teams/team-1/providers', (route) =>
+    route.fulfill({
+      json: {
+        presets: [],
+        providers: [{ id: 'p-anthropic', providerId: 'anthropic', label: 'Anthropic', models: [] }],
+      },
+    }),
+  );
   await page.goto(`/app/project/${LOCAL_PROJECT_ID}/settings`);
   await page.getByTestId('project-model-coordinator').locator('.routing-rule-model-select').click();
   const menu = page.locator('.routing-rule-model-menu');
-  await menu.getByTestId('model-provider').filter({ hasText: 'Claude Code' }).click();
+  await menu.locator('[data-provider-key="account:claude"]').click();
   await expect(menu.getByText('opus', { exact: true })).toBeVisible();
   await expect(menu.getByText('follow-default')).toHaveCount(0);
-  await menu.getByTestId('model-provider').filter({ hasText: 'Anthropic' }).click();
+  await menu.locator('[data-provider-key="provider:p-anthropic"]').click();
   await menu.getByText('Claude Haiku 5.5').click();
   await expect.poll(() => stub.patches.length).toBe(1);
   expect(stub.patches[0]?.body).toEqual({

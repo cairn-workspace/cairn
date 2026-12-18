@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Coordinator home composer bar', () => {
-  // The desktop model chip sits on the drawer's 高级 → 模型 row since the 3-column port (bdbb65f0f), not in the composer.
-  test('composer bar carries the send button, the plus menu holds attach, and the model sits on 高级 → 模型', async ({
+  test('composer bar carries the send button and the model pill, and the plus menu holds attach', async ({
     page,
   }) => {
     await page.goto('/app?scenario=111&pane=memory');
@@ -16,7 +15,7 @@ test.describe('Coordinator home composer bar', () => {
     await expect(bar.getByTestId('composer-model-chip')).toHaveCount(0);
     await expect(bar.getByTestId('composer-status-pill')).toBeVisible();
     await expect(bar.getByTestId('composer-model-pill')).toBeVisible();
-    await expect(page.getByTestId('panel-model-row').getByTestId('composer-model-chip')).toBeVisible();
+    await expect(page.getByTestId('panel-model-row')).toHaveCount(0);
   });
 
   test('composer grows to the six-line cap and an empty face keeps the base track (#860)', async ({

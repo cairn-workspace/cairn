@@ -1,9 +1,12 @@
 import { expect, type Locator, test } from '@playwright/test';
-import { mockLive } from './chief-home-mock';
+import { mockLive, teamProvider } from './chief-home-mock';
 
+
+const providerNamed = (menu: Locator, provider: string) =>
+  menu.getByTestId('model-provider').filter({ has: menu.page().getByText(provider, { exact: true }) });
 
 async function modelRow(menu: Locator, provider: string, model: string) {
-  await menu.getByTestId('model-provider').filter({ hasText: provider }).click();
+  await providerNamed(menu, provider).click();
   const fold = menu.getByTestId('model-fold');
   if ((await fold.count()) > 0 && (await fold.getAttribute('aria-expanded')) === 'false')
     await fold.click();
@@ -68,7 +71,7 @@ test('V6: add actions match their region tier, and a set Coordinator row carries
   await expect(coordinator).not.toContainText('和你对话');
 });
 
-test('the model menu groups by runtime and greys nothing, not for the Coordinator and not for a runtime no Runner has turned on', async ({
+test('the model menu groups by Settings provider and greys nothing, not for the Coordinator and not for a runtime no Runner has turned on', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
@@ -78,9 +81,9 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
     .locator('.routing-rule-model-select')
     .click();
   const coordinatorMenu = page.locator('.routing-rule-model-menu:visible');
-  await expect(coordinatorMenu.getByText('Claude Code', { exact: true })).toBeVisible();
-  await expect(coordinatorMenu.getByText('Claude Code（Coordinator 用不了）')).toHaveCount(0);
-  await expect(await modelRow(coordinatorMenu, 'Claude Code', 'claude-haiku-4-5')).not.toHaveAttribute(
+  await expect(providerNamed(coordinatorMenu, 'Claude')).toBeVisible();
+  await expect(coordinatorMenu).not.toContainText('用不了');
+  await expect(await modelRow(coordinatorMenu, 'Claude', 'claude-haiku-4-5')).not.toHaveAttribute(
     'aria-disabled',
     'true',
   );
@@ -96,8 +99,8 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
     .locator('#route-coordinator .routing-rule-model-select')
     .click();
   const piOnly = page.locator('.routing-rule-model-menu');
-  await expect(piOnly.getByText('Claude Code', { exact: true })).toBeVisible();
-  await expect(await modelRow(piOnly, 'Claude Code', 'claude-haiku-4-5')).not.toHaveAttribute(
+  await expect(providerNamed(piOnly, 'Claude')).toBeVisible();
+  await expect(await modelRow(piOnly, 'Claude', 'claude-haiku-4-5')).not.toHaveAttribute(
     'aria-disabled',
     'true',
   );
@@ -213,6 +216,8 @@ test('adding, tuning and removing a frequently used model saves the whole list',
       return json({ models });
     }
     if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/providers')
+      return json({ presets: [], providers: [teamProvider('relay', 'domestic-proxy')] });
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
@@ -313,7 +318,7 @@ test('a stored Devin model shows available and the picker offers the Devin group
   await page.keyboard.press('Escape');
   await card.getByTestId('frequent-models-add').click();
   const menu = page.getByTestId('frequent-models-add-picker');
-  await expect(menu.getByText('Devin', { exact: true })).toBeVisible();
+  await expect(providerNamed(menu, 'Devin')).toBeVisible();
   await (await modelRow(menu, 'Devin', 'SWE-2 Flash')).click();
   await expect
     .poll(() => puts.at(-1))
@@ -363,6 +368,8 @@ test('frequently used models support mouse drag and keyboard reordering with per
       return json({ models });
     }
     if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/providers')
+      return json({ presets: [], providers: [teamProvider('relay', 'domestic-proxy')] });
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
@@ -462,6 +469,8 @@ test('C24: post-drop 500ms rAF frames have zero snap-back bounce on frequent-mod
       return json({ models });
     }
     if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/providers')
+      return json({ presets: [], providers: [teamProvider('relay', 'domestic-proxy')] });
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
@@ -857,7 +866,7 @@ const SOURCE_DEVIN = {
   models: [{ id: 'swe-2-1-medium', name: 'SWE-2.1' }],
 };
 
-test('import by provider lists only configured providers with addable models, deduplicates on PUT, supports import all and undo, and rolls back on failure', async ({
+test('import by provider lists the Settings providers, counts only addable models, deduplicates on PUT, supports import all and undo, and rolls back on failure', async ({
   page,
 }) => {
   type TopModelItem = { provider: string; modelId: string; thinkingLevel: string | null };
@@ -882,6 +891,16 @@ test('import by provider lists only configured providers with addable models, de
       return json({ models, updatedAt: puts.length + 1 });
     }
     if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/providers')
+      return json({
+        presets: [],
+        providers: [
+          teamProvider('relay', 'Domestic Proxy'),
+          teamProvider('already-full', 'Already Full Provider'),
+          teamProvider('empty-provider', 'Empty Provider'),
+          teamProvider('unconfigured', 'Unconfigured Provider'),
+        ],
+      });
     if (path === '/api/teams/t1/model-sources') {
       return json({
         sources: [
@@ -967,16 +986,18 @@ test('import by provider lists only configured providers with addable models, de
   const importAll = menu.getByTestId('frequent-models-import-all');
   await expect(importAll).toContainText('全部添加');
   await expect(importAll).toContainText('3 个模型');
-  await expect(menu.getByTestId('model-provider')).toHaveText([/Domestic Proxy\s*1/, /Devin\s*2/]);
-  for (const hidden of [
+  await expect(menu.getByTestId('model-provider')).toHaveText([
+    'Claude',
+    'Codex',
+    /^Devin\s*2$/,
+    'OpenCode',
+    'Antigravity',
+    'CodeBuddy',
+    /^Domestic Proxy\s*1$/,
     'Already Full Provider',
     'Empty Provider',
     'Unconfigured Provider',
-    'Claude Code',
-    'Antigravity',
-  ]) {
-    await expect(menu).not.toContainText(hidden);
-  }
+  ]);
 
   await menu.getByTestId('model-provider').filter({ hasText: 'Devin' }).click();
   await expect(menu.getByTestId('model-provider-action')).toHaveText('全部添加（2 个）');

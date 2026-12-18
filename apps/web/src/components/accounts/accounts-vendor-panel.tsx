@@ -24,6 +24,7 @@ import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
+import type { VendorListing } from '../../resources/listed-providers.js';
 import { settingsHref } from '../../settings/settings-href.js';
 import { EmptyState } from '../empty-state.js';
 import {
@@ -119,12 +120,11 @@ function vendorSummary(rows: { host: AccountHost; slot: MachineVendorAccounts }[
 }
 
 export function accountVendorItem(
-  vendor: AccountVendor,
+  { vendor, key, name, Mark }: VendorListing,
   { hosts, runnerCount }: Pick<AccountHosts, 'hosts' | 'runnerCount'>,
   t: TFunc,
   clock: (ts: number) => string,
 ): ProviderItem {
-  const { name, Mark } = VENDOR_MARKS[vendor];
   const rows = vendorHosts(hosts, vendor);
   let attention: string | null = null;
   let worst: number | null = null;
@@ -154,7 +154,7 @@ export function accountVendorItem(
         : t('尚未在执行机上安装')
       : vendorSummary(rows, t).join(' · '));
   return {
-    id: `account:${vendor}`,
+    id: key,
     name,
     secondary,
     Mark,

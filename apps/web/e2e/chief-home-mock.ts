@@ -83,7 +83,13 @@ export const PROJECT = {
 };
 
 export const READY_MACHINE = { id: 'm-ready', name: 'omarchy', online: true };
-export const READY_PROVIDER = { id: 'p-ready', providerId: 'r3-gw', label: 'r3-gw', models: [] };
+export const teamProvider = (providerId: string, label: string) => ({
+  id: `p-${providerId}`,
+  providerId,
+  label,
+  models: [],
+});
+export const READY_PROVIDER = { ...teamProvider('r3-gw', 'r3-gw'), id: 'p-ready' };
 
 export const toolRow = (id: string, name: string, args: unknown, at: number) => ({
   id,

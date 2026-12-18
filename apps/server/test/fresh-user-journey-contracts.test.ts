@@ -14,11 +14,11 @@ describe('fresh-user packaged browser journey contracts (s164)', () => {
     expect(readJourney('projects-and-settings.mjs')).not.toContain("repoKind: 'hosted'");
   });
 
-  it('opens the Advanced drawer tab before locating composer-model-chip', () => {
+  it('finds the conversation model on the composer pill, not in the Advanced drawer tab', () => {
     for (const file of ['coordinator-chat.mjs', 'conversation-model.mjs']) {
       const src = readJourney(file);
-      expect(src).toContain('drawer-tab-advanced');
-      expect(src).toContain("window.getByTestId('composer-model-chip')");
+      expect(src).not.toContain('drawer-tab-advanced');
+      expect(src).toContain("window.getByTestId('composer-model-pill')");
     }
   });
 

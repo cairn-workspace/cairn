@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive } from './chief-home-mock';
+import { mockLive, teamProvider } from './chief-home-mock';
 
 const PROXY = ['MiniMax-M3', 'glm-5.3', 'grok-4.3-fast', 'claude-opus-4-8', 'claude-sonnet-5'];
 const CLAUDE = [
@@ -20,6 +20,11 @@ async function open(page: Page, patches: unknown[]) {
     if (path === '/api/teams/t1/routing-settings')
       return json({ rules: rule === null ? [] : [rule], policies: [] });
     if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/providers')
+      return json({
+        presets: [],
+        providers: [teamProvider('proxy', 'domestic-proxy'), teamProvider('dclaude', 'domestic-claude')],
+      });
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
@@ -75,7 +80,10 @@ test('C19: a long model list opens on its search, which lists matches from every
   const menu = page.locator('.routing-rule-model-menu');
   await expect(menu.getByTestId('model-search')).toBeFocused();
   const rows = menu.getByTestId('model-option');
-  await expect(menu.getByTestId('model-provider')).toHaveText([/domestic-proxy\s*5/, /domestic-claude\s*8/]);
+  await expect(menu.locator('[data-provider-key^="provider:"]')).toHaveText([
+    /domestic-proxy\s*5/,
+    /domestic-claude\s*8/,
+  ]);
   await expect(rows).toHaveCount(5);
 
   await page.keyboard.type('opus48');

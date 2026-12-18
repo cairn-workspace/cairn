@@ -56,6 +56,9 @@ const upstream = {
   'claude-code': 'f07191f621ae8afaa381654688daa120d88baccc67a2a7517f9680dbc669e292',
   devin: '1f476608b84c2bab6084c760ad497f1bed6f1f9227d54ed52e54b47c19069be3',
   antigravity: 'adb0c2ccb62a2d52702c79243c00f69aa6ceb7e62d69e3b87165095e9505b938',
+  hunyuan: '1f72acbe80d7a6d4b80f90e0f92be1e569a69de35671287a9ca523d4f2eb1c19',
+  stepfun: '76ea1fde4ed805006ef655fa3f360fe1783a8ec2117eca382035139d00af634a',
+  longcat: '089f4d84383982e120d8c40f49b4dca7cae3f880cf51f41ea47b9dd51264135c',
 } as const;
 
 describe('LobeHub mono icon provenance', () => {

@@ -12,6 +12,7 @@ import {
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
+import { vendorListing } from '../src/resources/listed-providers.js';
 
 const zhT: TFunc = (key, vars) => translate('zh', {}, key, vars);
 const NOW = Date.UTC(2026, 11, 18, 4, 0);
@@ -126,7 +127,7 @@ describe('a subscription account signed in on several runners', () => {
     expect(text(row)).not.toContain('tw-dev');
     expect(text(row)).not.toContain('MacBook');
     expect(
-      accountVendorItem('codex', { hosts: ownerHosts(), runnerCount: 2 }, zhT, () => '').secondary,
+      accountVendorItem(vendorListing('codex'), { hosts: ownerHosts(), runnerCount: 2 }, zhT, () => '').secondary,
     ).toBe('2 台执行机 · 1 个账号');
   });
 

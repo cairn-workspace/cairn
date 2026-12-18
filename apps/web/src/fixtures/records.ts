@@ -358,6 +358,7 @@ export interface ResourcesContent {
   machines: MachineRow[];
   providerSources: ModelSource[];
   providers?: ProviderRecord[];
+  providerOrder?: readonly string[];
   memories?: MemoryRecord[];
   secrets?: SecretListEntry[];
   accounts?: AccountsContent;

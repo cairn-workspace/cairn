@@ -5,7 +5,7 @@ import { toModelOptions } from '../api/mappers.js';
 import { suggestAvailableModel } from '../api/model-routing.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { ModelBrowser } from '../components/model-browser.js';
-import { browserProviders, staleRowState } from '../components/model-browser-data.js';
+import { staleRowState } from '../components/model-browser-data.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
 import { ModelPickerPopup } from '../components/model-picker-popup.js';
@@ -358,7 +358,7 @@ export function FrequentModelsCard({
         >
           {({ nav, sheet, close }) => (
             <ModelBrowser
-              providers={browserProviders({ options: addable, rowState: staleRowState(t) })}
+              catalog={{ options: addable, rowState: staleRowState(t) }}
               nav={nav}
               sheet={sheet}
               label={t('添加模型')}

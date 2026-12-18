@@ -96,8 +96,7 @@ const FIRST = [
   ['选择器', 'composer-plus', '输入框 + 菜单', '/app?scenario=home-c', MENU, async (p) => { await click(tid(p, 'composer-plus')); }],
   // Below 640px the meter is a line in the + menu (composer-plus), with no popover of its own.
   ['选择器', 'context-meter', '上下文用量浮层', '/app?scenario=chief-draft', POP, async (p) => { await click(tid(p, 'composer-context-meter')); }, { variants: ['1440-light', '1440-dark'] }],
-  // Below 640px the same row opens the model sheet (model-sheet).
-  ['选择器', 'model-chip', '模型选择浮层（抽屉 · 高级 › 模型）', '/app?scenario=home-c-models', POP, async (p) => { await openAdvanced(p); await click(p.getByTestId('panel-model-row').locator('button').first()); }, { variants: ['1440-light', '1440-dark'] }],
+  ['选择器', 'model-chip', '模型选择浮层（输入栏 · 模型胶囊）', '/app?scenario=home-c-models', POP, async (p) => { await click(tid(p, 'composer-model-pill')); }, { variants: ['1440-light', '1440-dark'] }],
   ['选择器', 'icon-picker', '图标选择器', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, POP, async (p) => { await click(p.getByTestId('advanced-list').getByText('图标')); }],
   ['选择器', 'group-menu', '移到分组菜单', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, MENU, async (p) => { await click(tid(p, 'advanced-row-group')); }],
   ['选择器', 'task-menu', '任务行菜单', '/app?scenario=home-c&pane=tasks', MENU, async (p) => { await click(tid(p, 'task-row-menu-button')); }],

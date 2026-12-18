@@ -17,7 +17,7 @@ import {
   useAccountHosts,
   useAccountSwitchSettings,
 } from '../../api/runner-accounts.js';
-import { chosenRef, conversationProviders, modelNameOf } from '../../chief/model-pane-data.js';
+import { chosenRef, conversationCatalog, modelNameOf } from '../../chief/model-pane-data.js';
 import { PaneFooter } from '../../chief/model-pane-footer.js';
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -233,7 +233,7 @@ export function SwitchModelAction({ model }: { model: ModelControl | null }) {
       >
         <ModelBrowser
           key={loading ? 'loading' : 'ready'}
-          providers={conversationProviders({
+          catalog={conversationCatalog({
             model: currentModel,
             options,
             favorites,

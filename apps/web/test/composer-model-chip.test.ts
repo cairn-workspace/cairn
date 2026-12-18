@@ -1,13 +1,15 @@
-import type { ConversationModel, TopModel } from '@cairn/shared';
+import type { ConversationModel, ProviderRecord, TopModel } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
 import {
-  conversationProviders,
+  conversationCatalog,
   modelNameOf,
   needsModelSource,
 } from '../src/chief/model-pane-data.js';
+import { browserProviders } from '../src/components/model-browser-data.js';
 import type { ModelOption } from '../src/fixtures/records.js';
 import { translate } from '../src/i18n/translate.js';
+import { teamListing } from '../src/resources/listed-providers.js';
 
 const t = (source: string, vars?: Record<string, string | number>) =>
   translate('zh', {}, source, vars);
@@ -43,8 +45,28 @@ const model = (overrides: Partial<ConversationModel> = {}): ConversationModel =>
   ...overrides,
 });
 
+const relay = (providerId: string, label: string): ProviderRecord => ({
+  kind: 'custom',
+  id: providerId,
+  providerId,
+  label,
+  baseUrl: 'https://relay.example.invalid/v1',
+  api: 'openai-completions',
+  authHeader: true,
+  compat: { supportsDeveloperRole: false },
+  models: [],
+  createdBy: 'u-test',
+  createdAt: NOW,
+  updatedAt: NOW,
+});
+
+const LISTED = [teamListing(relay('relay-a', 'Relay A')), teamListing(relay('relay-b', 'Relay B'))];
+
 const panes = (m: ConversationModel, favorites: readonly TopModel[] = FAVORITES) =>
-  conversationProviders({ model: m, options: OPTIONS, favorites, t, now: NOW });
+  browserProviders({
+    ...conversationCatalog({ model: m, options: OPTIONS, favorites, t, now: NOW }),
+    listed: LISTED,
+  });
 
 test('each provider lists its favourite models first and folds the rest behind one row', () => {
   expect(
@@ -155,12 +177,15 @@ test('a runtime a runner reports but nobody added in providers offers no model',
 
 test('a favourite whose provider is no longer added is not listed', () => {
   expect(
-    conversationProviders({
-      model: model(),
-      options: OPTIONS.filter((o) => o.provider === 'relay-a'),
-      favorites: FAVORITES,
-      t,
-      now: NOW,
+    browserProviders({
+      ...conversationCatalog({
+        model: model(),
+        options: OPTIONS.filter((o) => o.provider === 'relay-a'),
+        favorites: FAVORITES,
+        t,
+        now: NOW,
+      }),
+      listed: LISTED.slice(0, 1),
     }).map((provider) => [provider.label, provider.shown.map((row) => row.label)]),
   ).toEqual([['Relay A', ['Kimi K3']]]);
 });

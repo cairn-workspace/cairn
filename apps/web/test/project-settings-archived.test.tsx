@@ -37,7 +37,8 @@ vi.mock('../src/components/ui/alert-dialog-shell.js', () => ({
   AlertDialogActions: () => null,
 }));
 
-vi.mock('../src/components/filter-picker.js', () => ({
+vi.mock('../src/components/filter-picker.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/filter-picker.js')>()),
   FilterPicker: ({
     disabled,
     triggerTestId,

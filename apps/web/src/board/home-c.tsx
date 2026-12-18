@@ -24,8 +24,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useModelCatalog, useThreadModelControl } from '../api/conversation-model.js';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import { useApiMutations, useArchivedTodos, useMemories, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
@@ -41,7 +40,6 @@ import {
   useCoordinatorIcon,
 } from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
-import { useComposerModel } from '../chief/composer-model-chip.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { memoriesByLayer } from '../chief/memory-list.js';
@@ -55,7 +53,6 @@ const preloadMemoryPanel = () => {
   void MemoryPanel.preload();
 };
 
-import { needsModelSource } from '../chief/model-pane-data.js';
 import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
@@ -1310,28 +1307,7 @@ export const HomeC = memo(function HomeC({
     (activePane === null ? null : drawerSectionOf(activePane)) ?? 'tasks';
   const isArtifactPane = activePane === 'artifact' && activeFile !== null;
   const drawerOpenForTabs = sidePanelVisible && !isArtifactPane;
-  const showAdvancedModelRow = drawerOpenForTabs && drawerSection === 'advanced';
   const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
-  const modelCatalog = useModelCatalog(showAdvancedModelRow);
-  const drawerModelControl = useThreadModelControl(chiefThreadId, modelsBlocked);
-  const drawerModelParts = useComposerModel(
-    showAdvancedModelRow ? drawerModelControl : null,
-    narrow,
-    {
-      row: { label: t('模型'), className: DRAWER_ROW },
-    },
-  );
-  // The 模型 row is a value row while this conversation has a model to pick. With no model source connected it goes
-  // to Settings → 模型 and says so; while the conversation and its model load, the row holds its place (A4, C34).
-  const modelSourceMissing =
-    modelsBlocked || (modelCatalog.ready && modelCatalog.options.length === 0);
-  const modelPickable =
-    drawerModelControl !== null &&
-    !needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
-  const modelLoadingSkeleton = useDelayedLoading(
-    showAdvancedModelRow && !modelPickable && !modelSourceMissing,
-  );
-
   const [visitedDrawerSections, setVisitedDrawerSections] = useState<DrawerSection[]>(() =>
     drawerOpenForTabs ? [drawerSection] : [],
   );
@@ -1372,38 +1348,6 @@ export const HomeC = memo(function HomeC({
     }
     openSidePane(nextPane);
   };
-
-  const modelRow = showAdvancedModelRow ? (
-    modelPickable ? (
-      <div data-testid="panel-model-row" className="contents">
-        {drawerModelParts.chip}
-      </div>
-    ) : modelSourceMissing ? (
-      <Link
-        to={settingsHref('routing')}
-        data-slot="drawer-row"
-        data-testid="panel-model-row"
-        className={DRAWER_ROW}
-      >
-        <span>{t('模型')}</span>
-        <span className={ROW_TAIL}>
-          <span>{t('接入模型来源')}</span>
-          <NavChevron />
-        </span>
-      </Link>
-    ) : (
-      <div
-        data-testid="panel-model-row"
-        aria-busy="true"
-        className={cn(DRAWER_ROW, 'cursor-default')}
-      >
-        <span>{t('模型')}</span>
-        {modelLoadingSkeleton && (
-          <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
-        )}
-      </div>
-    )
-  ) : null;
 
   const tasksBodyNode =
     drawerOpenForTabs && visitedDrawerSections.includes('tasks') ? (
@@ -1686,7 +1630,6 @@ export const HomeC = memo(function HomeC({
             {/* One list in three groups under the Details tab's section labels (owner pick 12-11): rows on the sheet,
               no card and no rule. */}
             <AdvancedGroup id="identity" label={projectId === null ? t('这个对话') : t('这个项目')}>
-              {modelRow}
               <ProjectIconPicker
                 row
                 icon={projectId === null ? coordinatorIcon : activeProjectIcon}

@@ -71,25 +71,17 @@ export default async function conversationModel({ window, mode, evidenceDir }) {
     await send(window, `model pick first ${Date.now() % 100000}`);
     await window.getByText('answered by journey-model').first().waitFor({ timeout: 60_000 });
 
-    const toggle = window.getByTestId('drawer-toggle');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-      await toggle.click();
-    }
-    await window.getByTestId('drawer-tab-advanced').click();
-    const chip = window.getByTestId('composer-model-chip');
-    await chip.waitFor({ timeout: 30_000 });
-    assert.match(await chip.innerText(), /journey-model\b/, 'chip did not name the default model');
-    await chip.click();
+    const pill = window.getByTestId('composer-model-pill');
+    await pill.waitFor({ timeout: 30_000 });
+    assert.match(await pill.innerText(), /journey-model\b/, 'pill did not name the default model');
+    await pill.click();
     const picker = window.getByTestId('composer-model-picker');
     await picker.waitFor({ timeout: 15_000 });
-    await picker
-      .getByTestId('composer-model-option')
-      .filter({ hasText: 'journey-model-b' })
-      .click();
+    await picker.getByTestId('model-option').filter({ hasText: 'journey-model-b' }).click();
     await window.waitForFunction(
       () =>
         document
-          .querySelector('[data-testid="composer-model-chip"]')
+          .querySelector('[data-testid="composer-model-pill"]')
           ?.textContent?.includes('journey-model-b'),
       undefined,
       { timeout: 15_000 },

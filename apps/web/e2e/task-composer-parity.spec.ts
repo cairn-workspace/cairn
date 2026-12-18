@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { AGENT, mockLive, sessionRecordsBody, TASK, THREAD } from './chief-home-mock';
+import { AGENT, mockLive, sessionRecordsBody, TASK, teamProvider, THREAD } from './chief-home-mock';
 
 // A task's conversation in the drawer and the Coordinator's conversation share one composer: the same + menu, context
 // meter, @ mentions, attachments, Esc to stop and model picker, fed by the task's own stream (its `usage` context) and
@@ -156,6 +156,8 @@ async function mount(page: Page): Promise<TaskServer> {
       return json({ uploadUrl: '/api/uploads', grant: 'grant-1', key: 't1/att-1.png', attachmentId: 'att-1' });
     if (path === '/api/uploads/upload' && method === 'POST') return json({ id: 'att-1', key: 't1/att-1.png', sizeBytes: 1 });
     if (path === '/api/teams/t1/model-sources') return json({ sources: SOURCES });
+    if (path === '/api/teams/t1/providers')
+      return json({ presets: [], providers: [teamProvider(RUNNING_MODEL.provider, 'Anthropic Ultra')] });
     if (path === '/api/teams/t1/top-models')
       return json({
         models: [

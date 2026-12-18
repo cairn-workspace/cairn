@@ -121,7 +121,8 @@ test('a stored Claude Sonnet 5.5 row resolves against the live model sources', a
   const row = await frequentRow(page, 'Claude Sonnet 5.5');
   await expect(row).not.toHaveAttribute('data-unavailable', '');
   await expect(row).not.toContainText('不可用');
-  await expect(row).toContainText('Claude Code');
+  await expect(row).toContainText(/Claude Sonnet 5\.5\s*Claude/);
+  await expect(row).not.toContainText('Claude Code');
 
   const icon = row.getByTestId('frequent-model-mark').locator('svg');
   await expect(icon).toHaveAttribute('viewBox', LOBEHUB_MONO.claude.viewBox);

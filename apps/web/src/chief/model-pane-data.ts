@@ -1,10 +1,6 @@
 import type { ConversationModel, ModelRef, TopModel } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
-import {
-  type BrowserProvider,
-  browserProviders,
-  staleRowState,
-} from '../components/model-browser-data.js';
+import { type BrowserCatalog, staleRowState } from '../components/model-browser-data.js';
 import { modelNameFor } from '../components/model-name.js';
 import { modelGroupName } from '../components/model-select-core.js';
 import type { ModelOption } from '../fixtures/records.js';
@@ -54,20 +50,21 @@ export function modelNameOf(
   return twin ? `${name} · ${modelGroupName(option)}` : name;
 }
 
-export function conversationProviders(input: {
+export function conversationCatalog(input: {
   model: ConversationModel;
   options: readonly ModelOption[];
   favorites: readonly TopModel[];
   t: TFunc;
   now: number;
-}): BrowserProvider[] {
+}): BrowserCatalog {
   const { model, t } = input;
   const reason = outReason(model, t, input.now);
   const stale = staleRowState(t);
-  return browserProviders({
+  return {
     options: input.options,
     pinned: input.favorites,
     current: model.choice,
+    inUse: model.next,
     rowState: (option) => {
       if (isOut(model, option))
         return {
@@ -82,7 +79,7 @@ export function conversationProviders(input: {
         note: sameRef(model.projectDefault, option) ? t('项目默认') : null,
       };
     },
-  });
+  };
 }
 
 export function chosenRef(option: ModelOption, favorites: readonly TopModel[]): TopModel {

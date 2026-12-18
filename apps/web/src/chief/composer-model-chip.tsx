@@ -14,7 +14,7 @@ import { useI18n } from '../i18n/provider.js';
 import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
 import {
   chosenRef,
-  conversationProviders,
+  conversationCatalog,
   isOut,
   modelNameOf,
   needsModelSource,
@@ -31,18 +31,16 @@ const HEAD_MODEL_BTN_CLS =
 
 type MarkMode = false | true | 'compact';
 
-// The picker opens from a labelled value row (the drawer's 高级 → 模型) or the model's mark alone (a task's head) as a
-// popover beside it, or on a phone as the bottom sheet, from that row or from the composer's + menu.
 type PickerFace =
-  | { sheet: true; row: ModelRow | null; mark: MarkMode; pill?: false }
-  | { sheet: false; row: ModelRow | null; mark: MarkMode; pill?: boolean };
+  | { sheet: true; mark: MarkMode; pill?: false }
+  | { sheet: false; mark: MarkMode; pill?: boolean };
 
 function ModelPicker({
   control,
   model,
   open,
   onOpenChange,
-  face: { sheet, row, mark, pill = false },
+  face: { sheet, mark, pill = false },
 }: {
   control: ModelControl;
   model: ConversationModel;
@@ -77,7 +75,7 @@ function ModelPicker({
     <>
       <ModelBrowser
         key={loading ? 'loading' : 'ready'}
-        providers={conversationProviders({ model, options, favorites, t, now: Date.now() })}
+        catalog={conversationCatalog({ model, options, favorites, t, now: Date.now() })}
         nav={nav}
         label={t('模型')}
         loading={loading}
@@ -98,42 +96,6 @@ function ModelPicker({
         }}
       />
       <PaneFooter onLeave={() => change(false)} />
-    </>
-  );
-  const value = (
-    <>
-      {outNow && (
-        <span
-          data-testid="composer-model-out"
-          className="size-1.5 flex-none rounded-full bg-(--waiting-ink)"
-        >
-          <span className="sr-only">{outReason(model, t, Date.now())}</span>
-        </span>
-      )}
-      {modelMark('size-4')}
-      <span className="min-w-0 truncate">{name}</span>
-      {model.fromNextTurn && (
-        <span
-          data-testid="composer-model-next-turn"
-          className="flex-none rounded-(--radius-tile) bg-(--menu-hover) px-1.5 text-caption"
-        >
-          {t('下一轮起')}
-        </span>
-      )}
-    </>
-  );
-  // A value row: the whole row opens the picker; its value ends in the up/down chevron every value row carries.
-  const rowFace = (row: ModelRow) => (
-    <>
-      <span className="flex-none">{row.label}</span>
-      <span className="flex min-w-0 items-center gap-1.5 text-content-secondary">
-        {value}
-        <ChevronsUpDown
-          aria-hidden
-          className="size-4 flex-none text-content-faint"
-          strokeWidth={1.75}
-        />
-      </span>
     </>
   );
   const chipFace = (
@@ -169,16 +131,7 @@ function ModelPicker({
   if (sheet) {
     return (
       <Dialog open={open} onOpenChange={change}>
-        {row !== null ? (
-          <DialogTrigger
-            data-slot="drawer-row"
-            data-testid="composer-model-chip"
-            aria-label={label}
-            className={row.className}
-          >
-            {rowFace(row)}
-          </DialogTrigger>
-        ) : mark !== false ? (
+        {mark !== false ? (
           <DialogTrigger
             data-testid="composer-model-chip"
             aria-label={label}
@@ -199,7 +152,6 @@ function ModelPicker({
       </Dialog>
     );
   }
-  // With no row the trigger is the model's mark, named by its tooltip (C4).
   const trigger = pill ? (
     <PopoverTrigger
       data-testid="composer-model-pill"
@@ -232,7 +184,7 @@ function ModelPicker({
         </span>
       )}
     </PopoverTrigger>
-  ) : row === null ? (
+  ) : (
     <IconTooltip
       label={label}
       side="bottom"
@@ -245,15 +197,6 @@ function ModelPicker({
     >
       {chipFace}
     </IconTooltip>
-  ) : (
-    <PopoverTrigger
-      data-slot="drawer-row"
-      data-testid="composer-model-chip"
-      aria-label={label}
-      className={row.className}
-    >
-      {rowFace(row)}
-    </PopoverTrigger>
   );
   return (
     <Popover open={open} onOpenChange={change}>
@@ -273,32 +216,17 @@ function ModelPicker({
   );
 }
 
-/** A labelled list row the picker's trigger fills instead of the chip: the row's label and its row classes. */
-export interface ModelRow {
-  label: string;
-  className: string;
-}
-
-/**
- * The model picker for `control`: `row` draws its trigger as a labelled value row, `mark` as the model's mark alone; on
- * a phone the picker is the bottom sheet, opened from that row or from the + menu's 模型 row (`menuRow`).
- */
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  {
-    row = null,
-    mark = false,
-    pill = false,
-  }: { row?: ModelRow | null; mark?: MarkMode; pill?: boolean } = {},
+  { mark = false, pill = false }: { mark?: MarkMode; pill?: boolean } = {},
 ): { chip: ReactNode; menuRow: ReactNode; open: boolean } {
   const { t } = useI18n();
-  const needsCatalog = control !== null && (narrow || row !== null || mark !== false || pill);
+  const needsCatalog = control !== null && (narrow || mark !== false || pill);
   const { options, ready } = useModelCatalog(needsCatalog);
   const [open, setOpen] = useState(false);
   if (control === null) return { chip: null, menuRow: null, open: false };
   const model = control.model;
-  // With no model to pick, the caller's own row says where to connect one (home-c's 模型 row links to Settings).
   if (needsModelSource(control, options, ready) || model === null)
     return { chip: null, menuRow: null, open: false };
   const picker = (face: PickerFace) => (
@@ -306,13 +234,12 @@ export function useComposerModel(
   );
   if (!narrow)
     return {
-      chip:
-        row === null && mark === false && !pill ? null : picker({ sheet: false, row, mark, pill }),
+      chip: mark === false && !pill ? null : picker({ sheet: false, mark, pill }),
       menuRow: null,
       open,
     };
   return {
-    chip: picker({ sheet: true, row, mark }),
+    chip: picker({ sheet: true, mark }),
     menuRow: (
       <KeyedMenuItem
         shortcut="M"

@@ -45,6 +45,7 @@ import {
   undoImportedModels,
 } from './frequent-models-card.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
+import { listedKeyOf, useListedProviders } from './listed-providers.js';
 import { RoleRoutingMatrix } from './role-routing-matrix.js';
 import { RuleIssueNotices } from './rule-issue-notices.js';
 import type { useRuleFix } from './rule-repair.js';
@@ -396,7 +397,10 @@ export function ModelRulesSection({
     ? (modelSourcesQ.data?.sources ?? [])
     : (fixture.resources?.providerSources ?? []);
   const options = toModelOptions(sources);
-  const importOptions = toConfiguredImportOptions(sources);
+  const listed = useListedProviders().providers;
+  const importOptions = toConfiguredImportOptions(sources).filter(
+    (option) => listedKeyOf(option, listed) !== null,
+  );
   const { hash } = useLocation();
   const loaded = !live || settingsQ.data !== undefined;
   const issueCount = settings.ruleIssues?.length ?? 0;

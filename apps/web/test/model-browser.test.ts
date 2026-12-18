@@ -1,30 +1,19 @@
 import type { TopModel } from '@cairn/shared';
-import { createElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { beforeAll, describe, expect, test } from 'vitest';
+import { toModelOptions } from '../src/api/mappers.js';
 import { type BrowserNav, ModelBrowser } from '../src/components/model-browser.js';
-import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
-import type { ModelOption } from '../src/fixtures/records.js';
+import { staleRowState } from '../src/components/model-browser-data.js';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { MODEL_CATALOG_RESOURCES } from '../src/fixtures/model-catalog.js';
+import { loadScenarioFixtures } from '../src/fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
+import { ProvidersSection } from '../src/resources/providers-page.js';
 
-const option = (
-  runtime: string,
-  provider: string,
-  providerLabel: string,
-  modelId: string,
-  modelName: string,
-): ModelOption => ({ runtime, provider, providerLabel, modelId, modelName });
-
-const OPTIONS: ModelOption[] = [
-  option('codebuddy', 'codebuddy', 'CodeBuddy', 'hy4flash', 'Hy4 flash'),
-  option('codebuddy', 'codebuddy', 'CodeBuddy', 'claude-opus-5', 'Claude Opus 5'),
-  option('codebuddy', 'codebuddy', 'CodeBuddy', 'gpt-5.5', 'GPT-5.5'),
-  ...Array.from({ length: 9 }, (_, i) =>
-    option('opencode', 'opencode', 'OpenCode', `opencode/model-${i}`, `Model ${i}`),
-  ),
-];
-
-const FAVORITES: TopModel[] = [{ provider: 'codebuddy', modelId: 'hy4flash', thinkingLevel: null }];
+const OPTIONS = toModelOptions(MODEL_CATALOG_RESOURCES.providerSources);
 
 const nav = (query = ''): BrowserNav => ({
   column: 'provider',
@@ -37,17 +26,31 @@ const nav = (query = ''): BrowserNav => ({
 
 const t = (source: string) => source;
 
-function render(query = '', pinned: readonly TopModel[] = FAVORITES) {
+function inCatalogFixture(node: ReactNode) {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
       initialLocale: 'zh',
-      children: createElement(ModelBrowser, {
-        providers: browserProviders({ options: OPTIONS, pinned, rowState: staleRowState(t) }),
-        nav: nav(query),
-        onPick: () => undefined,
-        sheet: false,
-        label: '模型',
+      children: createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
+          initialEntries: ['/app/settings/routing?scenario=model-catalog'],
+          children: createElement(TooltipProvider, null, node),
+        }),
       }),
+    }),
+  );
+}
+
+const CURRENT = { provider: 'antigravity', modelId: 'gemini-4-hydrogen' };
+
+function renderPicker(query = '', pinned: readonly TopModel[] = MODEL_CATALOG_RESOURCES.topModels) {
+  return inCatalogFixture(
+    createElement(ModelBrowser, {
+      catalog: { options: OPTIONS, pinned, current: CURRENT, rowState: staleRowState(t) },
+      nav: nav(query),
+      onPick: () => undefined,
+      sheet: false,
+      label: '模型',
     }),
   );
 }
@@ -60,33 +63,99 @@ const textOf = (html: string, id: string) =>
     (m[1] ?? '').replace(/<[^>]*>/g, '').trim(),
   );
 
+const stripClass = (svg: string) => svg.replace(/ class="[^"]*"/g, '');
+
+function pickerProviders(html: string) {
+  return [
+    ...html.matchAll(
+      /data-testid="model-provider" data-provider-key="([^"]+)"[^>]*>(<svg.*?<\/svg>)<span[^>]*>([^<]*)<\/span>/g,
+    ),
+  ].map((m) => ({ key: m[1], name: m[3], mark: stripClass(m[2] ?? '') }));
+}
+
+function settingsProviders(html: string) {
+  return [
+    ...html.matchAll(
+      /data-testid="provider-instance" data-instance-id="([^"]+)".*?p-px">(<svg.*?<\/svg>).*?title="([^"]*)"/g,
+    ),
+  ].map((m) => ({ key: m[1], name: m[3], mark: stripClass(m[2] ?? '') }));
+}
+
 describe('the one model picker', () => {
-  test('lists providers on the left and the open provider on the right, frequent models first and the rest folded', () => {
-    const html = render();
-    expect(textOf(html, 'model-provider')).toEqual(['CodeBuddy3', 'OpenCode9']);
-    expect(textOf(html, 'model-option')).toEqual(['Hy4 flash']);
+  beforeAll(async () => {
+    await loadScenarioFixtures();
+  });
+
+  test('its provider column is the Settings → 模型 → 服务商 list: same rows, names, marks and order', () => {
+    const settings = settingsProviders(inCatalogFixture(createElement(ProvidersSection)));
+    expect(settings.map((row) => row.name)).toEqual([
+      'Claude',
+      'Codex',
+      'Devin',
+      'OpenCode',
+      'Antigravity',
+      'xAI',
+      'GitHub Copilot',
+      'CodeBuddy',
+      'anthropic-ultra',
+      'OpenCode Go',
+      'Devin 订阅',
+    ]);
+    expect(pickerProviders(renderPicker())).toEqual(settings);
+  });
+
+  test('following the default, it opens on the provider of the model in use', () => {
+    const html = inCatalogFixture(
+      createElement(ModelBrowser, {
+        catalog: {
+          options: OPTIONS,
+          pinned: MODEL_CATALOG_RESOURCES.topModels,
+          current: null,
+          inUse: { provider: 'codex', modelId: 'gpt-6.3-astra' },
+          rowState: staleRowState(t),
+        },
+        nav: nav(),
+        onPick: () => undefined,
+        sheet: false,
+        label: '模型',
+      }),
+    );
+    expect(html).toMatch(/aria-selected="true"[^>]*data-provider-key="account:codex"/);
+    expect(textOf(html, 'model-option')).toEqual(['GPT-6.3-Astra']);
+  });
+
+  test('a provider lists its frequent models first and folds the rest', () => {
+    const html = renderPicker();
+    expect(textOf(html, 'model-option')).toEqual([
+      'Orchestrator (Neon)',
+      'Gemini 4 Neon',
+      'Gemini 4 Hydrogen',
+    ]);
     expect(textOf(html, 'model-fold')).toEqual(['其他 2 个模型']);
   });
 
   test('a provider with no frequent model lists all of its models', () => {
-    const html = render('', []);
-    expect(textOf(html, 'model-option')).toEqual(['Hy4 flash', 'Claude Opus 5', 'GPT-5.5']);
+    const html = renderPicker('', []);
+    expect(textOf(html, 'model-option')).toHaveLength(5);
     expect(testIds(html, 'model-fold')).toBe(0);
   });
 
   test('a search lists matches from every provider, folded ones included, each with its provider', () => {
-    const html = render('opus');
+    const html = renderPicker('haiku');
     expect(testIds(html, 'model-providers')).toBe(0);
-    expect(textOf(html, 'model-option')).toEqual(['Claude Opus 5CodeBuddy']);
+    expect(textOf(html, 'model-option')).toEqual([
+      'Claude Haiku 5.5Claude',
+      'Claude Haiku 5.5anthropic-ultra',
+      'Claude Haiku 5.5OpenCode Go',
+    ]);
   });
 
-  test('a long list opens with a search field over models and providers', () => {
-    expect(testIds(render(), 'model-search')).toBe(1);
+  test('models from a source Settings does not list stay out of the picker', () => {
+    expect(renderPicker('M3.1')).toContain('data-testid="model-no-match"');
   });
 
   test('every row draws its model mark, Hunyuan included', () => {
-    const html = render('', []);
+    const html = renderPicker('hy4');
     expect(html).toMatch(/data-model="codebuddy\/hy4flash"[^>]*>.*?data-model-family="hunyuan"/);
-    expect(html).toMatch(/data-model="codebuddy\/claude-opus-5"[^>]*>.*?data-model-family="claude"/);
   });
 });

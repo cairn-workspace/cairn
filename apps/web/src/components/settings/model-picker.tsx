@@ -5,7 +5,7 @@ import type { ModelOption } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import { PICKER_TRIGGER_CLS, PICKER_TRIGGER_GHOST_CLS } from '../filter-picker.js';
 import { ModelBrowser } from '../model-browser.js';
-import { browserProviders, staleRowState } from '../model-browser-data.js';
+import { staleRowState } from '../model-browser-data.js';
 import { ModelIdentity } from '../model-identity.js';
 import { ModelPickerPopup } from '../model-picker-popup.js';
 import { modelGroupName } from '../model-select-core.js';
@@ -113,12 +113,12 @@ export function ModelPicker({
     >
       {({ nav, sheet, close }) => (
         <ModelBrowser
-          providers={browserProviders({
+          catalog={{
             options,
             ...(pinned === undefined ? {} : { pinned }),
             current: picked ?? null,
             rowState: staleRowState(t),
-          })}
+          }}
           nav={nav}
           sheet={sheet}
           label={label}
