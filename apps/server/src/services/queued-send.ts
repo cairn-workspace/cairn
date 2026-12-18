@@ -351,6 +351,7 @@ export function dispatchOarWorkerSession(
     runEpoch,
     clientMessageId: dispatchClientMessageId,
     projectId: input.projectId,
+    runner: target,
     ...(route !== undefined ? { model: route.model, accountId: route.accountId } : {}),
   });
   if (!dispatchDeps.machineHub.sendToMachine(target.id, event)) {

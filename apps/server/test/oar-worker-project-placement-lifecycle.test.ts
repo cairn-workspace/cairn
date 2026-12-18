@@ -73,6 +73,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
         clientMessageId: 'msg-1',
         prompt: 'Inspect the attached screenshot and fix the bug',
         projectId,
+        runner: { id: 'machine-runner', name: 'runner' },
       },
     );
     expect(event.workspace).toEqual({

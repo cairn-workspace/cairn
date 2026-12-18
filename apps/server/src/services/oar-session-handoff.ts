@@ -1,10 +1,7 @@
 import {
   canonicalHarnessWireModel,
-  gitReceiptDelivered,
-  gitReceiptOfEpoch,
   type HarnessRuntime,
   type OarHandoffTargetsResponse,
-  type OarWorkerWorkspace,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
@@ -37,10 +34,9 @@ import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   isRunnerEligibleForDispatch,
-  type OarWorkerPlacement,
-  projectPlacementOnRunner,
   resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
+  sessionWorkspaceOnRunner,
   taskDefaultModel,
   workerAccountOnRunner,
 } from './oar-worker-dispatch.js';
@@ -448,31 +444,6 @@ function sessionProjectId(
   );
 }
 
-function workFollowsToAnotherRunner(
-  records: readonly StreamRecord[],
-  runEpoch: number,
-  workspace: OarWorkerWorkspace | undefined,
-): boolean {
-  if (!records.some((record) => record.kind === 'assistant' || record.kind === 'tool')) return true;
-  if (workspace === undefined) return false;
-  const receipt = gitReceiptOfEpoch(records, runEpoch);
-  return receipt !== null && gitReceiptDelivered(receipt);
-}
-
-async function placementOnRunner(
-  deps: OarSessionHandoffDeps,
-  projectId: string | null,
-  runnerId: string,
-): Promise<OarWorkerPlacement | 'repo-unreachable'> {
-  if (projectId === null) return { kind: 'scratch' };
-  try {
-    return await projectPlacementOnRunner(deps.db, projectId, runnerId);
-  } catch (error) {
-    if (error instanceof HttpError) return 'repo-unreachable';
-    throw error;
-  }
-}
-
 export async function oarHandoffTargets(
   deps: OarSessionHandoffDeps,
   sessionId: string,
@@ -480,18 +451,13 @@ export async function oarHandoffTargets(
   const row = teamSession(deps, sessionId);
   if (row.kind !== 'worker' || row.status !== 'rate_limited') return [];
   const metadata = deps.store.readSessionMetadata(sessionId);
-  if (
-    !workFollowsToAnotherRunner(deps.store.readAll(sessionId), row.runEpoch, metadata?.workspace)
-  ) {
-    return [];
-  }
   const linkedTodoRow = linkedTodoOf(deps, sessionId);
   const route = handoffRoute(deps, row, metadata, linkedTodoRow, undefined);
   const projectId = sessionProjectId(deps, sessionId, metadata, linkedTodoRow);
   const defaultMachineId =
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
-  const runners = deps.db
+  return deps.db
     .select()
     .from(machine)
     .where(and(eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
@@ -503,18 +469,15 @@ export async function oarHandoffTargets(
           runtime: route.runtime,
           model: route.wireModel,
           requiredCapabilities: linkedTodoRow?.routeOverride?.requiredCapabilities ?? null,
-        }),
+        }) &&
+        sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable',
+    )
+    .map((runner) => ({ machineId: runner.id, name: machineRowDisplayName(runner) }))
+    .sort(
+      (a, b) =>
+        Number(b.machineId === defaultMachineId) - Number(a.machineId === defaultMachineId) ||
+        a.name.localeCompare(b.name),
     );
-  const targets: OarHandoffTargetsResponse['targets'] = [];
-  for (const runner of runners) {
-    if ((await placementOnRunner(deps, projectId, runner.id)) === 'repo-unreachable') continue;
-    targets.push({ machineId: runner.id, name: machineRowDisplayName(runner) });
-  }
-  return targets.sort(
-    (a, b) =>
-      Number(b.machineId === defaultMachineId) - Number(a.machineId === defaultMachineId) ||
-      a.name.localeCompare(b.name),
-  );
 }
 
 /**
@@ -553,23 +516,12 @@ export async function handoffOarSession(
       : selectHandoffRunner(deps, row.machineId, route.runtime, route.runtimeChanged);
   const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
   const movesRunner = runner.id !== row.machineId;
-  let workspaceOverride: OarWorkerWorkspace | undefined;
-  if (movesRunner) {
-    const placement = workFollowsToAnotherRunner(
-      deps.store.readAll(input.sessionId),
-      row.runEpoch,
-      metadata?.workspace,
-    )
-      ? await placementOnRunner(deps, projectId, runner.id)
-      : 'repo-unreachable';
-    if (placement === 'repo-unreachable') {
-      throw new HttpError(
-        409,
-        `The work of OAR session ${input.sessionId} cannot reach runner "${machineRowDisplayName(runner)}".`,
-        'handoff_work_stays',
-      );
-    }
-    workspaceOverride = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
+  if (movesRunner && sessionWorkspaceOnRunner(deps, row, projectId, runner.id) === 'unreachable') {
+    throw new HttpError(
+      409,
+      `The work of OAR session ${input.sessionId} cannot reach runner "${machineRowDisplayName(runner)}".`,
+      'handoff_work_stays',
+    );
   }
   const targetAccountId =
     movesRunner || route.runtimeChanged
@@ -668,7 +620,7 @@ export async function handoffOarSession(
         clientMessageId:
           epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
         projectId,
-        ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
+        runner: { id: runner.id, name: machineRowDisplayName(runner) },
         ...(route.wireModel !== undefined ? { model: route.wireModel } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         ...(targetAccountId !== undefined ? { accountId: targetAccountId } : {}),

@@ -1121,6 +1121,7 @@ describe('OAR worker dispatch', () => {
       runEpoch: 2,
       clientMessageId: 'scratch-stable-2',
       projectId: localProjectId,
+      runner: { id: machineId, name: 'runner-scratch-stable' },
     });
     const third = buildOarWorkerEvent(oarWorkerDispatchOf(s.ctx), {
       sessionId: dispatched.workerSessionId,
@@ -1129,6 +1130,7 @@ describe('OAR worker dispatch', () => {
       runEpoch: 3,
       clientMessageId: 'scratch-stable-3',
       projectId: localProjectId,
+      runner: { id: machineId, name: 'runner-scratch-stable' },
     });
 
     expect('workspace' in second).toBe(false);

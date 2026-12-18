@@ -9,6 +9,8 @@ import {
   canonicalHarnessWireModel,
   capabilityMissingLabels,
   classifyRetryFailureWithCode,
+  gitReceiptDelivered,
+  gitReceiptOfEpoch,
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
@@ -498,7 +500,6 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
-  workspaceOverride?: OarWorkerWorkspace;
   projectId?: string;
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
@@ -558,6 +559,7 @@ export interface WorkerRunnerSelectionOptions {
   model?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
   tieBreakMachineId?: string | undefined;
+  placesWorkspace?: ((runner: FullMachineRow) => boolean) | undefined;
 }
 
 type FullMachineRow = typeof machine.$inferSelect;
@@ -796,6 +798,9 @@ function tryWorkerDispatchRunner(
         'capability_mismatch',
       );
     }
+    if (options?.placesWorkspace?.(runner) === false) {
+      throw workspaceUnreachableError({ id: runner.id, name: machineRowDisplayName(runner) });
+    }
     const account = runnerAccountEligibility(
       runner,
       runtime,
@@ -874,11 +879,14 @@ function tryWorkerDispatchRunner(
     );
   }
 
+  const placeable = capable.filter((row) => options?.placesWorkspace?.(row) !== false);
+  if (placeable.length === 0) throw workspaceUnreachableError(null);
+
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
   let unsignedVendor: AccountVendor | null = null;
   const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
-  for (const row of capable) {
+  for (const row of placeable) {
     const account = runnerAccountEligibility(
       row,
       runtime,
@@ -1300,7 +1308,7 @@ export function buildOarWorkerEventPlan(
     prompt: string;
     promptOrigin?: InputOrigin | undefined;
     projectId: string | null;
-    workspaceOverride?: OarWorkerWorkspace | undefined;
+    runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
     accountId?: string | undefined;
@@ -1329,14 +1337,12 @@ export function buildOarWorkerEventPlan(
       ? { model: canonicalHarnessWireModel(input.runtime, resolvedRaw.model) }
       : {}),
   };
-  const effectiveWorkspaceOverride = input.workspaceOverride;
-  const placement =
-    effectiveWorkspaceOverride !== undefined
-      ? ({ kind: 'repo-worktree', workspace: effectiveWorkspaceOverride } as const)
-      : resolveOarWorkerPlacement(deps, {
-          sessionId: input.sessionId,
-          projectId: input.projectId,
-        });
+  const placement = workspaceOnRunner(deps, {
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+    runnerId: input.runner?.id ?? null,
+  });
+  if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
   const effectiveHelperPolicy: HelperPolicy =
     row.kind === 'worker' ? (input.helperPolicy ?? DEFAULT_HELPER_POLICY) : 'none';
@@ -1425,7 +1431,7 @@ export function buildOarWorkerEvent(
     clientMessageId: string;
     prompt: string;
     projectId: string | null;
-    workspaceOverride?: OarWorkerWorkspace | undefined;
+    runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
     accountId?: string | undefined;
@@ -1438,36 +1444,74 @@ export function buildOarWorkerEvent(
   return plan.event;
 }
 
-export async function projectPlacementOnRunner(
-  db: Db,
-  projectId: string,
-  runnerId: string,
-): Promise<OarWorkerPlacement | 'repo-unreachable'> {
-  const placement = resolveFreshProjectPlacement(db, projectId);
+export function workspaceOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  input: { sessionId: string | null; projectId: string | null; runnerId: string | null },
+): OarWorkerPlacement | 'unreachable' {
+  const placement =
+    input.sessionId !== null
+      ? resolveOarWorkerPlacement(deps, { sessionId: input.sessionId, projectId: input.projectId })
+      : input.projectId !== null
+        ? resolveFreshProjectPlacement(deps.db, input.projectId)
+        : ({ kind: 'scratch' } as const);
   if (placement.kind !== 'repo-worktree' || placement.workspace.repoKind !== 'local') {
     return placement;
   }
-  const holder = db
+  const { workspace } = placement;
+  const holder = deps.db
     .select({ localMachineId: project.localMachineId })
     .from(project)
-    .where(eq(project.id, projectId))
+    .where(eq(project.id, workspace.projectId))
     .get()?.localMachineId;
-  if (holder === null || holder === undefined || holder === runnerId) return placement;
-  const originUrl = await readLocalCheckoutOriginUrl(placement.workspace.localPath);
-  if (originUrl === null) return 'repo-unreachable';
+  if (input.runnerId === null || holder === null || holder === undefined) return placement;
+  if (holder === input.runnerId) return placement;
+  const cloneUrl = readLocalCheckoutOriginUrl(workspace.localPath);
+  if (cloneUrl === null) return 'unreachable';
   return {
     kind: 'repo-worktree',
     workspace: {
       repoKind: 'github',
-      projectId,
-      cloneUrl: originUrl,
-      baseBranch: placement.workspace.baseBranch ?? null,
+      projectId: workspace.projectId,
+      cloneUrl,
+      baseBranch: workspace.baseBranch ?? null,
+      ...(workspace.landingMode !== undefined ? { landingMode: workspace.landingMode } : {}),
     },
   };
 }
 
+export function sessionWorkspaceOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  row: { id: string; machineId: string | null; runEpoch: number },
+  projectId: string | null,
+  runnerId: string,
+): OarWorkerPlacement | 'unreachable' {
+  const placement = workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId });
+  if (placement === 'unreachable' || runnerId === row.machineId) return placement;
+  const records = deps.store.readAll(row.id);
+  if (!records.some((record) => record.kind === 'assistant' || record.kind === 'tool')) {
+    return placement;
+  }
+  if (placement.kind !== 'repo-worktree') return 'unreachable';
+  const receipt = gitReceiptOfEpoch(records, row.runEpoch);
+  return receipt !== null && gitReceiptDelivered(receipt) ? placement : 'unreachable';
+}
+
+function workspaceUnreachableError(runner: { id: string; name: string } | null): HttpError {
+  return new HttpError(
+    409,
+    `This task's project folder is on another machine and has no git origin that "${runner?.name ?? 'this runner'}" could clone (reason: project-on-other-machine).`,
+    'project-on-other-machine',
+    runner === null ? undefined : { machineId: runner.id },
+  );
+}
+
+export function runnerRef(db: Db, machineId: string): { id: string; name: string } {
+  const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
+  return { id: machineId, name: row === undefined ? machineId : machineRowDisplayName(row) };
+}
+
 async function resolveLocalProjectDispatchTarget(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'machineHub' | 'teamId'>,
   input: {
     projectId: string | null;
     requestedMachineId: string | undefined;
@@ -1478,7 +1522,6 @@ async function resolveLocalProjectDispatchTarget(
   },
 ): Promise<{
   runner: FullMachineRow | null;
-  workspaceOverride?: OarWorkerWorkspace | undefined;
   rateLimited?: { vendor: AccountVendor | null; limitedUntil: number | null } | undefined;
 }> {
   const runnerOptions: WorkerRunnerSelectionOptions = {
@@ -1561,24 +1604,15 @@ async function resolveLocalProjectDispatchTarget(
     ) {
       const counts = runningWorkerCountsByMachine(deps.db, deps.teamId);
       if ((counts.get(ownerRow.id) ?? 0) === 0) return { runner: ownerRow };
-      const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
-      if (originUrl === null) return { runner: ownerRow };
+      const projectId = input.projectId;
       const leastBusy = tryWorkerDispatchRunner(deps, undefined, {
         ...runnerOptions,
         tieBreakMachineId: ownerRow.id,
+        placesWorkspace: (runner) =>
+          workspaceOnRunner(deps, { sessionId: null, projectId, runnerId: runner.id }) !==
+          'unreachable',
       });
-      if (leastBusy.kind !== 'selected' || leastBusy.runner.id === ownerRow.id) {
-        return { runner: ownerRow };
-      }
-      return {
-        runner: leastBusy.runner,
-        workspaceOverride: {
-          repoKind: 'github',
-          projectId: input.projectId,
-          cloneUrl: originUrl,
-          baseBranch: freshPlacement.workspace.baseBranch ?? null,
-        },
-      };
+      return { runner: leastBusy.kind === 'selected' ? leastBusy.runner : ownerRow };
     }
     selection = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
   } else {
@@ -1593,9 +1627,14 @@ async function resolveLocalProjectDispatchTarget(
     return { runner };
   }
 
-  const onRunner = await projectPlacementOnRunner(deps.db, input.projectId, runner.id);
-  if (onRunner !== 'repo-unreachable' && onRunner.kind === 'repo-worktree') {
-    return { runner, workspaceOverride: onRunner.workspace };
+  if (
+    workspaceOnRunner(deps, {
+      sessionId: null,
+      projectId: input.projectId,
+      runnerId: runner.id,
+    }) !== 'unreachable'
+  ) {
+    return { runner };
   }
 
   throw new HttpError(
@@ -1650,7 +1689,7 @@ export function providerQuotaCooldownUntil(
 }
 
 async function selectWorkerDispatchRoute(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'machineHub' | 'teamId'>,
   candidates: readonly WorkerRouteCandidate[],
   input: {
     projectId: string | null;
@@ -1899,8 +1938,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           requiredCapabilities: body.requiredCapabilities,
         },
       );
-      const { runner, workspaceOverride: targetWorkspaceOverride, rateLimited } = target;
-      const workspaceOverride = body.workspaceOverride ?? targetWorkspaceOverride;
+      const { runner, rateLimited } = target;
       const dedupKey = dispatchFingerprint({
         teamId: deps.teamId,
         parentChiefThreadId: body.parentChiefThreadId ?? null,
@@ -1979,7 +2017,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         clientMessageId: requestId,
         prompt: body.prompt,
         projectId,
-        ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
+        runner,
         model: route.model,
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         accountId: effectiveAccountId,
@@ -2124,6 +2162,7 @@ export function resumeParkedOarWorkersForMachine(
       clientMessageId: row.dispatchClientMessageId ?? row.id,
       prompt,
       projectId: meta.projectId ?? null,
+      runner,
       ...(meta.model !== undefined ? { model: meta.model } : {}),
       ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
     });
@@ -2194,6 +2233,7 @@ export function redispatchMeteredWorker(
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
         projectId: plan.projectId ?? null,
+        runner,
         model: canonicalHarnessWireModel(plan.runtime, plan.modelId, plan.provider),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
@@ -2463,6 +2503,7 @@ export function reconcileOarWorkerPresence(
           `${row.id}:resend:${row.runEpoch}`,
         prompt: promptText,
         projectId: meta?.projectId ?? null,
+        runner: runnerRef(deps.db, machineId),
         ...(meta?.model !== undefined ? { model: meta.model } : {}),
         ...(meta?.accountId !== undefined ? { accountId: meta.accountId } : {}),
         ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
@@ -2554,6 +2595,7 @@ export function reconcileOarWorkerPresence(
             clientMessageId: restartClientMessageId,
             prompt: restartFollowup?.prompt ?? meta.prompt,
             projectId: meta.projectId ?? null,
+            runner: runnerRef(deps.db, machineId),
             ...(meta.model !== undefined ? { model: meta.model } : {}),
             ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
@@ -2642,12 +2684,15 @@ export function redispatchQuotaParkedWorker(
         : undefined;
   const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
   const runtimeChanged = effectiveRuntime !== row.runtime;
+  const placesWorkspace = (runner: FullMachineRow) =>
+    sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
   let targetRunner: FullMachineRow | null = null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     try {
       const preferred = tryWorkerDispatchRunner(deps, row.machineId, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        placesWorkspace,
       });
       if (preferred.kind === 'selected') targetRunner = preferred.runner;
     } catch {
@@ -2659,6 +2704,7 @@ export function redispatchQuotaParkedWorker(
       const fallback = tryWorkerDispatchRunner(deps, undefined, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        placesWorkspace,
       });
       if (fallback.kind === 'selected') targetRunner = fallback.runner;
     } catch {
@@ -2703,6 +2749,7 @@ export function redispatchQuotaParkedWorker(
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? input.clientMessageId,
         projectId,
+        runner: targetRunner,
         ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
         ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
         ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
@@ -3626,7 +3673,7 @@ function followupStartEventPlan(
   input: {
     runEpoch: number;
     followup: FollowupRow;
-    targetRunner?: typeof machine.$inferSelect | undefined;
+    targetRunner: { id: string; name: string } & Partial<typeof machine.$inferSelect>;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
@@ -3661,6 +3708,7 @@ function followupStartEventPlan(
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
+    runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
     ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
     ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
@@ -3957,6 +4005,7 @@ export async function drainOarSessionFollowups(
           const plan = followupStartEventPlan(deps, row, {
             runEpoch: row.runEpoch,
             followup,
+            targetRunner: runnerRef(deps.db, machineId),
           });
           plan.recordMetadata();
           deps.machineHub.sendToMachine(machineId, plan.event);

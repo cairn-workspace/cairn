@@ -1,4 +1,5 @@
 // archived-read: repository and hosted-name bookkeeping keeps archived projects' names reserved
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -34,6 +35,7 @@ import {
   looksBinary,
   lsFilesRecursive,
   runGit,
+  sanitizeGitEnv,
   systemGitOps,
 } from '@cairn/shared/git';
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
@@ -233,15 +235,16 @@ export function validateRemoteLocalRepoPath(rawPath: string | null | undefined):
   return raw;
 }
 
-export async function readLocalCheckoutOriginUrl(localPath: string): Promise<string | null> {
+export function readLocalCheckoutOriginUrl(localPath: string): string | null {
   if (!existsSync(localPath)) return null;
   try {
-    const result = await runGit(['config', '--local', '--get', 'remote.origin.url'], {
+    const url = execFileSync('git', ['config', '--local', '--get', 'remote.origin.url'], {
       cwd: localPath,
-      timeoutMs: 5000,
-    });
-    if (result.code !== 0) return null;
-    const url = result.stdout.toString('utf8').trim();
+      env: sanitizeGitEnv(),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    }).trim();
     return url === '' ? null : url;
   } catch {
     return null;

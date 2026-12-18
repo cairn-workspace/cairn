@@ -704,6 +704,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
             epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
           prompt: epochRestart?.prompt ?? continuationPrompt,
           projectId,
+          runner: machineRow,
           ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
           accountId: nextAccount.id,
           ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
