@@ -10,9 +10,7 @@ const OWNER_TEXT_FIELD =
   /^\s*(prompt|text|title|content|name|message|question|description|instruction|note|label|summary|reason|body)\??:\s*(z\.string\(\)[^,]*)/;
 const BLANK_GUARDED = /trim\(\)|nonBlank|\.regex\(|\.uuid|\.email|\.url\(\)|\.datetime/;
 
-// A bare z.string() here is deliberate: the field is machine-originated, a document or clipboard
-// whose empty value is legal, optional metadata a blank clears, or a title the server derives.
-const BARE_ALLOWED: Record<string, string> = {
+const BARE_STRING_ALLOWED_BECAUSE: Record<string, string> = {
   'patchSecretBodySchema.description': 'optional metadata; blank clears it',
   'setSecretBodySchema.description': 'optional metadata; blank clears it',
   'patchProjectBodySchema.description': 'optional metadata; blank clears it',
@@ -86,7 +84,7 @@ function bareOwnerTextFields(): string[] {
 test('owner-entered text in a request schema is nonBlankText, never a bare z.string()', () => {
   const unexpected = bareOwnerTextFields().filter((entry) => {
     const key = entry.slice(0, entry.indexOf(' ('));
-    return BARE_ALLOWED[key] === undefined;
+    return BARE_STRING_ALLOWED_BECAUSE[key] === undefined;
   });
   expect(unexpected).toEqual([]);
 });
