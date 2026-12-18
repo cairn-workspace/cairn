@@ -1,4 +1,4 @@
-import { formatModelDisplayName, parseModelKey, toHarnessRuntime } from '@cairn/shared';
+import { toHarnessRuntime } from '@cairn/shared';
 import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
@@ -15,6 +15,7 @@ import {
   OpenAIMark,
   PiMark,
 } from './brand-marks.js';
+import { type ModelRef, modelNameFor, parsedModelRef } from './model-name.js';
 import { runtimeBrandMarkFor } from './runtime-brand-icon.js';
 
 export type MarkComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -52,120 +53,126 @@ export function engineMarkFor(engineOrRuntime: string | null | undefined): MarkC
   return Box;
 }
 
-function markFromProviderId(provider: string): MarkComponent | null {
-  const preset = presetMarkOf(provider);
-  if (preset !== undefined) return preset;
-  const lower = provider.toLowerCase();
-  if (lower.includes('claude-code')) return ClaudeCodeMark;
-  if (lower.includes('anthropic') || lower.includes('claude')) return ClaudeMark;
-  if (lower.includes('openai')) return OpenAIMark;
-  if (lower.includes('google') || lower.includes('gemini')) return GeminiMark;
-  if (lower.includes('deepseek')) return COLORED_MARKS.deepseek;
-  if (lower.includes('minimax')) return COLORED_MARKS.minimax;
-  if (lower.includes('qwen')) return COLORED_MARKS.qwen;
-  if (lower.includes('zhipu') || lower.includes('glm')) return COLORED_MARKS.zhipu;
-  if (lower.includes('moonshot') || lower.includes('kimi')) return COLORED_MARKS.moonshot;
-  if (lower.includes('mistral')) return COLORED_MARKS.mistral;
-  if (lower.includes('xiaomi') || lower.includes('mimo')) return COLORED_MARKS.xiaomimimo;
-  if (lower.includes('xai') || lower.includes('grok')) return GrokMark;
-  if (lower.includes('devin')) return DevinMark;
-  if (lower.includes('antigravity')) return AntigravityMark;
-  const harness = toHarnessRuntime(lower);
-  if (harness !== null) {
-    const oarMark = runtimeBrandMarkFor(harness);
-    if (oarMark !== null) return oarMark;
-  }
-  return null;
+export type ModelFamily =
+  | 'claude'
+  | 'gemini'
+  | 'openai'
+  | 'grok'
+  | 'swe'
+  | 'deepseek'
+  | 'minimax'
+  | 'qwen'
+  | 'zhipu'
+  | 'moonshot'
+  | 'mistral'
+  | 'mimo'
+  | 'other';
+
+const FAMILY_MARKS: Record<ModelFamily, MarkComponent> = {
+  claude: ClaudeMark,
+  gemini: GeminiMark,
+  openai: OpenAIMark,
+  grok: GrokMark,
+  swe: DevinMark,
+  deepseek: COLORED_MARKS.deepseek,
+  minimax: COLORED_MARKS.minimax,
+  qwen: COLORED_MARKS.qwen,
+  zhipu: COLORED_MARKS.zhipu,
+  moonshot: COLORED_MARKS.moonshot,
+  mistral: COLORED_MARKS.mistral,
+  mimo: COLORED_MARKS.xiaomimimo,
+  other: Box,
+};
+
+const FAMILY_BY_MODEL_ID: readonly (readonly [ModelFamily, RegExp])[] = [
+  ['claude', /claude/],
+  ['swe', /^(devin|swe-)/],
+  ['gemini', /gemini/],
+  ['grok', /grok/],
+  ['openai', /^(gpt|o\d|codex|chatgpt)/],
+  ['deepseek', /deepseek/],
+  ['minimax', /minimax/],
+  ['qwen', /qwen/],
+  ['zhipu', /^(glm|chatglm|zhipu)/],
+  ['moonshot', /^(kimi|moonshot)/],
+  ['mistral', /^(mistral|codestral|pixtral|ministral)/],
+  ['mimo', /^(mimo|xiaomi)/],
+];
+
+const FAMILY_BY_VENDOR: readonly (readonly [ModelFamily, RegExp])[] = [
+  ['claude', /^anthropic/],
+  ['openai', /^openai/],
+  ['gemini', /^(google|gemini)/],
+  ['grok', /^(xai|grok)/],
+  ['deepseek', /^deepseek/],
+  ['minimax', /^minimax/],
+  ['qwen', /^(qwen|dashscope|alibaba)/],
+  ['zhipu', /^(zhipu|glm|bigmodel)/],
+  ['moonshot', /^(moonshot|kimi)/],
+  ['mistral', /^mistral/],
+  ['mimo', /^(xiaomi|mimo)/],
+];
+
+export function modelFamilyOf(ref: ModelRef): ModelFamily {
+  const { modelId, provider } = parsedModelRef(ref);
+  const id = modelId.toLowerCase();
+  const vendor = (provider ?? '').trim().toLowerCase();
+  return (
+    FAMILY_BY_MODEL_ID.find(([, pattern]) => pattern.test(id))?.[0] ??
+    FAMILY_BY_VENDOR.find(([, pattern]) => pattern.test(vendor))?.[0] ??
+    'other'
+  );
 }
 
-export function modelMarkFor({
-  modelId,
+export function SourceMark({
   provider,
   runtime,
+  className,
 }: {
-  modelId?: string | null;
   provider?: string | null;
   runtime?: string | null;
-}): MarkComponent {
-  const raw = (modelId ?? '').trim();
-  const parsed = raw !== '' && raw.includes('/') ? parseModelKey(raw) : null;
-  const effectiveId = (parsed?.modelId ?? raw).toLowerCase();
-  const effectiveProvider = (provider ?? parsed?.provider ?? '').trim();
-  const effectiveRuntime = engineRuntimeOf(runtime);
-
-  if (effectiveRuntime === 'devin') return DevinMark;
-  if (effectiveRuntime === 'antigravity') return AntigravityMark;
-
-  if (effectiveId.includes('claude')) return ClaudeMark;
-  if (effectiveId.startsWith('devin') || effectiveId.includes('swe-')) return DevinMark;
-  if (effectiveId.includes('antigravity')) return AntigravityMark;
-  if (effectiveId.includes('gemini')) return GeminiMark;
-  if (effectiveId.includes('grok')) return GrokMark;
-  if (/^(gpt|o\d|codex|chatgpt)/.test(effectiveId)) return OpenAIMark;
-  if (effectiveId.includes('deepseek')) return COLORED_MARKS.deepseek;
-  if (effectiveId.includes('minimax')) return COLORED_MARKS.minimax;
-  if (effectiveId.includes('qwen')) return COLORED_MARKS.qwen;
-  if (/^(glm|chatglm|zhipu)/.test(effectiveId)) return COLORED_MARKS.zhipu;
-  if (/^(kimi|moonshot)/.test(effectiveId)) return COLORED_MARKS.moonshot;
-  if (/^(mistral|codestral|pixtral|ministral)/.test(effectiveId)) return COLORED_MARKS.mistral;
-  if (/^(mimo|xiaomi)/.test(effectiveId)) return COLORED_MARKS.xiaomimimo;
-
-  if (effectiveRuntime === 'claude-code') return ClaudeCodeMark;
-  if (effectiveRuntime === 'gemini') return GeminiMark;
-  if (effectiveRuntime === 'codex') return OpenAIMark;
-  if (effectiveRuntime !== null) {
-    const oarMark = runtimeBrandMarkFor(effectiveRuntime);
-    if (oarMark !== null) return oarMark;
-  }
-
-  if (effectiveProvider !== '') {
-    const providerMark = markFromProviderId(effectiveProvider);
-    if (providerMark !== null) return providerMark;
-  }
-  return Box;
+  className?: string;
+}) {
+  const Mark = (provider == null ? undefined : presetMarkOf(provider)) ?? engineMarkFor(runtime);
+  return <Mark aria-hidden="true" className={cn('size-4 flex-none', className)} />;
 }
 
-export interface ClientModelIdentity {
-  raw: string;
-  provider: string | null;
-  providerLabel: string | null;
-  modelId: string;
-  modelName: string;
-  runtime: string | null;
-}
-
-export function resolveModelClientEntry(
-  rawModel: string,
-  {
-    providerHint,
-    options,
-  }: {
-    providerHint?: string | null;
-    options?: readonly ModelOption[];
-  } = {},
-): ClientModelIdentity {
-  const parsed = parseModelKey(rawModel);
-  const provider = parsed.provider ?? (providerHint && providerHint !== '' ? providerHint : null);
-  const exact =
-    provider !== null
-      ? options?.find((opt) => opt.provider === provider && opt.modelId === parsed.modelId)
-      : undefined;
-  const byModelId =
-    exact ??
-    (() => {
-      const hits = options?.filter((opt) => opt.modelId === parsed.modelId) ?? [];
-      return hits.length === 1 ? hits[0] : undefined;
-    })();
-  const resolvedProvider = provider ?? byModelId?.provider ?? null;
-  const resolvedRuntime = byModelId?.runtime ?? engineRuntimeOf(resolvedProvider);
-  return {
-    raw: rawModel,
-    provider: resolvedProvider,
-    providerLabel: byModelId?.providerLabel ?? resolvedProvider,
-    modelId: parsed.modelId,
-    modelName: byModelId?.modelName ?? formatModelDisplayName(parsed.modelId),
-    runtime: resolvedRuntime,
-  };
+export function ModelIdentity({
+  model,
+  options = [],
+  mark = false,
+  className,
+  markClassName,
+  nameClassName,
+}: {
+  model: ModelRef;
+  options?: readonly ModelOption[];
+  mark?: boolean;
+  className?: string;
+  markClassName?: string;
+  nameClassName?: string;
+}) {
+  const family = modelFamilyOf(model);
+  const Mark = FAMILY_MARKS[family];
+  const glyph = (
+    <Mark
+      aria-hidden="true"
+      data-slot="model-mark"
+      data-model-family={family}
+      className={cn('size-4 flex-none', markClassName)}
+    />
+  );
+  if (mark) return glyph;
+  return (
+    <span
+      data-slot="model-identity"
+      data-model-family={family}
+      className={cn('inline-flex min-w-0 items-center gap-1.5', className)}
+    >
+      {glyph}
+      <span className={cn('min-w-0 truncate', nameClassName)}>{modelNameFor(model, options)}</span>
+    </span>
+  );
 }
 
 export function EngineMark({
@@ -194,43 +201,6 @@ export function EngineLabel({
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
       <EngineMark engine={engine} runtime={runtime} />
       <span className="min-w-0 truncate">{engine}</span>
-    </span>
-  );
-}
-
-export function ModelMark({
-  modelId,
-  provider,
-  runtime,
-  className,
-}: {
-  modelId?: string | null;
-  provider?: string | null;
-  runtime?: string | null;
-  className?: string;
-}) {
-  const Mark = modelMarkFor({ modelId, provider, runtime });
-  return <Mark aria-hidden="true" className={cn('size-4 flex-none', className)} />;
-}
-
-export function ModelLabel({
-  modelId,
-  modelName,
-  provider,
-  runtime,
-  className,
-}: {
-  modelId: string;
-  modelName?: string | null;
-  provider?: string | null;
-  runtime?: string | null;
-  className?: string;
-}) {
-  const label = modelName && modelName !== '' ? modelName : formatModelDisplayName(modelId);
-  return (
-    <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
-      <ModelMark modelId={modelId} provider={provider} runtime={runtime} />
-      <span className="min-w-0 truncate">{label}</span>
     </span>
   );
 }

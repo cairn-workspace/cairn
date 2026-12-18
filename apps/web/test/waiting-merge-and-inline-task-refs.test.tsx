@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
@@ -22,7 +23,8 @@ function renderWithProviders(
   glances: ReadonlyMap<string, TodoGlance> = new Map(),
 ): string {
   return renderToStaticMarkup(
-    <MemoryRouter initialEntries={['/app']}>
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/app']}>
       <I18nProvider initialLocale="zh">
         <TooltipProvider>
           <TodoGlanceContext.Provider value={glances}>
@@ -34,7 +36,8 @@ function renderWithProviders(
           </TodoGlanceContext.Provider>
         </TooltipProvider>
       </I18nProvider>
-    </MemoryRouter>,
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 

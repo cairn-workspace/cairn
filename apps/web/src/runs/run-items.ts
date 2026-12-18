@@ -1,6 +1,5 @@
 import {
   devinSweVariant,
-  formatModelDisplayName,
   ownerWordsOfWorkerPrompt,
   parseModelKey,
   RUN_PROBLEM_STATUSES,
@@ -9,12 +8,13 @@ import {
   type RunTraceItem,
   type RunUsage,
 } from '@cairn/shared';
+import { modelNameFor } from '../components/model-name.js';
 import { dateTimeFormat } from '../lib/date-format.js';
 
 export function modelLabel(raw: string): string {
   const { provider, modelId } = parseModelKey(raw);
   return (provider === null || provider === 'devin') && devinSweVariant(modelId) !== null
-    ? formatModelDisplayName(modelId)
+    ? modelNameFor({ modelId })
     : raw;
 }
 

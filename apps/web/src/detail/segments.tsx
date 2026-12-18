@@ -3,6 +3,7 @@ import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useRef } from 'react';
 import { Link } from 'react-router';
+import { useModelCatalog } from '../api/conversation-model.js';
 import { OpenFileContext } from '../board/file-pane.js';
 import { useOpenTaskClick } from '../board/open-task-context.js';
 import { useThreadHref } from '../board/thread-link.js';
@@ -10,6 +11,7 @@ import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
@@ -371,7 +373,9 @@ export function TaskWord({
   const rawPhase = glance?.phase;
   const displayPhase = live && rawPhase === 'done' ? 'building' : rawPhase;
   const startsAfter = useStartsAfter(todoId, displayPhase);
-  const execSummary = taskExecutionDisplay(glance?.execution)?.summary ?? null;
+  const { options: catalog } = useModelCatalog(false);
+  const exec = taskExecutionDisplay(glance?.execution, catalog);
+  const execSummary = exec?.summary ?? null;
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
@@ -441,11 +445,23 @@ export function TaskWord({
         data-testid="task-mention-tip"
         className="max-w-80 flex-col items-start gap-0"
       >
-        {lines.map((line, n) => (
-          <span key={line} className={cn(n === 0 ? 'font-medium' : 'opacity-70')}>
-            {line}
-          </span>
-        ))}
+        {lines.map((line, n) =>
+          line === execSummary && exec?.modelId != null ? (
+            <span key={line} className="inline-flex min-w-0 items-center gap-1 opacity-70">
+              <ModelIdentity
+                model={{ modelId: exec.modelId, provider: exec.provider }}
+                options={catalog}
+                className="gap-1"
+                markClassName="size-3.5"
+              />
+              {exec.harnessDistinctFromModel && <span>{`· ${exec.harnessLabel}`}</span>}
+            </span>
+          ) : (
+            <span key={line} className={cn(n === 0 ? 'font-medium' : 'opacity-70')}>
+              {line}
+            </span>
+          ),
+        )}
       </TooltipContent>
     </Tooltip>
   );

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createElement } from 'react';
@@ -54,7 +55,9 @@ test('C32: no file hand-rolls BlockedTyping or TaskBlockedRow outside NoticeLine
 test('Stopped. No task was created. and stopped-with-task render with the same separator marker as Not finished', () => {
   const renderRow = (item: Parameters<typeof ChiefStreamRow>[0]['item']) =>
     renderToStaticMarkup(
-      createElement(MemoryRouter, {
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
         children: createElement(I18nProvider, {
           initialLocale: 'en',
           children: createElement(MessageScrollerProvider, {
@@ -65,6 +68,7 @@ test('Stopped. No task was created. and stopped-with-task render with the same s
             }),
           }),
         }),
+      }),
       }),
     );
 
@@ -96,7 +100,9 @@ test('C32: blocked queue rows in Coordinator chat render with NoticeLine separat
     locale: 'zh' | 'en' = 'zh',
   ) =>
     renderToStaticMarkup(
-      createElement(MemoryRouter, {
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
         children: createElement(I18nProvider, {
           initialLocale: locale,
           children: createElement(MessageScrollerProvider, {
@@ -105,6 +111,7 @@ test('C32: blocked queue rows in Coordinator chat render with NoticeLine separat
             }),
           }),
         }),
+      }),
       }),
     );
 

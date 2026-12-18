@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { Check, ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { modelMarkFor } from '../components/model-identity.js';
+import { ModelIdentity, SourceMark } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import type { ModelOption } from '../fixtures/records.js';
@@ -44,7 +44,6 @@ function ModelRow({
   tall: boolean;
 }) {
   const { t } = useI18n();
-  const Mark = modelMarkFor(row.option);
   const note = row.note ?? (projectDefault ? t('项目默认') : null);
   return (
     <Button
@@ -61,7 +60,7 @@ function ModelRow({
         if (!row.disabled) onPick();
       }}
     >
-      <Mark aria-hidden className="size-4 flex-none" />
+      <ModelIdentity mark model={row.option} />
       <span title={row.label} className="min-w-0 flex-1 truncate text-left">
         {row.label}
       </span>
@@ -89,8 +88,7 @@ function ProviderRow({
   rowRef: (node: HTMLButtonElement | null) => void;
 }) {
   const { t } = useI18n();
-  const first = provider.models[0];
-  const Mark = modelMarkFor(first?.option ?? { runtime: '', modelId: '' });
+  const first = provider.models[0]?.option;
   return (
     <Button
       ref={rowRef}
@@ -108,7 +106,7 @@ function ProviderRow({
       )}
       onClick={onShow}
     >
-      <Mark aria-hidden className="size-4 flex-none" />
+      <SourceMark provider={first?.provider} runtime={first?.runtime} />
       <span className="min-w-0 truncate text-left">{provider.label}</span>
       {provider.holdsCurrent && (
         <span

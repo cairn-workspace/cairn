@@ -3,7 +3,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
-import { AntigravityMark, DevinMark } from '../src/components/brand-marks.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { FrequentModelsCard } from '../src/resources/frequent-models-card.js';
 import { ThinkingLevelSelect } from '../src/resources/thinking-level-select.js';
@@ -52,21 +51,19 @@ function rows(): string[] {
   return html.split('data-testid="frequent-model-row"').slice(1);
 }
 
-const markOf = (mark: typeof DevinMark) =>
-  renderToStaticMarkup(createElement(mark, { className: 'size-4 flex-none text-foreground' }));
-
 describe('frequently used model rows', () => {
-  test('SWE-2 offers its thinking levels under the Devin mark with the default it resolves to; a model without a real choice shows nothing there', () => {
+  test("SWE-2 offers its thinking levels under its own mark with the default it resolves to; a model without a real choice shows nothing there; a model keeps its own mark whatever runs it", () => {
     const [swe, haiku, antigravity] = rows();
     expect(swe).toContain('aria-label="SWE-2 thinking level"');
     expect(swe).toContain('data-slot="select-trigger"');
     expect(swe).toContain('Default (High)');
-    expect(swe).toContain(markOf(DevinMark));
+    expect(swe).toContain('data-model-family="swe"');
     for (const row of [haiku, antigravity]) {
       expect(row).not.toContain('data-slot="select-trigger"');
       expect(row).not.toMatch(/Fixed|不可调|Default/);
     }
-    expect(antigravity).toContain(markOf(AntigravityMark));
+    expect(antigravity).toContain('data-model-family="claude"');
+    expect(antigravity).toContain('Antigravity');
   });
 
   test('renders sortable drag grips only when at least two models exist', () => {

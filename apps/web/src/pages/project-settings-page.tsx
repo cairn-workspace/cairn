@@ -32,6 +32,7 @@ import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { ICON_BTN } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
 import { MachineIcon } from '../components/machine-label.js';
+import { modelNameFor } from '../components/model-name.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
   SettingsNav,
@@ -171,9 +172,9 @@ function coordinatorModelLabel(
   options: readonly ModelOption[],
 ): string | null {
   const rule = settings.rules.find((r) => r.use === 'coordinator');
-  const modelId = rule?.modelId ?? settings.coordinatorDefault?.modelId ?? null;
-  if (modelId === null) return null;
-  return options.find((o) => o.modelId === modelId)?.modelName ?? modelId;
+  const model = rule ?? settings.coordinatorDefault ?? null;
+  if (model?.modelId == null) return null;
+  return modelNameFor({ modelId: model.modelId, provider: model.provider ?? null }, options);
 }
 
 function ProjectModels({

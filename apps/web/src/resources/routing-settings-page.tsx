@@ -24,7 +24,8 @@ import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { InfoTip } from '../components/info-tip.js';
-import { ModelMark } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
+import { modelNameFor } from '../components/model-name.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
 import { currentOption, ModelPicker, type RuleModel } from '../components/settings/model-picker.js';
@@ -84,7 +85,13 @@ function CoordinatorDefaultHint({
     (o) => o.provider === coordinatorDefault.provider && o.modelId === coordinatorDefault.modelId,
   );
   const vars = {
-    model: row?.modelName ?? coordinatorDefault.modelId ?? '',
+    model:
+      coordinatorDefault.modelId == null || coordinatorDefault.modelId === ''
+        ? ''
+        : modelNameFor(
+            { modelId: coordinatorDefault.modelId, provider: coordinatorDefault.provider },
+            options,
+          ),
     provider: row?.providerLabel ?? coordinatorDefault.provider ?? '',
   };
   const known = coordinatorDefault.reason !== 'none' && vars.model !== '';
@@ -94,10 +101,12 @@ function CoordinatorDefaultHint({
       className="inline-flex flex-wrap items-center gap-1.5"
     >
       {known && (
-        <ModelMark
-          modelId={coordinatorDefault.modelId}
-          provider={coordinatorDefault.provider}
-          runtime={row?.runtime}
+        <ModelIdentity
+          mark
+          model={{
+            modelId: coordinatorDefault.modelId ?? '',
+            provider: coordinatorDefault.provider,
+          }}
         />
       )}
       {known
@@ -202,7 +211,11 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
     (p) => !resetIds.has(p.id),
   );
   if (projects.length === 0) return null;
-  const nameOf = (choice: RuleModel) => currentOption(choice, options)?.modelName ?? choice.modelId;
+  const nameOf = (choice: RuleModel) =>
+    modelNameFor(
+      { ...choice, catalogName: currentOption(choice, options)?.modelName ?? null },
+      options,
+    );
   const reset = (projectId: string) => {
     if (!live) {
       setResetIds((prev) => new Set(prev).add(projectId));
@@ -260,7 +273,7 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
                 status={
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span>{`${t('Coordinator')} ·`}</span>
-                    <ModelMark modelId={choice.modelId} provider={choice.provider} />
+                    <ModelIdentity mark model={choice} />
                     <span className="truncate">{nameOf(choice)}</span>
                   </span>
                 }

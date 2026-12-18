@@ -19,7 +19,7 @@ import { AnthropicMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
-import { ModelMark } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import {
   ProviderEditorHead,
@@ -669,7 +669,7 @@ export function ModelChip({
       }
       className="flex min-h-10 w-full min-w-0 items-center gap-2 px-0 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
     >
-      <ModelMark modelId={id} />
+      <ModelIdentity mark model={{ modelId: id }} />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         {label === id ? (
           <code

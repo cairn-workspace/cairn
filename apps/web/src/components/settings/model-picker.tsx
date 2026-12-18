@@ -3,7 +3,7 @@ import { ROUTE_USE_LABELS } from '../../api/model-routing.js';
 import type { ModelOption } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import { FilterPicker } from '../filter-picker.js';
-import { modelMarkFor } from '../model-identity.js';
+import { ModelIdentity } from '../model-identity.js';
 import { modelGroupKey, modelGroupName } from '../model-select-core.js';
 
 export type RuleModel = Pick<RoutingRuleRecord, 'provider' | 'modelId'>;
@@ -54,10 +54,6 @@ export function ModelPicker({
   const { t } = useI18n();
   const picked = currentOption(rule, options);
   const shownId = picked?.modelId ?? rule?.modelId ?? '';
-  const Vendor = modelMarkFor({
-    runtime: picked?.runtime ?? rule?.provider ?? '',
-    modelId: shownId,
-  });
   const byKey = new Map(options.map((o) => [modelKey(o), o]));
   const rows = [...byKey.values()];
   return (
@@ -77,7 +73,6 @@ export function ModelPicker({
               },
             ]),
         ...rows.map((o) => {
-          const OptionMark = modelMarkFor(o);
           return {
             value: modelKey(o),
             label:
@@ -86,7 +81,7 @@ export function ModelPicker({
                 : o.updateRequired !== undefined
                   ? t('{model}（需要更新 Cairn）', { model: o.modelName })
                   : o.modelName,
-            icon: <OptionMark aria-hidden="true" className="size-4" />,
+            icon: <ModelIdentity mark model={o} />,
             detail: modelGroupName(o),
             group: modelGroupKey(o),
             groupLabel: modelGroupName(o),
@@ -144,12 +139,11 @@ export function ModelPicker({
           t('未设置模型')
         ) : (
           <>
-            <Vendor aria-hidden className="size-4 flex-none" />
-            <span className="max-w-full min-w-0 truncate">
-              {picked?.modelName ??
-                options.find((o) => o.modelId === shownId)?.modelName ??
-                shownId}
-            </span>
+            <ModelIdentity
+              model={{ modelId: shownId, provider: picked?.provider ?? rule?.provider ?? null }}
+              options={options}
+              className="max-w-full"
+            />
             {picked === undefined ? (
               <span className="min-w-0 truncate text-content-secondary">
                 {unavailableModelNote(rule?.provider, t('不可用'))}

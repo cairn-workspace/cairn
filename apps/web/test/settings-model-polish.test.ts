@@ -32,7 +32,10 @@ describe('Settings → Model polish (S6)', () => {
     const routingSrc = readFileSync(join(WEB_ROOT, 'src/resources/routing-settings-page.tsx'), 'utf8');
     const pickerSrc = readFileSync(join(WEB_ROOT, 'src/components/settings/model-picker.tsx'), 'utf8');
     expect(routingSrc).toContain('flex min-w-0 flex-wrap items-center justify-end');
+    const identitySrc = readFileSync(join(WEB_ROOT, 'src/components/model-identity.tsx'), 'utf8');
     expect(pickerSrc).not.toContain('flex-none truncate');
-    expect(pickerSrc).toContain('max-w-full min-w-0 truncate');
+    expect(pickerSrc).toContain('<ModelIdentity');
+    expect(pickerSrc).toContain('className="max-w-full"');
+    expect(identitySrc).toContain("'min-w-0 truncate'");
   });
 });

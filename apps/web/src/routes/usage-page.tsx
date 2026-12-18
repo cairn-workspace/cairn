@@ -21,7 +21,8 @@ import { useConversationUsage, useDailyUsage } from '../api/usage-daily.js';
 import { useNarrow } from '../board/use-narrow.js';
 import { EmptyState } from '../components/empty-state.js';
 import { DelayedUsageSkeleton } from '../components/loading-frames.js';
-import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
+import { modelNameFor } from '../components/model-name.js';
 import { Button } from '../components/ui/button.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -635,18 +636,15 @@ function UsageBody({
           total={scoped.total}
           rows={scoped.models.map(([key, tokens]) => {
             const entry = models.get(key);
-            const resolved = resolveModelClientEntry(key, {
-              providerHint: entry?.provider ?? null,
-            });
+            const ref = {
+              modelId: key,
+              provider: entry?.provider ?? null,
+              catalogName: entry?.name,
+            };
             return {
               id: key,
-              name: entry?.name ?? resolved.modelName,
-              lead: (
-                <ModelMark
-                  modelId={resolved.modelId}
-                  provider={entry?.provider ?? resolved.provider}
-                />
-              ),
+              name: modelNameFor(ref),
+              lead: <ModelIdentity mark model={ref} />,
               note: entry?.provider,
               tokens,
             };

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -23,6 +24,9 @@ describe('waiting status ink uses amber V5 tokens', () => {
     const glances = new Map([['t-wait', { phase: 'needs_input' as const, title: 'Wait check' }]]);
     const html = renderToStaticMarkup(
       createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
         MemoryRouter,
         null,
         createElement(
@@ -42,6 +46,7 @@ describe('waiting status ink uses amber V5 tokens', () => {
             ),
           ),
         ),
+      ),
       ),
     );
     expect(html).toContain('text-tint-wait-ink');

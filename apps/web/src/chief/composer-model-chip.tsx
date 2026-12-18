@@ -5,7 +5,7 @@ import { type ReactNode, useState } from 'react';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
-import { modelMarkFor } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
@@ -45,8 +45,13 @@ function ModelPicker({
   const [column, setColumn] = useState<PaneColumn>('provider');
   const name = modelNameOf(model.next, options) ?? t('跟随项目默认');
   const current = optionOf(model.next, options);
-  const Mark = modelMarkFor(
-    current ?? { runtime: model.next?.provider ?? '', modelId: model.next?.modelId ?? '' },
+  const modelMark = (className: string) => (
+    <ModelIdentity
+      mark
+      model={model.next ?? { modelId: '' }}
+      options={options}
+      markClassName={className}
+    />
   );
   const outNow = current !== undefined && isOut(model, current);
   const label = t('这个对话的模型：{model}', { model: name });
@@ -89,7 +94,7 @@ function ModelPicker({
           <span className="sr-only">{outReason(model, t, Date.now())}</span>
         </span>
       )}
-      <Mark aria-hidden className="size-4 flex-none" />
+      {modelMark('size-4')}
       <span className="min-w-0 truncate">{name}</span>
       {model.fromNextTurn && (
         <span
@@ -125,7 +130,7 @@ function ModelPicker({
           <span className="sr-only">{outReason(model, t, Date.now())}</span>
         </span>
       )}
-      <Mark aria-hidden className="size-3.5 flex-none" />
+      {modelMark('size-3.5')}
       <span
         className={cn('min-w-0 truncate', mark === 'compact' && 'hidden @[40rem]/task-view:inline')}
       >
@@ -253,12 +258,6 @@ export function useComposerModel(
       chip: row === null && mark === false ? null : picker({ sheet: false, row, mark }),
       menuRow: null,
     };
-  const Mark = modelMarkFor(
-    optionOf(model.next, options) ?? {
-      runtime: model.next?.provider ?? '',
-      modelId: model.next?.modelId ?? '',
-    },
-  );
   return {
     chip: picker({ sheet: true, row, mark }),
     menuRow: (
@@ -267,7 +266,12 @@ export function useComposerModel(
         data-testid="composer-model-row"
         onClick={() => window.setTimeout(() => setOpen(true), 0)}
       >
-        <Mark aria-hidden className="size-5" />
+        <ModelIdentity
+          mark
+          model={model.next ?? { modelId: '' }}
+          options={options}
+          markClassName="size-5"
+        />
         <span className="flex-none">{t('模型')}</span>
         <span className={cn('ml-auto min-w-0 truncate text-ui text-(--text-secondary)')}>
           {modelNameOf(model.next, options) ?? t('跟随项目默认')}

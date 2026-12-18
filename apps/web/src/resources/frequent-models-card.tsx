@@ -1,11 +1,11 @@
 import type { ModelSource, ThinkingLevel, TopModel } from '@cairn/shared';
 import { cn } from 'cn';
 import { Download, Plus, X } from 'lucide-react';
-import type { ComponentType, SVGProps } from 'react';
 import { toModelOptions } from '../api/mappers.js';
 import { FilterPicker } from '../components/filter-picker.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { modelMarkFor } from '../components/model-identity.js';
+import { ModelIdentity, SourceMark } from '../components/model-identity.js';
+import { modelNameFor } from '../components/model-name.js';
 import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
 import {
   SortableGripButton,
@@ -36,18 +36,6 @@ export type FrequentModelsChangeMeta =
     };
 
 const IMPORT_ALL_VALUE = '__import_all__';
-
-export function vendorMark({
-  runtime,
-  modelId,
-  provider,
-}: {
-  runtime: string;
-  modelId: string;
-  provider?: string;
-}): ComponentType<SVGProps<SVGSVGElement>> {
-  return modelMarkFor({ runtime, modelId, provider });
-}
 
 const frequentKey = (model: Pick<TopModel, 'provider' | 'modelId'>) =>
   JSON.stringify([model.provider, model.modelId]);
@@ -176,8 +164,7 @@ function FrequentModelRow({
   onRemove: () => void;
 }) {
   const { t } = useI18n();
-  const name = option?.modelName ?? model.modelId;
-  const Vendor = vendorMark({ runtime: option?.runtime ?? model.provider, modelId: model.modelId });
+  const name = modelNameFor({ ...model, catalogName: option?.modelName ?? null });
   const hasThinking =
     option !== undefined && hasThinkingLevelChoices(option.thinkingLevels, option.thinkingDefault);
   return (
@@ -207,7 +194,7 @@ function FrequentModelRow({
           />
         )}
         <span data-testid="frequent-model-mark" className="flex flex-none items-center">
-          <Vendor aria-hidden className="size-4 flex-none text-foreground" />
+          <ModelIdentity mark model={model} markClassName="text-foreground" />
         </span>
         <span className="flex min-w-0 flex-col">
           <span
@@ -320,14 +307,10 @@ export function FrequentModelsCard({
                   uncounted: true,
                 },
                 ...providerGroups.map((group) => {
-                  const ProviderMark = modelMarkFor({
-                    runtime: group.runtime,
-                    provider: group.provider,
-                  });
                   return {
                     value: group.key,
                     label: group.label,
-                    icon: <ProviderMark aria-hidden="true" className="size-4" />,
+                    icon: <SourceMark provider={group.provider} runtime={group.runtime} />,
                     note: t('{count} 个模型', { count: group.models.length }),
                     group: 'providers',
                     groupLabel: t('服务商'),
@@ -367,11 +350,10 @@ export function FrequentModelsCard({
           )}
           <FilterPicker
             options={addable.map((o) => {
-              const OptionVendor = vendorMark(o);
               return {
                 value: frequentKey(o),
                 label: o.modelName,
-                icon: <OptionVendor aria-hidden="true" className="size-4" />,
+                icon: <ModelIdentity mark model={o} />,
                 detail: modelGroupName(o),
                 group: modelGroupKey(o),
                 groupLabel: modelGroupName(o),

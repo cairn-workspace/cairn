@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -10,10 +11,13 @@ import { stripHtmlTags } from './strip-html-tags.js';
 
 function page(children: ReactNode, glances: ReadonlyMap<string, TodoGlance> | null = null): string {
   return renderToStaticMarkup(
-    createElement(MemoryRouter, {
-      children: createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(TodoGlanceContext.Provider, { value: glances, children }),
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(MemoryRouter, {
+        children: createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(TodoGlanceContext.Provider, { value: glances, children }),
+        }),
       }),
     }),
   );

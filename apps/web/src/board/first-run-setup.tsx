@@ -13,7 +13,7 @@ import {
   MacPermissionRows,
   macPermissionsComplete,
 } from '../components/mac-permission-rows.js';
-import { ModelLabel } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
 import { SettingsCard } from '../components/settings-list.js';
@@ -213,13 +213,6 @@ function coordinatorPickOf(setup: Setup): Pick | null {
   return pickOf('coordinator', setup.settings?.rules ?? [], setup.settings?.coordinatorDefault);
 }
 
-function modelName(pick: Pick, options: readonly ModelOption[]): string {
-  const row =
-    options.find((o) => o.provider === pick.provider && o.modelId === pick.modelId) ??
-    options.find((o) => o.modelId === pick.modelId);
-  return row?.modelName ?? pick.modelId;
-}
-
 function PickCheck({ check }: { check: ReturnType<ModelChecks['checks']['get']> }) {
   const { t } = useI18n();
   if (check === undefined || check.state === 'ok') return null;
@@ -323,12 +316,7 @@ function ConfirmBody({
           {pick == null ? (
             <span className="text-ui text-destructive">{t('暂无可用的模型')}</span>
           ) : (
-            <ModelLabel
-              modelId={pick.modelId}
-              modelName={modelName(pick, setup.options)}
-              provider={pick.provider}
-              className="text-foreground"
-            />
+            <ModelIdentity model={pick} options={setup.options} className="text-foreground" />
           )}
           <span className="ml-auto">
             <ModelPicker

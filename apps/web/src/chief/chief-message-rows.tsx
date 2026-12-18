@@ -1,5 +1,4 @@
 import {
-  formatModelDisplayName,
   type MachineRecord,
   type RunnerOfflineContent,
   type StepQueueBlocked,
@@ -53,7 +52,8 @@ import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-s
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useTypingToReplyMorph } from '../components/continuity-motion.js';
 import { MachineName, useMachineNameOf } from '../components/machine-label.js';
-import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
+import { modelNameFor } from '../components/model-name.js';
 import { Button } from '../components/ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
 import { Message, MessageContent } from '../components/ui/message.js';
@@ -1158,14 +1158,12 @@ function RobotReplyContent({
   const glances = useContext(TodoGlanceContext);
   const visibleStarted = useVisibleStarted(started);
   const whole = markdown ?? robotText(item);
-  const fallbackResolved =
-    item.fallbackModel != null ? resolveModelClientEntry(item.fallbackModel) : null;
   const fallbackNote =
-    item.fallbackModel != null && fallbackResolved !== null ? (
+    item.fallbackModel != null ? (
       <span data-testid="chief-fallback-note" className="inline-flex items-center gap-1">
-        <ModelMark modelId={fallbackResolved.modelId} provider={fallbackResolved.provider} />
+        <ModelIdentity mark model={{ modelId: item.fallbackModel }} />
         <span>
-          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(item.fallbackModel) })}
+          {t('由备用模型 {model} 回答', { model: modelNameFor({ modelId: item.fallbackModel }) })}
         </span>
       </span>
     ) : undefined;

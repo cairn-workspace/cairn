@@ -1,5 +1,6 @@
 import type { ConversationModel, ModelRef, TopModel } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
+import { modelNameFor } from '../components/model-name.js';
 import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
 import { modelKey } from '../components/settings/model-picker.js';
 import type { ModelOption } from '../fixtures/records.js';
@@ -58,12 +59,13 @@ export function modelNameOf(
   options: readonly ModelOption[],
 ): string | null {
   if (ref == null) return null;
+  const name = modelNameFor(ref, options);
   const option = optionOf(ref, options);
-  if (option === undefined) return ref.modelId;
+  if (option === undefined) return name;
   const twin = options.some(
     (other) => other.modelName === option.modelName && other.provider !== option.provider,
   );
-  return twin ? `${option.modelName} · ${modelGroupName(option)}` : option.modelName;
+  return twin ? `${name} · ${modelGroupName(option)}` : name;
 }
 
 export function providerPanes(input: {

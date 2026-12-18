@@ -31,7 +31,6 @@ import {
   coordinatorStepOfSourceId,
   derivePlaceholderTitle,
   extractPlainMessageText,
-  formatModelDisplayName,
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
   isChiefPromptEcho,
@@ -74,6 +73,7 @@ import {
   visibleChiefMessageText,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
+import { modelNameFor } from '../components/model-name.js';
 import {
   type ChiefContent,
   type ChiefContextUsage,
@@ -1293,8 +1293,8 @@ function computeChiefStream(
                 ? '主模型 {from} 暂时不可用，这轮改用 {to}'
                 : FALLBACK_NOTE_TEXT[switched.data.reason],
             vars: {
-              from: formatModelDisplayName(switched.data.from),
-              to: formatModelDisplayName(switched.data.to),
+              from: modelNameFor({ modelId: switched.data.from }),
+              to: modelNameFor({ modelId: switched.data.to }),
             },
             id: m.id,
           });
@@ -1306,7 +1306,7 @@ function computeChiefStream(
         items.push({
           kind: 'note',
           text: '主模型 {model} 恢复了，这轮起改回 {model}',
-          vars: { model: formatModelDisplayName(restored.data.model) },
+          vars: { model: modelNameFor({ modelId: restored.data.model }) },
           id: m.id,
         });
         continue;
