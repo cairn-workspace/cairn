@@ -1,6 +1,7 @@
 import type { DesktopMenuCommand } from '@cairn/shared';
 import { useLayoutEffect, useRef } from 'react';
 import { isDesktopShell } from '../desktop-env.js';
+import { isImeKeyEvent } from '../lib/ime.js';
 import {
   chordAria,
   chordLabel,
@@ -79,7 +80,7 @@ function apple(): boolean {
 function dispatch(event: KeyboardEvent, capturing: boolean): void {
   if (event.defaultPrevented) return;
   // An IME keystroke reaches only the typing binding, which moves the composition into the field it focuses.
-  const ime = event.isComposing || event.keyCode === 229;
+  const ime = isImeKeyEvent(event);
   const onApple = apple();
   const menuBar = shellMenu() !== undefined;
   for (const registration of [...stack]) {

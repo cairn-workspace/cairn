@@ -226,6 +226,32 @@ test('a non-composing value change resets stuck composing while a composing one 
   expect(wire.onSend).toHaveBeenCalledExactlyOnceWith('Next message');
 });
 
+test('keyCode 229 with isComposing false suppresses Enter send without calling preventDefault', () => {
+  const wire = composer('还有 ni hao');
+  const imeEnter = keyboard('Enter', {
+    nativeEvent: { isComposing: false, keyCode: 229 } as KeyboardEvent<HTMLDivElement>['nativeEvent'],
+  });
+  wire.handleKeyDown(imeEnter);
+  expect(wire.onSend).not.toHaveBeenCalled();
+  expect(imeEnter.preventDefault).not.toHaveBeenCalled();
+});
+
+test('macOS WebKit compositionend before keydown(Enter) suppresses 1st Enter and sends on 2nd Enter', () => {
+  const wire = composer('还有 ni hao');
+  wire.handleCompositionStart();
+  wire.handleCompositionEnd();
+  wire.handleValueChange('还有 ni hao', false);
+  const firstEnter = keyboard('Enter', {
+    nativeEvent: { isComposing: false, keyCode: 13 } as KeyboardEvent<HTMLDivElement>['nativeEvent'],
+  });
+  wire.handleKeyDown(firstEnter);
+  expect(wire.onSend).not.toHaveBeenCalled();
+  expect(firstEnter.preventDefault).not.toHaveBeenCalled();
+
+  wire.handleKeyDown(keyboard('Enter'));
+  expect(wire.onSend).toHaveBeenCalledExactlyOnceWith('还有 ni hao');
+});
+
 test('synchronous Enter clears refs immediately and resists stale-prop re-renders so M2 never merges with M1', () => {
   hooks.reset();
   const sent: string[] = [];

@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { isEditableTarget } from '../keymap/keymap.js';
+import { isImeKeyEvent } from '../lib/ime.js';
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -62,7 +63,7 @@ function MenuKeyHint({ shortcut, confirms, reason }: MenuKeyProps) {
 function activateKeyedRow(event: KeyboardEvent<HTMLElement>) {
   const { target, currentTarget: popup } = event;
   if (!(target instanceof HTMLElement)) return;
-  const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+  const composing = isImeKeyEvent(event);
   if (isEditableTarget(target)) {
     if (composing || event.key.length === 1) event.stopPropagation();
     return;

@@ -12,6 +12,7 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
+import { isImeComposing } from '../lib/ime.js';
 import { baseName } from '../lib/path-name.js';
 
 const LAST_DIR_KEY = 'cairn.dirBrowser.lastDir';
@@ -140,6 +141,7 @@ function FolderList({
             setCursor(0);
           }}
           onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
               const step = event.key === 'ArrowDown' ? 1 : -1;

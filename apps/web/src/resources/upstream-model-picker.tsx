@@ -14,6 +14,7 @@ import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 
 export interface UpstreamOption {
   id: string;
@@ -533,6 +534,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return;
                   if (event.key === 'Enter') addTyped();
                 }}
               />

@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { SquarePen } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { SettingsHeader } from './settings-list.js';
 import { Button } from './ui/button.js';
 import { DIALOG_BUTTON } from './ui/dialog-shell.js';
@@ -95,6 +96,7 @@ export function ProfileHeader({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   save();

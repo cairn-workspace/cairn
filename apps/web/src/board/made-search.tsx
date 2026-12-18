@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { Button } from '../components/ui/button.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 
 export function MadeSearch({
   value,
@@ -19,7 +20,7 @@ export function MadeSearch({
     ref.current?.focus();
   }, []);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Escape') return;
+    if (isImeComposing(event) || event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     onClose();

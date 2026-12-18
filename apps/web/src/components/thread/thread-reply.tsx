@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { ArrowUp } from 'lucide-react';
 import { type KeyboardEvent, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import {
   InputGroup,
@@ -44,7 +45,8 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (isImeComposing(event)) return;
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       submit();
     }

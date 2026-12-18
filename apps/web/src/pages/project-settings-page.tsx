@@ -59,6 +59,7 @@ import { useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import type { ModelOption, ProjectContent } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { RuleRow } from '../resources/routing-settings-page.js';
 import { ProjectBaseBranchSelect } from './project-base-branch-select.js';
@@ -416,7 +417,8 @@ export function ProjectSettingsPage() {
               onChange={(event) => setNameDraft(event.target.value)}
               onBlur={saveName}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                if (isImeComposing(event)) return;
+                if (event.key === 'Enter') {
                   event.preventDefault();
                   saveName();
                 }
@@ -470,7 +472,8 @@ export function ProjectSettingsPage() {
                     }}
                     onBlur={saveRepo}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      if (isImeComposing(event)) return;
+                      if (event.key === 'Enter') {
                         event.preventDefault();
                         saveRepo();
                       }

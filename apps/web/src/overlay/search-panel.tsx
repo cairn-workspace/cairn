@@ -33,6 +33,7 @@ import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyLabel } from '../keymap/keymap.js';
+import { isImeComposing } from '../lib/ime.js';
 import { taskStatus } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -434,7 +435,7 @@ export function SearchPanel({
         role="dialog"
         aria-label={t('搜索')}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (isImeComposing(event)) return;
           if (event.key === 'Escape' && helpOpen) {
             event.preventDefault();
             event.stopPropagation();
@@ -511,7 +512,7 @@ export function SearchPanel({
               )}
               onChange={(event) => onQuery(joinQuery(chips, event.target.value))}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
+                if (isImeComposing(event)) return;
                 if (event.key === 'Escape' && helpOpen) {
                   event.preventDefault();
                   event.stopPropagation();

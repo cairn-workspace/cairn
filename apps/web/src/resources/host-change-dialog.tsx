@@ -19,6 +19,7 @@ import {
 } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
+import { isImeComposing } from '../lib/ime.js';
 import { invalidateCachedHostStatus, writeCachedHostStatus } from './desktop-host-cache.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
 import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
@@ -384,7 +385,7 @@ export function HostChangeDialog({
   );
 
   const onAddressKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    if (isImeComposing(event) || event.key !== 'Enter') return;
     event.preventDefault();
     void change();
   };

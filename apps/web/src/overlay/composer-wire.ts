@@ -12,6 +12,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { toast } from '../components/ui/toaster.js';
 import { useUnsavedDraftGuard } from '../hooks/use-unsaved-draft-guard.js';
 import { useI18n } from '../i18n/provider.js';
+import { type CompositionGuard, createCompositionGuard, isImeComposing } from '../lib/ime.js';
 import { reportFailedSend } from '../lib/report-failed-send.js';
 import {
   type AttachmentOrder,
@@ -311,12 +312,16 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   }, [inlineRange, mentionGroups, mentionFiles]);
 
   const escapeAt = useRef<number | null>(null);
-  const composingRef = useRef(false);
+  const fallbackGuardRef = useRef<CompositionGuard | null>(null);
+  const fallbackGuard = useCallback(() => {
+    if (fallbackGuardRef.current === null) fallbackGuardRef.current = createCompositionGuard();
+    return fallbackGuardRef.current;
+  }, []);
   const [suppressedListLines, setSuppressedListLines] = useState<ReadonlySet<number> | null>(null);
   const resetComposition = useCallback(() => {
-    composingRef.current = false;
+    fallbackGuard().onBlur();
     setSuppressedListLines(null);
-  }, []);
+  }, [fallbackGuard]);
   const sending = useRef(false);
   const sentRef = useRef<string[]>([]);
   const historyCursorRef = useRef<HistoryCursor | null>(null);
@@ -525,14 +530,18 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   };
   const handleValueChange = (next: string, composing: boolean) => {
     historyCursorRef.current = null;
-    if (!composing) resetComposition();
+    if (editorRef.current === null) fallbackGuard().onInput(composing);
+    if (!composing) setSuppressedListLines(null);
     setDraft(next);
     if (!editable) return;
     reevaluateFromChange();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const isComposing = event.nativeEvent.isComposing || composingRef.current;
+    const isComposing =
+      editorRef.current !== null
+        ? isImeComposing(event, editorRef.current)
+        : fallbackGuard().isComposingKeyDown(event);
     const intent = completionKeyIntent(
       { key: event.key, shiftKey: event.shiftKey, isComposing },
       { open: inlineOpen, highlight: inlineHighlight, matchCount: inlineRows.length },
@@ -692,19 +701,28 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   }, [inlineOpen, closeInline]);
 
   const handleCompositionStart = useCallback(() => {
-    composingRef.current = true;
+    if (editorRef.current === null) {
+      fallbackGuard().onCompositionStart();
+      return;
+    }
     const field = editorRef.current;
-    if (field == null) return;
     const value = readPlainValue(field);
     const start = lineStartAt(value, plainSelection(field)?.start ?? value.length);
     const hasMarker = findListMarkers(value).some((marker) => marker.lineStart === start);
     if (!hasMarker) setSuppressedListLines(new Set([start]));
-  }, []);
+  }, [fallbackGuard]);
 
-  const endComposition = useCallback(() => {
-    resetComposition();
+  const handleCompositionEnd = useCallback(() => {
+    if (editorRef.current === null) fallbackGuard().onCompositionEnd();
+    setSuppressedListLines(null);
     reevaluate();
-  }, [resetComposition, reevaluate]);
+  }, [fallbackGuard, reevaluate]);
+
+  const handleCompositionCancel = useCallback(() => {
+    if (editorRef.current === null) fallbackGuard().onCompositionCancel();
+    setSuppressedListLines(null);
+    reevaluate();
+  }, [fallbackGuard, reevaluate]);
 
   const handleBlur = useCallback(() => {
     closeInline();
@@ -716,7 +734,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   useEffect(() => {
     const onCompositionCancel = (event: Event) => {
       if (event.target === editorRef.current) {
-        endComposition();
+        handleCompositionCancel();
       }
     };
     window.addEventListener('blur', resetComposition);
@@ -727,7 +745,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
       document.removeEventListener('visibilitychange', resetComposition);
       document.removeEventListener('compositioncancel', onCompositionCancel, true);
     };
-  }, [resetComposition, endComposition]);
+  }, [resetComposition, handleCompositionCancel]);
 
   return {
     draft,
@@ -740,8 +758,8 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     handleKeyDown,
     handleCaretMoved: reevaluate,
     handleCompositionStart,
-    handleCompositionEnd: endComposition,
-    handleCompositionCancel: endComposition,
+    handleCompositionEnd,
+    handleCompositionCancel,
     suppressedListLines,
     handleBlur,
     editorRef,

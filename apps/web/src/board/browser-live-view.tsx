@@ -13,6 +13,7 @@ import { ApiError } from '../api/client.js';
 import { computerScreenWsUrl, openComputerScreen } from '../api/computer-screen.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing, isImeKeyEvent } from '../lib/ime.js';
 
 export const BROWSER_PAGE_WIDTH = 1280;
 const RETRY_MS = 2_000;
@@ -432,13 +433,13 @@ export function BrowserLiveView({
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (!interactive || event.nativeEvent.isComposing || composing.current) return;
+    if (!interactive || composing.current || isImeComposing(event)) return;
     send(keyLine('keyDown', event));
     if (!typesText(event)) event.preventDefault();
   };
 
   const onKeyUp = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (!interactive || event.nativeEvent.isComposing || composing.current) return;
+    if (!interactive || composing.current || isImeKeyEvent(event)) return;
     send(keyLine('keyUp', event));
   };
 

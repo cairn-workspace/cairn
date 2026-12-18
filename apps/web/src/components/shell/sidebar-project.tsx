@@ -10,6 +10,7 @@ import {
   useRef,
 } from 'react';
 import { PROJECT_ICON_COMPONENTS } from '../../board/project-icon-map.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { GrowText } from '../growth.js';
 import { StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
@@ -207,7 +208,7 @@ function SidebarNameField({
         ref={field}
         onBlur={(event) => finish(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (isImeComposing(event)) return;
           if (event.key === 'Enter') {
             event.preventDefault();
             finish(event.currentTarget.value);

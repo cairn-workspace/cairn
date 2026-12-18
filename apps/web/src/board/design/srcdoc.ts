@@ -72,7 +72,7 @@ export function buildPreviewSandboxShim(): string {
       control = e.target.closest('button, input');
       if (!control || control.type !== 'submit') return;
     } else {
-      if (e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       var input = e.target;
       if (!(input instanceof HTMLInputElement) || !/^(text|email|tel|url|search|password|number)$/.test(input.type)) return;
       var inputForm = input.form;

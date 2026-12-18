@@ -14,6 +14,7 @@ import { toastError } from '../components/ui/toaster.js';
 import { useIntervalNow } from '../hooks/use-interval-now.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { isImeComposing } from '../lib/ime.js';
 import { COMPOSER_FIELD_CLS } from './composer-surface.js';
 
 type DiffLine = { sign: '-' | '+' | ' '; text: string } | { sign: 'gap' };
@@ -274,7 +275,8 @@ export function MemoryEditComposer({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (isImeComposing(event)) return;
+                if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   send();
                 }

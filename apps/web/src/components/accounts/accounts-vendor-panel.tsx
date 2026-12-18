@@ -23,6 +23,7 @@ import {
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import type { VendorListing } from '../../resources/listed-providers.js';
 import { settingsHref } from '../../settings/settings-href.js';
@@ -206,6 +207,7 @@ function RenameField({
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return;
         if (event.key === 'Enter') commit();
         if (event.key === 'Escape') {
           event.stopPropagation();

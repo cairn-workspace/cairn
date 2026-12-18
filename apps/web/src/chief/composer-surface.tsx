@@ -30,6 +30,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { ChiefContextUsage, ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import type { OarContextBreakdown } from '../oar/api.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
@@ -384,6 +385,7 @@ export const ComposerSurface = memo(function ComposerSurface({
               onKeyDown={(event) => {
                 if (
                   onCancelReply !== undefined &&
+                  !isImeComposing(event) &&
                   event.key === 'Escape' &&
                   wire.draft === '' &&
                   wire.tokens.length === 0

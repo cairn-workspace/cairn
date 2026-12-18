@@ -18,6 +18,7 @@ import { Popover } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
+import { isImeComposing } from '../lib/ime.js';
 import { cancelDialogEscape } from '../overlay/hotkeys.js';
 import { useQuoteMarks } from './quote-mark.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
@@ -226,7 +227,7 @@ export function SelectionReply({
     event.clipboardData.setData('text/plain', target.text);
   };
   const onBoxKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeComposing(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       dismiss();
