@@ -42,7 +42,7 @@ describe('s186 changes panel & header craft', () => {
     expect(html).not.toContain('bg-secondary');
   });
 
-  test('TaskChangesPanel shows branch metadata strip, ship action, and allows long diff scroll', () => {
+  test('TaskChangesPanel enforces Option B (no 合并 button, no branch strip, no 合并到 wording) and allows long diff scroll', () => {
     const html = renderWithProviders(
       <TaskChangesPanel
         sessionId="sess-1"
@@ -73,9 +73,10 @@ describe('s186 changes panel & header craft', () => {
       />,
     );
     expect(html).toMatch(/2 个改动文件|2 changed files/);
-    expect(html).toContain('data-testid="task-changes-meta"');
-    expect(html).toContain('cairn/task-s186');
-    expect(html).toContain('data-testid="task-ship-button"');
+    expect(html).not.toContain('合并到');
+    expect(html).not.toContain('task-changes-ship-button');
+    expect(html).not.toContain('task-ship-button');
+    expect(html).not.toContain('task-changes-meta');
     expect(html).toContain('overflow-x-auto');
   });
 

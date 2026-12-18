@@ -1,4 +1,3 @@
-import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
   AlertCircle,
@@ -12,17 +11,15 @@ import {
   GitPullRequest,
   X,
 } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
-import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import { shipOarSession } from '../oar/api.js';
 import { shipDetailLine, type TaskShipView } from './task-ship.js';
 
 export type ChangesDiffLineKind = keyof typeof DIFF_LINE_SKIN;
@@ -267,8 +264,6 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
 
 export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: TaskChangesPanelProps) {
   const { t } = useI18n();
-  const queryClient = useContext(QueryClientContext);
-  const [shipPending, setShipPending] = useState(false);
   const files = useMemo(() => resolvePanelFiles(view, diffFixture), [view, diffFixture]);
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => {
     const firstWithHunks = files.find((item) => item.hunks.length > 0);
@@ -295,37 +290,8 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
     });
   }, [sessionId, files]);
 
-  useEffect(() => {
-    setShipPending(false);
-  }, [sessionId, view.state]);
-
   const statusText = summarizeStatus(view, files.length, t);
-  const isShipping = view.state === 'shipping' || shipPending;
-  const canShip = view.state === 'ready' || view.state === 'failed' || view.state === 'shipping';
-  const receipt = view.state === 'ready' || view.state === 'shipping' ? view.receipt : null;
-  const branch =
-    receipt && typeof receipt.branch === 'string' && receipt.branch.trim() !== ''
-      ? receipt.branch.trim()
-      : null;
-  const target = 'target' in view ? view.target : null;
-  const headSha = view.state === 'shipped' ? view.headSha : (receipt?.headSha ?? null);
-  const shortSha = headSha ? headSha.slice(0, 7) : null;
-  const aheadCount =
-    receipt && typeof receipt.ahead === 'number' && receipt.ahead > 0 ? receipt.ahead : null;
-  const hasMeta = branch !== null || target !== null || shortSha !== null || aheadCount !== null;
-
-  async function handleShip() {
-    if (shipPending || view.state === 'shipping') return;
-    setShipPending(true);
-    try {
-      await shipOarSession(sessionId);
-      await queryClient?.invalidateQueries();
-    } catch (error) {
-      toastError(t('发起合并失败，请重试。'), error);
-    } finally {
-      setShipPending(false);
-    }
-  }
+  const isShipping = view.state === 'shipping';
 
   function toggleFile(path: string) {
     setExpandedPaths((prev) => {
@@ -394,28 +360,6 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
               <span className="text-destructive">-{totals.deletions}</span>
             </div>
           ) : null}
-          {canShip ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="xs"
-              data-testid="task-ship-button"
-              disabled={isShipping}
-              onClick={() => void handleShip()}
-              className="shrink-0 gap-1"
-            >
-              {isShipping ? <RingSpinner className="size-3 shrink-0" /> : null}
-              <span>
-                {isShipping
-                  ? t('合并中…')
-                  : view.state === 'failed'
-                    ? t('重试合并')
-                    : view.custom
-                      ? t('交付')
-                      : t('合并')}
-              </span>
-            </Button>
-          ) : null}
           <IconTooltip
             label={t('关闭改动面板')}
             side="bottom"
@@ -435,23 +379,6 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
           </IconTooltip>
         </div>
       </div>
-      {hasMeta ? (
-        <div
-          data-testid="task-changes-meta"
-          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-border/60 bg-secondary/40 px-3 py-1.5 font-mono text-caption text-content-secondary tabular-nums"
-        >
-          {branch !== null ? (
-            <span title={branch} className="min-w-0 truncate text-foreground">
-              {truncateMiddle(branch, 28)}
-            </span>
-          ) : null}
-          {target !== null ? <span className="shrink-0">→ {target}</span> : null}
-          {shortSha !== null ? <span className="shrink-0">{shortSha}</span> : null}
-          {aheadCount !== null ? (
-            <span className="shrink-0 font-sans">{t('{count} 个提交', { count: aheadCount })}</span>
-          ) : null}
-        </div>
-      ) : null}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         {view.state === 'failed' && view.reason ? (
