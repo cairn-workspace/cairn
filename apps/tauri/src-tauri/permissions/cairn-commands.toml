@@ -29,6 +29,7 @@ commands.allow = [
   "retry_boot",
   "finish_startup",
   "set_window_controls_visible",
+  "cairn_start_window_drag",
   "get_tray_state",
   "set_tray_menu",
   "set_runner_enabled",

@@ -22,6 +22,73 @@ const DESKTOP_USER_AGENT: &str =
 #[tauri::command]
 fn set_window_controls_visible(_app: tauri::AppHandle, _visible: bool) {}
 
+/// Starts a native window drag from the current pointer position.
+///
+/// On macOS, WebKit dispatches `mousedown` across IPC after the original `NSEvent`
+/// may already have been consumed or superseded, and `NSEvent::mouseLocation()` is in
+/// screen coordinates while `performWindowDragWithEvent:` requires window-local coordinates
+/// plus a non-zero system uptime timestamp. Converting via `convertPointFromScreen:` on
+/// AppKit's main thread prevents the window from jumping off the cursor.
+#[cfg(target_os = "macos")]
+fn start_macos_window_drag(window: &tauri::WebviewWindow, mtm: objc2_foundation::MainThreadMarker) {
+    use objc2_app_kit::{NSApp, NSEvent, NSEventModifierFlags, NSEventType, NSGraphicsContext, NSWindow};
+    use objc2_foundation::NSProcessInfo;
+
+    let Ok(handle) = window.ns_window() else {
+        return;
+    };
+    let ns_window = unsafe { &*handle.cast::<NSWindow>() };
+    let current = NSApp(mtm).currentEvent();
+    let modifiers = current
+        .as_ref()
+        .map(|event| event.modifierFlags())
+        .unwrap_or_else(NSEventModifierFlags::empty);
+    let timestamp = current
+        .as_ref()
+        .map(|event| event.timestamp())
+        .filter(|ts| *ts > 0.0)
+        .unwrap_or_else(|| NSProcessInfo::processInfo().systemUptime());
+    let location = ns_window.convertPointFromScreen(NSEvent::mouseLocation());
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseDown,
+        location,
+        modifiers,
+        timestamp,
+        ns_window.windowNumber(),
+        None::<&NSGraphicsContext>,
+        0,
+        1,
+        1.0,
+    );
+    let Some(event) = event else {
+        return;
+    };
+    ns_window.performWindowDragWithEvent(&event);
+}
+
+#[tauri::command]
+fn cairn_start_window_drag(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::MainThreadMarker;
+
+        if let Some(mtm) = MainThreadMarker::new() {
+            start_macos_window_drag(&window, mtm);
+        } else {
+            let main_window = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    start_macos_window_drag(&main_window, mtm);
+                }
+            });
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.start_dragging();
+    }
+}
+
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -209,6 +276,7 @@ pub fn run() {
             retry_boot,
             finish_startup,
             set_window_controls_visible,
+            cairn_start_window_drag,
             tray::get_tray_state,
             tray::set_tray_menu,
             sidecar::set_runner_enabled,
