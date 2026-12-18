@@ -54,15 +54,23 @@ const SHADOW_TOKENS = new Set([
   '--sheet-edge',
   '--select-edge',
   '--edge-ring',
+  '--composer-glass-edge',
+  '--pill-cap-edge',
   '--focus-glow',
   '--focus-field-glow',
   '--focus-glow-ring',
   '--focus-glow-inset',
   '--focus-glow-surface',
+  '--focus-glow-composer',
   '--focus-glow-popover',
   '--focus-glow-destructive',
 ]);
-const SHADOW_PARTS = new Set(['--sheet-drop', '--sheet-rim']);
+const SHADOW_PARTS = new Set([
+  '--sheet-drop',
+  '--sheet-rim',
+  '--composer-glass-specular-inset',
+  '--pill-track-inset',
+]);
 
 const TAILWIND_RADIUS = '(?:xs|sm|md|lg|xl|2xl|3xl|4xl)';
 const SIDE = '(?:-(?:t|r|b|l|s|e|x|y|tl|tr|br|bl|ss|se|es|ee))?';

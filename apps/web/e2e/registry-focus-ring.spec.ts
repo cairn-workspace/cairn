@@ -273,7 +273,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
 
     const surfaceBox = await surface.boundingBox();
     expect(surfaceBox).not.toBeNull();
-    await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + 4);
+    await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + surfaceBox!.height / 2);
     await settleTransitions(page);
     await expect(input).toBeFocused();
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(

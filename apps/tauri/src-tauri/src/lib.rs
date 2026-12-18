@@ -124,6 +124,25 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
     host::boot_active(&app).await
 }
 
+#[cfg(target_os = "macos")]
+const MAIN_WINDOW_INIT_SCRIPT: &str = concat!(
+    "document.documentElement?.setAttribute(\"data-window-glass\",\"true\");document.addEventListener(\"DOMContentLoaded\",()=>document.documentElement?.setAttribute(\"data-window-glass\",\"true\"),{once:true});\n",
+    include_str!("bridge.js"),
+);
+#[cfg(not(target_os = "macos"))]
+const MAIN_WINDOW_INIT_SCRIPT: &str = include_str!("bridge.js");
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_window_glass_effects() -> tauri::utils::config::WindowEffectsConfig {
+    tauri::window::EffectsBuilder::new()
+        .effects([
+            tauri::window::Effect::LiquidGlassRegular,
+            tauri::window::Effect::Sidebar,
+        ])
+        .state(tauri::window::EffectState::FollowsWindowActiveState)
+        .build()
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const STARTUP_WINDOW_SIZE: (f64, f64) = (520.0, 272.0);
 #[cfg(target_os = "macos")]
@@ -290,7 +309,7 @@ pub fn run() {
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
             .user_agent(DESKTOP_USER_AGENT)
-            .initialization_script(include_str!("bridge.js"))
+            .initialization_script(MAIN_WINDOW_INIT_SCRIPT)
             // The window's page loads carry a host change through its last step (host_switch.rs).
             .on_page_load(|window, payload| {
                 let finished = matches!(payload.event(), PageLoadEvent::Finished);
@@ -321,6 +340,8 @@ pub fn run() {
                 win_builder = win_builder
                     .visible(false)
                     .focused(false)
+                    .transparent(true)
+                    .effects(macos_window_glass_effects())
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
                     .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
@@ -408,11 +429,27 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::STARTUP_WINDOW_SIZE;
+    use super::{STARTUP_WINDOW_SIZE, macos_window_glass_effects};
 
     #[test]
     fn startup_window_is_horizontal_landscape() {
         assert_eq!(STARTUP_WINDOW_SIZE, (520.0, 272.0));
         assert!(STARTUP_WINDOW_SIZE.0 > STARTUP_WINDOW_SIZE.1);
+    }
+
+    #[test]
+    fn macos_window_glass_uses_liquid_glass_with_sidebar_fallback() {
+        let config = macos_window_glass_effects();
+        assert_eq!(
+            config.effects,
+            vec![
+                tauri::window::Effect::LiquidGlassRegular,
+                tauri::window::Effect::Sidebar,
+            ]
+        );
+        assert_eq!(
+            config.state,
+            Some(tauri::window::EffectState::FollowsWindowActiveState)
+        );
     }
 }

@@ -56,6 +56,45 @@ describe('UI Redesign v2 structural invariants', () => {
     expect(meterRing).toContain('flex-none');
   });
 
+  test('Scheme A Liquid Glass composer + Path 3 desktop window glass tokens and structure stay intact', () => {
+    const composer = readWeb('src/chief/composer-surface.tsx');
+    const conversation = readWeb('src/chief/chief-conversation.tsx');
+    const appCss = readWeb('src/styles/app.css');
+    const shadcn = readWeb('src/styles/shadcn.css');
+
+    expect(composer).toContain('data-slot="composer-glass"');
+    expect(composer).toContain('data-slot="composer-glass-rim"');
+    expect(composer).toContain('data-slot="composer-glass-core"');
+    expect(composer).toContain('data-slot="composer-glass-specular"');
+    expect(composer).toContain('shadow-(--composer-glass-edge)');
+    expect(composer).toContain("'rounded-full'");
+    expect(composer).toContain("'rounded-(--radius-window)'");
+    expect(composer).not.toContain('viewTransitionName');
+
+    expect(conversation).toContain('data-slot="chat-stage"');
+    expect(conversation).toContain('data-slot="composer-dock"');
+
+    expect(appCss).toContain('[data-slot="composer-glass-rim"]');
+    expect(appCss).toContain('[data-slot="composer-glass-core"]');
+    expect(appCss).toContain('[data-slot="composer-glass-specular"]');
+    expect(appCss).toContain('contain: layout style;');
+    expect(appCss).toContain('html[data-shell="mac-desktop"][data-window-glass="true"]');
+
+    const darkBlock = shadcn.slice(shadcn.indexOf(':root {'), shadcn.indexOf('\n.light {'));
+    const lightBlock = shadcn.slice(shadcn.indexOf('\n.light {'));
+    for (const token of [
+      '--composer-glass-edge:',
+      '--composer-glass-core:',
+      '--composer-glass-specular-inset:',
+      '--pill-cap-edge:',
+      '--desktop-window-glass:',
+      '--sheet-glass-bg:',
+    ]) {
+      expect(darkBlock, `dark ${token}`).toContain(token);
+      expect(lightBlock, `light ${token}`).toContain(token);
+    }
+  });
+
   test('D2 keeps the 390px PhoneTabs exactly as main has them', () => {
     const phoneTabs = readWeb('src/board/phone-tabs.tsx');
     expect(phoneTabs).toContain('h-13');

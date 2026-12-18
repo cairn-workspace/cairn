@@ -201,6 +201,8 @@
   --focus-glow-ring: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo);
   --focus-glow-inset: inset 0 0 0 1px var(--focus-ring), inset 0 0 0 3px var(--focus-halo);
   --focus-glow-surface: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--e1);
+  --focus-glow-composer:
+    0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--composer-glass-edge);
   --focus-glow-popover:
     0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--popover-edge);
   --focus-glow-destructive: 0 0 0 3px color-mix(in srgb, var(--destructive) 24%, transparent);
@@ -416,6 +418,51 @@
   --pebble-idle: var(--text-faint);
   --pebble-resolved: #424241;
   --danger-line: #8c4a3e;
+  --composer-glass-edge:
+    0 0 0 0.75px rgb(0 0 0 / 0.68), 0 6px 16px -4px rgb(0 0 0 / 0.45),
+    0 18px 42px -8px rgb(0 0 0 / 0.6);
+  --composer-glass-core: linear-gradient(
+    180deg,
+    rgb(60 60 60 / 0.62) 0%,
+    rgb(34 34 34 / 0.54) 44%,
+    rgb(28 28 28 / 0.58) 78%,
+    rgb(50 50 50 / 0.56) 100%
+  );
+  --composer-glass-specular-rim: linear-gradient(
+    142deg,
+    rgb(255 255 255 / 0.3) 0%,
+    rgb(255 255 255 / 0.08) 32%,
+    rgb(255 255 255 / 0.03) 60%,
+    rgb(255 255 255 / 0.16) 100%
+  );
+  --composer-glass-sheen: radial-gradient(
+    240px circle at var(--glass-mx, 22%) var(--glass-my, 15%),
+    rgb(255 255 255 / 0.13),
+    transparent 68%
+  );
+  --composer-glass-specular-inset:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.28), inset 0 8px 14px -10px rgb(255 255 255 / 0.16),
+    inset 0 -1px 0 0 rgb(255 255 255 / 0.12), inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  --pill-track-bg: rgb(0 0 0 / 0.28);
+  --pill-track-engaged-bg: rgb(0 0 0 / 0.34);
+  --pill-track-inset:
+    inset 0 1px 2px rgb(0 0 0 / 0.34), inset 0 -0.5px 0 rgb(255 255 255 / 0.12),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  --pill-cap-fill: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.19) 0%,
+    rgb(255 255 255 / 0.12) 100%
+  );
+  --pill-cap-active-fill: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.24) 0%,
+    rgb(255 255 255 / 0.15) 100%
+  );
+  --pill-cap-edge:
+    0 1px 3px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  --desktop-window-glass: rgb(18 18 18 / 0.62);
+  --sheet-glass-bg: rgb(25 25 25 / 0.92);
 }
 
 .light {
@@ -573,4 +620,49 @@
   --pebble-idle: var(--text-faint);
   --pebble-resolved: #c7c8cb;
   --danger-line: #d98c7d;
+  --composer-glass-edge:
+    0 -0.5px 0 0 rgb(15 23 42 / 0.06), 0 0 0 0.75px rgb(15 23 42 / 0.145),
+    0 1px 0 0 rgb(15 23 42 / 0.11), 0 2px 6px -1px rgb(15 23 42 / 0.09),
+    0 12px 28px -6px rgb(15 23 42 / 0.15), 0 24px 48px -12px rgb(15 23 42 / 0.14);
+  --composer-glass-core: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.84) 0%,
+    rgb(232 239 250 / 0.44) 26%,
+    rgb(220 230 244 / 0.4) 54%,
+    rgb(228 236 248 / 0.42) 78%,
+    rgb(255 255 255 / 0.76) 100%
+  );
+  --composer-glass-specular-rim: linear-gradient(
+    142deg,
+    rgb(255 255 255 / 0.98) 0%,
+    rgb(220 235 255 / 0.55) 26%,
+    rgb(15 23 42 / 0.08) 54%,
+    rgb(255 248 236 / 0.52) 78%,
+    rgb(255 255 255 / 0.92) 100%
+  );
+  --composer-glass-sheen: radial-gradient(
+    240px circle at var(--glass-mx, 22%) var(--glass-my, 15%),
+    rgb(255 255 255 / 0.44),
+    transparent 68%
+  );
+  --composer-glass-specular-inset:
+    inset 0 1.75px 0 0 rgb(255 255 255 / 1), inset 0 10px 14px -9px rgb(255 255 255 / 0.95),
+    inset 0 -1.5px 0 0 rgb(255 255 255 / 0.94), inset 0 -5px 9px -4px rgb(15 23 42 / 0.14),
+    inset 2.5px 0 4px -1px rgb(255 255 255 / 0.88), inset -2.5px 0 4px -1px rgb(255 255 255 / 0.88);
+  --pill-track-bg: rgb(15 23 42 / 0.055);
+  --pill-track-engaged-bg: rgb(15 23 42 / 0.07);
+  --pill-track-inset:
+    inset 0 1px 2px rgb(15 23 42 / 0.075), inset 0 -1px 0 rgb(255 255 255 / 0.82),
+    inset 0 0 0 0.5px rgb(15 23 42 / 0.065);
+  --pill-cap-fill: linear-gradient(180deg, rgb(255 255 255 / 0.98) 0%, rgb(246 248 252 / 0.9) 100%);
+  --pill-cap-active-fill: linear-gradient(
+    180deg,
+    rgb(247 249 252 / 0.98) 0%,
+    rgb(238 242 248 / 0.92) 100%
+  );
+  --pill-cap-edge:
+    0 1px 3px rgb(15 23 42 / 0.12), 0 0 0 0.5px rgb(15 23 42 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 1);
+  --desktop-window-glass: rgb(244 246 250 / 0.54);
+  --sheet-glass-bg: rgb(251 251 251 / 0.9);
 }

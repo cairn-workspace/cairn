@@ -230,7 +230,7 @@ for (const mask of MASK_CASES) {
             bodyMask: getComputedStyle(body).maskImage,
             edge: getComputedStyle(edge).backgroundImage,
             edgeBox: [e.top - b.top, e.height, e.left - b.left, b.right - e.right],
-            listToComposer: Math.round(k.top - b.bottom),
+            bodyBottomPastComposer: b.bottom - k.bottom,
             left: Math.abs(c.left - k.left),
             right: Math.abs(c.right - k.right),
           };
@@ -239,7 +239,7 @@ for (const mask of MASK_CASES) {
         expect(read.edge).toContain('linear-gradient');
         // The list starts under the pane header, so nothing hides behind it: the fade starts at the list's top.
         expect(read.edgeBox).toEqual([0, 24, 0, 0]);
-        expect(read.listToComposer).toBe(0);
+        expect(read.bodyBottomPastComposer).toBeGreaterThanOrEqual(-1);
         expect(read.left).toBeLessThan(1);
         expect(read.right).toBeLessThan(1);
       });
