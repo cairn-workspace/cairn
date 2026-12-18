@@ -1,14 +1,19 @@
 import { attachmentExtOf, isVideoExt } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowUpRight, Globe, Maximize2 } from 'lucide-react';
-import { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { artifactTargetOf } from '../board/artifact/artifact-route.js';
 import { MediaGalleryScope } from '../board/artifact/media-gallery.js';
 import { PdfCover } from '../board/artifact/viewers/pdf-viewer.js';
-import { FRAME_SANDBOX, withPreviewCsp } from '../board/design/srcdoc.js';
+import {
+  designSrcdoc,
+  FRAME_SANDBOX,
+  handlePreviewOpenLinkMessage,
+  withPreviewCsp,
+} from '../board/design/srcdoc.js';
 import { useAttachmentFiles } from '../board/file-data.js';
 import { attachmentUrl, mediaKindOf, OpenFileContext } from '../board/file-pane.js';
 import { FileGlyph } from '../components/file-glyph.js';
@@ -25,7 +30,7 @@ import { InlineHtmlKeyContext, isHtmlAttachmentKey } from './inline-html-policy.
 
 export { isHtmlAttachmentKey };
 
-const INLINE_HTML_HEIGHT = 560;
+const INLINE_HTML_FRAME_CLS = 'h-[min(380px,48dvh)] w-full sm:h-[560px]';
 
 export function isVideoAttachmentKey(key: string, name = ''): boolean {
   return isVideoExt(attachmentDisplayExt(key, name));
@@ -212,11 +217,20 @@ function HtmlInlinePreview({
   const open =
     openFile === undefined ? undefined : () => openFile({ name: targetName, key: attachmentKey });
   const files = useAttachmentFiles(attachmentKey, { name: displayFileName });
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
   const fetchedHtml = files.text.data;
   const srcdoc = useMemo(
-    () => (fetchedHtml === undefined ? null : withPreviewCsp(fetchedHtml)),
+    () => (fetchedHtml === undefined ? null : designSrcdoc(withPreviewCsp(fetchedHtml))),
     [fetchedHtml],
   );
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   if (files.text.isError) {
     return (
@@ -263,13 +277,14 @@ function HtmlInlinePreview({
           </IconTooltip>
         </div>
       )}
-      <div className="w-full" style={{ height: INLINE_HTML_HEIGHT }}>
+      <div className={INLINE_HTML_FRAME_CLS}>
         {srcdoc === null && files.text.isPending ? (
           <div className="h-full w-full animate-pulse bg-(--surface-1)" />
         ) : srcdoc === null ? (
           <div className="h-full w-full bg-(--surface-1)" />
         ) : (
           <iframe
+            ref={frameRef}
             title={displayFileName}
             sandbox={FRAME_SANDBOX}
             srcDoc={srcdoc}

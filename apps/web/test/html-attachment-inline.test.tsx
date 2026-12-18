@@ -215,7 +215,28 @@ describe('inline HTML prototype attachment', () => {
     expect(html).toContain('data-immersive-html="true"');
     expect(html).toContain('data-testid="chat-artifact-html-open"');
     expect(html).toContain('data-testid="chat-artifact-html-frame"');
-    expect(html).toContain('height:560px');
+    expect(html).toContain('sm:h-[560px]');
     expect(html).not.toContain('data-cairn-inline-fit');
+  });
+
+  test('injects designSrcdoc table containment and caps mobile height on inline HTML preview', () => {
+    vi.spyOn(fileData, 'useAttachmentFiles').mockReturnValue({
+      src: '/api/attachments/att-wide',
+      text: {
+        data: '<!doctype html><html><body><table><tr><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th></tr></table></body></html>',
+        isPending: false,
+        isError: false,
+      },
+      size: { data: 160 },
+    } as unknown as ReturnType<typeof fileData.useAttachmentFiles>);
+
+    const html = renderMarkdown('![宽表报告](attachment:team-1/att-wide.html)', 'team-1/att-wide.html');
+
+    expect(html).toContain('data-cairn-preview-containment');
+    expect(html).toContain('data-cairn-table-scroll');
+    expect(html).toContain('Content-Security-Policy');
+    expect(html).toContain('h-[min(380px,48dvh)]');
+    expect(html).toContain('sm:h-[560px]');
+    expect(html).not.toContain('height:560px');
   });
 });
