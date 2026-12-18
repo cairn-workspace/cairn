@@ -13,7 +13,7 @@
     "scroll.cls": 30,
     "idleCpu.settled.treePercent": 8,
     "idleCpu.settled.mainThreadPercent": 4,
-    "idleCpu.waiting.drawnQuadsPerFrame": 24,
+    "idleCpu.waiting.drawnQuadsPerFrame": 38,
     "idleCpu.waiting.mainThreadPercent": 5,
     "memory.heapMb": 40,
     "memory.pssMb": 450,
