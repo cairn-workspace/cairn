@@ -7392,6 +7392,9 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
           ],
           "type": "object",
         },
+        "runSettled": {
+          "type": "boolean",
+        },
         "type": {
           "const": "message",
           "type": "string",
@@ -12496,6 +12499,9 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                         "createdAt",
                       ],
                       "type": "object",
+                    },
+                    "runSettled": {
+                      "type": "boolean",
                     },
                     "type": {
                       "const": "message",
