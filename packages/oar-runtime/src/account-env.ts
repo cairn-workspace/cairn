@@ -50,8 +50,11 @@ export function accountEnvFor(
         'sessions',
       );
       return { CODEX_HOME: dir };
-    case 'antigravity':
-      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
+    case 'antigravity': {
+      const geminiDir = join(dir, '.gemini');
+      ensureDir0700(geminiDir);
+      return { GEMINI_HOME: geminiDir, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+    }
     case 'codebuddy':
       return { CODEBUDDY_CONFIG_DIR: dir };
     default: {
@@ -68,4 +71,13 @@ export function accountEnvFor(
       };
     }
   }
+}
+
+export function accountProbeEnvFor(
+  home: string,
+  vendor: OarRunnerAccountVendor,
+  accountId: string,
+): Record<string, string> {
+  const env = accountEnvFor(home, vendor, accountId);
+  return vendor === 'antigravity' ? { ...env, HOME: accountDirFor(home, vendor, accountId) } : env;
 }

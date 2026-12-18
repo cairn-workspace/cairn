@@ -22,6 +22,7 @@ import {
 import {
   accountDirFor,
   accountEnvFor,
+  accountProbeEnvFor,
   claudeRuntime,
   copyRuntimeNativeCredentials,
   ensureDir0700,
@@ -258,10 +259,6 @@ function copyNativeCliCredentials(
   const dir = accountDirFor(home, vendor, accountId);
   ensureDir0700(dir);
   const userHome = homedir();
-  const xdgConfig =
-    typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim() !== ''
-      ? env.XDG_CONFIG_HOME.trim()
-      : join(userHome, '.config');
   switch (vendor) {
     case 'claude': {
       copyRuntimeNativeCredentials(claudeRuntime, env, { CLAUDE_CONFIG_DIR: dir }, userHome);
@@ -288,12 +285,11 @@ function copyNativeCliCredentials(
       break;
     }
     case 'antigravity': {
-      const srcDir =
-        typeof env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR === 'string' &&
-        env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR.trim() !== ''
-          ? env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR.trim()
-          : join(xdgConfig, 'antigravity');
-      copyIfExists(srcDir, dir);
+      const hostTokenDir = join(userHome, '.gemini', 'antigravity-cli');
+      const accountTokenDir = join(dir, '.gemini', 'antigravity-cli');
+      for (const name of ['antigravity-oauth-token', 'antigravity-oauth-token-unified']) {
+        copyIfExists(join(hostTokenDir, name), join(accountTokenDir, name));
+      }
       break;
     }
     case 'codebuddy': {
@@ -678,7 +674,10 @@ export class RunnerAccountsManager {
   resolveProbeEnv(vendor: RunnerAccountVendor): Record<string, string> | undefined {
     const launch = this.resolveLaunchEnv(vendor);
     if (launch === null) return undefined;
-    return { ...baseVendorProbeEnv(vendor, process.env), ...launch.env };
+    return {
+      ...baseVendorProbeEnv(vendor, process.env),
+      ...accountProbeEnvFor(this.home, vendor, launch.accountId),
+    };
   }
 
   async probeAccount(
@@ -693,7 +692,7 @@ export class RunnerAccountsManager {
     const isCurrentProbe = (): boolean =>
       (this.accountGenerations.get(accountKey) ?? 0) === startGen;
     const runtime = this.runtimes[vendor];
-    const extraEnv = accountEnvFor(this.home, vendor, meta.id);
+    const extraEnv = accountProbeEnvFor(this.home, vendor, meta.id);
     const probeEnv: Record<string, string> = {
       ...baseVendorProbeEnv(vendor, process.env),
       ...extraEnv,
@@ -1144,7 +1143,7 @@ export class RunnerAccountsManager {
       return;
     }
 
-    const extraEnv = accountEnvFor(this.home, vendor, targetAccountId);
+    const extraEnv = accountProbeEnvFor(this.home, vendor, targetAccountId);
     const loginEnv: Record<string, string> = {
       ...baseVendorProbeEnv(vendor, process.env),
       ...extraEnv,

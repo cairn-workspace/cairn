@@ -84,7 +84,7 @@ const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, reado
   codex: ['CODEX_HOME'],
   devin: ['XDG_DATA_HOME', 'XDG_STATE_HOME'],
   opencode: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'OPENCODE_CONFIG_DIR'],
-  antigravity: ['CAIRN_ANTIGRAVITY_ACCOUNT_DIR'],
+  antigravity: ['GEMINI_HOME'],
   codebuddy: ['CODEBUDDY_CONFIG_DIR'],
   xai: [],
   copilot: [],

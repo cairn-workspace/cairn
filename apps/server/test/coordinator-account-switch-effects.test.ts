@@ -213,8 +213,8 @@ describe('Coordinator runs on a Cairn-managed account', () => {
 
     expect(result.status).toBe('completed');
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
-    expect(fake.opened[0]?.env?.CAIRN_ANTIGRAVITY_ACCOUNT_DIR).toBe(
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b'),
+    expect(fake.opened[0]?.env?.GEMINI_HOME).toBe(
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     );
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
     expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
@@ -239,9 +239,9 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     expect(result.status).toBe('completed');
     expect(result.assistantText).toBe('done');
     expect(fake.prompts).toHaveLength(2);
-    expect(fake.opened.map((o) => o.env?.CAIRN_ANTIGRAVITY_ACCOUNT_DIR)).toEqual([
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-a'),
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b'),
+    expect(fake.opened.map((o) => o.env?.GEMINI_HOME)).toEqual([
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-a', '.gemini'),
+      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     ]);
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
     expect(frames).toContainEqual(
