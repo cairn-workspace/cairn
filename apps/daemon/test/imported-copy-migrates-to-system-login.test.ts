@@ -68,6 +68,15 @@ describe('an imported copy of the host login', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  it('is switched too when neither the host login nor the copy has any identity', async () => {
+    const host = hostSignedInAs('ian@example.com');
+    host.runtime.authStatus = (async () => ({ kind: 'logged_in' as const })) as never;
+    const { mgr, dir } = managerWithCopy('Claude', host);
+    await mgr.snapshot();
+    expect(mgr.resolveLaunchEnv('claude')?.env).toEqual({});
+    expect(existsSync(dir)).toBe(false);
+  });
+
   it('is kept untouched when its identity differs from the host login', async () => {
     const host = hostSignedInAs('ian@example.com');
     const { mgr, dir } = managerWithCopy('someone-else@example.com', host);

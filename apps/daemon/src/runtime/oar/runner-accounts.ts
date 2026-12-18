@@ -277,6 +277,17 @@ function sameIdentity(a: string | undefined, b: string | undefined): boolean {
   return left !== '' && left === b.trim().toLowerCase();
 }
 
+function isHostLogin(
+  vendor: RunnerAccountVendor,
+  hostIdentity: string | undefined,
+  meta: StoredAccountMeta,
+): boolean {
+  if (hostIdentity !== undefined) {
+    return sameIdentity(hostIdentity, meta.lastIdentity ?? meta.label);
+  }
+  return meta.lastIdentity === undefined && meta.label === ACCOUNT_VENDOR_NAMES[vendor];
+}
+
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function removeAccountDirInsideStore(
@@ -1108,7 +1119,7 @@ export class RunnerAccountsManager {
       if (
         meta !== undefined &&
         host.loggedIn &&
-        (meta.system === true || sameIdentity(host.identity, meta.lastIdentity ?? meta.label))
+        (meta.system === true || isHostLogin(vendor, host.identity, meta))
       ) {
         if (meta.system === true) {
           this.resetAccountProbeCache(vendor, existingId);
@@ -1368,7 +1379,7 @@ export class RunnerAccountsManager {
     const host = await this.probeHostLogin(vendor, installation);
     if (!host.loggedIn) return;
     for (const meta of copies) {
-      if (sameIdentity(host.identity, meta.lastIdentity ?? meta.label)) {
+      if (isHostLogin(vendor, host.identity, meta)) {
         this.adoptAccountAsSystemLogin(vendor, meta.id);
       }
     }
