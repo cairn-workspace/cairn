@@ -146,7 +146,7 @@ export function SidePanelTabBar({
               />
             }
           >
-            <X aria-hidden className="size-5" />
+            <X aria-hidden className="size-4" />
           </IconTooltip>
         </div>
       )}

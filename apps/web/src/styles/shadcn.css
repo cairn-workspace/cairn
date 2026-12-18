@@ -322,9 +322,12 @@
   --lightbox-ink: rgb(255 255 255 / 0.92);
   --lightbox-hover: rgb(255 255 255 / 0.08);
   --lightbox-press: rgb(255 255 255 / 0.15);
+  --lightbox-surface: rgb(255 255 255 / 0.14);
+  --lightbox-border: rgb(255 255 255 / 0.22);
   --text-on-veil: #ffffff;
   --qr-light: #ffffff;
   --page-preview: #ffffff;
+  --page-preview-ink: #1f2328;
   --qr-dark: #000000;
   --screen-letterbox: var(--qr-dark);
   --spot-soft: color-mix(in srgb, var(--card-button) 14%, var(--card));
@@ -489,6 +492,7 @@
   --text-on-veil: #ffffff;
   --qr-light: #ffffff;
   --page-preview: #ffffff;
+  --page-preview-ink: #1f2328;
   --qr-dark: #000000;
   --screen-letterbox: var(--qr-dark);
   --spot-soft: color-mix(in srgb, var(--card-button) 14%, var(--card));

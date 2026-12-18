@@ -297,7 +297,7 @@ test('a finished one-time schedule shows its last run and offers no pause or res
   await scheduleShot(page, 'schedule-editor-finished-once.png');
   await page.keyboard.press('Escape');
   const items = (await menu(page)).getByRole('menuitem');
-  await expect(items).toHaveText([/Run now/, /Edit/, /Delete/]);
+  await expect(items).toHaveText([/Open task/, /Run now/, /Edit/, /Delete/]);
 });
 
 test('a fire skipped as past due or still running reads as words, never the raw status', async ({ page }) => {
@@ -378,7 +378,7 @@ test('a completed once row with enabled false cannot be resumed', async ({ page 
   const probe = await setup(page, { kind: 'once', nextRunAt: null, enabled: false, pausedReason: null });
   await visit(page, true);
   const items = (await menu(page)).getByRole('menuitem');
-  await expect(items).toHaveText([/Run now/, /Edit/, /Delete/]);
+  await expect(items).toHaveText([/Open task/, /Run now/, /Edit/, /Delete/]);
   await expect(items.filter({ hasText: /Run now/ })).toBeDisabled();
   expect(probe.calls).toHaveLength(0);
 });

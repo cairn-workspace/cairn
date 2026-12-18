@@ -290,6 +290,7 @@ test('a scheduled row menu offers run, pause and delete; delete asks first', asy
   await rows.first().getByTestId('schedule-row-menu-button').click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText([
+    /打开任务/,
     /立即运行/,
     /暂停定时/,
     /编辑/,

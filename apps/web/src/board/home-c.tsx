@@ -1658,6 +1658,7 @@ export const HomeC = memo(function HomeC({
                       projectId: entry.todo.projectId,
                     }))}
                   active={drawerOpenForTabs && drawerSection === 'advanced'}
+                  onOpenThread={openTaskView}
                 />
               </div>
             ) : (
@@ -2082,6 +2083,27 @@ export const HomeC = memo(function HomeC({
                   <div
                     role="tablist"
                     aria-label={t('面板分区')}
+                    onKeyDown={(e) => {
+                      const order = ['tasks', 'computer', 'advanced'] as const;
+                      const current = order.indexOf(drawerSection);
+                      if (current === -1) return;
+                      let next: number | null = null;
+                      if (e.key === 'ArrowRight') next = (current + 1) % order.length;
+                      else if (e.key === 'ArrowLeft') {
+                        next = (current - 1 + order.length) % order.length;
+                      } else if (e.key === 'Home') next = 0;
+                      else if (e.key === 'End') next = order.length - 1;
+                      if (next === null) return;
+                      const nextSection = order[next];
+                      if (nextSection === undefined) return;
+                      e.preventDefault();
+                      selectDrawerSection(nextSection);
+                      e.currentTarget
+                        .querySelector<HTMLButtonElement>(
+                          `[data-testid="drawer-tab-${nextSection}"]`,
+                        )
+                        ?.focus();
+                    }}
                     className="flex min-w-0 items-center gap-0.5"
                   >
                     {(
@@ -2098,6 +2120,7 @@ export const HomeC = memo(function HomeC({
                           type="button"
                           role="tab"
                           aria-selected={selected}
+                          tabIndex={selected ? 0 : -1}
                           data-testid={item.testId}
                           onPointerEnter={
                             item.value === 'computer' ? preloadComputersTab : undefined
@@ -2123,7 +2146,7 @@ export const HomeC = memo(function HomeC({
                 data-testid="side-panel-scroll"
                 ref={drawerSection === 'tasks' ? detailsList.scrollRef : undefined}
                 onScroll={drawerSection === 'tasks' ? detailsList.onScroll : undefined}
-                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8"
+                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8 [scrollbar-gutter:stable]"
               >
                 {DRAWER_SECTION_ORDER.map((section) => {
                   if (!drawerOpenForTabs || !visitedDrawerSections.includes(section)) return null;

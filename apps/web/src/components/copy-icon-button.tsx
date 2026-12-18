@@ -22,7 +22,10 @@ export function useCopyWithToast(): (text: string) => void {
   );
 }
 
-export function useCopiedFlash(): { copied: boolean; copy: (text: string) => void } {
+export function useCopiedFlash(onCopied?: () => void): {
+  copied: boolean;
+  copy: (text: string) => void;
+} {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -34,10 +37,13 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
     (text: string) =>
       copyTextWithFeedback(
         text,
-        () => setCopied(true),
+        () => {
+          setCopied(true);
+          onCopied?.();
+        },
         (error) => toastError(t('未能复制，请重试'), error),
       ),
-    [t],
+    [onCopied, t],
   );
   return { copied, copy };
 }
@@ -56,6 +62,7 @@ export function CopyIconButton({
   side,
   disabled = false,
   icons,
+  onCopied,
 }: {
   text: string;
   label?: string;
@@ -67,9 +74,10 @@ export function CopyIconButton({
   side?: 'top' | 'bottom';
   disabled?: boolean;
   icons?: { copy: ReactNode; copied: ReactNode };
+  onCopied?: () => void;
 }) {
   const { t } = useI18n();
-  const { copied, copy } = useCopiedFlash();
+  const { copied, copy } = useCopiedFlash(onCopied);
   return (
     <IconTooltip
       label={

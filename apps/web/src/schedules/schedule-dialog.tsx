@@ -66,19 +66,43 @@ export function WebhookUrlRevealDialog({
 }) {
   const { t } = useI18n();
   const fieldId = useId();
+  const [prevUrl, setPrevUrl] = useState(webhookUrl);
+  const [copied, setCopied] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  if (webhookUrl !== prevUrl) {
+    setPrevUrl(webhookUrl);
+    setCopied(false);
+    setConfirmClose(false);
+  }
+  const markCopied = () => {
+    setCopied(true);
+    setConfirmClose(false);
+  };
+  const handleDone = () => {
+    if (!copied && !confirmClose) {
+      setConfirmClose(true);
+      return;
+    }
+    onDone();
+  };
   return (
     <AlertDialogShell
       title={t('保存 Webhook 地址')}
       subtitle={t('关闭后无法再次查看，请现在复制并妥善保存。')}
       ariaLabel={t('保存 Webhook 地址')}
       open={webhookUrl !== null}
-      onClose={onDone}
+      onClose={handleDone}
       dismissible={false}
       size="s"
       footer={
         <FormActions
           className="pt-0"
-          primary={{ label: t('我已保存'), onClick: onDone, testId: 'schedule-webhook-saved' }}
+          hint={confirmClose && !copied ? t('尚未复制地址，再次点击仍将关闭') : undefined}
+          primary={{
+            label: confirmClose && !copied ? t('仍要关闭') : t('我已保存'),
+            onClick: handleDone,
+            testId: 'schedule-webhook-saved',
+          }}
         />
       }
     >
@@ -92,6 +116,7 @@ export function WebhookUrlRevealDialog({
               value={webhookUrl ?? ''}
               data-testid="schedule-webhook-url"
               className="min-h-0 min-w-0 flex-1 resize-none font-mono break-all"
+              onCopy={markCopied}
               onFocus={(event) => {
                 event.currentTarget.select();
                 event.currentTarget.scrollTop = 0;
@@ -101,6 +126,7 @@ export function WebhookUrlRevealDialog({
               text={webhookUrl ?? ''}
               testId="schedule-webhook-copy"
               className="pointer-coarse:size-11"
+              onCopied={markCopied}
             />
           </div>
         </FormField>

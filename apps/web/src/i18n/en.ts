@@ -744,6 +744,8 @@ export const EN: Record<string, string> = {
   '关闭后无法再次查看，请现在复制并妥善保存。':
     'You cannot view it again after closing. Copy it now and keep it somewhere safe.',
   我已保存: 'I have saved it',
+  '尚未复制地址，再次点击仍将关闭': 'URL not copied yet — click again to close anyway',
+  仍要关闭: 'Close anyway',
 
   新建: 'New',
   'MCP 服务器': 'MCP Servers',
@@ -3485,4 +3487,15 @@ export const EN: Record<string, string> = {
   离线无法清理: 'Offline — cannot clean',
   '已发送清理指令，稍候刷新结果': 'Cleanup requested — refreshing status soon',
   '清理失效软链失败，请重试。': 'Could not clean broken symlinks. Try again.',
+  '发起合并失败，请重试。': 'Could not start merge. Try again.',
+  交付: 'Ship',
+  '合并中…': 'Merging…',
+  重试合并: 'Retry merge',
+  '{count} 个提交': '{count#1 commit|# commits}',
+  '{m}m 后': 'in {m}m',
+  '{h}h 后': 'in {h}h',
+  '{h}h {m}m 后': 'in {h}h {m}m',
+  '立即运行 {title}': 'Run {title} now',
+  '确认立即运行「{title}」？': 'Run “{title}” now?',
+  确认运行: 'Run now',
 };

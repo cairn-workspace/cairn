@@ -179,110 +179,118 @@ export function CoordinatorStreamPageView({
   });
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-(--surface-1)"
+      className="flex h-full min-h-0 flex-col bg-(--surface-1) sm:p-(--sheet-inset)"
       data-route="oar-coordinator-stream"
     >
-      <header
-        data-tauri-drag-region="deep"
-        className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border px-6"
-      >
-        <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-coordinator-back-link" />
-        <h1 className="min-w-0 truncate text-title font-semibold text-foreground">
-          {t('运行记录流')}
-        </h1>
-      </header>
-      <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">
-        <section
-          data-testid="oar-coordinator-stream-page"
-          data-status={state.status}
-          className="flex min-h-0 w-full max-w-3xl min-w-0 flex-col gap-3"
+      <div className="sheet relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header
+          data-tauri-drag-region="deep"
+          className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border pl-[max(1.5rem,var(--titlebar-inset-left))] pr-6"
         >
-          {state.status === 'loading' && (
-            <NoticeLine
-              testId="oar-coordinator-stream-status"
-              layout="separator"
-              tone="waiting"
-              waiting
-              label={
-                <span data-testid="oar-coordinator-stream-status-label">{t('正在加载轨迹…')}</span>
-              }
-            />
-          )}
-          {state.status === 'error' && (
-            <NoticeLine
-              testId="oar-coordinator-stream-error"
-              layout="separator"
-              tone="danger"
-              label={t('未能加载轨迹')}
-              detail={
-                state.error === null || state.error.trim() === ''
-                  ? undefined
-                  : { lines: [], raw: state.error }
-              }
-              detailTestId="oar-coordinator-stream-error-raw"
-              actions={
-                onRetry === undefined ? undefined : (
-                  <Button
-                    data-testid="oar-coordinator-stream-retry"
-                    variant="secondary"
-                    size="sm"
-                    className="pointer-coarse:h-11"
-                    onClick={onRetry}
-                  >
-                    {t('重试')}
-                  </Button>
-                )
-              }
-            />
-          )}
-          {state.status === 'ready' && state.items.length > 0 && (
-            <div
-              data-testid="oar-coordinator-stream-items"
-              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
-            >
-              {olderErrorMessage !== '' && (
-                <NoticeLine
-                  testId="oar-coordinator-older-error"
-                  layout="separator"
-                  tone="danger"
-                  label={t('未能加载，重试')}
-                  detail={{ lines: [], raw: olderErrorMessage }}
-                  detailTestId="oar-coordinator-older-error-raw"
-                  actions={
-                    onLoadOlder === undefined ? undefined : (
-                      <Button
-                        data-testid="oar-coordinator-older-retry"
-                        variant="secondary"
-                        size="sm"
-                        className="pointer-coarse:h-11"
-                        onClick={onLoadOlder}
-                      >
-                        {t('重试')}
-                      </Button>
-                    )
-                  }
-                />
-              )}
-              <OarStreamView
-                items={state.items}
-                displayMode="coordinator"
-                streamStatus={streamStatus}
-                hasOlder={state.hasOlder}
-                loadingOlder={state.loadingOlder}
-                olderLoaded={state.olderLoaded}
-                onLoadOlder={onLoadOlder}
+          <OarBackLink
+            to="/oar/sessions"
+            label={t('返回轨迹')}
+            testId="oar-coordinator-back-link"
+          />
+          <h1 className="min-w-0 truncate text-title font-semibold text-foreground">
+            {t('运行记录流')}
+          </h1>
+        </header>
+        <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">
+          <section
+            data-testid="oar-coordinator-stream-page"
+            data-status={state.status}
+            className="flex min-h-0 w-full max-w-3xl min-w-0 flex-col gap-3"
+          >
+            {state.status === 'loading' && (
+              <NoticeLine
+                testId="oar-coordinator-stream-status"
+                layout="separator"
+                tone="waiting"
+                waiting
+                label={
+                  <span data-testid="oar-coordinator-stream-status-label">
+                    {t('正在加载轨迹…')}
+                  </span>
+                }
               />
-            </div>
-          )}
-          {state.status === 'ready' && state.items.length === 0 && (
-            <EmptyState
-              testId="oar-coordinator-stream-empty"
-              icon={ScrollText}
-              title={t('暂无记录')}
-              description={t('Coordinator 开始回复后，它的每一步会出现在这里。')}
-            />
-          )}
-        </section>
+            )}
+            {state.status === 'error' && (
+              <NoticeLine
+                testId="oar-coordinator-stream-error"
+                layout="separator"
+                tone="danger"
+                label={t('未能加载轨迹')}
+                detail={
+                  state.error === null || state.error.trim() === ''
+                    ? undefined
+                    : { lines: [], raw: state.error }
+                }
+                detailTestId="oar-coordinator-stream-error-raw"
+                actions={
+                  onRetry === undefined ? undefined : (
+                    <Button
+                      data-testid="oar-coordinator-stream-retry"
+                      variant="secondary"
+                      size="sm"
+                      className="pointer-coarse:h-11"
+                      onClick={onRetry}
+                    >
+                      {t('重试')}
+                    </Button>
+                  )
+                }
+              />
+            )}
+            {state.status === 'ready' && state.items.length > 0 && (
+              <div
+                data-testid="oar-coordinator-stream-items"
+                className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+              >
+                {olderErrorMessage !== '' && (
+                  <NoticeLine
+                    testId="oar-coordinator-older-error"
+                    layout="separator"
+                    tone="danger"
+                    label={t('未能加载，重试')}
+                    detail={{ lines: [], raw: olderErrorMessage }}
+                    detailTestId="oar-coordinator-older-error-raw"
+                    actions={
+                      onLoadOlder === undefined ? undefined : (
+                        <Button
+                          data-testid="oar-coordinator-older-retry"
+                          variant="secondary"
+                          size="sm"
+                          className="pointer-coarse:h-11"
+                          onClick={onLoadOlder}
+                        >
+                          {t('重试')}
+                        </Button>
+                      )
+                    }
+                  />
+                )}
+                <OarStreamView
+                  items={state.items}
+                  displayMode="coordinator"
+                  streamStatus={streamStatus}
+                  hasOlder={state.hasOlder}
+                  loadingOlder={state.loadingOlder}
+                  olderLoaded={state.olderLoaded}
+                  onLoadOlder={onLoadOlder}
+                />
+              </div>
+            )}
+            {state.status === 'ready' && state.items.length === 0 && (
+              <EmptyState
+                testId="oar-coordinator-stream-empty"
+                icon={ScrollText}
+                title={t('暂无记录')}
+                description={t('Coordinator 开始回复后，它的每一步会出现在这里。')}
+              />
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

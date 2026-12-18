@@ -68,7 +68,7 @@ export function HelperSubRows({
   };
 
   return (
-    <div data-testid="task-helper-subrows" className="pb-1 pl-9 pr-2.5">
+    <div data-testid="task-helper-subrows" className="pb-1 pl-10.5 pr-2.5">
       <button
         type="button"
         data-testid="task-helper-toggle"

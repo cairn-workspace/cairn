@@ -153,6 +153,13 @@ for (const mode of ['new', 'edit'] as const) {
         const reveal = page.getByRole('alertdialog', { name: '保存 Webhook 地址' });
         await expect(reveal.getByTestId('schedule-webhook-url')).toHaveValue(WEBHOOK_URL);
         await reveal.getByRole('button', { name: '我已保存' }).click();
+        await expect(reveal).toBeVisible();
+        await expect(reveal.getByTestId('form-actions-hint')).toHaveText(
+          '尚未复制地址，再次点击仍将关闭',
+        );
+        await expect(reveal.getByRole('button', { name: '仍要关闭' })).toBeVisible();
+        await reveal.getByTestId('schedule-webhook-copy').click();
+        await reveal.getByRole('button', { name: '我已保存' }).click();
         await expect(reveal).toBeHidden();
       }
     });

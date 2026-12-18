@@ -275,27 +275,32 @@ export function WorkPanel({
     <>
       {hosted ? (
         // The drawer scrolls as one; the tabs and search stay pinned above the groups.
-        <div className="sticky top-0 z-10 flex flex-none items-center justify-between gap-2 bg-background px-4 py-2">
-          <SegmentedTabs
-            value={tab}
-            onChange={setTab}
-            label={title}
-            className="h-7 p-0.5 group-data-horizontal/tabs:h-7"
-            optionHandle="h-6 px-2.5 text-foreground data-active:font-normal dark:text-foreground"
-            options={[
-              { value: 'all', label: t('全部'), testId: 'made-tab-all' },
-              { value: 'archived', label: t('已归档'), testId: 'made-tab-archived' },
-            ]}
-          />
-          {searchButton}
+        <div className="sticky top-0 z-10 flex flex-none flex-col bg-background">
+          <div className="flex items-center justify-between gap-2 px-4 py-2">
+            <SegmentedTabs
+              value={tab}
+              onChange={setTab}
+              label={title}
+              className="h-7 p-0.5 group-data-horizontal/tabs:h-7"
+              optionHandle="h-6 px-2.5 text-foreground data-active:font-normal dark:text-foreground"
+              options={[
+                { value: 'all', label: t('全部'), testId: 'made-tab-all' },
+                { value: 'archived', label: t('已归档'), testId: 'made-tab-archived' },
+              ]}
+            />
+            {searchButton}
+          </div>
+          {searching && <MadeSearch value={query} onChange={setQuery} onClose={closeSearch} />}
         </div>
       ) : (
-        <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
-          <SidePanelTitle>{title}</SidePanelTitle>
-          {searchButton}
-        </SidePanelHead>
+        <>
+          <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
+            <SidePanelTitle>{title}</SidePanelTitle>
+            {searchButton}
+          </SidePanelHead>
+          {searching && <MadeSearch value={query} onChange={setQuery} onClose={closeSearch} />}
+        </>
       )}
-      {searching && <MadeSearch value={query} onChange={setQuery} onClose={closeSearch} />}
       {!hosted && (
         <div className="flex flex-none px-4">
           <SegmentedTabs
