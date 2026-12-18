@@ -201,6 +201,7 @@ export interface VirtuosoStreamProps {
 const BASE_FIRST_ITEM_INDEX = 100_000;
 const TOP_LOAD_EDGE = 200;
 const DEFAULT_ITEM_HEIGHT = 64;
+const SETTLE_RELEASE_MS = 300;
 const VIRTUALIZE_MIN_ROWS = 21;
 
 interface CommittedStreamLayout {
@@ -611,6 +612,33 @@ export function VirtuosoStream({
     return moved;
   }, [scrollParent]);
 
+  const settleReleaseRef = useRef(0);
+  const armSettleRelease = useCallback(() => {
+    window.clearTimeout(settleReleaseRef.current);
+    settleReleaseRef.current = window.setTimeout(() => {
+      const list = listElementRef.current;
+      if (
+        list === null ||
+        scrollParent === null ||
+        !pinBottomRef.current ||
+        !settledRef.current ||
+        suppressTailAnchorRef.current
+      ) {
+        return;
+      }
+      clearScrollerHeightClamp(list);
+      snapToBottom();
+      programmaticScrollRef.current = true;
+      cancelAnimationFrame(programmaticFrameRef.current);
+      programmaticFrameRef.current = requestAnimationFrame(() => {
+        programmaticFrameRef.current = 0;
+        programmaticScrollRef.current = false;
+      });
+    }, SETTLE_RELEASE_MS);
+  }, [scrollParent, snapToBottom]);
+
+  useEffect(() => () => window.clearTimeout(settleReleaseRef.current), []);
+
   const alignAnchor = useCallback(() => {
     if (scrollParent === null || listElementRef.current === null) return;
     const anchor = pendingAnchorRef.current;
@@ -803,6 +831,7 @@ export function VirtuosoStream({
             if (scrollParent !== null) {
               recordObservedScrollHeight(scrollParent.scrollHeight);
               syncScrollerMinHeight(el, scrollParent.clientHeight, allowScrollerShrinkRef.current);
+              armSettleRelease();
             }
             snapToBottom();
           }
@@ -815,7 +844,7 @@ export function VirtuosoStream({
       resizeObserverRef.current = observer;
       observedTargetsRef.current = { el, scrollParent };
     },
-    [scrollParent, scheduleSnapOrAlign, snapToBottom, recordObservedScrollHeight],
+    [scrollParent, scheduleSnapOrAlign, snapToBottom, recordObservedScrollHeight, armSettleRelease],
   );
 
   const handleListElement = useCallback(
@@ -825,10 +854,11 @@ export function VirtuosoStream({
       if (el !== null && pinBottomRef.current && settledRef.current && scrollParent !== null) {
         recordObservedScrollHeight(scrollParent.scrollHeight);
         syncScrollerMinHeight(el, scrollParent.clientHeight, allowScrollerShrinkRef.current);
+        armSettleRelease();
         snapToBottom();
       }
     },
-    [attachResizeObserver, scrollParent, snapToBottom, recordObservedScrollHeight],
+    [attachResizeObserver, scrollParent, snapToBottom, recordObservedScrollHeight, armSettleRelease],
   );
 
   const handleListLayout = useCallback(
@@ -840,6 +870,7 @@ export function VirtuosoStream({
         scrollParent.clientHeight,
         allowScrollerShrinkRef.current,
       );
+      armSettleRelease();
       if (declaredHeight !== null) {
         lastCommitSyncedHeightRef.current = declaredHeight;
         queueMicrotask(() => {
@@ -848,7 +879,7 @@ export function VirtuosoStream({
       }
       snapToBottom();
     },
-    [scrollParent, snapToBottom, recordObservedScrollHeight],
+    [scrollParent, snapToBottom, recordObservedScrollHeight, armSettleRelease],
   );
 
   const handleScrollerLayout = useCallback(
@@ -872,9 +903,10 @@ export function VirtuosoStream({
         scrollParent.clientHeight,
         allowScrollerShrinkRef.current,
       );
+      armSettleRelease();
       snapToBottom();
     },
-    [scrollParent, snapToBottom, recordObservedScrollHeight],
+    [scrollParent, snapToBottom, recordObservedScrollHeight, armSettleRelease],
   );
 
   useEffect(() => {

@@ -16,6 +16,7 @@ Ceilings in `budgets.json` are today's measured level plus the margin needed to 
 | JS heap after GC, 1200 messages | `memory.heapMb` | 40 MB | 19.4 MB | well under 60 MB total | Retained JS after a forced collection, after scrolling the whole history. |
 | Browser process tree PSS | `memory.pssMb` | 450 MB | 180-312 MB | 60 MB | Proportional memory of every browser process; headless Chromium on Linux, so compare trends, not the absolute value. |
 | Initial JavaScript, gzipped | `initialJsGzipKb` | 480 KB | 450.6 KB | smaller | Entry plus every preloaded chunk in `index.html`. Replaces Gate 7's entry check, which measured a 2.2 KB bootstrap chunk. |
+| Cold open of a long thread | `coldOpen.gapPx`, `coldOpen.fromBottomPx` | 45 px, 4 px | 32 px, 0 px | same | Gap between the last message and the composer after the open settles (normal 32-41 px) and distance of the scroll position from the bottom. A 400-message thread used to keep a 4126 px min-height and show a 97 px gap. |
 
 ## Desktop window (daily, Mac mini, not on the merge path)
 

@@ -11,6 +11,8 @@
     "scroll.loafMaxMs": 400,
     "scroll.framesOver50": 8,
     "scroll.cls": 30,
+    "coldOpen.gapPx": 45,
+    "coldOpen.fromBottomPx": 4,
     "idleCpu.settled.treePercent": 8,
     "idleCpu.settled.mainThreadPercent": 4,
     "idleCpu.waiting.drawnQuadsPerFrame": 14,

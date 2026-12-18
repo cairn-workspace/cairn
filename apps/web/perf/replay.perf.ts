@@ -232,6 +232,33 @@ test('resizing the window mid-reply never leaves a blank screen or an oversized 
     });
     await p.context().close();
     return { 'resize.reserveOverViewportPx': m.reserve, 'resize.blankScreen': m.visible > 0 ? 0 : 1 };
+
+test('open a long conversation cold: no blank band above the composer, pinned to the bottom', async () => {
+  const history = longHistory(400);
+  await best(async () => {
+    let gap = 0;
+    let fromBottom = 0;
+    for (let i = 0; i < 6; i++) {
+      const p = await page();
+      await openChat(p, { rows: history.rows, todos: history.todos });
+      await p.goto('/app');
+      await expect(p.getByTestId('chief-msg').first()).toBeVisible();
+      await p.waitForTimeout(2500);
+      const m = await p.evaluate(() => {
+        const body = document.querySelector('[data-testid="chief-body"]') as HTMLElement;
+        const composer = document.querySelector('[data-testid="chief-composer-block"]') as HTMLElement;
+        const rows = [...document.querySelectorAll('[data-testid="chief-virtual-rows"] [data-testid="chief-msg"]')];
+        const last = rows.at(-1) as HTMLElement;
+        return {
+          gap: composer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+          fromBottom: body.scrollHeight - body.clientHeight - body.scrollTop,
+        };
+      });
+      gap = Math.max(gap, m.gap);
+      fromBottom = Math.max(fromBottom, m.fromBottom);
+      await p.context().close();
+    }
+    return { 'coldOpen.gapPx': gap, 'coldOpen.fromBottomPx': fromBottom };
   });
 });
 
