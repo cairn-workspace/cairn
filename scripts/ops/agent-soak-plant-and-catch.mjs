@@ -135,6 +135,9 @@ function createMemoryIssueClient() {
     listOpenIssues() {
       return issues.filter((i) => i.state !== 'closed').map((i) => ({ ...i }));
     },
+    listClosedIssues() {
+      return issues.filter((i) => i.state === 'closed').map((i) => ({ ...i }));
+    },
     createIssue({ title, body, labels }) {
       const number = nextNumber++;
       const url = `https://github.com/xiechimon/cairn/issues/${number}`;
@@ -155,7 +158,10 @@ function createMemoryIssueClient() {
     },
     closeIssue(number) {
       const target = issues.find((i) => i.number === number);
-      if (target) target.state = 'closed';
+      if (target) {
+        target.state = 'closed';
+        target.closedAt = new Date().toISOString();
+      }
     },
   };
 }

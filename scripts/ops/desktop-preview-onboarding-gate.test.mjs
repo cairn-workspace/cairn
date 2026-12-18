@@ -14,9 +14,11 @@ const ROOT = resolve(import.meta.dirname, '..', '..');
 function createFakeIssueClient() {
   let nextNumber = 4201;
   const openIssues = [];
+  const closedIssues = [];
   const calls = [];
   return {
     openIssues,
+    closedIssues,
     calls,
     ensureLabel(name) {
       calls.push({ op: 'ensureLabel', name });
@@ -24,6 +26,9 @@ function createFakeIssueClient() {
     listOpenIssues(label) {
       calls.push({ op: 'listOpenIssues', label });
       return openIssues.map((it) => ({ ...it }));
+    },
+    listClosedIssues() {
+      return closedIssues.map((it) => ({ ...it }));
     },
     createIssue({ title, body, labels }) {
       const number = nextNumber++;
@@ -151,4 +156,47 @@ test('tauri-mac-build.yml wires onboarding-soak-gate with issues: write before p
   assert.match(yml, /desktop-preview-onboarding-gate\.mjs/);
   assert.match(yml, /issues:\s*write/);
   assert.match(yml, /needs:\s*\[decide,\s*build-macos,\s*onboarding-soak-gate\]/);
+});
+
+test('a gate failure after an earlier issue was closed files a labelled regression, not an update', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-regression-test-'));
+  const client = createFakeIssueClient();
+  const broken = async ({ outDir }) => {
+    const err = new Error('PLANTED_BREAKAGE: FirstRunSetup deadlock on provider connect');
+    writeFileSync(
+      join(outDir, 'report.json'),
+      JSON.stringify({ ok: false, failedStage: 'first_run_provider', error: err.message }),
+    );
+    throw err;
+  };
+  try {
+    await runDesktopPreviewOnboardingGate({
+      outDir: join(dir, 'run-1'),
+      sha: 'abc1234',
+      skipPack: true,
+      dryRunIssues: false,
+      client,
+      runSoak: broken,
+    }).catch(() => {});
+    const first = client.openIssues.splice(0, 1)[0];
+    client.closedIssues.push({
+      number: first.number,
+      body: first.body,
+      closedAt: new Date().toISOString(),
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await runDesktopPreviewOnboardingGate({
+      outDir: join(dir, 'run-2'),
+      sha: 'def5678',
+      skipPack: true,
+      dryRunIssues: false,
+      client,
+      runSoak: broken,
+    }).catch(() => {});
+    assert.equal(client.openIssues.length, 1);
+    assert.match(client.openIssues[0].title, /\[regression\]/);
+    assert.match(client.openIssues[0].body, new RegExp(`Regression of:\\*\\* #${first.number}`));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

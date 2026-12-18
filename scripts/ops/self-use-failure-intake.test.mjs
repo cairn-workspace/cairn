@@ -34,6 +34,9 @@ function createFakeClient(initialOpenIssues = []) {
       calls.listOpenIssues.push({ label });
       return issues.filter((i) => i.state !== 'closed').map((i) => ({ ...i }));
     },
+    listClosedIssues() {
+      return issues.filter((i) => i.state === 'closed').map((i) => ({ ...i }));
+    },
     createIssue({ title, body, labels }) {
       const number = nextNumber++;
       const url = `https://github.com/xiechimon/cairn/issues/${number}`;
@@ -60,7 +63,10 @@ function createFakeClient(initialOpenIssues = []) {
     closeIssue(number, comment) {
       calls.closeIssue.push({ number, comment });
       const t = issues.find((i) => i.number === number);
-      if (t) t.state = 'closed';
+      if (t) {
+        t.state = 'closed';
+        t.closedAt = t.closedAt ?? new Date(NOW).toISOString();
+      }
     },
   };
 }
@@ -437,5 +443,81 @@ describe('s174 failure intake upsert, auto-close, cap, and dry-run', () => {
     assert.equal(second.created.length, 0);
     assert.equal(second.updated.length, 2);
     assert.equal(client.issues.length, 2);
+  });
+});
+
+describe('failure intake regression semantics (Sentry model)', () => {
+  const T1 = Date.parse('2026-12-17T07:37:00.000Z');
+  const LAST_SEEN = Date.parse('2026-12-16T09:00:00.000Z');
+  const failureRun = (at) => ({
+    id: 'r1',
+    at,
+    status: 'failed',
+    title: '#7 Task',
+    failureText: 'runner lost the session mid-turn',
+    models: ['flash'],
+  });
+  const summary = {
+    ...BASE_SUMMARY,
+    window: { since: '2026-12-15T00:00:00.000Z', until: '2026-12-18T00:30:00.000Z' },
+  };
+  const fingerprint = () =>
+    extractFailureCauses({
+      summary,
+      rawData: { taskRuns: [failureRun(LAST_SEEN)], coordRuns: [] },
+      nowMs: Date.parse('2026-12-18T00:31:00.000Z'),
+    })[0].fingerprint;
+  const closedIssue = (fp) => ({
+    number: 5515,
+    title: 'closed earlier',
+    body: `<!-- cairn-auto-failure:v1 fingerprint=${fp} last_seen=2026-12-14T12:46:00.000Z -->\n- **Count:** 3`,
+    state: 'closed',
+    closedAt: new Date(T1).toISOString(),
+    labels: [],
+  });
+
+  it('stays closed when the last occurrence predates the close, files a regression when newer', () => {
+    const client = createFakeClient([closedIssue(fingerprint())]);
+    const nowMs = Date.parse('2026-12-18T00:31:00.000Z');
+    const quiet = syncFailureIssues({
+      summary,
+      rawData: { taskRuns: [failureRun(LAST_SEEN)], coordRuns: [] },
+      nowMs,
+      client,
+    });
+    assert.equal(quiet.created.length, 0);
+    assert.equal(quiet.suppressed.length, 1);
+    assert.equal(quiet.suppressed[0].closedIssue, 5515);
+    assert.equal(client.calls.createIssue.length, 0);
+
+    const regressed = syncFailureIssues({
+      summary,
+      rawData: { taskRuns: [failureRun(T1 + 60_000)], coordRuns: [] },
+      nowMs,
+      client,
+    });
+    assert.equal(regressed.created.length, 1);
+    assert.equal(regressed.created[0].regressionOf, 5515);
+    assert.match(client.calls.createIssue[0].title, /\[regression\]/);
+    assert.match(client.calls.createIssue[0].body, /Regression of:\*\* #5515/);
+  });
+
+  it('closes a recovered SLO breach immediately but keeps a current one open', () => {
+    const sloSummary = (breaches) => ({
+      ...BASE_SUMMARY,
+      productionSlos: { ok: breaches.length === 0, breaches },
+    });
+    const breach = [{ slo: 'task_success_rate', actual: '66.3%', threshold: '>= 85%' }];
+    const client = createFakeClient();
+    const filed = syncFailureIssues({ summary: sloSummary(breach), nowMs: NOW, client });
+    assert.equal(filed.created.length, 1);
+
+    const still = syncFailureIssues({ summary: sloSummary(breach), nowMs: NOW + 1000, client });
+    assert.equal(still.closed.length, 0);
+    assert.equal(still.updated.length, 1);
+
+    const recovered = syncFailureIssues({ summary: sloSummary([]), nowMs: NOW + 2000, client });
+    assert.equal(recovered.closed.length, 1);
+    assert.equal(client.issues[0].state, 'closed');
   });
 });

@@ -17,6 +17,8 @@ import {
   computeFingerprint,
   createGhIssueClient,
   DEFAULT_REPO,
+  decideFiling,
+  indexClosedIssues,
   normalizeFailureText,
   parseAutoFailureMarker,
   parsePreviousCount,
@@ -101,6 +103,7 @@ function renderGateIssueBody({
   errorMessage,
   count,
   lastSeenIso,
+  regressionOf = null,
 }) {
   return [
     `<!-- cairn-auto-failure:v1 fingerprint=${fingerprint} last_seen=${lastSeenIso} -->`,
@@ -111,6 +114,9 @@ function renderGateIssueBody({
     `- **Cumulative count:** ${count}`,
     `- **Last seen:** ${lastSeenIso}`,
     `- **Fingerprint:** \`${fingerprint}\``,
+    ...(regressionOf
+      ? [`- **Regression of:** #${regressionOf} (closed earlier; this occurrence is newer)`]
+      : []),
     '',
     '### Error',
     '```text',
@@ -176,12 +182,15 @@ export function reportGateFailureIssue({
     };
   }
 
+  const closedIndex = indexClosedIssues(issueClient.listClosedIssues(AUTO_FAILURE_LABEL));
+  const { regressionOf = null } = decideFiling(fingerprint, nowMs, closedIndex);
   const shortStage = String(failedStage || 'onboarding').slice(0, 48);
   const shortReason = String(errorMessage || 'gate failed')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80);
-  const title = `[auto:failure] Desktop ${channel} onboarding gate blocked (${shortStage}): ${shortReason}`;
+  const regressionTag = regressionOf ? '[regression] ' : '';
+  const title = `[auto:failure] ${regressionTag}Desktop ${channel} onboarding gate blocked (${shortStage}): ${shortReason}`;
   const body = renderGateIssueBody({
     fingerprint,
     channel,
@@ -190,6 +199,7 @@ export function reportGateFailureIssue({
     errorMessage,
     count: 1,
     lastSeenIso,
+    regressionOf,
   });
 
   const created = dryRun

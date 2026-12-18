@@ -10,6 +10,7 @@ export const DEFAULT_MAX_OPEN_ISSUES = 10;
 export const DEFAULT_CLOSE_AFTER_DAYS = 7;
 export const DEFAULT_MIN_FAILURE_COUNT = 1;
 export const MS_PER_DAY = 86_400_000;
+const CLOSED_ISSUE_PAGES = 5;
 
 const MARKER_REGEX =
   /<!--\s*cairn-auto-failure:v1\s+fingerprint=([0-9a-f]{8,64})\s+last_seen=([^\s>]+)[^>]*-->/i;
@@ -108,6 +109,36 @@ export function parseAutoFailureMarker(body) {
   const fingerprint = match[1].toLowerCase();
   const lastSeen = match[2];
   return { fingerprint, lastSeen, lastSeenMs: parseTimestampMs(lastSeen) };
+}
+
+const KIND_LINE_REGEX = /^\s*-\s*\*\*Kind:\*\*\s*`([a-z_]+)`/im;
+
+export function parseIssueKind(body) {
+  if (typeof body !== 'string') return null;
+  return body.match(KIND_LINE_REGEX)?.[1] ?? null;
+}
+
+export function indexClosedIssues(closedIssues) {
+  const latestByFingerprint = new Map();
+  for (const issue of closedIssues ?? []) {
+    const marker = parseAutoFailureMarker(issue?.body);
+    const closedAtMs = parseTimestampMs(issue?.closedAt);
+    if (!marker || closedAtMs === null) continue;
+    const known = latestByFingerprint.get(marker.fingerprint);
+    if (!known || closedAtMs > known.closedAtMs) {
+      latestByFingerprint.set(marker.fingerprint, { number: issue.number, closedAtMs });
+    }
+  }
+  return latestByFingerprint;
+}
+
+export function decideFiling(fingerprint, lastOccurrenceMs, closedIndex) {
+  const closed = closedIndex.get(fingerprint);
+  if (!closed) return { action: 'file' };
+  if (lastOccurrenceMs > closed.closedAtMs) {
+    return { action: 'file', regressionOf: closed.number, closedAtMs: closed.closedAtMs };
+  }
+  return { action: 'suppress', closedIssue: closed.number, closedAtMs: closed.closedAtMs };
 }
 
 export function parsePreviousCount(body) {
@@ -442,11 +473,15 @@ export function extractFailureCauses({
   return causes;
 }
 
-export function renderIssueTitle(cause) {
-  return `[auto:failure][${cause.kind}] ${truncateText(cause.summary, 90)}`;
+export function renderIssueTitle(cause, { regressionOf = null } = {}) {
+  const regressionTag = regressionOf ? '[regression]' : '';
+  return `[auto:failure][${cause.kind}]${regressionTag} ${truncateText(cause.summary, 90)}`;
 }
 
-export function renderIssueBody(cause, { count, impact, lastSeenIso, evidenceCommand }) {
+export function renderIssueBody(
+  cause,
+  { count, impact, lastSeenIso, evidenceCommand, regressionOf = null },
+) {
   const modelsText =
     Array.isArray(cause.newestExample?.models) && cause.newestExample.models.length > 0
       ? cause.newestExample.models.join(', ')
@@ -468,6 +503,9 @@ export function renderIssueBody(cause, { count, impact, lastSeenIso, evidenceCom
     `- **Count:** ${count}`,
     `- **Impact:** ${impact}`,
     `- **Last seen:** ${lastSeenIso}`,
+    ...(regressionOf
+      ? [`- **Regression of:** #${regressionOf} (closed earlier; this occurrence is newer)`]
+      : []),
     '',
     '## Newest Example',
     '',
@@ -541,6 +579,23 @@ export function createGhIssueClient(repo = DEFAULT_REPO) {
           url: item.html_url,
           labels: item.labels ?? [],
         }));
+    },
+
+    listClosedIssues(label = AUTO_FAILURE_LABEL) {
+      const closed = [];
+      for (let page = 1; page <= CLOSED_ISSUE_PAGES; page += 1) {
+        const raw = runGh([
+          'api',
+          `repos/${repo}/issues?state=closed&labels=${encodeURIComponent(label)}&sort=updated&direction=desc&per_page=100&page=${page}`,
+        ]);
+        const items = raw.length > 0 ? JSON.parse(raw) : [];
+        for (const item of items) {
+          if (item.pull_request) continue;
+          closed.push({ number: item.number, body: item.body ?? '', closedAt: item.closed_at });
+        }
+        if (items.length < 100) break;
+      }
+      return closed;
     },
 
     createIssue({ title, body, labels = [AUTO_FAILURE_LABEL] }) {
@@ -618,13 +673,25 @@ export function syncFailureIssues({
   const updated = [];
   const created = [];
   const capped = [];
+  const suppressed = [];
+  const closedIndex = indexClosedIssues(issueClient.listClosedIssues(AUTO_FAILURE_LABEL));
 
   for (const [fingerprint, record] of openByFingerprint.entries()) {
     if (activeByFingerprint.has(fingerprint)) continue;
     const lastSeenMs = record.marker.lastSeenMs ?? parseTimestampMs(record.issue?.updatedAt);
     const ageMs = lastSeenMs !== null ? nowMs - lastSeenMs : 0;
 
-    if (lastSeenMs !== null && ageMs >= closeThresholdMs) {
+    if (parseIssueKind(record.issue?.body) === 'slo_breach') {
+      const comment = `Auto-closing: SLO breach \`${fingerprint}\` is no longer current; the metric has recovered.`;
+      if (!dryRun) issueClient.closeIssue(record.issue.number, comment);
+      closed.push({
+        number: record.issue.number,
+        fingerprint,
+        ageDays: Number((Math.max(0, ageMs) / MS_PER_DAY).toFixed(2)),
+        recovered: true,
+        dryRun,
+      });
+    } else if (lastSeenMs !== null && ageMs >= closeThresholdMs) {
       const ageDays = Number((ageMs / MS_PER_DAY).toFixed(2));
       const comment = `Auto-closing: failure fingerprint \`${fingerprint}\` has remained below threshold for ${Math.floor(ageMs / MS_PER_DAY)} days (closeAfterDays=${safeCloseDays}).`;
       if (!dryRun) issueClient.closeIssue(record.issue.number, comment);
@@ -671,14 +738,26 @@ export function syncFailureIssues({
 
   for (const cause of causes) {
     if (openByFingerprint.has(cause.fingerprint)) continue;
+    const filing = decideFiling(cause.fingerprint, cause.lastSeenMs ?? nowMs, closedIndex);
+    if (filing.action === 'suppress') {
+      suppressed.push({
+        fingerprint: cause.fingerprint,
+        kind: cause.kind,
+        closedIssue: filing.closedIssue,
+        closedAt: new Date(filing.closedAtMs).toISOString(),
+        lastSeen: new Date(cause.lastSeenMs ?? nowMs).toISOString(),
+      });
+      continue;
+    }
     if (created.length < availableSlots) {
       const lastSeenIso = new Date(cause.lastSeenMs ?? nowMs).toISOString();
-      const title = renderIssueTitle(cause);
+      const title = renderIssueTitle(cause, { regressionOf: filing.regressionOf });
       const body = renderIssueBody(cause, {
         count: cause.count,
         impact: cause.impact,
         lastSeenIso,
         evidenceCommand,
+        regressionOf: filing.regressionOf,
       });
       const createdRes = dryRun
         ? { number: null, url: null }
@@ -690,6 +769,7 @@ export function syncFailureIssues({
         kind: cause.kind,
         count: cause.count,
         impact: cause.impact,
+        regressionOf: filing.regressionOf ?? null,
         title,
         lastSeen: lastSeenIso,
         dryRun,
@@ -719,6 +799,7 @@ export function syncFailureIssues({
     keptOpen,
     capped,
     cappedCount: capped.length,
+    suppressed,
     skippedExternalBilling: diagnostics.skippedExternalBilling,
   };
 }
@@ -776,7 +857,7 @@ export function formatFailureIntakeLines(result) {
     result.skippedExternalBilling > 0 ? ` skippedBilling=${result.skippedExternalBilling}` : '';
   const lines = [
     `10 failure intake:${modeTag}`,
-    `   repo=${result.repo} open=${result.openBefore}->${result.openAfter}/${result.maxOpenIssues} causes=${result.totalCauses} created=${result.created.length} updated=${result.updated.length} closed=${result.closed.length} capped=${result.cappedCount}${skippedSuffix}`,
+    `   repo=${result.repo} open=${result.openBefore}->${result.openAfter}/${result.maxOpenIssues} causes=${result.totalCauses} created=${result.created.length} updated=${result.updated.length} closed=${result.closed.length} capped=${result.cappedCount} suppressed=${result.suppressed?.length ?? 0}${skippedSuffix}`,
   ];
   if (result.cappedCount > 0) {
     const cappedSummary = result.capped
