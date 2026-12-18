@@ -717,7 +717,9 @@ export function useChiefSurface(
   const chiefFresh =
     !live ||
     activeThread === null ||
-    (activeThread.activeRun == null && activeThread.lastTurnAt == null);
+    (activeThread.activeRun == null &&
+      activeThread.lastTurnAt == null &&
+      !chiefMessagesQ.isPending);
 
   const reportChiefActionError = (
     error: unknown,

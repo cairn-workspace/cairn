@@ -42,6 +42,7 @@ A replay is flicker-free when it produces none of these, counted by `probes.ts`:
 | `flicker.blink` | A visible row, typing row or streaming text disappears and returns within 500 ms with no scrolling. | 1 | 0 |
 | `flicker.remountTotal` | A keyed element (list row, thread header, composer, task chip, typing row) unmounted and re-mounted within 1 s. Sum over all replays. A typing row that turns into a landed reply and reappears as a new row below it is not a remount; the old row must still exist without it. | 1 | 0 |
 | `flicker.placeholderFlash` | A skeleton, loading marker or `aria-busy` element added after content was visible and gone within 600 ms. | 0 | 0 |
+| `projectSwitch.greetingFlash` / `cls.project-switch` | Switching to a project whose 200-row history takes 500 ms to arrive: times the empty-project greeting (「你想在 … 里做什么？」) appeared, and layout shift. | 0 / 0.01 | 0 / 0 (was 1 / 0.19: the greeting stood in for the history, then 522 px of rows replaced it) | 0 | A thread was treated as fresh before its messages had loaded, so a project with history first read as empty. |
 | `cls.<replay>` | Layout Instability score of that replay, excluding shifts right after input. | per replay in `budgets.json` | 0.002-0.08; `first-send-empty` ~0.21 (bottom-anchored `justify-end` upward growth before overflow) |
 | `scroll.cls` | Same, while scrolling 1200 messages. | 30 | 18-22 (still failing, see below) |
 

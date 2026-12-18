@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { type Browser, type BrowserServer, chromium, expect, type Page, test } from '@playwright/test';
+import { mockLive, PROJECT, TASK, THREAD } from '../e2e/chief-home-mock';
 import { type Fixture, isUserMessage, loadFixture, longHistory, openChat, playTimeline } from './harness';
 import { cdp, drawnQuadsPerFrame, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
 import { installProbes, readProbe } from './probes';
@@ -111,6 +112,35 @@ test('flicker: replays of real Coordinator turns show no flash, jump or remount 
       'flicker.placeholderFlash': totals.placeholderFlash!,
       'flicker.remountTotal': totals.remount!,
     };
+  });
+});
+
+test('first switch to a project whose history is slow to arrive', async () => {
+  const fixture = loadFixture<Fixture>('long-reply');
+  await best(async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({ ...fixture.history[i % fixture.history.length]!, id: `proj-1-${i}`, createdAt: 1000 + i * 1000 }));
+    const p = await page();
+    await installProbes(p, { flicker: false });
+    await mockLive(p, { threads: [THREAD], messages: [], todos: [TASK], tasks: [], projects: [PROJECT], channels: { 'proj-1': rows } } as never);
+    await p.route(/\/api\/(conversations\/[^/]+\/messages|teams\/t1\/chief\/(channels\/|threads))/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.fallback();
+    });
+    await p.goto('/app');
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => {
+      const w = window as unknown as { __greeting: number };
+      w.__greeting = 0;
+      new MutationObserver(() => {
+        if (document.body.innerText.includes('你想在 cairn 里做什么')) w.__greeting += 1;
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    await p.getByText('cairn', { exact: true }).first().click();
+    await p.waitForTimeout(2600);
+    const greeting = await p.evaluate(() => (window as unknown as { __greeting: number }).__greeting);
+    const shift = (await readProbe(p)).layoutShift;
+    await p.context().close();
+    return { 'projectSwitch.greetingFlash': greeting, 'cls.project-switch': shift };
   });
 });
 

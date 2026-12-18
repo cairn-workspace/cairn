@@ -34,6 +34,8 @@
     "cls.steer-midturn": 0.01,
     "cls.think-reply": 0.12,
     "cls.tools-heavy": 0.03,
-    "cls.first-send-empty": 0.28
+    "cls.first-send-empty": 0.28,
+    "projectSwitch.greetingFlash": 0,
+    "cls.project-switch": 0.01
   }
 }
