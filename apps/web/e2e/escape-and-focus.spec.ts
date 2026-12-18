@@ -81,3 +81,53 @@ test('Escape in a sidebar row menu returns focus to the row menu button', async 
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByTestId('sidebar-project-menu').first()).toBeFocused();
 });
+
+test('Escape closes Settings even when background sidebar or settings sections render Disclosure', async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByTestId('sidebar-settings').click();
+  const dlg = page.getByRole('dialog', { name: '设置' });
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByTestId('sidebar-settings')).toBeFocused();
+
+  for (const section of ['mcp', 'im']) {
+    await page.goto(`/app/settings/${section}?scenario=sidebar-ref`);
+    await expect(dlg).toBeVisible();
+    await page.getByTestId('settings-head').click();
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+  }
+});
+
+test('Escape in Settings closes open sub-dialogs or popovers before exiting Settings, and empty search exits directly', async ({
+  page,
+}) => {
+  await page.goto('/app/settings/account?scenario=providers-fleet');
+  const dlg = page.getByRole('dialog', { name: '设置' });
+  await expect(dlg).toBeVisible();
+
+  await dlg.getByRole('combobox', { name: '语言' }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(dlg).toBeVisible();
+
+  const search = dlg.getByRole('combobox', { name: '搜索设置' });
+  await search.focus();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+
+  await page.goto('/app/settings/routing?scenario=providers-fleet');
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole('button', { name: '添加服务商' }).click();
+  const nested = page.getByRole('dialog', { name: '添加服务商' });
+  await expect(nested).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(nested).toHaveCount(0);
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+});

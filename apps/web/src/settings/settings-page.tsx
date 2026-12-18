@@ -44,7 +44,12 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
-import { cancelDialogEscape, keepDialogOnEscape, useTypeToFocus } from '../overlay/hotkeys.js';
+import {
+  cancelDialogEscape,
+  hasFloatingLayerAbove,
+  keepDialogOnEscape,
+  useTypeToFocus,
+} from '../overlay/hotkeys.js';
 import {
   EmbeddedShell,
   type EmbeddedShellValue,
@@ -283,16 +288,6 @@ function useMachineNote(): string | undefined {
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const LAYER_ABOVE_SETTINGS = [
-  '[role="dialog"]',
-  '[role="alertdialog"]',
-  '[role="menu"]',
-  '[role="listbox"]',
-  '[data-slot="popover-content"]',
-]
-  .map((selector) => `${selector}:not([data-closed])`)
-  .join(', ');
-
 function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => boolean): void {
   if (event.key !== 'Tab' || hasLayerAbove() || !root.contains(event.target as Node)) return;
   const tabbable = [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
@@ -488,12 +483,10 @@ export function SettingsDialog({
     setFocusNode(node);
   }, []);
   const searchRef = useRef<HTMLInputElement>(null);
-  const layerAbove = useCallback(() => {
-    const selfDialog = focusRef.current?.closest('[role="dialog"]') ?? null;
-    return [...document.querySelectorAll(LAYER_ABOVE_SETTINGS)].some(
-      (el) => el !== selfDialog && el.checkVisibility(),
-    );
-  }, []);
+  const layerAbove = useCallback(
+    () => hasFloatingLayerAbove(focusRef.current?.closest('[role="dialog"]') ?? null),
+    [],
+  );
   useEffect(() => {
     if (focusNode === null) return;
     const onKeyDown = (event: KeyboardEvent) => trapTab(focusNode, event, layerAbove);
@@ -607,16 +600,7 @@ export function SettingsDialog({
       onClose={(details) => {
         if (details?.reason === 'outside-press') return;
         if (details?.reason === 'escape-key') {
-          const selfDialog = focusRef.current?.closest('[role="dialog"]') ?? null;
-          const nestedOpen = [...document.querySelectorAll('[data-open]')].some(
-            (el) =>
-              el !== selfDialog &&
-              el.getAttribute('data-slot') !== 'dialog-overlay' &&
-              el.closest('[data-slot="tooltip-content"]') === null &&
-              el.querySelector('[data-slot="tooltip-content"]') === null &&
-              el.checkVisibility(),
-          );
-          if (nestedOpen || layerAbove()) {
+          if (layerAbove()) {
             cancelDialogEscape(details);
             return;
           }

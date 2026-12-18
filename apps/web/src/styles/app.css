@@ -1494,34 +1494,48 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="popover-content"][data-task-hover-card] {
+  [data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed]) {
     --hover-enter-x: 0px;
     --hover-enter-y: 6px;
     transform-origin: bottom left;
     animation: task-hover-card-in 180ms var(--ease-out-expo) both;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="bottom"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="bottom"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-y: -6px;
     transform-origin: top left;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="left"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="left"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-x: 6px;
     --hover-enter-y: 0px;
     transform-origin: top right;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="right"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="right"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-x: -6px;
     --hover-enter-y: 0px;
     transform-origin: top left;
   }
 
-  [data-slot="popover-content"][data-task-hover-card] [data-slot="task-hover-stagger"] {
+  [data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed])
+    [data-slot="task-hover-stagger"] {
     animation: task-hover-item-in 200ms var(--ease-out-expo) both;
     animation-delay: calc(var(--stagger, 0) * 32ms);
   }
+}
+
+[data-slot="popover-content"][data-task-hover-card][data-closed] {
+  animation: none;
+  transition: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @keyframes spiral-draw {
