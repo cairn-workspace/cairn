@@ -36,6 +36,9 @@ async function copyActiveSelection(page: Page): Promise<string> {
 }
 
 async function clearSelection(page: Page): Promise<void> {
+  if ((await page.getByTestId('selection-quote-box').count()) > 0) {
+    await page.keyboard.press('Escape');
+  }
   await page.evaluate(() => {
     window.getSelection()?.removeAllRanges();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -72,7 +75,6 @@ async function dragAcross(page: Page, locator: Locator): Promise<string> {
   await page.mouse.down();
   await page.mouse.move(points.endX, points.endY, { steps: 6 });
   await page.mouse.up();
-  await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
   return readSelectedOrQuotedText(page);
 }
 

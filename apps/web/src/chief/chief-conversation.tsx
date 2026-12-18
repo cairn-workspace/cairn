@@ -96,12 +96,16 @@ import { awaitingStream } from './question-lifecycle.js';
 import { useQuestionPending } from './question-pending.js';
 import { type QueuedMessage, QueueTabs } from './queue-tabs.js';
 import { QuickReplies } from './quick-replies.js';
+import { useQuoteMarks } from './quote-mark.js';
 import { StagedQuotes } from './reply-quote-block.js';
 import {
   draftFromSent,
+  type ReplyQuoteDraft,
   ReplySourceHighlightContext,
   type StagedQuote,
+  stagedQuote,
 } from './reply-source-highlight.js';
+import { SelectionReply } from './selection-reply.js';
 import {
   type ChiefDisclosure,
   collapseThinkingRuns,
@@ -439,6 +443,11 @@ export const ChiefConversation = memo(function ChiefConversation({
   const replyQuotesRef = useRef(replyQuotes);
   replyQuotesRef.current = replyQuotes;
   const [highlightedSource, setHighlightedSource] = useState<StagedQuote | null>(null);
+  const markedRanges = useMemo(
+    () => replyQuotes.flatMap((quote) => (quote.range === undefined ? [] : [quote.range])),
+    [replyQuotes],
+  );
+  useQuoteMarks(markedRanges);
   const quickKey = (chief.quickReplies ?? []).join('\n');
   const stableQuickReplies = useMemo(
     () => (quickKey === '' ? undefined : quickKey.split('\n')),
@@ -648,6 +657,10 @@ export const ChiefConversation = memo(function ChiefConversation({
         : (text: string) => sendQuoted(replyQuotesRef.current, text),
     [sendQuoted],
   );
+  const stageQuote = useCallback((draft: ReplyQuoteDraft, reply: string) => {
+    setReplyQuotes((current) => [...current, stagedQuote(draft, reply)]);
+    surfaceRef.current?.focus({ preventScroll: true });
+  }, []);
   const prefillKey = prefill?.key;
   const prefillText = prefill?.text;
   const prefillMerge = prefill?.merge === true;
@@ -1712,82 +1725,97 @@ export const ChiefConversation = memo(function ChiefConversation({
             </div>
           ) : null
         ) : (
-          <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
-            <FadeScrollerViewport
-              reserveEnd={false}
-              ref={setViewportRefs}
-              {...reader.viewportProps}
-              data-testid="chief-body"
-              className="pb-8 [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0"
-            >
-              <MessageScrollerContent
-                ref={streamRef}
-                className={streamClassName}
-                data-testid="chief-stream"
+          <>
+            <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
+              <FadeScrollerViewport
+                reserveEnd={false}
+                ref={setViewportRefs}
+                {...reader.viewportProps}
+                data-testid="chief-body"
+                className="pb-8 [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0"
               >
-                <NarrowColumnProvider columnRef={streamRef}>
-                  <TodoGlanceContext.Provider value={glances}>
-                    <ThreadUnreadContext.Provider value={unread}>
-                      <ReplySourceHighlightContext.Provider value={replyHighlightValue}>
-                        <CardFailureContext.Provider value={cardFailure}>
-                          <WorkspaceFileConversationContext.Provider value={chief.threadId ?? null}>
-                            <ChiefLiveStreamContext.Provider value={liveStreamValue}>
-                              {lead}
-                              {day == null ? (
-                                <VirtuosoStream
-                                  cacheKey={streamKey}
-                                  keys={streamLayout.keys}
-                                  scrollParent={viewportElement}
-                                  focusIndex={focusStreamIndex}
-                                  earlier={earlier}
-                                  hasEarlier={chief.hasEarlier === true}
-                                  initialScroll="bottom"
-                                  followOutput={!readerLeft && !turnAnchored}
-                                  suppressTailAnchor={turnAnchored}
-                                  onAnchoredLayoutChange={syncLockedAnchor}
-                                  defaultItemHeight={estimatedItemHeight}
-                                  listTestId="chief-virtual-rows"
-                                  handleRef={virtuosoRef}
-                                  renderRow={renderStreamRow}
-                                />
-                              ) : (
-                                <>
-                                  <div
-                                    data-testid="chief-earlier"
-                                    className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
-                                  >
-                                    {renderRows(earlierLayout)}
-                                  </div>
-                                  {day.today}
-                                  {renderRows(streamLayout)}
-                                </>
-                              )}
-                            </ChiefLiveStreamContext.Provider>
-                          </WorkspaceFileConversationContext.Provider>
-                        </CardFailureContext.Provider>
-                      </ReplySourceHighlightContext.Provider>
-                    </ThreadUnreadContext.Provider>
-                  </TodoGlanceContext.Provider>
-                </NarrowColumnProvider>
-                <div
-                  ref={spacerRef}
-                  data-slot={TURN_ANCHOR_SPACER_SLOT}
-                  aria-hidden="true"
-                  className="w-full shrink-0"
-                  style={{ height: 0 }}
-                />
-              </MessageScrollerContent>
-            </FadeScrollerViewport>
-            <JumpToLatestButton
-              label={t('滚动到最新')}
-              onClick={() => {
-                clearTurnAnchor();
-                reader.follow();
+                <MessageScrollerContent
+                  ref={streamRef}
+                  className={streamClassName}
+                  data-testid="chief-stream"
+                >
+                  <NarrowColumnProvider columnRef={streamRef}>
+                    <TodoGlanceContext.Provider value={glances}>
+                      <ThreadUnreadContext.Provider value={unread}>
+                        <ReplySourceHighlightContext.Provider value={replyHighlightValue}>
+                          <CardFailureContext.Provider value={cardFailure}>
+                            <WorkspaceFileConversationContext.Provider
+                              value={chief.threadId ?? null}
+                            >
+                              <ChiefLiveStreamContext.Provider value={liveStreamValue}>
+                                {lead}
+                                {day == null ? (
+                                  <VirtuosoStream
+                                    cacheKey={streamKey}
+                                    keys={streamLayout.keys}
+                                    scrollParent={viewportElement}
+                                    focusIndex={focusStreamIndex}
+                                    earlier={earlier}
+                                    hasEarlier={chief.hasEarlier === true}
+                                    initialScroll="bottom"
+                                    followOutput={!readerLeft && !turnAnchored}
+                                    suppressTailAnchor={turnAnchored}
+                                    onAnchoredLayoutChange={syncLockedAnchor}
+                                    defaultItemHeight={estimatedItemHeight}
+                                    listTestId="chief-virtual-rows"
+                                    handleRef={virtuosoRef}
+                                    renderRow={renderStreamRow}
+                                  />
+                                ) : (
+                                  <>
+                                    <div
+                                      data-testid="chief-earlier"
+                                      className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                    >
+                                      {renderRows(earlierLayout)}
+                                    </div>
+                                    {day.today}
+                                    {renderRows(streamLayout)}
+                                  </>
+                                )}
+                              </ChiefLiveStreamContext.Provider>
+                            </WorkspaceFileConversationContext.Provider>
+                          </CardFailureContext.Provider>
+                        </ReplySourceHighlightContext.Provider>
+                      </ThreadUnreadContext.Provider>
+                    </TodoGlanceContext.Provider>
+                  </NarrowColumnProvider>
+                  <div
+                    ref={spacerRef}
+                    data-slot={TURN_ANCHOR_SPACER_SLOT}
+                    aria-hidden="true"
+                    className="w-full shrink-0"
+                    style={{ height: 0 }}
+                  />
+                </MessageScrollerContent>
+              </FadeScrollerViewport>
+              <JumpToLatestButton
+                label={t('滚动到最新')}
+                onClick={() => {
+                  clearTurnAnchor();
+                  reader.follow();
+                }}
+              >
+                <ArrowDown className="size-4" />
+              </JumpToLatestButton>
+            </MessageScroller>
+            <SelectionReply
+              containerRef={viewportRef}
+              enabled={sendQuoted !== undefined && composerReplacement == null}
+              onAddQuote={stageQuote}
+              onSendQuote={(draft, text) => {
+                const item = stagedQuote(draft, text);
+                Promise.resolve(sendQuoted?.([item], '')).catch(() =>
+                  setReplyQuotes((current) => [...current, item]),
+                );
               }}
-            >
-              <ArrowDown className="size-4" />
-            </JumpToLatestButton>
-          </MessageScroller>
+            />
+          </>
         )}
 
         {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -8,40 +8,7 @@ import { ShimmerText } from '../src/components/ui/shimmer-text.js';
 const WEB_ROOT = join(import.meta.dirname, '..');
 const readWeb = (rel: string) => readFileSync(join(WEB_ROOT, rel), 'utf8');
 
-describe('UI v2 3-bug fixes regressions', () => {
-  test('Bug 1A: SelectionReply floating box, tracker, quote-mark and keybindings are completely retired', () => {
-    const conversation = readWeb('src/chief/chief-conversation.tsx');
-    const bindings = readWeb('src/keymap/bindings.ts');
-    const appCss = readWeb('src/styles/app.css');
-
-    expect(existsSync(join(WEB_ROOT, 'src/chief/selection-reply.tsx'))).toBe(false);
-    expect(existsSync(join(WEB_ROOT, 'src/chief/selection-reply-model.ts'))).toBe(false);
-    expect(existsSync(join(WEB_ROOT, 'src/chief/quote-mark.ts'))).toBe(false);
-    expect(conversation).not.toContain('SelectionReply');
-    expect(conversation).not.toContain('useQuoteMarks');
-    expect(bindings).not.toContain('selection.reply');
-    expect(bindings).not.toContain('selection.dismiss');
-    expect(appCss).not.toContain('data-selection-reply-composer');
-  });
-
-  test('Bug 1B: main composer --focus-glow-surface uses restrained neutral soft shadow in both dark and light themes without blue ring tokens', () => {
-    const shadcn = readWeb('src/styles/shadcn.css');
-    const darkBlock = shadcn.slice(shadcn.indexOf('\n:root {'), shadcn.indexOf('\n.light {'));
-    const lightBlock = shadcn.slice(shadcn.indexOf('\n.light {'));
-
-    const darkGlow = /--focus-glow-surface:\s*([^;]+);/s.exec(darkBlock)?.[1] ?? '';
-    const lightGlow = /--focus-glow-surface:\s*([^;]+);/s.exec(lightBlock)?.[1] ?? '';
-
-    expect(darkGlow).not.toBe('');
-    expect(lightGlow).not.toBe('');
-    expect(darkGlow).not.toContain('--focus-ring');
-    expect(darkGlow).not.toContain('--focus-halo');
-    expect(lightGlow).not.toContain('--focus-ring');
-    expect(lightGlow).not.toContain('--focus-halo');
-    expect(darkGlow).toContain('rgb(0 0 0');
-    expect(lightGlow).toContain('rgb(24 24 24');
-  });
-
+describe('UI v2 pill glide and shimmer fixes regressions', () => {
   test('Bug 2: composer-status-pill clips to pill radius and animates left/right together instead of transform+width split', () => {
     const composer = readWeb('src/chief/composer-surface.tsx');
     const hook = readWeb('src/chief/use-pill-hover-glide.ts');

@@ -100,7 +100,7 @@ test.describe('QA Inbox 5 UI defects', () => {
   }
 
   for (const vp of VIEWPORTS) {
-    test(`Defect 2 (qa-31412934b413) selecting multi-line reply text keeps message unobstructed with no floating quote box (${vp.key})`, async ({
+    test(`Defect 2 (qa-31412934b413) SelectionQuoteBox stays below line 2+ without covering line 1 header (${vp.key})`, async ({
       page,
     }) => {
       await prepareViewport(page, vp);
@@ -119,35 +119,59 @@ test.describe('QA Inbox 5 UI defects', () => {
       const source = page.locator('[data-reply-source="m2"]');
       await expect(source).toBeVisible();
 
-      const line2Range = await source.evaluate((el) => {
+      const geometry = await source.evaluate((el) => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let firstLineRect: { top: number; bottom: number; left: number; right: number } | null = null;
+        let line2Range: { x0: number; x1: number; y: number; top: number; bottom: number } | null = null;
         let node = walker.nextNode();
         while (node !== null) {
           const text = node.textContent ?? '';
+          if (firstLineRect === null) {
+            const idx = text.search(/\S/);
+            if (idx !== -1) {
+              const r = document.createRange();
+              r.setStart(node, idx);
+              r.setEnd(node, Math.min(idx + 1, text.length));
+              const b = r.getBoundingClientRect();
+              if (b.height > 0) firstLineRect = { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+            }
+          }
           const hit = text.indexOf('按门禁流程把对应提交');
           if (hit !== -1) {
             const r = document.createRange();
             r.setStart(node, hit);
             r.setEnd(node, hit + '按门禁流程把对应提交'.length);
             const b = r.getBoundingClientRect();
-            return { x0: b.left + 2, x1: b.right - 2, y: b.top + b.height / 2 };
+            line2Range = {
+              x0: b.left + 2,
+              x1: b.right - 2,
+              y: b.top + b.height / 2,
+              top: b.top,
+              bottom: b.bottom,
+            };
           }
           node = walker.nextNode();
         }
-        return null;
+        return { firstLineRect, line2Range };
       });
-      expect(line2Range).not.toBeNull();
+      expect(geometry.firstLineRect).not.toBeNull();
+      expect(geometry.line2Range).not.toBeNull();
 
-      await page.mouse.move(line2Range!.x0, line2Range!.y);
+      await page.mouse.move(geometry.line2Range!.x0, geometry.line2Range!.y);
       await page.mouse.down();
-      await page.mouse.move(line2Range!.x1, line2Range!.y, { steps: 6 });
+      await page.mouse.move(geometry.line2Range!.x1, geometry.line2Range!.y, { steps: 6 });
       await page.mouse.up();
-      await page.waitForTimeout(300);
 
-      await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
-      await expect(page.getByTestId('selection-reply-bar')).toHaveCount(0);
-      expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('按门禁流程把对应提交');
-      await snap(page, `d2-no-quote-box-${vp.key}`);
+      const quoteBox = page.getByTestId('selection-quote-box');
+      await expect(quoteBox).toBeVisible();
+      const input = quoteBox.getByTestId('selection-quote-input');
+      await input.fill('引用测试：请确认是否\n已清理旧样式');
+
+      const boxRect = await quoteBox.boundingBox();
+      expect(boxRect).not.toBeNull();
+      expect(boxRect!.y).toBeGreaterThanOrEqual(geometry.firstLineRect!.bottom - 1);
+      expect(boxRect!.y).toBeGreaterThanOrEqual(geometry.line2Range!.bottom - 1);
+      await snap(page, `d2-quote-box-${vp.key}`);
     });
   }
 

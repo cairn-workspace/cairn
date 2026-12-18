@@ -759,7 +759,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer rests on the sheet in the popover fill: resting e1 edge at rest, restrained neutral soft shadow on pointer click, typing, and keyboard focus (${theme})`, async ({
+  test(`the composer rests on the sheet in the popover fill: resting e1 edge at rest, soft-glow focus ring on pointer click, typing, and keyboard focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -812,27 +812,17 @@ for (const theme of ['light', 'dark'] as const) {
       height: 46,
     });
     const target = composer.locator('[data-compose-target]');
-    const expectFocusedNeutralShadow = (edge: string) => {
-      expect(edge).toBe(resting.wantFocusEdge);
-      expect(edge).not.toBe(resting.edge);
-      expect(edge).not.toContain('0px 0px 0px 3px');
-      expect(edge).not.toContain('rgb(0, 98, 246)');
-      expect(edge).not.toContain('rgb(76, 171, 255)');
-    };
     await target.click();
     await expect(target).toBeFocused();
     await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
-    expectFocusedNeutralShadow((await read()).edge);
     await page.keyboard.type('hi');
     await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
-    expectFocusedNeutralShadow((await read()).edge);
     await target.evaluate((el) => (el as HTMLElement).blur());
     await expect(target).not.toBeFocused();
     await expect.poll(async () => (await read()).edge).toBe(resting.edge);
     await target.focus();
     await expect(target).toBeFocused();
     await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
-    expectFocusedNeutralShadow((await read()).edge);
   });
 }
 

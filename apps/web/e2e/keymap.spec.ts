@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, type Page, test } from '@playwright/test';
 import { WebSocketServer } from 'ws';
 import { KEY_COMMAND_IDS } from '../src/keymap/bindings.js';
-import { mockLive, TASK, THREAD } from './chief-home-mock';
+import { HISTORY, mockLive, TASK, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
 
 // C44: one test per binding in src/keymap/bindings.ts, each named after its id; the last test keeps the two in step.
@@ -148,6 +148,27 @@ async function openPageWithHistory(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/app?artifact=att-spec.html&artifactName=${fileName}`);
   return page.getByTestId('artifact-panel');
+}
+
+const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
+
+async function selectLastReply(page: Page) {
+  await mockLive(page, { threads: [THREAD], messages: [...HISTORY] }, (path, _route, json) =>
+    path === '/api/todos/todo-1' ? json(TASK) : undefined,
+  );
+  await page.goto('/app');
+  await expect(page.getByTestId('home-c').getByTestId('chief-stream')).toContainText(LAST_REPLY);
+  const bubble = page.locator('[data-reply-source="m6"] [data-slot="reply-bubble"]').first();
+  await bubble.scrollIntoViewIfNeeded();
+  const box = await bubble.boundingBox();
+  if (box === null) throw new Error('no reply bubble');
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const quoteBox = page.getByTestId('selection-quote-box');
+  await expect(quoteBox).toBeVisible();
+  return quoteBox;
 }
 
 const tick = (page: Page, title: string) =>
@@ -412,6 +433,19 @@ test('dialog.dismiss: Escape closes the confirmation and only the confirmation',
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
   await expect(bar).toContainText('已选 1 个');
+});
+
+test('selection.reply: selecting a reply immediately opens and focuses the quote box', async ({ page }) => {
+  const box = await selectLastReply(page);
+  await expect(box).toBeVisible();
+  await expect(page.getByTestId('selection-quote-input')).toBeFocused();
+});
+
+test('selection.dismiss: Escape drops the quote box and types nothing', async ({ page }) => {
+  const box = await selectLastReply(page);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expectDraft(composer(page)).toBe('');
 });
 
 test('typing.focusField: a typed character with nothing focused lands in the composer', async ({ page }) => {

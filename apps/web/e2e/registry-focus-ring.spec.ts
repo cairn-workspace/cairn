@@ -95,26 +95,6 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.boxShadow).toContain('0px 0px 0px 2px');
 }
 
-async function expectNeutralComposerShadow(surface: Locator, restingShadow: string) {
-  const result = await surface.evaluate((el) => {
-    const probe = document.createElement('div');
-    probe.style.boxShadow = 'var(--focus-glow-surface)';
-    document.body.append(probe);
-    const want = getComputedStyle(probe).boxShadow;
-    probe.remove();
-    const focusRing = getComputedStyle(document.documentElement).getPropertyValue('--focus-ring').trim();
-    return {
-      actual: getComputedStyle(el).boxShadow,
-      want,
-      focusRing,
-    };
-  });
-  expect(result.actual).toBe(result.want);
-  expect(result.actual).not.toBe(restingShadow);
-  expect(result.actual).not.toContain('0px 0px 0px 3px');
-  expect(result.actual).not.toContain(hexToRgb(result.focusRing));
-}
-
 async function themed(page: Page, theme: 'dark' | 'light', url: string) {
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
   await page.goto(url);
@@ -260,7 +240,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     expectGlobalOutline(await readFocus(user));
   });
 
-  test('composer pointer click, padding click, type-to-compose, and keyboard Tab show restrained neutral shadow while non-text buttons keep pointer suppression', async ({
+  test('composer pointer click, padding click, type-to-compose, and keyboard Tab show soft glow while non-text buttons keep pointer suppression', async ({
     page,
   }) => {
     await themed(page, 'dark', '/app?scenario=01');
@@ -273,12 +253,16 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await settleTransitions(page);
     await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
     await expect(input).toBeFocused();
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
     expect(await input.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
 
     await page.keyboard.type('hello');
     await settleTransitions(page);
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
 
     const chatBody = page.getByTestId('chief-body');
     const chatBox = await chatBody.boundingBox();
@@ -292,7 +276,9 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + 4);
     await settleTransitions(page);
     await expect(input).toBeFocused();
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
 
     const plus = page.getByTestId('home-c').getByTestId('composer-plus');
     await plus.click();
@@ -305,11 +291,15 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await page.keyboard.press('x');
     await settleTransitions(page);
     await expect(input).toBeFocused();
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
 
     await focusKeyboard(input);
     await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
 
     await input.evaluate((el) => {
       el.setAttribute('aria-readonly', 'true');
@@ -321,7 +311,9 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
 
     await focusKeyboard(input);
-    await expectNeutralComposerShadow(surface, restingShadow);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
   });
 
   test('Cmd-K head search field wears inset soft glow on pointer open, icon/padding click, and keyboard Tab', async ({
@@ -368,7 +360,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await expectInsetGlow();
   });
 
-  test('memory-edit-composer wears restrained neutral shadow on pointer click while keeping inner textarea outline-free', async ({
+  test('memory-edit-composer wears soft glow on pointer click while keeping inner textarea outline-free', async ({
     page,
   }) => {
     await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
@@ -386,11 +378,12 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     const memInput = page.getByTestId('memory-edit-input');
     const memSurface = page.locator('[data-slot="memory-edit-composer"]');
     await expect(memInput).toBeVisible();
-    const restingShadow = await memSurface.evaluate((el) => getComputedStyle(el).boxShadow);
     await memInput.click();
     await settleTransitions(page);
     await expect(memInput).toBeFocused();
-    await expectNeutralComposerShadow(memSurface, restingShadow);
+    expect(await memSurface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
     expect(await memInput.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   });
 

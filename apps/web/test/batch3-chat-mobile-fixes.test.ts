@@ -33,6 +33,10 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
     expect(memEdit).toContain('data-testid="memory-edit-stop"');
     expect(memEdit).toContain('ArrowUp');
 
+    const selReply = readSrc('src/chief/selection-reply.tsx');
+    expect(selReply).toContain('ArrowUp');
+    expect(selReply).not.toContain('CornerDownLeft');
+
     const threadReply = readSrc('src/components/thread/thread-reply.tsx');
     expect(threadReply).toContain('rounded-full');
   });

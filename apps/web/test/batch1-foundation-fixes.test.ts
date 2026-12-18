@@ -175,8 +175,9 @@ describe('P0-03 unified soft-glow focus system', () => {
     expect(rootBlock).toContain('--focus-glow: 0 0 0 3px var(--focus-halo);');
     expect(rootBlock).toContain('--focus-field-glow: 0 0 0 2px var(--focus-halo);');
     expect(rootBlock).toContain('--focus-glow-inset:');
-    expect(rootBlock).toContain('--focus-glow-surface:');
-    expect(rootBlock).not.toContain('--focus-glow-surface: 0 0 0 1px var(--focus-ring)');
+    expect(rootBlock).toContain(
+      '--focus-glow-surface: 0 0 0 1px var(--focus-ring), 0 0 0 3px var(--focus-halo), var(--e1);',
+    );
     expect(rootBlock).toContain('--focus-glow-popover:');
     expect(rootBlock).toContain('--focus-glow-destructive:');
   });
@@ -201,6 +202,14 @@ describe('P0-03 unified soft-glow focus system', () => {
         '    :is(.composer, .chief-composer, [data-slot="memory-edit-composer"]):has(\n' +
         '      [data-compose-target]:focus-visible\n' +
         '    )',
+    );
+    expect(APP_CSS).toContain(
+      '[data-selection-reply-composer]:has(\n' +
+        '      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus\n' +
+        '    ),',
+    );
+    expect(APP_CSS).toContain(
+      '[data-selection-reply-composer]:has([data-compose-target]:focus-visible)',
     );
     expect(APP_CSS).toContain(
       ':root [data-slot="search-field"][data-head]:has(input:not([readonly], :disabled):focus),',

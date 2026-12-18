@@ -408,7 +408,12 @@
     )
     input:is(:focus, :focus-visible),
   :root
-    :is(.composer, .chief-composer, [data-slot="memory-edit-composer"])
+    :is(
+      .composer,
+      .chief-composer,
+      [data-slot="memory-edit-composer"],
+      [data-selection-reply-composer]
+    )
     [data-compose-target]:is(:focus, :focus-visible),
   :root [data-slot="input-group"] [data-slot="input-group-control"]:is(:focus, :focus-visible) {
     outline: none;
@@ -489,6 +494,15 @@
       [data-compose-target]:focus-visible
     ) {
     box-shadow: var(--focus-glow-surface);
+  }
+
+  :root
+    [data-selection-reply-composer]:has(
+      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus
+    ),
+  html:not([data-pointer-focus])
+    [data-selection-reply-composer]:has([data-compose-target]:focus-visible) {
+    box-shadow: var(--focus-glow-popover);
   }
 
   :root [data-slot="search-field"][data-head]:has(input:not([readonly], :disabled):focus),
