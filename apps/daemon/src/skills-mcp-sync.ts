@@ -43,6 +43,7 @@ import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRunnerAccountVendor,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { parseSkillFrontmatter as parseSharedSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import {
   applyEdits,
@@ -1308,7 +1309,7 @@ function resolveEffectiveMcpEntry(
     return {
       ...mcp,
       transport: 'stdio',
-      command: process.execPath,
+      command: nodeExecPath(),
       args: [cliEntryPath, 'mcp-proxy', mcp.slug],
       env: undefined,
       headers: undefined,

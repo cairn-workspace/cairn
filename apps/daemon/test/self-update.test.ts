@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -667,6 +667,65 @@ describe('standalone runner self-update', () => {
       existsSync(join(mod.selfUpdatePaths(home).versionsDir, '0.1.955', '.verified.json')),
     ).toBe(true);
     updater.stop();
+  });
+
+  test('stages a release after a package-manager upgrade deleted the node directory the process resolved to', async () => {
+    const mod = await import('../src/self-update.js');
+    const home = makeTestTempDir('cairn-su-node-upgrade-');
+    tempDirs.push(home);
+    const pkgSrc = makeTestTempDir('cairn-su-node-upgrade-pkg-');
+    tempDirs.push(pkgSrc);
+    mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, 'dist', 'cli.mjs'),
+      'if (process.argv.includes("--version")) { console.log("0.1.960"); process.exit(0); }\n',
+    );
+    const tar = join(home, 'runner.tar.gz');
+    const meta = createTarGz(pkgSrc, tar);
+    const stableLauncher = join(home, 'bin', 'node');
+    mkdirSync(join(home, 'bin'), { recursive: true });
+    symlinkSync(process.execPath, stableLauncher);
+    const deletedKeg = join(home, 'Cellar', 'node', '1.0.0', 'bin', 'node');
+    const realExecPath = process.execPath;
+    Object.defineProperty(process, 'execPath', { value: deletedKeg, configurable: true });
+    try {
+      const updater = mod.createRunnerSelfUpdater({
+        cairnHome: home,
+        currentVersion: '0.1.942',
+        scriptPath: join(home, 'base', 'cli.mjs'),
+        install: { supported: true, reason: null },
+        isIdle: () => false,
+        pauseClaims: () => {},
+        resumeClaims: () => {},
+        exitForSwap: () => {},
+        fetchImpl: async (input) => {
+          const url = String(input);
+          const key = runnerPlatformKey(process.platform, process.arch);
+          if (url.endsWith('/runner-latest.json')) {
+            return new Response(
+              JSON.stringify({
+                version: '0.1.960',
+                files: {
+                  [key]: {
+                    name: 'cairn-runner-0.1.960.tar.gz',
+                    size: meta.size,
+                    sha256: meta.sha256,
+                  },
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(readFileSync(tar), { status: 200 });
+        },
+        env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+      });
+      await updater.notifyUpdateAvailable('0.1.960');
+      expect(updater.report().state).toBe('waiting-idle');
+      updater.stop();
+    } finally {
+      Object.defineProperty(process, 'execPath', { value: realExecPath, configurable: true });
+    }
   });
 
   test('a runner that self-updated an hour ago stages the next release as soon as it is offered', async () => {

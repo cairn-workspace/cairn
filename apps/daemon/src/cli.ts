@@ -29,6 +29,7 @@ import {
   sleep,
 } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
@@ -254,7 +255,7 @@ function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] {
 function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
   const cliPath = process.argv[1];
   if (cliPath !== undefined && cliPath !== '') {
-    return { command: process.execPath, args: nodeCliArgv(cliPath, ['mcp-bridge']) };
+    return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
   return { command: BRAND.cliCommandName, args: ['mcp-bridge'] };
 }

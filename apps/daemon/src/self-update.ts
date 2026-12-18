@@ -25,6 +25,7 @@ import {
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { DAEMON_BUILD_RELEASE_VERSION } from './build-info.js';
 
 const execFileAsync = promisify(execFile);
@@ -485,7 +486,7 @@ async function downloadAndVerifyArchive(opts: {
 
 async function smokeTestSlot(cliPath: string): Promise<void> {
   try {
-    await execFileAsync(process.execPath, [cliPath, '--version'], {
+    await execFileAsync(nodeExecPath(), [cliPath, '--version'], {
       timeout: 10_000,
       env: { ...process.env, CAIRN_SELF_UPDATE_CHILD: '1' },
     });

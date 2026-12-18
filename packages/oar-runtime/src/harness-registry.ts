@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   antigravityRuntime,
   bottegaRuntime,
@@ -94,7 +95,7 @@ export function resolveDefaultPiRuntime(
     ? createPiRuntime({
         ...options,
         execution: 'subprocess',
-        command: process.execPath,
+        command: nodeExecPath(),
         args: [siblingPiRpcEntry],
       } as PiRuntimeOptions)
     : createPiRuntime({ ...options, execution: 'subprocess' } as PiRuntimeOptions);

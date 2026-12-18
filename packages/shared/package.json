@@ -13,6 +13,7 @@
     "./desktop-shell": "./src/desktop-shell.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
+    "./node-exec-path": "./src/node/node-exec-path.ts",
     "./prompt-cache-audit": "./src/node/prompt-cache-audit.ts",
     "./credential-profile": "./src/node/credential-profile.ts",
     "./owner-password": "./src/node/owner-password.ts",

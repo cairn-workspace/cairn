@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   clearHealthyRecord,
   pruneOldVersionSlots,
@@ -113,7 +114,7 @@ export async function runSelfUpdateBootstrap(opts: {
             clearInterval(watchTimer);
             resolveExit({ code, timedOutPreBoot });
           };
-          const child = spawn(process.execPath, nodeSpawnArgv(entryPath, opts.argv), {
+          const child = spawn(nodeExecPath(), nodeSpawnArgv(entryPath, opts.argv), {
             stdio: 'inherit',
             env: childEnv,
           });
