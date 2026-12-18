@@ -67,7 +67,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "26.6.2",
+    "@types/node": "26.6.12",
     "@types/semver": "7.7.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
