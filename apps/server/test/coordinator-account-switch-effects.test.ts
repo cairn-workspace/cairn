@@ -7,7 +7,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import type { MachineAccountEntry } from '@cairn/shared';
+import type { MachineAccountEntry, MachineStreamEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -231,10 +231,10 @@ describe('Coordinator runs on a Cairn-managed account', () => {
   test('a quota-exhausted error switches to the next account and the same turn finishes there', async () => {
     const s = boot(true);
     const machineId = seedLocalMachine(s, [account('acct-a'), account('acct-b')], 'acct-a');
-    const frames: Array<Record<string, unknown>> = [];
+    const frames: MachineStreamEvent[] = [];
     disposables.push(
       s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-        frames.push(frame as unknown as Record<string, unknown>);
+        frames.push(frame);
       }),
     );
     let calls = 0;
@@ -430,10 +430,10 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     const machineId = seedLocalMachine(s, [account('acct-a')], 'acct-a');
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
     if (row === undefined) throw new Error('machine row missing');
-    const frames: Array<Record<string, unknown>> = [];
+    const frames: MachineStreamEvent[] = [];
     disposables.push(
       s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-        frames.push(frame as unknown as Record<string, unknown>);
+        frames.push(frame);
       }),
     );
 
