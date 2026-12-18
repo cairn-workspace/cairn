@@ -24,7 +24,7 @@ test('routing: the page titles its groups one way, frequent models included', as
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = settingsDialog(page);
   const frequent = settings.getByRole('heading', { name: '常用模型' });
-  const matrixHeading = settings.getByRole('heading', { name: '角色路由矩阵' });
+  const matrixHeading = settings.getByRole('heading', { name: '总管用的模型' });
   await expect(frequent).toBeVisible();
   const style = await fontOf(frequent);
   expect(await fontOf(matrixHeading)).toBe(style);

@@ -44,10 +44,7 @@ export function RoleRoutingMatrix({
   return (
     <section data-testid="routing-section" className={cn('flex min-w-0 flex-col gap-2', className)}>
       <div className="flex min-w-0 items-baseline justify-between gap-3 px-1">
-        <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('角色路由矩阵')}</h3>
-        <span className="truncate text-caption text-content-secondary">
-          {t('直接为每个角色指定默认模型')}
-        </span>
+        <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('总管用的模型')}</h3>
       </div>
       <div
         data-testid="role-routing-matrix"
