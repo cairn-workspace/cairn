@@ -60,6 +60,7 @@ export class DetachedStdioTransport implements Transport {
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
   private child: ChildProcess | undefined;
+  private processGroupPid: number | undefined;
   private readonly readBuffer = new ReadBuffer();
   private stderr = '';
   private exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
@@ -98,6 +99,7 @@ export class DetachedStdioTransport implements Transport {
         windowsHide: process.platform === 'win32',
       });
       this.child = child;
+      this.processGroupPid = child.pid;
       child.once('error', (err: NodeJS.ErrnoException) => {
         this.spawnFailure = err;
         reject(err);
@@ -174,10 +176,14 @@ export class DetachedStdioTransport implements Transport {
 
   async close(): Promise<void> {
     const child = this.child;
+    const pgid = this.processGroupPid ?? child?.pid;
     this.child = undefined;
+    this.processGroupPid = undefined;
     this.readBuffer.clear();
-    if (child?.pid !== undefined && child.exitCode === null) {
-      defaultKillProcessTree(child.pid);
+    child?.stdin?.destroy();
+    child?.stdout?.destroy();
+    if (pgid !== undefined) {
+      defaultKillProcessTree(pgid);
     }
   }
 }
