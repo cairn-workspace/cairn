@@ -188,7 +188,7 @@ describe('each way the task can go wrong is red with its own code', () => {
 });
 
 describe('the case pool', () => {
-  const cases = loadCases();
+  const cases = loadCases(join(import.meta.dirname, 'cases.json'));
 
   it('holds at least 50 unique admitted cases partitioned into >=35 dev and >=15 holdout with symptom-only requests', () => {
     expect(cases.length).toBeGreaterThanOrEqual(50);
@@ -323,6 +323,9 @@ describe('the task project', () => {
     for (const [path, text] of Object.entries({
       'src/a.ts': 'export const a = 1;\n',
       'eval/self-use/cases.json': '{}',
+      'pnpm-workspace.yaml': 'packages:\n  - apps/*\n  - eval\n  - integration\n',
+      'pnpm-lock.yaml':
+        "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      a:\n        version: 1\n\n  eval:\n    dependencies:\n      b:\n        version: 2\n    devDependencies:\n      c:\n        version: 3\n\n  integration:\n    dependencies:\n      d:\n        version: 4\n\npackages:\n\n  a@1: {}\n",
       'AGENTS.md': 'rules',
       'CLAUDE.md': 'rules',
       '.agents/skills/x.md': 'skill',
@@ -342,6 +345,11 @@ describe('the task project', () => {
     expect(existsSync(join(dest, 'src/a.ts'))).toBe(true);
     for (const gone of ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude'])
       expect(existsSync(join(dest, gone)), gone).toBe(false);
+    expect(readFileSync(join(dest, 'pnpm-workspace.yaml'), 'utf8')).not.toMatch(/^\s*- eval\s*$/m);
+    const lock = readFileSync(join(dest, 'pnpm-lock.yaml'), 'utf8');
+    expect(lock).not.toMatch(/^ {2}eval:/m);
+    expect(lock).toMatch(/^ {2}integration:/m);
+    expect(lock).toMatch(/^ {2}\.:/m);
   });
 
   it('isolates node_modules per entry, rewrites workspace symlinks to the worktree, and disables pnpm verify-deps-before-run', () => {

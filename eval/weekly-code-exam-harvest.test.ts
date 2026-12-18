@@ -96,6 +96,15 @@ describe('weekly-code-exam-harvest', () => {
     expect(custom.json).toBe(true);
   });
 
+  it('names no file or path in a request, so the symptom is all the worker is told', () => {
+    const req = buildUserStyleRequest(
+      'Poll runner-latest.json in release watcher; fix apps/server/src/foo.ts',
+      [],
+    );
+    expect(req).not.toMatch(/\.(ts|tsx|mjs|json)\b|apps\/|packages\/|scripts\//);
+    expect(req).toMatch(/Poll runner-latest in release watcher/);
+  });
+
   it('builds a clean user-style request and test command without leaking internal metadata', () => {
     const req = buildUserStyleRequest(
       'fix(coordinator): close stopTurn follow-up race in coordinator.test.ts (s278)',

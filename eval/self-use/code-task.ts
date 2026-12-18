@@ -327,11 +327,32 @@ export function renderOfflineSetupScript(repoRoot: string): string {
   ].join('\n');
 }
 
+function dropEvalWorkspace(dest: string): void {
+  const workspacePath = join(dest, 'pnpm-workspace.yaml');
+  if (existsSync(workspacePath))
+    writeFileSync(
+      workspacePath,
+      readFileSync(workspacePath, 'utf8').replace(/^[ \t]+-[ \t]+['"]?eval['"]?[ \t]*\r?\n/m, ''),
+      'utf8',
+    );
+  const lockPath = join(dest, 'pnpm-lock.yaml');
+  if (existsSync(lockPath))
+    writeFileSync(
+      lockPath,
+      readFileSync(lockPath, 'utf8').replace(
+        /^ {2}eval:\n(?: {4,}.*\n|[ \t]*\n)*?(?=^ {2}\S)/m,
+        '',
+      ),
+      'utf8',
+    );
+}
+
 export function prepareProjectRepo(repoRoot: string, c: CodeCase, dest: string): string {
   mkdirSync(dest, { recursive: true });
   materializeCommitTree(repoRoot, c.parentCommit, dest);
   for (const name of REMOVED_FROM_PROJECT)
     rmSync(join(dest, name), { recursive: true, force: true });
+  dropEvalWorkspace(dest);
   const agentsDir = join(dest, '.agents');
   const setupPath = join(agentsDir, 'setup');
   if (existsSync(setupPath) || existsSync(join(repoRoot, 'node_modules'))) {

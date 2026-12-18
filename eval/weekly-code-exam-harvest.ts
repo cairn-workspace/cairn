@@ -175,6 +175,8 @@ export function buildUserStyleRequest(subject: string, srcFiles: readonly string
     .replace(/\s*\((?:s\d+|#\d+)\)\s*$/gi, '')
     .replace(/\b[A-Za-z0-9._/-]+\.test\.(?:ts|tsx|mjs|js)\b/g, 'the relevant module')
     .replace(/\s+in\s+the relevant module\b/gi, '')
+    .replace(/\b(?:[A-Za-z0-9._-]+\/)*([A-Za-z0-9._-]+)\.(?:ts|tsx|mjs|js|json)\b/g, '$1')
+    .replace(/\b(?:apps|packages|scripts)\//g, '')
     .replace(/\s+/g, ' ')
     .trim();
   const area = srcFiles[0]?.split('/').slice(0, 2).join('/') ?? 'the codebase';
