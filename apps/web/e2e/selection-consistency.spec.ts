@@ -72,7 +72,11 @@ function isHighlightPixel(
 ): boolean {
   const [r0, g0, b0] = rest.px(px, py);
   const [r1, g1, b1] = sample.px(px, py);
-  return Math.abs(r1 - r0) + Math.abs(g1 - g0) + Math.abs(b1 - b0) > 14 && b1 - r1 > 16;
+  return (
+    Math.abs(r1 - r0) + Math.abs(g1 - g0) + Math.abs(b1 - b0) > 14 &&
+    b1 - r1 > 16 &&
+    b1 - r1 - (b0 - r0) > 8
+  );
 }
 
 function countHighlightPixels(

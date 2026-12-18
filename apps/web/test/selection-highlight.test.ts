@@ -421,6 +421,7 @@ describe('selection-highlight engine', () => {
     const controller = createSelectionHighlightController(doc, driver);
     const stop = controller.track();
     expect(doc.documentElement.getAttribute(SELECTION_HIGHLIGHT_ATTR)).toBe('');
+    expect(highlights.get(QUOTE_MARK_HIGHLIGHT)).toBeUndefined();
 
     const pinKey = Symbol('pin');
     const pinnedRange = doc.createRange();
@@ -442,9 +443,37 @@ describe('selection-highlight engine', () => {
 
     controller.clearPinned(pinKey);
     expect(highlight?.size).toBe(0);
+    expect(highlights.get(QUOTE_MARK_HIGHLIGHT)).toBeUndefined();
 
     stop();
     expect(doc.documentElement.getAttribute(SELECTION_HIGHLIGHT_ATTR)).toBeNull();
+  });
+
+  it('skips creating or mutating highlight entries on repeated collapsed or native selections', () => {
+    const doc = new FakeDocument();
+    const textarea = new FakeElement('textarea', doc, { userSelect: 'text' });
+    const taText = new FakeText('typing', doc);
+    textarea.append(taText);
+    doc.documentElement.append(textarea);
+
+    const setSpy = vi.spyOn(highlights, 'set');
+    const createSpy = vi.spyOn(driver, 'createHighlight');
+    const stop = createSelectionHighlightController(doc, driver).track();
+
+    const caret = doc.createRange();
+    caret.setStart(taText, 2);
+    caret.setEnd(taText, 2);
+    doc.setFakeSelection([caret], taText, taText);
+
+    const nativeRange = doc.createRange();
+    nativeRange.setStart(taText, 0);
+    nativeRange.setEnd(taText, 6);
+    doc.setFakeSelection([nativeRange], taText, taText);
+
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(highlights.has(QUOTE_MARK_HIGHLIGHT)).toBe(false);
+    stop();
   });
 
   it('degrades gracefully to no-op when CSS.highlights is unavailable', () => {
@@ -468,12 +497,21 @@ describe('selection consistency CSS and inline chrome contracts', () => {
   );
 
   it('suppresses native ::selection under forced-colors: none when custom selection highlight is active and restores editable fields', () => {
-    expect(appCss).toMatch(
-      /@media\s*\(forced-colors:\s*none\)\s*\{[^}]*html\[data-selection-highlight\]\s+::selection\s*\{[^}]*background:\s*transparent;/s,
+    const mediaBlock = /@media\s*\(forced-colors:\s*none\)\s*\{([\s\S]*?\n  \})/.exec(appCss)?.[1];
+    expect(mediaBlock).toBeDefined();
+    expect(mediaBlock).toMatch(
+      /html\[data-selection-highlight\]\s+::selection\s*\{[^}]*background:\s*transparent;/s,
     );
-    expect(appCss).toMatch(
-      /html\[data-selection-highlight\][^}]*input,\s*textarea,\s*\[contenteditable\]:not\(\[contenteditable="false"\]\),\s*\.xterm/s,
-    );
+    for (const selector of [
+      'html[data-selection-highlight] input::selection',
+      'html[data-selection-highlight] textarea::selection',
+      'html[data-selection-highlight] [contenteditable]:not([contenteditable="false"])::selection',
+      'html[data-selection-highlight] .xterm::selection',
+      'html[data-selection-highlight] [contenteditable]:not([contenteditable="false"]) ::selection',
+      'html[data-selection-highlight] .xterm ::selection',
+    ]) {
+      expect(mediaBlock).toContain(selector);
+    }
   });
 
   it('marks inline task status badges, unread dots, and status glyphs select-none', () => {

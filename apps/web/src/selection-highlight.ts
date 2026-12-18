@@ -76,6 +76,7 @@ export interface HighlightBag<R extends SelectableRange = SelectableRange> {
 export interface HighlightRegistryLike<R extends SelectableRange = SelectableRange> {
   get(key: string): HighlightBag<R> | undefined;
   set(key: string, value: HighlightBag<R>): unknown;
+  delete(key: string): boolean;
 }
 
 export interface HighlightDriver<R extends SelectableRange> {
@@ -164,7 +165,7 @@ function cloneSubRange<R extends SelectableRange>(
   return range;
 }
 
-function resolveSelectableRanges<R extends SelectableRange>(
+export function selectableRangesIn<R extends SelectableRange>(
   doc: SelectableDocument<R>,
   range: R,
 ): R[] {
@@ -223,19 +224,6 @@ function resolveSelectableRanges<R extends SelectableRange>(
   return out;
 }
 
-export function selectableRangesFrom(range: Range): Range[] {
-  const doc = range.startContainer.ownerDocument;
-  if (doc === null) return [];
-  return resolveSelectableRanges(doc, range);
-}
-
-export function selectableRangesIn<R extends SelectableRange>(
-  doc: SelectableDocument<R>,
-  range: R,
-): R[] {
-  return resolveSelectableRanges(doc, range);
-}
-
 function syncHighlight<R extends SelectableRange>(
   doc: SelectableDocument<R>,
   store: HighlightStore<R>,
@@ -244,23 +232,35 @@ function syncHighlight<R extends SelectableRange>(
   if (doc.defaultView === null) return;
   const registry = driver.highlights;
   if (registry === null) return;
+  const active: R[] = [];
+  for (const group of store.pinned.values()) {
+    for (const range of group) {
+      if (range.startContainer.isConnected && range.endContainer.isConnected) {
+        active.push(range);
+      }
+    }
+  }
+  for (const range of store.live) {
+    if (range.startContainer.isConnected && range.endContainer.isConnected) {
+      active.push(range);
+    }
+  }
+  if (active.length === 0) {
+    const existing = registry.get(QUOTE_MARK_HIGHLIGHT);
+    if (existing !== undefined) {
+      existing.clear();
+      registry.delete(QUOTE_MARK_HIGHLIGHT);
+    }
+    return;
+  }
   let highlight = registry.get(QUOTE_MARK_HIGHLIGHT);
   if (highlight === undefined) {
     highlight = driver.createHighlight();
     registry.set(QUOTE_MARK_HIGHLIGHT, highlight);
   }
   highlight.clear();
-  for (const group of store.pinned.values()) {
-    for (const range of group) {
-      if (range.startContainer.isConnected && range.endContainer.isConnected) {
-        highlight.add(range);
-      }
-    }
-  }
-  for (const range of store.live) {
-    if (range.startContainer.isConnected && range.endContainer.isConnected) {
-      highlight.add(range);
-    }
+  for (const range of active) {
+    highlight.add(range);
   }
 }
 
@@ -270,22 +270,20 @@ function updateLiveSelection<R extends SelectableRange>(
   driver: HighlightDriver<R>,
 ): void {
   const selection = doc.getSelection();
-  if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
-    store.live = [];
-    syncHighlight(doc, store, driver);
-    return;
-  }
   if (
-    isNativeSelectionTarget(selection.anchorNode) &&
-    isNativeSelectionTarget(selection.focusNode)
+    selection === null ||
+    selection.rangeCount === 0 ||
+    selection.isCollapsed ||
+    (isNativeSelectionTarget(selection.anchorNode) && isNativeSelectionTarget(selection.focusNode))
   ) {
+    if (store.live.length === 0) return;
     store.live = [];
     syncHighlight(doc, store, driver);
     return;
   }
   const next: R[] = [];
   for (let i = 0; i < selection.rangeCount; i += 1) {
-    next.push(...resolveSelectableRanges(doc, selection.getRangeAt(i)));
+    next.push(...selectableRangesIn(doc, selection.getRangeAt(i)));
   }
   store.live = next;
   syncHighlight(doc, store, driver);
@@ -298,16 +296,16 @@ export function createSelectionHighlightController<R extends SelectableRange>(
 ) {
   return {
     setPinned(key: symbol, ranges: readonly R[]) {
-      const resolved = ranges.flatMap((range) => resolveSelectableRanges(doc, range));
+      const resolved = ranges.flatMap((range) => selectableRangesIn(doc, range));
       if (resolved.length === 0) {
-        store.pinned.delete(key);
+        if (!store.pinned.delete(key)) return;
       } else {
         store.pinned.set(key, resolved);
       }
       syncHighlight(doc, store, driver);
     },
     clearPinned(key: symbol) {
-      store.pinned.delete(key);
+      if (!store.pinned.delete(key)) return;
       syncHighlight(doc, store, driver);
     },
     track() {
@@ -339,10 +337,6 @@ export function setPinnedHighlightRanges(
 
 export function clearPinnedHighlightRanges(doc: Document, key: symbol): void {
   createSelectionHighlightController(doc, domHighlightDriver, domStoreOf(doc)).clearPinned(key);
-}
-
-export function syncLiveSelectionHighlight(doc: Document): void {
-  updateLiveSelection(doc, domStoreOf(doc), domHighlightDriver);
 }
 
 export function trackSelectionHighlight(doc: Document = document): () => void {

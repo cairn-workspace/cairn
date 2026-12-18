@@ -1,11 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import {
-  clearPinnedHighlightRanges,
-  QUOTE_MARK_HIGHLIGHT,
-  setPinnedHighlightRanges,
-} from '../selection-highlight.js';
-
-export { QUOTE_MARK_HIGHLIGHT };
+import { clearPinnedHighlightRanges, setPinnedHighlightRanges } from '../selection-highlight.js';
 
 export function useQuoteMarks(ranges: readonly Range[]): void {
   const keyRef = useRef<symbol | null>(null);

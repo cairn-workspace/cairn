@@ -175,11 +175,12 @@
       background: transparent;
       color: inherit;
     }
-    html[data-selection-highlight]
-      :is(input, textarea, [contenteditable]:not([contenteditable="false"]), .xterm)::selection,
-    html[data-selection-highlight]
-      :is([contenteditable]:not([contenteditable="false"]), .xterm)
-      ::selection {
+    html[data-selection-highlight] input::selection,
+    html[data-selection-highlight] textarea::selection,
+    html[data-selection-highlight] .xterm::selection,
+    html[data-selection-highlight] .xterm ::selection,
+    html[data-selection-highlight] [contenteditable]:not([contenteditable="false"])::selection,
+    html[data-selection-highlight] [contenteditable]:not([contenteditable="false"]) ::selection {
       background: color-mix(in oklab, var(--focus-ring) 32%, transparent);
       color: inherit;
     }
