@@ -111,7 +111,7 @@ export function TrayPage() {
   const rootRef = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const awakeRef = useRef<HTMLButtonElement>(null);
-  useFocusReturn(expanded, () => awakeRef.current);
+  useFocusReturn(expanded, () => awakeRef.current, { keyboardOnly: true });
 
   useEffect(() => {
     const root = rootRef.current;

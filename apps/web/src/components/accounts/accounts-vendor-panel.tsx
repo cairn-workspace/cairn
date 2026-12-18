@@ -8,7 +8,7 @@ import type {
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { MoreHorizontal, Plus, Server } from 'lucide-react';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -342,8 +342,19 @@ function AccountRow({
   const switchAccount = useSwitchAccount();
   const clock = useResetClock();
   const [renaming, setRenaming] = useState(false);
-  const pickRef = useRef<HTMLButtonElement | null>(null);
-  useFocusReturn(renaming, () => pickRef.current);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const bindRowRef = bind.rowRef;
+  const setRow = useCallback(
+    (node: HTMLDivElement | null) => {
+      rowRef.current = node;
+      bindRowRef(node);
+    },
+    [bindRowRef],
+  );
+  useFocusReturn(
+    renaming,
+    () => rowRef.current?.querySelector<HTMLElement>('[data-testid="account-pick"]') ?? null,
+  );
   const now = Date.now();
   const { lead, places } = identity;
   const account = lead.account;
@@ -467,7 +478,7 @@ function AccountRow({
   const reloginTargets = online.filter((place) => needsSignIn(place.account));
   return (
     <div
-      ref={bind.rowRef}
+      ref={setRow}
       style={bind.style}
       {...bind.rowListeners}
       data-testid="account-row"
@@ -496,10 +507,7 @@ function AccountRow({
             ) : (
               <button
                 type="button"
-                ref={(node) => {
-                  pickRef.current = node;
-                  bind.activatorRef(node);
-                }}
+                ref={bind.activatorRef}
                 {...bind.activatorProps}
                 data-testid="account-pick"
                 aria-disabled={blocked ? true : undefined}

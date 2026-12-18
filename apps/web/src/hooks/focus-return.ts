@@ -2,6 +2,10 @@ import { useLayoutEffect, useRef } from 'react';
 
 type Target = () => HTMLElement | null;
 
+function pointerDriven(): boolean {
+  return document.documentElement.dataset.pointerFocus !== undefined;
+}
+
 function focusDropped(): boolean {
   const focused = document.activeElement;
   return focused === null || focused === document.body;
@@ -13,7 +17,11 @@ function focusIfDropped(...candidates: readonly (HTMLElement | null)[]): void {
   target?.focus({ preventScroll: true });
 }
 
-export function useFocusReturn(active: boolean, target?: Target): void {
+export function useFocusReturn(
+  active: boolean,
+  target?: Target,
+  options: { keyboardOnly?: boolean } = {},
+): void {
   const opener = useRef<HTMLElement | null>(null);
   const wasActive = useRef(false);
   const targetRef = useRef(target);
@@ -24,7 +32,8 @@ export function useFocusReturn(active: boolean, target?: Target): void {
   useLayoutEffect(() => {
     const ended = wasActive.current && !active;
     wasActive.current = active;
-    if (ended) focusIfDropped(targetRef.current?.() ?? null, opener.current);
+    if (ended && !(options.keyboardOnly === true && pointerDriven()))
+      focusIfDropped(targetRef.current?.() ?? null, opener.current);
   }, [active]);
 }
 

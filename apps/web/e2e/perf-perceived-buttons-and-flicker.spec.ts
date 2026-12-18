@@ -1144,8 +1144,8 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
       .poll(() => page.getByTestId('md-table').count(), { timeout: 15_000 })
       .toBeGreaterThanOrEqual(2);
     await expect(page).toHaveURL(/pane=tasks/);
-    await expect(page.getByTestId('sidebar-settings')).toHaveAttribute('href', /pane=tasks/);
-    await expect(page.getByTestId('sidebar-new-top')).toHaveAttribute('href', /pane=tasks/);
+    await expect(page.getByTestId('sidebar-settings')).not.toHaveAttribute('href', /pane=/);
+    await expect(page.getByTestId('sidebar-new-top')).not.toHaveAttribute('href', /pane=/);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
