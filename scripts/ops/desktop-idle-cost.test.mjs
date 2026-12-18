@@ -57,3 +57,20 @@ test('host noise has to lose three times: a slow first run is measured again, a 
   assert.equal(runs, 3);
   assert.equal(evaluate([regressed], budgets).length, 1);
 });
+
+test('the state file shows a state that only passed on its third attempt, with every attempt measured', () => {
+  const step = { state: 'waiting', seconds: 180, interval: 5 };
+  const medians = [21, 14, 3.4];
+  const result = measureBestOf(step, 'dist', budgets, () => ({
+    ...ok,
+    cpuMedian: medians.shift(),
+  }));
+  assert.equal(result.passedOnAttempt, 3);
+  assert.deepEqual(
+    result.attempts.map((attempt) => attempt.cpuMedian),
+    [21, 14, 3.4],
+  );
+  const failed = measureBestOf(step, 'dist', budgets, () => ({ ...ok, cpuMedian: 26 }));
+  assert.equal(failed.passedOnAttempt, null);
+  assert.equal(failed.attempts.length, 3);
+});
