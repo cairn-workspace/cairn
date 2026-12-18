@@ -5,6 +5,12 @@ import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import {
+  coordinatorHandoffSummarizer,
+  handoffOarSession,
+  type OarHandoffSummarize,
+  type OarSessionHandoffDeps,
+} from './oar-session-handoff.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
@@ -24,6 +30,7 @@ export interface OarWorkerDispatchContext {
   hub?: TeamStreamHub | undefined;
   convHub?: ConversationStreamHub | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
+  oarHandoffSummarize?: OarHandoffSummarize | undefined;
 }
 
 export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore {
@@ -32,6 +39,24 @@ export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore 
     streamsDir: join(ctx.homeDir, 'streams'),
   });
   return ctx.oarStreamStore;
+}
+
+export function oarHandoffDepsOf(
+  ctx: OarWorkerDispatchContext & { hub: TeamStreamHub; user: UserRecord },
+): OarSessionHandoffDeps {
+  return {
+    db: ctx.db,
+    store: oarStreamStoreOf(ctx),
+    machineHub: ctx.machineHub,
+    secretBox: ctx.secretBox,
+    dataDir: ctx.dataDir,
+    teamId: ctx.team.id,
+    hub: ctx.hub,
+    user: ctx.user,
+    summarize:
+      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  };
 }
 
 export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDispatchDeps {
@@ -53,6 +78,8 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
       ? {
           releaseQuotaWait: (sessionId: string) =>
             releaseOarQuotaWaitForHandoff({ db: ctx.db, hub, user }, sessionId),
+          handOffToRunner: (input) =>
+            handoffOarSession(oarHandoffDepsOf({ ...ctx, hub, user }), input),
           applyQuotaWait: (input) => {
             const retryAfterMs =
               input.limitedUntil !== null ? Math.max(0, input.limitedUntil - nowMs()) : null;

@@ -2654,10 +2654,10 @@ export function reconcileOarWorkerPresence(
  * dispatch event (carrying env, project prompt, workspace, and model/account route)
  * instead of sending `oar.worker.input` to a turn that has already exited.
  */
-export function redispatchQuotaParkedWorker(
+export async function resumeQuotaParkedWorker(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; prompt: string; promptOrigin: InputOrigin; clientMessageId: string },
-): { runEpoch: number } | null {
+): Promise<{ runEpoch: number } | null> {
   const row = sessionRow(deps.db, input.sessionId);
   if (
     row === undefined ||
@@ -2691,7 +2691,6 @@ export function redispatchQuotaParkedWorker(
         ? priorMetadata.model
         : undefined;
   const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
-  const runtimeChanged = effectiveRuntime !== row.runtime;
   const placesWorkspace = (runner: FullMachineRow) =>
     sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
   let targetRunner: FullMachineRow | null = null;
@@ -2720,28 +2719,26 @@ export function redispatchQuotaParkedWorker(
     }
   }
   if (targetRunner === null) return null;
+  const continuesInPlace =
+    targetRunner.id === row.machineId &&
+    effectiveRuntime === row.runtime &&
+    row.runtimeSessionId !== null;
+  if (!continuesInPlace) {
+    if (deps.handOffToRunner === undefined) return null;
+    return deps.handOffToRunner({ sessionId: row.id, machineId: targetRunner.id });
+  }
   const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
   const effectiveAccountId =
-    runtimeChanged || typeof priorMetadata?.accountId !== 'string'
-      ? targetVendor !== null
+    typeof priorMetadata?.accountId === 'string'
+      ? priorMetadata.accountId
+      : targetVendor !== null
         ? (targetRunner.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
-        : undefined
-      : priorMetadata.accountId;
+        : undefined;
   const committed = deps.db.transaction(
     () => {
       deps.db
         .update(session)
-        .set({
-          runtime: effectiveRuntime,
-          machineId: targetRunner.id,
-          status: 'opening',
-          runEpoch,
-          ...(runtimeChanged || targetRunner.id !== row.machineId
-            ? { runtimeSessionId: null }
-            : {}),
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
+        .set({ status: 'opening', runEpoch, closedAt: null, updatedAt: nowMs() })
         .where(eq(session.id, row.id))
         .run();
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {

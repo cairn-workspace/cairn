@@ -1420,7 +1420,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
 
   test.each(['stopping', 'disposed', 'failed', 'completed'] as const)(
     'F7: quota-wait releaseOne does not send input or flip a %s worker back to active',
-    (terminalOrStoppingStatus) => {
+    async (terminalOrStoppingStatus) => {
       const s = bootServer();
       const buildId = `build-f7-quota-${terminalOrStoppingStatus}`;
       const task = insertOarTask(s, {
@@ -1447,8 +1447,8 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           .run();
         task.events.length = 0;
 
-        expect(sweepQuotaWaitSteps(s.svc, nowMs() + 60_000)).toBe(0);
-        expect(releaseParkedSteps(s.svc, s.team.id, [buildId], null)).toEqual([]);
+        expect(await sweepQuotaWaitSteps(s.svc, nowMs() + 60_000)).toBe(0);
+        expect(await releaseParkedSteps(s.svc, s.team.id, [buildId], null)).toEqual([]);
         expect(task.events).toEqual([]);
         expect(sessionRow(s, buildId)).toMatchObject({ status: terminalOrStoppingStatus });
       } finally {

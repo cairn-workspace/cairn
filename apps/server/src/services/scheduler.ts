@@ -157,6 +157,7 @@ export function createScheduler(
   let digestSweeping = false;
   let alertsSweeping = false;
   let effectsSweeping = false;
+  let quotaWaitsSweeping = false;
   let lastGcAt = 0;
   let lastSweepWallAt: number | null = null;
   let hostWokeAt = Number.NEGATIVE_INFINITY;
@@ -616,7 +617,19 @@ export function createScheduler(
     sweepZombieQueuedTodos(deps, now);
     const oarWorkers = deps.oarWorkers?.();
     if (oarWorkers !== undefined) sweepWaitingTaskTests(oarWorkers, now);
-    sweepQuotaWaitSteps(deps, now);
+    if (!quotaWaitsSweeping) {
+      quotaWaitsSweeping = true;
+      pending.push(
+        sweepQuotaWaitSteps(deps, now)
+          .then(() => undefined)
+          .catch(() => {
+            process.stderr.write('Quota wait sweep failed\n');
+          })
+          .finally(() => {
+            quotaWaitsSweeping = false;
+          }),
+      );
+    }
     if (!hostSettling) sweepOfflineRunners(deps, now);
     expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});

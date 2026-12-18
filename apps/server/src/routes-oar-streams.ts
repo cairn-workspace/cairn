@@ -91,10 +91,8 @@ import {
 } from './services/oar-control-plane-hooks.js';
 import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
 import {
-  coordinatorHandoffSummarizer,
   handoffOarSession,
   type OarHandoffRequest,
-  type OarSessionHandoffDeps,
   oarHandoffRequestSchema,
   oarHandoffTargets,
 } from './services/oar-session-handoff.js';
@@ -126,7 +124,11 @@ import {
   resolveWorkerRoute,
   resumeRelayedFollowupsOnTerminalStatus,
 } from './services/oar-worker-dispatch.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
+import {
+  oarHandoffDepsOf,
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from './services/oar-worker-dispatch-context.js';
 import {
   parkOarWorkerTodoForQuestion,
   reconcileOpeningWorkerSessions,
@@ -308,24 +310,6 @@ function oarControlPlaneDepsOf(ctx: AppContext) {
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
     user: ctx.user,
     ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
-  };
-}
-
-export function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
-  return {
-    db: ctx.db,
-    store: oarStreamStoreOf(ctx),
-    machineHub: ctx.machineHub,
-    secretBox: ctx.secretBox,
-    dataDir: ctx.dataDir,
-    teamId: ctx.team.id,
-    hub: ctx.hub,
-    user: ctx.user,
-    // The Coordinator's lightweight compaction model carries the handoff brief
-    // when configured; the deterministic zero-LLM brief is always the fallback.
-    summarize:
-      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };
 }
 

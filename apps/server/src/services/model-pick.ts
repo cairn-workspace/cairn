@@ -378,7 +378,7 @@ export function pickChiefTurnModel(
   const picked = requireUsableFavorite(deps.db, stopped, body);
   saveThreadModel(deps.db, threadId, chosenModel(body));
   if (stopped.parked) {
-    releaseParkedSteps(deps, teamId, stopped.stepIds, picked);
+    void releaseParkedSteps(deps, teamId, stopped.stepIds, picked);
     wakeCoordinator(threadId);
     deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
     return { mode: 'released' };

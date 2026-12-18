@@ -19,7 +19,7 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function antigravity(state: 'usable' | 'limited'): MachineCapabilities {
+function antigravity(accountId: string, state: 'usable' | 'limited'): MachineCapabilities {
   return {
     mcpServers: [],
     skills: [],
@@ -27,12 +27,12 @@ function antigravity(state: 'usable' | 'limited'): MachineCapabilities {
     antigravity: { installed: true, authenticated: true },
     accounts: {
       antigravity: {
-        activeAccountId: `acct-${state}`,
+        activeAccountId: accountId,
         accounts: [
           state === 'usable'
-            ? { id: 'acct-usable', label: 'Antigravity', state: 'signed-in', paused: false }
+            ? { id: accountId, label: 'Antigravity', state: 'signed-in', paused: false }
             : {
-                id: 'acct-limited',
+                id: accountId,
                 label: 'Antigravity',
                 state: 'limited',
                 paused: false,
@@ -45,7 +45,11 @@ function antigravity(state: 'usable' | 'limited'): MachineCapabilities {
 }
 
 function runner(s: TestServer, name: string) {
-  const id = insertMachine(s, { name, kind: 'remote', capabilities: antigravity('usable') });
+  const id = insertMachine(s, {
+    name,
+    kind: 'remote',
+    capabilities: antigravity(`acct-${name}`, 'usable'),
+  });
   const events: Array<Record<string, unknown>> = [];
   disposables.push(
     s.machineHub.subscribeMachine(s.team.id, id, (event) => {
@@ -118,7 +122,7 @@ async function taskStoppedOnQuotaOnHolder(origin: string | null) {
   });
   s.db
     .update(machine)
-    .set({ capabilities: antigravity('limited') })
+    .set({ capabilities: antigravity('acct-tw-dev', 'limited') })
     .where(eq(machine.id, holder.id))
     .run();
   applyOarQuotaWait(
@@ -154,7 +158,9 @@ async function taskStoppedOnQuotaOnHolder(origin: string | null) {
       nowMs() + 2 * HOUR_MS,
     );
   const sessionRow = () => s.db.select().from(session).where(eq(session.id, sessionId)).get();
-  return { holder, other, projectId, sweep, sessionRow };
+  const park = (status: 'rate_limited' | 'parked_offline') =>
+    s.db.update(session).set({ status }).where(eq(session.id, sessionId)).run();
+  return { holder, other, projectId, sweep, sessionRow, park };
 }
 
 describe('a quota wait that resumes on a runner other than the local project holder', () => {
@@ -163,7 +169,7 @@ describe('a quota wait that resumes on a runner other than the local project hol
     const { holder, other, projectId, sweep, sessionRow } =
       await taskStoppedOnQuotaOnHolder(origin);
 
-    expect(sweep()).toBe(1);
+    expect(await sweep()).toBe(1);
 
     expect(holder.workerEvents()).toHaveLength(1);
     expect(other.workerEvents()).toHaveLength(1);
@@ -174,10 +180,32 @@ describe('a quota wait that resumes on a runner other than the local project hol
     expect(sessionRow()).toMatchObject({ machineId: other.id, runEpoch: 2, status: 'opening' });
   });
 
+  test.each(['rate_limited', 'parked_offline'] as const)(
+    "carries the handoff brief and runs on that runner's own account from %s",
+    async (status) => {
+      const { other, sweep, sessionRow, park } = await taskStoppedOnQuotaOnHolder(
+        'https://github.com/acme/cairn.git',
+      );
+      park(status);
+
+      expect(await sweep()).toBe(1);
+
+      const resumed = other.workerEvents()[0] as { prompt?: string; accountId?: string };
+      expect(resumed.prompt).toContain(
+        'You are resuming an existing task in this exact workspace.',
+      );
+      expect(resumed.prompt).toContain('Task goal: 修复看板拖拽后计数不刷新');
+      expect(resumed.prompt).toContain('assistant: 在看计数逻辑。');
+      expect(resumed.prompt).not.toContain('wait is over');
+      expect(resumed.accountId).toBe('acct-mac-mini');
+      expect(sessionRow()?.runtimeSessionId).toBeNull();
+    },
+  );
+
   test('stays parked when the checkout has no origin to clone elsewhere', async () => {
     const { other, sweep, sessionRow } = await taskStoppedOnQuotaOnHolder(null);
 
-    expect(sweep()).toBe(0);
+    expect(await sweep()).toBe(0);
 
     expect(other.workerEvents()).toEqual([]);
     expect(sessionRow()).toMatchObject({ runEpoch: 1, status: 'rate_limited' });

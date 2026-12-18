@@ -142,7 +142,7 @@ describe('s31 quota release redispatches', () => {
     });
     expect(armRes.status).toBe(200);
 
-    const released = sweepQuotaWaitSteps(
+    const released = await sweepQuotaWaitSteps(
       { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx as AppContext) },
       resetsAt + 1_000,
     );

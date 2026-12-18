@@ -97,7 +97,7 @@ describe('s276 quota auto-resume & archive/terminal cleanup', () => {
       .where(eq(chiefMessage.id, controlId))
       .run();
 
-    const released = sweepQuotaWaitSteps(schedulerDeps(s), parsed.quota.probeAt + 500);
+    const released = await sweepQuotaWaitSteps(schedulerDeps(s), parsed.quota.probeAt + 500);
     expect(released).toBe(1);
     expect(events.some((e) => e.type === 'oar.worker')).toBe(true);
     expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();

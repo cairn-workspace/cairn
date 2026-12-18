@@ -265,7 +265,7 @@ describe('OAR controls and routing', () => {
     expect(disarm.status).toBe(200);
     expect(((await disarm.json()) as { userResumeAt: number | null }).userResumeAt).toBeNull();
 
-    expect(sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(0);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(0);
     expect(events.some((event) => (event as { type?: unknown }).type === 'oar.worker.input')).toBe(
       false,
     );
@@ -278,7 +278,7 @@ describe('OAR controls and routing', () => {
     expect(arm.status).toBe(200);
     expect(((await arm.json()) as { userResumeAt: number }).userResumeAt).toBeGreaterThan(0);
 
-    expect(sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(1);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(1);
     expect(sessionRow(s, session.id)?.status).toBe('opening');
     const redispatch = events.find(
       (event) => (event as { type?: unknown }).type === 'oar.worker',

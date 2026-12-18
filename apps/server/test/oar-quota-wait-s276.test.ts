@@ -97,7 +97,7 @@ describe('quota-wait auto-resume and opt-out', () => {
         retryAfterMs: 1_000,
       },
     });
-    expect(sweepQuotaWaitSteps(schedulerDeps(s), wait.probeAt + 5_000)).toBe(0);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), wait.probeAt + 5_000)).toBe(0);
     expect(quotaWaitForSession({ db: s.db }, sessionId)).not.toBeNull();
 
     expect(setQuotaResume(schedulerDeps(s), sessionId, true)).not.toBeNull();
@@ -115,7 +115,7 @@ describe('quota-wait auto-resume and opt-out', () => {
       .where(eq(chiefMessage.id, controlId))
       .run();
 
-    expect(sweepQuotaWaitSteps(schedulerDeps(s), parsed.quota.probeAt + 500)).toBe(1);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), parsed.quota.probeAt + 500)).toBe(1);
     expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('quota-wait auto-resume and opt-out', () => {
     const { todoId, sessionId, wait } = await seedWaitingSession(s);
 
     s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, todoId)).run();
-    expect(sweepQuotaWaitSteps(schedulerDeps(s), wait.probeAt + 5_000)).toBe(0);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), wait.probeAt + 5_000)).toBe(0);
     expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
 
     const s2 = bootServer();
@@ -136,7 +136,7 @@ describe('quota-wait auto-resume and opt-out', () => {
       .set({ status: 'completed' })
       .where(eq(sessionTable.id, run2.sessionId))
       .run();
-    expect(sweepQuotaWaitSteps(schedulerDeps(s2), run2.wait.probeAt + 5_000)).toBe(0);
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s2), run2.wait.probeAt + 5_000)).toBe(0);
     expect(quotaWaitForSession({ db: s2.db }, run2.sessionId)).toBeNull();
   });
 });
