@@ -1,5 +1,5 @@
 import fs from 'fs/promises';
-import { signal } from 'nsh';
+import { appInfo, signal } from 'nsh';
 import os from 'os';
 import {
   emptyHostFile,
@@ -9,13 +9,15 @@ import {
   serializeHostFile,
 } from '../core/hosts.js';
 
-const DATA_DIR = 'Library/Application Support/com.xiechimon.cairn';
-
 export const hostFile = signal<HostFile>(emptyHostFile());
 export const hostFileLoaded = signal(false);
 
+function dataDir(): string {
+  return `${os.homedir()}/Library/Application Support/${appInfo().id}`;
+}
+
 function filePath(): string {
-  return `${os.homedir()}/${DATA_DIR}/${HOST_FILE}`;
+  return `${dataDir()}/${HOST_FILE}`;
 }
 
 export async function loadHostFile(): Promise<HostFile> {
@@ -38,7 +40,7 @@ export function saveHostFile(next: HostFile): Promise<void> {
   hostFile.set(next);
   writing = writing.then(async () => {
     const path = filePath();
-    await fs.mkdir(`${os.homedir()}/${DATA_DIR}`, { recursive: true });
+    await fs.mkdir(dataDir(), { recursive: true });
     const tmp = `${path}.tmp`;
     await fs.writeFile(tmp, serializeHostFile(next));
     await fs.rename(tmp, path);
