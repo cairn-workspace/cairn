@@ -6,7 +6,7 @@
 
 1. Work in a lane worktree and rebase onto current `origin/main`.
 2. Run `node scripts/ops/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/preflight.mjs --status` / `--cancel`; they act only on this worktree.
-3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`.
+3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`. Once the head is on `main` it deletes this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
 4. Watch the resulting `ci` run on `main`.
 5. Verify production read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
 
