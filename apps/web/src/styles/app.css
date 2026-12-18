@@ -955,6 +955,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
     [data-slot$="-row"],
     [data-segmented],
+    [data-attachment-card],
     [class*="hover:bg-transparent"],
     :disabled,
     [aria-disabled="true"]
@@ -966,6 +967,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
   [data-slot$="-row"],
   [data-segmented],
+  [data-attachment-card],
   [class*="hover:bg-transparent"],
   :disabled,
   [aria-disabled="true"]
@@ -1019,6 +1021,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :is(button, a, [role="button"]).panel-round-btn:not(:disabled, [aria-disabled="true"]):hover {
     background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
   }
+
+  :is(button, a, [role="button"])[data-attachment-card]:not(
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
+  }
 }
 
 :is(button, a, [role="button"])[data-variant="secondary"]:not(
@@ -1027,6 +1036,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :disabled,
   [aria-disabled="true"]
 ):is(:active, [data-pressed], [data-popup-open]):not(:has(:is(button, a, [role="button"]):active)) {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+:is(button, a, [role="button"])[data-attachment-card]:not(:disabled, [aria-disabled="true"]):is(
+  :active,
+  [data-pressed]
+) {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
 }
 
@@ -1906,6 +1922,20 @@ html[data-pointer-focus]
   :is(button, a, [role="button"]):not(.panel-round-btn, [aria-invalid="true"]),
 html[data-pointer-focus] .chat-interaction {
   box-shadow: none;
+}
+
+:is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
+  :is(button, a, [role="button"])[data-attachment-card]:not(:focus-visible),
+html[data-pointer-focus]
+  :is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
+  :is(button, a, [role="button"])[data-attachment-card] {
+  box-shadow: var(--e1);
+}
+
+:is(button, a, [role="button"])[data-attachment-card][data-active]:not(:focus-visible),
+html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][data-active] {
+  outline: 1px solid var(--border-strong);
+  outline-offset: 0;
 }
 
 :is([data-slot="message-scroller"], [data-slot="trace"], .chat-interactions)

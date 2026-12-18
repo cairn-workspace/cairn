@@ -221,3 +221,208 @@ test('multi-HTML message collapses all prototypes (including earlier messages) t
   await expect(page.locator('[data-testid="chief-stream"] iframe')).toHaveCount(0);
   expect(htmlFetchCounts).toEqual({ [id0]: 0, [id1]: 0, [id2]: 0, [id3]: 0 });
 });
+
+test('Scheme A unifies historical HTML, failed latest HTML fallback, extensionless HTML, and files with zero 390px overflow', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const baseTs = Date.UTC(2026, 11, 18, 7, 30, 0);
+  let latestFailHits = 0;
+
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [
+        {
+          id: 'm-files',
+          role: 'assistant',
+          content: [
+            '已整理文件与报告：',
+            '![验收报告无后缀](attachment:no-ext-html)',
+            '![q4-architecture-review-summary.md](attachment:team-1/att-md.md)',
+            '![mobile-bottom-liquid-glass-pill-and-composer-layout-acceptance-verification-report-v3-final.html](attachment:team-1/att-long.html)',
+          ].join('\n\n'),
+          createdAt: baseTs,
+        },
+        {
+          id: 'm-hist-html',
+          role: 'assistant',
+          content: '上轮历史报告：\n\n![cairn-macos-notification-icon-proof.html](attachment:team-1/hist-proof.html)',
+          createdAt: baseTs + 30_000,
+        },
+        {
+          id: 'm-latest-fail',
+          role: 'assistant',
+          content: '最新报告：\n\n![prototype-needs-input-acceptance-proof.html](attachment:team-1/latest-fail.html)',
+          createdAt: baseTs + 60_000,
+        },
+      ],
+    },
+    (path, route, json) => {
+      if (path === '/api/attachments/no-ext-html/artifact') {
+        return json({
+          todoId: 'todo-1',
+          fileName: 'acceptance-summary.html',
+          kind: 'page',
+          versionId: 'v1',
+          versionSeq: 1,
+          versionCount: 1,
+          openComments: 0,
+        });
+      }
+      if (path === '/api/attachments/latest-fail') {
+        latestFailHits += 1;
+        if (latestFailHits === 1) {
+          return route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: interactivePrototypeHtml('prototype-needs-input-acceptance-proof'),
+        });
+      }
+      if (path === '/api/attachments/hist-proof') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: interactivePrototypeHtml('cairn-macos-notification-icon-proof'),
+        });
+      }
+      if (path === '/api/attachments/no-ext-html') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: interactivePrototypeHtml('acceptance-summary'),
+        });
+      }
+      if (path === '/api/attachments/att-md') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/markdown',
+          body: '# Q4 Review\n\nAll good.',
+        });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app');
+  await expect(page.locator('[data-testid="chief-stream"] iframe')).toHaveCount(0);
+
+  const histCard = page
+    .locator('[data-attachment-card="true"]')
+    .filter({ hasText: 'cairn-macos-notification-icon-proof' });
+  const failCard = page
+    .locator('[data-attachment-card="true"]')
+    .filter({ hasText: 'prototype-needs-input-acceptance-proof' });
+  const noExtCard = page
+    .locator('[data-attachment-card="true"]')
+    .filter({ hasText: 'acceptance-summary' });
+  const mdCard = page
+    .locator('[data-attachment-card="true"]')
+    .filter({ hasText: 'q4-architecture-review-summary' });
+
+  await expect(histCard).toBeVisible();
+  await expect(failCard).toBeVisible();
+  await expect(noExtCard).toBeVisible();
+  await expect(mdCard).toBeVisible();
+
+  const inspectCard = async (locator: ReturnType<typeof page.locator>) =>
+    locator.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const slot = el.querySelector('[data-slot="attachment-card-icon"]');
+      const slotCs = slot ? getComputedStyle(slot) : null;
+      const slotBox = slot?.getBoundingClientRect();
+      const arrow = el.querySelector('[data-slot="attachment-card-arrow"]');
+      const title = el.querySelector('[data-testid="chat-prototype-title"], [data-testid="chat-artifact-title"]');
+      const meta = el.querySelector('[data-testid="chat-artifact-meta"]');
+      return {
+        kind: el.getAttribute('data-attachment-kind'),
+        borderRadius: cs.borderRadius,
+        backgroundColor: cs.backgroundColor,
+        boxShadow: cs.boxShadow,
+        height: Math.round(el.getBoundingClientRect().height),
+        slotWidth: slotBox ? Math.round(slotBox.width) : 0,
+        slotHeight: slotBox ? Math.round(slotBox.height) : 0,
+        slotBoxShadow: slotCs?.boxShadow ?? null,
+        hasArrow: arrow !== null,
+        title: title?.textContent?.trim() ?? '',
+        subtitle: meta?.textContent?.trim() ?? '',
+      };
+    });
+
+  const histStats = await inspectCard(histCard);
+  const failStats = await inspectCard(failCard);
+  const noExtStats = await inspectCard(noExtCard);
+  const mdStats = await inspectCard(mdCard);
+
+  expect(histStats.borderRadius).toBe('12px');
+  expect(histStats.boxShadow).not.toBe('none');
+  expect(histStats.slotWidth).toBe(36);
+  expect(histStats.slotHeight).toBe(36);
+  expect(histStats.slotBoxShadow).toBe('none');
+  expect(histStats.subtitle).toBe('HTML · 在面板预览');
+  expect(histStats.hasArrow).toBe(true);
+
+  expect(failStats).toEqual({
+    ...histStats,
+    title: 'prototype-needs-input-acceptance-proof',
+  });
+
+  expect(noExtStats.kind).toBe('html');
+  expect(noExtStats.title).toBe('acceptance-summary');
+  expect(noExtStats.subtitle).toBe('HTML · 在面板预览');
+  expect(noExtStats.borderRadius).toBe(histStats.borderRadius);
+  expect(noExtStats.boxShadow).toBe(histStats.boxShadow);
+
+  expect(mdStats.borderRadius).toBe(histStats.borderRadius);
+  expect(mdStats.backgroundColor).toBe(histStats.backgroundColor);
+  expect(mdStats.boxShadow).toBe(histStats.boxShadow);
+  expect(mdStats.subtitle).toBe('Markdown');
+  expect(mdStats.hasArrow).toBe(true);
+
+  await failCard.click();
+  const panel = page.getByTestId('artifact-panel');
+  await expect(panel).toBeVisible();
+  await expect(failCard).toHaveAttribute('data-active', 'true');
+  const failActiveOutline = await failCard.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: cs.outlineWidth };
+  });
+  expect(failActiveOutline).toEqual({ style: 'solid', width: '1px' });
+
+  const retryBtn = panel.getByTestId('query-error').getByRole('button', { name: '重试' });
+  await expect(retryBtn).toBeVisible();
+  await retryBtn.click();
+  const panelFrame = page.frameLocator('[data-testid="design-frame"]');
+  await expect(panelFrame.locator('h2')).toHaveText('prototype-needs-input-acceptance-proof');
+  const recoveredInline = page.locator('[data-testid="chat-artifact-html"][data-immersive-html="true"]');
+  await expect(recoveredInline).toBeVisible();
+  await expect(recoveredInline).toHaveAttribute('data-active', 'true');
+
+  await histCard.click();
+  await expect(panelFrame.locator('h2')).toHaveText('cairn-macos-notification-icon-proof');
+  await expect(histCard).toHaveAttribute('data-active', 'true');
+  const histActiveOutline = await histCard.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: cs.outlineWidth };
+  });
+  expect(histActiveOutline).toEqual({ style: 'solid', width: '1px' });
+
+  await page.getByTestId('artifact-close').click();
+  await expect(panel).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        cardWidthsOk: [...document.querySelectorAll('[data-attachment-card="true"]')].every(
+          (el) => el.getBoundingClientRect().right <= window.innerWidth,
+        ),
+      })),
+    )
+    .toEqual({ overflowX: false, cardWidthsOk: true });
+});
