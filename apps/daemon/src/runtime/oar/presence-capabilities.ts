@@ -322,11 +322,7 @@ interface ProbeCtx {
 
 function probeEnvScopeKey(env: Record<string, string> | undefined): string | undefined {
   if (env === undefined) return undefined;
-  const marker =
-    env.XDG_DATA_HOME ??
-    env.CLAUDE_CONFIG_DIR ??
-    env.CODEX_HOME ??
-    env.GEMINI_HOME;
+  const marker = env.XDG_DATA_HOME ?? env.CLAUDE_CONFIG_DIR ?? env.CODEX_HOME ?? env.GEMINI_HOME;
   return marker !== undefined ? `env:${marker}` : 'env:custom';
 }
 

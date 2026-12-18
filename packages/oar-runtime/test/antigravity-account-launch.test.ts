@@ -19,7 +19,10 @@ function scratch(): string {
 async function spawnedAgyArgs(home: string, accountId: string): Promise<string[]> {
   const log = join(home, `${accountId}.argv`);
   const fakeAgy = join(home, 'fake-agy');
-  writeFileSync(fakeAgy, `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\nexit 1\n`);
+  writeFileSync(
+    fakeAgy,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\nprintf 'force=%s\\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" >> '${log}'\nexit 1\n`,
+  );
   chmodSync(fakeAgy, 0o755);
   const runtime = resolveOarHarnessRuntime('antigravity') as unknown as {
     session(installation: unknown, options: unknown): Promise<unknown>;
@@ -44,6 +47,7 @@ describe('the agy process of an Antigravity account reads that account credentia
 
     expect(argsA).toContain(join(home, 'accounts', 'antigravity', 'acct-a', '.gemini'));
     expect(argsB).toContain(join(home, 'accounts', 'antigravity', 'acct-b', '.gemini'));
+    expect(argsB).toContain('force=1');
     expect(argsB).not.toContain(join(home, 'accounts', 'antigravity', 'acct-a', '.gemini'));
   });
 });

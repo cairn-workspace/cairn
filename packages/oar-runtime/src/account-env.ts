@@ -71,7 +71,7 @@ export function accountEnvFor(
       return { CODEX_HOME: dir };
     case 'antigravity': {
       const store = antigravityOwnStoreDir(dir);
-      return existsSync(store) ? { GEMINI_HOME: store } : {};
+      return existsSync(store) ? { GEMINI_HOME: store, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' } : {};
     }
     case 'codebuddy':
       return { CODEBUDDY_CONFIG_DIR: dir };
