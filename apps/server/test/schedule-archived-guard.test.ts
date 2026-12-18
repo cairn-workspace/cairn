@@ -414,4 +414,41 @@ describe('schedule archived target guards and runs 404', () => {
     expect(row).toBeDefined();
     expect(row?.enabled).toBe(true);
   });
+
+  test('DELETE /api/schedules/:id rejects schedules belonging to an archived project with 409', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'archived-proj');
+    const todoDoc = await createTodo(s, projectId);
+    const created = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          todoId: todoDoc.id,
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    const archiveRes = await req(s.app, 'POST', `/api/projects/${projectId}/archive`);
+    expect(archiveRes.status).toBe(200);
+
+    const deleteArchivedRes = await req(s.app, 'DELETE', `/api/schedules/${created.id}`);
+    expect(deleteArchivedRes.status).toBe(409);
+
+    const stillPresent = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, created.id))
+      .get();
+    expect(stillPresent).toBeDefined();
+
+    const unarchiveRes = await req(s.app, 'POST', `/api/projects/${projectId}/unarchive`);
+    expect(unarchiveRes.status).toBe(200);
+
+    const deleteActiveRes = await req(s.app, 'DELETE', `/api/schedules/${created.id}`);
+    expect(deleteActiveRes.status).toBe(204);
+    const gone = s.db.select().from(scheduleTable).where(eq(scheduleTable.id, created.id)).get();
+    expect(gone).toBeUndefined();
+  });
 });
