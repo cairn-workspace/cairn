@@ -1732,36 +1732,36 @@ export const ChiefConversation = memo(function ChiefConversation({
     ? baseStreamClassName
     : `${baseStreamClassName} justify-end`;
   return (
-    <CompactionDialogHost threadId={chief.threadId ?? null}>
-      <QuestionArrivals>
-        {heroLayout ? (
-          hero != null || below != null ? (
-            <div
-              {...drop.bind}
-              data-testid="chief-home-scroll"
-              className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
-            >
-              {hero}
-              {below}
-            </div>
-          ) : null
-        ) : (
-          <>
-            <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
-              <FadeScrollerViewport
-                reserveEnd={false}
-                ref={setViewportRefs}
-                {...reader.viewportProps}
-                data-testid="chief-body"
-                className="pb-8 [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0"
+    <TodoGlanceContext.Provider value={glances}>
+      <CompactionDialogHost threadId={chief.threadId ?? null}>
+        <QuestionArrivals>
+          {heroLayout ? (
+            hero != null || below != null ? (
+              <div
+                {...drop.bind}
+                data-testid="chief-home-scroll"
+                className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
               >
-                <MessageScrollerContent
-                  ref={streamRef}
-                  className={streamClassName}
-                  data-testid="chief-stream"
+                {hero}
+                {below}
+              </div>
+            ) : null
+          ) : (
+            <>
+              <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
+                <FadeScrollerViewport
+                  reserveEnd={false}
+                  ref={setViewportRefs}
+                  {...reader.viewportProps}
+                  data-testid="chief-body"
+                  className="pb-8 [overflow-anchor:none] scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0"
                 >
-                  <NarrowColumnProvider columnRef={streamRef}>
-                    <TodoGlanceContext.Provider value={glances}>
+                  <MessageScrollerContent
+                    ref={streamRef}
+                    className={streamClassName}
+                    data-testid="chief-stream"
+                  >
+                    <NarrowColumnProvider columnRef={streamRef}>
                       <ThreadUnreadContext.Provider value={unread}>
                         <ReplySourceHighlightContext.Provider value={replyHighlightValue}>
                           <CardFailureContext.Provider value={cardFailure}>
@@ -1804,97 +1804,97 @@ export const ChiefConversation = memo(function ChiefConversation({
                           </CardFailureContext.Provider>
                         </ReplySourceHighlightContext.Provider>
                       </ThreadUnreadContext.Provider>
-                    </TodoGlanceContext.Provider>
-                  </NarrowColumnProvider>
-                  <div
-                    ref={spacerRef}
-                    data-slot={TURN_ANCHOR_SPACER_SLOT}
-                    aria-hidden="true"
-                    className="w-full shrink-0"
-                    style={{ height: 0 }}
-                  />
-                </MessageScrollerContent>
-              </FadeScrollerViewport>
-              <JumpToLatestButton
-                label={t('滚动到最新')}
-                onClick={() => {
-                  clearTurnAnchor();
-                  reader.follow();
+                    </NarrowColumnProvider>
+                    <div
+                      ref={spacerRef}
+                      data-slot={TURN_ANCHOR_SPACER_SLOT}
+                      aria-hidden="true"
+                      className="w-full shrink-0"
+                      style={{ height: 0 }}
+                    />
+                  </MessageScrollerContent>
+                </FadeScrollerViewport>
+                <JumpToLatestButton
+                  label={t('滚动到最新')}
+                  onClick={() => {
+                    clearTurnAnchor();
+                    reader.follow();
+                  }}
+                >
+                  <ArrowDown className="size-4" />
+                </JumpToLatestButton>
+              </MessageScroller>
+              <SelectionReply
+                containerRef={viewportRef}
+                enabled={sendQuoted !== undefined && composerReplacement == null}
+                onAddQuote={stageQuote}
+                onSendQuote={(draft, text) => {
+                  const item = stagedQuote(draft, text);
+                  Promise.resolve(sendQuoted?.([item], '')).catch(() =>
+                    setReplyQuotes((current) => [...current, item]),
+                  );
                 }}
-              >
-                <ArrowDown className="size-4" />
-              </JumpToLatestButton>
-            </MessageScroller>
-            <SelectionReply
-              containerRef={viewportRef}
-              enabled={sendQuoted !== undefined && composerReplacement == null}
-              onAddQuote={stageQuote}
-              onSendQuote={(draft, text) => {
-                const item = stagedQuote(draft, text);
-                Promise.resolve(sendQuoted?.([item], '')).catch(() =>
-                  setReplyQuotes((current) => [...current, item]),
-                );
-              }}
-            />
-          </>
-        )}
-
-        {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (
-          <ChiefConnectionBanner onRetry={outage.retryNow} />
-        ) : shownOutage != null ? (
-          <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />
-        ) : shownQueueWait !== null ? (
-          <QueueWaitCard
-            key={shownQueueWait.kind}
-            wait={shownQueueWait}
-            onDismiss={() => setDismissedWait(shownQueueWait.kind)}
-          />
-        ) : failure !== null ? (
-          <TurnFailureCard
-            key={failure.key}
-            error={failure.error}
-            onRetry={failure.retry}
-            retrying={failure.retrying}
-            onDismiss={() => setDismissedFailure(failure.key)}
-          />
-        ) : (
-          notice
-        )}
-        {!hideComposer && (
-          <div
-            {...drop.bind}
-            data-testid="chief-composer-block"
-            data-turn={canStop ? 'active' : 'idle'}
-            className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
-          >
-            {composerReplacement ?? (
-              <ComposerSurface
-                key={`thread:${streamKey}`}
-                handleRef={surfaceRef}
-                binding={composerBinding}
-                editable={hasOnSend}
-                onSend={hasOnSend ? sendFromComposer : onBlockedSend}
-                onAttachment={onAttachment}
-                attachBlocked={attachBlocked}
-                mentionGroups={mentionGroups}
-                stop={composerStop}
-                onCancelReply={replyQuotes.length === 0 ? undefined : clearReplyQuotes}
-                sendEmpty={replyQuotes.length > 0}
-                placeholder={composerPlaceholder}
-                composerRef={composerRef}
-                tab={queueTab}
-                above={capsules}
-                context={chief.context}
-                running={chief.running}
-                threadId={chief.threadId ?? null}
-                facts={composerFacts}
-                dropActive={drop.active}
-                seededFiles={live ? undefined : chief.composerFiles}
               />
-            )}
-          </div>
-        )}
-      </QuestionArrivals>
-    </CompactionDialogHost>
+            </>
+          )}
+
+          {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (
+            <ChiefConnectionBanner onRetry={outage.retryNow} />
+          ) : shownOutage != null ? (
+            <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />
+          ) : shownQueueWait !== null ? (
+            <QueueWaitCard
+              key={shownQueueWait.kind}
+              wait={shownQueueWait}
+              onDismiss={() => setDismissedWait(shownQueueWait.kind)}
+            />
+          ) : failure !== null ? (
+            <TurnFailureCard
+              key={failure.key}
+              error={failure.error}
+              onRetry={failure.retry}
+              retrying={failure.retrying}
+              onDismiss={() => setDismissedFailure(failure.key)}
+            />
+          ) : (
+            notice
+          )}
+          {!hideComposer && (
+            <div
+              {...drop.bind}
+              data-testid="chief-composer-block"
+              data-turn={canStop ? 'active' : 'idle'}
+              className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
+            >
+              {composerReplacement ?? (
+                <ComposerSurface
+                  key={`thread:${streamKey}`}
+                  handleRef={surfaceRef}
+                  binding={composerBinding}
+                  editable={hasOnSend}
+                  onSend={hasOnSend ? sendFromComposer : onBlockedSend}
+                  onAttachment={onAttachment}
+                  attachBlocked={attachBlocked}
+                  mentionGroups={mentionGroups}
+                  stop={composerStop}
+                  onCancelReply={replyQuotes.length === 0 ? undefined : clearReplyQuotes}
+                  sendEmpty={replyQuotes.length > 0}
+                  placeholder={composerPlaceholder}
+                  composerRef={composerRef}
+                  tab={queueTab}
+                  above={capsules}
+                  context={chief.context}
+                  running={chief.running}
+                  threadId={chief.threadId ?? null}
+                  facts={composerFacts}
+                  dropActive={drop.active}
+                  seededFiles={live ? undefined : chief.composerFiles}
+                />
+              )}
+            </div>
+          )}
+        </QuestionArrivals>
+      </CompactionDialogHost>
+    </TodoGlanceContext.Provider>
   );
 });

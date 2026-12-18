@@ -16,7 +16,7 @@ import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
-import { epochMs, nonBlankText, recordId } from './common.js';
+import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
 
@@ -100,13 +100,66 @@ export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema
 
 export const COMPACTION_ROW_KIND = 'compaction';
 export const CONTEXT_RESET_ROW_KIND = 'context-reset';
+
+export const compactionSummaryTaskRefSchema = z.object({
+  todoId: z.string().nullable().optional(),
+  title: z.string().min(1).max(300),
+  statusLabel: z.string().max(60).optional(),
+  note: z.string().max(500).optional(),
+});
+export type CompactionSummaryTaskRef = z.infer<typeof compactionSummaryTaskRefSchema>;
+
+export const compactionSummaryNarrativeItemSchema = z.object({
+  label: z.string().max(80).optional(),
+  text: z.string().min(1).max(1000),
+});
+export type CompactionSummaryNarrativeItem = z.infer<typeof compactionSummaryNarrativeItemSchema>;
+
+export const compactionSummarySchema = z.object({
+  lead: z.string().max(1000),
+  decisions: z.array(z.string().min(1).max(1000)).max(30).default([]),
+  tasks: z.array(compactionSummaryTaskRefSchema).max(30).default([]),
+  pending: z.array(z.string().min(1).max(1000)).max(20).default([]),
+  narrative: z.array(compactionSummaryNarrativeItemSchema).max(30).default([]),
+  clues: z.array(z.string().min(1).max(500)).max(30).default([]),
+  memoryCount: z.number().int().nonnegative().optional(),
+  source: z.enum(['model', 'deterministic']).default('model'),
+  generatedAt: z.number().int(),
+  startAt: z.number().int().nullable().optional(),
+  endAt: z.number().int().nullable().optional(),
+  messageCount: z.number().int().nonnegative().optional(),
+});
+export type CompactionSummary = z.infer<typeof compactionSummarySchema>;
+
 export const compactionRowContentSchema = z.object({
   kind: z.literal(COMPACTION_ROW_KIND),
   firstKept: z.string().max(200),
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
+  summary: compactionSummarySchema.optional(),
 });
 export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
+
+export const compactionSummaryLiveTaskSchema = z.object({
+  todoId: z.string().nullable(),
+  title: z.string(),
+  phase: phaseSchema.nullable(),
+  statusLabel: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type CompactionSummaryLiveTask = z.infer<typeof compactionSummaryLiveTaskSchema>;
+
+export const compactionSummaryViewSchema = compactionSummarySchema.extend({
+  tasks: z.array(compactionSummaryLiveTaskSchema),
+});
+export type CompactionSummaryView = z.infer<typeof compactionSummaryViewSchema>;
+
+export const compactionSummaryResponseSchema = z.object({
+  markerId: z.string(),
+  empty: z.boolean(),
+  summary: compactionSummaryViewSchema.nullable(),
+});
+export type CompactionSummaryResponse = z.infer<typeof compactionSummaryResponseSchema>;
 
 export const CHIEF_TURN_ERROR_KIND = 'chief_turn_error';
 export const chiefTurnErrorContentSchema = z.object({

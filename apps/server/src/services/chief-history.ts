@@ -36,9 +36,12 @@ export interface HistoryScope {
   teamId: string;
 }
 
-function requireOwnThread(db: Db, scope: HistoryScope): void {
+export function requireOwnThread(
+  db: Db,
+  scope: HistoryScope,
+): { id: string; projectId: string | null } {
   const thread = db
-    .select({ id: chiefThread.id })
+    .select({ id: chiefThread.id, projectId: chiefThread.projectId })
     .from(chiefThread)
     .where(
       and(
@@ -49,6 +52,7 @@ function requireOwnThread(db: Db, scope: HistoryScope): void {
     )
     .get();
   if (!thread) throw new HttpError(404, `chief thread ${scope.threadId}`);
+  return thread;
 }
 
 export function foldSearchText(text: string): string {
@@ -595,11 +599,7 @@ export function readHistory(
   };
 }
 
-const SEGMENT_MAX_CHARS = 60_000;
-const SEGMENT_PAGE_ROWS = 200;
-const SEGMENT_MESSAGE_MAX_CHARS = 20_000;
-
-function previousMarkerAt(db: Db, threadId: string, before: number): number | null {
+export function previousMarkerAt(db: Db, threadId: string, before: number): number | null {
   let cursor: { createdAt: number; rowid: number } | undefined;
   for (;;) {
     const rows = db
@@ -633,96 +633,6 @@ function previousMarkerAt(db: Db, threadId: string, before: number): number | nu
     if (rows.length < 200 || last === undefined) return null;
     cursor = last;
   }
-}
-
-export function readCompactionSegment(
-  db: Db,
-  scope: HistoryScope,
-  markerId: string,
-  paging: { before?: string } = {},
-) {
-  requireOwnThread(db, scope);
-  const marker = db
-    .select({
-      id: chiefMessage.id,
-      content: chiefMessage.content,
-      createdAt: chiefMessage.createdAt,
-    })
-    .from(chiefMessage)
-    .where(and(eq(chiefMessage.threadId, scope.threadId), eq(chiefMessage.id, markerId)))
-    .get();
-  const parsed = marker === undefined ? null : compactionMarkerOf(marker.content);
-  if (marker === undefined || parsed === null) throw new HttpError(404, `compaction ${markerId}`);
-  const upper = parsed.boundaryAt ?? marker.createdAt;
-  const lower = previousMarkerAt(db, scope.threadId, marker.createdAt);
-  const cursor =
-    paging.before === undefined
-      ? undefined
-      : db
-          .select({
-            createdAt: chiefMessage.createdAt,
-            rowid: sql<number>`rowid`,
-          })
-          .from(chiefMessage)
-          .where(and(eq(chiefMessage.threadId, scope.threadId), eq(chiefMessage.id, paging.before)))
-          .get();
-  if (paging.before !== undefined && cursor === undefined)
-    throw new HttpError(404, `chief message ${paging.before}`);
-  const rows = db
-    .select({
-      id: chiefMessage.id,
-      role: chiefMessage.role,
-      content: chiefMessage.content,
-      createdAt: chiefMessage.createdAt,
-      rowid: sql<number>`rowid`,
-    })
-    .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, scope.threadId),
-        lt(chiefMessage.createdAt, upper),
-        lower === null ? undefined : sql`${chiefMessage.createdAt} > ${lower}`,
-        cursor === undefined
-          ? undefined
-          : or(
-              lt(chiefMessage.createdAt, cursor.createdAt),
-              and(eq(chiefMessage.createdAt, cursor.createdAt), sql`rowid < ${cursor.rowid}`),
-            ),
-      ),
-    )
-    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-    .limit(SEGMENT_PAGE_ROWS)
-    .all();
-  const messages: { id: string; role: string; text: string; createdAt: number }[] = [];
-  let used = 0;
-  let nextBefore: string | null = null;
-  let truncated = rows.length === SEGMENT_PAGE_ROWS;
-  for (const row of rows) {
-    const text = historyMessageText(row.content);
-    if (text === '') continue;
-    const clipped =
-      text.length > SEGMENT_MESSAGE_MAX_CHARS
-        ? `${text.slice(0, SEGMENT_MESSAGE_MAX_CHARS)}\n[... ${text.length - SEGMENT_MESSAGE_MAX_CHARS} characters]`
-        : text;
-    if (messages.length > 0 && used + clipped.length > SEGMENT_MAX_CHARS) {
-      truncated = true;
-      break;
-    }
-    messages.unshift({
-      id: row.id,
-      role: row.role,
-      text: clipped,
-      createdAt: row.createdAt,
-    });
-    used += clipped.length;
-  }
-  if (messages.length > 0 && (truncated || rows.length === SEGMENT_PAGE_ROWS)) {
-    nextBefore = messages[0]?.id ?? null;
-  }
-  if (messages.length === 0 && rows.length === SEGMENT_PAGE_ROWS) {
-    nextBefore = rows.at(-1)?.id ?? null;
-  }
-  return { messages, truncated, nextBefore };
 }
 
 export const MAIN_CHANNEL = 'main';

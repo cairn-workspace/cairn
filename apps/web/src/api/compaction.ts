@@ -1,25 +1,19 @@
+import type {
+  CompactionSummaryLiveTask,
+  CompactionSummaryResponse,
+  CompactionSummaryView,
+} from '@cairn/shared';
 import type { OarContextBreakdown } from '../oar/api.js';
 import { api } from './client.js';
 
-export interface CompactionSegmentMessage {
-  id: string;
-  role: string;
-  text: string;
-  createdAt: number;
-}
+export type { CompactionSummaryLiveTask, CompactionSummaryResponse, CompactionSummaryView };
 
-export interface CompactionSegmentPage {
-  messages: CompactionSegmentMessage[];
-  truncated: boolean;
-  nextBefore: string | null;
-}
-
-export async function fetchCompactionSegment(input: {
+export async function fetchCompactionSummary(input: {
   teamId: string;
   threadId: string;
   markerId: string;
-  before?: string;
-}): Promise<CompactionSegmentPage> {
+  signal?: AbortSignal;
+}): Promise<CompactionSummaryResponse> {
   const path = [
     '/api/teams',
     encodeURIComponent(input.teamId),
@@ -29,9 +23,7 @@ export async function fetchCompactionSegment(input: {
     'compactions',
     encodeURIComponent(input.markerId),
   ].join('/');
-  return api.get<CompactionSegmentPage>(
-    input.before === undefined ? path : `${path}?before=${encodeURIComponent(input.before)}`,
-  );
+  return api.get<CompactionSummaryResponse>(path, input.signal);
 }
 
 const CONTEXT_BREAKDOWN_SUFFIX = '/context-breakdown';

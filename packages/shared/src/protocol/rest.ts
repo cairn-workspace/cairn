@@ -196,8 +196,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/teams/{id}/chief/threads/{tid}/compactions/{cid}',
-    query: ['before'],
-    note: 'the messages one compaction summarized, newest page first by boundary, oldest-first within the page, with truncated and nextBefore; thread-scoped 404 for another thread, user or a non-marker id',
+    note: 'the structured human-readable summary of one compaction segment (generated on demand and cached if absent), with live task status enrichment; thread-scoped 404 for another thread, user or a non-marker id',
   },
   {
     method: 'GET',

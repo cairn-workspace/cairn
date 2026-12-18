@@ -44,7 +44,6 @@ import {
   rewindChiefThread,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
-import { readCompactionSegment } from './services/chief-history.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -57,6 +56,7 @@ import { answerQuestion, parseAnswerBody, validateAnswers } from './services/chi
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
+import { readCompactionSummary } from './services/compaction-summary.js';
 import { setThreadModel, threadModel } from './services/conversation-model.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
@@ -94,7 +94,6 @@ function sendFromComposer(
 }
 
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
-const compactionQuerySchema = z.object({ before: z.string().optional() });
 
 export function createChiefRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
@@ -333,22 +332,21 @@ export function createChiefRoutes(ctx: AppContext) {
       );
       return c.json(thread, created ? 201 : 200);
     })
-    .get(
-      '/api/teams/:id/chief/threads/:tid/compactions/:cid',
-      zodQuery(compactionQuerySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('id'));
-        const before = c.req.valid('query').before;
-        return c.json(
-          readCompactionSegment(
-            ctx.db,
-            { teamId, userId: ctx.user.id, threadId: c.req.param('tid') },
-            c.req.param('cid'),
-            before === undefined || before === '' ? {} : { before },
-          ),
-        );
-      },
-    )
+    .get('/api/teams/:id/chief/threads/:tid/compactions/:cid', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        await readCompactionSummary(
+          {
+            db: ctx.db,
+            box: ctx.secretBox,
+            logger: ctx.logger,
+            summarize: ctx.compactionSummarize,
+          },
+          { teamId, userId: ctx.user.id, threadId: c.req.param('tid') },
+          c.req.param('cid'),
+        ),
+      );
+    })
     .post('/api/teams/:id/chief/threads/:tid/rewind', zodJson(chiefRewindBodySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');

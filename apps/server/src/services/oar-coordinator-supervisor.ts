@@ -51,6 +51,7 @@ import {
 } from '../runtime-otel.js';
 import { settleChiefActiveRun } from './chief-turns.js';
 import { compactionStateBlock, recordCompactionMarker } from './compaction-state.js';
+import { scheduleCompactionSummary } from './compaction-summary.js';
 import { compactionWindow, evaluatePreTtlIdleCompaction } from './compaction-window.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { activateCoordinatorAccount, selectCoordinatorAccount } from './coordinator-account.js';
@@ -2046,22 +2047,41 @@ export class OarCoordinatorSupervisor {
       }
     }
     await this.reopenFreshSession(managed);
-    recordCompactionMarker(
-      { db: this.deps.db, hub: this.deps.convHub },
-      {
-        threadId: managed.threadId,
-        firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
-        entries: 1,
-        reason: 'context_overflow',
-        summaryChars: 0,
-      },
-    );
+    this.recordCompactionAndSchedule(managed, 'context_overflow');
     this.noteCompaction(managed, {
       route: 'handoff',
       trigger: 'context_overflow',
       flush: 'skipped_overflow',
     });
     return 'handoff';
+  }
+
+  private recordCompactionAndSchedule(managed: ManagedThreadSession, reason: string): void {
+    const markerId = recordCompactionMarker(
+      { db: this.deps.db, hub: this.deps.convHub },
+      {
+        threadId: managed.threadId,
+        firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
+        entries: 1,
+        reason,
+        summaryChars: 0,
+      },
+    );
+    if (markerId !== null && this.deps.user !== undefined) {
+      scheduleCompactionSummary(
+        {
+          db: this.deps.db,
+          box: this.deps.box,
+          logger: this.deps.logger,
+        },
+        {
+          teamId: managed.teamId,
+          userId: this.deps.user.id,
+          threadId: managed.threadId,
+        },
+        markerId,
+      );
+    }
   }
 
   private noteCompaction(managed: ManagedThreadSession, record: CoordinatorCompactionRecord): void {
@@ -2149,16 +2169,7 @@ export class OarCoordinatorSupervisor {
         managed.lastTurnCacheRead = 0;
         managed.lastTurnCacheWrite = 0;
         managed.lastTurnCacheWrite1h = 0;
-        recordCompactionMarker(
-          { db: this.deps.db, hub: this.deps.convHub },
-          {
-            threadId: managed.threadId,
-            firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
-            entries: 1,
-            reason: trigger,
-            summaryChars: 0,
-          },
-        );
+        this.recordCompactionAndSchedule(managed, trigger);
         return { route: 'native', trigger, flush };
       }
     }
@@ -2168,16 +2179,7 @@ export class OarCoordinatorSupervisor {
     managed.lastTurnCacheWrite = 0;
     managed.lastTurnCacheWrite1h = 0;
     managed.pendingHandoff = true;
-    recordCompactionMarker(
-      { db: this.deps.db, hub: this.deps.convHub },
-      {
-        threadId: managed.threadId,
-        firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
-        entries: 1,
-        reason: trigger,
-        summaryChars: 0,
-      },
-    );
+    this.recordCompactionAndSchedule(managed, trigger);
     return {
       route: 'handoff',
       trigger,
