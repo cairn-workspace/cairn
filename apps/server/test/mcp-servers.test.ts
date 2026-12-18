@@ -848,6 +848,40 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
         ])
         .run();
 
+      s.db
+        .insert(project)
+        .values([
+          {
+            id: 'proj-1',
+            teamId: s.team.id,
+            name: 'Project 1',
+            repoKind: 'local',
+            baseBranch: 'main',
+          },
+          {
+            id: 'proj-2',
+            teamId: s.team.id,
+            name: 'Project 2',
+            repoKind: 'local',
+            baseBranch: 'main',
+          },
+          {
+            id: 'proj-3',
+            teamId: s.team.id,
+            name: 'Project 3',
+            repoKind: 'local',
+            baseBranch: 'main',
+          },
+          {
+            id: 'proj-9',
+            teamId: s.team.id,
+            name: 'Project 9',
+            repoKind: 'local',
+            baseBranch: 'main',
+          },
+        ])
+        .run();
+
       const stdioProject = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',
         slug: 'stdio-proj',
