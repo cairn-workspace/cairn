@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { ImageOff } from 'lucide-react';
-import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mediaFileProblem, type WorkspaceFileNotice } from '../api/workspace-file.js';
 import { FILE_NOTICE } from '../board/artifact/viewers/file-notice.js';
 import { Button } from '../components/ui/button.js';
@@ -82,11 +82,13 @@ export function ChatImage({
   const [naturalSize, setNaturalSize] = useState<CachedImageSize | null>(() => cachedSize);
   const [problem, setProblem] = useState<WorkspaceFileNotice | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const probeSeqRef = useRef(0);
   if (trackedSrc !== imgSrc) {
     setTrackedSrc(imgSrc);
     setNaturalSize(cachedSize);
     setState(cachedSize !== null ? 'ready' : 'loading');
     setProblem(null);
+    probeSeqRef.current += 1;
   }
   useLayoutEffect(() => {
     if (state !== 'loading') return;
@@ -99,11 +101,20 @@ export function ChatImage({
     }
   }, [imgSrc, state]);
   const waiting = useDelayedLoading(state === 'loading');
+  useEffect(() => {
+    return () => {
+      probeSeqRef.current += 1;
+    };
+  }, []);
   const fail = () => {
+    const seq = ++probeSeqRef.current;
     loadedImageSizes.delete(imgSrc);
     setNaturalSize(null);
     setState('broken');
-    void mediaFileProblem(src).then(setProblem);
+    void mediaFileProblem(src).then((nextProblem) => {
+      if (probeSeqRef.current !== seq) return;
+      setProblem(nextProblem);
+    });
   };
   const frameStyle = state === 'ready' ? reservedImageFrameStyle(naturalSize) : undefined;
   return (
