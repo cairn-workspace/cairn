@@ -11,6 +11,7 @@ import {
   machineOarWorkerControlResultBodySchema,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
+  nonBlankText,
   OAR_WORKER_ASK_PARKED_REASON,
   oarQuestionParkMsForRuntime,
   oarSessionAccountSwitchRequestSchema,
@@ -195,6 +196,16 @@ const oarHostToolSecretBodySchema = z.object({
   ...oarHostToolSessionBindingShape,
   requestId: z.string().min(1).max(256),
   name: z.string().min(1).max(200),
+});
+
+const oarSessionModelBodySchema = z.object({
+  model: nonBlankText.optional(),
+  effort: nonBlankText.optional(),
+});
+
+const oarSideQuestionBodySchema = z.object({
+  question: nonBlankText,
+  model: nonBlankText.optional(),
 });
 
 const oarWorkerDispatchBodySchema = oarWorkerDispatchRequestSchema.extend({
@@ -1900,14 +1911,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/model', async (c) => {
       const sessionId = c.req.param('id');
-      const body = parseWith(
-        z.object({
-          model: z.string().min(1).optional(),
-          effort: z.string().min(1).optional(),
-        }),
-        await jsonBody(c),
-        'body',
-      );
+      const body = parseWith(oarSessionModelBodySchema, await jsonBody(c), 'body');
       if (body.model === undefined && body.effort === undefined) {
         throw new HttpError(400, 'model or effort is required');
       }
@@ -1929,14 +1933,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/side-question', async (c) => {
       const sessionId = c.req.param('id');
-      const body = parseWith(
-        z.object({
-          question: z.string().min(1),
-          model: z.string().min(1).optional(),
-        }),
-        await jsonBody(c),
-        'body',
-      );
+      const body = parseWith(oarSideQuestionBodySchema, await jsonBody(c), 'body');
       const res = await dispatchOarWorkerControlWithResult(
         ctx,
         sessionId,

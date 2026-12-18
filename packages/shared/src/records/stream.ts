@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 import { oarSessionAccountSchema } from './runner-accounts.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
@@ -459,15 +459,15 @@ export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResp
 export const oarWorkerDispatchRequestSchema = z.object({
   machineId: recordId.optional(),
   runtime: harnessRuntimeSchema.optional(),
-  accountId: z.string().min(1).max(200).optional(),
-  prompt: z.string().min(1).max(100_000),
-  clientMessageId: z.string().min(1).max(200).optional(),
+  accountId: nonBlankText.max(200).optional(),
+  prompt: nonBlankText.max(100_000),
+  clientMessageId: nonBlankText.max(200).optional(),
   helperPolicy: helperPolicySchema.optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 
 export const oarSessionAccountSwitchRequestSchema = z.object({
-  accountId: z.string().min(1).max(200),
+  accountId: nonBlankText.max(200),
 });
 export type OarSessionAccountSwitchRequest = z.infer<typeof oarSessionAccountSwitchRequestSchema>;
 
@@ -495,8 +495,8 @@ export const oarWorkerDispatchResponseSchema = z.object({
 export type OarWorkerDispatchResponse = z.infer<typeof oarWorkerDispatchResponseSchema>;
 
 export const oarWorkerInputRequestSchema = z.object({
-  text: z.string().min(1).max(100_000),
-  clientMessageId: z.string().min(1).max(200).optional(),
+  text: nonBlankText.max(100_000),
+  clientMessageId: nonBlankText.max(200).optional(),
   attachmentIds: z.array(recordId).max(32).optional(),
 });
 export type OarWorkerInputRequest = z.infer<typeof oarWorkerInputRequestSchema>;

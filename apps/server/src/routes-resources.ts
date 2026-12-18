@@ -245,6 +245,21 @@ import {
 } from './services/skills-sync.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
 
+const reflexionBodySchema = z.object({
+  taskId: nonBlankText,
+  title: nonBlankText.optional(),
+  domain: z.string().optional(),
+  failureTrace: z.string().optional(),
+  ownerCorrection: nonBlankText.optional(),
+  replay: z
+    .object({
+      beforePassRate: z.number().min(0).max(1),
+      afterPassRate: z.number().min(0).max(1),
+      preventedRecurrence: z.boolean(),
+    })
+    .optional(),
+});
+
 export function createResourceRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
@@ -269,7 +284,7 @@ export function createResourceRoutes(ctx: AppContext) {
       '/api/teams/:id/mcp-servers/parse-paste',
       zodJson(
         z.object({
-          input: z.string().min(1),
+          input: nonBlankText,
           probe: z.boolean().optional(),
           secrets: z.record(z.string(), z.string()).optional(),
         }),
@@ -723,24 +738,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .post('/api/teams/:id/skills/reflexion', async (c) => {
       requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(
-        z.object({
-          taskId: z.string().min(1),
-          title: z.string().optional(),
-          domain: z.string().optional(),
-          failureTrace: z.string().optional(),
-          ownerCorrection: z.string().optional(),
-          replay: z
-            .object({
-              beforePassRate: z.number().min(0).max(1),
-              afterPassRate: z.number().min(0).max(1),
-              preventedRecurrence: z.boolean(),
-            })
-            .optional(),
-        }),
-        await jsonBody(c),
-        'body',
-      );
+      const body = parseWith(reflexionBodySchema, await jsonBody(c), 'body');
       const outcome = await runReflexionCycle({
         db: ctx.db,
         skillsDir: ctx.skillsDir,

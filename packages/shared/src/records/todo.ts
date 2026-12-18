@@ -183,11 +183,16 @@ export type TodoRecord = z.infer<typeof todoRecordSchema>;
 export type TodoOwner = TodoRecord['owner'];
 export type TodoWaitingOn = NonNullable<TodoRecord['waitingOn']>;
 
-export const createTodoBodySchema = z.object({
-  title: z.string(),
-  spec: z.string(),
-  output: todoOutputSchema.optional(),
-  machineId: nonBlankText.optional(),
-  start: z.boolean().optional(),
-});
+export const createTodoBodySchema = z
+  .object({
+    title: z.string(),
+    spec: z.string(),
+    output: todoOutputSchema.optional(),
+    machineId: nonBlankText.optional(),
+    start: z.boolean().optional(),
+  })
+  .refine((body) => body.title.trim() !== '' || body.spec.trim() !== '', {
+    message: 'title or spec is required',
+    path: ['spec'],
+  });
 export type CreateTodoBody = z.infer<typeof createTodoBodySchema>;
