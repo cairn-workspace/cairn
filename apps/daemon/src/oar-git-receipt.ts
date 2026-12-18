@@ -669,12 +669,20 @@ async function buildWorkspaceGitReceipt(input: {
     }
 
     // 2. Remote / GitHub or custom shipInstruction: inspect actual remote branch movement.
+    // For custom ship instructions, the model/runtime may have backgrounded the merge command
+    // and ended the turn before it finished; poll briefly for the outcome file or a remote ref
+    // change so we don't record a false "target not updated" failure while work is still running.
     const { files } = await readFiles();
-    const afterRefs = await listRemoteHeadRefs(input.cwd);
-    const customOutcome = input.ship.spec.customInstruction
+    const shipSettleGraceMs = input.ship.spec.customInstruction
+      ? (input.shipSettleGraceMs ?? 30_000)
+      : 0;
+    const shipSettlePollMs = input.shipSettlePollMs ?? 3_000;
+    const deadline = Date.now() + shipSettleGraceMs;
+    let afterRefs = await listRemoteHeadRefs(input.cwd);
+    let customOutcome = input.ship.spec.customInstruction
       ? await readCustomShipOutcome(input.cwd, input.ship.startedAt)
       : null;
-    const landed = await resolveRemoteShipLanding({
+    let landed = await resolveRemoteShipLanding({
       cwd: input.cwd,
       taskBranch: input.branch,
       targetBranch,
@@ -684,6 +692,26 @@ async function buildWorkspaceGitReceipt(input: {
       afterRefs,
       customOutcome,
     });
+    while (
+      landed === null &&
+      input.ship.spec.customInstruction &&
+      customOutcome === null &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, shipSettlePollMs));
+      afterRefs = await listRemoteHeadRefs(input.cwd);
+      customOutcome = await readCustomShipOutcome(input.cwd, input.ship.startedAt);
+      landed = await resolveRemoteShipLanding({
+        cwd: input.cwd,
+        taskBranch: input.branch,
+        targetBranch,
+        customInstruction: input.ship.spec.customInstruction,
+        headSha,
+        beforeRefs: input.ship.beforeRefs,
+        afterRefs,
+        customOutcome,
+      });
+    }
     if (landed !== null) {
       return receiptOf({
         branch: landed.branch,
@@ -860,6 +888,9 @@ export async function workspaceGitReceipt(input: {
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
   ship?: ActiveWorkspaceShipContext | undefined;
+  /** Test/ops override: how long to wait for a custom ship command that may still be running. */
+  shipSettleGraceMs?: number;
+  shipSettlePollMs?: number;
 }): Promise<GitReceipt> {
   try {
     return await buildWorkspaceGitReceipt(input);
