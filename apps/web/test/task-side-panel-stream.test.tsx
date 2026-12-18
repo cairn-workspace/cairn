@@ -24,6 +24,7 @@ const captured: {
   openThread?: (id: string) => void;
   back?: () => void;
   sessionId?: string;
+  priorSessionIds?: readonly string[];
   view?: 'list' | 'stream';
   streamStatus?: string | null;
   chipLabel?: unknown;
@@ -51,14 +52,17 @@ vi.mock('../src/oar/worker-conversation.js', async () => {
   return {
   WorkerConversation: ({
     sessionId,
+    priorSessionIds,
     onStreamStatus,
     endedEmpty,
   }: {
     sessionId: string;
+    priorSessionIds?: readonly string[];
     onStreamStatus?: (status: string | null) => void;
     endedEmpty?: ReactNode;
   }) => {
     captured.sessionId = sessionId;
+    captured.priorSessionIds = priorSessionIds;
     captured.view = 'stream';
     useEffect(() => onStreamStatus?.(captured.streamStatus ?? null), [onStreamStatus]);
     return createElement(
@@ -198,6 +202,30 @@ describe('task side panel stream', () => {
     expect(oarSessionIdOfTodo(todo())).toBeNull();
     expect(oarSessionIdOfTodo(null)).toBeNull();
     expect(oarSessionIdOfTodo({})).toBeNull();
+  });
+
+  test('a task restarted on a new session hands its earlier sessions to the conversation, oldest first', () => {
+    renderToStaticMarkup(
+      providers(
+        createElement(TaskStreamView, {
+          todo: todo({
+            latestBuildId: 'session-now',
+            oarSessionId: 'session-now',
+            buildHistory: [
+              { buildId: 'session-first', createdAt: 1 },
+              { buildId: 'session-before-restart', createdAt: 2 },
+              { buildId: 'session-now', createdAt: 3 },
+            ],
+          } as Partial<TodoRecord>),
+          onBack: () => {},
+          onClose: () => {},
+          toolbarSlot: null,
+          createController: fakeController,
+        }),
+      ) as never,
+    );
+    expect(captured.sessionId).toBe('session-now');
+    expect(captured.priorSessionIds).toEqual(['session-first', 'session-before-restart']);
   });
 
   test('renders the drawer head once with back, title and close', () => {

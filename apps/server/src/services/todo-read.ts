@@ -39,6 +39,7 @@ import {
   session,
   todo,
   todoGithubLabel,
+  todoRun,
   tokenUsage,
 } from '../db/schema.js';
 import type { FetchLike } from '../lib/github.js';
@@ -277,22 +278,26 @@ function todoRelations(
       .all(),
     (r) => r.todoId,
   );
-  const buildRows = db
-    .select({
-      todoId: build.todoId,
-      buildId: build.id,
-      createdAt: build.createdAt,
-      errorMessage: build.errorMessage,
-    })
-    .from(build)
-    .where(inArray(build.todoId, ids))
-    .orderBy(asc(build.createdAt))
-    .all();
-  const history = groupBy(buildRows, (r) => r.todoId);
+  const history = groupBy(
+    db
+      .select({ todoId: todoRun.todoId, buildId: todoRun.runId, createdAt: todoRun.createdAt })
+      .from(todoRun)
+      .where(inArray(todoRun.todoId, ids))
+      .orderBy(asc(todoRun.createdAt), sql`rowid`)
+      .all(),
+    (r) => r.todoId,
+  );
   const missingCommands = new Map<string, string>();
-  const latestBuildSet = new Set(latestBuildIds);
-  for (const b of buildRows) {
-    if (!latestBuildSet.has(b.buildId) || b.errorMessage === null) continue;
+  const latestBuildErrors =
+    latestBuildIds.length === 0
+      ? []
+      : db
+          .select({ buildId: build.id, errorMessage: build.errorMessage })
+          .from(build)
+          .where(inArray(build.id, latestBuildIds))
+          .all();
+  for (const b of latestBuildErrors) {
+    if (b.errorMessage === null) continue;
     const cmd = missingSetupCommand(b.errorMessage);
     if (cmd !== null) missingCommands.set(b.buildId, cmd);
   }

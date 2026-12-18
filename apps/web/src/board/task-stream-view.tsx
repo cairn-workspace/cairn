@@ -1,7 +1,7 @@
 import type { AccountSwitchRecord, OarSession, StreamSummary } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -16,7 +16,7 @@ import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
 import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
-import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { oarSessionIdOfTodo, priorOarSessionIdsOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
@@ -186,6 +186,8 @@ export function TaskStreamView({
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
+  const priorKey = priorOarSessionIdsOfTodo(todo).join('\n');
+  const priorSessionIds = useMemo(() => (priorKey === '' ? [] : priorKey.split('\n')), [priorKey]);
   const sessionStatus = useOarSessionStatus(sessionId);
   const helperSessionStatus = useOarSessionStatus(openedHelper?.id ?? null);
   const narrow = useNarrow();
@@ -379,6 +381,7 @@ export function TaskStreamView({
             <WorkerConversation
               key={sessionId}
               sessionId={sessionId}
+              priorSessionIds={priorSessionIds}
               draftScope={`todo:${todo.id}`}
               taskPhase={todo.phase}
               sessionStatus={sessionStatus}

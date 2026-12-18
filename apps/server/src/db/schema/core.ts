@@ -177,6 +177,18 @@ export const todoGithubLabel = sqliteTable(
   (t) => [primaryKey({ columns: [t.todoId, t.labelId] })],
 );
 
+export const todoRun = sqliteTable(
+  'todo_run',
+  {
+    todoId: text('todoId')
+      .notNull()
+      .references(() => todo.id, { onDelete: 'cascade' }),
+    runId: text('runId').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.todoId, t.runId] }), index('todo_run_runId_idx').on(t.runId)],
+);
+
 export const attachment = sqliteTable('attachment', {
   todoId: text('todoId'),
   sha256: text('sha256'),

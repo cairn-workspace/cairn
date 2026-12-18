@@ -14261,6 +14261,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "todo_transition",
   "github_label",
   "todo_github_label",
+  "todo_run",
   "build",
   "message",
   "plan",

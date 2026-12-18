@@ -36,6 +36,7 @@ import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
 import { stopOarWorker } from './api.js';
 import { nativeSubagentsOf } from './helper-sessions.js';
+import { type PriorRun, type ReadSessionRecords, usePriorRuns } from './prior-runs.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
@@ -57,6 +58,9 @@ import {
   useOarWorkerStreamController,
 } from './use-worker-stream.js';
 import { WorkerHelpersBar } from './worker-helpers-bar.js';
+
+const NO_PRIOR_SESSIONS: readonly string[] = [];
+const NO_EARLIER_ROWS: readonly ChiefStreamItem[] = [];
 
 /**
  * A worker's records as conversation rows: what the owner sent and the worker's replies become the same user and
@@ -113,6 +117,16 @@ export function workerChiefStream(
     rows.splice(at === -1 ? rows.length : at, 0, note.row);
   }
   return rows;
+}
+
+export function earlierRunRows(runs: readonly PriorRun[]): ChiefStreamItem[] {
+  return runs.flatMap((run) => {
+    const status = streamBadgeStatusOf({ items: run.items, connection: 'live' });
+    return workerChiefStream(
+      run.items,
+      status === null || status === 'running' ? 'cancelled' : status,
+    );
+  });
 }
 
 function clientMessageIdOf(payload: unknown): string | undefined {
@@ -276,6 +290,8 @@ export function useWorkerSends(
 
 export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   sessionId: string;
+  priorSessionIds?: readonly string[] | undefined;
+  readPriorRecords?: ReadSessionRecords | undefined;
   /** Where the unsent draft is kept (`todo:<id>`). */
   draftScope: string;
   capabilities?: OarWorkerControlCapabilities | undefined;
@@ -304,6 +320,8 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
 export function WorkerConversation({
   sessionId,
+  priorSessionIds = NO_PRIOR_SESSIONS,
+  readPriorRecords,
   draftScope,
   capabilities,
   taskPhase = null,
@@ -331,6 +349,44 @@ export function WorkerConversation({
     createClientMessageId,
   });
   const { state } = stream;
+  const currentHasOlder = state.hasOlder === true;
+  const {
+    runs: priorRuns,
+    hasMore: priorHasMore,
+    loading: priorLoading,
+    error: priorError,
+    loadMore: loadPriorRuns,
+  } = usePriorRuns({
+    sessionIds: priorSessionIds,
+    ready: (state.status === 'live' || state.status === 'reconnecting') && !currentHasOlder,
+    read: readPriorRecords,
+  });
+  const earlierRuns = useMemo(() => earlierRunRows(priorRuns), [priorRuns]);
+  const withEarlierRuns = useMemo<OarWorkerStreamControllerHandle>(
+    () =>
+      priorSessionIds.length === 0
+        ? stream
+        : {
+            ...stream,
+            state: {
+              ...state,
+              hasOlder: currentHasOlder || priorHasMore,
+              loadingOlder: state.loadingOlder === true || priorLoading,
+              loadOlderError: state.loadOlderError ?? priorError,
+            },
+            loadOlder: currentHasOlder ? stream.loadOlder : loadPriorRuns,
+          },
+    [
+      priorSessionIds.length,
+      stream,
+      state,
+      currentHasOlder,
+      priorHasMore,
+      priorLoading,
+      priorError,
+      loadPriorRuns,
+    ],
+  );
   const rawBadge = useMemo(
     () => streamBadgeStatusOf({ items: state.items, connection: state.status }),
     [state.items, state.status],
@@ -368,7 +424,8 @@ export function WorkerConversation({
     <WorkerConversationView
       sessionId={sessionId}
       draftScope={draftScope}
-      stream={stream}
+      stream={withEarlierRuns}
+      earlierRuns={earlierRuns}
       badge={badge}
       taskPhase={taskPhase}
       sessionStatus={sessionStatus}
@@ -390,6 +447,7 @@ export function WorkerConversationView({
   sessionId,
   draftScope,
   stream: { state, sendInput, loadOlder },
+  earlierRuns = NO_EARLIER_ROWS,
   badge: providedBadge,
   taskPhase = null,
   sessionStatus = null,
@@ -407,6 +465,7 @@ export function WorkerConversationView({
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
+  earlierRuns?: readonly ChiefStreamItem[];
   badge?: OarStreamBadgeStatus | null;
   taskPhase?: Phase | null | undefined;
   sessionStatus?: OarSessionStatus | null | undefined;
@@ -446,7 +505,10 @@ export function WorkerConversationView({
     [state.items, badge, switchNotes],
   );
   const sends = useWorkerSends(sendInput, recorded);
-  const stream = sends.stream;
+  const stream = useMemo(
+    () => (earlierRuns.length === 0 ? sends.stream : [...earlierRuns, ...sends.stream]),
+    [earlierRuns, sends.stream],
+  );
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
   const subagentPaths = state.summary?.subagentPaths;
   const nativeSubagents = useMemo(() => nativeSubagentsOf(subagentPaths ?? []), [subagentPaths]);
