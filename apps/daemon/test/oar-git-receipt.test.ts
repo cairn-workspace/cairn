@@ -459,17 +459,45 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
     await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/cairn/task-other-session'], {
       cwd,
     });
+    const startedAt = Date.now();
+    await writeShipOutcome(cwd, { exitCode: 0, at: startedAt + 1, tail: 'pushed staging only' });
 
     const receipt = await workspaceGitReceipt({
       ...receiptInput(cwd, manager),
       ship: {
         spec: { shipId: 's-staging', targetBranch: 'main', customInstruction: true },
         beforeRefs,
-        startedAt: Date.now(),
+        startedAt,
       },
     });
 
     expect(receipt.ship?.state).toBe('failed');
     expect(receipt.ship?.target).toBe(BRANCH);
+  });
+
+  test('waits for a backgrounded custom ship push that lands after turn end', async () => {
+    const { cwd, beforeRefs } = await prepareRemoteShipFixture();
+    const headSha = await commitFile(cwd, 'late.txt', 'late\n');
+
+    const pending = workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-late', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+      shipSettleGraceMs: 5_000,
+      shipSettlePollMs: 100,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], { cwd });
+
+    const receipt = await pending;
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha },
+    });
   });
 });

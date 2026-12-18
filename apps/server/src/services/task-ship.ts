@@ -93,12 +93,15 @@ export function buildDefaultShipPrompt(input: {
   taskBranch: string;
   baseBranch: string;
 }): string {
+  const foregroundGuard =
+    'Keep merge/push commands in the foreground and do not end this turn until every merge/push command has exited and the result is confirmed.';
   if (input.repoKind === 'local') {
     return [
       `Ship the changes on branch \`${input.taskBranch}\` into the local repository's base branch \`${input.baseBranch}\`:`,
       `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
       `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has new commits (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolving any conflicts while keeping both sides' intent, and rerun the tests your change touched.`,
       `3. Leave your worktree clean at the final commit on \`${input.taskBranch}\` and summarize the merge readiness. Never cd into or modify the owner's checkout outside your worktree, and never force-push; Cairn's local merge landing will atomically merge your commit into \`${input.baseBranch}\` when the owner's checkout is clean (or refuse without changing anything when dirty).`,
+      `4. ${foregroundGuard}`,
     ].join('\n');
   }
   return [
@@ -109,6 +112,7 @@ export function buildDefaultShipPrompt(input: {
     `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
     `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
     `6. Never force-push.`,
+    `7. ${foregroundGuard}`,
   ].join('\n');
 }
 
@@ -119,8 +123,10 @@ export function buildShipTurnPrompt(input: {
   baseBranch: string;
 }): { prompt: string; customInstruction: boolean } {
   const custom = input.shipInstruction?.trim() ?? '';
+  const foregroundGuard =
+    '执行合并/推送命令时保持前台运行，不要把命令转入后台；在所有合并与推送命令真正退出并确认结果前，不要结束本回合。';
   if (custom !== '') {
-    return { prompt: custom, customInstruction: true };
+    return { prompt: `${custom}\n\n${foregroundGuard}`, customInstruction: true };
   }
   return {
     prompt: buildDefaultShipPrompt({
