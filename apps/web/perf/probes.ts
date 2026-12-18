@@ -100,6 +100,7 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
     const SELECTOR =
       '[data-message-id], [data-testid="chief-composer-input"], [data-testid="chief-msg"], [data-testid="chief-reply"], [data-testid="chief-streaming-text"], [data-testid="typing-dots"], [data-testid="chief-inline-tasks"], [data-testid="chief-task-started"], [data-testid="home-c"], [data-testid="chief-body"], header';
     const gone = new Map<string, number>();
+    const goneRow = new Map<string, string | null>();
     const goneEl = new Map<string, Element>();
     const where = new Map<string, string>();
     const keyOf = (el: Element) => {
@@ -117,13 +118,17 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
         for (const node of record.removedNodes) for (const el of matching(node)) {
             gone.set(keyOf(el), now);
             goneEl.set(keyOf(el), el);
+            goneRow.set(keyOf(el), (record.target as Element).closest?.('[data-message-id]')?.getAttribute('data-message-id') ?? null);
             where.set(keyOf(el), `${(record.previousSibling as Element | null)?.getAttribute?.('data-message-id')}|${(record.nextSibling as Element | null)?.getAttribute?.('data-message-id')}|${(record.target as Element).getAttribute?.('data-message-id') ?? (record.target as Element).getAttribute?.('data-testid') ?? (record.target as Element).tagName}`);
           }
         for (const node of record.addedNodes)
           for (const el of matching(node)) {
             const key = keyOf(el);
             const removedAt = gone.get(key);
-            if (removedAt !== undefined && now - removedAt <= REMOUNT_WINDOW_MS && el.isConnected) {
+            const rowId = goneRow.get(key);
+            const oldRow = rowId == null ? null : document.querySelector(`[data-message-id="${CSS.escape(rowId)}"]`);
+            const movedBelowReply = oldRow !== null && el.closest('[data-message-id]') !== oldRow && oldRow.querySelector(`[data-testid="${el.getAttribute('data-testid')}"]`) === null;
+            if (removedAt !== undefined && now - removedAt <= REMOUNT_WINDOW_MS && el.isConnected && !movedBelowReply) {
               probe.incidents.push({ kind: 'remount', at: now, key, detail: `${Math.round(now - removedAt)}ms${goneEl.get(key) === el ? ' same-element' : ''} removedAt=${where.get(key)} addedIn=${(record.target as Element).getAttribute?.('data-message-id') ?? (record.target as Element).getAttribute?.('data-testid') ?? (record.target as Element).tagName} prev=${el.previousElementSibling?.getAttribute('data-message-id')}` });
               gone.delete(key);
             }
