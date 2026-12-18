@@ -161,3 +161,93 @@ test('the status pill omits the down chevron, keeps 24px concentric geometry, an
   await page.keyboard.press('Escape');
   await expect(pill).not.toHaveAttribute('data-open', 'true');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Scheme A Liquid Glass layers and zero-bounce status pill glide hold in ${theme}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
+    await page.goto('/app?scenario=home-c-models');
+    const composer = page.getByTestId('home-c').locator('[data-slot="composer-glass"]');
+    const pill = composer.getByTestId('composer-status-pill');
+    const modelBtn = pill.getByTestId('composer-model-pill');
+    const meterBtn = pill.getByTestId('composer-context-meter');
+    const indicator = pill.locator('[data-slot="composer-pill-indicator"]');
+    const sendBtn = composer.getByTestId('chief-composer-send');
+
+    await expect(composer).toBeVisible();
+    await expect(composer.locator('[data-slot="composer-glass-rim"]')).toBeAttached();
+    await expect(composer.locator('[data-slot="composer-glass-core"]')).toBeAttached();
+    await expect(composer.locator('[data-slot="composer-glass-specular"]')).toBeAttached();
+
+    const glassStyles = await composer.evaluate((root) => {
+      const core = root.querySelector('[data-slot="composer-glass-core"]') as HTMLElement;
+      const rim = root.querySelector('[data-slot="composer-glass-rim"]') as HTMLElement;
+      const csRoot = getComputedStyle(root);
+      const csCore = getComputedStyle(core);
+      const csRim = getComputedStyle(rim);
+      return {
+        radius: Number.parseFloat(csRoot.borderTopLeftRadius),
+        coreFilter: csCore.backdropFilter || csCore.getPropertyValue('-webkit-backdrop-filter'),
+        rimFilter: csRim.backdropFilter || csRim.getPropertyValue('-webkit-backdrop-filter'),
+      };
+    });
+    expect(glassStyles.radius).toBeGreaterThanOrEqual(20);
+    expect(glassStyles.coreFilter).toContain('blur(');
+    expect(glassStyles.rimFilter).toContain('blur(');
+
+    const readBoxes = async () => ({
+      composer: await composer.boundingBox(),
+      pill: await pill.boundingBox(),
+      model: await modelBtn.boundingBox(),
+      meter: await meterBtn.boundingBox(),
+      send: await sendBtn.boundingBox(),
+    });
+    const base = await readBoxes();
+
+    const assertZeroBounce = async () => {
+      const cur = await readBoxes();
+      for (const key of ['composer', 'pill', 'model', 'meter', 'send'] as const) {
+        for (const prop of ['x', 'y', 'width', 'height'] as const) {
+          expect(Math.abs((cur[key]?.[prop] ?? 0) - (base[key]?.[prop] ?? 0))).toBeLessThanOrEqual(
+            0.5,
+          );
+        }
+      }
+      const ind = await indicator.boundingBox();
+      expect(ind?.x ?? 0).toBeGreaterThanOrEqual((base.pill?.x ?? 0) + 1);
+      expect((ind?.x ?? 0) + (ind?.width ?? 0)).toBeLessThanOrEqual(
+        (base.pill?.x ?? 0) + (base.pill?.width ?? 0) - 1,
+      );
+    };
+
+    await modelBtn.hover();
+    await page.waitForTimeout(30);
+    await assertZeroBounce();
+    await page.waitForTimeout(210);
+    await assertZeroBounce();
+
+    await page.mouse.move(
+      (base.meter?.x ?? 0) + (base.meter?.width ?? 0) / 2,
+      (base.meter?.y ?? 0) + (base.meter?.height ?? 0) / 2,
+      { steps: 4 },
+    );
+    for (let step = 0; step < 6; step += 1) {
+      await page.waitForTimeout(35);
+      await assertZeroBounce();
+    }
+
+    await page.mouse.move(
+      (base.model?.x ?? 0) + (base.model?.width ?? 0) / 2,
+      (base.model?.y ?? 0) + (base.model?.height ?? 0) / 2,
+      { steps: 4 },
+    );
+    for (let step = 0; step < 6; step += 1) {
+      await page.waitForTimeout(35);
+      await assertZeroBounce();
+    }
+
+    await page.mouse.move(10, 10);
+    await expect.poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  });
+}

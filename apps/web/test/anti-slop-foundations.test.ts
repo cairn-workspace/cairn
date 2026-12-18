@@ -116,14 +116,31 @@ describe('V16 no texture or gradient surfaces', () => {
 });
 
 describe('V3 no blurred surfaces', () => {
-  test('only styles/app.css carries the first-run entrance blur', () => {
+  test('only styles/app.css carries blur filters', () => {
     expect(offenders(/backdrop-blur|backdrop-filter:\s*blur|filter:\s*blur\(/).sort()).toEqual([
       'styles/app.css',
     ]);
   });
 
-  test('the only blur left in styles is the first-run entrance unblur', () => {
-    expect(appCss.match(/filter:\s*blur\([^)]*\)/g) ?? []).toEqual(['filter: blur(4px)']);
+  test('the only non-backdrop blur left in styles is the first-run entrance unblur', () => {
+    expect(appCss.match(/(?<!backdrop-)filter:\s*blur\([^)]*\)/g) ?? []).toEqual([
+      'filter: blur(4px)',
+    ]);
+  });
+
+  test('backdrop blur in styles belongs only to the Scheme A composer and desktop window glass', () => {
+    const allowedSelectors = new Set([
+      '[data-slot="composer-glass-rim"]',
+      'html.light [data-slot="composer-glass-rim"]',
+      '[data-slot="composer-glass-core"]',
+      'html.light [data-slot="composer-glass-core"]',
+      'html[data-shell="mac-desktop"][data-window-glass="true"] .sheet',
+    ]);
+    const matches = [
+      ...appCss.matchAll(/([^{}]+)\{[^{}]*backdrop-filter:\s*blur\([^)]*\)[^}]*\}/g),
+    ].map((m) => (m[1] ?? '').trim());
+    expect(matches.length).toBeGreaterThanOrEqual(5);
+    expect(matches.filter((sel) => !allowedSelectors.has(sel))).toEqual([]);
   });
 
   test('the pristine dialog overlays keep their upstream blur class but render none', () => {
