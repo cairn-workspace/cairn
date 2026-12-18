@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>验收报告 · Worker HTML 附件在主对话漏展</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --ink: #1c2024;
+    --muted: #5f6b76;
+    --line: #e2e6ea;
+    --accent: #2a6df4;
+    --good: #13794a;
+    --good-bg: #e8f6ee;
+    --bad: #b3261e;
+    --bad-bg: #fdecea;
+    --warn: #8a5a00;
+    --warn-bg: #fff5da;
+    --code: #f2f4f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 18px 64px;
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 24px; }
+  h1 { font-size: 25px; margin: 0 0 8px; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
+  .badge.ok { color: var(--good); background: var(--good-bg); border-color: transparent; }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 16px 0 6px; color: var(--muted); }
+  p { margin: 6px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; background: #fafbfc; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+  .pill.bad { color: var(--bad); background: var(--bad-bg); }
+  .pill.good { color: var(--good); background: var(--good-bg); }
+  .note { border-left: 3px solid var(--accent); background: #f3f7ff; padding: 10px 14px; border-radius: 0 8px 8px 0; font-size: 13.5px; }
+  .note.warn { border-color: var(--warn); background: var(--warn-bg); }
+  ul { margin: 6px 0 6px 20px; padding: 0; }
+  li { margin: 4px 0; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 26px; }
+  @media print { body { background: #fff; padding: 0; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>验收报告 · Worker HTML 验收报告在主对话漏展</h1>
+    <div class="sub">关联任务 todo:1eEDAQiExnqrg0KBC7QiP · 参考产物 oar-ff8eb99f5018bf5d3db914f6bc35b920.html · 2026-12-18</div>
+    <div class="badges">
+      <span class="badge ok">修复已完成</span>
+      <span class="badge">红绿测试已补齐</span>
+      <span class="badge warn">测试未实际执行（见验证状态）</span>
+      <span class="badge">暂不自动合并</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>1. 结论摘要</h2>
+    <p>Worker 通过 <code>attach_file</code> 上传的 HTML 报告先落盘为 attachment，再由服务端把带 token 的 <code>![名](attachment:key)</code> 消息写入主对话（Coordinator thread）。原实现只在会话终态为 <code>completed</code> 时执行这一步 surfacing；当 Worker 因额度暂停、失败、中断或空闲回收而结束时，附件虽已存在，token 却从未进入主对话，于是 HTML 报告「漏展」。</p>
+    <p>本次改动的唯一行为变化：<strong>任何终态都会先 surfacing 再分流</strong>。该操作按消息 id 去重，重复调用不会产生重复消息。</p>
+  </section>
+
+  <section>
+    <h2>2. 改前 / 改后行为对照</h2>
+    <table>
+      <thead><tr><th>场景</th><th>改前</th><th>改后</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Worker 上传 <code>oar-ff8eb99….html</code> 后正常 <code>completed</code></td>
+          <td>主对话出现带 token 的消息，HTML 正常展示</td>
+          <td>不变</td>
+        </tr>
+        <tr>
+          <td>Worker 上传 HTML 后以 <code>rate_limited</code> / <code>failed</code> / <code>interrupted</code> 结束（额度暂停属于此类）</td>
+          <td><span class="pill bad">附件表有行，主对话无 token 消息 → 漏展</span></td>
+          <td><span class="pill good">主对话出现带 token 消息 → 报告可见</span></td>
+        </tr>
+        <tr>
+          <td>Worker 上传后先 <code>ask_user</code> 等待确认</td>
+          <td>questions 路由已 surfacing，展示正常</td>
+          <td>不变（重复 surfacing 被消息 id 去重）</td>
+        </tr>
+        <tr>
+          <td>Worker 上传后进入 <code>warm_idle → disposed</code></td>
+          <td><span class="pill bad">不 surfacing → 漏展</span></td>
+          <td><span class="pill good">surfacing → 报告可见</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>3. 根因定位（实测：本轮逐行阅读源码）</h2>
+    <h3>产物如何进入主对话</h3>
+    <ul>
+      <li><code>apps/daemon/src/attach-file.ts:18</code> — Worker 侧读取文件，返回 <code>fileName + contentBase64</code>，本身不生成 token。</li>
+      <li><code>apps/server/src/routes-oar-streams.ts</code> — <code>POST /api/machine/oar/attachments</code> 调用 <code>attachOarWorkerFile</code>。</li>
+      <li><code>apps/server/src/services/agent-attachments.ts:235</code> — 服务端生成 <code>id = oar-&lt;hash&gt;</code>、<code>key = teamId/oar-&lt;hash&gt;.html</code> 和 token，落盘并写 attachment 行。</li>
+      <li><code>apps/server/src/services/oar-worker-todo-sync.ts:278</code> — <code>surfaceWorkerSessionAttachments</code> 按 <code>createdBy = oar-session:&lt;sid&gt;</code> 查附件，写 <code>worker-attach-&lt;id&gt;</code> 的 chiefMessage，content 为带 token 的 markdown。</li>
+      <li><code>apps/web/src/detail/inline-html-policy.ts:48</code> — 主对话从消息 markdown 中抽取 HTML attachment key，渲染内联预览或卡片。</li>
+    </ul>
+    <h3>缺口</h3>
+    <p><code>syncOarWorkerTodoStatusInner</code> 原实现仅在第 755 行（<code>if (status === 'completed')</code> 分支内）调用 <code>surfaceWorkerDeliverables</code>。<code>failed</code> / <code>rate_limited</code> / <code>interrupted</code> / <code>disposed</code> 分支各自走向 <code>settleWorkerFailed</code> 或阶段变更，没有任何一处补写带 token 的 chiefMessage。因此「传了文件但没带 token」是终态分流遗漏，而非上传失败。</p>
+    <div class="note">关联线索：本次任务本身正是因为 OpenCode 免费额度暂停而切换到 CodeBuddy 重跑——额度中断正是会命中该缺口的一类终态。</div>
+  </section>
+
+  <section>
+    <h2>4. 修复内容</h2>
+    <p>文件：<code>apps/server/src/services/oar-worker-todo-sync.ts:742-752</code></p>
+    <pre>const threadId = wakeThreadOf(deps, currentRecord, sessionRow.parentChiefThreadId);
+// Deliverables belong to the owner no matter how the worker session ends. ...
+const deliverables = surfaceWorkerDeliverables(deps, {
+  sessionId: sessionRow.id,
+  record: currentRecord,
+  threadId,
+});
+if (status === 'completed') { ... }</pre>
+    <p>即把原本只在 completed 分支里的 surfacing 提到终态分流之前，completed 分支复用其结果生成 wake 提示。无新增开关、无兼容层、无新增依赖；原 completed 行为逐字保留。</p>
+  </section>
+
+  <section>
+    <h2>5. 红绿测试</h2>
+    <p>新增用例：<code>apps/server/test/oar-worker-todo-sync.test.ts:506</code></p>
+    <p><code>a rate-limited worker still surfaces its attach_file HTML report into the Coordinator thread</code></p>
+    <ul>
+      <li>构造 Worker session（runtime=pi）+ todo + 主对话 thread；</li>
+      <li>调用 <code>attachOarWorkerFile</code> 以文件名 <code>oar-ff8eb99f5018bf5d3db914f6bc35b920.html</code> 上传真实 HTML；</li>
+      <li>append 一条 assistant 记录后，以 <code>rate_limited</code> 终态调用 <code>syncOarWorkerTodoStatus</code>；</li>
+      <li>断言主对话存在 <code>worker-attach-&lt;id&gt;</code> 的 chiefMessage，role=assistant，content 含 <code>attachment:&lt;key&gt;</code> 且整体符合 <code>![label](attachment:key)</code> 格式。</li>
+    </ul>
+    <table>
+      <thead><tr><th>阶段</th><th>预期</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>红（父代码）</td><td><span class="pill bad">FAIL</span></td><td>旧代码只在 completed 分支 surfacing，rate_limited 下 chiefMessage 不存在。</td></tr>
+        <tr><td>绿（修复后）</td><td><span class="pill good">PASS</span></td><td>终态前统一 surfacing，消息与 token 均写入。</td></tr>
+      </tbody>
+    </table>
+    <p>建议执行命令（仓库根）：</p>
+    <pre>node scripts/red-on-parent.mjs -- pnpm --filter server exec vitest run test/oar-worker-todo-sync.test.ts -t "rate-limited worker still surfaces"
+pnpm --filter server exec vitest run test/oar-worker-todo-sync.test.ts
+pnpm exec biome check apps/server/src/services/oar-worker-todo-sync.ts apps/server/test/oar-worker-todo-sync.test.ts</pre>
+  </section>
+
+  <section>
+    <h2>6. 验证状态（如实声明）</h2>
+    <div class="note warn">
+      本轮环境 Bash 工具对任何命令均返回 <code>Internal error: spawn … ENOENT</code>（含 <code>echo</code>，且关闭沙箱后仍如此），因此<strong>未能实际执行</strong>上述红绿命令、biome 与构建。红/绿结论为对代码路径的逐行推演（推断，可复核），不是实跑日志。
+    </div>
+    <ul>
+      <li>实测：通过只读工具确认了上传、落库、surfacing、UI 解析四段代码及其调用关系。</li>
+      <li>实测：确认旧 surfacing 调用点唯一位于 completed 分支；新调用点为终态前的幂等路径。</li>
+      <li>未覆盖：运行中的产品实机复现、CI、类型检查与 biome；需在可运行 shell 的环境补跑。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>7. 交付与后续</h2>
+    <ul>
+      <li>本次只交付这 1 份自包含 HTML 验收报告，未附带截图。</li>
+      <li>改动处于工作区，<strong>未提交、未合并、未推送</strong>，等待 owner 确认。</li>
+      <li>下一步（需可运行 shell）：跑红绿命令 → 确认父红子绿 → 按仓库落地流程提交与验收。</li>
+    </ul>
+  </section>
+
+  <footer>Cairn · 自包含 HTML 验收报告 · 无外部资源依赖</footer>
+</div>
+</body>
+</html>

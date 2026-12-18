@@ -740,6 +740,16 @@ async function syncOarWorkerTodoStatusInner(
   const settledShip = dbSession?.ship ?? gitReceipt?.ship ?? null;
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
   const threadId = wakeThreadOf(deps, currentRecord, sessionRow.parentChiefThreadId);
+  // Deliverables belong to the owner no matter how the worker session ends. A worker that hits
+  // a quota pause, fails, is interrupted, or is disposed has often already uploaded an HTML
+  // report with `attach_file`; surfacing only on `completed` leaves that report on disk without
+  // its attachment token ever reaching the main conversation (the report silently disappears).
+  // This is idempotent: already-surfaced attachments are skipped by their message id.
+  const deliverables = surfaceWorkerDeliverables(deps, {
+    sessionId: sessionRow.id,
+    record: currentRecord,
+    threadId,
+  });
   if (status === 'completed') {
     if (
       hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
@@ -752,11 +762,6 @@ async function syncOarWorkerTodoStatusInner(
       });
     }
     const result = assistantTextOf(records, targetEpoch);
-    const deliverables = surfaceWorkerDeliverables(deps, {
-      sessionId: sessionRow.id,
-      record: currentRecord,
-      threadId,
-    });
     const unmerged = hasUnmergedRepoChanges({
       latestReceipt,
       settledShip,

@@ -503,6 +503,105 @@ describe('OAR worker lifecycle sync', () => {
     expect(wakes.at(-1)).toContain('prototype.html');
   });
 
+  test('a rate-limited worker still surfaces its attach_file HTML report into the Coordinator thread', async () => {
+    const s = bootServer({ authToken: 'owner-token-rate-limited-deliverable' });
+    disposables.push(() => s.dispose());
+    insertMachine(s, { name: 'sync-rate-limited-deliverable' });
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const research = ensureResearchProject(s.db, s.team.id);
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const now = Date.now();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: THREAD_ID,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Coordinator',
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const workerSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+    });
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-rate-limited-deliverable',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Render acceptance report',
+        spec: 'Make HTML acceptance report',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: workerSession.id,
+      })
+      .run();
+
+    const reportName = 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html';
+    const attached = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: workerSession.id,
+        requestId: 'rate-limited-report',
+        todoId: 'todo-rate-limited-deliverable',
+        fileName: reportName,
+        contentBase64: Buffer.from(
+          '<!doctype html><html><body>验收报告</body></html>',
+          'utf8',
+        ).toString('base64'),
+      },
+    );
+
+    await store.append({
+      sessionId: workerSession.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: now + 1,
+          kind: 'assistant',
+          payload: { text: '报告已生成，免费额度暂停，任务中断。' },
+        },
+      ],
+    });
+
+    await syncOarWorkerTodoStatus(
+      {
+        db: s.db,
+        hub: s.hub,
+        convHub: s.convHub,
+        user: s.user,
+        store,
+      },
+      {
+        id: workerSession.id,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: THREAD_ID,
+      },
+      'rate_limited',
+    );
+
+    const surfaced = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${attached.id}`))
+      .get();
+    expect(surfaced?.role).toBe('assistant');
+    expect(surfaced?.content).toContain(`attachment:${attached.key}`);
+    expect(surfaced?.content).toMatch(/^!\[[^\]\n]+\]\(attachment:[^)\s]+\)$/);
+  });
+
   test('preserves final turn segment, delivers 6k table intact, and keeps head+tail when >12k', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
