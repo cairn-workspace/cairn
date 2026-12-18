@@ -12,18 +12,14 @@ import {
   selectSpecs,
 } from './e2e-affected-rules.mjs';
 
-export const MAX_E2E_AFFECTED_SHARDS = 8;
+export const MAX_E2E_AFFECTED_SHARDS = 4;
 
 export function shardsForSpecCount(count) {
   if (count <= 0) return [];
-  if (count <= 6) return [1];
-  if (count <= 16) return [1, 2];
-  if (count <= 28) return [1, 2, 3];
-  if (count <= 40) return [1, 2, 3, 4];
-  if (count <= 52) return [1, 2, 3, 4, 5];
-  if (count <= 64) return [1, 2, 3, 4, 5, 6];
-  if (count <= 76) return [1, 2, 3, 4, 5, 6, 7];
-  return [1, 2, 3, 4, 5, 6, 7, 8];
+  if (count <= 12) return [1];
+  if (count <= 28) return [1, 2];
+  if (count <= 48) return [1, 2, 3];
+  return [1, 2, 3, 4];
 }
 
 function changedPathsFromGit(repoRoot, target) {

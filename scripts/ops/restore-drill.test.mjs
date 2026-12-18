@@ -12,6 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
@@ -19,23 +20,41 @@ import { makeTestTempDir } from '../test-tmpdir.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const script = join(root, 'scripts/ops/restore-drill.sh');
+const ATTACHMENT_SHA256 = `${createHash('sha256').update('abc').digest('hex')}\tfile.txt\n`;
+let BetterSqlite3 = null;
 let template;
+function loadBetterSqlite3() {
+  if (BetterSqlite3 === null) {
+    const req = createRequire(join(root, 'apps/server/node_modules/better-sqlite3/package.json'));
+    BetterSqlite3 = req('.');
+  }
+  return BetterSqlite3;
+}
 function sql(db, query) {
-  // Dot commands (`.backup`) are sqlite3-CLI built-ins; SQL writes must go through a
-  // connection that registers the step-writer generation function, or the writer
-  // fence triggers in migration 0272 reject them at prepare time.
-  const r = query.trimStart().startsWith('.')
-    ? spawnSync('sqlite3', [db, query], { encoding: 'utf8' })
-    : spawnSync(
-        'node',
-        ['--import', 'tsx', join(root, 'scripts/ops/restore-drill-sql.mts'), db, query],
-        {
-          cwd: join(root, 'apps/server'),
-          encoding: 'utf8',
-        },
-      );
-  assert.equal(r.status, 0, r.stderr);
-  return r.stdout.trim();
+  if (query.trimStart().startsWith('.')) {
+    const r = spawnSync('sqlite3', [db, query], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  }
+  const Database = loadBetterSqlite3();
+  const sqlite = new Database(db);
+  sqlite.function('cairn_step_write_generation', { deterministic: true }, () => 1);
+  sqlite.pragma('busy_timeout = 10000');
+  sqlite.pragma('foreign_keys = OFF');
+  try {
+    if (/^\s*select\b/i.test(query)) {
+      return sqlite
+        .prepare(query)
+        .all()
+        .map((row) => Object.values(row).join('|'))
+        .join('\n')
+        .trim();
+    }
+    sqlite.exec(query);
+    return '';
+  } finally {
+    sqlite.close();
+  }
 }
 function fixture() {
   const dir = makeTestTempDir('restore-drill-');
@@ -53,16 +72,25 @@ function fixture() {
       { cwd: join(root, 'apps/server'), encoding: 'utf8', timeout: 30000 },
     );
     assert.equal(seeded.status, 0, seeded.stderr);
-    template = { db: baseDb, key: baseKey, cipher: seeded.stdout.trim() };
+    const cipher = seeded.stdout.trim();
+    const team = sql(baseDb, 'select id from team limit 1');
+    sql(
+      baseDb,
+      `insert into secret(id,teamId,name,valueCipher) values('secret','${team}','fixture','${cipher}');
+      insert into attachment(id,teamId,createdBy,fileName,mimeType,sizeBytes,storageKey,grantId,scope,status,createdAt) values('a','${team}','u','file','text/plain',3,'file.txt','g','message','ready',1);`,
+    );
+    const baseBackupDb = join(base, 'backup.db');
+    sql(baseDb, `.backup '${baseBackupDb}'`);
+    template = {
+      db: baseDb,
+      key: baseKey,
+      backupDb: baseBackupDb,
+      gz: gzipSync(readFileSync(baseBackupDb)),
+      cipher,
+    };
   }
   copyFileSync(template.db, db);
   copyFileSync(template.key, key);
-  const team = sql(db, 'select id from team limit 1');
-  sql(
-    db,
-    `insert into secret(id,teamId,name,valueCipher) values('secret','${team}','fixture','${template.cipher}');
-    insert into attachment(id,teamId,createdBy,fileName,mimeType,sizeBytes,storageKey,grantId,scope,status,createdAt) values('a','${team}','u','file','text/plain',3,'file.txt','g','message','ready',1);`,
-  );
   const attachments = join(dir, 'attachments');
   const liveAttachments = join(live, 'attachments');
   for (const p of [attachments, liveAttachments]) {
@@ -70,16 +98,14 @@ function fixture() {
     writeFileSync(join(p, 'file.txt'), 'abc');
   }
   const backupDb = join(dir, 'backup.db');
-  sql(db, `.backup '${backupDb}'`);
+  copyFileSync(template.backupDb, backupDb);
   const backup = join(dir, 'server-db-20261030T000000Z.db.gz');
   const pack = () => {
     writeFileSync(backup, gzipSync(readFileSync(backupDb)));
-    writeFileSync(
-      `${backup}.attachments.sha256`,
-      `${createHash('sha256').update('abc').digest('hex')}\tfile.txt\n`,
-    );
+    writeFileSync(`${backup}.attachments.sha256`, ATTACHMENT_SHA256);
   };
-  pack();
+  writeFileSync(backup, template.gz);
+  writeFileSync(`${backup}.attachments.sha256`, ATTACHMENT_SHA256);
   const scratch = join(dir, 'scratch');
   const report = join(dir, 'report.json');
   return {

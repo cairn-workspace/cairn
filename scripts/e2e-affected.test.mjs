@@ -783,18 +783,13 @@ test('additive-only i18n/en.ts edits skip full e2e fallback while edits/deletion
 test('dynamic e2e-affected shard count scales cleanly and runs without node_modules', () => {
   assert.deepEqual(shardsForSpecCount(0), []);
   assert.deepEqual(shardsForSpecCount(1), [1]);
-  assert.deepEqual(shardsForSpecCount(6), [1]);
-  assert.deepEqual(shardsForSpecCount(7), [1, 2]);
-  assert.deepEqual(shardsForSpecCount(16), [1, 2]);
-  assert.deepEqual(shardsForSpecCount(17), [1, 2, 3]);
-  assert.deepEqual(shardsForSpecCount(28), [1, 2, 3]);
-  assert.deepEqual(shardsForSpecCount(29), [1, 2, 3, 4]);
-  assert.deepEqual(shardsForSpecCount(40), [1, 2, 3, 4]);
-  assert.deepEqual(shardsForSpecCount(52), [1, 2, 3, 4, 5]);
-  assert.deepEqual(shardsForSpecCount(64), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(shardsForSpecCount(76), [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(shardsForSpecCount(77), [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(shardsForSpecCount(120), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(shardsForSpecCount(12), [1]);
+  assert.deepEqual(shardsForSpecCount(13), [1, 2]);
+  assert.deepEqual(shardsForSpecCount(28), [1, 2]);
+  assert.deepEqual(shardsForSpecCount(29), [1, 2, 3]);
+  assert.deepEqual(shardsForSpecCount(48), [1, 2, 3]);
+  assert.deepEqual(shardsForSpecCount(49), [1, 2, 3, 4]);
+  assert.deepEqual(shardsForSpecCount(120), [1, 2, 3, 4]);
 
   const root = makeTestTempDir('e2e-affected-shards-');
   try {
@@ -837,7 +832,7 @@ test('dynamic e2e-affected shard count scales cleanly and runs without node_modu
     );
     assert.match(raw, /available=true/);
     assert.match(raw, /count=27/);
-    assert.match(raw, /shards=\[1, 2, 3\]/);
+    assert.match(raw, /shards=\[1, 2\]/);
 
     const emptyResult = computeAffectedShards({
       repoRoot: root,

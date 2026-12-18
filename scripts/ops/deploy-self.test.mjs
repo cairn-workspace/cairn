@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -14,8 +15,19 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+
+const fixtureDbTemplates = new Map();
+let fixtureDbTemplateDir = null;
+
+after(() => {
+  if (fixtureDbTemplateDir !== null) {
+    releaseTestTempDir(fixtureDbTemplateDir);
+    fixtureDbTemplateDir = null;
+    fixtureDbTemplates.clear();
+  }
+});
 
 const DEPLOY = join(import.meta.dirname, 'deploy-self.sh');
 const WATCH = join(import.meta.dirname, 'deploy-watch.sh');
@@ -48,24 +60,37 @@ function sqlite(db, sql) {
   }).trim();
 }
 
-function buildFixtureDb(dbPath, { journalMode = 'WAL' } = {}) {
+function createFixtureDbTemplate(templatePath, journalMode) {
   const drizzleDir = join(import.meta.dirname, '..', '..', 'apps', 'server', 'drizzle');
   const journal = JSON.parse(readFileSync(join(drizzleDir, 'meta', '_journal.json'), 'utf8'));
-  execFileSync('sqlite3', [dbPath, `pragma journal_mode=${journalMode};`], {
-    env: { PATH: SYSTEM_PATH },
-  });
+  const chunks = [`pragma journal_mode=${journalMode};`];
   for (const entry of journal.entries) {
     const sqlPath = join(drizzleDir, `${entry.tag}.sql`);
     const raw = readFileSync(sqlPath, 'utf8');
-    const sql = raw.replaceAll('--> statement-breakpoint', '\n');
-    execFileSync('sqlite3', [dbPath], { input: sql, env: { PATH: SYSTEM_PATH } });
+    chunks.push(raw.replaceAll('--> statement-breakpoint', '\n'));
   }
   // Ensure __drizzle_migrations exists so rehearsal logic that counts it is satisfied.
-  execFileSync('sqlite3', [dbPath], {
-    input:
-      "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id INTEGER PRIMARY KEY, hash text, created_at numeric); INSERT INTO __drizzle_migrations(hash) VALUES ('fixture');",
+  chunks.push(
+    "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id INTEGER PRIMARY KEY, hash text, created_at numeric); INSERT INTO __drizzle_migrations(hash) VALUES ('fixture');",
+  );
+  if (journalMode.toUpperCase() === 'WAL') {
+    chunks.push('PRAGMA wal_checkpoint(TRUNCATE);');
+  }
+  execFileSync('sqlite3', [templatePath], {
+    input: chunks.join('\n'),
     env: { PATH: SYSTEM_PATH },
   });
+}
+
+function buildFixtureDb(dbPath, { journalMode = 'WAL' } = {}) {
+  let templatePath = fixtureDbTemplates.get(journalMode);
+  if (templatePath === undefined) {
+    fixtureDbTemplateDir ??= makeTestTempDir('deploy-self-db-template-');
+    templatePath = join(fixtureDbTemplateDir, `template-${journalMode.toLowerCase()}.db`);
+    createFixtureDbTemplate(templatePath, journalMode);
+    fixtureDbTemplates.set(journalMode, templatePath);
+  }
+  copyFileSync(templatePath, dbPath);
 }
 
 function fakeTool(bin, name, body) {

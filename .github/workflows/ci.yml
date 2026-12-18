@@ -65,9 +65,13 @@ jobs:
 
           needs_integration=false
           e2e_tier=none
+          needs_perf=false
           if [ "$has_code" = "true" ]; then
             if printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
+            fi
+            if printf '%s\n' "$changed" | grep -qE '^(apps/web/|packages/shared/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
+              needs_perf=true
             fi
             e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
             if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/actions/playwright-chromium/)'; then
@@ -89,12 +93,15 @@ jobs:
           if [ "$e2e_tier" = "affected" ]; then
             affected_shards=$(PREPUSH_BASE_SHA="$base_ref" node scripts/e2e-affected-shards.mjs | sed -n 's/^shards=//p' | tr -d ' ')
           fi
-          browser_matrix=$(python3 - "$e2e_tier" "$affected_shards" <<'PYEOF'
+          browser_matrix=$(python3 - "$e2e_tier" "$affected_shards" "$needs_perf" <<'PYEOF'
           import json
           import sys
 
           tier = sys.argv[1]
-          entries = [{"kind": "journeys"}, {"kind": "perf"}]
+          needs_perf = sys.argv[3] == "true"
+          entries = [{"kind": "journeys"}]
+          if needs_perf:
+              entries.append({"kind": "perf"})
           if tier == "full":
               entries += [{"kind": "e2e", "shard": shard, "total": 8} for shard in range(1, 9)]
           elif tier == "affected":
@@ -322,7 +329,7 @@ jobs:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/e2e-affected.mjs --shard=${{ matrix.entry.shard }}/${{ matrix.entry.total }}
       - name: Build the web UI
-        if: matrix.entry.kind == 'journeys' || matrix.entry.kind == 'perf'
+        if: matrix.entry.kind == 'journeys'
         run: pnpm --filter @cairn/web build
       - name: UI smoothness gate (replayed Coordinator turns, budgets in apps/web/perf/budgets.json)
         if: matrix.entry.kind == 'perf'
