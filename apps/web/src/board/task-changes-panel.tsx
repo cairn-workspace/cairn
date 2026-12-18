@@ -147,7 +147,10 @@ interface ResolvedFileItem {
 }
 
 function receiptOf(view: TaskShipView) {
-  return view.state === 'ready' || view.state === 'shipping' || view.state === 'stuck'
+  return view.state === 'ready' ||
+    view.state === 'queued' ||
+    view.state === 'shipping' ||
+    view.state === 'stuck'
     ? view.receipt
     : null;
 }
@@ -216,6 +219,10 @@ function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): strin
   switch (view.state) {
     case 'ready':
       return fileCount > 0 ? t('{count} 个改动文件 · 待合并', { count: fileCount }) : t('待合并');
+    case 'queued':
+      return view.ahead > 0
+        ? t('排队合并，前面还有 {count} 个', { count: view.ahead })
+        : t('排队合并');
     case 'shipping':
       return view.target ? t('正在合并到 {target}', { target: view.target }) : t('正在合并');
     case 'shipped': {
@@ -244,11 +251,13 @@ export function TaskChangesToggle({ view, open, onToggle }: TaskChangesTogglePro
       ? 'bg-destructive'
       : view.state === 'shipping'
         ? 'bg-running animate-pulse'
-        : view.state === 'ready'
-          ? 'bg-(--waiting-ink)'
-          : view.state === 'shipped'
-            ? 'bg-(--diff-add-fg)'
-            : null;
+        : view.state === 'queued'
+          ? 'bg-content-secondary'
+          : view.state === 'ready'
+            ? 'bg-(--waiting-ink)'
+            : view.state === 'shipped'
+              ? 'bg-(--diff-add-fg)'
+              : null;
 
   return (
     <Tooltip>

@@ -4,6 +4,7 @@ import {
   RESEARCH_STUCK_SOURCE_KIND,
   type RetryReasonCode,
   type RouteOverride,
+  type TaskShip,
   type TodoExecution,
   type TodoRetryState,
   type TodoWaitingOn,
@@ -29,6 +30,14 @@ interface GlanceSource {
   missingCommand?: string | null;
   retry?: TodoRetryState | null;
   waitingOn?: TodoWaitingOn | null;
+  ship?: TaskShip | null;
+}
+
+function mergeOf(todo: GlanceSource): TodoGlance['merge'] {
+  if (todo.phase !== 'waiting_merge') return undefined;
+  if (todo.ship?.state === 'shipping') return { state: 'merging' };
+  if (todo.ship?.state === 'queued') return { state: 'queued', ahead: todo.ship.ahead ?? 0 };
+  return undefined;
 }
 
 function executionOf(todo: GlanceSource): TodoExecution | undefined {
@@ -46,6 +55,7 @@ function executionOf(todo: GlanceSource): TodoExecution | undefined {
 
 export function todoGlanceOf(todo: GlanceSource): TodoGlance {
   const execution = executionOf(todo);
+  const merge = mergeOf(todo);
   return {
     phase: todo.phase as TodoGlance['phase'],
     ...(todo.phaseAt !== undefined ? { phaseAt: todo.phaseAt } : {}),
@@ -59,6 +69,7 @@ export function todoGlanceOf(todo: GlanceSource): TodoGlance {
     ...(execution !== undefined ? { execution } : {}),
     ...(todo.phase === 'failed' ? { failureCause: failureCauseCopy(todo) } : {}),
     ...(todo.waitingOn != null ? { waitingOn: todo.waitingOn } : {}),
+    ...(merge !== undefined ? { merge } : {}),
   };
 }
 

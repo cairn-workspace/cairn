@@ -11638,6 +11638,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "ahead": {
+                      "maximum": 1000,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
                     "at": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
@@ -11664,6 +11669,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     },
                     "state": {
                       "enum": [
+                        "queued",
                         "shipping",
                         "shipped",
                         "failed",
@@ -21869,6 +21875,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "ahead": {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer",
+            },
             "at": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -21895,6 +21906,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             },
             "state": {
               "enum": [
+                "queued",
                 "shipping",
                 "shipped",
                 "failed",

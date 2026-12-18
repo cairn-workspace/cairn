@@ -30,6 +30,18 @@ export function mergeConflictPhrase(
   }
 }
 
+export function mergeQueuePhrase(todo: TodoRecord): {
+  key: string;
+  params?: Record<string, string | number>;
+} | null {
+  if (todo.ship?.state === 'shipping') return { key: '正在合并' };
+  if (todo.ship?.state !== 'queued') return null;
+  const ahead = todo.ship.ahead ?? 0;
+  return ahead > 0
+    ? { key: '排队合并，前面还有 {count} 个', params: { count: ahead } }
+    : { key: '排队合并' };
+}
+
 export type ThreadStatus = 'running' | 'needs-you' | 'failed' | 'done' | 'idle';
 
 export function threadStatus(todo: TodoRecord): ThreadStatus {
@@ -159,6 +171,12 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'waiting_merge':
+      if (todo.ship?.state === 'queued') {
+        return { state: STATUS_WORDS.running, reason: '排队合并' };
+      }
+      if (todo.ship?.state === 'shipping') {
+        return { state: STATUS_WORDS.running, reason: '正在合并' };
+      }
       if (todo.mergeConflict?.state === 'stuck') {
         return { state: STATUS_WORDS.waitingMerge, reason: '接不上最新主干' };
       }

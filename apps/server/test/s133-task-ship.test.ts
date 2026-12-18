@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION, SYSTEM_INPUT } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
@@ -2196,11 +2196,12 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
-  it('Coordinator ship_task reopens linked todo to building even when runner is offline (queued_offline)', async () => {
+  it('Coordinator ship_task with the runner offline waits in line and merges when the runner is back', async () => {
     const srv = bootServer();
     const { chiefThread, oarSessionFollowup } = await import('../src/db/schema.js');
     const { ensureChief } = await import('../src/services/chief-store.js');
     const { machineId, unsubscribe } = seedMachine(srv, 'mach_coord_ship_offline');
+    let reconnect = () => {};
     try {
       const at = nowMs();
       const chiefRow = ensureChief({ db: srv.db, hub: srv.hub, user: srv.user }, srv.team.id);
@@ -2237,24 +2238,28 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_offline',
-      })) as { ok: boolean; shipId: string; sessionId: string };
+      })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
 
-      expect(res.ok).toBe(true);
-      const queued = srv.db
-        .select()
-        .from(oarSessionFollowup)
-        .where(eq(oarSessionFollowup.clientMessageId, `ship-${res.shipId}`))
-        .get();
-      expect(queued?.state).toBe('queued_offline');
+      expect(res).toMatchObject({ ok: true, queued: true });
+      const shipTurn = () =>
+        srv.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(eq(oarSessionFollowup.clientMessageId, `ship-${res.shipId}`))
+          .get();
+      expect(shipTurn()).toBeUndefined();
+      const phase = () =>
+        srv.db.select().from(todo).where(eq(todo.id, 'todo_coord_ship_offline')).get()?.phase;
+      expect(phase()).toBe('done');
 
-      const todoAfterInvoke = srv.db
-        .select()
-        .from(todo)
-        .where(eq(todo.id, 'todo_coord_ship_offline'))
-        .get();
-      expect(todoAfterInvoke?.phase).toBe('building');
+      reconnect = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
+      const { advanceMergeQueues } = await import('../src/services/task-ship.js');
+      const { oarWorkerDispatchOf } = await import('../src/routes-oar-streams.js');
+      advanceMergeQueues(oarWorkerDispatchOf(srv.ctx));
+      await vi.waitFor(() => expect(shipTurn()).toBeDefined());
     } finally {
       unsubscribe();
+      reconnect();
     }
   });
 });

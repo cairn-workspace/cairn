@@ -46,7 +46,7 @@ import {
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
-import { continueMergeAfterCatchUp, endMerge } from './task-ship.js';
+import { advanceMergeQueueOfSession, continueMergeAfterCatchUp, endMerge } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
 import { handBackInstruction, parseWorkerNeedsOwner } from './worker-hand-back.js';
@@ -98,6 +98,11 @@ export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   dataDir?: string;
   wakeCoalesceMs?: number;
   dispatchDeps?: OarWorkerDispatchDeps;
+}
+
+function endMergeTurn(deps: OarWorkerTodoSyncDeps, sessionId: string): void {
+  endMerge(deps, sessionId);
+  if (deps.dispatchDeps !== undefined) advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
 }
 
 export type OarWorkerTerminalStatus =
@@ -844,7 +849,7 @@ async function syncOarWorkerTodoStatusInner(
         parseWorkerNeedsOwner(result) ?? (handBack?.scope === 'whole' ? handBack.reason : null);
       if (stuckReason !== null) {
         markMainCatchUpStuck(deps, sessionRow.id, stuckReason);
-        endMerge(deps, sessionRow.id);
+        endMergeTurn(deps, sessionRow.id);
       } else markMainCaughtUp(deps, sessionRow.id);
       const settled = settleCatchUpTurn(deps, currentRecord, threadId);
       const dispatchDeps = deps.dispatchDeps;
@@ -914,7 +919,7 @@ async function syncOarWorkerTodoStatusInner(
 
   if (status === 'disposed') {
     clearMainCatchUp(deps, sessionRow.id);
-    if (catchingUp) endMerge(deps, sessionRow.id);
+    if (catchingUp) endMergeTurn(deps, sessionRow.id);
     if (canTransitionPhase(record.phase, 'stopped')) {
       setTodoPhase(
         deps,
@@ -945,7 +950,7 @@ async function syncOarWorkerTodoStatusInner(
       : failureTextOf(records, sessionRow.id, targetEpoch);
   if (catchingUp) {
     markMainCatchUpStuck(deps, sessionRow.id, failure?.trim() || `the catch-up turn ${status}`);
-    endMerge(deps, sessionRow.id);
+    endMergeTurn(deps, sessionRow.id);
     return settleCatchUpTurn(deps, currentRecord, threadId);
   }
   return settleWorkerFailed(deps, {

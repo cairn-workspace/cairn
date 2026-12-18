@@ -17,7 +17,7 @@ import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
-import { mergeConflictPhrase, oneLine, threadCopy } from './thread-copy.js';
+import { mergeConflictPhrase, mergeQueuePhrase, oneLine, threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
 
@@ -198,6 +198,7 @@ export function taskRowCopy(
         todo.quotaWait == null &&
         todo.waitingOn?.on !== 'quota';
       const handingBack = todo.mergeConflict?.state === 'handing_back';
+      const queued = mergeQueuePhrase(todo);
       const what: Phrase =
         dead.length > 0
           ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
@@ -214,17 +215,22 @@ export function taskRowCopy(
                   )
                 : todo.waitingOn?.on === 'quota'
                   ? { key: threadCopy(todo).reason }
-                  : handingBack
-                    ? { key: '正在接上最新主干' }
-                    : todo.owner === 'coordinator'
-                      ? { key: 'Coordinator 在跟进' }
-                      : todo.phase === 'failed'
-                        ? todo.missingCommand != null && todo.missingCommand !== ''
-                          ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                          : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                        : todo.phase === 'todo'
-                          ? { key: '正在启动' }
-                          : { key: threadCopy(todo).reason };
+                  : queued !== null
+                    ? queued
+                    : handingBack
+                      ? { key: '正在接上最新主干' }
+                      : todo.owner === 'coordinator'
+                        ? { key: 'Coordinator 在跟进' }
+                        : todo.phase === 'failed'
+                          ? todo.missingCommand != null && todo.missingCommand !== ''
+                            ? {
+                                key: '缺少命令 {command}',
+                                params: { command: todo.missingCommand },
+                              }
+                            : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                          : todo.phase === 'todo'
+                            ? { key: '正在启动' }
+                            : { key: threadCopy(todo).reason };
       return {
         ...base,
         waiting: base.waiting || dead.length > 0,
@@ -307,6 +313,7 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
     case 'working':
       return entry.todo.quotaWait != null ||
         entry.todo.waitingOn?.on === 'quota' ||
+        entry.todo.ship?.state === 'queued' ||
         isWaitingToRetry(entry.todo)
         ? 'queued'
         : 'ring';

@@ -24,6 +24,13 @@ import {
   mergeTargetOf,
   testMerge,
 } from './main-catch-up.js';
+import {
+  aheadInMergeQueue,
+  inLine,
+  isMerging,
+  type MergeQueueEntry,
+  mergeQueueEntries,
+} from './merge-queue.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { type OarWorkerDispatchDeps, relayOarWorkerInput } from './oar-worker-dispatch.js';
 import { toTodoRecord } from './todo-read.js';
@@ -215,6 +222,7 @@ type ShipPlan = {
   prompt: string;
   shipSpec: OarWorkerShipSpec;
   targetBranch: string;
+  projectId: string;
 };
 
 function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: string): ShipPlan {
@@ -274,42 +282,52 @@ function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: stri
     taskBranch: receipt.branch || `cairn/task-${sessionId}`,
     baseBranch: targetBranch,
   });
-  return { prompt, shipSpec: { shipId, targetBranch, customInstruction }, targetBranch };
+  return {
+    prompt,
+    shipSpec: { shipId, targetBranch, customInstruction },
+    targetBranch,
+    projectId: projectRow.id,
+  };
+}
+
+function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: string): boolean {
+  if (RUNNING_STATUSES.has(status)) return true;
+  return (
+    deps.db
+      .select({ id: oarSessionFollowup.id })
+      .from(oarSessionFollowup)
+      .where(
+        and(
+          eq(oarSessionFollowup.sessionId, sessionId),
+          inArray(oarSessionFollowup.state, ['relayed', 'resuming']),
+        ),
+      )
+      .get() !== undefined
+  );
 }
 
 export async function startOarSessionShip(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-): Promise<{ shipId: string }> {
+): Promise<{ shipId: string; queued: boolean; ahead: number }> {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
   }
-  if (row.ship?.state === 'shipping') {
+  if (isMerging(row.ship)) {
     throwShipConflict('already-shipping', 'This task is already shipping.');
   }
-
-  const inflightFollowups = deps.db
-    .select({ id: oarSessionFollowup.id })
-    .from(oarSessionFollowup)
-    .where(
-      and(
-        eq(oarSessionFollowup.sessionId, sessionId),
-        inArray(oarSessionFollowup.state, ['relayed', 'resuming']),
-      ),
-    )
-    .all();
-  if (RUNNING_STATUSES.has(row.status) || inflightFollowups.length > 0) {
+  if (sessionIsBusy(deps, sessionId, row.status)) {
     throwShipConflict('session-running', 'Wait for the current turn to finish before shipping.');
   }
 
   const shipId = `ship_${newRecordId()}`;
-  const { shipSpec, targetBranch } = shipPlanOf(deps, sessionId, shipId);
+  const { shipSpec, targetBranch, projectId } = shipPlanOf(deps, sessionId, shipId);
   const at = nowMs();
   deps.db
     .update(session)
     .set({
-      ship: taskShipSchema.parse({ state: 'shipping', target: targetBranch, at }),
+      ship: taskShipSchema.parse({ state: 'queued', target: targetBranch, at }),
       updatedAt: at,
     })
     .where(eq(session.id, sessionId))
@@ -319,18 +337,83 @@ export async function startOarSessionShip(
     pendingShip: { ...shipSpec, startedAt: at },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
-
-  beginMerge(deps, sessionId, row.ship ?? null).catch((error: unknown) => {
-    deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
-  });
-  return { shipId };
+  advanceMergeQueue(deps, projectId);
+  const entries = mergeQueueEntries(deps.db, deps.teamId, projectId);
+  const ahead = aheadInMergeQueue(entries, sessionId);
+  return { shipId, queued: ahead !== null, ahead: ahead ?? 0 };
 }
 
-async function beginMerge(
-  deps: OarWorkerDispatchDeps,
-  sessionId: string,
-  shipBefore: TaskShip | null,
-): Promise<void> {
+export function advanceMergeQueues(deps: OarWorkerDispatchDeps): void {
+  const projectIds = new Set(
+    mergeQueueEntries(deps.db, deps.teamId)
+      .filter((entry) => entry.ship.state === 'queued')
+      .map((entry) => entry.projectId),
+  );
+  for (const projectId of projectIds) advanceMergeQueue(deps, projectId);
+}
+
+export function advanceMergeQueueOfSession(deps: OarWorkerDispatchDeps, sessionId: string): void {
+  const projectId = deps.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
+    .get()?.projectId;
+  if (projectId != null) advanceMergeQueue(deps, projectId);
+}
+
+function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void {
+  const entries = mergeQueueEntries(deps.db, deps.teamId, projectId);
+  const connected = (entry: MergeQueueEntry) =>
+    entry.machineId !== null && deps.machineHub.isConnected(entry.machineId);
+  const waiting: MergeQueueEntry[] = [];
+  for (const entry of entries) {
+    if (entry.ship.state !== 'queued') continue;
+    if (!inLine(entry) || sessionIsBusy(deps, entry.sessionId, entry.status)) {
+      endMerge(deps, entry.sessionId);
+    } else waiting.push(entry);
+  }
+  const holding = new Set(
+    entries
+      .filter(
+        (entry) =>
+          entry.ship.state === 'shipping' && entry.status !== 'rate_limited' && connected(entry),
+      )
+      .map((entry) => entry.target),
+  );
+  const started = new Set<string>();
+  for (const entry of waiting) {
+    if (!connected(entry)) continue;
+    if (holding.has(entry.target) || started.has(entry.target)) continue;
+    if (startQueueTurn(deps, entry.sessionId)) started.add(entry.target);
+  }
+}
+
+function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean {
+  const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
+  let targetBranch: string;
+  try {
+    if (pending == null) throw new Error('no pending ship');
+    targetBranch = shipPlanOf(deps, sessionId, pending.shipId).targetBranch;
+  } catch {
+    endMerge(deps, sessionId);
+    return false;
+  }
+  deps.db
+    .update(session)
+    .set({
+      ship: taskShipSchema.parse({ state: 'shipping', target: targetBranch, at: nowMs() }),
+      updatedAt: nowMs(),
+    })
+    .where(eq(session.id, sessionId))
+    .run();
+  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+  beginMerge(deps, sessionId).catch((error: unknown) => {
+    deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
+  });
+  return true;
+}
+
+async function beginMerge(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
   if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
   const target = mergeTargetOf(deps, sessionId);
   const tested = target === null ? null : await testMerge(deps, target);
@@ -338,7 +421,7 @@ async function beginMerge(
     await handBackForMainCatchUp(deps, target, tested.conflict);
     return;
   }
-  await relayShipTurn(deps, sessionId, shipBefore);
+  await relayShipTurn(deps, sessionId);
 }
 
 export function endMerge(
@@ -354,11 +437,7 @@ export function endMerge(
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 }
 
-async function relayShipTurn(
-  deps: OarWorkerDispatchDeps,
-  sessionId: string,
-  shipBefore: TaskShip | null,
-): Promise<void> {
+async function relayShipTurn(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
   const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
   if (pending == null) return;
   try {
@@ -370,7 +449,8 @@ async function relayShipTurn(
       { origin: 'coordinator' },
     );
   } catch (error) {
-    endMerge(deps, sessionId, shipBefore);
+    endMerge(deps, sessionId);
+    advanceMergeQueueOfSession(deps, sessionId);
     throw error;
   }
 }
@@ -390,6 +470,7 @@ export async function continueMergeAfterCatchUp(
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
     endMerge(deps, sessionId);
+    advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
     return;
   }
   if (tested.kind === 'conflict') {
@@ -397,7 +478,7 @@ export async function continueMergeAfterCatchUp(
     return;
   }
   clearMainCatchUp(deps, sessionId);
-  await relayShipTurn(deps.dispatchDeps, sessionId, null);
+  await relayShipTurn(deps.dispatchDeps, sessionId);
 }
 
 export function endMergeStoppedByOwner(

@@ -62,6 +62,9 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   if (settled?.state === 'shipping') {
     return { landed: false, text: `正在合并到 ${settled.target ?? base}，尚未完成` };
   }
+  if (settled?.state === 'queued') {
+    return { landed: false, text: `排队合并到 ${settled.target ?? base}，尚未开始` };
+  }
   if (settled?.state === 'failed') {
     const tail = input.hasChanges ? `；${unmergedTail}` : '';
     return { landed: false, text: `合并失败${reason}${tail}` };

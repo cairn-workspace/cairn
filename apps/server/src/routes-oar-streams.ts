@@ -158,6 +158,7 @@ import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js
 import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
 import {
+  advanceMergeQueueOfSession,
   endMergeStoppedByOwner,
   settleOarSessionShipIfPending,
   startOarSessionShip,
@@ -1549,6 +1550,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               ? 'disposed'
               : updated.status,
       });
+      if (settledShip !== null) advanceMergeQueueOfSession(oarWorkerDispatchOf(ctx), updated.id);
       if (settledShip?.state === 'shipped' && updated.projectId !== null) {
         testWaitingTasksOfProject(oarWorkerDispatchOf(ctx), updated.projectId);
       }
@@ -2322,6 +2324,7 @@ export async function stopOarSessionByOwner(
       sessionId,
       row.runEpoch,
     );
+    advanceMergeQueueOfSession(oarWorkerDispatchOf(ctx), sessionId);
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };

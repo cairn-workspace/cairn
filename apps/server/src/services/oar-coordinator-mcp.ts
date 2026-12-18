@@ -1760,18 +1760,24 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const targetSessionId = str(args, 'sessionId');
         if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
         const result = await startOarSessionShip(dispatchDeps, targetSessionId);
-        reopenSteeredTodo(targetSessionId);
+        if (!result.queued) reopenSteeredTodo(targetSessionId);
         restoreChiefWatchForWorkerSession(
           { db: deps.db },
           { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
         );
         const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId);
+        const taskRef = linkedTask?.link ?? `worker session ${targetSessionId}`;
         return {
           ok: true,
           shipId: result.shipId,
           sessionId: targetSessionId,
+          queued: result.queued,
           ...(linkedTask ?? {}),
-          summary: `Started ship/merge turn (${result.shipId}) for ${linkedTask?.link ?? `worker session ${targetSessionId}`}; end your turn to wait for completion.`,
+          summary: result.queued
+            ? result.ahead > 0
+              ? `Queued ${taskRef} to merge after ${result.ahead} task(s) of the same project ahead of it; its merge turn starts by itself when they finish. End your turn to wait.`
+              : `Queued ${taskRef} to merge; its merge turn starts by itself when its runner is back online. End your turn to wait.`
+            : `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
         };
       },
     },

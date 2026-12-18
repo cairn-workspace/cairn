@@ -41,6 +41,7 @@ export type MergeTarget = {
   baseBranch: string;
   source: WorkspaceTestMergeSource;
   shipping: boolean;
+  queued: boolean;
   mergeConflict: SessionMergeConflict | null;
 };
 
@@ -93,6 +94,7 @@ export function mergeTargetOf(deps: TestMergeDeps, sessionId: string): MergeTarg
     baseBranch: row.baseBranch?.trim() || 'main',
     source,
     shipping: row.ship?.state === 'shipping',
+    queued: row.ship?.state === 'queued',
     mergeConflict: row.mergeConflict,
   };
 }
@@ -175,6 +177,7 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
   if (
     target === null ||
     target.shipping ||
+    target.queued ||
     target.mergeConflict?.state === 'handing_back' ||
     target.mergeConflict?.state === 'stuck' ||
     deps.testMergeHub?.isConnected(target.machineId) !== true

@@ -378,6 +378,8 @@ function PanelTaskRow({
     (entry.section === 'working' &&
       (entry.todo.retry != null ||
         entry.todo.quotaWait != null ||
+        entry.todo.ship?.state === 'queued' ||
+        entry.todo.ship?.state === 'shipping' ||
         entry.todo.mergeConflict?.state === 'handing_back'));
   const question = entry.question;
   const glance = todoGlanceOf(entry.todo);

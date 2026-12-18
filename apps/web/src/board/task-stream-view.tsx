@@ -43,6 +43,8 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
   switch (view.state) {
     case 'ready':
       return `ready:${view.receipt.files.join(',')}:${view.target ?? ''}:${view.custom ? '1' : '0'}:${runFlag}`;
+    case 'queued':
+      return `queued:${view.receipt?.files.join(',') ?? ''}:${view.target ?? ''}:${view.ahead}:${runFlag}`;
     case 'shipping':
       return `shipping:${view.receipt?.files.join(',') ?? ''}:${view.target ?? ''}:${runFlag}`;
     case 'shipped':
@@ -98,6 +100,9 @@ export function headStatusOf(
   const catchingUp = todo.mergeConflict?.state === 'handing_back';
   if ((todo.ship?.state === 'shipping' && !catchingUp) || changesShipping) {
     return { tone: 'running', label: '合并中' };
+  }
+  if (todo.ship?.state === 'queued' && todo.waitingOn?.on !== 'machine') {
+    return { tone: 'idle', label: '排队合并' };
   }
   const ended = (end: TodoRecord['phase']) => {
     const { tone, word } = taskStatus(end);

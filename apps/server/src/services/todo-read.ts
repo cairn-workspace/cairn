@@ -50,6 +50,13 @@ import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { machineRowDisplayName } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
+  aheadInMergeQueue,
+  isMerging,
+  type MergeQueueEntry,
+  mergeQueueEntries,
+  waitsInMergeQueue,
+} from './merge-queue.js';
+import {
   type OarStreamTailSummary,
   type OarWaitSignal,
   oarFailureReasonOf,
@@ -407,6 +414,10 @@ function todoRelations(
       }
     }
   }
+  const mergeQueues = new Map<string, MergeQueueEntry[]>();
+  if ([...sessionShips.values()].some((ship) => ship.state === 'queued')) {
+    for (const teamId of teamIds) mergeQueues.set(teamId, mergeQueueEntries(db, teamId));
+  }
   const quotaSessionIds = rows.flatMap((row) =>
     row.archivedAt === null &&
     !TERMINAL_QUOTA_PHASES.has(row.phase) &&
@@ -423,24 +434,17 @@ function todoRelations(
   const missingMachineIds: string[] = [];
   const seenNeededMachines = new Set<string>();
   for (const row of rows) {
-    if (
-      row.archivedAt !== null ||
-      !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
-      row.latestBuildId === null
-    ) {
-      continue;
-    }
+    if (row.latestBuildId === null) continue;
     const workerSession = workerSessionsById.get(row.latestBuildId);
-    if (
-      workerSession === undefined ||
-      workerSession.machineId === null ||
-      (workerSession.status !== 'opening' &&
-        workerSession.status !== 'active' &&
-        workerSession.status !== 'parked_offline' &&
-        workerSession.mergeConflict?.state !== 'handing_back')
-    ) {
-      continue;
-    }
+    if (workerSession === undefined || workerSession.machineId === null) continue;
+    const runningOrCatchingUp =
+      row.archivedAt === null &&
+      (IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) &&
+      (workerSession.status === 'opening' ||
+        workerSession.status === 'active' ||
+        workerSession.status === 'parked_offline' ||
+        workerSession.mergeConflict?.state === 'handing_back');
+    if (!runningOrCatchingUp && !queuedToMerge(row, workerSession.ship)) continue;
     const mid = workerSession.machineId;
     if (seenNeededMachines.has(mid)) continue;
     seenNeededMachines.add(mid);
@@ -511,7 +515,7 @@ function todoRelations(
           : undefined,
       ship:
         row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-          ? sessionShips.get(row.latestBuildId)
+          ? projectedShip(row, sessionShips.get(row.latestBuildId), mergeQueues.get(row.teamId))
           : undefined,
       execution: todoExecutionOf(
         row,
@@ -549,6 +553,24 @@ function inProgressOarStatusOf(
   machineRow: typeof machine.$inferSelect | undefined,
   quotaWait: QuotaWait | null,
 ): { waitingOn: TodoWaitingOn | undefined; lastProgressAt: number | undefined } {
+  if (queuedToMerge(row, sessionRow?.ship) && sessionRow?.machineId != null) {
+    const offline =
+      machineRow === undefined || machineRow.retiredAt !== null || machineRow.online !== true;
+    return {
+      waitingOn: offline
+        ? {
+            on: 'machine',
+            retryAt: null,
+            ...(machineRow !== undefined
+              ? {
+                  waitingFor: { machineId: machineRow.id, name: machineRowDisplayName(machineRow) },
+                }
+              : {}),
+          }
+        : undefined,
+      lastProgressAt: undefined,
+    };
+  }
   if (
     row.archivedAt !== null ||
     !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
@@ -599,6 +621,30 @@ function inProgressOarStatusOf(
   return { waitingOn: undefined, lastProgressAt };
 }
 
+function queuedToMerge(row: TodoRow, ship: TaskShip | null | undefined): boolean {
+  return ship?.state === 'queued' && waitsInMergeQueue(row.phase, row.archivedAt !== null);
+}
+
+function mergingOrQueued(row: TodoRow, ship: TaskShip | null | undefined): boolean {
+  return (
+    ship !== null &&
+    ship !== undefined &&
+    isMerging(ship) &&
+    waitsInMergeQueue(row.phase, row.archivedAt !== null)
+  );
+}
+
+function projectedShip(
+  row: TodoRow,
+  ship: TaskShip | undefined,
+  queue: readonly MergeQueueEntry[] | undefined,
+): TaskShip | undefined {
+  if (ship?.state !== 'queued') return ship;
+  if (!queuedToMerge(row, ship) || row.latestBuildId === null) return undefined;
+  const ahead = queue === undefined ? null : aheadInMergeQueue(queue, row.latestBuildId);
+  return ahead === null || ahead === 0 ? ship : { ...ship, ahead };
+}
+
 function taskMergeConflictOf(
   row: TodoRow,
   sessionRow: SessionRow | undefined,
@@ -614,7 +660,7 @@ function taskMergeConflictOf(
   if (
     conflict.state === 'conflict' &&
     row.phase === 'waiting_merge' &&
-    sessionRow?.ship?.state !== 'shipping'
+    !isMerging(sessionRow?.ship)
   ) {
     return { mergeConflict: { state: 'conflict', files: conflict.files.slice(0, 200) } };
   }
@@ -692,7 +738,9 @@ function todoRecordOf(
     sourceRef: row.sourceRef,
     output: row.output,
     owner: ownership?.owner ?? null,
-    section: sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
+    section: mergingOrQueued(row, ship)
+      ? 'working'
+      : sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,
     ...(retry !== null ? { retry } : {}),

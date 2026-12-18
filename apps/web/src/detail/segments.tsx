@@ -88,6 +88,7 @@ export interface TodoGlance {
   execution?: TodoExecution;
   failureCause?: string;
   waitingOn?: TodoWaitingOn;
+  merge?: { state: 'merging' } | { state: 'queued'; ahead: number };
 }
 
 export const TodoGlanceContext = createContext<ReadonlyMap<string, TodoGlance> | null>(null);
@@ -325,22 +326,38 @@ export function TaskWord({
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
+  const merge = glance?.merge;
+  const chipPhase: Phase | undefined =
+    merge === undefined ? displayPhase : merge.state === 'merging' ? 'building' : 'queued';
+  const chipWord =
+    chipPhase === undefined
+      ? null
+      : t(
+          merge === undefined
+            ? taskStatus(chipPhase).word
+            : merge.state === 'merging'
+              ? '合并中'
+              : '排队合并',
+        );
   const waitNotice =
     startsAfter ??
     (glance?.waitingOn?.on === 'machine'
       ? t('等待执行机上线')
       : glance?.waitingOn?.on === 'quota'
         ? t('等待额度恢复')
-        : null);
+        : merge?.state === 'queued' && merge.ahead > 0
+          ? t('排队合并，前面还有 {count} 个', { count: merge.ahead })
+          : null);
   const lines = [
     label,
-    displayPhase === undefined ? null : t(taskStatus(displayPhase).word),
+    chipWord,
     execSummary,
     displayPhase === 'failed' && glance?.failureCause !== undefined
       ? t(glance.failureCause)
       : waitNotice,
   ].filter((line): line is string => line !== null);
-  const showInlineStatus = displayPhase !== undefined && INLINE_STATUS_PHASES.has(displayPhase);
+  const showInlineStatus =
+    chipPhase !== undefined && (merge !== undefined || INLINE_STATUS_PHASES.has(chipPhase));
   return (
     <TaskHoverCard
       side="top"
@@ -377,23 +394,16 @@ export function TaskWord({
         />
       }
     >
-      {displayPhase !== undefined && (
-        <TaskGlyph
-          phase={displayPhase}
-          label={t(taskStatus(displayPhase).word)}
-          className="shrink-0"
-        />
+      {chipPhase !== undefined && chipWord !== null && (
+        <TaskGlyph phase={chipPhase} label={chipWord} className="shrink-0" />
       )}
       <span className="min-w-0 truncate">{label}</span>
       {showInlineStatus && (
         <span
           data-slot="task-mention-status"
-          className={cn(
-            'shrink-0 text-caption font-normal select-none',
-            taskStatusInk(displayPhase),
-          )}
+          className={cn('shrink-0 text-caption font-normal select-none', taskStatusInk(chipPhase))}
         >
-          {t(taskStatus(displayPhase).word)}
+          {chipWord}
         </span>
       )}
       {unread && (

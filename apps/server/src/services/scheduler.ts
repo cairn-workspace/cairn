@@ -61,7 +61,6 @@ import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from './push.js';
 import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
 import { sweepOfflineRunners } from './runner-offline.js';
-
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   assertWorkerScheduleInterval,
@@ -83,6 +82,7 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import { advanceMergeQueues } from './task-ship.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
 
@@ -617,7 +617,10 @@ export function createScheduler(
     }
     sweepZombieQueuedTodos(deps, now);
     const oarWorkers = deps.oarWorkers?.();
-    if (oarWorkers !== undefined) sweepWaitingTaskTests(oarWorkers, now);
+    if (oarWorkers !== undefined) {
+      advanceMergeQueues(oarWorkers);
+      sweepWaitingTaskTests(oarWorkers, now);
+    }
     retireSupersededWorkerSessions(deps);
     if (!quotaWaitsSweeping) {
       quotaWaitsSweeping = true;

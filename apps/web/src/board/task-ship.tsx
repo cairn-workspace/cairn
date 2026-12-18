@@ -14,6 +14,7 @@ export type TaskShipView =
       custom: boolean;
       conflictFiles?: readonly string[];
     }
+  | { state: 'queued'; receipt: GitReceipt | null; target: string | null; ahead: number }
   | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
   | { state: 'shipped'; target: string | null; headSha: string | null }
   | { state: 'pull-request'; prUrl: string; reason: string | null }
@@ -81,6 +82,13 @@ export function taskShipView(input: {
       reason: conflict.reason,
     };
   const custom = (project.shipInstruction ?? '').trim() !== '';
+  if (ship?.state === 'queued')
+    return {
+      state: 'queued',
+      receipt: latest?.receipt ?? null,
+      target: ship.target ?? null,
+      ahead: ship.ahead ?? 0,
+    };
   if (ship?.state === 'shipping')
     return {
       state: 'shipping',

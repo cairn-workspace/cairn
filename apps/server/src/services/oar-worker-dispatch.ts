@@ -74,6 +74,7 @@ import {
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { machineRowDisplayName } from './machine-display.js';
+import { leaveMergeQueue } from './merge-queue.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
@@ -4345,6 +4346,7 @@ export async function relayOarWorkerInput(
   if (origin === 'user' && row.mergeConflict?.state === 'stuck') {
     deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
   }
+  if (row.ship?.state === 'queued') leaveMergeQueue(deps, sessionId);
   if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
