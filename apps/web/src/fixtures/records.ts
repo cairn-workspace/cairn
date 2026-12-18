@@ -36,6 +36,7 @@ import {
   type SkillSourceStatus,
   type StepPromptOrigin,
   type StepQueueBlocked,
+  type TaskMergeConflict,
   type TaskRequest,
   type TaskShip,
   type ThinkingLevel,
@@ -122,6 +123,7 @@ export interface TodoRecord {
   execution?: TodoExecution;
   /** How 「合并」 went for this task's changes (s133). */
   ship?: TaskShip | null;
+  mergeConflict?: TaskMergeConflict | null;
 }
 
 export interface UsageCostContent {

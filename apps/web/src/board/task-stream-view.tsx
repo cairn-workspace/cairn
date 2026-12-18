@@ -50,6 +50,8 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
       return `pr:${view.prUrl}:${view.reason ?? ''}:${runFlag}`;
     case 'failed':
       return `failed:${view.target ?? ''}:${view.reason ?? ''}:${runFlag}`;
+    case 'conflict':
+      return `conflict:${view.phase}:${view.files.join(',')}:${view.reason ?? ''}:${runFlag}`;
   }
 }
 
@@ -87,13 +89,22 @@ export interface TaskStreamViewProps extends StreamDependencies {
 }
 
 function headStatusOf(
-  todo: Pick<TodoRecord, 'phase' | 'waitingOn'>,
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'mergeConflict'>,
   status: OarStreamBadgeStatus | null,
   shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   const { phase } = todo;
   if (shipping) {
     return { tone: 'running', label: '合并中' };
+  }
+  if (todo.mergeConflict?.state === 'handing_back') {
+    return { tone: 'running', label: '正在接上最新主干' };
+  }
+  if (todo.mergeConflict?.state === 'stuck') {
+    return { tone: 'failed', label: '接不上最新主干' };
+  }
+  if (todo.mergeConflict?.state === 'detected') {
+    return { tone: 'confirm', label: '和主干有冲突' };
   }
   const ended = (end: TodoRecord['phase']) => {
     const { tone, word } = taskStatus(end);
@@ -214,10 +225,15 @@ export function TaskStreamView({
   const renderChanges = useCallback(
     ({ summary, running }: { summary: StreamSummary | null; running: boolean }) => {
       if (sessionId === null) return null;
-      const view = taskShipView({ ship: todo.ship, project, latest: summary?.gitReceipt ?? null });
+      const view = taskShipView({
+        ship: todo.ship,
+        project,
+        latest: summary?.gitReceipt ?? null,
+        conflict: todo.mergeConflict,
+      });
       return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
     },
-    [project, sessionId, syncChangesState, todo.ship],
+    [project, sessionId, syncChangesState, todo.ship, todo.mergeConflict],
   );
   useEffect(() => {
     setChangesOpen(false);

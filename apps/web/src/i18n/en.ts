@@ -567,6 +567,21 @@ export const EN: Record<string, string> = {
   '代码改动已就绪，待合并到 {target}': 'Code changes ready to merge into {target}',
   '合并未能完成：{reason}': 'Merge did not complete: {reason}',
   '合并未能完成，可重试或继续调整': 'Merge did not complete. Retry or adjust',
+  '和主干有冲突，稍后自动接上最新主干':
+    'Conflicts with main. It will catch up with the latest main shortly',
+  正在接上最新主干: 'Catching up with the latest main',
+  '接不上最新主干：{reason}': 'Could not catch up with main: {reason}',
+  '接不上最新主干，需要你看': 'Could not catch up with main. Needs your look',
+  和主干有冲突: 'Conflicts with main',
+  接不上最新主干: 'Could not catch up with main',
+  重新接上主干: 'Catch up again',
+  '这个任务和主干改了同一处，稍后会自动交回给它，让它在最新主干上重做。':
+    'This task and main changed the same place. It will be handed back shortly to redo its change on the latest main.',
+  '它正在最新主干上重做这些改动，重新跑检查、重新截图，完成后回到待合并。':
+    'It is redoing these changes on the latest main, re-running checks and re-taking screenshots. It returns to waiting to merge when done.',
+  '{reason}。你可以在对话里告诉它怎么处理，或重新接一次。':
+    '{reason}. Tell it what to do in the conversation, or try again.',
+  它没能接上最新主干: 'It could not catch up with main',
   到任务里查看改动并合并: 'Open the task to review changes and merge',
   '任务已完成，发送消息即可继续': 'The task is done. Send a message to continue',
   '你停下了它，发送消息即可重新开始': 'You stopped it. Send a message to start it again',

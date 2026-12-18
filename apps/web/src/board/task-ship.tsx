@@ -1,11 +1,24 @@
-import type { GitReceipt, ProjectRecord, StreamSummary, TaskShip } from '@cairn/shared';
+import type {
+  GitReceipt,
+  ProjectRecord,
+  StreamSummary,
+  TaskMergeConflict,
+  TaskShip,
+} from '@cairn/shared';
 
 export type TaskShipView =
   | { state: 'ready'; receipt: GitReceipt; target: string | null; custom: boolean }
   | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
   | { state: 'shipped'; target: string | null; headSha: string | null }
   | { state: 'pull-request'; prUrl: string; reason: string | null }
-  | { state: 'failed'; target: string | null; reason: string | null; detail: string | null };
+  | { state: 'failed'; target: string | null; reason: string | null; detail: string | null }
+  | {
+      state: 'conflict';
+      phase: TaskMergeConflict['state'];
+      target: string | null;
+      files: readonly string[];
+      reason: string | null;
+    };
 
 type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch' | 'shipInstruction'>;
 
@@ -48,9 +61,18 @@ export function taskShipView(input: {
   ship: TaskShip | null | undefined;
   project: ShipProject | undefined;
   latest: StreamSummary['gitReceipt'];
+  conflict?: TaskMergeConflict | null | undefined;
 }): TaskShipView | null {
-  const { latest, project, ship } = input;
+  const { latest, project, ship, conflict } = input;
   if (project?.repoKind !== 'github' && project?.repoKind !== 'local') return null;
+  if (conflict != null)
+    return {
+      state: 'conflict',
+      phase: conflict.state,
+      target: project.baseBranch ?? null,
+      files: conflict.files,
+      reason: conflict.reason ?? null,
+    };
   const custom = (project.shipInstruction ?? '').trim() !== '';
   if (ship?.state === 'shipping')
     return {
