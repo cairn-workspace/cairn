@@ -1,11 +1,12 @@
 import type { ModelRef, StepActionOrigin } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
-import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
 import type { BuildDeps } from './build-core.js';
 import { restartFailedBuild } from './build-restart.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { findClientMessage } from './client-message.js';
+import { assertTodoWritable } from './project-writable.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import { assertPermanentRefusalCleared } from './retry-policy.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
@@ -31,7 +32,7 @@ export async function applyBuildStepAction(
   assertSplitProposalExecutable(row.errorMessage);
   const todoRecord = getTodo(deps, row.todoId);
   if (!todoRecord) throw new NotFoundError(`todo ${row.todoId}`);
-  if (todoRecord.archivedAt != null) throw taskArchived();
+  assertTodoWritable(deps.db, todoRecord);
   const actorName = actor ?? deps.user.displayName;
   if (origin === 'retry') assertAutomaticRetryAllowed(deps, row.todoId);
   else {
