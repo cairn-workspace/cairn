@@ -45,7 +45,7 @@ export function readRunState(gitDir) {
 }
 
 export function isRunAlive(state) {
-  if (!state || state.state !== 'running' || !Number.isInteger(state.pid)) return false;
+  if (state?.state !== 'running' || !Number.isInteger(state.pid)) return false;
   return processStart(state.pid) !== null && processStart(state.pid) === state.pidStart;
 }
 
