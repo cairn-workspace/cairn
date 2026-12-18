@@ -7,6 +7,13 @@ import { acquireSlot } from '../heavy-slots.mjs';
 import { formatOverlap, laneOverlaps } from './lane-overlap.mjs';
 import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
+import {
+  cancelRun,
+  describeRun,
+  formatRunStatus,
+  PREFLIGHT_CONTROL_HINT,
+  recordRunStart,
+} from './preflight-run-state.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
 import { pollRunToCompletion } from './run-poll.mjs';
 import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
@@ -438,6 +445,25 @@ export function readGhJson(args, { execFile = execFileSync } = {}) {
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const control = process.argv.slice(2);
+  if (control.length === 1 && (control[0] === '--status' || control[0] === '--cancel')) {
+    const controlGitDir = resolve(
+      execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-dir'], {
+        encoding: 'utf8',
+      }).trim(),
+    );
+    if (control[0] === '--status') {
+      console.log(formatRunStatus(describeRun(controlGitDir)));
+    } else {
+      const result = cancelRun(controlGitDir);
+      console.log(
+        result.cancelled
+          ? `[preflight] cancelled this worktree's run (${result.pids.length} processes stopped)`
+          : '[preflight] nothing running in this worktree',
+      );
+    }
+    process.exit(0);
+  }
   const parsed = parsePreflightArgs(process.argv.slice(2));
   if (!parsed.ok) {
     console.error(parsed.error);
@@ -467,6 +493,10 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       process.exit(1);
     }
     applyMechanicalFixes({ cwd: root });
+  }
+  if (!stampOnly) {
+    recordRunStart(gitDir);
+    console.log(PREFLIGHT_CONTROL_HINT);
   }
   const stamped = stampUnownedCommits({ lane, prefix: '[preflight]' });
   if (!stamped.ok) {
