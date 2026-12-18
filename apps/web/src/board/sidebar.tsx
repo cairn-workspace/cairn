@@ -784,7 +784,7 @@ export function BoardSidebar({
   baseParams.delete('chat');
   baseParams.delete(TASKS_TAB_PARAM);
   const plain = `?${baseParams}`;
-  const newProjectTarget = { pathname: '/app/project/new', search: plain };
+  const newProjectTarget = { pathname: '/app/project/new', search: coordinatorSearch(search) };
   const coordinatorTarget = { pathname: '/app', search: coordinatorSearch(search) };
   const allProjects = projects ?? CANON_PROJECTS;
   const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
