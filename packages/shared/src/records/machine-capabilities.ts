@@ -122,6 +122,21 @@ export const antigravityReportSchema = z
 export type AntigravityReport = z.infer<typeof antigravityReportSchema>;
 
 /** The per-machine ACP catalog: every agent configured in `<cairnHome>/acp.json`, probed. */
+export const acpAuthStateSchema = z.enum(['not_logged_in', 'keychain_locked', 'unknown']);
+export type AcpAuthState = z.infer<typeof acpAuthStateSchema>;
+
+export const acpAgentSourceSchema = z.enum(['config', 'auto']);
+export type AcpAgentSource = z.infer<typeof acpAgentSourceSchema>;
+
+export const acpReportedModelSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    name: z.string().min(1).max(256),
+    thinkingLevels: z.array(thinkingLevelSchema).max(THINKING_LEVELS.length).optional(),
+    thinkingDefault: thinkingLevelSchema.optional(),
+  })
+  .strict();
+
 export const acpReportSchema = z
   .object({
     agents: z
@@ -132,14 +147,9 @@ export const acpReportSchema = z
               id: z.string().min(1).max(100),
               name: z.string().min(1).max(200),
               status: z.literal('available'),
-              models: z
-                .array(
-                  z
-                    .object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) })
-                    .strict(),
-                )
-                .max(500)
-                .optional(),
+              source: acpAgentSourceSchema.optional(),
+              version: z.string().min(1).max(64).optional(),
+              models: z.array(acpReportedModelSchema).max(500).optional(),
             })
             .strict(),
           z
@@ -147,6 +157,9 @@ export const acpReportSchema = z
               id: z.string().min(1).max(100),
               name: z.string().min(1).max(200),
               status: z.literal('unavailable'),
+              source: acpAgentSourceSchema.optional(),
+              authState: acpAuthStateSchema.optional(),
+              version: z.string().min(1).max(64).optional(),
               error: z.string().min(1).max(500),
             })
             .strict(),
