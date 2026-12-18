@@ -56,7 +56,7 @@ import {
   SETTINGS_HREF,
   SETTINGS_SECTION_STORAGE_KEY,
   type SettingsSectionId,
-  settingsSectionRootTo,
+  settingsSectionTo,
   storedSettingsSection,
 } from './settings-href.js';
 import { SettingsVersionFooter } from './settings-version-footer.js';
@@ -503,7 +503,13 @@ export function SettingsDialog({
     return input === null || input.offsetParent === null ? null : input;
   }, []);
   useTypeToFocus(searchNow, layerAbove);
-  const hrefFor = (id: string): To => settingsSectionRootTo(id, search);
+  const sectionSearch = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (shownId !== undefined) sectionSearch.current.set(shownId, search);
+  }, [shownId, search]);
+  const sectionRootHref = (id: string): To => settingsSectionTo(id, search, '');
+  const hrefFor = (id: string): To =>
+    settingsSectionTo(id, search, id === shownId ? '' : (sectionSearch.current.get(id) ?? ''));
   const hasSectionSubView = (() => {
     const params = new URLSearchParams(search);
     return params.has('item') || params.has('tab');
@@ -721,7 +727,7 @@ export function SettingsDialog({
             >
               <nav aria-label={t('设置路径')} className="flex min-w-0 items-center gap-1.5 text-ui">
                 <Link
-                  to={hrefFor('account')}
+                  to={sectionRootHref('account')}
                   data-testid="settings-breadcrumb-root"
                   onClick={() => {
                     setMatchLabel(null);
@@ -749,7 +755,7 @@ export function SettingsDialog({
                       >
                         {hasSectionSubView ? (
                           <Link
-                            to={hrefFor(shown.id)}
+                            to={sectionRootHref(shown.id)}
                             onClick={() => {
                               setMatchLabel(null);
                               safeSetItem(SETTINGS_SECTION_STORAGE_KEY, shown.id);
@@ -766,7 +772,7 @@ export function SettingsDialog({
                     ) : (
                       <>
                         <Link
-                          to={hrefFor(shown.id)}
+                          to={sectionRootHref(shown.id)}
                           data-testid="settings-breadcrumb-section"
                           onClick={() => {
                             setMatchLabel(null);

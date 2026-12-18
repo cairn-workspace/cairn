@@ -90,7 +90,7 @@ test('the sidebar lists the Coordinator row and projects only, the needs-you cou
   await expect(coordinator).toBeVisible();
   await expect(coordinator.getByTestId('coordinator-count')).toHaveText('1');
   await expect(names(page)).toHaveText(['cairn']);
-  const rows = sidebar(page).locator('nav').getByRole('button');
+  const rows = sidebar(page).locator('nav button:not([data-testid="sidebar-project-menu"])');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toHaveAccessibleName('Coordinator');
   await expect(rows.nth(1)).toHaveAccessibleName(/^cairn/);

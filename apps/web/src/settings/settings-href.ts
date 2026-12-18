@@ -44,16 +44,20 @@ export function defaultSettingsHref(): string {
   return settingsHref(storedSettingsSection());
 }
 
-export function settingsSectionRootTo(
+const GLOBAL_PARAMS = ['scenario', 'sim'];
+
+export function settingsSectionTo(
   id: string,
-  search: string,
+  currentSearch: string,
+  sectionOwnSearch: string,
 ): { pathname: string; search: string } {
-  const cur = new URLSearchParams(search);
-  const kept = new URLSearchParams();
-  for (const key of ['scenario', 'sim']) {
+  const cur = new URLSearchParams(currentSearch);
+  const next = new URLSearchParams(sectionOwnSearch);
+  for (const key of GLOBAL_PARAMS) {
+    next.delete(key);
     const value = cur.get(key);
-    if (value !== null) kept.set(key, value);
+    if (value !== null) next.set(key, value);
   }
-  const qs = kept.toString();
+  const qs = next.toString();
   return { pathname: `${SETTINGS_HREF}/${id}`, search: qs === '' ? '' : `?${qs}` };
 }

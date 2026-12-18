@@ -321,12 +321,7 @@ test('a video fills the window at 1440 and 390, and its controls step aside whil
   await page.clock.runFor(IDLE);
   await expect(bar).toHaveCSS('opacity', '1');
 
-  // The focused control's tooltip takes the first Escape, the overlay the next.
-  const tip = page.locator('[data-slot="tooltip-content"]');
-  await expect(tip).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await expect(tip).toHaveCount(0);
-  await expect(box).toHaveCount(1);
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(trigger).toBeFocused();

@@ -7,12 +7,16 @@ function TooltipProvider({ delay = 500, ...props }: TooltipPrimitive.Provider.Pr
 
 // A tooltip is a hint, not a layer: Escape closes it and goes on to the dialog or lightbox it sits in, which Base UI
 // would otherwise stop at the tooltip so the first Escape never reached the layer underneath.
-function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+function Tooltip({
+  onOpenChange,
+  holdsEscape = false,
+  ...props
+}: TooltipPrimitive.Root.Props & { holdsEscape?: boolean }) {
   return (
     <TooltipPrimitive.Root
       data-slot="tooltip"
       onOpenChange={(open, details) => {
-        if (!open && details.reason === 'escape-key') details.allowPropagation();
+        if (!open && !holdsEscape && details.reason === 'escape-key') details.allowPropagation();
         onOpenChange?.(open, details);
       }}
       {...props}

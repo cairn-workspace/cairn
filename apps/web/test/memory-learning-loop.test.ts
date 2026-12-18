@@ -175,7 +175,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
     );
     expect(sidebarSrc).not.toContain('sidebar-coordinator-memory');
     expect(homeSrc).toContain('advanced-row-memory');
-    expect(homeSrc).toContain("searchParams.get('memories') === '1'");
+    expect(homeSrc).toContain('urlMemoryDetail(searchParams)');
 
     const panelHtml = renderWithQuery(
       qc,

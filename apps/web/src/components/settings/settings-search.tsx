@@ -149,9 +149,10 @@ export function SettingsSearch({
           onBlur={() => setOpen(false)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            if (event.key === 'Escape' && showPopover) {
+            if (event.key === 'Escape') {
               event.stopPropagation();
               close();
+              event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
               return;
             }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

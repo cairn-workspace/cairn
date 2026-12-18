@@ -10,6 +10,7 @@ export function InfoTip({ info, className }: { info: string; className?: string 
   const pinnedRef = useRef(false);
   return (
     <Tooltip
+      holdsEscape
       open={open}
       onOpenChange={(nextOpen, details) => {
         if (!nextOpen && pinnedRef.current && details.reason === 'trigger-hover') {

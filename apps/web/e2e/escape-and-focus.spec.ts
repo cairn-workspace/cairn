@@ -58,7 +58,7 @@ test('Escape in a filled field leaves the field first and closes the dialog next
   await expect(name).toHaveCount(0);
 });
 
-test('Escape in the settings search closes its results and keeps focus in the dialog', async ({ page }) => {
+test('Escape in the settings search closes its results and hands focus to the dialog', async ({ page }) => {
   await page.goto('/app/settings/skills?scenario=sidebar-ref');
   const search = page.getByRole('combobox', { name: '搜索设置' });
   await search.focus();
@@ -66,7 +66,7 @@ test('Escape in the settings search closes its results and keeps focus in the di
   await expect(search).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(search).toHaveAttribute('aria-expanded', 'false');
-  await expect(search).toBeFocused();
+  await expect(page.getByRole('dialog', { name: '设置' })).toBeFocused();
   await expect(page.getByTestId('settings-head')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('settings-head')).toHaveCount(0);
