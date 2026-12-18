@@ -8,6 +8,7 @@ import {
   findClientMessage,
   removedFromQueue,
 } from '../conversations/client-message.js';
+import { assertTodoWritable } from '../projects/project-writable.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import {
   markAsQueuedSend,
@@ -68,7 +69,7 @@ export async function queueTaskMessage(
     if (replay !== undefined) return replay;
   }
   if (!row && sessionRow === undefined) throw new HttpError(404, `conversation ${conversationId}`);
-  if (task?.archivedAt != null) throw taskArchived();
+  if (task) assertTodoWritable(deps.db, task);
   if (task?.phase === 'closed')
     throw new HttpError(409, 'Task cannot accept a queued message', TASK_CLOSED);
   if (!task) throw new HttpError(409, 'Task cannot accept a queued message');
