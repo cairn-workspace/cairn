@@ -614,8 +614,8 @@ export function VirtuosoStream({
 
   const settleReleaseRef = useRef(0);
   const armSettleRelease = useCallback(() => {
-    window.clearTimeout(settleReleaseRef.current);
-    settleReleaseRef.current = window.setTimeout(() => {
+    clearTimeout(settleReleaseRef.current);
+    settleReleaseRef.current = setTimeout(() => {
       const list = listElementRef.current;
       if (list === null || scrollParent === null || !pinBottomRef.current || !settledRef.current) {
         return;
@@ -631,7 +631,7 @@ export function VirtuosoStream({
     }, SETTLE_RELEASE_MS);
   }, [scrollParent, snapToBottom]);
 
-  useEffect(() => () => window.clearTimeout(settleReleaseRef.current), []);
+  useEffect(() => () => clearTimeout(settleReleaseRef.current), []);
 
   const alignAnchor = useCallback(() => {
     if (scrollParent === null || listElementRef.current === null) return;
