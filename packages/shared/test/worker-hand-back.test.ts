@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { parseWorkerHandBack, stripWorkerHandBackLines } from '../src/protocol/worker-hand-back.js';
+import {
+  parseWorkerHandBack,
+  stripWorkerHandBackLines,
+  withoutPartialHandBackLine,
+} from '../src/protocol/worker-hand-back.js';
 
 const ONE_LINE =
   'HAND_BACK: 超出职责范围 HAND_BACK_FOLLOW_UP: 在 billing 仓库加月度导出 HAND_BACK_SCOPE: whole';
@@ -40,5 +44,39 @@ describe('worker hand-back lines', () => {
     const fenced = '```\nHAND_BACK: 示例\n```';
     expect(stripWorkerHandBackLines(fenced)).toBe(fenced);
     expect(parseWorkerHandBack(fenced)).toBeNull();
+  });
+
+  test('holds back a trailing line that could still become a hand-back tag', () => {
+    for (const tail of [
+      'H',
+      'HAND_',
+      'HAND_BACK',
+      'HAND_BACK_SC',
+      'HAND_BACK_FOLLOW_UP',
+      '**HAND',
+      '- `HAND_BACK_S',
+      '> HAND',
+      '-',
+      '**',
+      '>',
+    ]) {
+      expect(withoutPartialHandBackLine(`已修好。\n${tail}`), tail).toBe('已修好。');
+    }
+    expect(withoutPartialHandBackLine('HAND_BACK_SC')).toBe('');
+  });
+
+  test('leaves a trailing line that cannot become a tag', () => {
+    for (const text of [
+      '',
+      '已修好。',
+      '已修好。\n',
+      '已修好。\n接着写',
+      '已修好。\nHAND_BACKS',
+      '已修好。\nhand',
+      '已修好。\n- 列表项',
+      '```\nHAND_',
+    ]) {
+      expect(withoutPartialHandBackLine(text), text).toBe(text);
+    }
   });
 });

@@ -122,7 +122,7 @@ const HAND_BACK_LABELS = ['HAND_BACK', 'HAND_BACK_FOLLOW_UP', 'HAND_BACK_SCOPE']
 export function withoutPartialHandBackLine(text: string): string {
   const lines = classifyFences(text);
   const last = lines.at(-1);
-  if (last === undefined || last.inFence) return text;
+  if (last?.inFence !== false) return text;
   const unwrapped = unwrapMarkdown(last.text);
   const couldBecomeLabel =
     last.text.trim() !== '' &&
