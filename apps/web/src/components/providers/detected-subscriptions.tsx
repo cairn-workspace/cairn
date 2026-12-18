@@ -20,11 +20,6 @@ export interface DetectedSubscription {
   active: boolean;
 }
 
-/**
- * Subscriptions already signed in on this team's runners, reported by the daemon through machine
- * capabilities. Unlike the desktop-file bridge this works on the web build and on every desktop
- * shell, so an existing Antigravity login is visible the moment the Add account picker opens.
- */
 export function useDetectedSubscriptions(): DetectedSubscription[] {
   const { hosts, query } = useAccountHosts();
   if (query.isPending || query.isError) return [];

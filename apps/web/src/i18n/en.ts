@@ -1733,6 +1733,7 @@ export const EN: Record<string, string> = {
   '移除失败，请重试。': 'Could not remove. Try again.',
   'API key': 'API key',
   订阅: 'Subscription',
+  已检测到的订阅: 'Detected subscriptions',
   实现: 'Implementation',
   评测: 'Eval',
   周: 'Week',
