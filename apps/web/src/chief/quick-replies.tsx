@@ -35,7 +35,7 @@ export function QuickReplies({
       .finally(() => setSendingIndex(null));
   };
   return (
-    <MessageScrollerItem className="pb-4">
+    <MessageScrollerItem className="pb-4 [content-visibility:visible]">
       <fieldset
         aria-label={t('建议回复')}
         data-testid="chief-quick-replies"

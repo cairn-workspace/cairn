@@ -727,8 +727,7 @@ describe('send flow flicker regressions', () => {
     });
 
     const shiftedDots = host.querySelector('[data-testid="typing-dots"]');
-    expect(shiftedDots).not.toBeNull();
-    expect(shiftedDots?.classList.contains('reply-enter')).toBe(false);
+    expect(shiftedDots).toBe(initialDots);
 
     const switchedThreadChief: ChiefContent = {
       ...initialChief,
