@@ -34,6 +34,7 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import { getTodo } from './todo-read.js';
 import { localeOfTeam } from './user-locale.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
@@ -135,6 +136,22 @@ function writeControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
       set: { content: JSON.stringify(control) },
     })
     .run();
+}
+
+function publishWaitingTask(deps: QuotaWaitDeps, sessionId: string): void {
+  const linked = deps.db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionId))
+    .get();
+  if (linked === undefined) return;
+  const record = getTodo({ db: deps.db }, linked.id);
+  if (record !== null) deps.hub.publishTodoDoc(record.teamId, record);
+}
+
+function settleControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
+  writeControl(deps, control);
+  publishWaitingTask(deps, control.sessionId);
 }
 
 function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
@@ -274,6 +291,7 @@ export function applyOarQuotaWait(
     );
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
+  publishWaitingTask(deps, input.sessionId);
   deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   return { firstAttempt: attempts === 1 };
 }
@@ -334,7 +352,7 @@ export function setQuotaResume(
     quota: { ...control.quota, userResumeAt: resume ? control.quota.probeAt : null },
     updatedAt: nowMs(),
   };
-  writeControl(deps, next);
+  settleControl(deps, next);
   return { userResumeAt: resume ? control.quota.probeAt : null };
 }
 
@@ -370,7 +388,7 @@ async function releaseOne(
     );
     return false;
   }
-  writeControl(deps, { ...control, state, updatedAt: nowMs() });
+  settleControl(deps, { ...control, state, updatedAt: nowMs() });
   return true;
 }
 
@@ -398,7 +416,7 @@ export async function sweepQuotaWaitSteps(
       linkedTodo?.archivedAt != null ||
       (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
     ) {
-      writeControl(deps, { ...control, state: 'cancelled', updatedAt: now });
+      settleControl(deps, { ...control, state: 'cancelled', updatedAt: now });
       continue;
     }
     if (control.userOptedOut === true) continue;

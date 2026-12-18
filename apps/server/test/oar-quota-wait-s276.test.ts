@@ -79,7 +79,33 @@ async function seedWaitingSession(s: TestServer) {
   return { todoId, sessionId, events, wait };
 }
 
+function todoDocs(s: TestServer) {
+  const docs: Array<{ id?: string; quotaWait?: unknown }> = [];
+  s.hub.subscribe(s.team.id, {
+    nextSeq: () => 1,
+    send: async (ev: object) => {
+      const e = ev as { type?: string; doc?: { id?: string; quotaWait?: unknown } };
+      if (e.type === 'todo' && e.doc !== undefined) docs.push(e.doc);
+    },
+  });
+  return (todoId: string) => docs.filter((doc) => doc.id === todoId).at(-1);
+}
+
 describe('quota-wait auto-resume and opt-out', () => {
+  test('open windows hear the task change when its quota wait starts and when it resumes', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const latestDoc = todoDocs(s);
+    const { todoId, wait } = await seedWaitingSession(s);
+    expect(latestDoc(todoId)?.quotaWait).toMatchObject({
+      kind: 'quota',
+      providerId: 'antigravity',
+    });
+
+    expect(await sweepQuotaWaitSteps(schedulerDeps(s), wait.probeAt + 5_000)).toBe(1);
+    expect(latestDoc(todoId)?.quotaWait).toBeNull();
+  });
+
   test('auto-resumes null userResumeAt when not opted out, honors explicit opt-out, and preserves opt-out across same-lane wait', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
