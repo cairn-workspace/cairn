@@ -285,7 +285,9 @@ export function CommitInput({
         onKeyDown={(event) => {
           if (isImeComposing(event)) return;
           if (event.key === 'Enter') commit();
-          if (event.key === 'Escape') {
+          if (event.key === 'Escape' && (draft !== null || error !== null)) {
+            event.preventDefault();
+            event.stopPropagation();
             setDraft(null);
             setError(null);
           }
