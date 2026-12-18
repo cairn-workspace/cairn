@@ -2,6 +2,7 @@ import {
   type AskUserAnswer,
   CHIEF_MESSAGE_MERGED,
   CHIEF_MESSAGE_READ,
+  globalCoordinatorThread,
   liveQuickReplies,
   NOTHING_TO_STOP,
   type TranscriptRow,
@@ -49,11 +50,7 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import type { EarlierPages } from '../oar/virtuoso-stream.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
-import {
-  type CoordinatorLoad,
-  coordinatorLoad,
-  globalCoordinatorThread,
-} from './coordinator-load.js';
+import { type CoordinatorLoad, coordinatorLoad } from './coordinator-load.js';
 import {
   chiefOutbox,
   failedOutboxForChannel,

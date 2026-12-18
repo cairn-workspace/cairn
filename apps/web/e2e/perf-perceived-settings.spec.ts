@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
+import { globalCoordinatorThread } from '@cairn/shared';
 import {
   AGENT,
   HISTORY,
@@ -214,6 +215,22 @@ function defaultBootstrapPayload(
     activeRun === null
       ? state.threads
       : state.threads.map((t) => (t.id === THREAD.id ? { ...t, activeRun } : t));
+  const chief = {
+    chief: {
+      id: 'chief-u1-t1',
+      userId: USER.id,
+      teamId: TEAM.id,
+      agent: { agentId: AGENT.id },
+      lastTurnAt: null,
+      createdAt: 0,
+      tz: null,
+    },
+    agentActor: AGENT,
+    context: null,
+    watches: [],
+    wakes: [],
+  };
+  const coordinatorThread = globalCoordinatorThread(threads);
   return {
     user: { ...USER, type: 'user', locale: 'zh' },
     teams: [{ ...TEAM, createdAt: 1, plan: 'free', avatarStyle: 'notionist' }],
@@ -222,22 +239,10 @@ function defaultBootstrapPayload(
     todos: state.todos ?? [TASK],
     archivedTodos: state.archivedTodos ?? [],
     tasks: { entries: state.tasks ?? [] },
-    chief: {
-      chief: {
-        id: 'chief-u1-t1',
-        userId: USER.id,
-        teamId: TEAM.id,
-        agent: { agentId: AGENT.id },
-        lastTurnAt: null,
-        createdAt: 0,
-        tz: null,
-      },
-      agentActor: AGENT,
-      context: null,
-      watches: [],
-      wakes: [],
-    },
+    chief,
     chiefThreads: threads,
+    coordinatorChief:
+      coordinatorThread === null ? null : { threadId: coordinatorThread.id, chief },
     machines,
     providers: {
       presets: [],

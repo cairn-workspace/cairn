@@ -1,6 +1,5 @@
 import {
   buildSteerBodySchema,
-  type ChiefGetResponse,
   type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
   canonicalHarnessWireModel,
@@ -37,13 +36,13 @@ import {
   chiefThreadView,
   ensureChief,
   existingProjectChannelThread,
-  getChiefEnvelope,
   getChiefThread,
   listChiefThreads,
   openProjectChannel,
   rewindChiefThread,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
+import { chiefThreadEnvelope } from './services/chief-envelope.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -57,7 +56,7 @@ import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js'
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
 import { readCompactionSummary } from './services/compaction-summary.js';
-import { setThreadModel, threadModel } from './services/conversation-model.js';
+import { setThreadModel } from './services/conversation-model.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
 import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
@@ -145,13 +144,7 @@ export function createChiefRoutes(ctx: AppContext) {
       zodQuery(chiefThreadQuerySchema),
       (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        const threadId = c.req.valid('query').threadId;
-        const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
-        const envelope: ChiefGetResponse = {
-          ...getChiefEnvelope(svc, teamId, threadId),
-          conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread),
-        };
-        return c.json(envelope);
+        return c.json(chiefThreadEnvelope(svc, teamId, c.req.valid('query').threadId));
       },
     )
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {

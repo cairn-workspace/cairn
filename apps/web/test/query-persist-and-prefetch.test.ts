@@ -368,6 +368,7 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
       tasks: { entries: [] },
       chief: {} as unknown as BootstrapPayload['chief'],
       chiefThreads: [],
+      coordinatorChief: null,
       machines: [],
       providers: { presets: [], providers: [], order: null, canTestConnection: true },
       modelSources: {} as unknown as BootstrapPayload['modelSources'],

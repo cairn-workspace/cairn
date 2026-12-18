@@ -20,7 +20,7 @@ import type { OarStreamStore } from './oar-stream-store.js';
 import { taskDefaultModel } from './oar-worker-dispatch.js';
 import { getModelSources } from './providers.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
-import { coordinatorProfile } from './routing-rules.js';
+import { coordinatorProfile, type TeamRoutingSnapshot } from './routing-rules.js';
 import { readOarStreamTail } from './todo-read.js';
 import { getTodo } from './todos.js';
 
@@ -76,6 +76,7 @@ function runningModel(
     homeDir?: string | null;
     streamsDir?: string | null;
   } = { db },
+  snapshot?: TeamRoutingSnapshot,
 ): ModelRef | null {
   if (kind === 'chief') {
     const thread = db.select().from(chiefThread).where(eq(chiefThread.id, buildId)).get();
@@ -83,7 +84,7 @@ function runningModel(
     // In-server Coordinator usage rows are mirrored per turn, but only after a model
     // call finishes. While the first call is still open the current routed model is
     // the honest best resolution available in durable state.
-    return refOf(coordinatorProfile(db, thread.teamId, thread.projectId, thread.id));
+    return refOf(coordinatorProfile(db, thread.teamId, thread.projectId, thread.id, snapshot));
   }
   const row = db
     .select()
@@ -120,13 +121,18 @@ function requireThread(deps: { db: Db }, teamId: string, threadId: string): Thre
   return row;
 }
 
-export function threadModel(db: Db, teamId: string, thread: ThreadRow): ConversationModel {
-  const next = refOf(coordinatorProfile(db, teamId, thread.projectId, thread.id));
-  const running = runningModel(db, thread.id, 'chief');
+export function threadModel(
+  db: Db,
+  teamId: string,
+  thread: ThreadRow,
+  snapshot?: TeamRoutingSnapshot,
+): ConversationModel {
+  const next = refOf(coordinatorProfile(db, teamId, thread.projectId, thread.id, snapshot));
+  const running = runningModel(db, thread.id, 'chief', { db }, snapshot);
   return {
     choice: thread.modelChoice ?? null,
     next,
-    projectDefault: refOf(coordinatorProfile(db, teamId, thread.projectId, null)),
+    projectDefault: refOf(coordinatorProfile(db, teamId, thread.projectId, null, snapshot)),
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
     out: stoppedChiefModel(db, teamId, thread.id),
   };

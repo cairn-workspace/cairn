@@ -1,4 +1,5 @@
 import {
+  globalCoordinatorThread,
   type MachineRecord,
   type MachineRunningThread,
   machineStrain,
@@ -26,7 +27,8 @@ import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
-import { getChiefEnvelope, listChiefThreads } from './chief.js';
+import { listChiefThreads } from './chief.js';
+import { chiefThreadEnvelope } from './chief-envelope.js';
 import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import { toProjectRecord } from './git.js';
 import { machineRunningCounts, toMachineRecord } from './machines.js';
@@ -302,6 +304,8 @@ export async function buildBootstrapPayload(
     if (row.archivedAt === null) todos.push(record);
     else archivedTodos.push(record);
   }
+  const chiefThreads = listChiefThreads(svc, teamId);
+  const coordinatorThread = globalCoordinatorThread(chiefThreads);
   return {
     user: ctx.user,
     teams,
@@ -316,11 +320,15 @@ export async function buildBootstrapPayload(
         precomputed: { rows: allTodoRows, recordsById, archivedProjectIds },
       }),
     ),
-    chief: {
-      ...getChiefEnvelope(svc, teamId, undefined, routingSnapshot),
-      conversationModel: null,
-    },
-    chiefThreads: listChiefThreads(svc, teamId),
+    chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),
+    chiefThreads,
+    coordinatorChief:
+      coordinatorThread === null
+        ? null
+        : {
+            threadId: coordinatorThread.id,
+            chief: chiefThreadEnvelope(svc, teamId, coordinatorThread.id, routingSnapshot),
+          },
     machines: listTeamMachines(ctx, teamId, activeMachines),
     providers: {
       ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),
