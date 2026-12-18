@@ -627,6 +627,7 @@ export interface TasksPanelProps {
   now: number;
   openThreadId?: string | null;
   dockedTask?: boolean;
+  focusRowOnClose?: boolean;
   returnedTaskId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
@@ -704,6 +705,7 @@ export function TasksPanel({
   now,
   openThreadId = null,
   dockedTask = false,
+  focusRowOnClose = true,
   returnedTaskId = null,
   onOpenThread,
   onOpenQuestion,
@@ -738,7 +740,7 @@ export function TasksPanel({
     if (dockedTask) {
       const closedId = prevOpenThreadIdRef.current;
       prevOpenThreadIdRef.current = openThreadId;
-      if (closedId === null || openThreadId !== null) return;
+      if (closedId === null || openThreadId !== null || !focusRowOnClose) return;
       const row = listRef.current?.querySelector<HTMLElement>(
         `[data-flip-id="${CSS.escape(closedId)}"] [data-slot="task-row"]`,
       );
@@ -755,7 +757,7 @@ export function TasksPanel({
     if (row == null) return;
     row.scrollIntoView({ block: 'nearest' });
     row.focus({ preventScroll: true });
-  }, [dockedTask, openThreadId, returnedTaskId]);
+  }, [dockedTask, focusRowOnClose, openThreadId, returnedTaskId]);
   useEffect(() => {
     const list = listRef.current;
     if (!dockedTask || openThreadId === null || list === null) return;
