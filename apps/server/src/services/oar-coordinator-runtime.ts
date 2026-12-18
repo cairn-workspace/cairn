@@ -37,6 +37,7 @@ import {
   type Runtime,
   resolveDefaultPiRuntime,
   type SessionOptions,
+  UnsupportedOptionError,
   type UserQuestionAnswer,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
@@ -327,6 +328,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly lifecycleStore: CoordinatorLifecycleStore;
   readonly cwd: string;
   readonly model?: string;
+  readonly effort?: string;
   readonly env?: Readonly<Record<string, string | null>>;
   readonly accountEnv?: Readonly<Record<string, string>>;
   readonly appendSystemPrompt?: string;
@@ -414,13 +416,57 @@ function isMissingNativeSessionError(error: unknown): boolean {
   return /session.*not found|session\(s\) there for cwd|ENOENT|no session/i.test(msg);
 }
 
+function isEffortMismatchError(error: unknown): boolean {
+  if (error instanceof UnsupportedOptionError && error.option === 'effort') {
+    return true;
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    /although (?:effort )?\S+ was requested/i.test(msg) ||
+    /sends no effort/i.test(msg) ||
+    /has no effort setting/i.test(msg) ||
+    /instead of requested effort/i.test(msg) ||
+    /so effort .* cannot be (?:confirmed|applied)/i.test(msg) ||
+    /has no thinking level/i.test(msg) ||
+    /did not apply (?:the requested )?effort/i.test(msg)
+  );
+}
+
 async function openWithAppendFallback(
   client: OarRuntimeClient,
   installation: AvailableInstallation,
   options: SessionOptions,
   onDrop: (parts: readonly OarStreamRecordPart[]) => void,
 ): Promise<OarRuntimeSession> {
-  return openOarRuntimeSession(client, installation, options, onDrop);
+  const firstDrops: OarStreamRecordPart[] = [];
+  try {
+    const session = await openOarRuntimeSession(client, installation, options, (parts) => {
+      firstDrops.push(...parts);
+    });
+    if (firstDrops.length > 0) onDrop(firstDrops);
+    return session;
+  } catch (error) {
+    if (options.effort !== undefined && isEffortMismatchError(error)) {
+      const effortDrop: OarStreamRecordPart = {
+        at: Date.now(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'session_option_unsupported',
+          option: 'effort',
+          reason: error instanceof Error ? error.message : String(error),
+        },
+      };
+      const retryDrops: OarStreamRecordPart[] = [];
+      const { effort: _dropped, ...withoutEffort } = options;
+      const session = await openOarRuntimeSession(client, installation, withoutEffort, (parts) => {
+        retryDrops.push(...parts);
+      });
+      onDrop([effortDrop, ...retryDrops]);
+      return session;
+    }
+    if (firstDrops.length > 0) onDrop(firstDrops);
+    throw error;
+  }
 }
 
 /**
@@ -493,6 +539,7 @@ export async function openCoordinatorOarSession(
         ? { appendSystemPrompt: opts.appendSystemPrompt }
         : {}),
       ...(opts.model !== undefined ? { model: opts.model } : {}),
+      ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
     },
     opts.mcpServers,

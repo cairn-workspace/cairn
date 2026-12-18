@@ -2594,6 +2594,7 @@ export interface CoordinatorMcpMount {
   readonly bridge: HostToolsBridge;
   readonly mcpServers: McpServer[];
   readonly tools: readonly HostToolDefinition[];
+  refreshTools(): Promise<readonly HostToolDefinition[]>;
   close(): Promise<void>;
 }
 
@@ -2609,7 +2610,7 @@ export async function mountCoordinatorMcpServers(
     readonly runnerArgs?: readonly string[];
   },
 ): Promise<CoordinatorMcpMount> {
-  const tools = buildCoordinatorMcpTools(deps);
+  let tools = buildCoordinatorMcpTools(deps);
   const serverName = deps.serverName ?? CAIRN_MCP_SERVER_NAME;
   const bridge = await startHostToolsBridge({
     directory: deps.socketDirectory,
@@ -2631,8 +2632,16 @@ export async function mountCoordinatorMcpServers(
 
     return {
       bridge,
-      tools,
+      get tools() {
+        return tools;
+      },
       mcpServers: [bridgeEntry, ...externalServers],
+      async refreshTools() {
+        const nextTools = buildCoordinatorMcpTools(deps);
+        await bridge.setTools(nextTools);
+        tools = nextTools;
+        return nextTools;
+      },
       close: () => bridge.close(),
     };
   } catch (error) {
