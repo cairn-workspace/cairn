@@ -483,9 +483,9 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     page,
   }) => {
     await themed(page, 'dark', '/app/settings/machines?scenario=06&machine=TlZ2sSD4EJCxjNJqVhdo_');
-    const toggle = page.getByRole('button', { name: /运行环境与 ACP 代理/ }).first();
-    await expect(toggle).toBeVisible();
-    await toggle.click();
+    const openBtn = page.getByTestId('machine-item-open').first();
+    await expect(openBtn).toBeVisible();
+    await openBtn.click();
     const customInput = page.locator('[data-testid="runner-acp-custom-form"] input').first();
     await expect(customInput).toBeVisible();
     await focusKeyboard(customInput);

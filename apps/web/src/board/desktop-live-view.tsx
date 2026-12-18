@@ -556,10 +556,10 @@ export function DesktopLiveView({
       )
     : autoUnlockConfigured
       ? t(
-          '已开启本机 macOS Keychain 自动解锁，点击「重新连接」即可通过 Apple ARD 恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。',
+          '已开启本机钥匙串锁屏自动解锁，点击「重新连接」即可恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。',
         )
       : t(
-          '请先解锁该 Mac，或在该 Mac 的「设置 → 执行机」中开启「记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）」自动解锁；冷启动 FileVault 需先在物理机首次登录。',
+          '请先解锁该 Mac，或在该 Mac 的「设置 → 密钥与环境变量」中开启「锁屏自动解锁」（凭据仅存本机钥匙串，绝不上传服务端）；冷启动 FileVault 需先在物理机首次登录。',
         );
 
   return (

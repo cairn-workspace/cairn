@@ -141,7 +141,8 @@ export function HostChangeDialog({
   const [shellSteps, setShellSteps] = useState<DesktopHostTransition | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const choice = picked !== null && options.includes(picked) ? picked : (options[0] ?? null);
-  const labelOf = (conn: DesktopHostConnection) => (conn.kind === 'local' ? t('本机') : conn.name);
+  const labelOf = (conn: DesktopHostConnection) =>
+    conn.kind === 'local' ? t('本机') : (hostOriginOf(conn.url) ?? conn.url ?? '');
 
   // From this computer to a new address that carries a pairing link, 更换 first moves this computer's data to the new
   // host (only when it has none) and makes this computer its runner; every other change only connects.
@@ -207,7 +208,8 @@ export function HostChangeDialog({
     link: NonNullable<typeof pairing>,
   ) => {
     let current: MoveStep = step ?? { address: address.trim(), token: null, outcome: null };
-    const name = parsed.defaultName;
+    const name = parsed.origin;
+    const deviceName = new URL(parsed.origin).hostname;
     const pressedAtMs = begin(
       name,
       current.outcome === null
@@ -219,8 +221,7 @@ export function HostChangeDialog({
     try {
       if (current.outcome === null) {
         const token =
-          current.token ??
-          (await pairRemoteHost(bridge, { ...parsed, pairing: link }, parsed.defaultName));
+          current.token ?? (await pairRemoteHost(bridge, { ...parsed, pairing: link }, deviceName));
         current = { ...current, token };
         setMoveStep(current);
         setProgress((shown) => shown && { ...shown, ownDone: 1 });
@@ -240,11 +241,7 @@ export function HostChangeDialog({
         setProgress((shown) => shown && { ...shown, ownDone: 2 });
       }
       failure = t('更换主机失败，请重试。');
-      await switchTo(
-        bridge,
-        await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }),
-        pressedAtMs,
-      );
+      await switchTo(bridge, await addRemoteHost(bridge, { url: parsed.origin }), pressedAtMs);
       settled();
     } catch (err) {
       toastError(failure, err);
@@ -270,9 +267,7 @@ export function HostChangeDialog({
     }
     const savedTarget = saved.find((conn) => conn.id === choice);
     const pressedAtMs = begin(
-      savedTarget === undefined
-        ? (parsedAddress?.defaultName ?? address.trim())
-        : labelOf(savedTarget),
+      savedTarget === undefined ? (parsedAddress?.origin ?? address.trim()) : labelOf(savedTarget),
       [],
     );
     try {
@@ -326,7 +321,13 @@ export function HostChangeDialog({
     setError(null);
   };
 
-  const row = (id: string, label: string, origin: string | null, removeLabel: string | null) => (
+  const row = (
+    id: string,
+    label: string,
+    origin: string | null,
+    removeLabel: string | null,
+    mono = false,
+  ) => (
     <div
       key={id}
       className={cn(
@@ -349,7 +350,9 @@ export function HostChangeDialog({
           onChange={() => pick(id)}
           className="sr-only"
         />
-        <span className="max-w-full truncate text-ui text-foreground">{label}</span>
+        <span className={cn('max-w-full truncate text-ui text-foreground', mono && 'font-mono')}>
+          {label}
+        </span>
         {origin !== null && (
           <span className="max-w-full truncate text-ui text-content-secondary">{origin}</span>
         )}
@@ -446,8 +449,9 @@ export function HostChangeDialog({
               row(
                 conn.id,
                 labelOf(conn),
-                hostOriginOf(conn.url),
-                conn.kind === 'remote' ? t('移除 {name}', { name: conn.name }) : null,
+                null,
+                conn.kind === 'remote' ? t('移除 {name}', { name: labelOf(conn) }) : null,
+                conn.kind === 'remote',
               ),
             )}
             {canAdd && row(NEW_ADDRESS, t('新地址'), null, null)}
@@ -459,10 +463,11 @@ export function HostChangeDialog({
               data-host-id={saved[0].id}
               className="flex flex-col gap-0.5"
             >
-              <span className="text-ui text-foreground">{labelOf(saved[0])}</span>
-              {hostOriginOf(saved[0].url) !== null && (
-                <span className="text-ui text-content-secondary">{hostOriginOf(saved[0].url)}</span>
-              )}
+              <span
+                className={cn('text-ui text-foreground', saved[0].kind === 'remote' && 'font-mono')}
+              >
+                {labelOf(saved[0])}
+              </span>
             </div>
           )
         )}

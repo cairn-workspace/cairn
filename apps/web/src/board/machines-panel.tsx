@@ -549,10 +549,7 @@ function ScreenFrame({
   const renderWarmViews = () =>
     warmPool.map((entry) => {
       const entryDesktop = entry.machine.capabilities?.desktop;
-      const entrySettingsHref =
-        entry.machine.id === undefined
-          ? null
-          : `${settingsHref('machines')}?${new URLSearchParams({ machine: entry.machine.id })}`;
+      const entrySettingsHref = entry.machine.id === undefined ? null : settingsHref('secrets');
       const isActive = showLiveStream && entry.active;
       return (
         <DesktopLiveView
