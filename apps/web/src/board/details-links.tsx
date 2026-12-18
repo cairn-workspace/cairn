@@ -3,9 +3,9 @@ import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 import { DRAWER_ROW, ROW_STACK } from './drawer-rows.js';
 
-export const ROW_TAIL = 'flex min-w-0 items-center gap-1 text-content-secondary tabular-nums';
+const ROW_TAIL = 'flex min-w-0 items-center gap-1 text-content-secondary tabular-nums';
 
-export function NavChevron() {
+function NavChevron() {
   return (
     <ChevronRight
       aria-hidden="true"

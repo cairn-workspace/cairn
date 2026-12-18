@@ -82,9 +82,9 @@ const ArtifactFocusSwitch = retryableLazy(
 
 import { artifactFromOf, artifactTargetOf } from './artifact/artifact-route.js';
 import { useAgentBrowser } from './browser-pane.js';
-import { DetailsLinks, type MadeCount, NavChevron, ROW_TAIL } from './details-links.js';
+import { DetailsLinks, type MadeCount } from './details-links.js';
 import { DrawerHead } from './drawer-head.js';
-import { DRAWER_ROW, DRAWER_TAB } from './drawer-rows.js';
+import { DRAWER_TAB } from './drawer-rows.js';
 import type { FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { type PanelStateTarget, panelStateParams } from './panel-state-params.js';
@@ -1218,38 +1218,6 @@ export const HomeC = memo(function HomeC({
     openSidePane('tasks');
   };
 
-  const modelRow = showModelRow ? (
-    modelPickable ? (
-      <div data-testid="panel-model-row" className="contents">
-        {drawerModelParts.chip}
-      </div>
-    ) : modelSourceMissing ? (
-      <Link
-        to={settingsHref('routing')}
-        data-slot="drawer-row"
-        data-testid="panel-model-row"
-        className={DRAWER_ROW}
-      >
-        <span>{t('模型')}</span>
-        <span className={ROW_TAIL}>
-          <span>{t('接入模型来源')}</span>
-          <NavChevron />
-        </span>
-      </Link>
-    ) : (
-      <div
-        data-testid="panel-model-row"
-        aria-busy="true"
-        className={cn(DRAWER_ROW, 'cursor-default')}
-      >
-        <span>{t('模型')}</span>
-        {modelLoadingSkeleton && (
-          <Skeleton data-testid="model-row-loading" className="h-3.5 w-24" />
-        )}
-      </div>
-    )
-  ) : null;
-
   const detailsInSection = drawerOpenForTabs && drawerSection === 'tasks';
   const tasksBodyNode =
     drawerOpenForTabs && visitedDrawerSections.includes('tasks') ? (
@@ -1315,7 +1283,6 @@ export const HomeC = memo(function HomeC({
               detailsNavMotion === 'pop' && 'panel-subpage-pop',
             )}
           >
-            {modelRow !== null && <div className="px-2 pt-1">{modelRow}</div>}
             <TasksPanel
               entries={scopedTasks.entries}
               folds={detailsList.folds}

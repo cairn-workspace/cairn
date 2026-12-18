@@ -2,6 +2,7 @@ import type { ConversationModel } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
@@ -12,6 +13,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
 import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
+import { settingsHref } from '../settings/settings-href.js';
 import {
   chosenRef,
   conversationCatalog,
@@ -22,6 +24,9 @@ import {
   outReason,
 } from './model-pane-data.js';
 import { PaneFooter } from './model-pane-footer.js';
+
+const PILL_CLS =
+  'relative z-1 inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent pl-2 pr-2.5 text-caption font-medium text-content-secondary select-none hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2';
 
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
@@ -158,10 +163,7 @@ function ModelPicker({
       data-pill-zone="model"
       aria-label={label}
       title={name}
-      className={cn(
-        FOCUS_RING_INSET,
-        'relative z-1 inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent pl-2 pr-2.5 text-caption font-medium text-content-secondary select-none hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2',
-      )}
+      className={cn(FOCUS_RING_INSET, PILL_CLS)}
     >
       {outNow && (
         <span
@@ -223,12 +225,48 @@ export function useComposerModel(
 ): { chip: ReactNode; menuRow: ReactNode; open: boolean } {
   const { t } = useI18n();
   const needsCatalog = control !== null && (narrow || mark !== false || pill);
+  const navigate = useNavigate();
   const { options, ready } = useModelCatalog(needsCatalog);
   const [open, setOpen] = useState(false);
   if (control === null) return { chip: null, menuRow: null, open: false };
   const model = control.model;
-  if (needsModelSource(control, options, ready) || model === null)
-    return { chip: null, menuRow: null, open: false };
+  if (needsModelSource(control, options, ready) || model === null) {
+    const sourceMissing = control.noModel || (ready && options.length === 0);
+    if (!sourceMissing || (!pill && !narrow)) return { chip: null, menuRow: null, open: false };
+    if (narrow) {
+      return {
+        chip: null,
+        menuRow: (
+          <KeyedMenuItem
+            shortcut="M"
+            data-testid="composer-model-source"
+            onClick={() => navigate(settingsHref('routing'))}
+          >
+            <span className="flex-none">{t('接入模型来源')}</span>
+            <ChevronRight
+              aria-hidden
+              className="ml-auto size-4 flex-none text-(--text-secondary)"
+            />
+          </KeyedMenuItem>
+        ),
+        open: false,
+      };
+    }
+    return {
+      chip: (
+        <Link
+          to={settingsHref('routing')}
+          data-testid="composer-model-source"
+          data-pill-zone="model"
+          className={cn(FOCUS_RING_INSET, PILL_CLS, 'no-underline')}
+        >
+          {t('接入模型来源')}
+        </Link>
+      ),
+      menuRow: null,
+      open: false,
+    };
+  }
   const picker = (face: PickerFace) => (
     <ModelPicker control={control} model={model} open={open} onOpenChange={setOpen} face={face} />
   );

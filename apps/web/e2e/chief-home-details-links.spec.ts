@@ -131,26 +131,6 @@ test('live: the 记忆 tab shows the team memory of the open conversation', asyn
   await expect(page.getByTestId('memory-side-panel')).toContainText('m-3');
 });
 
-test('live: while the conversation’s model loads, the 模型 row on 详情 holds its place with a skeleton', async ({
-  page,
-}) => {
-  let release: () => void = () => undefined;
-  await openLive(
-    page,
-    new Promise<void>((resolve) => {
-      release = resolve;
-    }),
-  );
-  await page.goto('/app?pane=tasks');
-  const modelRow = page.getByTestId('panel-model-row');
-  await expect(modelRow.getByTestId('model-row-loading')).toBeVisible();
-  await expect(modelRow).toHaveText('模型');
-
-  release();
-  await expect(modelRow.getByTestId('composer-model-chip')).toContainText('Claude Sonnet 5');
-  await expect(modelRow.getByTestId('model-row-loading')).toHaveCount(0);
-});
-
 test.describe('on the phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
