@@ -317,7 +317,7 @@ export async function buildBootstrapPayload(
       listTasks(svc, teamId, {
         sectionedOnly: true,
         now,
-        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds },
+        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds, routingSnapshot },
       }),
     ),
     chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),

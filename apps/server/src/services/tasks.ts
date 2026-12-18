@@ -12,7 +12,7 @@ import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { oarCardSessionIdOf } from './oar-card-markers.js';
 import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
-import { coordinatorProfile } from './routing-rules.js';
+import { coordinatorProfile, type TeamRoutingSnapshot } from './routing-rules.js';
 import { getTodoRow, type TodoDeps, type TodoRow, toTodoRecords } from './todo-read.js';
 import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from './turn-provenance.js';
 
@@ -24,6 +24,7 @@ export interface ListTasksPrecomputed {
   readonly rows: readonly TodoRow[];
   readonly recordsById: ReadonlyMap<string, TodoRecord & { section: TodoSection | null }>;
   readonly archivedProjectIds: ReadonlySet<string>;
+  readonly routingSnapshot?: TeamRoutingSnapshot;
 }
 
 type TodoEntry = Extract<TasksQuery['entries'][number], { kind: 'todo' }>;
@@ -80,16 +81,18 @@ function coordinatorThreadExecution(
   teamId: string,
   thread: { id: string; projectId: string | null; sessionRuntime: string },
   messageProjectId: string | null,
+  routingSnapshot?: TeamRoutingSnapshot,
 ): TodoExecution | undefined {
   const profile = coordinatorProfile(
     deps.db,
     teamId,
     thread.projectId ?? messageProjectId,
     thread.id,
+    routingSnapshot,
   );
   const runtime =
     profile?.provider != null
-      ? harnessRuntimeForTeamProvider(deps.db, teamId, profile.provider)
+      ? harnessRuntimeForTeamProvider(deps.db, teamId, profile.provider, routingSnapshot?.providers)
       : thread.sessionRuntime;
   if (
     runtime === '' &&
@@ -247,8 +250,9 @@ export function listTasks(
   }
 
   const executionByTodoId = (todoId: string): TodoExecution | undefined => {
-    const cached = todosById.get(todoId);
+    const cached = todosById.get(todoId) ?? precomputed?.recordsById.get(todoId);
     if (cached !== undefined) return cached.execution;
+    if (precomputed !== undefined) return undefined;
     const row = getTodoRow(deps, todoId);
     if (row === undefined || row.teamId !== teamId) return undefined;
     return toTodoRecords(deps, [row], now)[0]?.execution;
@@ -266,7 +270,13 @@ export function listTasks(
     const execution =
       linkedTodoExec ??
       quotedTodoExecution(todos, message.projectId ?? thread.projectId, questionText) ??
-      coordinatorThreadExecution(deps, teamId, thread, message.projectId);
+      coordinatorThreadExecution(
+        deps,
+        teamId,
+        thread,
+        message.projectId,
+        precomputed?.routingSnapshot,
+      );
     return {
       kind: 'question' as const,
       requestId: content.requestId,
