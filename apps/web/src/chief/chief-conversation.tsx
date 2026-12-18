@@ -617,7 +617,9 @@ export const ChiefConversation = memo(function ChiefConversation({
       if (prevH === nextH) return;
       const vp = viewportRef.current;
       const wasPinned =
-        vp !== null && !readerLeftRef.current && vp.scrollHeight - vp.scrollTop - vp.clientHeight <= 4;
+        vp !== null &&
+        !readerLeftRef.current &&
+        vp.scrollHeight - vp.scrollTop - vp.clientHeight <= 4;
       stage.style.setProperty('--composer-dock-h', `${nextH}px`);
       if (wasPinned && vp !== null) {
         vp.scrollTop = vp.scrollHeight - vp.clientHeight;
