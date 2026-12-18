@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { type Browser, type BrowserServer, chromium, expect, type Page, test } from '@playwright/test';
-import { type Fixture, loadFixture, longHistory, openChat, playTimeline } from './harness';
+import { type Fixture, isUserMessage, loadFixture, longHistory, openChat, playTimeline } from './harness';
 import { cdp, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
 import { installProbes, readProbe } from './probes';
 
@@ -55,7 +55,7 @@ async function page(): Promise<Page> {
 
 async function openFixture(p: Page, fixture: Fixture, options: { empty?: boolean; flicker: boolean }) {
   await installProbes(p, { flicker: options.flicker });
-  const firstUser = fixture.timeline.find((e) => e.ev.type === 'message')!.ev.message as never;
+  const firstUser = fixture.timeline.find(isUserMessage)?.ev.message as never;
   const chat = await openChat(p, { rows: options.empty ? [] : fixture.history, todos: fixture.todos, firstUserRow: firstUser, emptyThread: options.empty === true });
   await p.goto('/app');
   const input = p.getByTestId('home-c').getByTestId('chief-composer-input');

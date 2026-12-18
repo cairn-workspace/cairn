@@ -20,14 +20,14 @@
     "initialJsGzipKb": 480,
     "flicker.opacityDip": 0,
     "flicker.blink": 1,
-    "flicker.placeholderFlash": 2,
-    "flicker.remountTotal": 13,
+    "flicker.placeholderFlash": 0,
+    "flicker.remountTotal": 1,
     "cls.long-reply": 0.01,
     "cls.task-chips": 0.03,
     "cls.steer-chips": 0.02,
     "cls.steer-midturn": 0.01,
     "cls.think-reply": 0.12,
     "cls.tools-heavy": 0.03,
-    "cls.first-send-empty": 0.35
+    "cls.first-send-empty": 0.02
   }
 }

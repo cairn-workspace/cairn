@@ -368,14 +368,18 @@ function ForwardedFrom({ todoId }: { todoId: string }) {
 
 const LIVE_TURN_KEY = 'live-turn';
 
+type StreamRowRef = { item: GroupedRow['item']; i: number };
+
 export function chiefStreamRowKeys(
-  rows: readonly { item: GroupedRow['item']; i: number }[],
+  rows: readonly StreamRowRef[],
+  absorbed: ReadonlySet<string | number> = NO_ABSORBED,
 ): (string | number)[] {
   let turn: string | number | null = null;
   let slot = 0;
   return rows.map(({ item, i }) => {
     const key = chiefStreamRowKey(item, i);
     if (item.kind === 'user') {
+      if (turn !== null && absorbed.has(key)) return key;
       turn = key;
       slot = 0;
       return key;
@@ -383,6 +387,28 @@ export function chiefStreamRowKeys(
     if (turn === null || (item.kind !== 'robot' && item.kind !== 'streaming')) return key;
     return `${turn}:reply-${slot++}`;
   });
+}
+
+const NO_ABSORBED: ReadonlySet<string | number> = new Set();
+
+export class StreamTurnTracker {
+  private readonly seen = new Set<string | number>();
+  private readonly absorbed = new Set<string | number>();
+  private started = false;
+  private live = false;
+
+  keys(rows: readonly StreamRowRef[]): (string | number)[] {
+    const userKeys = rows.flatMap(({ item, i }) =>
+      item.kind === 'user' ? [chiefStreamRowKey(item, i)] : [],
+    );
+    if (this.started && this.live) {
+      for (const key of userKeys) if (!this.seen.has(key)) this.absorbed.add(key);
+    }
+    this.started = true;
+    for (const key of userKeys) this.seen.add(key);
+    this.live = rows.some(({ item }) => item.kind === 'streaming' && item.blocked !== true);
+    return chiefStreamRowKeys(rows, this.absorbed);
+  }
 }
 
 export function chiefStreamRowKey(item: GroupedRow['item'], index: number): string | number {

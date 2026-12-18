@@ -36,8 +36,18 @@ export function longHistory(total: number): HistoryFixture {
   return { rows, todos: fixtures.flatMap((fixture) => fixture.todos) };
 }
 
-export const loadFixture = <T = Fixture>(name: string): T =>
-  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `${name}.json`), 'utf8')) as T;
+function startAtSend(fixture: Fixture): Fixture {
+  if (fixture.timeline.some((e) => isUserMessage(e))) return fixture;
+  const at = fixture.history.findLastIndex((row) => row.role === 'user');
+  return at < 0 ? fixture : { ...fixture, history: fixture.history.slice(0, at) };
+}
+
+export const isUserMessage = (e: TimelineEvent) => e.ev.type === 'message' && (e.ev.message as Row).role === 'user';
+
+export function loadFixture<T = Fixture>(name: string): T {
+  const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `${name}.json`), 'utf8')) as Fixture;
+  return ('timeline' in fixture ? startAtSend(fixture) : fixture) as T;
+}
 
 const STREAM_URL = `/api/conversations/${THREAD.id}/stream`;
 const PAGE_SIZE = 100;
@@ -93,8 +103,9 @@ function landSend(
   json: (body: unknown, status?: number) => Promise<void>,
   createsThread: boolean,
 ): Promise<void> {
-  const message: Row = first ?? { id: `s-${chat.rows.length}`, role: 'user', content: sent.content, createdAt: Date.now() };
-  const clientMessageId = sent.clientMessageId ?? message.id;
+  const base: Row = first ?? { id: `s-${chat.rows.length}`, role: 'user', content: sent.content, createdAt: (chat.rows.at(-1)?.createdAt ?? Date.now()) + 1000 };
+  const clientMessageId = sent.clientMessageId ?? base.id;
+  const message = { ...base, clientMessageId } as Row;
   return new Promise<void>((resolve) => {
     setTimeout(() => {
       chat.rows.push(message);
@@ -111,7 +122,7 @@ function landSend(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function playTimeline(page: Page, chat: Chat, timeline: TimelineEvent[], options: { skipUntilSend: boolean }): Promise<void> {
-  const events = options.skipUntilSend ? timeline.filter((e, i) => !(i === timeline.findIndex((x) => x.ev.type === 'message'))) : timeline;
+  const events = options.skipUntilSend ? timeline.filter((e, i) => !(i === timeline.findIndex(isUserMessage) && isUserMessage(e))) : timeline;
   const t0 = performance.now();
   let i = 0;
   while (i < events.length) {

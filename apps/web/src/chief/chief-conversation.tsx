@@ -77,7 +77,7 @@ import {
   ChiefLiveStreamContext,
   ChiefStreamRow,
   chiefStreamRowKey,
-  chiefStreamRowKeys,
+  StreamTurnTracker,
 } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
@@ -197,6 +197,7 @@ function layoutStream(
   focusMessageId: string | null,
   disclosure: ChiefDisclosure,
   stepStreamStatus: OarStreamBadgeStatus | null = null,
+  turns: Pick<StreamTurnTracker, 'keys'> = new StreamTurnTracker(),
 ): StreamLayout {
   const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
   const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure, stepStreamStatus).filter(
@@ -205,7 +206,7 @@ function layoutStream(
   const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
   return {
     grouped,
-    keys: chiefStreamRowKeys(grouped),
+    keys: turns.keys(grouped),
     pinned: grouped.flatMap(({ item }, n) =>
       (item.kind === 'question' && item.status === 'pending') ||
       (focusMessageId !== null && 'id' in item && item.id === focusMessageId)
@@ -1406,6 +1407,7 @@ export const ChiefConversation = memo(function ChiefConversation({
   const cardFailure =
     connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
   const dayEarlier = day?.earlier ?? 0;
+  const turnTracker = useMemo(() => new StreamTurnTracker(), [streamKey]);
   const [earlierLayout, streamLayout] = useMemo(() => {
     const before = layoutStream(
       shownRows.slice(0, dayEarlier),
@@ -1424,9 +1426,18 @@ export const ChiefConversation = memo(function ChiefConversation({
         focusMessageId,
         disclosure,
         stepStreamStatus,
+        turnTracker,
       ),
     ] as const;
-  }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure, stepStreamStatus]);
+  }, [
+    shownRows,
+    dayEarlier,
+    cardFailure,
+    focusMessageId,
+    disclosure,
+    stepStreamStatus,
+    turnTracker,
+  ]);
   streamKeysRef.current = streamLayout.keys;
   const prevAnchorStreamKeyRef = useRef(streamKey);
   useLayoutEffect(() => {
@@ -1505,6 +1516,13 @@ export const ChiefConversation = memo(function ChiefConversation({
       streamKey,
       firstKey: currentLiveRowKey,
       claimedFromEmpty: false,
+    });
+  }
+  const [composerScope, setComposerScope] = useState({ streamKey, scope: streamKey });
+  if (composerScope.streamKey !== streamKey) {
+    setComposerScope({
+      streamKey,
+      scope: composerScope.streamKey === '' ? composerScope.scope : streamKey,
     });
   }
   const animateLiveStatusEnter =
@@ -1869,7 +1887,7 @@ export const ChiefConversation = memo(function ChiefConversation({
           >
             {composerReplacement ?? (
               <ComposerSurface
-                key={`thread:${streamKey}`}
+                key={`thread:${composerScope.scope}`}
                 handleRef={surfaceRef}
                 binding={composerBinding}
                 editable={hasOnSend}
