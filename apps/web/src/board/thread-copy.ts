@@ -10,6 +10,30 @@ const RUNNING_PHASES: ReadonlySet<TodoRecord['phase']> = new Set([
   'building',
 ]);
 
+export function oneLine(raw: string): string {
+  const firstLine = raw.trim().split('\n')[0] ?? '';
+  return firstLine.length > 64 ? `${firstLine.slice(0, 63)}…` : firstLine;
+}
+
+export function mergeConflictPhrase(
+  todo: TodoRecord,
+): { key: string; params?: Record<string, string | number> } | null {
+  const conflict = todo.mergeConflict;
+  if (conflict == null) return null;
+  switch (conflict.state) {
+    case 'detected':
+      return { key: '和主干有冲突，稍后自动接上最新主干' };
+    case 'handing_back':
+      return { key: '正在接上最新主干' };
+    case 'stuck': {
+      const reason = oneLine(conflict.reason ?? '');
+      return reason !== ''
+        ? { key: '接不上最新主干：{reason}', params: { reason } }
+        : { key: '接不上最新主干，需要你看' };
+    }
+  }
+}
+
 export type ThreadStatus = 'running' | 'needs-you' | 'failed' | 'done' | 'idle';
 
 export function threadStatus(todo: TodoRecord): ThreadStatus {
@@ -139,6 +163,15 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'waiting_merge':
+      if (todo.mergeConflict != null) {
+        return {
+          state: STATUS_WORDS.waitingMerge,
+          reason:
+            todo.mergeConflict.state === 'stuck'
+              ? '接不上最新主干，需要你看'
+              : (mergeConflictPhrase(todo)?.key ?? '和主干有冲突'),
+        };
+      }
       return todo.ship?.state === 'failed'
         ? {
             state: STATUS_WORDS.waitingMerge,

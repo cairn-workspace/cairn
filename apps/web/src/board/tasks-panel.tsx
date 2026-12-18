@@ -375,7 +375,10 @@ function PanelTaskRow({
   const showWhat =
     entry.section === 'failed' ||
     entry.todo.waitingOn != null ||
-    (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
+    (entry.section === 'working' &&
+      (entry.todo.retry != null ||
+        entry.todo.quotaWait != null ||
+        entry.todo.mergeConflict?.state === 'handing_back'));
   const question = entry.question;
   const glance = todoGlanceOf(entry.todo);
   const blockedBy = relationLinks.find((link) => link.kind === 'blocked_by');
@@ -385,7 +388,8 @@ function PanelTaskRow({
       : question !== undefined && question.text !== ''
         ? question.text
         : entry.todo.phase === 'waiting_merge'
-          ? entry.todo.ship?.state === 'failed' ||
+          ? entry.todo.mergeConflict != null ||
+            entry.todo.ship?.state === 'failed' ||
             (entry.todo.ship?.target != null && entry.todo.ship.target.trim() !== '')
             ? t(copy.what.key, copy.what.params)
             : null
