@@ -369,12 +369,28 @@ export class WorkspaceManager implements WorktreeOps {
         if (await gitPrim.hasRemoteBranch(baseRepoDir, branch)) {
           const current = await gitPrim.currentBranch(convDir);
           const remoteAhead = await gitPrim.countRemoteAhead(baseRepoDir, branch);
-          if (remoteAhead > 0 && current !== branch) throw new RemoteBranchDivergedError(branch);
-          if (remoteAhead > 0) {
-            const remoteTip = await gitPrim.resolveRef(
-              baseRepoDir,
-              `refs/remotes/origin/${branch}`,
+          const remoteTip =
+            remoteAhead > 0
+              ? await gitPrim.resolveRef(baseRepoDir, `refs/remotes/origin/${branch}`)
+              : null;
+          if (remoteAhead > 0 && current !== branch) {
+            const localTip = await gitPrim.resolveRef(baseRepoDir, `refs/heads/${branch}`);
+            const landed =
+              remoteTip !== null &&
+              localTip !== null &&
+              (await gitPrim.localWorkAlreadyLanded(
+                baseRepoDir,
+                localTip,
+                `refs/remotes/origin/${defaultBranch}`,
+              ));
+            if (!landed) throw new RemoteBranchDivergedError(branch);
+            const switched = await runGit(['checkout', '-B', branch, remoteTip], { cwd: convDir });
+            if (switched.code !== 0) throw new RemoteBranchDivergedError(branch);
+            this.logger.workspace(
+              `Reused worktree returned to ${branch} from published tip ${remoteTip} (local work already on ${defaultBranch})`,
             );
+          }
+          if (remoteAhead > 0) {
             if (remoteTip === null) throw new RemoteBranchDivergedError(branch);
             const staleRemote = await gitPrim.isPublishedBranchStale(
               baseRepoDir,
@@ -438,7 +454,13 @@ export class WorkspaceManager implements WorktreeOps {
       }
       const publishedRef = remoteHas ? `origin/${branch}` : `origin/${defaultBranch}`;
       const keepLocalBranch =
-        localHas && (await this.localBranchHoldsUnpublishedWork(baseRepoDir, branch, publishedRef));
+        localHas &&
+        (await this.localBranchHoldsUnpublishedWork(
+          baseRepoDir,
+          branch,
+          publishedRef,
+          defaultBranch,
+        ));
       if (localHas && !keepLocalBranch) await gitPrim.branchDelete(baseRepoDir, branch);
       const base = keepLocalBranch ? null : publishedRef;
       await gitPrim.worktreeAdd(baseRepoDir, branch, convDir, base);
@@ -900,16 +922,36 @@ export class WorkspaceManager implements WorktreeOps {
     return dir;
   }
 
+  /**
+   * True when the local task branch holds unpublished work (keep it, never delete); false when it
+   * is equal to or behind the published ref. Diverged branches park the task unless the local
+   * commits already landed on the base branch — after a ship the local branch is stale, not
+   * unpublished work, so a follow-up must rebuild from the published ref instead of parking.
+   */
   private async localBranchHoldsUnpublishedWork(
     baseRepoDir: string,
     branch: string,
     publishedRef: string,
+    defaultBranch: string,
   ): Promise<boolean> {
     const localTip = await gitPrim.resolveRef(baseRepoDir, `refs/heads/${branch}`);
     const publishedTip = await gitPrim.resolveRef(baseRepoDir, publishedRef);
     if (localTip === null || publishedTip === null || localTip === publishedTip) return false;
     if (await gitPrim.isAncestor(baseRepoDir, localTip, publishedTip)) return false;
     if (await gitPrim.isAncestor(baseRepoDir, publishedTip, localTip)) return true;
+    if (
+      localTip !== null &&
+      (await gitPrim.localWorkAlreadyLanded(
+        baseRepoDir,
+        localTip,
+        `refs/remotes/origin/${defaultBranch}`,
+      ))
+    ) {
+      this.logger.workspace(
+        `Local ${branch} work already landed on ${defaultBranch}; rebuilding from ${publishedRef}`,
+      );
+      return false;
+    }
     throw new Error(
       `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with ${publishedRef} — the local task branch (${localTip}) and the published branch (${publishedTip}) both hold commits the other lacks; nothing was deleted. Reconcile ${branch} by hand, then retry the task.`,
     );
