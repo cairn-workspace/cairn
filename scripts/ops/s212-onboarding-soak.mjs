@@ -804,9 +804,7 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
         `clean-stranger-mac did not come online on the server; cliOut=${cliOut}; machines=${JSON.stringify(lastMachines)}`,
       );
 
-      const runnerRow = page
-        .getByTestId('machine-item')
-        .filter({ hasText: 'clean-stranger-mac' });
+      const runnerRow = page.getByTestId('machine-item').filter({ hasText: 'clean-stranger-mac' });
       await runnerRow.waitFor({ state: 'visible', timeout: 15_000 });
       await runnerRow.getByTestId('machine-item-status').getByText('在线').waitFor({
         state: 'visible',
