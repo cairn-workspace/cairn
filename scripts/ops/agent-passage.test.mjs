@@ -25,7 +25,6 @@ import {
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
-  RUNNER_SELF_UPDATE_WINDOW_MS,
   readRunnerProtocolFloor,
   redactReport,
   runApi,
@@ -817,14 +816,6 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
   assert.equal(runnerCheck(prerelease)?.ok, false);
 });
 
-const MAC_MINI_SWAP_LAG_P95_MIN_MEASURED_2026_12_17_OVER_11_SWAPS = 31.4;
-const RUNNER_WINDOW_MIN = 45;
-
-test('the runner self-update window is the measured p95 plus margin', () => {
-  assert.ok(RUNNER_WINDOW_MIN > MAC_MINI_SWAP_LAG_P95_MIN_MEASURED_2026_12_17_OVER_11_SWAPS + 10);
-  assert.equal(RUNNER_SELF_UPDATE_WINDOW_MS, RUNNER_WINDOW_MIN * 60_000);
-});
-
 test('runner self-update grace: a runner behind a young release is PENDING, past 45 minutes it FAILs naming the lag', () => {
   const now = Date.parse('2026-12-18T01:00:00Z');
   const minutesAgo = (m) => new Date(now - m * 60_000).toISOString();
@@ -859,7 +850,7 @@ test('runner self-update grace: a runner behind a young release is PENDING, past
   const young = evaluateHealth({
     ...baseInput,
     machines: [machine(1, '0.1.1387')],
-    runnerFloor: floor(RUNNER_WINDOW_MIN - 1),
+    runnerFloor: floor(44),
   });
   assert.equal(runnerCheck(young)?.pending, true);
   assert.equal(runnerCheck(young)?.ok, true);
@@ -871,7 +862,7 @@ test('runner self-update grace: a runner behind a young release is PENDING, past
   const old = evaluateHealth({
     ...baseInput,
     machines: [machine(1, '0.1.1387')],
-    runnerFloor: floor(RUNNER_WINDOW_MIN + 1),
+    runnerFloor: floor(46),
   });
   assert.equal(runnerCheck(old)?.ok, false);
   assert.notEqual(runnerCheck(old)?.pending, true);
@@ -923,12 +914,12 @@ test('runner self-update grace: runner-sha-match is PENDING while the runner cha
     });
   const check = (r) => r.checks.find((c) => c.id === 'runner-sha-match');
 
-  const young = evaluate(RUNNER_WINDOW_MIN - 1);
+  const young = evaluate(44);
   assert.equal(check(young).pending, true);
   assert.equal(check(young).ok, true);
   assert.deepEqual(young.errors, []);
 
-  const old = evaluate(RUNNER_WINDOW_MIN + 1);
+  const old = evaluate(46);
   assert.equal(check(old).ok, false);
   assert.match(old.errors.join('\n'), /behind latestRelease for 46 min/);
 });

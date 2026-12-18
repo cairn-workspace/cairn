@@ -81,7 +81,7 @@ jobs:
           fi
 
           ops_tests=false
-          if [ "$has_code" = "true" ] && printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|packages/shared/merge-gate-paths\.json$|knip\.json$|package\.json$|pnpm-lock\.yaml$)'; then
+          if [ "$has_code" = "true" ] && [ "$(printf '%s\n' "$changed" | node scripts/ops-test-inputs.mjs needed)" = "true" ]; then
             ops_tests=true
           fi
 
@@ -230,12 +230,22 @@ jobs:
         run: |
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - name: Prepare ops test read trace
+        run: mkdir -p "$RUNNER_TEMP/ops-test-trace"
       - name: Landing and merge-queue tests
-        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/oar-zero-stale-scan.test.mjs scripts/oar-boundary-gate.test.mjs scripts/ops/oar-drift-audit.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs scripts/ops/check-runner-runtime.test.mjs scripts/ops/check-virtual-store.test.mjs
+        env:
+          CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
+        run: node --import=./scripts/ops-test-trace.mjs --test scripts/ops/merge-queue-invariants.test.mjs scripts/oar-zero-stale-scan.test.mjs scripts/oar-boundary-gate.test.mjs scripts/ops/oar-drift-audit.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs scripts/ops/check-runner-runtime.test.mjs scripts/ops/check-virtual-store.test.mjs
       - name: Production operations tests
-        run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs scripts/ops/seed-prod-scale-state.test.mjs
+        env:
+          CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
+        run: node --import=./scripts/ops-test-trace.mjs --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs scripts/ops/seed-prod-scale-state.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs scripts/gate-scope-selfcheck.test.mjs scripts/import-cycle-gate.test.mjs scripts/type-escape-ratchet.test.mjs scripts/comment-source-gate.test.mjs scripts/red-on-parent.test.mjs scripts/file-lines-ratchet.test.mjs scripts/allowlist-commit-gate.test.mjs scripts/lessons-freeze-gate.test.mjs scripts/no-cross-app-test-imports.test.mjs
+        env:
+          CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
+        run: node --import=./scripts/ops-test-trace.mjs --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs scripts/gate-scope-selfcheck.test.mjs scripts/import-cycle-gate.test.mjs scripts/type-escape-ratchet.test.mjs scripts/comment-source-gate.test.mjs scripts/red-on-parent.test.mjs scripts/file-lines-ratchet.test.mjs scripts/allowlist-commit-gate.test.mjs scripts/lessons-freeze-gate.test.mjs scripts/no-cross-app-test-imports.test.mjs scripts/ops-test-inputs.test.mjs
+      - name: Every ops test read is inside the change filter
+        run: node scripts/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
   vitest-light:
     needs: changes
