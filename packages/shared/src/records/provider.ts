@@ -18,8 +18,8 @@ export const modelCostRatesSchema = z.object({
 export type ModelCostRates = z.infer<typeof modelCostRatesSchema>;
 
 export const providerModelSchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
   cost: modelCostRatesSchema.optional(),
   contextWindow: z.number().int().positive().optional(),
   maxTokens: z.number().int().positive().optional(),
