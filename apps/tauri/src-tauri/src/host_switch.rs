@@ -404,8 +404,18 @@ pub async fn show_shell_page(app: &AppHandle) -> Result<(), String> {
         .lock()
         .expect("transition mutex poisoned") = Some(tx);
     let page = Url::parse(SHELL_PAGE).map_err(|e| e.to_string())?;
-    window.navigate(page).map_err(|e| format!("Failed to show the startup page: {e}"))?;
+    replace_page(&window, &page).map_err(|e| format!("Failed to show the startup page: {e}"))?;
     rx.await.map_err(|_| "The startup page did not load.".to_string())
+}
+
+/// The window moves to `url` in place of the page it shows, so its history only ever holds the page it is on: no
+/// Back (Backspace in WebKit, ⌘[, a mouse back button, `history.back()`) reaches the startup page or another host.
+pub fn replace_page(window: &tauri::WebviewWindow, url: &Url) -> Result<(), String> {
+    window.eval(handover_script(url)).map_err(|e| e.to_string())
+}
+
+fn handover_script(url: &Url) -> String {
+    format!("location.replace({})", serde_json::Value::String(url.to_string()))
 }
 
 #[cfg(test)]
