@@ -273,7 +273,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       reason: /protocol header/,
     },
   ]) {
-    it(`refuses to ship a task commit with ${label} and says how to fix it`, () => {
+    it(`refuses to ship a task commit with ${label} when it cannot repair it`, () => {
       const rootDir = makeTempDir('cairn-ship-hygiene-');
       try {
         const { bareDir } = createBareOriginWithMain(rootDir);
@@ -307,13 +307,69 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         assert.notEqual(res.status, 0);
         assert.match(res.stderr, /Refusing to ship/);
         assert.match(res.stderr, reason);
-        assert.match(res.stderr, /--reset-author/);
+        assert.match(res.stderr, /could not: reword the commit and reset its author/);
         assert.deepEqual(readInvocations(stubs.logFile), []);
       } finally {
         fs.rmSync(rootDir, { recursive: true, force: true });
       }
     });
   }
+
+  it('repairs the old auto-commit (local author, forwarded-header subject) itself and ships it without a model step', () => {
+    const rootDir = makeTempDir('cairn-ship-repair-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'cairn/task-abc']);
+      fs.writeFileSync(path.join(cloneDir, 'feature.txt'), 'hello\n', 'utf8');
+      git(cloneDir, ['add', 'feature.txt']);
+      git(cloneDir, [
+        'commit',
+        '-m',
+        '[Forwarded verbatim from the owner]',
+        '-m',
+        'Lane: m-1/abc',
+        '--author=xmon <cairn@localhost>',
+      ]);
+      const treeBefore = git(cloneDir, ['rev-parse', 'HEAD^{tree}']);
+      const originTaskBranchBefore = git(bareDir, ['branch', '--list']);
+      const stubs = createStubScripts(rootDir);
+
+      const res = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 'repair', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'xiechimon',
+            GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+            CAIRN_TASK_TITLE: 'fix(web): stop ghost hover cards',
+            XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+            CAIRN_E2E_SCRIPT: stubs.e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
+          },
+        },
+      );
+
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      assert.equal(
+        git(bareDir, ['log', '-1', '--format=%s|%an|%ae', 'main']),
+        'fix(web): stop ghost hover cards|xiechimon|157263579+xiechimon@users.noreply.github.com',
+      );
+      assert.match(git(bareDir, ['log', '-1', '--format=%B', 'main']), /Lane: m-1\/abc/);
+      assert.equal(git(bareDir, ['rev-parse', 'main^{tree}']), treeBefore);
+      assert.equal(git(bareDir, ['branch', '--list']), originTaskBranchBefore);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 
   it('refuses to ship when working tree is dirty', () => {
     const rootDir = makeTempDir('cairn-ship-dirty-');

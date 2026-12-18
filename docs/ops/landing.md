@@ -14,7 +14,7 @@ A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun pref
 
 ## Cairn task commits
 
-`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. The refusal names each commit and the `git rebase --exec "git commit --amend --reset-author -m ..."` fix.
+`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit.
 
 ## Verdicts bind to their base
 

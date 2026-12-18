@@ -81,6 +81,7 @@ async function runWorkspaceDispatchWithPrompt(
     runEpoch: 1,
     clientMessageId: `cm-${sessionId}`,
     commitIdentity: { name: 'Owner', email: 'cairn@localhost' },
+    taskTitle: 'fix(web): ghost card',
   };
 
   const encoder = new TextEncoder();
@@ -227,6 +228,7 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
       GIT_CONFIG_SYSTEM: '/dev/null',
       ...captured.env,
     };
+    expect(captured.env?.CAIRN_TASK_TITLE).toBe('fix(web): ghost card');
     const cwd = captured.cwd ?? '';
     writeFileSync(join(cwd, 'worker.txt'), 'by the worker\n');
     await runGit(['add', 'worker.txt'], { cwd, env });

@@ -1155,8 +1155,14 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
-            ...(event.commitIdentity !== undefined
-              ? { env: { ...eventWithoutWorkspace.env, ...commitEnv(event.commitIdentity) } }
+            ...(event.commitIdentity !== undefined || event.taskTitle !== undefined
+              ? {
+                  env: {
+                    ...eventWithoutWorkspace.env,
+                    ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
+                    ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
+                  },
+                }
               : {}),
           };
         } catch (error) {
