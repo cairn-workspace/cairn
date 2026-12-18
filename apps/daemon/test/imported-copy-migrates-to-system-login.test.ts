@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -77,6 +78,23 @@ describe('an imported copy of the host login', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  it('sweeps a leftover dir of an account that is already the system login', async () => {
+    const host = hostSignedInAs('ian@example.com');
+    const { home, mgr } = managerWithCopy('ian@example.com', host);
+    await mgr.snapshot();
+    const leftover = join(home, 'accounts', 'claude', 'acct_copy');
+    mkdirSync(leftover, { recursive: true });
+    writeFileSync(join(leftover, 'late-write'), 'x');
+
+    const restarted = new RunnerAccountsManager({
+      home,
+      runtimes: { claude: host.runtime as never },
+    });
+    await restarted.snapshot();
+
+    expect(existsSync(leftover)).toBe(false);
+  });
+
   it('is kept untouched when its identity differs from the host login', async () => {
     const host = hostSignedInAs('ian@example.com');
     const { mgr, dir } = managerWithCopy('someone-else@example.com', host);
@@ -109,6 +127,22 @@ describe('an imported copy of the host login', () => {
 });
 
 describe('removeAccountDirInsideStore', () => {
+  it.skipIf(process.getuid?.() === 0)(
+    'reports false instead of throwing when the dir cannot be emptied',
+    () => {
+      const home = makeTempDir('rm-home-');
+      const dir = join(home, 'accounts', 'claude', 'acct_busy');
+      mkdirSync(join(dir, 'inner'), { recursive: true });
+      writeFileSync(join(dir, 'inner', 'f'), 'x');
+      chmodSync(join(dir, 'inner'), 0o500);
+      try {
+        expect(removeAccountDirInsideStore(home, 'claude', 'acct_busy')).toBe(false);
+      } finally {
+        chmodSync(join(dir, 'inner'), 0o700);
+      }
+    },
+  );
+
   it('removes an account dir under the store root', () => {
     const home = makeTempDir('rm-home-');
     const dir = join(home, 'accounts', 'claude', 'acct_a');

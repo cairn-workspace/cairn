@@ -311,7 +311,11 @@ export function removeAccountDirInsideStore(
     return false;
   }
   if (realDir === realRoot || !realDir.startsWith(`${realRoot}${sep}`)) return false;
-  rmSync(realDir, { recursive: true, force: true });
+  try {
+    rmSync(realDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    return false;
+  }
   return true;
 }
 
@@ -1374,7 +1378,11 @@ export class RunnerAccountsManager {
   ): Promise<void> {
     if (this.hostMigrated.has(vendor)) return;
     this.hostMigrated.add(vendor);
-    const copies = this.listVendorAccounts(vendor).filter((m) => m.system !== true);
+    const accounts = this.listVendorAccounts(vendor);
+    for (const meta of accounts) {
+      if (meta.system === true) removeAccountDirInsideStore(this.home, vendor, meta.id);
+    }
+    const copies = accounts.filter((m) => m.system !== true);
     if (copies.length === 0) return;
     const host = await this.probeHostLogin(vendor, installation);
     if (!host.loggedIn) return;
