@@ -37,8 +37,10 @@ export function useFocusReturn(
   useLayoutEffect(() => {
     const ended = wasActive.current && !active;
     wasActive.current = active;
-    if (ended && !(options.keyboardOnly === true && pointerDriven()))
-      focusIfDropped(targetRef.current?.() ?? null, opener.current);
+    if (ended && !(options.keyboardOnly === true && pointerDriven())) {
+      const opened = opener.current;
+      requestAnimationFrame(() => focusIfDropped(targetRef.current?.() ?? null, opened));
+    }
   }, [active]);
 }
 
