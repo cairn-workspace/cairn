@@ -37,7 +37,7 @@ A replay is flicker-free when it produces none of these, counted by `probes.ts`:
 
 ## Fixed (kept as guards)
 
-- First send in an empty conversation: the composer was keyed by the stream key, so creating the first thread remounted it and its context meter showed the loading placeholder again (CLS 0.08-0.19). The key now carries over from the empty conversation to the thread it becomes. The quick-reply row (`MessageScrollerItem`) also reserved 10 rem through `content-visibility: auto` and collapsed to its real 60 px on first paint; rows no longer use `content-visibility`.
+- First send in an empty conversation: the composer was keyed by the stream key, so creating the first thread remounted it and its context meter showed the loading placeholder again (CLS 0.08-0.19). The key now carries over from the empty conversation to the thread it becomes. The quick-reply row (`MessageScrollerItem`) also reserved 10 rem through `content-visibility: auto` and collapsed to its real 60 px on first paint; the quick-reply row now opts out of `content-visibility` (other rows keep it).
 - A steer sent while a turn runs no longer starts a new reply-slot turn, so the live typing row keeps its key and its element (`StreamTurnTracker` in `chief/chief-message-rows.tsx`).
 - Harness fidelity: a replayed send now lands the user row with its `clientMessageId` as the server publishes it, and a fixture whose timeline has no user message (`long-reply`) drops the history's last turn so the typed message is the send, instead of landing an assistant row as the sent message.
 
