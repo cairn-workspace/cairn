@@ -83,6 +83,7 @@ import {
 } from './services/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
+import { reconcileLandedWaitingMergeTodos } from './services/oar-worker-todo-sync.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
 import { createPreviewTokenBook } from './services/preview-tokens.js';
@@ -448,6 +449,25 @@ const localApi = createLocalApiService(
 );
 ctx.localApi = localApi;
 const app = createApp(ctx, logger);
+
+// A merge performed inside a task conversation (custom ship instruction, landingMode=main,
+// or a manual landing) leaves no ship record, so the worker sync cannot settle the task on
+// its own. Repair already-stuck waiting_merge tasks whose stream receipt proves the branch
+// landed on the base branch. Idempotent: only touches waiting_merge tasks with landed receipts.
+try {
+  const settledLanded = reconcileLandedWaitingMergeTodos({
+    db,
+    hub,
+    store: oarStreamStoreOf(ctx),
+  });
+  if (settledLanded > 0)
+    logger.info(
+      { tasks: settledLanded },
+      'waiting_merge tasks whose branch already landed settled to done',
+    );
+} catch (error) {
+  logger.warn({ err: error }, 'waiting_merge landed reconciliation failed');
+}
 
 adoptGithubConnectorGrants({ db, box: secretBox });
 void hydrateMissingConnectorTools({
