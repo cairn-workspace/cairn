@@ -52,7 +52,7 @@ import {
   unownedCommits,
 } from './push-queue.mjs';
 import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
-import { WHOLE_REPO_GATES } from './whole-repo-gates.mjs';
+import { OPS_LANDING_TESTS, WHOLE_REPO_GATES } from './whole-repo-gates.mjs';
 
 const X = 'a'.repeat(40);
 
@@ -1361,6 +1361,7 @@ function landingRepo(prefix) {
   for (const dir of [bare, bin, home]) mkdirSync(dir, { recursive: true });
   const env = {
     ...process.env,
+    NODE_TEST_CONTEXT: undefined,
     PATH: `${bin}:${process.env.PATH}`,
     HOME: home,
     STUB_LANE: localLane(work, home),
@@ -2272,5 +2273,87 @@ test('stampUnownedCommits preserves merge-containing history without rebasing or
     assert.equal(git(['rev-parse', 'HEAD']), headBefore);
   } finally {
     releaseTestTempDir(dir);
+  }
+});
+
+test('main changing scripts/ops after preflight started: the rebased head reruns the ops landing tests before landing', () => {
+  const repo = landingRepo('push-queue-ops-moved-');
+  try {
+    mkdirSync(join(repo.work, 'scripts/ops'), { recursive: true });
+    for (const file of OPS_LANDING_TESTS) {
+      writeFileSync(join(repo.work, file), 'process.exit(0);\n');
+    }
+    repo.git(['add', 'scripts/ops']);
+    repo.git(['commit', '-qm', 'chore: ops tests']);
+    repo.git(['push', '-q', 'origin', 'main']);
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    repo.landOther(
+      OPS_LANDING_TESTS[1],
+      "import { existsSync } from 'node:fs';\nprocess.exit(existsSync('feat.txt') ? 1 : 0);\n",
+    );
+    const mainBefore = repo.remote('refs/heads/main');
+    const refused = repo.pushQueue();
+    assert.notEqual(refused.status, 0, `${refused.stdout}${refused.stderr}`);
+    assert.match(refused.stderr, /ops-landing-tests is red/);
+    assert.doesNotMatch(refused.stderr, /scripts\/ops is behind origin\/main/);
+    assert.equal(repo.remote('refs/heads/main'), mainBefore);
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('main changing only outside scripts/ops leaves the ops landing tests out of the rebased head gate', () => {
+  const repo = landingRepo('push-queue-ops-still-');
+  try {
+    mkdirSync(join(repo.work, 'scripts/ops'), { recursive: true });
+    for (const file of OPS_LANDING_TESTS) {
+      writeFileSync(join(repo.work, file), 'process.exit(1);\n');
+    }
+    repo.git(['add', 'scripts/ops']);
+    repo.git(['commit', '-qm', 'chore: ops tests']);
+    repo.git(['push', '-q', 'origin', 'main']);
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    repo.landOther('other.txt', 'other\n');
+    const landed = repo.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a rebase that brings in new scripts/ops continues with the rebased push-queue', () => {
+  const repo = landingRepo('push-queue-reexec-');
+  try {
+    mkdirSync(join(repo.work, 'scripts/ops'), { recursive: true });
+    writeFileSync(join(repo.work, 'scripts/ops/push-queue.mjs'), 'process.exit(1);\n');
+    repo.git(['add', 'scripts/ops']);
+    repo.git(['commit', '-qm', 'chore: old queue']);
+    repo.git(['push', '-q', 'origin', 'main']);
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    const marker = join(repo.root, 'reexec-marker');
+    repo.landOther(
+      'scripts/ops/push-queue.mjs',
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, process.env.PUSH_QUEUE_REEXEC);\n`,
+    );
+    const run = repo.pushQueue();
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    assert.equal(readFileSync(marker, 'utf8'), '1');
+  } finally {
+    releaseTestTempDir(repo.root);
   }
 });

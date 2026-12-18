@@ -7,8 +7,12 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isCleanRebaseOf, ownerOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 import { scanBranch } from './secret-scan.mjs';
-import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
-import { runWholeRepoGates } from './whole-repo-gates.mjs';
+import {
+  OPS_LANDING_GATE,
+  opsScriptsChanged,
+  runWholeRepoGates,
+  WHOLE_REPO_GATES,
+} from './whole-repo-gates.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
 const MAX_REASON_LENGTH = 120;
@@ -283,7 +287,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     console.error(parsed.error.replace('[preflight]', '[push-queue]'));
     process.exit(1);
   }
-  refuseIfOpsScriptsStale('push-queue');
   const repo = process.env.CAIRN_REPO ?? 'xiechimon/cairn';
   const git = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const { wait, reason } = parsed;
@@ -395,6 +398,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     }
     if (!ancestor('origin/main', 'HEAD')) {
       testedShas.add(git(['rev-parse', 'HEAD']));
+      const baseBeforeRebase = git(['merge-base', 'HEAD', 'origin/main']);
       const rebased = spawnSync('git', ['rebase', 'origin/main'], { stdio: 'inherit' });
       if (rebased.status !== 0) {
         spawnSync('git', ['rebase', '--abort'], { stdio: 'inherit' });
@@ -406,6 +410,26 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       console.log(
         `[push-queue] rebased onto origin/main (${git(['rev-parse', '--short=9', 'origin/main'])})`,
       );
+      const rebasedQueue = join(
+        git(['rev-parse', '--show-toplevel']),
+        'scripts/ops/push-queue.mjs',
+      );
+      const reexecs = Number(process.env.PUSH_QUEUE_REEXEC ?? 0);
+      if (
+        reexecs < 3 &&
+        existsSync(rebasedQueue) &&
+        opsScriptsChanged({ cwd: process.cwd(), from: baseBeforeRebase, to: 'origin/main' })
+          .length > 0
+      ) {
+        console.log(
+          '[push-queue] scripts/ops changed on main; continuing with the rebased push-queue',
+        );
+        const next = spawnSync(process.execPath, [rebasedQueue, ...process.argv.slice(2)], {
+          stdio: 'inherit',
+          env: { ...process.env, PUSH_QUEUE_REEXEC: String(reexecs + 1) },
+        });
+        process.exit(next.status ?? 1);
+      }
     }
     const head = git(['rev-parse', 'HEAD']);
     let runs;
@@ -455,7 +479,15 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         console.error(`[push-queue] not pushed: ${scanned.message}`);
         process.exit(scanned.code);
       }
-      const skew = runWholeRepoGates({ cwd: process.cwd() });
+      const opsMoved = opsScriptsChanged({
+        cwd: process.cwd(),
+        from: git(['merge-base', reuse.sha, 'origin/main']),
+        to: 'origin/main',
+      });
+      const skew = runWholeRepoGates({
+        cwd: process.cwd(),
+        gates: opsMoved.length > 0 ? [...WHOLE_REPO_GATES, OPS_LANDING_GATE] : WHOLE_REPO_GATES,
+      });
       if (!skew.ok) {
         console.error(skew.output);
         console.error(

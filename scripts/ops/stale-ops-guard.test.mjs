@@ -60,7 +60,7 @@ test('main moving outside scripts/ops, or the branch editing its own ops scripts
   }
 });
 
-test('agent-passage, preflight and push-queue exit 2 without a verdict from a stale checkout', () => {
+test('preflight and push-queue never refuse on stale ops scripts; agent-passage still does', () => {
   const f = fixture();
   try {
     const repoRoot = new URL('../..', import.meta.url).pathname;
@@ -73,17 +73,17 @@ test('agent-passage, preflight and push-queue exit 2 without a verdict from a st
     git(f.clone, 'push', '-q', 'origin', 'HEAD:main');
     git(f.work, 'pull', '-q', 'origin', 'main');
     advanceMain(f.work, 'scripts/ops/check.mjs', 'v2\n');
-    for (const [script, args] of [
-      ['agent-passage.mjs', ['health']],
-      ['preflight.mjs', []],
-      ['push-queue.mjs', []],
+    for (const [script, args, refuses] of [
+      ['agent-passage.mjs', ['health'], true],
+      ['preflight.mjs', ['--stamp-only'], false],
+      ['push-queue.mjs', ['--stamp-only'], false],
     ]) {
       const run = spawnSync(process.execPath, [join(f.clone, 'scripts/ops', script), ...args], {
         cwd: f.clone,
         encoding: 'utf8',
       });
-      assert.equal(run.status, 2, `${script}: ${run.stderr}`);
-      assert.match(run.stderr, /refused: .*scripts\/ops is behind origin\/main/);
+      const refused = /refused: .*scripts\/ops is behind origin\/main/.test(run.stderr);
+      assert.equal(refused, refuses, `${script}: ${run.stderr}`);
     }
   } finally {
     rmSync(f.root, { recursive: true, force: true });

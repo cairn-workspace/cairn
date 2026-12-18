@@ -12,6 +12,29 @@ export const WHOLE_REPO_GATES = [
   { name: 'migration-main-gate', command: ['node', 'scripts/migration-main-gate.mjs'] },
 ];
 
+export const OPS_LANDING_TESTS = [
+  'scripts/ops/merge-queue-invariants.test.mjs',
+  'scripts/ops/push-queue.test.mjs',
+  'scripts/ops/whole-repo-gates.test.mjs',
+  'scripts/ops/main-guard.test.mjs',
+  'scripts/ops/rebase-equivalence.test.mjs',
+  'scripts/ops/preflight-fast-gate.test.mjs',
+];
+
+export const OPS_LANDING_GATE = {
+  name: 'ops-landing-tests',
+  command: ['node', '--test', ...OPS_LANDING_TESTS],
+};
+
+export function opsScriptsChanged({ cwd, from, to, spawn = spawnSync }) {
+  const diff = spawn('git', ['diff', '--name-only', from, to, '--', 'scripts/ops'], {
+    cwd,
+    encoding: 'utf8',
+  });
+  if (diff.status !== 0) return [`git diff ${from} ${to} failed`];
+  return (diff.stdout ?? '').split('\n').filter((line) => line !== '');
+}
+
 export function runWholeRepoGates({ cwd, gates = WHOLE_REPO_GATES, spawn = spawnSync }) {
   for (const gate of gates) {
     const [file, ...args] = gate.command;

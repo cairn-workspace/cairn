@@ -36,9 +36,12 @@ test('safety invariant: push-queue lands only a green or patch-equivalent head, 
 
 test('safety invariant: push-queue runs the whole-repo gates on a rebased head before marking it green by reuse', () => {
   const pushQueue = read('scripts/ops/push-queue.mjs');
-  const gates = pushQueue.indexOf('runWholeRepoGates({ cwd: process.cwd() })');
+  const gates = pushQueue.indexOf('runWholeRepoGates({');
   assert.ok(gates > 0);
   assert.ok(gates < pushQueue.indexOf('markReusedGreen({ repo, sha: head'));
+  assert.match(pushQueue, /OPS_LANDING_GATE/);
+  assert.doesNotMatch(read('scripts/ops/preflight.mjs'), /refuseIfOpsScriptsStale/);
+  assert.doesNotMatch(pushQueue, /refuseIfOpsScriptsStale/);
 });
 
 test('safety invariant: main-guard reruns once, then names the owner for fix-forward and never reverts', () => {
