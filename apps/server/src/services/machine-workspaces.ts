@@ -16,6 +16,8 @@ const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
   'parked_offline',
 ]);
 
+const SETTLED_TODO_PHASES = new Set<string>(['done', 'stopped', 'closed']);
+
 const TERMINAL_OAR_SESSION_STATUSES = new Set<string>([
   'completed',
   'failed',
@@ -71,6 +73,7 @@ export function listReclaimableMachineWorkspaces(
       projectId: todo.projectId,
       latestBuildId: todo.latestBuildId,
       archivedAt: todo.archivedAt,
+      phase: todo.phase,
     })
     .from(todo)
     .where(eq(todo.teamId, input.teamId))
@@ -137,25 +140,15 @@ export function listReclaimableMachineWorkspaces(
     const linkedTodo = todoByBuildId.get(worker.id);
     if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;
 
-    const isArchivedTodoOrProject =
-      linkedTodo !== undefined &&
-      (linkedTodo.archivedAt !== null || archivedProjects.has(linkedTodo.projectId));
-    const isLinkedAsLatestToUnarchivedTodo =
-      linkedTodo !== undefined &&
-      linkedTodo.archivedAt === null &&
-      !archivedProjects.has(linkedTodo.projectId);
-
-    // Keep the workspace for a terminal session that is still the latest build of an
-    // unarchived todo so a drawer follow-up can resume in the exact same workspace.
-    if (isLinkedAsLatestToUnarchivedTodo) continue;
-
-    const isSupersededOrUnlinked = linkedTodo === undefined;
-    if (
-      isArchivedTodoOrProject ||
-      (isSupersededOrUnlinked && TERMINAL_OAR_SESSION_STATUSES.has(worker.status))
-    ) {
-      reclaimable.push(worker.id);
+    if (linkedTodo === undefined) {
+      if (TERMINAL_OAR_SESSION_STATUSES.has(worker.status)) reclaimable.push(worker.id);
+      continue;
     }
+    const isOpenTodo =
+      linkedTodo.archivedAt === null &&
+      !archivedProjects.has(linkedTodo.projectId) &&
+      !SETTLED_TODO_PHASES.has(linkedTodo.phase);
+    if (!isOpenTodo) reclaimable.push(worker.id);
   }
   return reclaimable;
 }

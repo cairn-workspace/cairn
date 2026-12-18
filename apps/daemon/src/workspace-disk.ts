@@ -30,6 +30,7 @@ export interface WorkspaceDiskGuardOpts {
 export class WorkspaceDiskGuard {
   private readonly floorMb: number;
   private state: MachineWorkspaceDisk;
+  private failedSweeps = 0;
 
   constructor(private readonly opts: WorkspaceDiskGuardOpts) {
     this.floorMb = opts.floorMb ?? WORKSPACE_DISK_FLOOR_MB;
@@ -37,18 +38,23 @@ export class WorkspaceDiskGuard {
   }
 
   current(): MachineWorkspaceDisk {
-    return this.state;
+    const { reclaimFailures: _previous, ...base } = this.state;
+    return this.failedSweeps > 0 ? { ...base, reclaimFailures: this.failedSweeps } : base;
+  }
+
+  recordSweep(ok: boolean): void {
+    this.failedSweeps = ok ? 0 : this.failedSweeps + 1;
   }
 
   async check(): Promise<MachineWorkspaceDisk> {
     const free = this.opts.freeMb();
     if (free === null) {
       this.state = { freeMb: 0, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
-      return this.state;
+      return this.current();
     }
     if (free >= this.floorMb) {
       this.state = { freeMb: free, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
-      return this.state;
+      return this.current();
     }
     let reclaimed = 0;
     try {
@@ -63,6 +69,6 @@ export class WorkspaceDiskGuard {
       blocked: after < this.floorMb,
       reclaimed,
     };
-    return this.state;
+    return this.current();
   }
 }

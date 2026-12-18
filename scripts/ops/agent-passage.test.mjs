@@ -25,6 +25,7 @@ import {
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
+  RUNNER_RECLAIM_FAILURE_LIMIT,
   readRunnerProtocolFloor,
   redactReport,
   runApi,
@@ -710,6 +711,46 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
   );
   assert.equal(parseAccessTokenContent('# comment\nCAIRN_TOKEN="abc123def"\n'), 'abc123def');
   assert.equal(parseAccessTokenContent('baretokenvalue\n'), 'baretokenvalue');
+});
+
+test('evaluateHealth fails when a runner has failed every workspace reclaim sweep for a long stretch', () => {
+  const input = (reclaimFailures) => ({
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 10, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    machines: [
+      {
+        id: 'm1',
+        name: 'tw-dev',
+        kind: 'remote',
+        online: true,
+        capabilities: {
+          runnerProtocolVersion: 999,
+          workspaceDisk: {
+            freeMb: 9000,
+            floorMb: 5120,
+            blocked: false,
+            reclaimed: 0,
+            reclaimFailures,
+          },
+        },
+      },
+    ],
+    deployAlignment: { ok: true, checks: [], errors: [] },
+  });
+  const find = (report) => report.checks.find((c) => c.id === 'runner-reclaim:tw-dev');
+  assert.equal(find(evaluateHealth(input(3)))?.ok, true);
+  const failing = evaluateHealth(input(RUNNER_RECLAIM_FAILURE_LIMIT));
+  assert.equal(find(failing)?.ok, false);
+  assert.equal(failing.ok, false);
+  assert.equal(find(evaluateHealth(input(undefined))), undefined);
 });
 
 test('evaluateHealth flags enrolled runners below the protocol or release floor, including offline machines', () => {

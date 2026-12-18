@@ -267,6 +267,7 @@ export const machineWorkspaceDiskSchema = z.object({
   floorMb: z.number().int().positive(),
   blocked: z.boolean(),
   reclaimed: z.number().int().nonnegative(),
+  reclaimFailures: z.number().int().positive().optional(),
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 

@@ -46,6 +46,7 @@ const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
 export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
+export const RUNNER_RECLAIM_FAILURE_LIMIT = 20;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const RUNNER_DISK_FLOOR_MB = 5120;
 
@@ -741,6 +742,21 @@ export function evaluateHealth({
     });
     if (stale && !catchingUp) {
       errors.push(`Runner stale on ${machineName}: ${detail}`);
+    }
+
+    const reclaimFailures = machine.capabilities.workspaceDisk?.reclaimFailures ?? 0;
+    if (reclaimFailures > 0) {
+      const reclaimOk = reclaimFailures < RUNNER_RECLAIM_FAILURE_LIMIT;
+      checks.push({
+        id: `runner-reclaim:${machineName}`,
+        ok: reclaimOk,
+        detail: `${reclaimFailures} consecutive failed workspace reclaim sweeps (limit ${RUNNER_RECLAIM_FAILURE_LIMIT})`,
+      });
+      if (!reclaimOk) {
+        errors.push(
+          `Runner ${machineName} cannot release finished workspaces: ${reclaimFailures} consecutive reclaim sweeps failed`,
+        );
+      }
     }
   }
 

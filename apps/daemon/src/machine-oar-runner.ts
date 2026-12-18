@@ -539,6 +539,7 @@ export async function connectOarMachineRunner(
           localIds,
           options.signal,
         );
+        diskGuard.recordSweep(true);
         if (conversationIds.length > 0) {
           for (const id of conversationIds) {
             if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
@@ -552,6 +553,7 @@ export async function connectOarMachineRunner(
         }
       } catch (error) {
         if (!options.signal.aborted && !serverShutdown) {
+          diskGuard.recordSweep(false);
           options.logger.machine(`workspace reclaim sweep failed: ${messageOf(error)}`);
         }
       }

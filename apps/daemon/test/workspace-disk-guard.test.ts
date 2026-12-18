@@ -67,4 +67,21 @@ describe('the Runner disk floor', () => {
     });
     expect((await guard.check()).blocked).toBe(false);
   });
+
+  test('reports consecutive failed reclaim sweeps until one succeeds, so a sweep that always fails is visible', async () => {
+    const guard = new WorkspaceDiskGuard({
+      freeMb: () => 20_000,
+      floorMb: 5120,
+      reclaim: async () => 0,
+    });
+    expect(guard.current().reclaimFailures).toBeUndefined();
+
+    guard.recordSweep(false);
+    guard.recordSweep(false);
+    expect(guard.current().reclaimFailures).toBe(2);
+    expect((await guard.check()).reclaimFailures).toBe(2);
+
+    guard.recordSweep(true);
+    expect(guard.current().reclaimFailures).toBeUndefined();
+  });
 });

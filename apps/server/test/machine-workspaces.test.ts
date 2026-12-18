@@ -47,6 +47,7 @@ function seedTodo(
     projectId: string;
     latestBuildId: string | null;
     archivedAt?: number | null;
+    phase?: 'building' | 'waiting_merge' | 'done' | 'stopped' | 'closed' | 'failed';
   },
 ): void {
   const now = Date.now();
@@ -58,7 +59,7 @@ function seedTodo(
       teamId: s.team.id,
       projectId: input.projectId,
       title: input.id,
-      phase: 'done',
+      phase: input.phase ?? 'done',
       phaseAt: now,
       v: 1,
       latestBuildId: input.latestBuildId,
@@ -92,16 +93,33 @@ function seedWorker(
 }
 
 describe('listReclaimableMachineWorkspaces', () => {
-  test('keeps terminal workspace when session is latest build of an unarchived todo', () => {
-    const s = makeServer();
-    seedMachine(s, 'm1');
-    seedProject(s, 'p1', null);
-    seedWorker(s, { id: 's1', machineId: 'm1', status: 'completed' });
-    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', archivedAt: null });
+  test.each(['building', 'waiting_merge', 'failed'] as const)(
+    'keeps terminal workspace while its unarchived todo is %s',
+    (phase) => {
+      const s = makeServer();
+      seedMachine(s, 'm1');
+      seedProject(s, 'p1', null);
+      seedWorker(s, { id: 's1', machineId: 'm1', status: 'completed' });
+      seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', phase });
 
-    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
-    expect(ids).toEqual([]);
-  });
+      const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+      expect(ids).toEqual([]);
+    },
+  );
+
+  test.each(['done', 'stopped', 'closed'] as const)(
+    'reclaims the workspace of an unarchived %s todo (a follow-up rebuilds it from the pushed branch)',
+    (phase) => {
+      const s = makeServer();
+      seedMachine(s, 'm1');
+      seedProject(s, 'p1', null);
+      seedWorker(s, { id: 's1', machineId: 'm1', status: 'completed' });
+      seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', phase });
+
+      const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+      expect(ids).toEqual(['s1']);
+    },
+  );
 
   test('reclaims terminal workspace when todo is archived', () => {
     const s = makeServer();
@@ -131,7 +149,13 @@ describe('listReclaimableMachineWorkspaces', () => {
     seedProject(s, 'p1', null);
     seedWorker(s, { id: 's1', machineId: 'm1', status: 'disposed' });
     seedWorker(s, { id: 's2', machineId: 'm1', status: 'completed' });
-    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's2', archivedAt: null });
+    seedTodo(s, {
+      id: 't1',
+      projectId: 'p1',
+      latestBuildId: 's2',
+      archivedAt: null,
+      phase: 'building',
+    });
 
     const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
     expect(ids).toEqual(['s1']);

@@ -1534,9 +1534,18 @@ describe('oar follow-up resume lifecycle', () => {
         );
         expect(bubbles).toHaveLength(1);
       }
-      expect(
-        listReclaimableMachineWorkspaces(srv.db, { machineId, teamId: srv.team.id }),
-      ).not.toContain(sessionId);
+      const settledTodo = srv.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.latestBuildId, sessionId))
+        .get();
+      const reclaimable = listReclaimableMachineWorkspaces(srv.db, {
+        machineId,
+        teamId: srv.team.id,
+      });
+      if (['done', 'stopped', 'closed'].includes(settledTodo?.phase ?? ''))
+        expect(reclaimable).toContain(sessionId);
+      else expect(reclaimable).not.toContain(sessionId);
     }
   });
 
