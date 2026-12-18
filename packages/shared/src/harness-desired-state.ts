@@ -35,6 +35,7 @@ export const harnessDriftEntrySchema = z.object({
   runtime: harnessRuntimeSchema,
   desiredVersion: z.string().min(1).max(64),
   desiredChecksum: z.string().regex(SHA256_HEX_PATTERN).optional(),
+  desiredUpdatedAt: z.number().int().nonnegative().optional(),
   reportedVersion: z.string().min(1).max(64).optional(),
   reportedChecksum: z.string().regex(SHA256_HEX_PATTERN).optional(),
   status: harnessDriftStatusSchema,
@@ -126,6 +127,7 @@ export function computeMachineHarnessDrift(
       runtime,
       desiredVersion: pin.version,
       ...(pin.checksum !== undefined ? { desiredChecksum: pin.checksum.toLowerCase() } : {}),
+      ...(pin.updatedAt !== undefined ? { desiredUpdatedAt: pin.updatedAt } : {}),
       ...(reported.version !== undefined ? { reportedVersion: reported.version } : {}),
       ...(reported.checksum !== undefined
         ? { reportedChecksum: reported.checksum.toLowerCase() }

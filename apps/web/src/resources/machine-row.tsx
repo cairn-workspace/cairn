@@ -1,6 +1,4 @@
 import {
-  driftedHarnesses,
-  type HarnessDriftEntry,
   type MachineCapabilities,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   runnerNeedsUpdate,
@@ -8,7 +6,7 @@ import {
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, Ellipsis } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useAlignMachineRuntimes } from '../api/runner-runtimes.js';
@@ -18,7 +16,6 @@ import { Disclosure } from '../components/disclosure.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
-import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -28,7 +25,7 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { RunnerRuntimesPanel } from './runner-runtimes-panel.js';
+import { alignmentLabel, machineAlignment } from './machine-alignment.js';
 
 export interface RunnerUpdateSummary {
   text: string;
@@ -116,50 +113,35 @@ export function runnerDiskSummary(
   };
 }
 
-export interface HarnessAlignmentDisplay {
-  status: {
-    testId: 'machine-harness-drift' | 'machine-harness-aligned';
-    tone: 'error' | 'quiet';
-    text: string;
-  } | null;
-  retryAlignLabel: string | null;
-}
-
-export function harnessAlignmentDisplay(
-  harnessDrift: readonly HarnessDriftEntry[] | null | undefined,
-  online: boolean,
-  t: TFunc,
-): HarnessAlignmentDisplay {
-  if (!online || !harnessDrift || harnessDrift.length === 0) {
-    return { status: null, retryAlignLabel: null };
-  }
-  const driftItems = driftedHarnesses(harnessDrift);
-  if (driftItems.length > 0) {
-    return {
-      status: {
-        testId: 'machine-harness-drift',
-        tone: 'error',
-        text: t('与服务器不一致：{diff}', {
-          diff: driftItems
-            .map((item) =>
-              item.reportedVersion
-                ? `${item.runtime} ${item.reportedVersion} → ${item.desiredVersion}`
-                : `${item.runtime} ${item.desiredVersion}`,
-            )
-            .join('、'),
-        }),
+export function RetryAlignButton({ machine }: { machine: MachineRow }) {
+  const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  const alignMachineRuntimes = useAlignMachineRuntimes(teamId);
+  const retry = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    alignMachineRuntimes.mutate(
+      { machineId: machine.id ?? '' },
+      {
+        onSuccess: () => toastSuccess(t('已让这台执行机按服务器版本对齐。')),
+        onError: (error) => toastError(t('触发对齐失败，请检查执行机连接后重试。'), error),
       },
-      retryAlignLabel: t('重试对齐'),
-    };
-  }
-  return {
-    status: {
-      testId: 'machine-harness-aligned',
-      tone: 'quiet',
-      text: t('与服务器一致'),
-    },
-    retryAlignLabel: null,
+    );
   };
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      data-testid="machine-retry-align"
+      className="flex-none pointer-coarse:h-11"
+      disabled={machine.id == null || alignMachineRuntimes.isPending}
+      onClick={retry}
+    >
+      {t('重试对齐')}
+    </Button>
+  );
 }
 
 export function MachineRowView({
@@ -167,42 +149,35 @@ export function MachineRowView({
   machines,
   isDefault,
   highlighted = false,
+  now,
+  onOpenDetail,
 }: {
   machine: MachineRow;
   machines: MachineRow[];
   isDefault: boolean;
   highlighted?: boolean;
+  now: number;
+  onOpenDetail: (machineId: string) => void;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
-  const alignMachineRuntimes = useAlignMachineRuntimes(teamId);
   const machineId = machine.id ?? '';
   const online = machine.online !== false;
   const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
   const diskSummary = runnerDiskSummary(machine.capabilities, online, t);
-  const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
+  const alignment = machineAlignment(machine, now);
+  const alignmentText =
+    alignment.phase === 'aligning' || alignment.phase === 'stalled'
+      ? alignmentLabel(alignment, t)
+      : null;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const syncHealth = machine.syncHealth ?? null;
   const syncIssueCount =
     syncHealth === null ? 0 : syncHealth.warnings.length + syncHealth.brokenSymlinks.length;
-
-  const alignRuntimes = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    alignMachineRuntimes.mutate(
-      { machineId },
-      {
-        onSuccess: () => toastSuccess(t('已让这台执行机按服务器版本对齐。')),
-        onError: (error) => toastError(t('触发对齐失败，请检查执行机连接后重试。'), error),
-      },
-    );
-  };
 
   const checkUpdates = () => {
     if (!live) {
@@ -258,19 +233,95 @@ export function MachineRowView({
   };
 
   const osName = machinePlatformLabel(machine);
-  const hw = machine.capabilities?.hardware;
-  const specItems: string[] = [
-    ...(machine.cliVersion !== undefined
-      ? [t('CLI 版本 v{version}', { version: machine.cliVersion })]
+  const metaParts: Array<{ key: string; node: ReactNode; narrowHidden?: boolean }> = [
+    {
+      key: 'os',
+      node: (
+        <span data-testid="machine-os" className="whitespace-nowrap">
+          {osName ?? t('系统未知')}
+        </span>
+      ),
+    },
+    ...(machine.hostname !== undefined && machine.hostname !== machine.displayName
+      ? [
+          {
+            key: 'host',
+            narrowHidden: true,
+            node: (
+              <span data-testid="machine-hostname" className="min-w-0 truncate">
+                {machine.hostname}
+              </span>
+            ),
+          },
+        ]
       : []),
-    ...(hw?.cpuCores !== undefined ? [t('{cores} 核', { cores: hw.cpuCores })] : []),
-    ...(hw?.memoryTotalMb !== undefined && hw.memoryTotalMb > 0
-      ? [t('{mem} GB 内存', { mem: Math.max(1, Math.round(hw.memoryTotalMb / 1024)) })]
+    {
+      key: 'status',
+      node: (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span
+            aria-hidden
+            className={cn(
+              'grow-light size-1.5 flex-none rounded-full',
+              online ? 'bg-running' : 'bg-content-faint',
+            )}
+          />
+          <span data-testid="machine-item-status">{online ? t('在线') : t('离线')}</span>
+        </span>
+      ),
+    },
+    ...(updateSummary !== null
+      ? [
+          {
+            key: 'update',
+            node: (
+              <span
+                data-testid={updateSummary.testId}
+                data-out-of-window={updateSummary.outOfWindow || undefined}
+                className={cn(
+                  'whitespace-nowrap',
+                  updateSummary.tone === 'error' && 'text-tint-fail-ink',
+                )}
+              >
+                {updateSummary.text}
+              </span>
+            ),
+          },
+        ]
       : []),
-    ...(hw?.diskFreeMb !== undefined
-      ? [t('剩余磁盘 {disk} GB', { disk: Math.max(0, Math.round(hw.diskFreeMb / 1024)) })]
+    ...(diskSummary !== null
+      ? [
+          {
+            key: 'disk',
+            node: (
+              <span data-testid={diskSummary.testId} className="text-tint-fail-ink">
+                {diskSummary.text}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(alignmentText !== null
+      ? [
+          {
+            key: 'alignment',
+            node: (
+              <span
+                data-testid="machine-alignment"
+                data-phase={alignment.phase}
+                className={cn(
+                  'whitespace-nowrap',
+                  alignment.phase === 'stalled' && 'text-tint-fail-ink',
+                )}
+              >
+                {alignmentText}
+              </span>
+            ),
+          },
+        ]
       : []),
   ];
+
   return (
     <div
       data-testid="machine-item"
@@ -285,111 +336,39 @@ export function MachineRowView({
           'before:absolute before:inset-1 before:-z-10 before:rounded-(--radius-control) before:bg-(--spot-soft)',
       )}
     >
-      <div className="flex min-w-0 items-center gap-3 px-3 py-2 pointer-coarse:pb-3">
+      <div className="flex min-h-14 min-w-0 items-center gap-2 px-4 py-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-ui font-medium text-foreground">
-            <span data-testid="machine-item-name" className="min-w-0 wrap-anywhere">
+          <div className="flex min-w-0 items-center gap-2 text-ui font-medium text-foreground">
+            <span data-testid="machine-item-name" className="min-w-0 truncate">
               <MachineName machine={machine} all={machines} />
             </span>
             {isDefault && (
-              <Badge
-                variant="outline"
+              <span
                 data-testid="machine-default"
-                className="flex-none font-normal"
+                className="flex-none text-caption font-normal text-content-secondary"
               >
                 {t('默认')}
-              </Badge>
+              </span>
             )}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui">
-            <span data-testid="machine-os" className="whitespace-nowrap text-content-secondary">
-              {osName ?? t('系统未知')}
-            </span>
-            {machine.hostname !== undefined && machine.hostname !== machine.displayName && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid="machine-hostname"
-                  className="min-w-0 truncate text-content-secondary"
-                >
-                  {machine.hostname}
-                </span>
-              </>
-            )}
-            <span aria-hidden className="text-content-faint">
-              ·
-            </span>
-            <span
-              aria-hidden
-              className={cn(
-                'grow-light size-1.5 flex-none rounded-full',
-                online ? 'bg-running' : 'bg-content-faint',
-              )}
-            />
-            <span
-              data-testid="machine-item-status"
-              className="whitespace-nowrap text-content-secondary"
-            >
-              {online ? t('在线') : t('离线')}
-            </span>
-            {updateSummary !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid={updateSummary.testId}
-                  data-out-of-window={updateSummary.outOfWindow || undefined}
-                  className={cn(
-                    'whitespace-nowrap',
-                    updateSummary.tone === 'error'
-                      ? 'text-tint-fail-ink'
-                      : 'text-content-secondary',
-                  )}
-                >
-                  {updateSummary.text}
-                </span>
-              </>
-            )}
-            {diskSummary !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid={diskSummary.testId}
-                  className="whitespace-nowrap text-tint-fail-ink"
-                >
-                  {diskSummary.text}
-                </span>
-              </>
-            )}
-            {alignment.status !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid={alignment.status.testId}
-                  className={cn(
-                    'whitespace-nowrap',
-                    alignment.status.tone === 'error'
-                      ? 'text-tint-fail-ink'
-                      : 'text-content-secondary',
-                  )}
-                >
-                  {alignment.status.text}
-                </span>
-              </>
-            )}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui text-content-secondary">
+            {metaParts.map((part, index) => (
+              <span
+                key={part.key}
+                className={cn(
+                  'inline-flex min-w-0 items-center gap-x-1.5',
+                  part.narrowHidden === true && 'max-sm:hidden',
+                )}
+              >
+                {index > 0 && (
+                  <span aria-hidden className="text-content-faint">
+                    ·
+                  </span>
+                )}
+                {part.node}
+              </span>
+            ))}
           </div>
-          {specItems.length > 0 && (
-            <div data-testid="machine-specs" className="truncate text-ui text-content-secondary">
-              {specItems.join(' · ')}
-            </div>
-          )}
           {syncHealth !== null && (
             <div
               data-testid="machine-sync-health"
@@ -448,16 +427,22 @@ export function MachineRowView({
             </div>
           )}
         </div>
-        {alignment.retryAlignLabel !== null && (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="machine-align-btn"
-            disabled={machine.id == null || alignMachineRuntimes.isPending}
-            onClick={alignRuntimes}
+        {alignment.phase === 'stalled' && <RetryAlignButton machine={machine} />}
+        {machine.id != null && (
+          <IconTooltip
+            label={t('查看 {name} 的详情', { name: machine.displayName })}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-testid="machine-open-diff"
+                className="hover:bg-transparent pointer-coarse:size-11 dark:hover:bg-transparent"
+                onClick={() => onOpenDetail(machine.id as string)}
+              />
+            }
           >
-            {alignment.retryAlignLabel}
-          </Button>
+            <ChevronRight aria-hidden strokeWidth={1.75} />
+          </IconTooltip>
         )}
         <DropdownMenu>
           <IconTooltip
@@ -562,7 +547,6 @@ export function MachineRowView({
           </div>
         </Disclosure>
       )}
-      <RunnerRuntimesPanel machine={machine} online={online} />
       <DeleteConfirm
         open={confirmOpen}
         busy={mutations.deleteMachine.isPending}

@@ -182,6 +182,8 @@ describe('global instructions conflict resolver and machine sync health UI', () 
         machine: machineWithIssues,
         machines: [machineWithIssues, healthyMachine],
         isDefault: true,
+        now: Date.now(),
+        onOpenDetail: () => undefined,
       }),
     );
     expect(findByTestId(rowRoot, 'machine-sync-health')).toBeDefined();
@@ -213,6 +215,8 @@ describe('global instructions conflict resolver and machine sync health UI', () 
         machine: { ...machineWithIssues, id: 'm-off', online: false },
         machines: [machineWithIssues, healthyMachine],
         isDefault: false,
+        now: Date.now(),
+        onOpenDetail: () => undefined,
       }),
     );
     flushSync(() => {

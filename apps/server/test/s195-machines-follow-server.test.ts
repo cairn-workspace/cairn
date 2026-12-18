@@ -82,6 +82,9 @@ describe('s195: server desired harness versions, drift detection, and dispatch g
     expect(rec.harnessDrift?.find((d) => d.runtime === 'antigravity')?.status).toBe(
       'version_mismatch',
     );
+    expect(rec.harnessDrift?.find((d) => d.runtime === 'antigravity')?.desiredUpdatedAt).toBe(
+      saved.antigravity?.updatedAt,
+    );
   });
 
   test('blocks dispatch to drifted harness on a machine and unblocks after repair', () => {

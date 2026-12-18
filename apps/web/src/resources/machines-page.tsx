@@ -1,5 +1,5 @@
 import { Monitor, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useInstance, useMachines } from '../api/hooks.js';
 import { mapMachines } from '../api/mappers.js';
@@ -11,15 +11,30 @@ import { Button } from '../components/ui/button.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
+import { AgentToolsSection } from './agent-tools-section.js';
 import { CreateMachineDialog } from './create-machine-dialog.js';
 import { DesktopHostPanel } from './desktop-host-panel.js';
 import { MACHINES_HREF } from './hrefs.js';
+import { MachineDiffView } from './machine-diff-view.js';
 import { orderMachines } from './machine-order.js';
 import { MachineRowView } from './machine-row.js';
 
+const DETAIL_PARAM = 'detail';
+const CLOCK_TICK_MS = 60_000;
+
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
 export function MachinesPage() {
   const { t } = useI18n();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const now = useMinuteClock();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
   const active = useEmbeddedShellActive();
@@ -34,6 +49,27 @@ export function MachinesPage() {
   const machines = orderMachines(rawMachines, defaultMachineId);
   const [addOpen, setAddOpen] = useState(false);
   const targetMachineId = searchParams.get('machine');
+  const detailId = searchParams.get(DETAIL_PARAM);
+  const detailMachine =
+    detailId === null ? undefined : machines.find((machine) => machine.id === detailId);
+  const openDetail = useCallback(
+    (machineId: string) =>
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(DETAIL_PARAM, machineId);
+        return next;
+      }),
+    [setSearchParams],
+  );
+  const closeDetail = useCallback(
+    () =>
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(DETAIL_PARAM);
+        return next;
+      }),
+    [setSearchParams],
+  );
   useEffect(() => {
     if (targetMachineId === null || targetMachineId === '') return;
     const node = document.querySelector<HTMLElement>(
@@ -63,44 +99,58 @@ export function MachinesPage() {
         data-testid="machines-scroll"
         className="flex w-full min-w-0 flex-col gap-3 px-4 pt-1 pb-6"
       >
-        <QueryBoundary
-          query={live ? machinesQ : undefined}
-          isEmpty={machines.length === 0}
-          loadingLabel={t('正在加载执行机')}
-          errorTitle={t('执行机未能加载')}
-          className="mt-6"
-          empty={noMachines}
-        >
-          <SettingsPanel
-            header={
-              <div className="flex w-full items-center justify-between gap-3">
-                <h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('已接入的执行机')}</h2>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="pointer-coarse:h-11"
-                  onClick={() => setAddOpen(true)}
-                >
-                  <Plus aria-hidden strokeWidth={1.75} />
-                  {t('添加执行机')}
-                </Button>
-              </div>
-            }
-          >
-            <div data-testid="machine-list" className="flex min-w-0 flex-col">
-              {machines.map((machine) => (
-                <MachineRowView
-                  key={machine.id ?? machine.registeredName}
-                  machine={machine}
-                  machines={machines}
-                  isDefault={machine.id != null && machine.id === defaultMachineId}
-                  highlighted={machine.id != null && machine.id === targetMachineId}
-                />
-              ))}
-            </div>
-          </SettingsPanel>
-        </QueryBoundary>
-        <DesktopHostPanel />
+        {detailMachine !== undefined ? (
+          <MachineDiffView
+            machine={detailMachine}
+            machines={machines}
+            now={now}
+            onBack={closeDetail}
+          />
+        ) : (
+          <>
+            <QueryBoundary
+              query={live ? machinesQ : undefined}
+              isEmpty={machines.length === 0}
+              loadingLabel={t('正在加载执行机')}
+              errorTitle={t('执行机未能加载')}
+              className="mt-6"
+              empty={noMachines}
+            >
+              <SettingsPanel
+                header={
+                  <div className="flex w-full items-center justify-between gap-3">
+                    <h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('已接入的执行机')}</h2>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="pointer-coarse:h-11"
+                      onClick={() => setAddOpen(true)}
+                    >
+                      <Plus aria-hidden strokeWidth={1.75} />
+                      {t('添加执行机')}
+                    </Button>
+                  </div>
+                }
+              >
+                <div data-testid="machine-list" className="flex min-w-0 flex-col">
+                  {machines.map((machine) => (
+                    <MachineRowView
+                      key={machine.id ?? machine.registeredName}
+                      machine={machine}
+                      machines={machines}
+                      isDefault={machine.id != null && machine.id === defaultMachineId}
+                      highlighted={machine.id != null && machine.id === targetMachineId}
+                      now={now}
+                      onOpenDetail={openDetail}
+                    />
+                  ))}
+                </div>
+              </SettingsPanel>
+              <AgentToolsSection machines={machines} />
+            </QueryBoundary>
+            <DesktopHostPanel />
+          </>
+        )}
       </div>
       <CreateMachineDialog
         open={addOpen && active}
