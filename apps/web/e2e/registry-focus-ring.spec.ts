@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { mockLive, THREAD } from './chief-home-mock.js';
 import { settleTransitions } from './helpers.js';
 
 const SKILLS = '/app/resources/skills?scenario=01';
@@ -239,7 +240,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     expectGlobalOutline(await readFocus(user));
   });
 
-  test('composer pointer click stays caret-only while keyboard Tab shows soft glow', async ({
+  test('composer pointer click, padding click, type-to-compose, and keyboard Tab show soft glow while non-text buttons keep pointer suppression', async ({
     page,
   }) => {
     await themed(page, 'dark', '/app?scenario=01');
@@ -249,20 +250,73 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     const restingShadow = await surface.evaluate((el) => getComputedStyle(el).boxShadow);
 
     await input.click();
-    await page.keyboard.type('hello');
     await settleTransitions(page);
     await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
-    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
+    await expect(input).toBeFocused();
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
     expect(await input.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+
+    await page.keyboard.type('hello');
+    await settleTransitions(page);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
+
+    const chatBody = page.getByTestId('chief-body');
+    const chatBox = await chatBody.boundingBox();
+    expect(chatBox).not.toBeNull();
+    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    await settleTransitions(page);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
+
+    const surfaceBox = await surface.boundingBox();
+    expect(surfaceBox).not.toBeNull();
+    await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + 4);
+    await settleTransitions(page);
+    await expect(input).toBeFocused();
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
+
+    const plus = page.getByTestId('home-c').getByTestId('composer-plus');
+    await plus.click();
+    await settleTransitions(page);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
+    expect(await plus.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    await settleTransitions(page);
+
+    await page.keyboard.press('x');
+    await settleTransitions(page);
+    await expect(input).toBeFocused();
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
 
     await focusKeyboard(input);
     await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
       '0px 0px 0px 3px',
     );
+
+    await input.evaluate((el) => {
+      el.setAttribute('aria-readonly', 'true');
+      el.blur();
+    });
+    await input.click();
+    await settleTransitions(page);
+    await expect(input).toBeFocused();
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
+
+    await focusKeyboard(input);
+    expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
   });
 
-  test('Cmd-K head search field stays caret-only on pointer focus and wears inset soft glow on keyboard Tab', async ({
+  test('Cmd-K head search field wears inset soft glow on pointer open, icon/padding click, and keyboard Tab', async ({
     page,
   }) => {
     await themed(page, 'dark', '/app?scenario=01');
@@ -274,24 +328,63 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await expect(control).toBeFocused();
     await settleTransitions(page);
     await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
-    expect(await field.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
-    expect(await field.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+    const expectInsetGlow = async () => {
+      const fieldStyle = await field.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          outlineStyle: cs.outlineStyle,
+          outlineWidth: cs.outlineWidth,
+          boxShadow: cs.boxShadow,
+        };
+      });
+      expect(fieldStyle.outlineStyle).toBe('solid');
+      expect(fieldStyle.outlineWidth).toBe('1px');
+      expect(fieldStyle.boxShadow).toContain('inset');
+      expect(await control.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+      expect(await control.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+    };
+    await expectInsetGlow();
+
+    await control.evaluate((el) => (el as HTMLElement).blur());
+    const fieldBox = await field.boundingBox();
+    expect(fieldBox).not.toBeNull();
+    await page.mouse.click(fieldBox!.x + 10, fieldBox!.y + fieldBox!.height / 2);
+    await settleTransitions(page);
+    await expect(control).toBeFocused();
+    await expectInsetGlow();
 
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await settleTransitions(page);
     await expect(page.locator('html')).not.toHaveAttribute('data-pointer-focus', '');
-    const fieldStyle = await field.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return {
-        outlineStyle: cs.outlineStyle,
-        outlineWidth: cs.outlineWidth,
-        boxShadow: cs.boxShadow,
-      };
+    await expectInsetGlow();
+  });
+
+  test('memory-edit-composer wears soft glow on pointer click while keeping inner textarea outline-free', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
+    await mockLive(page, { threads: [THREAD], messages: [] }, (p, _route, json) => {
+      if (p === '/api/teams/t1/memory-edits/current') return json(null);
+      if (p === '/api/teams/t1/chief/memory-corrections') return json([]);
+      if (p === '/api/teams/t1/memories') return json([]);
+      return undefined;
     });
-    expect(fieldStyle.outlineStyle).toBe('solid');
-    expect(fieldStyle.outlineWidth).toBe('1px');
-    expect(fieldStyle.boxShadow).toContain('inset');
+    await page.goto('/app');
+    const drawer = page.locator('aside.side-panel');
+    await expect(page.getByTestId('drawer-toggle')).toBeVisible();
+    if ((await drawer.count()) === 0) await page.getByTestId('drawer-toggle').click();
+    await drawer.getByTestId('drawer-tab-memory').click();
+    const memInput = page.getByTestId('memory-edit-input');
+    const memSurface = page.locator('[data-slot="memory-edit-composer"]');
+    await expect(memInput).toBeVisible();
+    await memInput.click();
+    await settleTransitions(page);
+    await expect(memInput).toBeFocused();
+    expect(await memSurface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+      '0px 0px 0px 3px',
+    );
+    expect(await memInput.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   });
 
   test('keyboard-focused buttons inside .chat-interactions retain the 3px soft glow', async ({

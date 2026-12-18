@@ -759,7 +759,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer rests on the sheet in the popover fill: resting e1 edge on pointer click, soft-glow focus ring on keyboard focus (${theme})`, async ({
+  test(`the composer rests on the sheet in the popover fill: resting e1 edge at rest, soft-glow focus ring on pointer click, typing, and keyboard focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -812,12 +812,17 @@ for (const theme of ['light', 'dark'] as const) {
       height: 46,
     });
     const target = composer.locator('[data-compose-target]');
-    await target.focus();
-    await expect(target).toBeFocused();
-    expect((await read()).edge).toBe(resting.wantFocusEdge);
     await target.click();
     await expect(target).toBeFocused();
+    await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
+    await page.keyboard.type('hi');
+    await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
+    await target.evaluate((el) => (el as HTMLElement).blur());
+    await expect(target).not.toBeFocused();
     await expect.poll(async () => (await read()).edge).toBe(resting.edge);
+    await target.focus();
+    await expect(target).toBeFocused();
+    await expect.poll(async () => (await read()).edge).toBe(resting.wantFocusEdge);
   });
 }
 
