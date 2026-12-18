@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { MessageBubble } from '../src/components/chat/message-bubble.js';
+import { MessageBubble, REPLY_BUBBLE_SKIN_CLS } from '../src/components/chat/message-bubble.js';
 import { StatusGlyph } from '../src/components/status-glyph.js';
 
 const WEB_ROOT = join(import.meta.dirname, '..');
@@ -13,11 +13,11 @@ function readWeb(rel: string): string {
 }
 
 describe('UI Redesign v2 structural invariants', () => {
-  test('D1-C keeps owner blue-tinted vs coordinator white card-shadowed light bubbles', () => {
+  test('D1-C keeps owner blue-tinted vs coordinator borderless neutral light bubbles', () => {
     const shadcn = readWeb('src/styles/shadcn.css');
     const lightBlock = shadcn.slice(shadcn.indexOf('\n.light {'));
     expect(lightBlock).toContain('--bubble-fill: #e8effa;');
-    expect(lightBlock).toContain('--reply-bubble-fill: #ffffff;');
+    expect(lightBlock).toContain('--reply-bubble-fill: #f3f3f4;');
 
     const ownerHtml = renderToStaticMarkup(createElement(MessageBubble, { side: 'owner' }, '老板消息'));
     const coordinatorHtml = renderToStaticMarkup(
@@ -25,13 +25,17 @@ describe('UI Redesign v2 structural invariants', () => {
     );
     expect(ownerHtml).toContain('bg-(--bubble-fill)');
     expect(coordinatorHtml).toContain('bg-(--reply-bubble-fill)');
-    expect(coordinatorHtml).toContain('shadow-(--e1)');
+    expect(coordinatorHtml).not.toContain('shadow-(--e1)');
+    expect(coordinatorHtml).not.toContain('border');
+    expect(REPLY_BUBBLE_SKIN_CLS).toContain('bg-(--reply-bubble-fill)');
+    expect(REPLY_BUBBLE_SKIN_CLS).not.toContain('shadow-(--e1)');
   });
 
-  test('D1-A wires a single compact dual-zone composer status pill without bloating 46px height', () => {
+  test('D1-A wires a single compact dual-zone composer status pill without inert env pill or bloating 46px height', () => {
     const composer = readWeb('src/chief/composer-surface.tsx');
     const modelChip = readWeb('src/chief/composer-model-chip.tsx');
     expect(composer).toContain('composer-status-pill');
+    expect(composer).not.toContain('composer-env-pill');
     expect(composer).toContain('useComposerModel');
     expect(composer).toContain('ContextMeterRing');
     expect(composer).toContain('inPill');

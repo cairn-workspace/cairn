@@ -50,6 +50,11 @@ test('three dispatched tasks render inline inside one reply bubble with live sta
   const tip = page.getByTestId('task-mention-tip');
   await expect(tip).toBeVisible();
   await expect(tip).toContainText('待合并');
+  await expect(tip).toContainText('代码改动已就绪，待合并');
+  await expect(tip).toContainText('打开任务');
+  await expect(tip).toHaveAttribute('data-task-hover-card', '');
+  const mentionDecoration = await mentions.nth(1).evaluate((el) => getComputedStyle(el).textDecorationLine);
+  expect(mentionDecoration).toBe('none');
 });
 
 test('a task already referenced in reply prose is never duplicated outside or inside the bubble', async ({ page }) => {
@@ -113,4 +118,208 @@ test('quoted task title in a reply and ?thread= deep link both open that Worker 
   await page.getByTestId('task-stream-back').click();
   await expect(streamView).toHaveCount(0);
   await expect(page).not.toHaveURL(/[?&]thread=/);
+});
+
+test('inline task hover card displays structured execution details without pill underline', async ({ page }) => {
+  const runTask = {
+    ...RUNNING,
+    phaseAt: Date.now() - 4 * 60_000,
+    execution: {
+      runtime: 'antigravity',
+      modelId: 'gemini-4-neon',
+      provider: 'antigravity',
+      machineId: 'm-mac',
+    },
+  };
+  const failTask = {
+    ...TASK,
+    id: 'todo-fail',
+    seqNum: 22,
+    title: '验证失败态 Hover 原因提示',
+    phase: 'failed',
+    phaseAt: Date.now() - 15 * 60_000,
+    failureCode: 'model_unavailable',
+    execution: {
+      runtime: 'pi',
+      modelId: 'deepseek-reasoner',
+      provider: 'deepseek',
+      machineId: 'm-dev',
+    },
+  };
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      machines: [
+        {
+          id: 'm-mac',
+          name: 'Ian’s Mac mini',
+          online: true,
+          capabilities: { osPlatform: 'darwin', arch: 'arm64', computerName: 'Ian’s Mac mini' },
+        },
+        {
+          id: 'm-dev',
+          name: 'tw-dev',
+          online: false,
+          capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu', arch: 'x64', computerName: 'tw-dev' },
+        },
+      ],
+      messages: [
+        { id: 'u1', role: 'user', content: '派发两个任务', createdAt: 10 },
+        createTodoRow('c1', runTask, 11),
+        createTodoRow('c2', failTask, 12),
+        { id: 'r1', role: 'assistant', content: '已派发。', createdAt: 20 },
+      ],
+      todos: [runTask, failTask],
+      tasks: [],
+    },
+    (path, _route, json) => {
+      if (path === '/api/teams/t1/model-sources') {
+        return json({
+          sources: [
+            {
+              runtime: 'antigravity',
+              provider: 'antigravity',
+              providerLabel: 'Antigravity',
+              installed: true,
+              models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+            },
+            {
+              runtime: 'deepseek',
+              provider: 'deepseek',
+              providerLabel: 'DeepSeek',
+              installed: true,
+              models: [{ id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' }],
+            },
+          ],
+        });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  const mentions = page.getByTestId('chief-stream').getByTestId('task-mention');
+  await expect(mentions).toHaveCount(2);
+
+  await mentions.nth(0).hover();
+  const card = page.getByTestId('task-mention-tip');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-task-hover-card', '');
+  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
+  await expect(card.locator('[data-slot="task-ref-status"] .i2-running-arc')).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-age"]')).toBeVisible();
+  await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Gemini 4 Neon');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
+  await expect(card.locator('[data-slot="task-ref-project"]')).toContainText('cairn');
+  expect(await mentions.nth(0).evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
+
+  await mentions.nth(1).hover();
+  await expect(card.locator('[data-slot="task-ref-failure"]')).toContainText('所选模型不可用，请更换模型后重试');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Pi');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
+});
+
+test('coordinator reply bubble renders borderless without shadow and composer drops inert env pill', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('cairn-theme', 'light'));
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      machines: [
+        { id: 'm1', name: 'Ian’s Mac mini', online: true, capabilities: { computerName: 'Ian’s Mac mini' } },
+        { id: 'm2', name: 'MacBook Air', online: true, capabilities: { computerName: 'MacBook Air' } },
+        { id: 'm3', name: 'tw-dev', online: true, capabilities: { computerName: 'tw-dev' } },
+      ],
+      messages: [
+        { id: 'u1', role: 'user', content: '检查气泡和输入栏', createdAt: 10 },
+        { id: 'r1', role: 'assistant', content: '回复气泡不应带边框衬线，输入栏也不应有多余主机标签。', createdAt: 20 },
+      ],
+      todos: [],
+      tasks: [],
+    },
+    (path, _route, json) => {
+      if (path === '/api/teams/t1/model-routing') {
+        return json({ connections: [{ id: 'conn-1', available: true }] });
+      }
+      if (path === '/api/teams/t1/model-sources') {
+        return json({
+          sources: [
+            {
+              runtime: 'antigravity',
+              provider: 'antigravity',
+              providerLabel: 'Antigravity',
+              installed: true,
+              models: [{ id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }],
+            },
+          ],
+        });
+      }
+      if (path === '/api/teams/t1/chief') {
+        return json({
+          chief: {
+            id: 'chief-u1-t1',
+            userId: 'u1',
+            teamId: 't1',
+            agent: { agentId: 'agent-1' },
+            lastTurnAt: null,
+            createdAt: 0,
+            tz: null,
+          },
+          agentActor: {
+            id: 'agent-1',
+            displayName: 'r5-scribe',
+            description: null,
+            status: 'active',
+            avatarUrl: null,
+            provider: 'antigravity',
+            modelId: 'gemini-4-hydrogen',
+            thinkingLevel: null,
+            tools: [],
+            secrets: [],
+            defaultSkill: null,
+            skillsAllowlist: null,
+            mcpServers: [],
+          },
+          context: { tokens: 24_000, contextWindow: 200_000, compactAt: 170_000 },
+          watches: [],
+          wakes: [],
+          conversationModel: {
+            choice: { provider: 'antigravity', modelId: 'gemini-4-hydrogen', thinkingLevel: null },
+            next: { provider: 'antigravity', modelId: 'gemini-4-hydrogen' },
+            projectDefault: { provider: 'antigravity', modelId: 'gemini-4-hydrogen' },
+            fromNextTurn: false,
+            out: null,
+          },
+        });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  const replyBubble = page.locator('[data-slot="message-bubble"][data-side="coordinator"]').first();
+  await expect(replyBubble).toBeVisible();
+  const styles = await replyBubble.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const sheet = document.querySelector('.sheet') ?? document.body;
+    return {
+      boxShadow: cs.boxShadow,
+      borderTopWidth: cs.borderTopWidth,
+      backgroundColor: cs.backgroundColor,
+      sheetBg: getComputedStyle(sheet).backgroundColor,
+    };
+  });
+  expect(styles.boxShadow).toBe('none');
+  expect(styles.borderTopWidth).toBe('0px');
+  expect(styles.backgroundColor).not.toBe(styles.sheetBg);
+
+  const bar = page.getByTestId('home-c').locator('.chief-composer');
+  await expect(bar).toBeVisible();
+  await expect(bar.getByTestId('composer-env-pill')).toHaveCount(0);
+  await expect(bar.getByTestId('composer-status-pill')).toBeVisible();
+  const box = await bar.boundingBox();
+  expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(box?.height ?? 0)).toBeLessThanOrEqual(48);
 });

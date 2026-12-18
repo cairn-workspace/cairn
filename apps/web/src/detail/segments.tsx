@@ -11,16 +11,16 @@ import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
-import { ModelIdentity } from '../components/model-identity.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { citationLabel } from '../lib/truncate-middle.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
 import { type EndPhase, isEndPhase, taskStatus } from '../phase.js';
 import { AttachmentChip } from './attachment-chip.js';
+import { TaskHoverCardBody, useWarmHoverCard } from './task-hover-card.js';
 import {
   WorkspaceFileImage,
   WorkspaceFileLink,
@@ -379,6 +379,7 @@ export function TaskWord({
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
   const openTaskClick = useOpenTaskClick(todoId);
+  const card = useWarmHoverCard();
   const waitNotice =
     startsAfter ??
     (glance?.waitingOn?.on === 'machine'
@@ -396,8 +397,12 @@ export function TaskWord({
   ].filter((line): line is string => line !== null);
   const showInlineStatus = displayPhase !== undefined && INLINE_STATUS_PHASES.has(displayPhase);
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <Popover {...card.root}>
+      <PopoverTrigger
+        openOnHover
+        delay={0}
+        nativeButton={false}
+        role="link"
         render={
           <Link
             to={href}
@@ -407,9 +412,15 @@ export function TaskWord({
             data-hl={signal.hovered ? '' : undefined}
             aria-label={lines.join(t('，'))}
             className={TASK_WORD_CLS}
-            onClick={openTaskClick}
+            onClick={(event) => {
+              card.onClick();
+              openTaskClick(event);
+            }}
             onPointerEnter={() => hoverTaskRef(todoId)}
-            onPointerLeave={() => leaveTaskRef(todoId)}
+            onPointerLeave={() => {
+              card.onPointerLeave();
+              leaveTaskRef(todoId);
+            }}
             onFocus={() => hoverTaskRef(todoId)}
             onBlur={() => leaveTaskRef(todoId)}
           />
@@ -439,31 +450,36 @@ export function TaskWord({
             className="size-1.5 flex-none rounded-full bg-(--card-button)"
           />
         )}
-      </TooltipTrigger>
-      <TooltipContent
+      </PopoverTrigger>
+      <PopoverContent
         side="top"
+        align="start"
+        sideOffset={6}
+        collisionPadding={12}
         data-testid="task-mention-tip"
-        className="max-w-80 flex-col items-start gap-0"
+        data-task-hover-card=""
+        className="w-80 gap-2 p-3"
       >
-        {lines.map((line, n) =>
-          line === execSummary && exec?.modelId != null ? (
-            <span key={line} className="inline-flex min-w-0 items-center gap-1 opacity-70">
-              <ModelIdentity
-                model={{ modelId: exec.modelId, provider: exec.provider }}
-                options={catalog}
-                className="gap-1"
-                markClassName="size-3.5"
-              />
-              {exec.harnessDistinctFromModel && <span>{`· ${exec.harnessLabel}`}</span>}
-            </span>
-          ) : (
-            <span key={line} className={cn(n === 0 ? 'font-medium' : 'opacity-70')}>
-              {line}
-            </span>
-          ),
+        {card.root.open && (
+          <TaskHoverCardBody
+            label={label}
+            phase={displayPhase}
+            phaseAt={glance?.phaseAt}
+            projectId={glance?.projectId}
+            execution={glance?.execution}
+            failureCause={glance?.failureCause}
+            waitingOn={glance?.waitingOn}
+            waitNotice={waitNotice}
+            statusGlyph={
+              displayPhase !== undefined ? (
+                <TaskGlyph phase={displayPhase} className="size-3.5 shrink-0" />
+              ) : null
+            }
+            statusInk={displayPhase !== undefined ? taskStatusInk(displayPhase) : undefined}
+          />
         )}
-      </TooltipContent>
-    </Tooltip>
+      </PopoverContent>
+    </Popover>
   );
 }
 

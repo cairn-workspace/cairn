@@ -1644,7 +1644,46 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 [data-slot="task-mention"][data-hl] {
   background-color: var(--menu-hover);
-  text-decoration: underline;
+  box-shadow: var(--edge-ring);
+  text-decoration: none;
+}
+
+@keyframes task-hover-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes task-hover-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="popover-content"][data-task-hover-card] {
+    transform-origin: bottom left;
+    animation: task-hover-card-in 180ms var(--ease-out-expo) both;
+  }
+
+  [data-slot="popover-content"][data-task-hover-card][data-side="bottom"] {
+    transform-origin: top left;
+  }
+
+  [data-slot="popover-content"][data-task-hover-card] [data-slot="task-hover-stagger"] {
+    animation: task-hover-item-in 200ms var(--ease-out-expo) both;
+    animation-delay: calc(var(--stagger, 0) * 32ms);
+  }
 }
 
 @keyframes spiral-trace {

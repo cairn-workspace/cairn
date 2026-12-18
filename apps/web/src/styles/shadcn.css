@@ -526,10 +526,10 @@
   --avatar-ink: 70%;
   --bubble-fill: #e8effa;
   --bubble-highlight: #dce7f8;
-  --reply-bubble-fill: #ffffff;
+  --reply-bubble-fill: #f3f3f4;
   --chat-link: #0667d8;
   --task-ref-line: var(--chart-2);
-  --reply-bubble-highlight: #f4f5f6;
+  --reply-bubble-highlight: #e9e9ea;
   --switch-off: var(--border-strong);
   --switch-thumb: #ffffff;
   --switch-thumb-on: var(--switch-thumb);
