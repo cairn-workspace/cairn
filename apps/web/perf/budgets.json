@@ -1,0 +1,33 @@
+{
+  "ceilings": {
+    "coldStartMs.median": 2000,
+    "coldStartMs.max": 3000,
+    "keystroke.idle.p95Ms": 32,
+    "keystroke.streaming.p95Ms": 36,
+    "stream.loafOver50": 8,
+    "stream.loafMaxMs": 250,
+    "stream.framesOver50": 12,
+    "scroll.loafOver50": 10,
+    "scroll.loafMaxMs": 400,
+    "scroll.framesOver50": 8,
+    "scroll.cls": 30,
+    "idleCpu.settled.treePercent": 8,
+    "idleCpu.settled.mainThreadPercent": 4,
+    "idleCpu.waiting.treePercent": 25,
+    "idleCpu.waiting.mainThreadPercent": 12,
+    "memory.heapMb": 40,
+    "memory.pssMb": 450,
+    "initialJsGzipKb": 480,
+    "flicker.opacityDip": 0,
+    "flicker.blink": 1,
+    "flicker.placeholderFlash": 2,
+    "flicker.remountTotal": 13,
+    "cls.long-reply": 0.01,
+    "cls.task-chips": 0.03,
+    "cls.steer-chips": 0.02,
+    "cls.steer-midturn": 0.01,
+    "cls.think-reply": 0.12,
+    "cls.tools-heavy": 0.03,
+    "cls.first-send-empty": 0.35
+  }
+}

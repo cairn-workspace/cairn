@@ -22,3 +22,5 @@ State ownership:
 ## Performance and accessibility
 
 Performance is part of the surface contract. Keep the initial bundle small, lazy-load heavy viewers, avoid layout shift, and preserve typing responsiveness. Accessibility is not a post-pass: semantic controls, focus visibility, keyboard paths, target size and reduced-motion behavior are required when the component is built.
+
+The UI smoothness gate replays real Coordinator turns and fails on flicker or a budget breach: `pnpm --filter @cairn/web perf`, budgets and flicker definition in `apps/web/perf/BUDGETS.md`. A change that lowers a number lowers its ceiling in `apps/web/perf/budgets.json` in the same commit.

@@ -16,7 +16,6 @@ This tree is intentionally small. It documents the current system for users and 
 - `ops/production-checks.md` — production verification after landing
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery
-- `ops/oar-gates-4-5-7-measurements-2026-12-08.md` — Gate 7 web performance benchmark report
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
 - `oar-vnext.md` — the active orchestration migration plan; delete sections as they land
 - `design/hierarchical-workers-2026-12-12.md` — hierarchical workers design (queue, stall detection, ACP)

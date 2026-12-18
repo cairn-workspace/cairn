@@ -1,0 +1,73 @@
+# UI smoothness budgets
+
+`pnpm --filter @cairn/web perf` replays real Coordinator turns into the built web app (production build, headless Chromium, API mocked at the network edge) and fails when a number below is over its ceiling. CI runs it in the `journeys` browser job. The same replays judge the NSH rewrite: the fixtures and probes only need a page that renders a transcript, a composer and a typing row.
+
+Ceilings in `budgets.json` are today's measured level plus the margin needed to survive host noise (the dev box swings 2-3x on wall-time numbers; CPU and counts are steadier). Each timing test keeps the best of up to 3 attempts and retries only on a breach, so noise has to lose three times while a real regression loses every time. Tighten a ceiling in the same change that lands the fix. Raising one needs a written reason in the commit.
+
+| Budget | Key in `budgets.json` | Ceiling | Today (main, Chromium, 3-6 runs) | NSH end state | Why this number |
+|---|---|---|---|---|---|
+| Cold start to first message painted | `coldStartMs.median` / `.max` | 2000 / 3000 ms | 440-730 / 470-1320 ms | 400 ms | NSH pilot starts in 0.4 s; the owner reads the first message, not a spinner. API answers instantly in the mock, so this is UI cost only. |
+| Keystroke to glyph, idle | `keystroke.idle.p95Ms` | 32 ms | 17-23 ms | 8 ms | Keydown to the next frame after it. One 60 Hz frame (16.7 ms) is the floor of this measure; a single blocked frame still passes, two do not. |
+| Keystroke to glyph, reply streaming | `keystroke.streaming.p95Ms` | 36 ms | 20-22 ms | 8 ms | Typing while a reply streams is the case the owner feels. A 35 ms handler injected in the composer turns this red. |
+| Long frames while a reply streams | `stream.loafOver50`, `.loafMaxMs`, `.framesOver50` | 8, 250 ms, 12 | 0-1, 0-57 ms, 0 | 0, 50 ms, 0 | Long Animation Frames over 50 ms and rAF gaps over 50 ms across the think-reply and tools-heavy replays. |
+| Long frames while scrolling 1200 messages | `scroll.loafOver50`, `.loafMaxMs`, `.framesOver50` | 10, 400 ms, 8 | 1-7, 55-180 ms, 0-3 | 0, 50 ms, 0 | 90 wheel steps up through paged history, 40 back down. |
+| Idle CPU, nothing changing | `idleCpu.settled.treePercent` / `.mainThreadPercent` | 8 % / 4 % | 3.1-3.7 % / 1.3-2.0 % | about 0 % | Whole browser process tree (one core = 100 %) and renderer main thread over 6 s. |
+| Idle CPU, waiting for a reply | `idleCpu.waiting.treePercent` / `.mainThreadPercent` | 25 % / 12 % | 12.8-14.5 % / 3.7-7.7 % | about 0 % | The thinking row animates while nothing arrives. This is the known shimmer plus logo loader cost, waiting for its fix. |
+| JS heap after GC, 1200 messages | `memory.heapMb` | 40 MB | 19.4 MB | well under 60 MB total | Retained JS after a forced collection, after scrolling the whole history. |
+| Browser process tree PSS | `memory.pssMb` | 450 MB | 180-312 MB | 60 MB | Proportional memory of every browser process; headless Chromium on Linux, so compare trends, not the absolute value. |
+| Initial JavaScript, gzipped | `initialJsGzipKb` | 480 KB | 450.6 KB | smaller | Entry plus every preloaded chunk in `index.html`. Replaces Gate 7's entry check, which measured a 2.2 KB bootstrap chunk. |
+
+## Flicker definition (machine-checked)
+
+A replay is flicker-free when it produces none of these, counted by `probes.ts`:
+
+| Signal | Meaning | Ceiling | Main today |
+|---|---|---|---|
+| `flicker.opacityDip` | A row, typing row or streaming text that was fully visible in one frame is below half opacity in a later frame while still mounted (a re-run enter fade). | 0 | 0 |
+| `flicker.blink` | A visible row, typing row or streaming text disappears and returns within 500 ms with no scrolling. | 1 | 0 |
+| `flicker.remountTotal` | A keyed element (list row, thread header, composer, task chip, typing row) unmounted and re-mounted within 1 s. Sum over all replays. | 13 | 8-10 |
+| `flicker.placeholderFlash` | A skeleton, loading marker or `aria-busy` element added after content was visible and gone within 600 ms. | 2 | 1 |
+| `cls.<replay>` | Layout Instability score of that replay, excluding shifts right after input. | per replay in `budgets.json` | 0.002-0.18 |
+| `scroll.cls` | Same, while scrolling 1200 messages. | 30 | 15.5-19.2 |
+
+## Known failures on main (listed, not fixed in this lane)
+
+- First send in an empty conversation: the composer remounts, the transcript shifts (CLS 0.08-0.19) and the context meter placeholder flashes. Ceiling `cls.first-send-empty` 0.35.
+- Scrolling up through a long history shifts the page by CLS about 16 (rows are `content-visibility: auto` with an estimated height). Ceiling `scroll.cls` 30.
+- Waiting for a reply costs 13-14 % of a core while idle (see above).
+- The typing row is remounted when a reply lands (`remount typing-dots`, `remount chief-msg|...`), every replay.
+
+## Signals tried
+
+| Signal | Verdict |
+|---|---|
+| MutationObserver remove/re-add of keyed elements (1 s window) | Kept. Main 8-10 per pass, the reverted send fix 19. Counts, not wall time, so steady. |
+| Per-frame opacity of visible rows | Kept. Main 0 in every pass, the reverted send fix 9-10 per pass. |
+| Layout Instability API | Kept as a ceiling, not a zero line: legitimate streaming growth scores a little. |
+| Long Animation Frames and rAF gaps | Kept for the speed budgets only; they jump with host load, hence best-of-3. |
+| Screencast frame diffs (A-B-A pattern, CDP `Page.startScreencast`) | Dropped. Zero detections on the reverted send fix at two thresholds: the dip lasts one frame and headless screencast drops frames. |
+
+## Fixtures
+
+`fixtures/*.json` are built by `node apps/web/perf/build-fixtures.mjs <dir with cairn-all.json>` from `agent-passage.mjs api --target prod GET /api/oar/coordinator/threads/<id>/records?limit=500&beforeSeq=...` pages (read-only). Every letter, digit and CJK character is replaced by a deterministic other one of the same class, so lengths, line breaks, markdown, code fences and task chips (`[title](todo:id)`, ids renumbered) survive while no real text, id or token does. Idle gaps over 1.5 s are capped. The 1200-message conversation tiles the rows of those six fixtures at load time (`longHistory` in `harness.ts`).
+
+## Desktop baseline (Mac mini, M4, load about 4, 2026-12-18)
+
+Xcode is not installed, so no Instruments or xctrace. Two tools that need no Xcode:
+
+1. Installed Cairn.app (owner's running app, never touched): `top -l 13 -s 5` on its processes, first sample dropped, 12 samples. The single-instance plugin blocks a second copy of the app, so the same replays cannot run inside it; this is passive.
+2. The same replays on Playwright's WebKit (`webkit-2359`, the engine family Tauri uses), headless, 5 runs, driven by `mini-baseline.ts` with a throwaway Node under `/tmp` (removed afterwards). WebKit has no Layout Instability or Long Animation Frames API, so only frame gaps, keystroke, CPU, memory and the DOM flicker probes apply.
+
+| Measure | Installed app (2 x 12 samples) | WebKit replays (median, min-max of 5 runs) |
+|---|---|---|
+| WebContent CPU, steady state | 20.5-27.0 % of a core | settled idle 11.5 % (9.5-12.1); waiting for a reply 44.8 % (38.4-58.4); streaming 52.8 % (50.0-59.7) |
+| GPU process CPU | 14.1-22.2 % | included above |
+| Shell (cairn-tauri) CPU | 2.5-5.3 % | n/a |
+| Networking CPU | 0.0-0.9 % | n/a |
+| Memory | WebContent 716 MB, GPU 149 MB, shell 68 MB | all new WebKit processes 554 MB (534-676) |
+| Cold start to first message | not measurable passively | 295 ms (231-332) wall, mocked API |
+| Keystroke p95 while streaming | not measurable passively | 20 ms (18-21) |
+| Frame gap p95, stream and scroll | n/a | 18 ms, 18 ms; frames over 50 ms while scrolling 1200 rows: 0-2 |
+| Flicker probes (DOM) | n/a | 0 opacity dips, 0 blinks, 0 remounts |
+
+The installed app was sampled twice with no Coordinator turn running (prod records: last turn ended 06:47:58 UTC, sample 06:49-06:51; second sample 07:21-07:22, last turn ended 07:19:58). Sample 1: WebContent 24.6-27.0 %, GPU 21.5-22.2 %. Sample 2: WebContent 20.5-23.8 % (695 MB), GPU 14.1-19.3 % (190 MB), shell 3.2-5.3 %. So an idle installed app costs 37-50 % of a core, flat. Worker tasks and other panes were not inspected, so the cause is not isolated; the waiting-for-a-reply animation measured above is one candidate.

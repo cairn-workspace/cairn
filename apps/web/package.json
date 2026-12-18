@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
+    "perf": "playwright test -c perf/playwright.config.ts",
     "e2e:affected": "node ../../scripts/e2e-affected.mjs",
     "probe:dump": "node e2e/probe-dump.mjs",
     "test": "vitest run"

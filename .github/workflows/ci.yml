@@ -324,9 +324,9 @@ jobs:
       - name: Build the web UI
         if: matrix.entry.kind == 'journeys'
         run: pnpm --filter @cairn/web build
-      - name: Check web performance (Gate 7)
+      - name: UI smoothness gate (replayed Coordinator turns, budgets in apps/web/perf/budgets.json)
         if: matrix.entry.kind == 'journeys'
-        run: node scripts/check-web-perf-gate7.mjs --skip-build && git checkout -- docs/ops/oar-gates-4-5-7-measurements-2026-12-08.md
+        run: pnpm --filter @cairn/web perf
       - name: Walk release journeys in a browser
         if: matrix.entry.kind == 'journeys'
         run: node scripts/packaged-journey.mjs apps/web/dist "$RUNNER_TEMP/journeys" --mode browser
@@ -337,6 +337,7 @@ jobs:
           name: browser-evidence-${{ matrix.entry.kind }}-${{ matrix.entry.shard }}
           path: |
             apps/web/test-results/
+            apps/web/perf/results/
             ${{ runner.temp }}/journeys
           retention-days: 7
           if-no-files-found: ignore
