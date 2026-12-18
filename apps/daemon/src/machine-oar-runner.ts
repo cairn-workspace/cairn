@@ -100,7 +100,7 @@ const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
 
 export const SCRATCH_NO_REPO_WORKER_NOTE =
-  'This workspace is an isolated scratch folder with no attached project git repository (.cairn-scratch-session). If the task asks you to modify, branch, commit, or push a project repository, state clearly that no usable repository is attached to this workspace and stop immediately — never search the host machine for other git checkouts or create worktrees or branches in external directories.';
+  'This workspace is a scratch folder with no attached project git repository (.cairn-scratch-session); no usable repository is attached to this workspace by default.';
 
 type MachineJson = NonNullable<ReturnType<typeof loadMachineJson>>;
 
@@ -1087,10 +1087,8 @@ export async function connectOarMachineRunner(
           if (event.ship !== undefined) {
             registerActiveShip(event.sessionId, prepared.cwd, event.ship);
           }
-          const worktreeBoundaryNote = [
-            `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
-            `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
-            'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
+          const workspaceNote = [
+            `[Workspace] Your task worktree is at ${prepared.cwd} (branch ${prepared.branch}).`,
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
           ].join(' ');
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
@@ -1100,7 +1098,7 @@ export async function connectOarMachineRunner(
           const appendSections = [
             eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
             repoInstructionBackfill.prompt,
-            worktreeBoundaryNote,
+            workspaceNote,
           ].filter((section): section is string => section !== null && section !== '');
           const nextAppendSystemPrompt = appendSections.join('\n\n');
           boundWorkspace = workspaceFiles.bind(prepared.cwd) ?? undefined;
@@ -1109,12 +1107,6 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
-            worktreeBoundary: {
-              worktreeCwd: prepared.cwd,
-              forbiddenRoots: isLocal
-                ? [workspace.localPath, options.paths.workspacesDir]
-                : [options.paths.workspacesDir],
-            },
           };
         } catch (error) {
           const detail = messageOf(error);
@@ -1152,10 +1144,6 @@ export async function connectOarMachineRunner(
           ...eventWithoutWorkspace,
           cwd: sessionDir,
           appendSystemPrompt,
-          worktreeBoundary: {
-            worktreeCwd: sessionDir,
-            forbiddenRoots: [options.paths.workspacesDir],
-          },
         };
       }
       return await innerRunSession(resolvedEvent, observedCtx);

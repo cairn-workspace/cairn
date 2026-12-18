@@ -202,7 +202,7 @@ async function runWorkspaceDispatchWithPrompt(
 }
 
 describe('machine-oar-runner appendSystemPrompt composition', () => {
-  test('preserves trimmed caller appendSystemPrompt ahead of workspace boundary instructions', async () => {
+  test('preserves trimmed caller appendSystemPrompt ahead of workspace instructions', async () => {
     const captured = await runWorkspaceDispatchWithPrompt('  Preserve custom team guidance.  ');
     const prompt = captured.appendSystemPrompt ?? '';
     expect(prompt).toContain('Preserve custom team guidance.');
@@ -210,7 +210,7 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
     expect(prompt.startsWith('Preserve custom team guidance.\n\n')).toBe(true);
   });
 
-  test('omits blank appendSystemPrompt while keeping workspace boundary instructions', async () => {
+  test('omits blank appendSystemPrompt while keeping workspace instructions', async () => {
     const captured = await runWorkspaceDispatchWithPrompt('   ');
     const prompt = captured.appendSystemPrompt ?? '';
     expect(prompt.startsWith('[Workspace]')).toBe(true);
