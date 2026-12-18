@@ -9,6 +9,7 @@ import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { sameSurfaceTo } from '../nav/app-nav.js';
 
 const SCROLLER_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 const EVENT_ROW_CLS = 'mt-5';
@@ -66,10 +67,13 @@ export function MemoryReceiptRow({
   }, [live, teamId, item.memoryId, memoriesQ.data, liveMemory, memoriesQ.isFetching, qc]);
 
   const openMemory = () => {
-    const next = new URLSearchParams(search);
-    next.set('memories', '1');
-    if (item.memoryId !== null) next.set('memoryId', item.memoryId);
-    navigate({ pathname, search: `?${next.toString()}` });
+    navigate(
+      sameSurfaceTo({ pathname, search }, (next) => {
+        next.set('memories', '1');
+        if (item.memoryId !== null) next.set('memoryId', item.memoryId);
+        return next;
+      }),
+    );
   };
 
   const undo = () => {

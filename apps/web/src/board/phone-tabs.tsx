@@ -1,9 +1,10 @@
 import { cn } from 'cn';
 import { Ellipsis, Laptop, ListChecks, type LucideIcon, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, type To, useLocation } from 'react-router';
 import { NeedsYouCount } from '../components/shell/needs-you-count.js';
 import { useI18n } from '../i18n/provider.js';
+import { sameSurfaceTo } from '../nav/app-nav.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
 
@@ -36,13 +37,13 @@ const SECTIONS: readonly { section: DrawerSection | null; label: string; Icon: L
 ];
 
 function TabLink({
-  search,
+  to,
   current,
   testId,
   onClick,
   children,
 }: {
-  search: string;
+  to: To;
   current: boolean;
   testId: string;
   onClick: () => void;
@@ -50,7 +51,7 @@ function TabLink({
 }) {
   return (
     <Link
-      to={{ search }}
+      to={to}
       replace
       data-testid={testId}
       aria-current={current ? 'page' : undefined}
@@ -77,24 +78,23 @@ export function PhoneTabs({
   onSection: (section: DrawerSection | null) => void;
 }) {
   const { t } = useI18n();
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   const shown = pane === null ? null : drawerSectionOf(pane);
   const activeIndex = Math.max(
     0,
     SECTIONS.findIndex((item) => item.section === shown),
   );
-  const withSection = (section: DrawerSection | null) => {
-    const params = new URLSearchParams(search);
-    params.delete(THREAD_PARAM);
-    params.delete(VIEW_PARAM);
-    params.delete(TASKS_TAB_PARAM);
-    params.delete('memories');
-    params.delete('memoryId');
-    if (section === null) params.delete(PANE_PARAM);
-    else params.set(PANE_PARAM, DRAWER_SECTION_PANE[section]);
-    const query = params.toString();
-    return query === '' ? '' : `?${query}`;
-  };
+  const withSection = (section: DrawerSection | null) =>
+    sameSurfaceTo({ pathname, search }, (params) => {
+      params.delete(THREAD_PARAM);
+      params.delete(VIEW_PARAM);
+      params.delete(TASKS_TAB_PARAM);
+      params.delete('memories');
+      params.delete('memoryId');
+      if (section === null) params.delete(PANE_PARAM);
+      else params.set(PANE_PARAM, DRAWER_SECTION_PANE[section]);
+      return params;
+    });
   return (
     <div
       data-slot="phone-bar"
@@ -120,7 +120,7 @@ export function PhoneTabs({
         {SECTIONS.map(({ section, label, Icon }) => (
           <TabLink
             key={label}
-            search={withSection(section)}
+            to={withSection(section)}
             testId={`phone-tab-${section ?? 'chat'}`}
             current={pane === null ? section === null : section !== null && section === shown}
             onClick={() => onSection(section)}

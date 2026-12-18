@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { panelStateParams } from '../src/board/panel-state-params.js';
-import { settingsSectionTo } from '../src/settings/settings-href.js';
+import { inAppTo } from '../src/nav/app-nav.js';
 
 describe('collapsing the drawer (#5530)', () => {
   it('drops the memory deep-link params so the drawer stays closed', () => {
@@ -23,13 +23,14 @@ describe('collapsing the drawer (#5530)', () => {
 });
 
 describe('switching a settings section (#5539)', () => {
-  it('carries only scenario and sim from the current section, plus the target section\'s own params', () => {
-    expect(settingsSectionTo('account', '?tab=routing&item=x&scenario=a&sim=b', '')).toEqual({
+  it("carries only scenario and sim from the current section, plus the target section's own params", () => {
+    expect(inAppTo('/app/settings/account', '?tab=routing&item=x&scenario=a&sim=b')).toEqual({
       pathname: '/app/settings/account',
       search: '?scenario=a&sim=b',
+      hash: '',
     });
-    expect(settingsSectionTo('skills', '?tab=routing&scenario=a', '?skill=code-review&scenario=old').search).toBe(
-      '?skill=code-review&scenario=a',
-    );
+    expect(
+      inAppTo('/app/settings/skills?skill=code-review&scenario=old', '?tab=routing&scenario=a').search,
+    ).toBe('?scenario=a&skill=code-review');
   });
 });

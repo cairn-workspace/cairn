@@ -72,19 +72,17 @@ import {
   prefetchProjectSettingsRoute,
   prefetchSettingsShell,
 } from '../lib/route-prefetch-bus.js';
+import { inAppTo } from '../nav/app-nav.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { defaultSettingsHref } from '../settings/settings-href.js';
-import { projectSwitchSearch } from './conversation-params.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
-import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
 import { useSheetToolbarSlot } from './sidebar-state.js';
 import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';
-import { TASKS_TAB_PARAM } from './work-panel.js';
 
 export type SidebarSelected =
   | 'board'
@@ -655,7 +653,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
   status,
   archived,
   active,
-  plain,
+  search,
   navigate,
   actionsRef,
   grow,
@@ -672,7 +670,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
   status: string | null;
   archived: string | null;
   active: boolean;
-  plain: string;
+  search: string;
   navigate: NavigateFunction;
   actionsRef: RefObject<SidebarProjectActions | undefined> | null;
   dragging?: boolean;
@@ -711,7 +709,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
       <SidebarProjectMenu
         name={row.name}
         onRename={start}
-        onSettings={() => navigate({ pathname: `/app/project/${row.id}/settings`, search: plain })}
+        onSettings={() => navigate(inAppTo(`/app/project/${row.id}/settings`, search))}
         onArchive={() => actionsRef.current?.archive(row.id)}
       />
     );
@@ -731,10 +729,9 @@ const ProjectRowItem = memo(function ProjectRowItem({
       archived={archived}
       active={active}
       onClick={() =>
-        navigate(
-          { pathname: '/app', search: projectSwitchSearch(plain, row.id) },
-          { flushSync: true },
-        )
+        navigate(inAppTo(`/app?project=${encodeURIComponent(row.id)}&chat=1`, search), {
+          flushSync: true,
+        })
       }
       onPointerEnter={() => onPrefetch?.(row.id)}
       onFocus={() => onPrefetch?.(row.id)}
@@ -765,14 +762,9 @@ export function BoardSidebar({
   const qc = useContext(QueryClientContext) ?? undefined;
   const navigate = useNavigate();
   const { search, pathname } = useLocation();
-  const baseParams = new URLSearchParams(search);
-  const projectParam = pathname === '/app' ? baseParams.get('project') : null;
-  baseParams.delete('project');
-  baseParams.delete('chat');
-  baseParams.delete(TASKS_TAB_PARAM);
-  const plain = `?${baseParams}`;
-  const newProjectTarget = { pathname: '/app/project/new', search: plain };
-  const coordinatorTarget = { pathname: '/app', search: coordinatorSearch(search) };
+  const projectParam = pathname === '/app' ? new URLSearchParams(search).get('project') : null;
+  const newProjectTarget = inAppTo('/app/project/new', search);
+  const coordinatorTarget = inAppTo('/app', search);
   const allProjects = projects ?? CANON_PROJECTS;
   const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -839,7 +831,7 @@ export function BoardSidebar({
           status={archivedRow ? null : statusText(row.id)}
           archived={archivedRow ? archivedLabel : null}
           active={activeProject === row.id}
-          plain={plain}
+          search={search}
           navigate={navigate}
           actionsRef={actions === undefined ? null : actionsRef}
           grow={arrived.has(row.id) && !createdHere(row.id)}
@@ -895,7 +887,7 @@ export function BoardSidebar({
   const coordinatorActive = selected === 'board' && projectParam === null;
   useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}`);
 
-  const settingsTarget = { pathname: defaultSettingsHref(), search: plain };
+  const settingsTarget = inAppTo(defaultSettingsHref(), search);
   const machinesQ = useMachines(teamId, live);
   const machines = machinesQ.data ?? [];
   const activePlace = machines.find((m) => m.online) ?? machines[0] ?? null;
@@ -1186,7 +1178,7 @@ export function BoardSidebar({
               <span aria-hidden="true" className="h-full min-w-0 flex-1" />
               <PlaceMenu
                 machines={machines}
-                search={plain}
+                search={search}
                 trigger={
                   <SidebarTip
                     label={activePlace !== null ? activePlace.displayName : t('切换执行机')}

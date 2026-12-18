@@ -29,6 +29,7 @@ import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
 import type { FixtureScreen, MachineRow } from '../fixtures/records.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
@@ -953,6 +954,7 @@ function ComputersTabContent({
     });
   }, [activeLiveComputerId, validDesktopIds]);
   const screen = useScreenControl(control);
+  useFocusReturn(enlarged);
   useKeyCommand('desktop.shrink', () => setEnlarged(false), enlarged && !screen.held);
   useEffect(() => {
     if (selectedView === 'browser' && enlarged) setEnlarged(false);

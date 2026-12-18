@@ -1,25 +1,26 @@
 import { Navigate, useLocation } from 'react-router';
+import { type AppTarget, sameSurfaceTo } from '../nav/app-nav.js';
 import { type SettingsSectionId, settingsHref } from './settings-href.js';
 import { SETTINGS_REDIRECT_STATE } from './use-settings-overlay.js';
 
 const LEGACY_ACCOUNT_PARAMS = ['tab', 'vendor'];
 
-function withoutParams(search: string, names: readonly string[]): string {
-  const params = new URLSearchParams(search);
+function withoutParams(params: URLSearchParams, names: readonly string[]): URLSearchParams {
   for (const name of names) params.delete(name);
-  const rest = params.toString();
-  return rest === '' ? '' : `?${rest}`;
+  return params;
 }
 
-export function legacyAccountsSearch(search: string): string {
-  return withoutParams(search, [...LEGACY_ACCOUNT_PARAMS, 'scope']);
+export function legacyAccountsTarget(place: { search: string; hash?: string }): AppTarget {
+  return sameSurfaceTo({ pathname: settingsHref('routing'), ...place }, (params) =>
+    withoutParams(params, [...LEGACY_ACCOUNT_PARAMS, 'scope']),
+  );
 }
 
 export function SettingsRedirect({ section }: { section: SettingsSectionId }) {
   const { search, hash } = useLocation();
   return (
     <Navigate
-      to={{ pathname: settingsHref(section), search, hash }}
+      to={sameSurfaceTo({ pathname: settingsHref(section), search, hash })}
       state={SETTINGS_REDIRECT_STATE}
       replace
     />
@@ -36,13 +37,13 @@ export function LegacyModelRoutingRedirect() {
   const routing = new URLSearchParams(search).get('tab') === 'routing';
   return (
     <Navigate
-      to={{
-        pathname: settingsHref('routing'),
-        search: routing
-          ? withoutParams(search, LEGACY_ACCOUNT_PARAMS)
-          : legacyAccountsSearch(search),
-        hash,
-      }}
+      to={
+        routing
+          ? sameSurfaceTo({ pathname: settingsHref('routing'), search, hash }, (params) =>
+              withoutParams(params, LEGACY_ACCOUNT_PARAMS),
+            )
+          : legacyAccountsTarget({ search, hash })
+      }
       state={SETTINGS_REDIRECT_STATE}
       replace
     />

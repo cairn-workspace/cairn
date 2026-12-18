@@ -29,6 +29,7 @@ import { Input } from '../components/ui/input.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Switch } from '../components/ui/switch.js';
 import { desktopTray } from '../desktop-shell.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
 import { SETTINGS_HREF } from '../settings/settings-href.js';
@@ -110,6 +111,7 @@ export function TrayPage() {
   const rootRef = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const awakeRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(expanded, () => awakeRef.current);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -179,7 +181,6 @@ export function TrayPage() {
         if (event.key === 'Escape' && expanded) {
           event.preventDefault();
           setExpanded(false);
-          awakeRef.current?.focus();
           return;
         }
         moveFocus(event, () => bridge?.hide());

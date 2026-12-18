@@ -21,6 +21,7 @@ import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-re
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { hostAddresses } from '../lib/pairing-origin.js';
+import { inAppTo } from '../nav/app-nav.js';
 import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
@@ -412,7 +413,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       size="l"
       hint={
         showWizard ? undefined : (
-          <Link className="text-ui" to={{ pathname: '/app/machines/authorize', search }}>
+          <Link className="text-ui" to={inAppTo('/app/machines/authorize', search)}>
             {t('浏览器授权注册 →')}
           </Link>
         )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legacyAccountsSearch, opensLegacyAccounts } from '../src/settings/settings-redirect.js';
+import { legacyAccountsTarget, opensLegacyAccounts } from '../src/settings/settings-redirect.js';
 
 const params = (query: string) => new URLSearchParams(query);
 
@@ -20,9 +20,11 @@ describe('opensLegacyAccounts', () => {
   });
 });
 
-describe('legacyAccountsSearch', () => {
+describe('legacyAccountsTarget', () => {
   it('drops the old view params and any machine scope so the team subscriptions show', () => {
-    expect(legacyAccountsSearch('?scope=m1&vendor=claude&scenario=x')).toBe('?scenario=x');
-    expect(legacyAccountsSearch('?tab=accounts')).toBe('');
+    expect(legacyAccountsTarget({ search: '?scope=m1&vendor=claude&scenario=x' }).search).toBe(
+      '?scenario=x',
+    );
+    expect(legacyAccountsTarget({ search: '?tab=accounts' }).search).toBe('');
   });
 });

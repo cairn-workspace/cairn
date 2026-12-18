@@ -32,6 +32,7 @@ import {
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
+import { inAppTo } from '../nav/app-nav.js';
 import { useTypeToCompose } from '../overlay/hotkeys.js';
 import { useSearchState } from '../overlay/search-state.js';
 
@@ -252,10 +253,8 @@ export const AppSidebar = memo(function AppSidebar({
   const editFixture = (id: string, patch: Partial<SidebarProject>) =>
     setFixtureEdits((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   const leaveIfOpen = (id: string) => {
-    const params = new URLSearchParams(locationSearch);
-    if (params.get('project') !== id) return;
-    params.delete('project');
-    navigate({ pathname: '/app', search: `?${params}` });
+    if (new URLSearchParams(locationSearch).get('project') !== id) return;
+    navigate(inAppTo('/app', locationSearch));
   };
   const nameOf = (id: string) => projects?.find((project) => project.id === id)?.name;
   const inGroup = (group: string) => (projects ?? []).filter((project) => project.group === group);

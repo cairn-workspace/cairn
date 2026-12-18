@@ -1,5 +1,6 @@
 import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
+import { inAppHref, sameSurfaceTo } from '../nav/app-nav.js';
 import { taskStatus } from '../phase.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { STATUS_WORDS } from './status-words.js';
@@ -38,8 +39,7 @@ export const THREAD_PARAM = 'thread';
 
 export const VIEW_PARAM = 'view';
 
-export function withThread(search: string | URLSearchParams, id: string): URLSearchParams {
-  const params = new URLSearchParams(search);
+function selectThread(params: URLSearchParams, id: string): URLSearchParams {
   params.set(THREAD_PARAM, id);
   params.delete('task');
   params.delete('tab');
@@ -53,17 +53,14 @@ export function withThread(search: string | URLSearchParams, id: string): URLSea
 }
 
 export function threadHref(id: string, homeSearch: string): string {
-  return `/app?${withThread(homeSearch, id).toString()}`;
+  const { pathname, search } = sameSurfaceTo({ pathname: '/app', search: homeSearch }, (params) =>
+    selectThread(params, id),
+  );
+  return `${pathname}${search}`;
 }
 
 export function threadHrefFrom(id: string, search: string): string {
-  const cur = new URLSearchParams(search);
-  const kept = new URLSearchParams();
-  const scenario = cur.get('scenario');
-  if (scenario !== null) kept.set('scenario', scenario);
-  const sim = cur.get('sim');
-  if (sim !== null) kept.set('sim', sim);
-  return threadHref(id, kept.toString());
+  return inAppHref(`/app?${THREAD_PARAM}=${encodeURIComponent(id)}`, search);
 }
 
 export interface ThreadCopy {

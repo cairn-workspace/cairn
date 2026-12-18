@@ -1,6 +1,7 @@
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { useChiefThreads } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { inAppTo } from '../nav/app-nav.js';
 import { useRunTrace } from './run-trace-api.js';
 import { TRACE_PARAM, TRACE_RUN_PARAM } from './trace-nav.js';
 
@@ -11,10 +12,6 @@ export function RunRedirect() {
   const detail = useRunTrace(runId ?? null);
   const threads = useChiefThreads(teamId, live && detail.data !== undefined);
   const next = new URLSearchParams();
-  const scenario = params.get('scenario');
-  if (scenario !== null) next.set('scenario', scenario);
-  const sim = params.get('sim');
-  if (sim !== null) next.set('sim', sim);
   if (params.get('thread') !== null) next.set('thread', params.get('thread') ?? '');
   // A task trace and a Coordinator trace open the same global RunTrace dialog:
   // the dialog resolves whichever record the id names.
@@ -32,11 +29,8 @@ export function RunRedirect() {
     }
   }
   if (detail.isError) {
-    const fallback = new URLSearchParams();
-    if (scenario !== null) fallback.set('scenario', scenario);
-    if (sim !== null) fallback.set('sim', sim);
-    return <Navigate to={{ pathname: '/app', search: `?${fallback.toString()}` }} replace />;
+    return <Navigate to={inAppTo('/app', params)} replace />;
   }
   if (runId !== undefined && detail.data === undefined) return null;
-  return <Navigate to={{ pathname: '/app', search: `?${next.toString()}` }} replace />;
+  return <Navigate to={inAppTo(`/app?${next}`, params)} replace />;
 }

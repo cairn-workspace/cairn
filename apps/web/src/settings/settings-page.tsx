@@ -44,6 +44,7 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
+import { inAppTo, sameSurfaceTo } from '../nav/app-nav.js';
 import { cancelDialogEscape, keepDialogOnEscape, useTypeToFocus } from '../overlay/hotkeys.js';
 import {
   EmbeddedShell,
@@ -56,7 +57,6 @@ import {
   SETTINGS_HREF,
   SETTINGS_SECTION_STORAGE_KEY,
   type SettingsSectionId,
-  settingsSectionTo,
   storedSettingsSection,
 } from './settings-href.js';
 import { SettingsVersionFooter } from './settings-version-footer.js';
@@ -507,9 +507,12 @@ export function SettingsDialog({
   useEffect(() => {
     if (shownId !== undefined) sectionSearch.current.set(shownId, search);
   }, [shownId, search]);
-  const sectionRootHref = (id: string): To => settingsSectionTo(id, search, '');
+  const sectionRootHref = (id: string): To => inAppTo(`${SETTINGS_HREF}/${id}`, search);
   const hrefFor = (id: string): To =>
-    settingsSectionTo(id, search, id === shownId ? '' : (sectionSearch.current.get(id) ?? ''));
+    inAppTo(
+      `${SETTINGS_HREF}/${id}${id === shownId ? '' : (sectionSearch.current.get(id) ?? '')}`,
+      search,
+    );
   const hasSectionSubView = (() => {
     const params = new URLSearchParams(search);
     return params.has('item') || params.has('tab');
@@ -521,7 +524,10 @@ export function SettingsDialog({
   };
   useEffect(() => {
     if (movedTo !== null)
-      navigate({ pathname: `${SETTINGS_HREF}/${movedTo}`, search, hash }, { replace: true, state });
+      navigate(sameSurfaceTo({ pathname: `${SETTINGS_HREF}/${movedTo}`, search, hash }), {
+        replace: true,
+        state,
+      });
   }, [movedTo, navigate, search, hash, state]);
   const groups: SettingsNavGroup[] = GROUPS.map((group) => ({
     heading: group.heading === null ? null : t(group.heading),

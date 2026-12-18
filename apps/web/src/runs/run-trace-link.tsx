@@ -1,10 +1,11 @@
 import { cn } from 'cn';
 import { FileText } from 'lucide-react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { NOTICE_ACTION_CLS } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
+import { sameSurfaceTo } from '../nav/app-nav.js';
 import { TRACE_PARAM, TRACE_RUN_PARAM, TRACE_STEP_PARAM } from './trace-nav.js';
 
 const TURN_ROW_PREFIXES = ['chief-err-', 'chief-stop-'] as const;
@@ -37,12 +38,12 @@ export function RunTraceLink({
 }) {
   const { t } = useI18n();
   const location = useLocation();
-  const [params] = useSearchParams();
-  const next = new URLSearchParams(params);
-  next.set(TRACE_PARAM, '1');
-  next.set(TRACE_RUN_PARAM, runId);
-  next.delete(TRACE_STEP_PARAM);
-  const to = { pathname: location.pathname, search: `?${next.toString()}` };
+  const to = sameSurfaceTo(location, (next) => {
+    next.set(TRACE_PARAM, '1');
+    next.set(TRACE_RUN_PARAM, runId);
+    next.delete(TRACE_STEP_PARAM);
+    return next;
+  });
 
   if (appearance === 'toolbar' && iconOnly) {
     return (

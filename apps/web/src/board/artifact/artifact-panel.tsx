@@ -5,6 +5,7 @@ import { useLiveData } from '../../api/provider.js';
 import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { SegmentedTabs } from '../../components/segmented.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
+import { useFocusReturn } from '../../hooks/focus-return.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useKeyCommand } from '../../keymap/keymap.js';
 import { type FileTarget, isStoredAttachmentKey } from '../file-pane.js';
@@ -19,6 +20,7 @@ const fromToast = (event: KeyboardEvent | null): boolean =>
 
 /** Escape closes a sub-view of the open file (its history) before the panel. */
 export function useArtifactEscape(enabled: boolean, onEscape: () => void): void {
+  useFocusReturn(enabled);
   useKeyCommand(
     'artifact.closeHistory',
     (event) => {

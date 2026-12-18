@@ -24,13 +24,13 @@ import {
   useFirstRunSetup,
 } from '../board/first-run-state.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
+import { inAppHref } from '../nav/app-nav.js';
 
 const FirstRunSetup = retryableLazy(
   () => import('../board/first-run-setup.js').then((m) => ({ default: m.FirstRunSetup })),
   { warmup: false },
 );
 
-import { withoutConversationParams } from '../board/conversation-params.js';
 import { HomeC } from '../board/home-c.js';
 
 import { MESSAGE_PARAM } from '../board/message-jump.js';
@@ -371,12 +371,9 @@ export const BoardPage = memo(function BoardPage() {
                 <ProjectNotFound
                   unknownId={homeProjectId}
                   suggestions={suggestProjects(homeProjectId, knownProjects)}
-                  projectHref={(id) => {
-                    const params = withoutConversationParams(searchParams);
-                    params.set('project', id);
-                    params.set('chat', '1');
-                    return `/app?${params.toString()}`;
-                  }}
+                  projectHref={(id) =>
+                    inAppHref(`/app?project=${encodeURIComponent(id)}&chat=1`, searchParams)
+                  }
                 />
               </div>
             ) : (

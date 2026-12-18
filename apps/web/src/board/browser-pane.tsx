@@ -26,8 +26,10 @@ import { refreshQueries } from '../api/invalidate.js';
 import { useLiveData } from '../api/provider.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
+import { sameSurfaceTo } from '../nav/app-nav.js';
 import {
   type BrowserLiveStatus,
   BrowserLiveView,
@@ -119,21 +121,20 @@ export function useOpenBrowserPane(): (takeOver: boolean) => void {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   return (takeOver) => {
-    const params = new URLSearchParams(search);
-    for (const key of [
-      THREAD_PARAM,
-      VIEW_PARAM,
-      ARTIFACT_PARAM,
-      ARTIFACT_NAME_PARAM,
-      'tab',
-      'machine',
-    ])
-      params.delete(key);
-    params.set('pane', BROWSER_PANE);
-    navigate(
-      { pathname, search: `?${params.toString()}` },
-      { replace: true, state: takeOver ? { [TAKE_OVER_STATE]: true } : null },
-    );
+    const target = sameSurfaceTo({ pathname, search }, (params) => {
+      for (const key of [
+        THREAD_PARAM,
+        VIEW_PARAM,
+        ARTIFACT_PARAM,
+        ARTIFACT_NAME_PARAM,
+        'tab',
+        'machine',
+      ])
+        params.delete(key);
+      params.set('pane', BROWSER_PANE);
+      return params;
+    });
+    navigate(target, { replace: true, state: takeOver ? { [TAKE_OVER_STATE]: true } : null });
   };
 }
 
@@ -392,13 +393,12 @@ export function BrowserPane({
   const [editingUrl, setEditingUrl] = useState(false);
   const [draftUrl, setDraftUrl] = useState('');
   const wantsTakeOver = takeOverRequested(location.state);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useFocusReturn(editingUrl, () => pageRef.current);
 
   useEffect(() => {
     if (!wantsTakeOver || computer === null) return;
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: null },
-    );
+    navigate(sameSurfaceTo(location), { replace: true, state: null });
     if (canTakeOver) control.take();
   });
 
@@ -595,6 +595,8 @@ export function BrowserPane({
         </IconTooltip>
       </form>
       <div
+        ref={pageRef}
+        tabIndex={-1}
         data-testid="browser-pane-page"
         className="flex min-h-0 w-full flex-1 overflow-hidden rounded-(--radius-tile) bg-group"
       >

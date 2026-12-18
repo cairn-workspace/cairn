@@ -6,6 +6,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router';
+import { inAppTo, sameSurfaceTo } from '../nav/app-nav.js';
 import { settingsSectionOf } from './settings-href.js';
 
 interface PageEntry {
@@ -47,18 +48,8 @@ export function useSettingsOverlay(dialogRoutes: RouteObject[]) {
     undoneRedirect.current = location;
     lastPage.current = pageBeforeLast.current;
   }
-  const curParams = new URLSearchParams(location.search);
-  const fallbackParams = new URLSearchParams();
-  const scenario = curParams.get('scenario');
-  if (scenario !== null) fallbackParams.set('scenario', scenario);
-  const sim = curParams.get('sim');
-  if (sim !== null) fallbackParams.set('sim', sim);
-  const fallbackQs = fallbackParams.toString();
-  const pageLocation: Partial<Location> = lastPage.current?.location ?? {
-    pathname: '/app',
-    search: fallbackQs === '' ? '' : `?${fallbackQs}`,
-    hash: '',
-  };
+  const pageLocation: Partial<Location> =
+    lastPage.current?.location ?? inAppTo('/app', location.search);
   const close = () => {
     const page = lastPage.current;
     const now = currentHistoryIndex();
@@ -67,7 +58,11 @@ export function useSettingsOverlay(dialogRoutes: RouteObject[]) {
       return;
     }
     navigate(
-      { pathname: pageLocation.pathname, search: pageLocation.search, hash: pageLocation.hash },
+      sameSurfaceTo({
+        pathname: pageLocation.pathname ?? '/app',
+        search: pageLocation.search ?? '',
+        hash: pageLocation.hash ?? '',
+      }),
       { replace: true },
     );
   };

@@ -10,6 +10,7 @@ import {
   useRef,
 } from 'react';
 import { PROJECT_ICON_COMPONENTS } from '../../board/project-icon-map.js';
+import { useFocusReturn } from '../../hooks/focus-return.js';
 import { GrowText } from '../growth.js';
 import { StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
@@ -257,6 +258,8 @@ export function SidebarProjectRow({
   rename = null,
   grow = false,
 }: SidebarProjectRowProps) {
+  const rowRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(rename !== null, () => rowRef.current);
   if (rename !== null && !rail) {
     return (
       <div className="group/row relative flex flex-none">
@@ -270,6 +273,7 @@ export function SidebarProjectRow({
   const description = status ?? archived;
   const button = (
     <Button
+      ref={rowRef}
       variant="ghost"
       onClick={onClick}
       onPointerDown={onRowPointerDown}
@@ -402,6 +406,8 @@ export function SidebarProjectGroupHeader({
   menu?: ReactNode;
   rename?: SidebarRename | null;
 }) {
+  const headRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(rename !== null, () => headRef.current);
   if (rename !== null && !rail) {
     return (
       <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
@@ -435,6 +441,7 @@ export function SidebarProjectGroupHeader({
         content={railFolder ? [name, String(count), waiting].filter(Boolean).join(' · ') : null}
       >
         <Button
+          ref={headRef}
           variant="ghost"
           data-slot="sidebar-group-row"
           data-testid="project-group-header"

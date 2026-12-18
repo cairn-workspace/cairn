@@ -9,6 +9,7 @@ import { Card } from '../components/ui/card.js';
 import { DIALOG_TITLE_CLS } from '../components/ui/dialog-shell.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
+import { inAppTo } from '../nav/app-nav.js';
 import {
   ApproveByCode,
   CopyCommand,
@@ -149,8 +150,6 @@ export function MachineAuthorizePage() {
     accessFailed,
     hostAddress,
   );
-  const backSearch = new URLSearchParams(search);
-  backSearch.delete('enroll');
   const waiting = phase === 'pending' || phase === 'authorizing';
 
   return (
@@ -252,7 +251,7 @@ export function MachineAuthorizePage() {
         </Card>
         <Link
           className="inline-flex min-h-6 items-center text-ui pointer-coarse:min-h-11"
-          to={{ pathname: MACHINES_HREF, search: backSearch.toString() }}
+          to={inAppTo(MACHINES_HREF, search)}
         >
           {t('← 返回执行机')}
         </Link>

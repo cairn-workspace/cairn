@@ -81,3 +81,26 @@ test('Escape in a sidebar row menu returns focus to the row menu button', async 
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByTestId('sidebar-project-menu').first()).toBeFocused();
 });
+
+test('Escape and Enter in an inline project rename hand focus back to the row (#5573)', async ({ page }) => {
+  await openHome(page);
+  const row = page.locator('[data-slot="sidebar-project-row"]').first();
+  const name = (await row.getAttribute('title')) ?? (await row.innerText());
+  await tabTo(page, /^sidebar-project-menu$/);
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+  const field = page.locator('[data-slot="sidebar-rename"] input');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(page.locator('[data-slot="sidebar-project-row"]').first()).toBeFocused();
+
+  await page.getByTestId('sidebar-project-menu').first().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+  await expect(field).toBeFocused();
+  await page.keyboard.type(`${name.trim()} 2`);
+  await page.keyboard.press('Enter');
+  await expect(field).toHaveCount(0);
+  await expect(page.locator('[data-slot="sidebar-project-row"]').first()).toBeFocused();
+});

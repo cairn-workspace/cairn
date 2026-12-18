@@ -8,7 +8,7 @@ import type {
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { MoreHorizontal, Plus, Server } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -21,6 +21,7 @@ import {
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
 import { relativeTime } from '../../board/rel-time.js';
+import { useFocusReturn } from '../../hooks/focus-return.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
@@ -341,6 +342,8 @@ function AccountRow({
   const switchAccount = useSwitchAccount();
   const clock = useResetClock();
   const [renaming, setRenaming] = useState(false);
+  const pickRef = useRef<HTMLButtonElement | null>(null);
+  useFocusReturn(renaming, () => pickRef.current);
   const now = Date.now();
   const { lead, places } = identity;
   const account = lead.account;
@@ -493,7 +496,10 @@ function AccountRow({
             ) : (
               <button
                 type="button"
-                ref={bind.activatorRef}
+                ref={(node) => {
+                  pickRef.current = node;
+                  bind.activatorRef(node);
+                }}
                 {...bind.activatorProps}
                 data-testid="account-pick"
                 aria-disabled={blocked ? true : undefined}

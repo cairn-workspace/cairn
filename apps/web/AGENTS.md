@@ -22,3 +22,8 @@ State ownership:
 ## Performance and accessibility
 
 Performance is part of the surface contract. Keep the initial bundle small, lazy-load heavy viewers, avoid layout shift, and preserve typing responsiveness. Accessibility is not a post-pass: semantic controls, focus visibility, keyboard paths, target size and reduced-motion behavior are required when the component is built.
+
+## Navigation and focus
+
+- Every navigation target comes from `src/nav/app-nav.ts` (`inAppTo` leaving a surface, `sameSurfaceTo` staying on it); `test/in-app-navigation-guard.test.ts` fails on a hand-built target.
+- A surface that unmounts its focused element on Escape or commit returns focus through `src/hooks/focus-return.ts`; `test/escape-focus-guard.test.ts` fails on an Escape handler that neither uses it nor is listed with a reason.

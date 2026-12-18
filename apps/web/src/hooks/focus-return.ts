@@ -1,0 +1,33 @@
+import { useLayoutEffect, useRef } from 'react';
+
+type Target = () => HTMLElement | null;
+
+function focusDropped(): boolean {
+  const focused = document.activeElement;
+  return focused === null || focused === document.body;
+}
+
+function focusIfDropped(...candidates: readonly (HTMLElement | null)[]): void {
+  if (!focusDropped()) return;
+  const target = candidates.find((el) => el?.isConnected === true);
+  target?.focus({ preventScroll: true });
+}
+
+export function useFocusReturn(active: boolean, target?: Target): void {
+  const opener = useRef<HTMLElement | null>(null);
+  const wasActive = useRef(false);
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  if (active && !wasActive.current) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  useLayoutEffect(() => {
+    const ended = wasActive.current && !active;
+    wasActive.current = active;
+    if (ended) focusIfDropped(targetRef.current?.() ?? null, opener.current);
+  }, [active]);
+}
+
+export function returnFocusAfterUnmount(target: Target): void {
+  requestAnimationFrame(() => focusIfDropped(target()));
+}

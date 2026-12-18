@@ -13,7 +13,6 @@ import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { memoryHitHref, messageHitHref } from '../board/message-jump.js';
-import { coordinatorSearch } from '../board/open-composer.js';
 import { ProjectAvatar } from '../board/project-avatar.js';
 import { useProjectMark } from '../board/project-mark.js';
 import { threadHrefFrom } from '../board/thread-copy.js';
@@ -31,8 +30,10 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyLabel } from '../keymap/keymap.js';
+import { inAppTo } from '../nav/app-nav.js';
 import { taskStatus } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -352,26 +353,17 @@ export function SearchPanel({
     memoryMatches.length;
 
   const go = (target: string) => {
-    const [pathname = '/app', rawQuery] = target.split('?');
-    const nextSearch =
-      pathname === '/app' || pathname === '/app/schedules' || pathname.startsWith('/app/project/')
-        ? coordinatorSearch(search)
-        : search;
-    const merged = new URLSearchParams(nextSearch);
-    if (rawQuery !== undefined) {
-      for (const [k, v] of new URLSearchParams(rawQuery)) merged.set(k, v);
-    }
-    const qs = merged.toString();
-    const resolvedSearch = qs === '' ? '' : `?${qs}`;
+    const destination = inAppTo(target, search);
     if (
-      pathname !== SETTINGS_HREF ||
-      rawQuery !== undefined ||
+      destination.pathname !== SETTINGS_HREF ||
+      target.includes('?') ||
       !isSettingsSectionId(settingsSectionOf(window.location.pathname))
     )
-      navigate({ pathname, search: resolvedSearch });
+      navigate(destination);
     onClose();
   };
   const [helpOpen, setHelpOpen] = useState(false);
+  useFocusReturn(helpOpen, () => inputRef.current);
   useEffect(() => {
     if (!open) setHelpOpen(false);
   }, [open]);

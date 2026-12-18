@@ -18,7 +18,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';
-import { legacyAccountsSearch, opensLegacyAccounts } from '../settings/settings-redirect.js';
+import { legacyAccountsTarget, opensLegacyAccounts } from '../settings/settings-redirect.js';
 import { MODEL_ROUTING_HREF } from './hrefs.js';
 import { ProvidersSection } from './providers-page.js';
 import { ModelRulesSection } from './routing-settings-page.js';
@@ -170,13 +170,5 @@ function RoutingContent() {
 export function ModelRoutingPage() {
   const [searchParams] = useSearchParams();
   if (!opensLegacyAccounts(searchParams)) return <RoutingContent />;
-  return (
-    <Navigate
-      to={{
-        pathname: settingsHref('routing'),
-        search: legacyAccountsSearch(searchParams.toString()),
-      }}
-      replace
-    />
-  );
+  return <Navigate to={legacyAccountsTarget({ search: searchParams.toString() })} replace />;
 }

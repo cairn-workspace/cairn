@@ -46,6 +46,7 @@ import type {
 } from 'react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '../../board/use-narrow.js';
+import { useFocusReturn } from '../../hooks/focus-return.js';
 import { useI18n } from '../../i18n/provider.js';
 import { safeLocalStorage, safeSetItem } from '../../safe-storage.js';
 import { SettingsPanel } from '../settings-list.js';
@@ -920,6 +921,8 @@ export function ProviderPanel({
 function RenameTitle({ name, onRename }: { name: string; onRename: (next: string) => unknown }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(draft !== null, () => renameRef.current);
   if (draft !== null) {
     const commit = () => {
       const next = draft.trim();
@@ -957,6 +960,7 @@ function RenameTitle({ name, onRename }: { name: string; onRename: (next: string
       <TooltipTrigger
         render={
           <Button
+            ref={renameRef}
             variant="ghost"
             data-testid="provider-rename"
             onClick={() => setDraft(name)}

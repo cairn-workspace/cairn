@@ -5,6 +5,7 @@ import type { MachineView } from '../../api/machine-view.js';
 import { hostOfMachine, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
+import { inAppTo } from '../../nav/app-nav.js';
 import { settingsHref } from '../../settings/settings-href.js';
 import { MachineIcon } from '../machine-label.js';
 import {
@@ -40,7 +41,6 @@ export function PlaceMenu({
   trigger,
 }: {
   machines: MachineView[];
-  /** The page's own search params, kept when the menu opens Settings › 执行机. */
   search: string;
   trigger: ReactNode;
 }) {
@@ -55,7 +55,7 @@ export function PlaceMenu({
     host: hostOfMachine(machine),
   }));
   const drilled = narrow ? places.find((place) => place.id === drill)?.host : undefined;
-  const openMachines = () => navigate({ pathname: settingsHref('machines'), search });
+  const openMachines = () => navigate(inAppTo(settingsHref('machines'), search));
   return (
     <DropdownMenu
       onOpenChange={(open) => {

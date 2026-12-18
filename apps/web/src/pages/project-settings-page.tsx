@@ -14,7 +14,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { type To, useNavigate, useParams, useSearchParams } from 'react-router';
+import { type To, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
@@ -58,6 +58,7 @@ import { useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import type { ModelOption, ProjectContent } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { sameSurfaceTo } from '../nav/app-nav.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { RuleRow } from '../resources/routing-settings-page.js';
 import { ProjectBaseBranchSelect } from './project-base-branch-select.js';
@@ -375,13 +376,12 @@ export function ProjectSettingsPage() {
   const groups: SettingsNavGroup[] = [
     { heading: null, items: SECTIONS.map((s) => ({ id: s.id, label: t(s.label), Icon: s.Icon })) },
   ];
-  const hrefFor = (next: string): To => {
-    const params = new URLSearchParams(searchParams);
-    if (next === 'general') params.delete('tab');
-    else params.set('tab', next);
-    const search = params.toString();
-    return { search: search === '' ? '' : `?${search}` };
-  };
+  const hrefFor = (next: string): To =>
+    sameSurfaceTo(location, (params) => {
+      if (next === 'general') params.delete('tab');
+      else params.set('tab', next);
+      return params;
+    });
   const loading = live && wireProject === undefined;
   const general = (
     <div className={cn('flex flex-col gap-6', NARROW_ROWS_CLS)}>

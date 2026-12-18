@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import { SquarePen } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { SettingsHeader } from './settings-list.js';
 import { Button } from './ui/button.js';
@@ -43,11 +44,7 @@ export function ProfileHeader({
   const editing = draft !== null;
   const inputRef = useEditorFocus<HTMLInputElement>(editing);
   const editRef = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(false);
-  useEffect(() => {
-    if (wasEditing.current && !editing) editRef.current?.focus();
-    wasEditing.current = editing;
-  }, [editing]);
+  useFocusReturn(editing, () => editRef.current);
   const save = () => {
     if (draft === null) return;
     const next = draft.trim();

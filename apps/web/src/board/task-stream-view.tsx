@@ -11,6 +11,7 @@ import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/ic
 import { Button } from '../components/ui/button.js';
 import { StatusChip, type StatusTone } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
@@ -231,6 +232,9 @@ export function TaskStreamView({
   useEffect(() => {
     if (changesState.view === null) setChangesOpen(false);
   }, [changesState.view]);
+  useFocusReturn(openedHelper !== null, () =>
+    document.querySelector<HTMLElement>('[data-testid="task-stream-back"]'),
+  );
   useKeyCommand('task.back', () => {
     if (openedHelper !== null) {
       setOpenedHelper(null);

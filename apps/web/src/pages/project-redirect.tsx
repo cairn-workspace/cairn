@@ -1,6 +1,6 @@
 import { Navigate, useParams, useSearchParams } from 'react-router';
-import { withoutConversationParams } from '../board/conversation-params.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../board/work-panel.js';
+import { inAppTo } from '../nav/app-nav.js';
 
 export function ProjectHomeRedirect({
   pane,
@@ -13,16 +13,16 @@ export function ProjectHomeRedirect({
   const [searchParams] = useSearchParams();
   const linkedTab = searchParams.get(TASKS_TAB_PARAM);
   const resolvedTab = tab ?? (linkedTab === 'scheduled' ? 'scheduled' : undefined);
-  const next = withoutConversationParams(searchParams);
+  const own = new URLSearchParams();
   if (id !== undefined) {
-    next.set('project', id);
-    next.set('chat', '1');
+    own.set('project', id);
+    own.set('chat', '1');
   }
   if (resolvedTab === 'scheduled') {
-    next.set(PANE_PARAM, 'memory');
-    next.set(TASKS_TAB_PARAM, resolvedTab);
+    own.set(PANE_PARAM, 'memory');
+    own.set(TASKS_TAB_PARAM, resolvedTab);
   } else {
-    if (pane !== undefined) next.set(PANE_PARAM, pane);
+    if (pane !== undefined) own.set(PANE_PARAM, pane);
   }
-  return <Navigate to={{ pathname: '/app', search: `?${next.toString()}` }} replace />;
+  return <Navigate to={inAppTo(`/app?${own}`, searchParams)} replace />;
 }

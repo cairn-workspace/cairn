@@ -108,6 +108,7 @@ import {
   prefetchSettingsShell,
   scheduleWorkbenchChunkWarmup,
 } from '../lib/route-prefetch-bus.js';
+import { inAppTo, sameSurfaceTo } from '../nav/app-nav.js';
 import { prefetchNewestPage } from '../oar/newest-page.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
@@ -137,7 +138,7 @@ import { LoadingComposer } from './loading-composer.js';
 import {
   type PanelStateTarget,
   panelStateParams,
-  traceConversationSearch,
+  traceConversationTarget,
 } from './panel-state-params.js';
 
 const ComputersTab = retryableLazy(
@@ -915,11 +916,8 @@ export const HomeC = memo(function HomeC({
   useEffect(() => {
     if (composeAt === null || !loaded) return;
     composerRef.current?.focus({ preventScroll: true });
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: null },
-    );
-  }, [composeAt, loaded, navigate, location.pathname, location.search]);
+    navigate(sameSurfaceTo(location), { replace: true, state: null });
+  }, [composeAt, loaded, navigate, location]);
   const scoped = useMemo(
     () => todos.filter((todo) => projectId === null || todo.projectId === projectId),
     [todos, projectId],
@@ -1079,8 +1077,7 @@ export const HomeC = memo(function HomeC({
     [stream],
   );
   const openConversation = (target: string | null, surface: 'drawer' | 'dialog') => {
-    const next = traceConversationSearch(searchParams, target, surface);
-    navigate({ pathname: '/app', search: `?${next.toString()}` });
+    navigate(traceConversationTarget(searchParams, target, surface));
   };
   const coordinatorIcon = useCoordinatorIcon();
   const activeLiveProject =
@@ -1518,10 +1515,7 @@ export const HomeC = memo(function HomeC({
       }
       return;
     }
-    const returnParams = new URLSearchParams(location.search);
-    returnParams.delete('project');
-    returnParams.delete('chat');
-    const returnSearch = returnParams.toString();
+    const returnTo = inAppTo('/app', location.search);
     if (live) {
       setProjectArchived.mutate(
         { id: projectId, archived: true },
@@ -1530,10 +1524,7 @@ export const HomeC = memo(function HomeC({
             toastArchived(t, activeIdentityName, (handlers) =>
               setProjectArchived.mutate({ id: projectId, archived: false }, handlers),
             );
-            navigate({
-              pathname: '/app',
-              search: returnSearch === '' ? '' : `?${returnSearch}`,
-            });
+            navigate(returnTo);
           },
           onError: (error) => toastError(t('无法归档项目。'), error),
         },
@@ -1542,33 +1533,16 @@ export const HomeC = memo(function HomeC({
     }
     setFixtureProjectArchived(projectId, Date.now());
     toastArchived(t, activeIdentityName, () => setFixtureProjectArchived(projectId, null));
-    navigate({
-      pathname: '/app',
-      search: returnSearch === '' ? '' : `?${returnSearch}`,
-    });
+    navigate(returnTo);
   };
 
   const openSupervisorSettings = () => {
-    const cleanParams = new URLSearchParams(location.search);
-    cleanParams.delete(PANE_PARAM);
-    cleanParams.delete(TASKS_TAB_PARAM);
-    cleanParams.delete('memories');
-    cleanParams.delete('memoryId');
-    const qs = cleanParams.toString();
-    if (projectId !== null) {
-      cleanParams.delete('project');
-      cleanParams.delete('chat');
-      const projectQs = cleanParams.toString();
-      navigate({
-        pathname: `/app/project/${projectId}/settings`,
-        search: projectQs === '' ? '' : `?${projectQs}`,
-      });
-      return;
-    }
-    navigate({
-      pathname: settingsHref('routing'),
-      search: qs === '' ? '' : `?${qs}`,
-    });
+    navigate(
+      inAppTo(
+        projectId !== null ? `/app/project/${projectId}/settings` : settingsHref('routing'),
+        location.search,
+      ),
+    );
   };
 
   const popToAdvancedOverview = () => {
@@ -2188,13 +2162,12 @@ export const HomeC = memo(function HomeC({
   );
   const openModelSetup = useCallback(
     (coordinatorOnly: boolean) => {
-      if (coordinatorOnly) {
-        const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
-        const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
-        navigate({ pathname: settingsHref('routing'), search: location.search, hash });
-        return;
-      }
-      navigate({ pathname: settingsHref('routing'), search: location.search });
+      navigate(
+        inAppTo(
+          coordinatorOnly ? COORDINATOR_ROUTING_HREF : settingsHref('routing'),
+          location.search,
+        ),
+      );
     },
     [navigate, location.search],
   );

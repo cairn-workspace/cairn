@@ -1,3 +1,4 @@
+import { type AppTarget, inAppTo } from '../nav/app-nav.js';
 import { ARTIFACT_FROM_PARAM, withArtifact } from './artifact/artifact-route.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import type { SidePanelPane } from './side-panel-panes.js';
@@ -39,19 +40,17 @@ export function panelStateParams(
   return params;
 }
 
-export function traceConversationSearch(
+export function traceConversationTarget(
   current: URLSearchParams,
   projectId: string | null,
   surface: 'drawer' | 'dialog',
-): URLSearchParams {
-  const next = new URLSearchParams();
-  const scenario = current.get('scenario');
-  if (scenario !== null) next.set('scenario', scenario);
+): AppTarget {
+  const own = new URLSearchParams();
   if (projectId !== null) {
-    next.set('project', projectId);
-    next.set('chat', '1');
+    own.set('project', projectId);
+    own.set('chat', '1');
   }
-  if (surface === 'dialog') next.set('trace', '1');
-  else next.set(PANE_PARAM, 'trace');
-  return next;
+  if (surface === 'dialog') own.set('trace', '1');
+  else own.set(PANE_PARAM, 'trace');
+  return inAppTo(`/app?${own}`, current);
 }

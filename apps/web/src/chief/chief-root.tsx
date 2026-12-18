@@ -31,11 +31,13 @@ import {
 import { BootstrapGateContext } from '../api/hooks.js';
 import { type LiveData, LiveDataContext, useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
-import { coordinatorSearch, useOpenComposer } from '../board/open-composer.js';
+import { useOpenComposer } from '../board/open-composer.js';
 import {
   MachineIdentityContext,
   type NamedMachine,
 } from '../components/machine-identity-context.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
+import { inAppTo, sameSurfaceTo } from '../nav/app-nav.js';
 
 const RemoteUpdateToasts = retryableLazy(
   () => import('../board/remote-update-toast.js').then((m) => ({ default: m.RemoteUpdateToasts })),
@@ -80,18 +82,6 @@ export interface SettingsDialogProps {
   onClose: () => void;
 }
 
-function useOverlayFocusRestore(open: boolean): void {
-  const openerRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
-  if (!wasOpenRef.current) openerRef.current = document.activeElement as HTMLElement | null;
-  useLayoutEffect(() => {
-    const justClosed = wasOpenRef.current && !open;
-    wasOpenRef.current = open;
-    const el = openerRef.current;
-    if (justClosed && el instanceof HTMLElement && document.contains(el)) el.focus();
-  }, [open]);
-}
-
 const ChiefRootContext = createContext<ChiefRootApi | null>(null);
 
 export function useOptionalChiefRoot(): ChiefRootApi | null {
@@ -117,7 +107,7 @@ function useSettingsKey(): void {
   const { pathname, search } = useLocation();
   useKeyCommand('settings.open', () => {
     if (settingsSectionOf(pathname) !== null) return;
-    navigate({ pathname: defaultSettingsHref(), search: coordinatorSearch(search) });
+    navigate(inAppTo(defaultSettingsHref(), search));
   });
 }
 
@@ -504,7 +494,7 @@ export function ChiefRoot({
   const chiefParam = searchParams.get('chief');
   useEffect(() => {
     if (!onHome && chiefParam !== null) {
-      navigateRef.current({ pathname: '/app', search }, { replace: true });
+      navigateRef.current(sameSurfaceTo({ pathname: '/app', search }), { replace: true });
     }
   }, [onHome, chiefParam, search]);
   const deepLink = useMemo(
@@ -516,17 +506,20 @@ export function ChiefRoot({
           typeof window !== 'undefined' && window.location.pathname === '/app'
             ? window.location.search
             : search;
-        const rest = new URLSearchParams(liveSearch);
-        rest.delete('chief');
-        const next = rest.toString();
-        navigateRef.current(next === '' ? '/app' : `?${next}`, { replace: true });
+        navigateRef.current(
+          sameSurfaceTo({ pathname: '/app', search: liveSearch }, (rest) => {
+            rest.delete('chief');
+            return rest;
+          }),
+          { replace: true },
+        );
       },
     }),
     [onHome, chiefParam, search],
   );
   const { teamId } = liveData;
   const surface = useChiefSurface(fixture, deepLink, stablePageLocation);
-  useOverlayFocusRestore(settings.open);
+  useFocusReturn(settings.open);
   useCoordinatorKeys();
   useSettingsKey();
   useDesktopPageKeys();

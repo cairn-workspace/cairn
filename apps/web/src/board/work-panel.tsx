@@ -1,6 +1,6 @@
 import { isInfoOutput } from '@cairn/shared';
 import { PackageCheck, Search, SearchX } from 'lucide-react';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArchivedTodos, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
@@ -14,6 +14,7 @@ import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
+import { useFocusReturn } from '../hooks/focus-return.js';
 import { useI18n } from '../i18n/provider.js';
 import { artifactKey } from './artifact/artifact-route.js';
 import { OpenFileContext } from './file-pane.js';
@@ -149,6 +150,8 @@ export function WorkPanel({
   const archivedProjects = useArchivedProjectIds(fixture);
   const [tab, setTab] = useState<MadeTab>('all');
   const [searching, setSearching] = useState(false);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(searching, () => searchToggleRef.current);
   const [query, setQuery] = useState('');
   const openFile = useContext(OpenFileContext);
   const openMade = (todo: TodoRecord) => {
@@ -259,6 +262,7 @@ export function WorkPanel({
       side="bottom"
       trigger={
         <Button
+          ref={searchToggleRef}
           variant="ghost"
           size="icon-sm"
           data-testid="made-search-toggle"

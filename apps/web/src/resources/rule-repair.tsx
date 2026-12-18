@@ -1,6 +1,6 @@
 import type { RouteUse, RuleFix } from '@cairn/shared';
 import { cn } from 'cn';
-import { Link, type To, useSearchParams } from 'react-router';
+import { Link, type Location, type To, useLocation } from 'react-router';
 import { ApiError } from '../api/client.js';
 import type { RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
@@ -9,6 +9,7 @@ import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
+import { inAppTo, sameSurfaceTo } from '../nav/app-nav.js';
 import { settingsHref } from '../settings/settings-href.js';
 
 export function useRuleFix() {
@@ -39,15 +40,16 @@ export function useRuleFix() {
   return { pendingUse, apply };
 }
 
-function repairHref(repair: Exclude<RuleRepair, { kind: 'apply' }>, search: URLSearchParams): To {
-  if (repair.kind === 'project') return `/app/project/${repair.projectId}/settings`;
-  const params = new URLSearchParams(search);
-  params.delete('tab');
-  params.delete('item');
-  if (repair.kind === 'machines')
-    return { pathname: settingsHref('machines'), search: `?${params}` };
-  if (repair.item !== undefined) params.set('item', repair.item);
-  return { search: `?${params}` };
+function repairHref(repair: Exclude<RuleRepair, { kind: 'apply' }>, place: Location): To {
+  if (repair.kind === 'project')
+    return inAppTo(`/app/project/${repair.projectId}/settings`, place.search);
+  if (repair.kind === 'machines') return inAppTo(settingsHref('machines'), place.search);
+  return sameSurfaceTo(place, (params) => {
+    params.delete('tab');
+    params.delete('item');
+    if (repair.item !== undefined) params.set('item', repair.item);
+    return params;
+  });
 }
 
 /** The one 修复 control: the rule-issue list and the routing graph render the same action for a rule. */
@@ -67,7 +69,7 @@ export function RuleRepairButton({
   fixer: ReturnType<typeof useRuleFix>;
 }) {
   const { t } = useI18n();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const common = {
     variant: 'secondary' as const,
     size,
@@ -88,7 +90,7 @@ export function RuleRepairButton({
     );
   }
   return (
-    <Button {...common} render={<Link to={repairHref(repair, searchParams)} />}>
+    <Button {...common} render={<Link to={repairHref(repair, location)} />}>
       {t('修复')}
     </Button>
   );

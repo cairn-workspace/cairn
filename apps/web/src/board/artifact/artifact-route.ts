@@ -1,6 +1,7 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { sameSurfaceTo } from '../../nav/app-nav.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
 import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../work-panel.js';
@@ -87,19 +88,18 @@ export function useArtifactPanel(projectId?: string | null): ArtifactPanelState 
       fromThreadId?: string | null,
       fallbackPane?: string | null,
     ) => {
-      const nextParams = withArtifact(new URLSearchParams(location.search), next, fromThreadId);
-      if (next === null && fallbackPane != null) {
-        nextParams.set(PANE_PARAM, fallbackPane);
-      }
-      const search = nextParams.toString();
+      const target = sameSurfaceTo(location, (current) => {
+        const nextParams = withArtifact(current, next, fromThreadId);
+        if (next === null && fallbackPane != null) {
+          nextParams.set(PANE_PARAM, fallbackPane);
+        }
+        return nextParams;
+      });
       // The panel store changes at once, so its URL commits with it: a Back that lands before a deferred URL render
       // would otherwise return to the old URL with the store still open.
-      navigate(
-        { pathname: location.pathname, search: search === '' ? '' : `?${search}` },
-        { replace, state, flushSync: true },
-      );
+      navigate(target, { replace, state, flushSync: true });
     },
-    [navigate, location.pathname, location.search],
+    [navigate, location],
   );
   const open = useCallback(
     (next: FileTarget, replaces: string | null = null, fromThreadId: string | null = null) => {

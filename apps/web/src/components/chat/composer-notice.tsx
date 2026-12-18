@@ -8,6 +8,7 @@ import {
   useId,
   useState,
 } from 'react';
+import { returnFocusAfterUnmount } from '../../hooks/focus-return.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useCopiedFlash } from '../copy-icon-button.js';
 import { Disclosure } from '../disclosure.js';
@@ -29,6 +30,8 @@ export const COMPOSER_NOTICE_WRAP_CLS =
 export const COMPOSER_NOTICE_ACTION_CLS = 'flex-none pointer-coarse:h-11';
 
 // A shell command to run by hand, with a copy button that confirms in place.
+const composerField = () => document.querySelector<HTMLElement>('[data-compose-target]');
+
 export function CommandLine({
   command,
   testId = 'composer-notice-command',
@@ -102,6 +105,13 @@ export function ComposerNotice({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const detailId = useId();
+  const dismiss =
+    onDismiss === undefined
+      ? undefined
+      : () => {
+          onDismiss();
+          returnFocusAfterUnmount(composerField);
+        };
   return (
     <div
       role="status"
@@ -113,9 +123,9 @@ export function ComposerNotice({
         className ?? COMPOSER_NOTICE_WRAP_CLS,
       )}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || onDismiss === undefined) return;
+        if (event.key !== 'Escape' || dismiss === undefined) return;
         event.stopPropagation();
-        onDismiss();
+        dismiss();
       }}
       {...rest}
     >
@@ -180,7 +190,7 @@ export function ComposerNotice({
                   aria-label={t('收起')}
                   data-testid={dismissTestId}
                   className="-mb-0.5 mt-0.5 flex-none text-content-secondary pointer-coarse:size-11"
-                  onClick={onDismiss}
+                  onClick={dismiss}
                 >
                   <X aria-hidden="true" className="size-4" />
                 </Button>
