@@ -110,6 +110,11 @@ describe('ContextMeterRing', () => {
       context: { tokens: 12_000, contextWindow: 100_000 },
     });
     expect(lowHtml).toContain('data-show-percent="false"');
+    expect(lowHtml).toContain('data-pill-zone="meter"');
+    expect(lowHtml).toContain('w-6');
+    expect(lowHtml).toContain('p-0');
+    expect(lowHtml).toContain('border-0');
+    expect(lowHtml).not.toContain('w-auto');
     expect(lowHtml).not.toContain('data-testid="composer-context-percent"');
 
     const highHtml = renderRing({
@@ -117,6 +122,9 @@ describe('ContextMeterRing', () => {
       context: { tokens: 78_000, contextWindow: 100_000 },
     });
     expect(highHtml).toContain('data-show-percent="true"');
+    expect(highHtml).toContain('data-pill-zone="meter"');
+    expect(highHtml).toContain('w-auto');
+    expect(highHtml).toContain('border-0');
     expect(highHtml).toContain('data-testid="composer-context-percent"');
     expect(highHtml).toContain('78%');
 

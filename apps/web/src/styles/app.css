@@ -2700,3 +2700,107 @@ html[data-computer-enlarged="true"] [data-slot="side-panel-resize-zone"] {
   pointer-events: none;
   visibility: hidden;
 }
+
+[data-slot="composer-status-pill"] {
+  --pill-bg: color-mix(in srgb, var(--canvas) 36%, transparent);
+  --pill-rim: color-mix(in srgb, var(--foreground) 7%, transparent);
+  background-color: var(--pill-bg);
+  box-shadow: inset 0 0 0 1px var(--pill-rim);
+}
+
+[data-slot="composer-status-pill"][data-engaged="true"] {
+  --pill-bg: color-mix(in srgb, var(--canvas) 44%, transparent);
+  --pill-rim: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+html.light [data-slot="composer-status-pill"] {
+  --pill-bg: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  --pill-rim: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+}
+
+html.light [data-slot="composer-status-pill"][data-engaged="true"] {
+  --pill-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --pill-rim: color-mix(in srgb, var(--foreground) 8.5%, transparent);
+}
+
+[data-slot="composer-pill-indicator"] {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-pill);
+  opacity: 0;
+  will-change: transform, width, opacity;
+  --pill-cap-bg: color-mix(in srgb, var(--foreground) 11%, var(--composer-fill));
+  --pill-cap-top: color-mix(in srgb, var(--foreground) 12%, transparent);
+  --pill-cap-rim: color-mix(in srgb, var(--foreground) 8%, transparent);
+  background-color: var(--pill-cap-bg);
+  box-shadow:
+    inset 0 1px 0 var(--pill-cap-top),
+    inset 0 0 0 1px var(--pill-cap-rim);
+}
+
+html.light [data-slot="composer-pill-indicator"] {
+  background-color: var(--popover);
+  box-shadow: var(--e1);
+}
+
+[data-slot="composer-status-pill"]:is([data-open="true"], :has([data-pill-zone]:active))
+  [data-slot="composer-pill-indicator"] {
+  --pill-cap-bg: color-mix(in srgb, var(--foreground) 15%, var(--composer-fill));
+  --pill-cap-top: color-mix(in srgb, var(--foreground) 15%, transparent);
+  --pill-cap-rim: color-mix(in srgb, var(--foreground) 11%, transparent);
+}
+
+html.light
+  [data-slot="composer-status-pill"]:is([data-open="true"], :has([data-pill-zone]:active))
+  [data-slot="composer-pill-indicator"] {
+  background-color: color-mix(in srgb, var(--foreground) 3%, var(--popover));
+  box-shadow: var(--e1);
+}
+
+[data-slot="composer-pill-indicator"][data-visible="true"] {
+  opacity: 1;
+}
+
+[data-slot="composer-pill-divider"] {
+  opacity: 0.72;
+}
+
+[data-slot="composer-status-pill"][data-engaged="true"] [data-slot="composer-pill-divider"] {
+  opacity: 0;
+}
+
+[data-slot="composer-status-pill"]
+  [data-pill-zone="meter"]:is(:hover, [aria-expanded="true"])
+  [data-slot="context-track"] {
+  opacity: 0.38;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="composer-status-pill"] {
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      box-shadow var(--dur-fast) var(--ease-standard);
+  }
+
+  [data-slot="composer-pill-indicator"] {
+    transition: opacity 130ms var(--ease-standard);
+  }
+
+  [data-slot="composer-pill-indicator"][data-glide="true"] {
+    transition:
+      transform 190ms var(--ease-out-strong),
+      width 190ms var(--ease-out-strong),
+      opacity 130ms var(--ease-standard);
+  }
+
+  [data-slot="composer-pill-divider"] {
+    transition: opacity 130ms var(--ease-standard);
+  }
+
+  [data-slot="composer-status-pill"] [data-slot="context-track"] {
+    transition: opacity 140ms var(--ease-standard);
+  }
+}

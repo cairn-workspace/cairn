@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { useEffect, useState } from 'react';
 import { Button } from '../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
@@ -14,7 +15,7 @@ export const METER_BTN_CLS =
   'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
 
 const METER_PILL_BTN_CLS =
-  'h-6 min-w-6 w-auto pointer-coarse:h-11 cursor-default rounded-full px-1.5 text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground';
+  'relative z-1 h-6 min-w-6 border-0 bg-transparent cursor-default rounded-full text-caption font-medium tabular-nums text-(--text-secondary) hover:bg-transparent hover:text-foreground dark:hover:bg-transparent dark:hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground';
 
 const VIEW = 24;
 const STROKE = 3;
@@ -103,6 +104,7 @@ export function ContextMeterGlyph({
   return (
     <svg viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true" className="size-3.5">
       <circle
+        data-slot="context-track"
         cx={CX}
         cy={CY}
         r={RADIUS}
@@ -246,6 +248,7 @@ export type ContextMeterRingProps = {
   inPill?: boolean;
   breakdown?: OarContextBreakdown | null;
   onLoadBreakdown?: (() => void) | undefined;
+  onPopoverOpenChange?: ((open: boolean) => void) | undefined;
 };
 
 export function ContextMeterRing({
@@ -254,6 +257,7 @@ export function ContextMeterRing({
   inPill = false,
   breakdown = null,
   onLoadBreakdown,
+  onPopoverOpenChange,
 }: ContextMeterRingProps) {
   const { t } = useI18n();
   const filled = contextPercentOf(context) ?? MOCK_CONTEXT_PERCENT;
@@ -261,6 +265,13 @@ export function ContextMeterRing({
   const showPercent = shouldShowContextPercent(context, loading);
   const lines = loading ? [t('正在加载用量…')] : contextMeterLines(t, context);
   const openable = !loading && context != null;
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  useEffect(() => {
+    if (!openable && popoverOpen) {
+      setPopoverOpen(false);
+      onPopoverOpenChange?.(false);
+    }
+  }, [openable, popoverOpen, onPopoverOpenChange]);
   const trigger = (
     <Button
       variant="ghost"
@@ -269,13 +280,15 @@ export function ContextMeterRing({
       aria-label={lines.join(', ')}
       aria-busy={loading}
       data-testid="composer-context-meter"
+      data-pill-zone={inPill ? 'meter' : undefined}
       data-mock={context == null ? '' : undefined}
       data-percent={filled}
       data-show-percent={showPercent ? 'true' : 'false'}
       className={cn(
         inPill ? METER_PILL_BTN_CLS : METER_BTN_CLS,
-        showPercent && 'gap-1 px-2',
-        openable && 'cursor-pointer aria-expanded:bg-(--menu-hover)',
+        inPill && (showPercent ? 'w-auto gap-1 pl-1.5 pr-2' : 'w-6 p-0'),
+        !inPill && showPercent && 'gap-1 px-2',
+        openable && (inPill ? 'cursor-pointer' : 'cursor-pointer aria-expanded:bg-(--menu-hover)'),
       )}
     />
   );
@@ -317,7 +330,10 @@ export function ContextMeterRing({
   }
   return (
     <Popover
+      open={popoverOpen}
       onOpenChange={(open) => {
+        setPopoverOpen(open);
+        onPopoverOpenChange?.(open);
         if (open) onLoadBreakdown?.();
       }}
     >

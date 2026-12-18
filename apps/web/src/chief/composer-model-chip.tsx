@@ -1,6 +1,6 @@
 import type { ConversationModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -188,11 +188,12 @@ function ModelPicker({
   const trigger = pill ? (
     <PopoverTrigger
       data-testid="composer-model-pill"
+      data-pill-zone="model"
       aria-label={label}
       title={name}
       className={cn(
         FOCUS_RING_INSET,
-        'inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors select-none hover:bg-(--menu-hover) hover:text-foreground aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground',
+        'relative z-1 inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent pl-2 pr-2.5 text-caption font-medium text-content-secondary select-none hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-full pointer-coarse:before:min-h-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2',
       )}
     >
       {outNow && (
@@ -215,7 +216,6 @@ function ModelPicker({
           {t('下一轮起')}
         </span>
       )}
-      <ChevronDown aria-hidden className="size-3 flex-none opacity-70" />
     </PopoverTrigger>
   ) : row === null ? (
     <IconTooltip
@@ -276,16 +276,16 @@ export function useComposerModel(
     mark = false,
     pill = false,
   }: { row?: ModelRow | null; mark?: MarkMode; pill?: boolean } = {},
-): { chip: ReactNode; menuRow: ReactNode } {
+): { chip: ReactNode; menuRow: ReactNode; open: boolean } {
   const { t } = useI18n();
-  const needsCatalog = control !== null && (narrow || row !== null || mark !== false);
+  const needsCatalog = control !== null && (narrow || row !== null || mark !== false || pill);
   const { options, ready } = useModelCatalog(needsCatalog);
   const [open, setOpen] = useState(false);
-  if (control === null) return { chip: null, menuRow: null };
+  if (control === null) return { chip: null, menuRow: null, open: false };
   const model = control.model;
   // With no model to pick, the caller's own row says where to connect one (home-c's 模型 row links to Settings).
   if (needsModelSource(control, options, ready) || model === null)
-    return { chip: null, menuRow: null };
+    return { chip: null, menuRow: null, open: false };
   const picker = (face: PickerFace) => (
     <ModelPicker control={control} model={model} open={open} onOpenChange={setOpen} face={face} />
   );
@@ -294,6 +294,7 @@ export function useComposerModel(
       chip:
         row === null && mark === false && !pill ? null : picker({ sheet: false, row, mark, pill }),
       menuRow: null,
+      open,
     };
   return {
     chip: picker({ sheet: true, row, mark }),
@@ -316,5 +317,6 @@ export function useComposerModel(
         <ChevronRight aria-hidden className="size-4 flex-none text-(--text-secondary)" />
       </KeyedMenuItem>
     ),
+    open,
   };
 }

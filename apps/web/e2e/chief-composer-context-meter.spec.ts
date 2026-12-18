@@ -83,3 +83,81 @@ test('the narrow plus menu lists context above the model row', async ({ page }) 
   expect((meterBox?.y ?? 0) + (meterBox?.height ?? 0)).toBeLessThanOrEqual((modelBox?.y ?? 0) + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('the status pill omits the down chevron, keeps 24px concentric geometry, and glides its hover highlight', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c-models');
+  const composer = page.getByTestId('home-c').locator('.chief-composer');
+  const pill = composer.getByTestId('composer-status-pill');
+  const modelBtn = pill.getByTestId('composer-model-pill');
+  const meterBtn = pill.getByTestId('composer-context-meter');
+  const indicator = pill.locator('[data-slot="composer-pill-indicator"]');
+  const divider = pill.locator('[data-slot="composer-pill-divider"]');
+
+  await expect(pill).toBeVisible();
+  await expect(modelBtn).toBeVisible();
+  await expect(modelBtn.locator('svg.lucide-chevron-down')).toHaveCount(0);
+  await expect(meterBtn).toBeVisible();
+
+  const pillBox = await pill.boundingBox();
+  const modelBox = await modelBtn.boundingBox();
+  const meterBox = await meterBtn.boundingBox();
+  expect(pillBox).not.toBeNull();
+  expect(modelBox).not.toBeNull();
+  expect(meterBox).not.toBeNull();
+  expect(Math.round(pillBox?.height ?? 0)).toBe(28);
+  expect(Math.round(modelBox?.height ?? 0)).toBe(24);
+  expect(Math.round(meterBox?.height ?? 0)).toBe(24);
+  expect(Math.abs((meterBox?.width ?? 0) - (meterBox?.height ?? 0))).toBeLessThanOrEqual(1);
+  expect(Math.abs((modelBox?.y ?? 0) - (pillBox?.y ?? 0) - 2)).toBeLessThanOrEqual(0.5);
+
+  await expect(pill).not.toHaveAttribute('data-engaged', 'true');
+  await expect(indicator).toHaveAttribute('data-visible', 'false');
+  await expect.poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  await expect
+    .poll(() => divider.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0.5);
+
+  await modelBtn.hover();
+  await expect(pill).toHaveAttribute('data-engaged', 'true');
+  await expect(indicator).toHaveAttribute('data-visible', 'true');
+  await expect.poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  await expect.poll(() => divider.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  const modelIndBox = await indicator.boundingBox();
+  expect(Math.abs((modelIndBox?.x ?? 0) - (modelBox?.x ?? 0))).toBeLessThanOrEqual(1.5);
+  expect(Math.abs((modelIndBox?.width ?? 0) - (modelBox?.width ?? 0))).toBeLessThanOrEqual(1.5);
+
+  await page.mouse.move(
+    (meterBox?.x ?? 0) + (meterBox?.width ?? 0) / 2,
+    (meterBox?.y ?? 0) + (meterBox?.height ?? 0) / 2,
+  );
+  await expect(indicator).toHaveAttribute('data-glide', 'true');
+  await expect(indicator).toHaveAttribute('data-visible', 'true');
+  await expect.poll(() => divider.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  await expect
+    .poll(async () => {
+      const box = await indicator.boundingBox();
+      return Math.abs((box?.x ?? 0) - (meterBox?.x ?? 0)) + Math.abs((box?.width ?? 0) - (meterBox?.width ?? 0));
+    })
+    .toBeLessThanOrEqual(2);
+
+  await page.mouse.move(10, 10);
+  await expect(pill).not.toHaveAttribute('data-engaged', 'true');
+  await expect(indicator).toHaveAttribute('data-visible', 'false');
+  await expect.poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  await expect
+    .poll(() => divider.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0.5);
+
+  await modelBtn.click();
+  await expect(pill).toHaveAttribute('data-open', 'true');
+  await expect(pill).toHaveAttribute('data-engaged', 'true');
+  await expect(indicator).toHaveAttribute('data-visible', 'true');
+  await meterBtn.hover();
+  const openIndBox = await indicator.boundingBox();
+  expect(Math.abs((openIndBox?.x ?? 0) - (modelBox?.x ?? 0))).toBeLessThanOrEqual(1.5);
+  expect(Math.abs((openIndBox?.width ?? 0) - (modelBox?.width ?? 0))).toBeLessThanOrEqual(1.5);
+  await page.keyboard.press('Escape');
+  await expect(pill).not.toHaveAttribute('data-open', 'true');
+});
