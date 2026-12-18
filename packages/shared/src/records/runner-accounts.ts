@@ -36,6 +36,16 @@ export function accountVendorScope(vendor: AccountVendor): AccountVendorScope {
   return ACCOUNT_VENDOR_SCOPE_MAP[vendor];
 }
 
+export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
+  'devin',
+  'opencode',
+  'codebuddy',
+];
+
+export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
+  return !ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE.includes(vendor);
+}
+
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
 

@@ -3160,6 +3160,8 @@ export const EN: Record<string, string> = {
   '{n} 台执行机': '{n#1 Runner|# Runners}',
   '{time} 恢复后继续': 'continues when quota returns at {time}',
   '{vendor} 剩 {left}%': '{vendor} {left}% left',
+  '{vendor} 剩 {left}%，{pool} 用完': '{vendor} {left}% left, {pool} used up',
+  '{vendor} 剩 {left}%，{pool} 剩 {poolLeft}%': '{vendor} {left}% left, {pool} {poolLeft}% left',
   '{vendor} 需要登录': 'Sign-in needed for {vendor}',
   '{vendor} 额度用完': '{vendor} is out of quota',
   '{window} 已用 {used}%': '{window}: {used}% used',

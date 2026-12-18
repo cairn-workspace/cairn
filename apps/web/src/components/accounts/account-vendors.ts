@@ -162,13 +162,44 @@ export function visibleUsageWindows(
   return account.usage?.windows ?? [];
 }
 
-/** The window closest to running out. */
-export function tightestWindow(account: MachineAccountEntry): MachineAccountUsageWindow | null {
-  let tightest: MachineAccountUsageWindow | null = null;
-  for (const window of visibleUsageWindows(account)) {
-    if (tightest === null || window.usedPercent > tightest.usedPercent) tightest = window;
+export function isScopedWindow(
+  window: Pick<MachineAccountUsageWindow, 'name' | 'id' | 'scope'>,
+): boolean {
+  if (window.scope?.kind === 'model') return true;
+  return window.scope?.kind === 'models' && (window.id ?? window.name).startsWith('3p-');
+}
+
+export function orderedUsageWindows(
+  account: Pick<MachineAccountEntry, 'usage'>,
+): MachineAccountUsageWindow[] {
+  const windows = visibleUsageWindows(account);
+  return [...windows.filter((w) => !isScopedWindow(w)), ...windows.filter(isScopedWindow)];
+}
+
+function mostUsed(windows: readonly MachineAccountUsageWindow[]): MachineAccountUsageWindow | null {
+  let worst: MachineAccountUsageWindow | null = null;
+  for (const window of windows) {
+    if (worst === null || window.usedPercent > worst.usedPercent) worst = window;
   }
-  return tightest;
+  return worst;
+}
+
+export function headlineWindow(account: MachineAccountEntry): MachineAccountUsageWindow | null {
+  const windows = visibleUsageWindows(account);
+  return mostUsed(windows.filter((w) => !isScopedWindow(w))) ?? mostUsed(windows);
+}
+
+export function strainedScopedPool(
+  account: MachineAccountEntry,
+): { name: string; usedPercent: number } | null {
+  let worst: { name: string; usedPercent: number } | null = null;
+  for (const window of visibleUsageWindows(account)) {
+    if (!isScopedWindow(window) || window.usedPercent < 90) continue;
+    if (worst === null || window.usedPercent > worst.usedPercent) {
+      worst = { name: scopeName(window), usedPercent: window.usedPercent };
+    }
+  }
+  return worst;
 }
 
 /** The current account of a host that needs the owner: out of quota or signed out. */
@@ -254,6 +285,15 @@ const MODEL_SCOPE_NAMES: Record<string, string> = {
   'gemini models': 'Gemini',
   'claude and gpt models': 'Claude / GPT',
 };
+
+function scopeName(window: Pick<MachineAccountUsageWindow, 'name' | 'scope'>): string {
+  const scope = window.scope;
+  const raw =
+    (scope?.kind === 'model' || scope?.kind === 'models') && scope.name.trim() !== ''
+      ? scope.name.trim()
+      : window.name;
+  return MODEL_SCOPE_NAMES[raw.toLowerCase()] ?? raw;
+}
 
 export function windowLabel(input: AccountWindowLike, t: TFunc): string {
   const win = typeof input === 'string' ? { name: input } : input;

@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { type AccountHost, COORDINATOR_HOST_ID } from '../src/api/runner-accounts.js';
 import {
   accountDetail,
-  tightestWindow,
+  headlineWindow,
   visibleUsageWindows,
   windowLabel,
 } from '../src/components/accounts/account-vendors.js';
@@ -24,7 +24,7 @@ const zhT: TFunc = (key, vars) => translate('zh', {}, key, vars);
 const enT: TFunc = (key, vars) => translate('en', EN, key, vars);
 
 describe('s284 accounts panel consistency, email dedup, and quota parity', () => {
-  test('Antigravity renders all 4 usage windows so detail matches tightest summary window with localized labels', () => {
+  test('Antigravity renders all 4 usage windows so detail matches the headline summary window with localized labels', () => {
     const account = {
       id: 'acct_agy',
       label: 'Antigravity',
@@ -74,8 +74,8 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
       '3p-weekly',
       '3p-5h',
     ]);
-    expect(tightestWindow(account)?.usedPercent).toBe(100);
-    expect(visible.some((w) => w.usedPercent === tightestWindow(account)?.usedPercent)).toBe(true);
+    expect(headlineWindow(account)?.usedPercent).toBe(12.2);
+    expect(visible.some((w) => w.usedPercent === headlineWindow(account)?.usedPercent)).toBe(true);
     expect(windowLabel(visible[0]!, zhT)).toBe('Gemini · 每周');
     expect(windowLabel(visible[2]!, zhT)).toBe('Claude / GPT · 每周');
     expect(windowLabel(visible[2]!, enT)).toBe('Claude / GPT · Weekly');

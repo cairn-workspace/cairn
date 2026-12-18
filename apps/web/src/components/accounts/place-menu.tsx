@@ -129,7 +129,7 @@ export function PlaceMenu({
                     {glyph}
                     {label}
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent data-testid={`place-accounts-${id}`} className="w-80">
+                  <DropdownMenuSubContent data-testid={`place-accounts-${id}`} className="w-88">
                     <HostAccountsMenu host={host} />
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>

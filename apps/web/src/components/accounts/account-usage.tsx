@@ -1,7 +1,13 @@
-import type { MachineAccountEntry } from '@cairn/shared';
+import {
+  type AccountVendor,
+  accountVendorReportsQuota,
+  type MachineAccountEntry,
+} from '@cairn/shared';
 import { cn } from 'cn';
+import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
+import { orderedUsageWindows, windowLabel } from './account-vendors.js';
 
 /** Orca's usage health: used ≥ 80% is the attention ochre, ≥ 90% the danger red (`usage-health-tone.ts`). */
 export type UsageTone = 'ok' | 'warn' | 'urgent';
@@ -105,4 +111,58 @@ export function useResetClock(): (ts: number, now: number) => string {
           ? { weekday: 'short' }
           : { month: 'numeric', day: 'numeric' },
     ).format(ts);
+}
+
+export function UsageWindows({
+  vendor,
+  account,
+}: {
+  vendor: AccountVendor;
+  account: MachineAccountEntry;
+}) {
+  const { t } = useI18n();
+  const clock = useResetClock();
+  const now = Date.now();
+  const windows = orderedUsageWindows(account);
+  if (windows.length === 0) {
+    return account.state === 'signed-in' && accountVendorReportsQuota(vendor) ? (
+      <span data-testid="account-usage-unavailable" className="text-caption text-content-secondary">
+        {t('未获取配额')}
+      </span>
+    ) : null;
+  }
+  return (
+    <span className="grid max-w-full grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
+      {windows.map((window) => {
+        const resets = resetsAtMs(window.resetsAt);
+        const label = windowLabel(window, t);
+        return (
+          <span
+            key={window.id ?? window.name}
+            data-testid="account-usage-window"
+            title={[
+              t('{window} 已用 {used}%', {
+                window: label,
+                used: Math.round(window.usedPercent),
+              }),
+              resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
+              account.usage === undefined
+                ? null
+                : t('更新于 {time}', { time: relativeTime(account.usage.updatedAt, now, t) }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            className="col-span-4 grid grid-cols-subgrid items-center"
+          >
+            <span className="text-right whitespace-nowrap">{label}</span>
+            <UsageBar usedPercent={window.usedPercent} />
+            <UsageLeft usedPercent={window.usedPercent} className="text-right tabular-nums" />
+            <span className="min-w-7 whitespace-nowrap tabular-nums">
+              {resets === null ? '' : clock(resets, now)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
 }

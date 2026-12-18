@@ -1,7 +1,6 @@
 import type {
   AccountSwitchRunningSessionsMode,
   AccountVendor,
-  MachineAccountEntry,
   MachineVendorAccounts,
   ProviderRecord,
 } from '@cairn/shared';
@@ -52,13 +51,7 @@ import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js'
 import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import {
-  accountStateWord,
-  resetsAtMs,
-  UsageBar,
-  UsageLeft,
-  useResetClock,
-} from './account-usage.js';
+import { accountStateWord, UsageBar, UsageWindows, useResetClock } from './account-usage.js';
 import {
   type AccountIdentity,
   type AccountPlace,
@@ -68,14 +61,12 @@ import {
   accountNeedsYou,
   activeAccountOf,
   HARNESS_TIER_META,
+  headlineWindow,
   needsSignIn,
   pickBlocked,
   providerMatchesVendor,
-  tightestWindow,
   VENDOR_MARKS,
   vendorTierOf,
-  visibleUsageWindows,
-  windowLabel,
 } from './account-vendors.js';
 
 const NEEDS_YOU_INK = 'text-(--accent-text)';
@@ -143,7 +134,7 @@ export function accountVendorItem(
             });
     if (attention === null && active.state !== 'limited' && accountNeedsYou(host, active))
       attention = t('{host} 需要登录', { host: host.name });
-    const window = tightestWindow(active);
+    const window = headlineWindow(active);
     if (window !== null && (worst === null || window.usedPercent > worst))
       worst = window.usedPercent;
   }
@@ -216,54 +207,6 @@ function RenameField({
       }}
       className="-ml-1.5 h-7 max-w-64 rounded-(--radius-control) px-1.5 text-ui"
     />
-  );
-}
-
-function UsageWindows({ account }: { account: MachineAccountEntry }) {
-  const { t } = useI18n();
-  const clock = useResetClock();
-  const now = Date.now();
-  const windows = visibleUsageWindows(account);
-  if (windows.length === 0) {
-    return account.state === 'signed-in' ? (
-      <span data-testid="account-usage-unavailable" className="text-caption text-content-secondary">
-        {t('未获取配额')}
-      </span>
-    ) : null;
-  }
-  return (
-    <span className="grid max-w-full grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
-      {windows.map((window) => {
-        const resets = resetsAtMs(window.resetsAt);
-        const label = windowLabel(window, t);
-        return (
-          <span
-            key={window.id ?? window.name}
-            data-testid="account-usage-window"
-            title={[
-              t('{window} 已用 {used}%', {
-                window: label,
-                used: Math.round(window.usedPercent),
-              }),
-              resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
-              account.usage === undefined
-                ? null
-                : t('更新于 {time}', { time: relativeTime(account.usage.updatedAt, now, t) }),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            className="col-span-4 grid grid-cols-subgrid items-center"
-          >
-            <span className="text-right whitespace-nowrap">{label}</span>
-            <UsageBar usedPercent={window.usedPercent} />
-            <UsageLeft usedPercent={window.usedPercent} className="text-right tabular-nums" />
-            <span className="min-w-7 whitespace-nowrap tabular-nums">
-              {resets === null ? '' : clock(resets, now)}
-            </span>
-          </span>
-        );
-      })}
-    </span>
   );
 }
 
@@ -451,7 +394,7 @@ function AccountRow({
   ) : account.state === 'unknown' ? (
     <span className="text-caption text-content-secondary">{t('未检查')}</span>
   ) : (
-    <UsageWindows account={account} />
+    <UsageWindows vendor={vendor} account={account} />
   );
   const eachOnline = (call: (place: AccountPlace) => Promise<unknown>) =>
     Promise.all(online.map(call));

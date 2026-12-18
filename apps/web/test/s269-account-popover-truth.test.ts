@@ -60,7 +60,8 @@ describe('AccountSwitchGroup truth across all subscription vendors', () => {
       });
       expect(zhHtml).toContain(v.email);
       expect(zhHtml).toContain(v.plan);
-      expect(zhHtml).toContain('未获取配额');
+      if (v.vendor === 'devin') expect(zhHtml).not.toContain('未获取配额');
+      else expect(zhHtml).toContain('未获取配额');
       expect(zhHtml).not.toContain('剩 0%');
 
       const enHtml = renderGroup(
@@ -76,7 +77,8 @@ describe('AccountSwitchGroup truth across all subscription vendors', () => {
         'en',
       );
       expect(enHtml).toContain(v.email);
-      expect(enHtml).toContain('Quota unavailable');
+      if (v.vendor === 'devin') expect(enHtml).not.toContain('Quota unavailable');
+      else expect(enHtml).toContain('Quota unavailable');
     });
 
     test(`[${v.vendor}] populated quota renders email, plan, and real remaining percentage`, () => {

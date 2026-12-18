@@ -15,16 +15,17 @@ import {
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import { accountStateWord, UsageBar, UsageLeft, useResetClock } from './account-usage.js';
+import { accountStateWord, leftPercent, UsageWindows, useResetClock } from './account-usage.js';
 import {
   accountDetail,
   accountLabel,
   activeAccountOf,
+  headlineWindow,
   hostNeedsYou,
   listedVendors,
   needsSignIn,
   pickBlocked,
-  tightestWindow,
+  strainedScopedPool,
   VENDOR_MARKS,
 } from './account-vendors.js';
 
@@ -48,20 +49,29 @@ export function hostSummary(host: AccountHost, t: TFunc, now: number): string {
     const active = slot === undefined ? null : activeAccountOf(slot);
     const name = VENDOR_MARKS[vendor].name;
     if (active === null) continue;
-    const window = tightestWindow(active);
+    const window = headlineWindow(active);
+    const strained = strainedScopedPool(active);
     if (active.state === 'limited')
       facts.push({ rank: 0, text: t('{vendor} 额度用完', { vendor: name }) });
     else if (needsSignIn(active))
       facts.push({ rank: 1, text: t('{vendor} 需要登录', { vendor: name }) });
-    else if (window !== null)
+    else if (window !== null) {
+      const left = leftPercent(window.usedPercent);
       facts.push({
         rank: 2 + (100 - window.usedPercent) / 1000,
-        text: t('{vendor} 剩 {left}%', {
-          vendor: name,
-          left: Math.max(0, Math.round(100 - window.usedPercent)),
-        }),
+        text:
+          strained === null
+            ? t('{vendor} 剩 {left}%', { vendor: name, left })
+            : strained.usedPercent >= 100
+              ? t('{vendor} 剩 {left}%，{pool} 用完', { vendor: name, left, pool: strained.name })
+              : t('{vendor} 剩 {left}%，{pool} 剩 {poolLeft}%', {
+                  vendor: name,
+                  left,
+                  pool: strained.name,
+                  poolLeft: leftPercent(strained.usedPercent),
+                }),
       });
-    else facts.push({ rank: 5, text: `${name} ${accountLabel(active)}` });
+    } else facts.push({ rank: 5, text: `${name} ${accountLabel(active)}` });
   }
   return facts
     .sort((a, b) => a.rank - b.rank)
@@ -87,7 +97,6 @@ function SwitchItem({
   const clock = useResetClock();
   const now = Date.now();
   const word = accountStateWord(account, t, (ts) => clock(ts, now), now, 'short');
-  const window = tightestWindow(account);
   const disabled = pickBlocked(host, account);
   return (
     <DropdownMenuItem
@@ -98,7 +107,7 @@ function SwitchItem({
       role="menuitemradio"
       disabled={disabled}
       onClick={() => switchAccount(host, vendor, account.id)}
-      className="h-auto min-h-8 gap-2 py-1.5"
+      className="h-auto min-h-8 flex-wrap gap-x-2 gap-y-1 py-1.5"
     >
       <span className="flex size-4 flex-none items-center justify-center">
         {active && <Check aria-hidden className="size-4" />}
@@ -121,20 +130,19 @@ function SwitchItem({
           );
         })()}
       </span>
-      <span className="flex flex-none items-center gap-1.5 text-caption text-content-secondary">
-        {word !== null ? (
-          <span data-testid="account-switch-state">{word}</span>
-        ) : automatic && account.paused ? (
-          <span data-testid="account-switch-state">{t('已暂停')}</span>
-        ) : window !== null ? (
-          <>
-            <UsageBar usedPercent={window.usedPercent} className="w-10" />
-            <UsageLeft usedPercent={window.usedPercent} />
-          </>
-        ) : (
-          <span data-testid="account-switch-state">{t('未获取配额')}</span>
-        )}
-      </span>
+      {(word !== null || (automatic && account.paused)) && (
+        <span
+          data-testid="account-switch-state"
+          className="flex-none text-caption text-content-secondary"
+        >
+          {word ?? t('已暂停')}
+        </span>
+      )}
+      {word === null && (
+        <span className="basis-full pl-6">
+          <UsageWindows vendor={vendor} account={account} />
+        </span>
+      )}
     </DropdownMenuItem>
   );
 }
@@ -251,6 +259,7 @@ export function HostRowLabel({ host, now }: { host: AccountHost; now: number }) 
       {summary !== '' && (
         <span
           data-testid="place-summary"
+          title={summary}
           className={cn(
             'truncate text-caption leading-4',
             attention ? 'text-(--accent-text)' : 'text-content-secondary',
