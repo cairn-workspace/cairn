@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
+import { isImeComposing } from '../lib/ime.js';
 import {
   applyPlainInput,
   createPlainHistory,
@@ -294,7 +295,7 @@ export function PlainEditor({
       suppressContentEditableWarning
       onKeyDown={(event) => {
         onKeyDown?.(event);
-        if (event.defaultPrevented || readOnly) return;
+        if (event.defaultPrevented || readOnly || isImeComposing(event)) return;
         if (isRedoKey(event)) {
           event.preventDefault();
           travel(event.currentTarget, 'redo');

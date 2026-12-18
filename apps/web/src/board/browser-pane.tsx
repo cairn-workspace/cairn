@@ -27,6 +27,7 @@ import { useLiveData } from '../api/provider.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import {
   type BrowserLiveStatus,
@@ -564,6 +565,7 @@ export function BrowserPane({
             }}
             onBlur={() => setEditingUrl(false)}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === 'Escape') {
                 event.preventDefault();
                 setEditingUrl(false);

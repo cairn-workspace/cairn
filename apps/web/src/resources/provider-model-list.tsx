@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 import { PlusSmall, X } from '../icons/index.js';
+import { isImeComposing } from '../lib/ime.js';
 
 const MUTED_ID_CLS = 'truncate font-mono text-caption text-content-secondary';
 
@@ -122,7 +123,7 @@ export function ProviderModelChips({
                 placeholder={t('搜索模型或输入 ID')}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key !== 'Enter') return;
+                  if (isImeComposing(event) || event.key !== 'Enter') return;
                   event.preventDefault();
                   const first = options[0];
                   if (first !== undefined) add(first.id);

@@ -40,6 +40,7 @@ import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { providerMark } from './listed-providers.js';
 import {
@@ -121,6 +122,7 @@ export function CommitInput({
         }}
         onBlur={commit}
         onKeyDown={(event) => {
+          if (isImeComposing(event)) return;
           if (event.key === 'Enter') commit();
           if (event.key === 'Escape') {
             setDraft(null);
@@ -615,6 +617,7 @@ export function ProviderMoreActionsMenu({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
                 if (event.key === 'Enter' && draft.trim() !== '') submit();
               }}
             />

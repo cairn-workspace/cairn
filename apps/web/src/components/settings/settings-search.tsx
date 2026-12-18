@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import { type ComponentType, type Ref, type SVGProps, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { SETTINGS_ROW_INDEX } from '../../settings/settings-index.js';
 import { Button } from '../ui/button.js';
 import { Empty } from '../ui/empty.js';
@@ -148,7 +149,7 @@ export function SettingsSearch({
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (isImeComposing(event)) return;
             if (event.key === 'Escape') {
               event.stopPropagation();
               close();
@@ -173,7 +174,7 @@ export function SettingsSearch({
         open={showPopover}
         onOpenChange={(next, eventDetails) => {
           const kb = eventDetails.event instanceof KeyboardEvent ? eventDetails.event : null;
-          if (kb?.isComposing || kb?.keyCode === 229) return;
+          if (kb !== null && isImeComposing(kb)) return;
           if (!next) setOpen(false);
         }}
       >

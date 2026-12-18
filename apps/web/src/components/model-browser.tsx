@@ -4,6 +4,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import type { ModelOption } from '../fixtures/records.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { useListedProviders } from '../resources/listed-providers.js';
 import { FILTER_THRESHOLD } from './filter-picker.js';
 import {
@@ -360,6 +361,7 @@ function BrowserBody({
   const providerAt = (hi: number) => providers[hi - headCount];
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();

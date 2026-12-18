@@ -17,6 +17,7 @@ import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { ApprovalCard } from './approval-card.js';
 import { approvalCardOf, approvalChoiceLabel, isApprovalRequest } from './approval-card-model.js';
 import { SEND_BTN_CLS } from './composer-surface.js';
@@ -324,7 +325,7 @@ export function QuestionCard({
   if (question === undefined || item.status !== 'pending') return null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeComposing(event)) return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       if (approvalRequest) return;
       event.preventDefault();
@@ -525,7 +526,7 @@ export function QuestionCard({
                 event.currentTarget.parentElement?.scrollIntoView({ block: 'nearest' })
               }
               onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                if (isImeComposing(event) || event.key !== 'Enter') return;
                 if (event.ctrlKey || event.metaKey) return;
                 event.preventDefault();
                 advance();

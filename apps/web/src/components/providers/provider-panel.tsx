@@ -47,6 +47,7 @@ import type {
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { safeLocalStorage, safeSetItem } from '../../safe-storage.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
@@ -942,6 +943,7 @@ function RenameTitle({ name, onRename }: { name: string; onRename: (next: string
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
+          if (isImeComposing(event)) return;
           if (event.key === 'Enter') commit();
           if (event.key === 'Escape') {
             event.stopPropagation();

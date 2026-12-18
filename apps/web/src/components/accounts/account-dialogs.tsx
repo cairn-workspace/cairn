@@ -14,6 +14,7 @@ import {
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import { copyTextWithFeedback } from '../../lib/clipboard.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { NoticeDetailToggle, RawError } from '../chat/notice-line.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../form-layout.js';
 import { DeviceCode } from '../sign-in-view.js';
@@ -387,6 +388,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
               disabled={relogin !== undefined}
               onChange={(event) => setLabel(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
                 if (event.key === 'Enter' && host?.online === true) start();
               }}
             />
@@ -447,6 +449,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
             value={code}
             onChange={(event) => setCode(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return;
               if (event.key === 'Enter') submitCode();
             }}
           />
