@@ -1,4 +1,3 @@
-import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { defaultSessionChoice } from '../src/services/routing-rules.js';
 import { bootServer, insertMachine } from './helpers.js';
