@@ -218,4 +218,29 @@ describe('per-conversation side-panel store', () => {
       maximized: false,
     });
   });
+
+  it('does not leak project files into coordinator via legacy cairn.artifact-tabs after reload (#5619)', () => {
+    const coord = conversationPanelKey(null);
+    const projA = conversationPanelKey('proj-a');
+    const projectFile = { key: 'team-1/demo-notes.md', name: 'demo-web-app-notes.md' };
+
+    sidePanelStore.openFile(projA, projectFile);
+    expect(sessionStorage.getItem('cairn.artifact-tabs')).toBeNull();
+
+    resetSidePanelStoreForTest();
+    expect(sidePanelStore.stateOf(coord).files).toEqual([]);
+    expect(sidePanelStore.stateOf(projA).files).toEqual([projectFile]);
+  });
+
+  it('migrates legacy cairn.artifact-tabs only when cairn.side-panel-conversations is absent (#5619)', () => {
+    const coord = conversationPanelKey(null);
+    const legacyFile = { key: 'team-1/legacy.md', name: 'legacy.md' };
+    sessionStorage.setItem('cairn.artifact-tabs', JSON.stringify([legacyFile]));
+
+    expect(sidePanelStore.stateOf(coord).files).toEqual([legacyFile]);
+
+    sidePanelStore.closeFile(coord, legacyFile.key);
+    resetSidePanelStoreForTest();
+    expect(sidePanelStore.stateOf(coord).files).toEqual([]);
+  });
 });
