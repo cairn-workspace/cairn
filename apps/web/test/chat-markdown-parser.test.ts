@@ -4,6 +4,7 @@ import {
   chatBubbleGroups,
   inlineSegments,
   parseChatMarkdown,
+  streamingBubbleGroups,
 } from '../src/lib/markdown.js';
 
 function kinds(text: string): ChatBlock['kind'][] {
@@ -268,5 +269,60 @@ describe('progress checklist items keep everything under them', () => {
     expect(items.map((item) => item.state)).toEqual(['done', 'doing']);
     expect(textOf(items[0]?.blocks ?? [])).toContain('Lint passed');
     expect(items[1]?.blocks).toEqual([]);
+  });
+});
+
+describe('fenced code normalization follows CommonMark fence rules', () => {
+  it('does not close a fence on a line with an info string and preserves following table and attachment', () => {
+    const md = [
+      '```markdown',
+      '```ts',
+      '| c1 | c2 || --- | --- || x | y |',
+      '```',
+      '',
+      '| 模块 | 状态 || --- | --- || 网关 | 正常 |',
+      '![架构图.png](attachment:01960000-0000-7000-8000-000000000001)',
+    ].join('\n');
+    const blocks = parseChatMarkdown(md);
+    expect(blocks.map((block) => block.kind)).toEqual(['code', 'table', 'attachment']);
+    expect(blocks[0]).toMatchObject({
+      kind: 'code',
+      lang: 'markdown',
+      text: '```ts\n| c1 | c2 || --- | --- || x | y |',
+    });
+    const stream = streamingBubbleGroups(md);
+    expect(stream.map((group) => group.blocks.map((block) => block.kind))).toEqual([
+      ['code'],
+      ['table'],
+      ['attachment'],
+    ]);
+  });
+
+  it('does not close a tilde fence on a tilde line with an info string', () => {
+    const md = [
+      '~~~markdown',
+      '~~~ts',
+      '| a | b || --- | --- || 1 | 2 |',
+      '~~~',
+      '',
+      '| 列1 | 列2 || --- | --- || 值1 | 值2 |',
+    ].join('\n');
+    const blocks = parseChatMarkdown(md);
+    expect(blocks.map((block) => block.kind)).toEqual(['code', 'table']);
+    expect(blocks[0]).toMatchObject({
+      kind: 'code',
+      lang: 'markdown',
+      text: '~~~ts\n| a | b || --- | --- || 1 | 2 |',
+    });
+  });
+
+  it('does not treat a single-line backtick code span as an opening fence', () => {
+    const md = [
+      '```inline```',
+      '',
+      '| 模块 | 状态 || --- | --- || 网关 | 正常 |',
+      '![架构图.png](attachment:01960000-0000-7000-8000-000000000001)',
+    ].join('\n');
+    expect(kinds(md)).toEqual(['para', 'table', 'attachment']);
   });
 });
