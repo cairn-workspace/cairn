@@ -1,11 +1,12 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
 
 export function ensureDir0700(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
-    chmodSync(dir, 0o700);
+    chmodPosixSync(dir, 0o700);
   } catch {}
 }
 
@@ -16,7 +17,7 @@ function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir:
     if (lstatSync(linkPath)) return;
   } catch {}
   try {
-    symlinkSync(sharedRoot, linkPath, 'dir');
+    symlinkSync(sharedRoot, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
   } catch {}
 }
 

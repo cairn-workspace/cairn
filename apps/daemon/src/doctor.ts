@@ -170,13 +170,19 @@ function realRun(cmd: string, args: string[]): { status: number | null; stdout: 
     encoding: 'utf8',
     timeout: 5_000,
     env: { ...process.env, LC_ALL: 'C' },
+    windowsHide: true,
   });
   return { status: result.status, stdout: result.stdout ?? '' };
 }
 
-export function realDoctorEnv(): DoctorEnv {
+export function realDoctorEnv(opts?: {
+  readonly platform?: NodeJS.Platform;
+  readonly run?: DoctorEnv['run'];
+}): DoctorEnv {
+  const platform = opts?.platform ?? process.platform;
+  const run = opts?.run ?? realRun;
   return {
-    platform: process.platform,
+    platform,
     uid: process.getuid?.() ?? -1,
     username: userInfo().username,
     home: homedir(),
@@ -188,8 +194,10 @@ export function realDoctorEnv(): DoctorEnv {
         return undefined;
       }
     },
-    which: (cmd) => realRun('sh', ['-c', `command -v ${cmd}`]).status === 0,
-    run: realRun,
+    which: (cmd) =>
+      (platform === 'win32' ? run('where.exe', [cmd]) : run('sh', ['-c', `command -v ${cmd}`]))
+        .status === 0,
+    run,
     freeBytes: (path) => {
       try {
         const stats = statfsSync(path);

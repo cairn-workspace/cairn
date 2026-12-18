@@ -10,6 +10,7 @@ import {
   type Runtime,
 } from '@botiverse/oar';
 import {
+  defaultRuntimeProbeTimeoutMs,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
   OAR_HARNESS_RUNTIME_IDS,
@@ -25,6 +26,7 @@ import {
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
+import { readEnvValue } from '@cairn/shared/shell-env';
 import type { AcpAgentCatalogEntry } from '../acp/catalog.js';
 import { acpPresenceReport } from '../acp/oar-client.js';
 import {
@@ -40,7 +42,6 @@ import {
 
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
 const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS: readonly number[] = [
   15_000, 60_000, 300_000, 900_000,
 ];
@@ -338,9 +339,17 @@ interface ProbeCtx {
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
 }
 
-function probeEnvScopeKey(env: Record<string, string> | undefined): string | undefined {
+function probeEnvScopeKey(
+  env: Record<string, string> | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
   if (env === undefined) return undefined;
-  const marker = env.XDG_DATA_HOME ?? env.CLAUDE_CONFIG_DIR ?? env.CODEX_HOME ?? env.GEMINI_HOME;
+  const marker =
+    readEnvValue(env, 'XDG_DATA_HOME', platform) ??
+    readEnvValue(env, 'CLAUDE_CONFIG_DIR', platform) ??
+    readEnvValue(env, 'CODEX_HOME', platform) ??
+    readEnvValue(env, 'GEMINI_HOME', platform) ??
+    readEnvValue(env, 'CODEBUDDY_CONFIG_DIR', platform);
   return marker !== undefined ? `env:${marker}` : 'env:custom';
 }
 
@@ -359,9 +368,14 @@ async function resolveOnceInstallation(
   ctx.recordSpawn();
   const raw = await withAbortableTimeout<InstallationSnapshot>(
     async () =>
-      await singleFlightRuntimeProbe(runtime, 'installation', () => installFn(), {
-        forceRefresh: ctx.forceRefresh,
-      }),
+      await singleFlightRuntimeProbe(
+        runtime,
+        'installation',
+        () => installFn({ timeoutMs: ctx.timeoutMs }),
+        {
+          forceRefresh: ctx.forceRefresh,
+        },
+      ),
     ctx.timeoutMs,
     ctx.signal,
     (error) => ctx.log(`presence ${runtimeId} installation probe failed: ${formatError(error)}`),
@@ -395,9 +409,9 @@ async function probeAuthWithInstallation(
           (
             runtime.authStatus as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal; env?: Record<string, string> },
+              options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
@@ -457,9 +471,9 @@ async function probeModelsWithInstallation(
           (
             runtime.listModels as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal; env?: Record<string, string> },
+              options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
@@ -603,7 +617,7 @@ export function createOarPresenceCapabilitiesCollector(
       : []);
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;
-  const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs();
   const runtimesProbeTimeoutMs = options.runtimesProbeTimeoutMs ?? probeTimeoutMs * 3;
   const now = options.now ?? (() => Date.now());
   const signal = options.signal;

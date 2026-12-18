@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -42,6 +42,7 @@ import {
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
 import type { OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session } from '../db/schema.js';
@@ -178,7 +179,7 @@ export function createCoordinatorLifecycleStore(args: {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       const tmp = `${path}.tmp-${process.pid}`;
       writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
-      chmodSync(tmp, 0o600);
+      chmodPosixSync(tmp, 0o600);
       renameSync(tmp, path);
     },
   };
