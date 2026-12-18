@@ -4,8 +4,10 @@ import { dirname, join } from 'node:path';
 import { PhotonImage } from '@silvia-odwyer/photon/photon_rs.js';
 import { imageSize } from 'image-size';
 import { describe, expect, it } from 'vitest';
-import { attachment, chief, chiefMessage, chiefThread } from '../src/db/schema.js';
+import { attachment, chief, chiefMessage, chiefThread, project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import {
   COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES,
   COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE,
@@ -399,5 +401,81 @@ describe('coordinator attachment tool', () => {
     expect(ids.has('att-struct')).toBe(true);
     expect(ids.has('att-ignored')).toBe(false);
     expect(ids.has('att-fallback')).toBe(true);
+  });
+
+  it('allows the owning Coordinator thread to read an HTML report uploaded via attach_file even without a token in the worker reply, and refuses other threads', async () => {
+    const s = bootServer();
+    const threadId = 'chief-test-thread-worker-html';
+    const otherThreadId = 'chief-test-thread-other-html';
+    seedThread(s, threadId);
+    seedThread(s, otherThreadId);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const workerSession = (
+      await store.createSessionIfAbsent({
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        parentChiefThreadId: threadId,
+      })
+    ).session;
+    const ts = nowMs();
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-worker-html',
+        teamId: s.team.id,
+        name: 'worker-html-proj',
+      })
+      .run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-worker-html-read',
+        teamId: s.team.id,
+        projectId: 'proj-worker-html',
+        title: 'Generate acceptance report',
+        spec: 'Upload HTML report',
+        phase: 'building',
+        phaseAt: ts,
+        seqNum: 1,
+        latestBuildId: workerSession.id,
+      })
+      .run();
+
+    const html = '<!doctype html><html><body><h1>验收报告</h1></body></html>';
+    const attached = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: workerSession.id,
+        requestId: 'worker-html-report-1',
+        todoId: 'todo-worker-html-read',
+        fileName: 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
+        contentBase64: Buffer.from(html, 'utf8').toString('base64'),
+      },
+    );
+
+    const ownerTool = testCoordinatorMcpTool(s, 'attachment', {
+      threadId,
+      sessionId: 'coord-worker-html',
+    });
+    for (const ref of [attached.id, attached.key]) {
+      const read = (await ownerTool.invoke({ attachmentId: ref })) as Record<string, unknown>;
+      expect(read).toMatchObject({
+        id: attached.id,
+        filename: 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
+        mimeType: 'text/plain',
+        encoding: 'utf8',
+        content: html,
+      });
+    }
+
+    const otherTool = testCoordinatorMcpTool(s, 'attachment', {
+      threadId: otherThreadId,
+      sessionId: 'coord-other-html',
+    });
+    await expect(otherTool.invoke({ attachmentId: attached.id })).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });

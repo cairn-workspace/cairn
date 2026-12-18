@@ -111,6 +111,7 @@ import {
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
   drainOarSessionFollowups,
+  grantWorkerAttachments,
   hasPendingQuestionFollowup,
   isDeterministicDispatchError,
   markOarFollowupDeliveredFromRecord,
@@ -130,12 +131,14 @@ import {
   oarWorkerDispatchOf,
 } from './services/oar-worker-dispatch-context.js';
 import {
+  grantThreadCoordinatorAttachments,
   parkOarWorkerTodoForQuestion,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   surfaceWorkerSessionAttachments,
   syncOarWorkerTodoStatus,
   todoPhaseForWorkerSessionStatus,
+  wakeThreadOf,
   workerTurnNeedsOwner,
 } from './services/oar-worker-todo-sync.js';
 import { assertProjectWritable } from './services/project-writable.js';
@@ -159,7 +162,7 @@ import {
   settleOarSessionShipIfPending,
   startOarSessionShip,
 } from './services/task-ship.js';
-import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
+import { getTodo, oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -807,8 +810,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
     });
+    const store = oarStreamStoreOf(ctx);
     const surfaced = surfaceWorkerSessionAttachments(
-      { db: ctx.db, ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}) },
+      { db: ctx.db, store, ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}) },
       {
         sessionIds: [bound.id],
         teamId: runner.teamId,
@@ -831,7 +835,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
       },
     });
-    await oarStreamStoreOf(ctx).updateSessionStatus({
+    await store.updateSessionStatus({
       sessionId: bound.id,
       status: 'waiting_question',
     });
@@ -841,6 +845,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         hub: ctx.hub,
         user: ctx.user,
         machineHub: ctx.machineHub,
+        store,
         ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
       },
       bound,
@@ -1336,6 +1341,25 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         contentBase64: body.contentBase64,
       },
     );
+    const store = oarStreamStoreOf(ctx);
+    grantWorkerAttachments({ db: ctx.db, store, teamId: runner.teamId }, bound.id, {
+      attachmentIds: [attached.id],
+    });
+    const todoRecord = linkedTodo ? getTodo({ db: ctx.db, user: ctx.user }, linkedTodo.id) : null;
+    const targetThreadId =
+      todoRecord !== null
+        ? wakeThreadOf(oarControlPlaneDepsOf(ctx), todoRecord, bound.parentChiefThreadId)
+        : (body.threadId ??
+          resolveOarTargetThread(oarControlPlaneDepsOf(ctx), {
+            teamId: runner.teamId,
+            sessionId: bound.id,
+            parentChiefThreadId: bound.parentChiefThreadId,
+          }).id);
+    grantThreadCoordinatorAttachments(
+      { db: ctx.db, store, teamId: runner.teamId },
+      targetThreadId,
+      [attached.id],
+    );
     return c.json(attached);
   });
 
@@ -1402,6 +1426,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             hub: ctx.hub,
             user: ctx.user,
             machineHub: ctx.machineHub,
+            store: oarStreamStoreOf(ctx),
             ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
           },
           { ...stopped, kind: stopped.kind },
@@ -1665,6 +1690,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             hub: ctx.hub,
             user: ctx.user,
             machineHub: ctx.machineHub,
+            store: oarStreamStoreOf(ctx),
             ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
           },
           updated,

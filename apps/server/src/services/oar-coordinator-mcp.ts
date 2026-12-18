@@ -73,6 +73,7 @@ import {
 import {
   coordinatorAttachmentTool,
   isOwnerChiefMessageRow,
+  isThreadAuthorizedAttachment,
   ownerAuthorizedAttachmentIdsInText,
 } from './coordinator-attachment-tool.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
@@ -656,6 +657,20 @@ function attachmentTokenByIdInOwnerText(text: string, teamId: string): Map<strin
   return tokens;
 }
 
+function threadAuthorizedAttachmentIdsInText(deps: CoordinatorMcpDeps, text: string): string[] {
+  const matched = new Set<string>(
+    ownerAuthorizedAttachmentIdsInText(deps.db, deps.teamId, deps.threadId, text),
+  );
+  if (!deps.threadId || text.trim() === '') return [...matched];
+  for (const id of attachmentIdsInUserText(text, deps.teamId)) {
+    if (matched.has(id)) continue;
+    if (isThreadAuthorizedAttachment(deps, deps.threadId, id)) {
+      matched.add(id);
+    }
+  }
+  return [...matched];
+}
+
 function resolveSteerOwnerAttachments(
   deps: CoordinatorMcpDeps,
   text: string,
@@ -666,9 +681,7 @@ function resolveSteerOwnerAttachments(
   const alreadyGranted = new Set<string>(
     deps.store.readSessionMetadata(targetSessionId)?.grantedAttachmentIds ?? [],
   );
-  const granted = new Set<string>(
-    ownerAuthorizedAttachmentIdsInText(deps.db, deps.teamId, threadId, text),
-  );
+  const granted = new Set<string>(threadAuthorizedAttachmentIdsInText(deps, text));
   const ownerIds = currentTurnOwnerMessageIds(deps, threadId);
   const missingTokens: string[] = [];
   if (ownerIds.length > 0) {
@@ -1482,12 +1495,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             .map((seg) => seg.text) ?? []),
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
-        const threadOwnerAttachmentIds = ownerAuthorizedAttachmentIdsInText(
-          deps.db,
-          deps.teamId,
-          deps.threadId,
-          workerPrompt,
-        );
+        const threadOwnerAttachmentIds = threadAuthorizedAttachmentIdsInText(deps, workerPrompt);
 
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,

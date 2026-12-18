@@ -1,6 +1,7 @@
 import { type ChiefGetResponse, type ChiefThread, TAKEOVER_HANDED_BACK } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { mapChief, mapChiefStream, type MessageRow } from '../src/api/mappers.js';
+import { resolveLatestInlineHtml } from '../src/detail/inline-html-policy.js';
 import { createdTodoMessage as created } from './fixtures/chief-create-todo.js';
 
 const NOW = 1_758_000_000_000;
@@ -886,6 +887,55 @@ describe('a message sent while a turn is still writing does not end that turn', 
       text(WAKE, 2, 'It is 3pm.', 4_000),
     ];
     expect(robots(rows).map((item) => item.text)).toEqual(['It is 3pm.']);
+  });
+
+  test('worker-attach deliverables stay visible after quiet event turns and chief_notice, and resolve for inline HTML preview', () => {
+    const htmlToken =
+      '![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:team-1/oar-ff8eb99f5018bf5d3db914f6bc35b920.html)';
+    const afterQuietWake = [
+      owner(FIRST, '请派 worker 生成验收报告', 1_000),
+      text(FIRST, 1, '已派发任务。', 1_500),
+      prompt(WAKE, '[wake:wake] provenance=watch:todo-other\nSilent check.', 2_000),
+      row('worker-attach-oar-1', 'assistant', htmlToken, 3_000),
+    ];
+    const streamAfterQuietWake = mapChiefStream(afterQuietWake);
+    expect(
+      streamAfterQuietWake.some(
+        (item) => item.kind === 'robot' && item.id === 'worker-attach-oar-1' && item.markdown === htmlToken,
+      ),
+    ).toBe(true);
+
+    const afterNotice = [
+      owner(FIRST, '先做个提醒', 1_000),
+      row(
+        'n-notice',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message: '已记下', provenance: 'user' }),
+        1_200,
+      ),
+      row('worker-attach-oar-2', 'assistant', htmlToken, 2_000),
+      text('wake-reply', 1, '验收报告已完成。', 2_100),
+    ];
+    const streamAfterNotice = mapChiefStream(afterNotice);
+    const surfaced = streamAfterNotice.find(
+      (item) => item.kind === 'robot' && item.id === 'worker-attach-oar-2',
+    );
+    expect(surfaced).toMatchObject({
+      kind: 'robot',
+      id: 'worker-attach-oar-2',
+      markdown: htmlToken,
+    });
+    expect(
+      resolveLatestInlineHtml(
+        streamAfterNotice.map((item, i) => ({
+          id: item.kind === 'robot' ? (item.id ?? String(i)) : String(i),
+          markdown: item.kind === 'robot' && item.plain === undefined ? item.markdown : undefined,
+        })),
+      ),
+    ).toEqual({
+      id: 'worker-attach-oar-2',
+      attachmentKey: 'team-1/oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
+    });
   });
 });
 

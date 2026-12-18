@@ -16,6 +16,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -950,5 +951,70 @@ describe('OAR worker host-tool routes', () => {
         ?.content,
     );
     expect(card?.status).toBe('cancelled');
+  });
+
+  test('worker attach_file automatically grants attachment to both worker and owning Coordinator session metadata and completes surfacing without token in reply', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-attach-grant' });
+    const token = machineToken(s, machineId);
+    const projectId = createProject(s, 'attach-grant-proj');
+    const threadId = createChannelThread(s, projectId);
+    const sessionId = insertWorker(s, { machineId, parentChiefThreadId: threadId });
+    seedLinkedTodo(s, sessionId, projectId);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const coord = await store.createSessionIfAbsent({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+      parentChiefThreadId: threadId,
+      dispatchClientMessageId: threadId,
+    });
+
+    const uploadRes = await s.app.request('/api/machine/oar/attachments', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-html-auto-grant',
+        fileName: 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
+        contentBase64: Buffer.from(
+          '<!doctype html><html><body>验收报告</body></html>',
+          'utf8',
+        ).toString('base64'),
+      }),
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { id: string; key: string };
+
+    expect(store.readSessionMetadata(sessionId)?.grantedAttachmentIds).toContain(uploaded.id);
+    expect(store.readSessionMetadata(coord.session.id)?.grantedAttachmentIds).toContain(
+      uploaded.id,
+    );
+
+    const readBack = await s.app.request('/api/machine/oar/attachments/read', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({ sessionId, runEpoch: 1, attachmentId: uploaded.id }),
+    });
+    expect(readBack.status).toBe(200);
+
+    const completedRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    expect(completedRes.status).toBe(200);
+
+    const surfaced = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${uploaded.id}`))
+      .get();
+    expect(surfaced?.threadId).toBe(threadId);
+    expect(surfaced?.content).toBe(
+      `![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:${uploaded.key})`,
+    );
   });
 });
