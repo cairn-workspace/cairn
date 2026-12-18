@@ -10,7 +10,7 @@ import { LiveDataContext } from '../src/api/provider.js';
 import { ChiefConversation, ChiefScrollProvider } from '../src/chief/chief-conversation.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import { chiefStreamRowKey } from '../src/chief/stream-row-keys.js';
-import * as chiefSurface from '../src/chief/use-chief-surface.js';
+import * as chiefSurface from '../src/chief/chief-live-stream.js';
 import { LiveRow } from '../src/components/chat/live-row.js';
 import { animateTypingToReplyMorph } from '../src/components/continuity-motion.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
