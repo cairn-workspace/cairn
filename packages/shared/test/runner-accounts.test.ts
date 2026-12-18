@@ -162,4 +162,33 @@ describe('runner-accounts', () => {
     );
     expect(quotaResetsAtOf({ reason: 'usage limit reached, try again later' }, now)).toBeNull();
   });
+
+  it('reads the absolute reset time out of a CodeBuddy quota message in Chinese', () => {
+    const now = Date.UTC(2026, 11, 18, 17, 0, 0);
+    const reason =
+      'Quota exceeded: 429 您的使用量已超出频率限制，将在 2026-12-19 18:12:59 UTC+8 重置，您也可以切换其他模型继续使用。';
+    const resetAt = Date.UTC(2026, 11, 19, 10, 12, 59);
+
+    expect(quotaResetsAtOf({ failure: 'quota', status: 429, reason }, now)).toBe(resetAt);
+    expect(quotaResetsAtOf({ message: reason }, now)).toBe(resetAt);
+    expect(quotaResetsAtOf({ reason, resetsAt: now + 60_000 }, now)).toBe(now + 60_000);
+  });
+
+  it('reads absolute reset times in the English forms vendors use', () => {
+    const now = Date.UTC(2026, 11, 18, 17, 0, 0);
+    const at = Date.UTC(2026, 11, 19, 6, 30, 0);
+
+    expect(
+      quotaResetsAtOf({ reason: 'Usage limit reached; resets 2026-12-19T06:30:00Z' }, now),
+    ).toBe(at);
+    expect(quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-19 14:30 UTC+8' }, now)).toBe(
+      at,
+    );
+    expect(quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-19 06:30:00 UTC' }, now)).toBe(
+      at,
+    );
+    expect(
+      quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-18 01:00 UTC' }, now),
+    ).toBeNull();
+  });
 });

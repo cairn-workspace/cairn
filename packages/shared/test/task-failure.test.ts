@@ -16,6 +16,7 @@ import {
   missingSetupCommand,
   noVisionSignalOf,
   parseQuotaResetAt,
+  parseQuotaResetsAtMs,
   parseQuotaResumeMs,
   parseRetryAfterMs,
   parseRetryDelayMs,
@@ -701,4 +702,48 @@ describe('isDeterministicEnvironmentFailure and failureEndsStepNow', () => {
       expect(failureEndsStepNow(msg)).toBe(false);
     },
   );
+});
+
+describe('parseQuotaResetsAtMs', () => {
+  const now = Date.UTC(2026, 11, 18, 17, 0, 0);
+  const day = 86_400_000;
+
+  test('reads the Chinese CodeBuddy message with an explicit UTC offset', () => {
+    expect(
+      parseQuotaResetsAtMs(
+        'Quota exceeded: 429 您的使用量已超出频率限制，将在 2026-12-19 18:12:59 UTC+8 重置，您也可以切换其他模型继续使用。',
+        now,
+      ),
+    ).toBe(Date.UTC(2026, 11, 19, 10, 12, 59));
+  });
+
+  test('applies negative and minute offsets, and plain UTC and Z as zero offset', () => {
+    expect(parseQuotaResetsAtMs('until 2026-12-19 08:00 UTC-5', now)).toBe(
+      Date.UTC(2026, 11, 19, 13, 0, 0),
+    );
+    expect(parseQuotaResetsAtMs('until 2026-12-19 08:00 UTC+5:30', now)).toBe(
+      Date.UTC(2026, 11, 19, 2, 30, 0),
+    );
+    expect(parseQuotaResetsAtMs('until 2026-12-19 08:00:30 UTC', now)).toBe(
+      Date.UTC(2026, 11, 19, 8, 0, 30),
+    );
+    expect(parseQuotaResetsAtMs('until 2026-12-19T08:00Z', now)).toBe(
+      Date.UTC(2026, 11, 19, 8, 0, 0),
+    );
+  });
+
+  test('ignores a reset that already passed or lies beyond a month', () => {
+    expect(parseQuotaResetsAtMs('until 2026-12-18 16:59 UTC', now)).toBeNull();
+    expect(parseQuotaResetsAtMs('until 2026-12-18 17:00 UTC', now)).toBeNull();
+    expect(parseQuotaResetsAtMs('until 2027-03-01 00:00 UTC', now)).toBeNull();
+    expect(parseQuotaResetsAtMs('quota exhausted, try later', now)).toBeNull();
+  });
+
+  test('counts a stated duration, including days, from now', () => {
+    expect(parseQuotaResetsAtMs('monthly, resets in 10d 2h', now)).toBe(
+      now + 10 * day + 2 * 3_600_000,
+    );
+    expect(parseQuotaResetsAtMs('try again in 2h 30m', now)).toBe(now + 9_000_000);
+    expect(parseQuotaResetsAtMs('try again in 45 days', now)).toBeNull();
+  });
 });

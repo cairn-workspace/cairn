@@ -50,6 +50,7 @@ import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { normalizeAttachmentIdRef } from './services/attachment-authorization.js';
 import {
+  holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
   settleAutomaticAccountSwitchOnTurnEnd,
   withOarSessionAccount,
@@ -753,6 +754,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               payload,
             });
             if (!autoQueued.handledByAutomaticSwitch) {
+              holdAccountUntilQuotaReset(ctx, {
+                row,
+                store: oarStreamStoreOf(ctx),
+                payload,
+              });
               const resetsAt = quotaResetsAtOf(payload);
               try {
                 const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
