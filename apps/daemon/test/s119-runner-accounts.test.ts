@@ -1,13 +1,24 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
   CLAUDE_STRIPPED_ENV_KEYS,
   RunnerAccountsManager,
 } from '../src/runtime/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+
+const antigravityNotInstalled: SessionlessRuntime = {
+  installation: async () => ({ kind: 'not_found' }),
+  sessionCapabilities: () => ({ steer: false, taskEventTypes: [] }),
+  refusedSessionOptions: {},
+  manualCompaction: { kind: 'unsupported', reason: 'not supported' },
+  listModels: async () => ({ kind: 'ok', models: [] }),
+  authStatus: async () => ({ kind: 'logged_out', source: 'cli' }),
+};
 
 const temps: string[] = [];
 function makeTempHome(): string {
@@ -133,10 +144,16 @@ describe('s119 RunnerAccountsManager', () => {
         expect(childA.pid).toBeDefined();
         expect(childB.pid).toBeDefined();
         if (process.platform === 'linux' && childA.pid && childB.pid) {
-          const procEnvA = readFileSync(`/proc/${childA.pid}/environ`, 'utf8');
-          const procEnvB = readFileSync(`/proc/${childB.pid}/environ`, 'utf8');
-          expect(procEnvA).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-a')}`);
-          expect(procEnvB).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-b')}`);
+          await Promise.all([once(childA, 'spawn'), once(childB, 'spawn')]);
+          const environOf = (pid: number) => readFileSync(`/proc/${pid}/environ`, 'utf8');
+          await vi.waitFor(() => {
+            expect(environOf(childA.pid as number)).toContain(
+              `CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-a')}`,
+            );
+            expect(environOf(childB.pid as number)).toContain(
+              `CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-b')}`,
+            );
+          });
         } else {
           expect(envA.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-a'));
           expect(envB.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-b'));
@@ -151,7 +168,11 @@ describe('s119 RunnerAccountsManager', () => {
 
   it('lets antigravity hold a second account on one runner: a fresh login starts in its own store', async () => {
     const home = makeTempHome();
-    const mgr = new RunnerAccountsManager({ home, disableHostProbes: true });
+    const mgr = new RunnerAccountsManager({
+      home,
+      disableHostProbes: true,
+      runtimes: { antigravity: antigravityNotInstalled },
+    });
     mgr.ensureAccount('antigravity', 'agy-1', 'Agy Primary');
 
     const events: string[] = [];
