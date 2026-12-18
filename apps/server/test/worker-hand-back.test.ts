@@ -4,6 +4,7 @@ import { handBackProvenance, isHandBackPrompt } from '../src/services/turn-prove
 import {
   handBackInstruction,
   parseWorkerHandBack,
+  parseWorkerNeedsOwner,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/services/worker-hand-back.js';
 import { bootServer } from './helpers.js';
@@ -66,9 +67,39 @@ describe('worker hand-back', () => {
       expect(prompt).toContain(WORKER_HAND_BACK_INSTRUCTIONS);
       expect(prompt).toContain('HAND_BACK_FOLLOW_UP:');
       expect(prompt).toContain('HAND_BACK_SCOPE:');
+      expect(prompt).toContain('prototype');
+      expect(prompt).toContain('attach_file');
+      expect(prompt).toContain('ask_user');
+      expect(prompt).toContain('NEEDS_OWNER:');
     } finally {
       s.dispose();
     }
+  });
+
+  test('parseWorkerNeedsOwner accepts benign markdown wrappers, skips fenced code blocks, and never guesses prose', () => {
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: 请选方案 A 或 B')).toBe('请选方案 A 或 B');
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER：请确认上线窗口')).toBe('请确认上线窗口');
+    expect(parseWorkerNeedsOwner('**NEEDS_OWNER:** 请确认采用方案 A 还是方案 B')).toBe(
+      '请确认采用方案 A 还是方案 B',
+    );
+    expect(parseWorkerNeedsOwner('**NEEDS_OWNER**: 请在 **方案 A** 与 **方案 B** 之间选择')).toBe(
+      '请在 **方案 A** 与 **方案 B** 之间选择',
+    );
+    expect(parseWorkerNeedsOwner('**NEEDS_OWNER: 请确认选用方案 A**')).toBe('请确认选用方案 A');
+    expect(parseWorkerNeedsOwner('`NEEDS_OWNER: 请确认选用方案 B`')).toBe('请确认选用方案 B');
+    expect(parseWorkerNeedsOwner('`NEEDS_OWNER:` 请对比 `方案 A` 与 `方案 B`')).toBe(
+      '请对比 `方案 A` 与 `方案 B`',
+    );
+    expect(parseWorkerNeedsOwner('> - **NEEDS_OWNER:** 请确认接口字段')).toBe('请确认接口字段');
+    expect(
+      parseWorkerNeedsOwner(
+        '用法示例：\n```markdown\nNEEDS_OWNER: 这里只是示例\n```\n实际已全部改完。',
+      ),
+    ).toBeNull();
+    expect(parseWorkerNeedsOwner('~~~\nNEEDS_OWNER: 示例\n~~~')).toBeNull();
+    expect(parseWorkerNeedsOwner('`NEEDS_OWNER` is used when waiting on the owner.')).toBeNull();
+    expect(parseWorkerNeedsOwner('原型已附上，请问选方案 A 还是方案 B？')).toBeNull();
+    expect(parseWorkerHandBack('示例：\n```\nHAND_BACK: fake example\n```\n全部完成。')).toBeNull();
   });
 
   test('hand-back wakes carry their own provenance so their reply is shown', () => {

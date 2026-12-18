@@ -57,6 +57,7 @@ import { settleAutomationRun } from './services/automation-pipeline.js';
 import {
   chiefQuestionWakeups,
   hasPendingParkedOarQuestion,
+  parkPendingOarQuestionsForSession,
   publishQuestion,
   readQuestion,
   writeQuestion,
@@ -129,6 +130,7 @@ import {
   surfaceWorkerSessionAttachments,
   syncOarWorkerTodoStatus,
   todoPhaseForWorkerSessionStatus,
+  workerTurnNeedsOwner,
 } from './services/oar-worker-todo-sync.js';
 import { assertProjectWritable } from './services/project-writable.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
@@ -525,6 +527,9 @@ async function waitForOarQuestionResolution(
       return { kind: 'answered', content };
     }
     if (content?.status === 'cancelled') return { kind: 'cancelled' };
+    if (content !== null && content.status === 'pending' && content.parkedAt !== undefined) {
+      return { kind: 'parked' };
+    }
     const row = ctx.db
       .select({ status: session.status })
       .from(session)
@@ -1499,8 +1504,12 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         updated.status === 'rate_limited' ||
         updated.status === 'interrupted')
     ) {
+      if (row.status === 'waiting_question' && updated.status === 'completed') {
+        parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      }
+      const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: updated.status !== 'completed',
+        includeParked: updated.status !== 'completed' && !warmIdleDisposed,
       });
       settleOarSessionShipIfPending({
         db: ctx.db,
@@ -1619,6 +1628,12 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       row.status !== updated.status &&
       isOarLifecycleOutcome(updated.status)
     ) {
+      const lifecycleOutcome: OarLifecycleOutcome =
+        updated.kind === 'worker' &&
+        updated.status === 'completed' &&
+        workerTurnNeedsOwner(oarStreamStoreOf(ctx).readAll(updated.id), body.runEpoch)
+          ? 'waiting_question'
+          : updated.status;
       try {
         routeOarLifecycleOutcome(
           oarControlPlaneDepsOf(ctx),
@@ -1627,7 +1642,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             teamId: updated.teamId,
             kind: updated.kind,
           }),
-          updated.status,
+          lifecycleOutcome,
         );
       } catch (error) {
         ctx.logger?.warn(
@@ -2215,7 +2230,7 @@ export async function stopOarSessionByOwner(
     'warm_idle',
   ]);
   if (settled.has(row.status) || row.status === 'stopping') {
-    if (row.status === 'completed') {
+    if (row.status === 'completed' || row.status === 'warm_idle' || row.status === 'disposed') {
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), sessionId, {
         includeParked: true,
       });

@@ -7,6 +7,7 @@ import {
   chiefThread,
   coordinatorInput,
   machine as machineTable,
+  notification as notificationTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -15,6 +16,7 @@ import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
+import { forwardOarQuestion } from '../src/services/oar-control-plane-hooks.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
@@ -1949,5 +1951,255 @@ describe('a finished worker lands in the section that matches what the owner doe
       expect((await presence(s, token, 'boot-after-crash')).status).toBe(200);
     });
     expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
+  });
+
+  test('prototype attachment with markdown NEEDS_OWNER and no_changes receipt stays in needs_input across warm_idle disposal', async () => {
+    const s = bootServer({ authToken: 'owner-token-proto-needs-owner' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'phase-proto-needs-owner' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+
+    const task = await dispatchTask(s, machineId, 'Model picker prototype');
+    attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        requestId: 'att-proto-1',
+        todoId: task.id,
+        fileName: 'prototype.html',
+        contentBase64: Buffer.from('<html><body>prototype</body></html>', 'utf8').toString(
+          'base64',
+        ),
+      },
+    );
+    expect(
+      (
+        await appendRecords(s, token, task.workerSessionId, [
+          {
+            oarSeq: 0,
+            at: 1,
+            kind: 'assistant',
+            payload: {
+              text: '原型已附上。\n**NEEDS_OWNER:** 请确认选用方案 A 还是方案 B，拍板后再写代码。',
+            },
+          },
+          {
+            ...gitReceipt(task.workerSessionId, {
+              ahead: 0,
+              files: [],
+              pushed: false,
+              reason: 'no_changes',
+            }),
+            oarSeq: 1,
+            at: 2,
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'needs_input',
+    );
+    const wake = wakePromptFor(s, task.id);
+    expect(wake).toContain('needs_input');
+    expect(wake).toContain('不要说任务已完成');
+    expect(wake).not.toContain('任务已标为 done');
+
+    expect((await setStatus(s, token, task.workerSessionId, 'warm_idle')).status).toBe(200);
+    expect((await setStatus(s, token, task.workerSessionId, 'disposed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'needs_input',
+    );
+  });
+
+  test('same-epoch warm_idle follow-up settles cleanly to done instead of leaking turn 1 NEEDS_OWNER', async () => {
+    const entry = await phaseAfter(
+      'owner-token-same-epoch-followup',
+      async ({ s, token, task }) => {
+        await appendRecords(s, token, task.workerSessionId, [
+          {
+            oarSeq: 0,
+            at: 1,
+            kind: 'assistant',
+            payload: { text: '候选方案如下。\nNEEDS_OWNER: 请选择方案 A 或 B' },
+          },
+          {
+            ...gitReceipt(task.workerSessionId, {
+              ahead: 0,
+              files: [],
+              pushed: false,
+              reason: 'no_changes',
+            }),
+            oarSeq: 1,
+            at: 2,
+          },
+        ]);
+        expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+        expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+          'needs_input',
+        );
+
+        expect((await setStatus(s, token, task.workerSessionId, 'warm_idle')).status).toBe(200);
+        expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
+        expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+          'building',
+        );
+
+        await appendRecords(s, token, task.workerSessionId, [
+          { oarSeq: 2, at: 3, kind: 'user', payload: { text: '选方案 B，直接整理最终定稿' } },
+          { oarSeq: 3, at: 4, kind: 'assistant', payload: { text: '已按方案 B 定稿并完成说明。' } },
+          {
+            ...gitReceipt(task.workerSessionId, {
+              ahead: 0,
+              files: [],
+              pushed: false,
+              reason: 'no_changes',
+            }),
+            oarSeq: 4,
+            at: 5,
+          },
+        ]);
+        expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+      },
+    );
+    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+  });
+
+  test('direct syncOarWorkerTodoStatus keeps needs_input when a parked ask_user card is pending', async () => {
+    const s = bootServer({ authToken: 'owner-token-sync-parked-card' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-parked-card' });
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Parked card presence sync');
+    const forwarded = forwardOarQuestion(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user },
+      {
+        teamId: s.team.id,
+        sessionId: task.workerSessionId,
+        parentChiefThreadId: THREAD_ID,
+        record: {
+          kind: 'ask_user',
+          requestId: 'req-sync-parked-1',
+          questions: [{ header: '方案', question: '选哪个原型？', options: [{ label: '方案 A' }] }],
+        },
+      },
+    );
+    s.db
+      .update(chiefMessage)
+      .set({ content: JSON.stringify({ ...forwarded.content, parkedAt: Date.now() }) })
+      .where(eq(chiefMessage.id, forwarded.requestId))
+      .run();
+
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    await syncOarWorkerTodoStatus(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user, machineHub: s.machineHub, store },
+      {
+        id: task.workerSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: THREAD_ID,
+      },
+      'completed',
+    );
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'needs_input',
+    );
+  });
+
+  test('unwatched worker ending with NEEDS_OWNER notifies as build_review instead of todo_done', async () => {
+    const s = bootServer({ authToken: 'owner-token-unwatched-needs-owner' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-unwatched-needs-owner' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const createdSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    const research = ensureResearchProject(s.db, s.team.id);
+    const todoId = 'todo-unwatched-needs-owner';
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Unwatched prototype choice',
+        spec: 'Build options',
+        phase: 'building',
+        phaseAt: Date.now(),
+        seqNum: 9,
+        latestBuildId: createdSession.id,
+      })
+      .run();
+    expect(
+      (
+        await appendRecords(s, token, createdSession.id, [
+          {
+            oarSeq: 0,
+            at: 1,
+            kind: 'assistant',
+            payload: { text: 'NEEDS_OWNER: 请选择方案 A 或 B' },
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect((await setStatus(s, token, createdSession.id, 'completed')).status).toBe(200);
+
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
+    const notifs = s.db
+      .select()
+      .from(notificationTable)
+      .where(eq(notificationTable.entityId, todoId))
+      .all();
+    expect(notifs.map((n) => n.type)).toContain('build_review');
+    expect(notifs.map((n) => n.type)).not.toContain('todo_done');
+  });
+
+  test('steering a needs_input task via Coordinator steer_task reopens it to building', async () => {
+    const s = bootServer({ authToken: 'owner-token-steer-needs-input' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-steer-needs-input' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+
+    const task = await dispatchTask(s, machineId, 'Steer needs_input task');
+    await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'assistant',
+        payload: { text: '原型完成。\nNEEDS_OWNER: 请确认选用方案 A 还是 B' },
+      },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'needs_input',
+    );
+
+    await testCoordinatorMcpTool(s, 'steer_task', {
+      threadId: THREAD_ID,
+      sessionId: 'coord-session-steer-needs-input',
+    }).invoke({
+      todoId: task.id,
+      text: '采用方案 A，请继续实现',
+    });
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'building',
+    );
   });
 });

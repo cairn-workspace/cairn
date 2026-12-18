@@ -21,6 +21,7 @@ import { getChiefThread } from './chief/helpers.js';
 import { wakeStateToken } from './chief/wake-state.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { postThreadReport, removeChiefWatches, safeTaskLink } from './chief.js';
+import { hasPendingParkedOarQuestion } from './chief-question-store.js';
 import {
   type ChiefDeps,
   coordinatorThreadRow,
@@ -32,7 +33,11 @@ import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner, failedEpochRetryOwed } from './oar-worker-dispatch.js';
+import {
+  disposeWarmWorkersWithoutRunner,
+  failedEpochRetryOwed,
+  hasPendingQuestionFollowup,
+} from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
@@ -156,20 +161,42 @@ function recordsForEpoch(
   return Number.isFinite(maxEpoch) ? records.filter((rec) => rec.runEpoch === maxEpoch) : records;
 }
 
-function assistantTextOf(records: readonly StreamRecord[], targetRunEpoch?: number): string | null {
+export function latestTurnAssistantText(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): string | null {
   const scoped = recordsForEpoch(records, targetRunEpoch);
   if (scoped.length === 0) return null;
-  let lastBoundary = -1;
+  let lastUserBoundary = -1;
   for (let i = 0; i < scoped.length; i += 1) {
-    const kind = scoped[i]?.kind;
-    if (kind === 'tool' || kind === 'user') {
-      lastBoundary = i;
+    if (scoped[i]?.kind === 'user') lastUserBoundary = i;
+  }
+  const turn = lastUserBoundary >= 0 ? scoped.slice(lastUserBoundary + 1) : scoped;
+  let lastToolBoundary = -1;
+  for (let i = 0; i < turn.length; i += 1) {
+    const rec = turn[i];
+    if (rec?.kind === 'tool' && gitReceiptOfStreamPayload(rec.payload) === null) {
+      lastToolBoundary = i;
     }
   }
-  const finalTurn = lastBoundary > 0 ? joinAssistantText(scoped.slice(lastBoundary + 1)) : '';
-  if (finalTurn !== '') return finalTurn;
-  const all = joinAssistantText(scoped);
-  return all === '' ? null : all;
+  const afterTool =
+    lastToolBoundary >= 0 ? joinAssistantText(turn.slice(lastToolBoundary + 1)) : '';
+  if (afterTool !== '') return afterTool;
+  const turnAll = joinAssistantText(turn);
+  return turnAll === '' ? null : turnAll;
+}
+
+export function workerTurnNeedsOwner(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): boolean {
+  const text = latestTurnAssistantText(records, targetRunEpoch);
+  if (parseWorkerHandBack(text)?.scope === 'whole') return false;
+  return parseWorkerNeedsOwner(text) !== null;
+}
+
+function assistantTextOf(records: readonly StreamRecord[], targetRunEpoch?: number): string | null {
+  return latestTurnAssistantText(records, targetRunEpoch);
 }
 
 function bounded(text: string, sessionId?: string): string {
@@ -654,11 +681,19 @@ async function syncOarWorkerTodoStatusInner(
   }
   const resumedFromLive =
     options.fromStatus !== undefined && LIVE_OR_RESUMED_STATUSES.has(options.fromStatus);
+  const warmIdleDisposal =
+    status === 'disposed' &&
+    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
   const isSettledTodoPhase = (phase: string) =>
-    isEndedPhase(phase) || phase === 'failed' || phase === 'waiting_merge';
+    isEndedPhase(phase) ||
+    phase === 'failed' ||
+    phase === 'waiting_merge' ||
+    (phase === 'needs_input' && warmIdleDisposal);
   const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
-    status === 'completed' && !resumedFromLive && record.phase === 'waiting_merge';
+    status === 'completed' &&
+    !resumedFromLive &&
+    (record.phase === 'waiting_merge' || record.phase === 'needs_input');
   if (
     record.archivedAt !== null ||
     record.phase === 'closed' ||
@@ -682,7 +717,9 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
     (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
-    (status === 'completed' && !resumedFromLive && latestRecord.phase === 'waiting_merge') ||
+    (status === 'completed' &&
+      !resumedFromLive &&
+      (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
     (isSystemFailureStatus(status) && latestRecord.phase === 'failed') ||
     (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {
@@ -704,6 +741,16 @@ async function syncOarWorkerTodoStatusInner(
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
   const threadId = wakeThreadOf(deps, currentRecord, sessionRow.parentChiefThreadId);
   if (status === 'completed') {
+    if (
+      hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
+      hasPendingQuestionFollowup(deps.db, sessionRow.id)
+    ) {
+      return parkOarWorkerTodoForQuestion(deps, {
+        id: sessionRow.id,
+        teamId: sessionRow.teamId,
+        parentChiefThreadId: sessionRow.parentChiefThreadId ?? null,
+      });
+    }
     const result = assistantTextOf(records, targetEpoch);
     const deliverables = surfaceWorkerDeliverables(deps, {
       sessionId: sessionRow.id,

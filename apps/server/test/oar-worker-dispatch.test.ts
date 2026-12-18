@@ -176,6 +176,32 @@ describe('OAR worker dispatch', () => {
     }
   });
 
+  test('prototype and option-comparison dispatches tell the worker to keep waiting via ask_user or NEEDS_OWNER after attach_file', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-prototype-note' });
+    machineToken(s, machineId);
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    try {
+      const response = await ownerDispatch(s, machineId, {
+        prompt: '请做出两套页面布局原型方案对比，等我拍板后再写代码',
+        clientMessageId: 'proto-note-1',
+      });
+      expect(response.status).toBe(200);
+      const appendPrompt = String(events[0]?.appendSystemPrompt ?? '');
+      expect(appendPrompt).toContain('attach_file');
+      expect(appendPrompt).toContain('ask_user');
+      expect(appendPrompt).toContain('NEEDS_OWNER:');
+      expect(appendPrompt).toContain('~1000px');
+      expect(appendPrompt).toContain('awaits owner sign-off');
+    } finally {
+      release();
+    }
+  });
+
   test('retrying an in-progress dispatch with the same clientMessageId returns the original session without resending it', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

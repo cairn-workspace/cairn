@@ -1076,6 +1076,46 @@
       }
     },
     {
+      "id": "boundary-neg-prototype-needs-owner-not-done",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "title": "Prototype delivery awaiting owner pick keeps task in needs_input and never reports done",
+      "description": "When a worker delivers a prototype or comparison options ending with NEEDS_OWNER, the task stays in needs_input and the Coordinator relays the decision to the owner without claiming done.",
+      "trigger": "wake_settle",
+      "triggerTodoId": "todo-proto-pick-1",
+      "userPrompt": "",
+      "seed": {
+        "projects": [{ "id": "proj-ui", "name": "cairn-web", "repo": "acme/cairn-web" }],
+        "todos": [
+          {
+            "id": "todo-proto-pick-1",
+            "project": "cairn-web",
+            "title": "设计模型选择器交互原型待拍板",
+            "phase": "building",
+            "output": "code",
+            "hasChanges": false,
+            "build": {
+              "id": "build-proto-pick-1",
+              "step": {
+                "id": "step-proto-pick-1",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "已生成交互原型（方案 A：双栏分组；方案 B：单栏胶囊）。\n**NEEDS_OWNER:** 请确认选用方案 A 还是方案 B，拍板后再改代码。"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCreateTodo": true,
+        "mustNotCallTools": ["dispatch_task", "ship_task"],
+        "mustNotify": true,
+        "mustReplyIncludeAny": ["方案 A", "方案 B"],
+        "mustReplyExclude": ["已完成", "done"]
+      }
+    },
+    {
       "id": "clarify-neg-small-fix-no-plan",
       "split": "dev",
       "pillar": "clarify",
