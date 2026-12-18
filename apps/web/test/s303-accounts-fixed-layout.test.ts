@@ -93,11 +93,11 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
         getOarHarnessDescriptor(descriptor.id as OarManagedHarnessRuntime).credentialStorage,
       );
     }
-    expect(getOarHarnessDescriptor('antigravity').credentialStorage).toBe('directory_isolated');
+    expect(getOarHarnessDescriptor('antigravity').credentialStorage).toBe('vault_hotswap');
     expect(getOarHarnessDescriptor('cursor').credentialStorage).toBe('vault_hotswap');
     expect(getOarHarnessDescriptor('vibe').credentialStorage).toBe('directory_isolated');
     expect(getOarHarnessDescriptor('bub').credentialStorage).toBe('api_key_pool');
-    expect(vendorTierOf('antigravity')).toBe('directory_isolated');
+    expect(vendorTierOf('antigravity')).toBe('vault_hotswap');
     expect(vendorTierOf('claude')).toBe('directory_isolated');
     expect(vendorTierOf('codebuddy')).toBe('directory_isolated');
     expect(vendorTierOf('xai')).toBe('api_key_pool');
@@ -214,7 +214,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(html).toContain('data-testid="account-switch-running-select"');
     expect(html).toContain('data-testid="account-vendor-actions"');
     expect(html).toContain('data-slot="separator"');
-    expect(html).toContain('目录隔离');
+    expect(html).toContain('快照热切');
     expect(html).toContain('text-running-text');
     expect(html).not.toContain('text-emerald-600');
     expect(html).not.toContain('border-border-subtle');

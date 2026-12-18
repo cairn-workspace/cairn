@@ -26,7 +26,7 @@ describe('s155 accounts-only without system default', () => {
     expect(mgr.activeAccountId('claude')).toBeNull();
     expect(mgr.resolveLaunchEnv('claude')).toBeNull();
     const caps = await mgr.snapshot();
-    expect(caps.claude).toEqual({ activeAccountId: null, scope: 'multi_account', accounts: [] });
+    expect(caps.claude).toEqual({ activeAccountId: null, accounts: [] });
   });
 
   it('strips legacy system entries from state.json on load and preserves managed accounts', () => {
