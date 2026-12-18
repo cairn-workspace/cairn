@@ -4,10 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, test } from 'vitest';
-import { MachineIdentityContext, type NamedMachine } from '../src/components/machine-identity-context.js';
-import { StatusGlyph } from '../src/components/status-glyph.js';
-import { TaskHoverCardBody } from '../src/detail/task-hover-card.js';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  MachineIdentityContext,
+  type NamedMachine,
+} from '../src/components/machine-identity-context.js';
+import { TaskGlyph } from '../src/detail/segments.js';
+import { createWarmHoverCardController, TaskHoverCardBody } from '../src/detail/task-hover-card.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 const WEB_ROOT = resolve(import.meta.dirname, '..');
@@ -38,8 +41,12 @@ function renderCard(node: ReactNode): string {
   );
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('TaskHoverCardBody and task hover motion CSS', () => {
-  test('renders animated status, shimmer, and structured metadata for a running task', () => {
+  test('renders cohesive working tint badge, shimmer, separator, and metadata for running tasks', () => {
     const html = renderCard(
       <TaskHoverCardBody
         label="关闭并移除工作区边界检查与相关拦截"
@@ -52,11 +59,13 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
           machineId: 'm-mac',
         }}
         waitNotice={null}
-        statusGlyph={createElement(StatusGlyph, { kind: 'working', className: 'size-3.5 shrink-0' })}
-        statusInk="text-tint-working-ink"
+        statusGlyph={createElement(TaskGlyph, { phase: 'building', className: 'size-3.5 shrink-0' })}
       />,
     );
-    expect(html).toContain('data-slot="task-ref-status"');
+    const statusMatch = /data-slot="task-ref-status" class="([^"]+)"/.exec(html)?.[1] ?? '';
+    expect(statusMatch).toContain('bg-tint-working');
+    expect(statusMatch).toContain('text-tint-working-ink');
+    expect(statusMatch).not.toContain('text-running');
     expect(html).toContain('i2-running-arc');
     expect(html).toContain('shimmer');
     expect(html).toContain('执行中');
@@ -67,6 +76,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(html).toContain('Antigravity');
     expect(html).toContain('data-slot="task-ref-machine"');
     expect(html).toContain('Ian’s Mac mini');
+    expect(html).toContain('data-slot="separator"');
     expect(html).toContain('打开任务');
   });
 
@@ -83,8 +93,10 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
           machineId: 'm-mac',
         }}
         waitNotice={null}
-        statusGlyph={createElement(StatusGlyph, { kind: 'attention', className: 'size-3.5 shrink-0' })}
-        statusInk="text-tint-wait-ink"
+        statusGlyph={createElement(TaskGlyph, {
+          phase: 'waiting_merge',
+          className: 'size-3.5 shrink-0',
+        })}
       />,
     );
     expect(html).toContain('i2-waiting-breathe');
@@ -109,8 +121,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
         }}
         waitingOn={{ on: 'machine', retryAt: null, waitingFor: { machineId: 'm-dev', name: 'tw-dev' } }}
         waitNotice={null}
-        statusGlyph={createElement(StatusGlyph, { kind: 'failed', className: 'size-3.5 shrink-0' })}
-        statusInk="text-tint-fail-ink"
+        statusGlyph={createElement(TaskGlyph, { phase: 'failed', className: 'size-3.5 shrink-0' })}
       />,
     );
     expect(failedHtml).toContain('data-slot="task-ref-failure"');
@@ -123,8 +134,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
         phase="done"
         phaseAt={Date.now() - 25 * 60_000}
         waitNotice={null}
-        statusGlyph={createElement(StatusGlyph, { kind: 'done', className: 'size-3.5 shrink-0' })}
-        statusInk="text-tint-quiet-ink"
+        statusGlyph={createElement(TaskGlyph, { phase: 'done', className: 'size-3.5 shrink-0' })}
       />,
     );
     expect(doneHtml).toContain('已完成');
@@ -141,5 +151,140 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(appCss).toContain('@keyframes task-hover-card-in');
     expect(appCss).toContain('@keyframes task-hover-item-in');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card]');
+  });
+});
+
+describe('createWarmHoverCardController', () => {
+  test('waits 200ms on cold hover and cancels when pointer leaves early', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const states: boolean[] = [];
+    const ctrl = createWarmHoverCardController((next) => states.push(next));
+
+    ctrl.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(199);
+    expect(states).toEqual([]);
+    ctrl.onPointerLeave();
+    vi.advanceTimersByTime(500);
+    expect(states).toEqual([]);
+
+    ctrl.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(200);
+    expect(states).toEqual([true]);
+    ctrl.dispose();
+  });
+
+  test('opens immediately within 600ms warm window and resets to 200ms afterward', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(20_000);
+    const states: boolean[] = [];
+    const ctrl = createWarmHoverCardController((next) => states.push(next));
+
+    ctrl.onOpenChange(true);
+    vi.advanceTimersByTime(200);
+    ctrl.onOpenChange(false);
+    expect(states).toEqual([true, false]);
+
+    vi.advanceTimersByTime(300);
+    ctrl.onOpenChange(true);
+    expect(states).toEqual([true, false, true]);
+    ctrl.onOpenChange(false);
+
+    vi.advanceTimersByTime(700);
+    ctrl.onOpenChange(true);
+    expect(states).toEqual([true, false, true, false]);
+    vi.advanceTimersByTime(200);
+    expect(states).toEqual([true, false, true, false, true]);
+    ctrl.dispose();
+  });
+
+  test('closes previous active card immediately when switching to an adjacent card', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(30_000);
+    let openA = false;
+    let openB = false;
+    const cardA = createWarmHoverCardController((v) => {
+      openA = v;
+    });
+    const cardB = createWarmHoverCardController((v) => {
+      openB = v;
+    });
+
+    cardA.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(200);
+    expect(openA).toBe(true);
+    expect(openB).toBe(false);
+
+    cardB.onOpenChange(true, { reason: 'trigger-hover' });
+    expect(openA).toBe(false);
+    expect(openB).toBe(true);
+
+    cardA.dispose();
+    cardB.dispose();
+  });
+
+  test('cancels trigger-press open attempts, closes open cards, and disposes cleanly', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(40_000);
+    let open = false;
+    const ctrl = createWarmHoverCardController((v) => {
+      open = v;
+    });
+    const cancel = vi.fn();
+
+    ctrl.onOpenChange(true, { reason: 'trigger-hover' });
+    ctrl.onOpenChange(true, { reason: 'trigger-press', cancel });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(open).toBe(false);
+
+    vi.advanceTimersByTime(1000);
+    ctrl.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(200);
+    expect(open).toBe(true);
+
+    ctrl.onOpenChange(true, { reason: 'trigger-press', cancel });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(open).toBe(false);
+
+    ctrl.onOpenChange(true, { reason: 'trigger-hover' });
+    ctrl.dispose();
+    vi.advanceTimersByTime(500);
+    expect(open).toBe(false);
+  });
+
+  test('suppresses neighbor hover triggered during panel layout shift after click and resets warm window', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(50_000);
+    let openA = false;
+    let openB = false;
+    const cardA = createWarmHoverCardController((v) => {
+      openA = v;
+    });
+    const cardB = createWarmHoverCardController((v) => {
+      openB = v;
+    });
+    const cancel = vi.fn();
+
+    cardA.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(200);
+    expect(openA).toBe(true);
+
+    cardA.onClick();
+    expect(openA).toBe(false);
+
+    vi.advanceTimersByTime(200);
+    cardB.onOpenChange(true, { reason: 'trigger-hover', cancel });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(openB).toBe(false);
+
+    vi.advanceTimersByTime(300);
+    cardB.onOpenChange(true, { reason: 'trigger-hover', cancel });
+    expect(openB).toBe(false);
+    vi.advanceTimersByTime(200);
+    expect(openB).toBe(true);
+
+    cardA.dispose();
+    cardB.dispose();
   });
 });

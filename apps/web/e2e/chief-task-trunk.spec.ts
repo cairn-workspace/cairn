@@ -205,19 +205,60 @@ test('inline task hover card displays structured execution details without pill 
   const card = page.getByTestId('task-mention-tip');
   await expect(card).toBeVisible();
   await expect(card).toHaveAttribute('data-task-hover-card', '');
-  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
-  await expect(card.locator('[data-slot="task-ref-status"] .i2-running-arc')).toHaveCount(1);
+  const runningBadge = card.locator('[data-slot="task-ref-status"]');
+  await expect(runningBadge).toContainText('执行中');
+  await expect(runningBadge.locator('.i2-running-arc')).toHaveCount(1);
+  const badgeColors = await runningBadge.evaluate((el) => {
+    const labelSpan = el.querySelector('span');
+    const iconSvg = el.querySelector('svg');
+    return {
+      text: labelSpan ? getComputedStyle(labelSpan).color : getComputedStyle(el).color,
+      glyph: iconSvg ? getComputedStyle(iconSvg).color : '',
+    };
+  });
+  expect(badgeColors.text).toBe(badgeColors.glyph);
   await expect(card.locator('[data-slot="task-ref-age"]')).toBeVisible();
   await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Gemini 4 Neon');
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
   await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
   await expect(card.locator('[data-slot="task-ref-project"]')).toContainText('cairn');
+  await expect(card.locator('[data-slot="separator"]')).toHaveCount(1);
   expect(await mentions.nth(0).evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
 
   await mentions.nth(1).hover();
+  await expect(card).toHaveCount(1);
   await expect(card.locator('[data-slot="task-ref-failure"]')).toContainText('所选模型不可用，请更换模型后重试');
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Pi');
   await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
+
+  await mentions.nth(0).hover();
+  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
+  await mentions.nth(0).click();
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('task-mention-tip')).toHaveCount(0);
+});
+
+test('inline task hover card respects dark theme and reduced-motion rules', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
+  const runTask = {
+    ...RUNNING,
+    phaseAt: Date.now() - 4 * 60_000,
+    execution: {
+      runtime: 'antigravity',
+      modelId: 'gemini-4-neon',
+      provider: 'antigravity',
+      machineId: 'm-mac',
+    },
+  };
+  await open(page, [runTask], '深色减动效任务卡片。');
+  const mention = page.getByTestId('chief-stream').getByTestId('task-mention').first();
+  await mention.hover();
+  const card = page.getByTestId('task-mention-tip');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-task-hover-card', '');
+  const animDur = await card.evaluate((el) => parseFloat(getComputedStyle(el).animationDuration) || 0);
+  expect(animDur).toBeLessThanOrEqual(0.001);
 });
 
 test('coordinator reply bubble renders borderless without shadow and composer drops inert env pill', async ({

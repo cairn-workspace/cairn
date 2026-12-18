@@ -493,7 +493,6 @@ export function TaskWord({
                 <TaskGlyph phase={displayPhase} className="size-3.5 shrink-0" />
               ) : null
             }
-            statusInk={displayPhase !== undefined ? taskStatusInk(displayPhase) : undefined}
           />
         )}
       </PopoverContent>

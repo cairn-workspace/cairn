@@ -10,6 +10,7 @@ import { relativeTime } from '../board/rel-time.js';
 import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { MachineIcon, useMachineNameOf } from '../components/machine-label.js';
 import { ModelIdentity } from '../components/model-identity.js';
+import { Separator } from '../components/ui/separator.js';
 import type { StatusTone } from '../components/ui/status-chip.js';
 import type { Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -17,38 +18,76 @@ import { taskStatus } from '../phase.js';
 
 const COLD_DELAY = 200;
 const WARM_WINDOW = 600;
-const hoverCards = { open: 0, lastClosedAt: 0 };
+const CLICK_COOLDOWN = 450;
+const hoverCards: {
+  open: number;
+  lastClosedAt: number;
+  suppressUntil: number;
+  active: (() => void) | null;
+} = { open: 0, lastClosedAt: 0, suppressUntil: 0, active: null };
+
+export function createWarmHoverCardController(setOpen: (open: boolean) => void) {
+  let shown = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hide = (recordWarm = true) => {
+    clearTimeout(timer);
+    if (!shown) return;
+    shown = false;
+    hoverCards.open = Math.max(0, hoverCards.open - 1);
+    if (hoverCards.active === hide) hoverCards.active = null;
+    if (recordWarm) hoverCards.lastClosedAt = Date.now();
+    setOpen(false);
+  };
+  const closeOnClick = () => {
+    hoverCards.suppressUntil = Date.now() + CLICK_COOLDOWN;
+    if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
+    hide(false);
+    hoverCards.lastClosedAt = 0;
+  };
+  const show = () => {
+    if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
+    shown = true;
+    hoverCards.open += 1;
+    hoverCards.active = hide;
+    setOpen(true);
+  };
+  const onOpenChange = (next: boolean, details?: { reason?: string; cancel?: () => void }) => {
+    if (details?.reason === 'trigger-press') {
+      details.cancel?.();
+      closeOnClick();
+      return;
+    }
+    if (!next) return hide();
+    if (Date.now() < hoverCards.suppressUntil) {
+      details?.cancel?.();
+      return;
+    }
+    if (shown) return;
+    const warm = hoverCards.open > 0 || Date.now() - hoverCards.lastClosedAt < WARM_WINDOW;
+    clearTimeout(timer);
+    if (warm) show();
+    else timer = setTimeout(show, COLD_DELAY);
+  };
+  return {
+    onOpenChange,
+    onPointerLeave: () => clearTimeout(timer),
+    onClick: closeOnClick,
+    dispose: () => hide(false),
+  };
+}
 
 export function useWarmHoverCard() {
   const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const shown = useRef(false);
-  const show = () => {
-    shown.current = true;
-    hoverCards.open += 1;
-    setOpen(true);
-  };
-  const hide = () => {
-    clearTimeout(timer.current);
-    if (!shown.current) return;
-    shown.current = false;
-    hoverCards.open = Math.max(0, hoverCards.open - 1);
-    hoverCards.lastClosedAt = Date.now();
-    setOpen(false);
-  };
-  useEffect(() => hide, []);
-  const onOpenChange = (next: boolean) => {
-    if (!next) return hide();
-    if (shown.current) return;
-    const warm = hoverCards.open > 0 || Date.now() - hoverCards.lastClosedAt < WARM_WINDOW;
-    clearTimeout(timer.current);
-    if (warm) show();
-    else timer.current = setTimeout(show, COLD_DELAY);
-  };
+  const controllerRef = useRef<ReturnType<typeof createWarmHoverCardController> | null>(null);
+  if (controllerRef.current === null) {
+    controllerRef.current = createWarmHoverCardController(setOpen);
+  }
+  const controller = controllerRef.current;
+  useEffect(() => controller.dispose, [controller]);
   return {
-    root: { open, onOpenChange },
-    onPointerLeave: () => clearTimeout(timer.current),
-    onClick: hide,
+    root: { open, onOpenChange: controller.onOpenChange },
+    onPointerLeave: controller.onPointerLeave,
+    onClick: controller.onClick,
   };
 }
 
@@ -81,7 +120,6 @@ export function TaskHoverCardBody({
   waitingOn,
   waitNotice,
   statusGlyph,
-  statusInk,
 }: {
   label: string;
   phase?: Phase | undefined;
@@ -92,7 +130,6 @@ export function TaskHoverCardBody({
   waitingOn?: TodoWaitingOn | undefined;
   waitNotice: string | null;
   statusGlyph: ReactNode;
-  statusInk?: string | undefined;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -213,7 +250,6 @@ export function TaskHoverCardBody({
             className={cn(
               'inline-flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-caption font-medium',
               STATUS_BADGE_TONE[status.tone],
-              statusInk,
             )}
           >
             {statusGlyph}
@@ -279,10 +315,13 @@ export function TaskHoverCardBody({
       <div
         data-slot="task-hover-stagger"
         style={staggerStyle(stagger)}
-        className="flex items-center justify-between border-t border-border-subtle pt-1.5 text-caption text-content-secondary"
+        className="flex flex-col gap-1.5"
       >
-        <span>{t('打开任务')}</span>
-        <ChevronRight aria-hidden="true" className="size-3.5 text-content-faint" />
+        <Separator className="bg-border-subtle" />
+        <div className="flex items-center justify-between text-caption text-content-secondary">
+          <span>{t('打开任务')}</span>
+          <ChevronRight aria-hidden="true" className="size-3.5 text-content-faint" />
+        </div>
       </div>
     </>
   );
