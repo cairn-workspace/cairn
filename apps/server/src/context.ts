@@ -10,6 +10,7 @@ import type { TailscaleBinaryProbe } from './lib/remote-routes.js';
 import type { KeySecretBox } from './lib/secret-box.js';
 
 import type { StreamTicketBook } from './services/browser-session.js';
+import type { CompactionSummarize } from './services/compaction-summary.js';
 import type { DnsLookupFn } from './services/connector-url-safety.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
@@ -97,6 +98,7 @@ export interface AppContext {
   providerCredentialStateMachine: ProviderCredentialStateMachine;
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
   oarHandoffSummarize?: OarHandoffSummarize;
+  compactionSummarize?: CompactionSummarize;
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;

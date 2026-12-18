@@ -513,7 +513,7 @@ function CompactionRow({ id }: { id: string }) {
             className={NOTICE_ACTION_CLS}
             onClick={() => open(id)}
           >
-            {t('查看原文')}
+            {t('查看摘要')}
           </Button>
         }
       />

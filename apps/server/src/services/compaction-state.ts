@@ -1,4 +1,4 @@
-import type { TranscriptRow } from '@cairn/shared';
+import type { CompactionSummary, TranscriptRow } from '@cairn/shared';
 import {
   ASK_USER_QUESTION_KIND,
   askUserQuestionContentSchema,
@@ -177,16 +177,52 @@ export function compactionMarkerOf(content: unknown): {
   firstKept: string;
   entries: number;
   boundaryAt: number | null;
+  summary?: CompactionSummary;
 } | null {
-  if (typeof content !== 'string') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return null;
+  let parsed: unknown = content;
+  if (typeof content === 'string') {
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return null;
+    }
   }
+  if (parsed === null || typeof parsed !== 'object') return null;
   const row = compactionRowContentSchema.safeParse(parsed);
   return row.success
-    ? { firstKept: row.data.firstKept, entries: row.data.entries, boundaryAt: row.data.boundaryAt }
+    ? {
+        firstKept: row.data.firstKept,
+        entries: row.data.entries,
+        boundaryAt: row.data.boundaryAt,
+        ...(row.data.summary !== undefined ? { summary: row.data.summary } : {}),
+      }
     : null;
+}
+
+export function saveCompactionSummary(
+  db: Db,
+  threadId: string,
+  markerId: string,
+  summary: CompactionSummary,
+): boolean {
+  const existing = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.id, markerId)))
+    .get();
+  if (existing === undefined) return false;
+  const parsed = compactionMarkerOf(existing.content);
+  if (parsed === null) return false;
+  const next = JSON.stringify({
+    kind: COMPACTION_ROW_KIND,
+    firstKept: parsed.firstKept,
+    entries: parsed.entries,
+    boundaryAt: parsed.boundaryAt,
+    summary,
+  });
+  db.update(chiefMessage)
+    .set({ content: next })
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.id, markerId)))
+    .run();
+  return true;
 }
