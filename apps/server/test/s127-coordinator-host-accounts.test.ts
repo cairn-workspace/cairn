@@ -4,8 +4,7 @@ import type { ProviderLoginInteraction, ProviderLoginOptions } from '@botiverse/
 import type { AccountLoginPayload, MachineAccountsCapabilities } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { coordinatorProviders } from '../src/coordinator/credentials.js';
-import { pairedDevice, routingRule } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { routingRule } from '../src/db/schema.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import {
   buildPiAgentCredential,
@@ -122,7 +121,7 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
     expect(claudeRes.status).toBe(400);
   });
 
-  test('relays fake pi login on machineId=server (open-url -> enter-code -> completed), enforces owner-only 403, and cleans up cancelled fresh dirs', async () => {
+  test('relays fake pi login on machineId=server (open-url -> enter-code -> completed) and cleans up cancelled fresh dirs', async () => {
     const writeAuthFile = await import('node:fs');
     const factory = async (paths: {
       authPath: string;
@@ -193,33 +192,6 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
       piProviderAuthFactory: factory,
     });
     servers.push(s);
-
-    // Paired device cannot initiate server-host account login (403)
-    s.db
-      .insert(pairedDevice)
-      .values({
-        id: 'dev-s127',
-        teamId: s.team.id,
-        name: 'Tablet',
-        tokenHash: 'hash-dev-s127',
-        masked: 'tb',
-        createdAt: 1,
-      })
-      .run();
-    const deviceSession = issueBrowserSession(s.db, 'device', 'dev-s127');
-    const forbiddenRes = await s.app.request(
-      `/api/teams/${s.team.id}/machines/server/accounts/codex/login`,
-      {
-        method: 'POST',
-        headers: {
-          cookie: `cairn_auth=${deviceSession.token}`,
-          'sec-fetch-site': 'same-origin',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ label: 'Blocked' }),
-      },
-    );
-    expect(forbiddenRes.status).toBe(403);
 
     const sse = watchTeamEvents(s);
     try {

@@ -910,7 +910,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
       const raw = await jsonBody(c);
@@ -934,7 +933,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/machines/:mid/accounts/logins/:loginId', (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         getMachineAccountLogin(
@@ -953,7 +951,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/code', async (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
       return c.json(
@@ -974,7 +971,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel', (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         cancelMachineAccountLogin(
