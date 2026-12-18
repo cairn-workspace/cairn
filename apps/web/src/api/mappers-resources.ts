@@ -4,6 +4,7 @@ import {
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
   type ModelSourceRuntime,
+  oarInferredThinking,
   type SkillRecord,
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
@@ -163,6 +164,9 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       if (seen.has(key)) continue;
       seen.add(key);
       const lv = livenessByKey.get(key);
+      const thinking = thinkingOf(m);
+      const inferred =
+        thinking.thinkingLevels === undefined ? oarInferredThinking(m.id) : undefined;
       options.push({
         runtime: source.runtime,
         provider,
@@ -172,7 +176,13 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
         ...(source.machineId !== undefined ? { machineId: source.machineId } : {}),
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),
-        ...thinkingOf(m),
+        ...thinking,
+        ...(inferred?.thinkingLevels !== undefined
+          ? {
+              thinkingLevels: inferred.thinkingLevels,
+              thinkingDefault: inferred.thinkingDefault,
+            }
+          : {}),
       });
     }
   }
