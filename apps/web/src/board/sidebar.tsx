@@ -1265,8 +1265,9 @@ export function BoardSidebar({
         <nav
           ref={navRef}
           data-rail={collapsed ? '' : undefined}
-          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2 scroll-fade`}
+          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2`}
         >
+          <div aria-hidden="true" className="nav-edge-fade nav-edge-fade-top" />
           <SidebarNavRow
             icon={<CoordinatorGlyph className="size-4" />}
             label={t('Coordinator')}
@@ -1398,6 +1399,7 @@ export function BoardSidebar({
               </Disclosure>
             </div>
           )}
+          <div aria-hidden="true" className="nav-edge-fade nav-edge-fade-bottom" />
         </nav>
 
         {/* Rex's footer: plate-less ink-2 icons centred 25px from the left and the bottom (the corner line). */}
