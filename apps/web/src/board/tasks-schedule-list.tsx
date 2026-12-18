@@ -11,6 +11,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   scheduleCadence,
+  scheduleCountdown,
   scheduleNext,
   scheduleSummary,
   scheduleUnnamedCron,
@@ -27,7 +28,7 @@ import {
   scheduleTitle,
 } from '../schedules/schedule-model.js';
 import { TasksEmpty } from './tasks-empty.js';
-import { ScheduleRowMenu } from './tasks-schedule-menu.js';
+import { ScheduleQuickRunButton, ScheduleRowMenu } from './tasks-schedule-menu.js';
 
 function byNextRun(a: ScheduleRecord, b: ScheduleRecord): number {
   const key = (row: ScheduleRecord) =>
@@ -43,12 +44,14 @@ export function TasksScheduleList({
   candidates,
   candidatesQuery,
   active = true,
+  onOpenThread,
 }: {
   projectId: string | null;
   now: number;
   candidates: readonly ScheduleCandidate[];
   candidatesQuery: QueryLike | undefined;
   active?: boolean;
+  onOpenThread?: ((id: string) => void) | undefined;
 }) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -115,6 +118,14 @@ export function TasksScheduleList({
           {t('自定义')} <code className="font-mono">{cron}</code>
         </>
       );
+    const countdown = scheduleCountdown(schedule.nextRunAt, now, t);
+    const countdownPrefix =
+      countdown !== null ? (
+        <span data-slot="schedule-countdown" className="tabular-nums text-foreground">
+          {countdown}
+          {' · '}
+        </span>
+      ) : null;
     const status = deletedHere ? (
       t('已删除')
     ) : reason !== null ? (
@@ -135,14 +146,17 @@ export function TasksScheduleList({
     ) : cron === null ? (
       <>
         {contextPrefix}
+        {countdownPrefix}
         {scheduleSummary(schedule, now, t)}
       </>
     ) : (
       <>
         {contextPrefix}
+        {countdownPrefix}
         {cadence} · {scheduleNext(schedule, now, t)}
       </>
     );
+    const targetTodoId = schedule.todoId ?? null;
     return (
       <div
         key={schedule.id}
@@ -152,7 +166,7 @@ export function TasksScheduleList({
         <Button
           variant="ghost"
           data-slot="schedule-row"
-          className="h-auto w-full items-center justify-start gap-4 rounded-(--radius-tile) py-2 pr-11 pl-2.5 text-left font-normal whitespace-normal hover:bg-transparent pointer-coarse:pr-12 dark:hover:bg-transparent"
+          className="h-auto w-full items-center justify-start gap-4 rounded-(--radius-tile) py-2 pr-16 pl-2.5 text-left font-normal whitespace-normal hover:bg-transparent pointer-coarse:pr-24 dark:hover:bg-transparent"
           onClick={() => openEditor(schedule)}
         >
           <span className={ROW_ICON}>
@@ -163,7 +177,7 @@ export function TasksScheduleList({
               {titleText}
             </span>
             <span
-              className="truncate text-ui leading-4.5 text-content-secondary"
+              className="truncate text-ui leading-4.5 text-content-secondary tabular-nums"
               title={reason ?? undefined}
             >
               {status}
@@ -173,9 +187,19 @@ export function TasksScheduleList({
         {!deletedHere && (
           <div
             data-slot="schedule-row-menu"
-            className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:right-0 pointer-coarse:opacity-100"
+            className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:right-0 pointer-coarse:opacity-100"
           >
-            <ScheduleRowMenu schedule={schedule} now={now} onEdit={() => openEditor(schedule)} />
+            <ScheduleQuickRunButton schedule={schedule} now={now} />
+            <ScheduleRowMenu
+              schedule={schedule}
+              now={now}
+              onEdit={() => openEditor(schedule)}
+              onOpenTask={
+                onOpenThread !== undefined && targetTodoId !== null
+                  ? () => onOpenThread(targetTodoId)
+                  : undefined
+              }
+            />
           </div>
         )}
       </div>

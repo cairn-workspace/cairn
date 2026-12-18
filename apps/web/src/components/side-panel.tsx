@@ -352,7 +352,7 @@ export function SidePanel({
           } as CSSProperties
         }
         className={cn(
-          'side-panel sheet relative flex w-(--side-panel-w) min-w-0 flex-none flex-col',
+          'side-panel sheet @container/side-panel relative flex w-(--side-panel-w) min-w-0 flex-none flex-col',
           layout?.floating === true &&
             'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--popover-edge) after:hidden',
           hidden && 'hidden',
@@ -382,7 +382,7 @@ export function SidePanel({
         hidden={hidden}
         style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
         className={cn(
-          'side-panel sheet flex min-h-0 min-w-0 flex-col',
+          'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-col',
           expanded
             ? 'absolute inset-0 z-(--z-panel-max)'
             : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
@@ -415,7 +415,10 @@ export function SidePanelHead({
     <div
       data-panel-head=""
       data-tauri-drag-region="deep"
-      className={cn('desktop-titlebar-head flex h-12 flex-none items-center gap-2 px-4', className)}
+      className={cn(
+        'desktop-titlebar-head flex h-8.5 pointer-coarse:h-12 flex-none items-center gap-2 px-4',
+        className,
+      )}
     >
       {children}
       <IconTooltip
@@ -433,7 +436,7 @@ export function SidePanelHead({
           />
         }
       >
-        <X aria-hidden strokeWidth={1.75} className="size-5.5" />
+        <X aria-hidden strokeWidth={1.75} className="size-4" />
       </IconTooltip>
     </div>
   );

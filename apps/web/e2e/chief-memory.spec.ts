@@ -536,6 +536,7 @@ test('cancel leaves the memory untouched and sends no write', async ({ page }) =
   await fileAction(page, dialog, '编辑');
   await dialog.getByTestId('memory-edit-content').fill('改动后的内容');
   await dialog.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改' }).click();
   await expect(dialog.getByTestId('memory-edit-content')).toHaveCount(0);
   await expect(dialog).toContainText('交给评审前写清验收证据。');
   expect(memoryPatches).toEqual([]);
@@ -554,6 +555,7 @@ test('a failed save keeps the edit open and says so', async ({ page }) => {
   expect(memoryPatches).toEqual([]);
   await expect(dialog.getByTestId('memory-edit-content')).toHaveValue('新的内容');
   await dialog.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改' }).click();
   await expect(dialog).toContainText('命名表达意图，不写注释。');
 });
 

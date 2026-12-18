@@ -94,6 +94,21 @@ export function scheduleNext(schedule: ScheduleRecord, now: number, t: TFunc): s
   return t('下次 {when}', { when: scheduleWhen(schedule.nextRunAt, schedule.tz, now, t) });
 }
 
+export function scheduleCountdown(
+  nextRunAt: number | null | undefined,
+  now: number,
+  t: TFunc,
+): string | null {
+  if (nextRunAt === null || nextRunAt === undefined) return null;
+  const diffMs = nextRunAt - now;
+  if (diffMs <= 0 || diffMs >= 24 * 60 * 60_000) return null;
+  const mins = Math.max(1, Math.floor(diffMs / 60_000));
+  if (mins < 60) return t('{m}m 后', { m: mins });
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem === 0 ? t('{h}h 后', { h: hours }) : t('{h}h {m}m 后', { h: hours, m: rem });
+}
+
 export function scheduleSummary(schedule: ScheduleRecord, now: number, t: TFunc): string {
   return `${scheduleCadence(schedule, t)} · ${scheduleNext(schedule, now, t)}`;
 }

@@ -157,7 +157,7 @@ export function OarInspectorContainer(props: OarInspectorContainerProps) {
       data-testid="oar-inspector"
       data-active-tab={current}
       className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
+        '@container/oar-inspector flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
         className,
       )}
     >

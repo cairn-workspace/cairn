@@ -268,16 +268,23 @@ export interface OarSessionsPageViewProps {
 export function OarSessionsPageView({ state, onRetry }: OarSessionsPageViewProps) {
   const { t } = useI18n();
   return (
-    <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-sessions">
-      <header
-        data-tauri-drag-region="deep"
-        className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border px-6"
-      >
-        <OarBackLink to="/app" label={t('返回首页')} testId="oar-sessions-back-link" />
-        <h1 className="min-w-0 truncate text-title font-semibold text-foreground">{t('轨迹')}</h1>
-      </header>
-      <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">
-        <SessionsListPanel state={state} onRetry={onRetry} />
+    <div
+      className="flex h-full min-h-0 flex-col bg-(--surface-1) sm:p-(--sheet-inset)"
+      data-route="oar-sessions"
+    >
+      <div className="sheet relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header
+          data-tauri-drag-region="deep"
+          className="desktop-titlebar-head flex h-14 flex-none items-center gap-3 border-b border-border pl-[max(1.5rem,var(--titlebar-inset-left))] pr-6"
+        >
+          <OarBackLink to="/app" label={t('返回首页')} testId="oar-sessions-back-link" />
+          <h1 className="min-w-0 truncate text-title font-semibold text-foreground">{t('轨迹')}</h1>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <div className="mx-auto w-full max-w-3xl min-w-0">
+            <SessionsListPanel state={state} onRetry={onRetry} />
+          </div>
+        </div>
       </div>
     </div>
   );

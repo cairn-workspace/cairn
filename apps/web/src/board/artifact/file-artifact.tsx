@@ -319,6 +319,7 @@ function FileView({
         onFitScale={setFitScale}
         onChange={setZoom}
         onPosition={setPdfPosition}
+        onDownload={download}
       />
     ) : artifactKind === 'docx' ? (
       <DocxViewer src={src} fallback={binary} />

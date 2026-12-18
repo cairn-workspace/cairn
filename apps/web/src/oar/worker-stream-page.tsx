@@ -301,60 +301,65 @@ export function OarWorkerStreamPageView({
     terminalStatus === 'completed' ? 'done' : terminalStatus === 'failed' ? 'failed' : 'confirm';
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-worker-stream">
-      <header
-        data-tauri-drag-region="deep"
-        className="desktop-titlebar-head flex h-14 flex-none items-center gap-2 border-b border-border px-3 sm:gap-3 sm:px-6"
-      >
-        <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-worker-back-link" />
-        <h1 className="min-w-0 truncate text-title font-semibold text-foreground">
-          {t('运行记录流')}
-        </h1>
-        {terminalStatus !== null && badgeLabel !== null && (
-          <span
-            data-testid="oar-worker-session-status"
-            data-status={terminalStatus}
-            className="flex-none"
-          >
-            <StatusChip tone={badgeTone}>{badgeLabel}</StatusChip>
-          </span>
-        )}
-        <div className="ml-auto flex min-w-0 flex-none items-center gap-2">
-          {model !== null && <OarWorkerHeadModel model={model} />}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={inspectorOpen}
-            aria-controls={inspectorOpen ? inspectorId : undefined}
-            data-testid="oar-worker-inspector-toggle"
-            className="flex-none aria-expanded:bg-menu-hover"
-            onClick={() => setInspectorOpen((open) => !open)}
-          >
-            {t('详情')}
-          </Button>
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 lg:flex-row lg:overflow-hidden">
-        <div className="flex min-h-80 min-w-0 flex-1 justify-center lg:min-h-0">
-          <div className="flex w-full max-w-3xl min-w-0 flex-col">
-            <WorkerConversation
-              key={sessionId}
-              sessionId={sessionId}
-              draftScope={`todo:${sessionId}`}
-              model={model}
-              createController={createController}
-              createClientMessageId={createClientMessageId}
-              onTerminalStatus={handleTerminalStatus}
-              onStreamStatus={handleStreamStatus}
-              onSummaryChange={handleSummaryChange}
-              rateLimited={terminalStatus === 'rate_limited'}
-            />
+    <div
+      className="flex h-full min-h-0 flex-col bg-(--surface-1) sm:p-(--sheet-inset)"
+      data-route="oar-worker-stream"
+    >
+      <div className="sheet relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header
+          data-tauri-drag-region="deep"
+          className="desktop-titlebar-head flex h-14 flex-none items-center gap-2 border-b border-border pl-[max(0.75rem,var(--titlebar-inset-left))] pr-3 sm:gap-3 sm:pl-[max(1.5rem,var(--titlebar-inset-left))] sm:pr-6"
+        >
+          <OarBackLink to="/oar/sessions" label={t('返回轨迹')} testId="oar-worker-back-link" />
+          <h1 className="min-w-0 truncate text-title font-semibold text-foreground">
+            {t('运行记录流')}
+          </h1>
+          {terminalStatus !== null && badgeLabel !== null && (
+            <span
+              data-testid="oar-worker-session-status"
+              data-status={terminalStatus}
+              className="flex-none"
+            >
+              <StatusChip tone={badgeTone}>{badgeLabel}</StatusChip>
+            </span>
+          )}
+          <div className="ml-auto flex min-w-0 flex-none items-center gap-2">
+            {model !== null && <OarWorkerHeadModel model={model} />}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={inspectorOpen}
+              aria-controls={inspectorOpen ? inspectorId : undefined}
+              data-testid="oar-worker-inspector-toggle"
+              className="flex-none aria-expanded:bg-menu-hover"
+              onClick={() => setInspectorOpen((open) => !open)}
+            >
+              {t('详情')}
+            </Button>
           </div>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 lg:flex-row lg:overflow-hidden">
+          <div className="flex min-h-80 min-w-0 flex-1 justify-center lg:min-h-0">
+            <div className="flex w-full max-w-3xl min-w-0 flex-col">
+              <WorkerConversation
+                key={sessionId}
+                sessionId={sessionId}
+                draftScope={`todo:${sessionId}`}
+                model={model}
+                createController={createController}
+                createClientMessageId={createClientMessageId}
+                onTerminalStatus={handleTerminalStatus}
+                onStreamStatus={handleStreamStatus}
+                onSummaryChange={handleSummaryChange}
+                rateLimited={terminalStatus === 'rate_limited'}
+              />
+            </div>
+          </div>
+          {inspectorOpen && (
+            <OarWorkerInspector id={inspectorId} diffFiles={diffFiles} machineId={machineId} />
+          )}
         </div>
-        {inspectorOpen && (
-          <OarWorkerInspector id={inspectorId} diffFiles={diffFiles} machineId={machineId} />
-        )}
       </div>
     </div>
   );

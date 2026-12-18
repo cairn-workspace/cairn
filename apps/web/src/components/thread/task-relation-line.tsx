@@ -14,11 +14,11 @@ export function TaskRelationLine({
   return (
     <div
       data-slot="task-relation-line"
-      className="relative -mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pr-2.5 pb-1.5 pl-12 text-ui leading-5 text-content-secondary"
+      className="relative -mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pr-2.5 pb-1.5 pl-10.5 text-ui leading-5 text-content-secondary"
     >
       <span
         aria-hidden
-        className="absolute -top-1 left-6 h-4 w-4 rounded-bl-(--radius-control) border-b border-l border-(--tree-line)"
+        className="absolute -top-1 left-4.5 h-4 w-4 rounded-bl-(--radius-control) border-b border-l border-(--tree-line)"
       />
       {links.map((link, index) => {
         const text = t(link.label.key, link.label.params);

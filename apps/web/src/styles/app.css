@@ -1180,9 +1180,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 /* The media lightbox's controls float on its dark scrim in both themes (C58): their glyphs and the name take the
    lightbox ink, and their plates the lightbox's white hover and press steps. */
-[data-slot="lightbox-controls"] {
+[data-slot="lightbox"] {
   --foreground: var(--lightbox-ink);
   --text-secondary: var(--lightbox-ink);
+  --secondary: var(--lightbox-surface);
+  --secondary-foreground: var(--lightbox-ink);
+  --tonal: var(--lightbox-surface);
+  --border: var(--lightbox-border);
   --menu-hover: var(--lightbox-hover);
   --menu-press: var(--lightbox-press);
   --hover-1: var(--lightbox-hover);
@@ -2615,13 +2619,29 @@ html:not([data-pointer-focus]) .tray-pop :focus-visible:not(.tray-awake-choice i
   }
 }
 
+.artifact-docx {
+  color-scheme: light;
+  color: var(--page-preview-ink);
+}
+
 .artifact-docx .docx-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   padding: 1rem;
   background: transparent;
 }
 
 .artifact-docx .docx-wrapper > section.docx {
+  width: 100% !important;
+  max-width: 100%;
+  min-height: auto !important;
+  padding: clamp(1rem, 5%, 3rem) !important;
   margin-bottom: 1rem;
+  background: var(--page-preview);
+  color: var(--page-preview-ink);
+  color-scheme: light;
+  overflow-wrap: anywhere;
   box-shadow: var(--e1);
 }
 

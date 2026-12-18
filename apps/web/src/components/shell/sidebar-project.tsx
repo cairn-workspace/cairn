@@ -110,8 +110,7 @@ const ACTION_SLOT = 'absolute top-1/2 right-1.5 inline-flex -translate-y-1/2 ite
 const ACTION_SLOT_CONCEALED =
   'pointer-events-none opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100';
 
-const REVEAL_PAD =
-  'group-focus-within/row:pr-8 group-hover/row:pr-8 group-has-aria-expanded/row:pr-8 [@media(hover:none)]:pr-12';
+const REVEAL_PAD = 'pr-8 [@media(hover:none)]:pr-12';
 
 const HIDE_ON_REVEAL =
   '[@media(hover:hover)]:group-focus-within/row:invisible [@media(hover:hover)]:group-hover/row:invisible [@media(hover:hover)]:group-has-aria-expanded/row:invisible';

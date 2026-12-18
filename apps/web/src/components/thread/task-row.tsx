@@ -185,7 +185,7 @@ export function TaskRow({
                   'flex-none text-caption text-content-secondary tabular-nums',
                   actions == null &&
                     menu != null &&
-                    'pointer-fine:group-hover/task:mr-7 pointer-fine:group-focus-within/task:mr-7 pointer-fine:group-has-aria-expanded/task:mr-7',
+                    'pointer-fine:group-hover/task:invisible pointer-fine:group-focus-within/task:invisible pointer-fine:group-has-aria-expanded/task:invisible',
                 )}
               >
                 {stamp}

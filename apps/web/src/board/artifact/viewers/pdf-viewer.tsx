@@ -93,13 +93,13 @@ interface Opened {
   sizes: PageSize[];
 }
 
-function useOpenedPdf(bytes: ArrayBuffer | undefined) {
+function useOpenedPdf(bytes: ArrayBuffer | undefined, retryKey = 0) {
   const [state, setState] = useState<{ opened: Opened | null; failed: boolean }>({
     opened: null,
     failed: false,
   });
   useEffect(() => {
-    if (bytes === undefined) return;
+    if (bytes === undefined || retryKey < 0) return;
     let live = true;
     let loading: ReturnType<PdfJs['getDocument']> | null = null;
     setState({ opened: null, failed: false });
@@ -126,7 +126,7 @@ function useOpenedPdf(bytes: ArrayBuffer | undefined) {
       live = false;
       void loading?.destroy();
     };
-  }, [bytes]);
+  }, [bytes, retryKey]);
   return state;
 }
 
@@ -387,16 +387,19 @@ export function PdfViewer({
   onFitScale,
   onChange,
   onPosition,
+  onDownload,
 }: {
   src: string;
   zoom: Zoom;
   onFitScale: (scale: number) => void;
   onChange: (next: Zoom) => void;
   onPosition?: (position: PdfPosition | null) => void;
+  onDownload?: () => void;
 }) {
   const { t } = useI18n();
+  const [retryCount, setRetryCount] = useState(0);
   const bytesQ = useFileBytes(src);
-  const { opened, failed } = useOpenedPdf(bytesQ.data);
+  const { opened, failed } = useOpenedPdf(bytesQ.data, retryCount);
   const { element, ref, width } = useBox();
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const deck = opened !== null && isDeck(opened.sizes);
@@ -413,6 +416,19 @@ export function PdfViewer({
         icon={FileWarning}
         title={t('PDF 未能打开，请下载查看')}
         className="mt-[12vh]"
+        action={
+          onDownload !== undefined
+            ? { label: t('下载'), testId: 'artifact-pdf-download', onClick: onDownload }
+            : undefined
+        }
+        secondaryAction={{
+          label: t('重试'),
+          testId: 'artifact-pdf-retry',
+          onClick: () => {
+            setRetryCount((n) => n + 1);
+            void bytesQ.refetch();
+          },
+        }}
       />
     );
   if (opened !== null && deck)

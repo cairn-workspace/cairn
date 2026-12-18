@@ -58,7 +58,7 @@ import {
 } from './memory-list.js';
 
 const ROW_GRID_CLS =
-  'grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
+  'grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-0.5 @[36rem]/memory:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
 const HEAD_CLS = 'text-ui font-normal text-foreground';
 const HINT_CLS = 'mt-1 text-ui text-content-secondary';
 // A head action takes the close button's ink.
@@ -138,7 +138,7 @@ export function MemoryPanel({
   const [revealed, setRevealed] = useState<Revealed>({});
   const revealedFor = useRef<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [discardConfirm, setDiscardConfirm] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState<'edit' | 'dialog' | null>(null);
   const [editing, setEditing] = useState<{ title: string; content: string } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const autoHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -211,7 +211,7 @@ export function MemoryPanel({
     isAutoInjected(memory.layer) ? t('核心') : t('可检索 · 不自动注入');
 
   const dialogLayer = useCloseBeforeOpen(
-    discardConfirm ? 'discard' : open === null ? null : confirming ? 'confirm' : 'detail',
+    discardTarget !== null ? 'discard' : open === null ? null : confirming ? 'confirm' : 'detail',
   );
 
   const startDelete = () => {
@@ -238,6 +238,10 @@ export function MemoryPanel({
   };
   const cancelEdit = () => {
     if (updating.isPending) return;
+    if (editing !== null && !editUnchanged) {
+      setDiscardTarget('edit');
+      return;
+    }
     updating.reset();
     setEditing(null);
   };
@@ -314,13 +318,13 @@ export function MemoryPanel({
                   </span>
                   <span
                     data-slot="memory-summary"
-                    className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                    className="col-span-2 row-start-2 truncate text-content-secondary @[36rem]/memory:col-span-1 @[36rem]/memory:col-start-2 @[36rem]/memory:row-start-1"
                   >
                     {splitMemoryContent(memory.content).summary}
                   </span>
                   <span
                     data-slot="memory-date"
-                    className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary sm:col-start-3"
+                    className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary @[36rem]/memory:col-start-3"
                   >
                     {rowDate(memory)}
                   </span>
@@ -364,7 +368,7 @@ export function MemoryPanel({
               {[0, 1, 2].map((key) => (
                 <div key={key} className={cn(ROW_GRID_CLS, 'px-3 py-3')}>
                   <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-4 w-full max-sm:hidden" />
+                  <Skeleton className="h-4 w-full @max-[36rem]/memory:hidden" />
                   <Skeleton className="h-4 w-16" />
                 </div>
               ))}
@@ -431,12 +435,12 @@ export function MemoryPanel({
                         </span>
                         <span
                           data-slot="memory-summary"
-                          className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                          className="col-span-2 row-start-2 truncate text-content-secondary @[36rem]/memory:col-span-1 @[36rem]/memory:col-start-2 @[36rem]/memory:row-start-1"
                         >
                           {splitMemoryContent(memory.content).summary}
                         </span>
                         {tag !== null && (
-                          <span className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary sm:col-start-3">
+                          <span className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary @[36rem]/memory:col-start-3">
                             {tag}
                           </span>
                         )}
@@ -487,7 +491,11 @@ export function MemoryPanel({
     );
   };
   return (
-    <div ref={listRef} data-testid="memory-list" className="flex flex-auto flex-col">
+    <div
+      ref={listRef}
+      data-testid="memory-list"
+      className="@container/memory flex flex-auto flex-col"
+    >
       {project !== null && live && (
         <div className="mt-4">
           <h3 className={HEAD_CLS}>{t('项目说明')}</h3>
@@ -606,7 +614,7 @@ export function MemoryPanel({
         onClose={() => {
           if (updating.isPending) return;
           if (editing !== null && !editUnchanged) {
-            setDiscardConfirm(true);
+            setDiscardTarget('dialog');
             return;
           }
           setEditing(null);
@@ -789,17 +797,18 @@ export function MemoryPanel({
         open={dialogLayer === 'discard'}
         title={t('放弃未保存的修改？')}
         ariaLabel={t('放弃修改')}
-        onClose={() => setDiscardConfirm(false)}
+        onClose={() => setDiscardTarget(null)}
         footer={
           <AlertDialogActions
             cancelLabel={t('继续编辑')}
             confirmLabel={t('放弃修改')}
-            onCancel={() => setDiscardConfirm(false)}
+            onCancel={() => setDiscardTarget(null)}
             onConfirm={() => {
-              setDiscardConfirm(false);
+              const closeDialog = discardTarget === 'dialog';
+              setDiscardTarget(null);
               updating.reset();
               setEditing(null);
-              setOpenId(null);
+              if (closeDialog) setOpenId(null);
             }}
           />
         }

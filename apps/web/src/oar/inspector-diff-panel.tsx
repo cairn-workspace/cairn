@@ -336,7 +336,7 @@ function SplitCell({
       <div
         data-testid="oar-diff-split-cell"
         data-side={side}
-        className="min-h-5 bg-card sm:border-r sm:border-border sm:last:border-r-0"
+        className="min-h-5 bg-card @[36rem]/oar-diff:border-r @[36rem]/oar-diff:border-border @[36rem]/oar-diff:last:border-r-0"
       />
     );
   }
@@ -350,7 +350,7 @@ function SplitCell({
       data-side={side}
       data-kind={line.kind}
       className={cn(
-        'group flex min-w-0 items-start font-mono text-code leading-5 text-foreground sm:border-r sm:border-border sm:last:border-r-0',
+        'group flex min-w-0 items-start font-mono text-code leading-5 text-foreground @[36rem]/oar-diff:border-r @[36rem]/oar-diff:border-border @[36rem]/oar-diff:last:border-r-0',
         LINE_SKIN[line.kind],
       )}
     >
@@ -436,12 +436,12 @@ function SplitHunk({
           {hunk.header}
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2">
+      <div className="grid grid-cols-1 @[36rem]/oar-diff:grid-cols-2">
         {rows.map((row, index) => (
           <div
             key={index}
             data-testid="oar-diff-split-row"
-            className="grid grid-cols-2 sm:contents"
+            className="grid grid-cols-2 @[36rem]/oar-diff:contents"
           >
             <SplitCell
               side="left"
@@ -584,7 +584,7 @@ function OarInspectorDiffPanel({
       data-mode={mode}
       data-status={status}
       className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
+        '@container/oar-diff flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
         className,
       )}
     >
@@ -690,14 +690,14 @@ function OarInspectorDiffPanel({
       )}
 
       {status === 'ready' && files.length > 0 && (
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col @[40rem]/oar-diff:flex-row">
           <div
             role="listbox"
             aria-label={labels.title}
             data-testid="oar-diff-file-list"
             onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
             style={{ height: viewportHeight }}
-            className="flex-none overflow-y-auto border-b border-border sm:w-72 sm:border-b-0 sm:border-r"
+            className="max-h-48 flex-none overflow-y-auto border-b border-border @[40rem]/oar-diff:max-h-none @[40rem]/oar-diff:w-72 @[40rem]/oar-diff:border-b-0 @[40rem]/oar-diff:border-r"
           >
             <div style={{ height: topPad }} />
             {windowed.map((file) => {
