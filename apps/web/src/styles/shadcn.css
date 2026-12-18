@@ -461,7 +461,7 @@
   --pill-cap-edge:
     0 1px 3px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.22),
     inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
-  --desktop-window-glass: rgb(18 18 18 / 0.62);
+  --desktop-window-glass: rgb(18 18 18 / 0.68);
   --sheet-glass-bg: rgb(25 25 25 / 0.92);
 }
 
@@ -663,6 +663,6 @@
   --pill-cap-edge:
     0 1px 3px rgb(15 23 42 / 0.12), 0 0 0 0.5px rgb(15 23 42 / 0.08),
     inset 0 1px 0 rgb(255 255 255 / 1);
-  --desktop-window-glass: rgb(244 246 250 / 0.54);
+  --desktop-window-glass: rgb(245 247 251 / 0.72);
   --sheet-glass-bg: rgb(251 251 251 / 0.9);
 }
