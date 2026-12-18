@@ -438,6 +438,25 @@ describe('displayItemOfStreamRecord', () => {
 });
 
 describe('coalesceStreamDisplayItems', () => {
+  it("never shows a worker's HAND_BACK protocol lines, one line or several, streamed in chunks", () => {
+    const oneLine =
+      'HAND_BACK: 需要另一个仓库的权限 HAND_BACK_FOLLOW_UP: 在 billing 仓库加导出 HAND_BACK_SCOPE: whole';
+    const shown = (...chunks: string[]) =>
+      coalesceStreamDisplayItems(
+        chunks.map((text, i) => displayItemOfStreamRecord(record('assistant', { text }, i + 1))),
+      ).filter((item) => item.kind === 'assistant');
+    expect(shown(oneLine)).toEqual([]);
+    expect(shown('HAND_BACK: 需要另一个', '仓库的权限\nHAND_BACK_SCOPE: whole')).toEqual([]);
+    const multi = shown(
+      '登录已修好。\n',
+      'HAND_BACK: 账单导出属于 billing\nHAND_BACK_FOLLOW_UP: 加月度导出\nHAND_BACK_SCOPE: part',
+    );
+    expect(multi).toHaveLength(1);
+    expect(multi[0]).toMatchObject({ markdown: '登录已修好。', text: '登录已修好。' });
+    expect(shown('**HAND_BACK:** 理由 **HAND_BACK_SCOPE:** whole')).toEqual([]);
+    expect(shown('文档里写 HAND_BACK: 是协议行')[0]?.markdown).toBe('文档里写 HAND_BACK: 是协议行');
+  });
+
   it('shows a sent prompt once when the runtime echoes it back as a user message', () => {
     const input = '在当前工作目录新建文件 hello.txt\n完成后用 cat 验证。';
     const items = coalesceStreamDisplayItems(

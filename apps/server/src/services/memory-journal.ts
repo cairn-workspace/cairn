@@ -1,4 +1,4 @@
-import { redactSecrets, type StreamRecord } from '@cairn/shared';
+import { redactSecrets, type StreamRecord, stripWorkerHandBackLines } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session, todo } from '../db/schema.js';
@@ -25,14 +25,16 @@ function boundedBytes(text: string, maxBytes: number): string {
 }
 
 function assistantText(records: readonly StreamRecord[]): string {
-  return records
-    .filter((record) => record.kind === 'assistant')
-    .map((record) => {
-      const payload = record.payload as { text?: unknown };
-      return typeof payload.text === 'string' ? payload.text : '';
-    })
-    .join('')
-    .trim();
+  return stripWorkerHandBackLines(
+    records
+      .filter((record) => record.kind === 'assistant')
+      .map((record) => {
+        const payload = record.payload as { text?: unknown };
+        return typeof payload.text === 'string' ? payload.text : '';
+      })
+      .join('')
+      .trim(),
+  );
 }
 
 function failureText(records: readonly StreamRecord[]): string {

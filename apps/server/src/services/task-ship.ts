@@ -4,6 +4,7 @@ import {
   type OarWorkerShipSpec,
   type StreamRecord,
   shipClientMessageId,
+  stripWorkerHandBackLines,
   type TaskShip,
   type TaskShipConflictReason,
   taskShipSchema,
@@ -172,7 +173,7 @@ function latestAssistantTextForEpoch(records: readonly StreamRecord[], runEpoch:
       }
     }
   }
-  return chunks.join('').trim();
+  return stripWorkerHandBackLines(chunks.join('').trim());
 }
 
 function latestErrorTextForEpoch(records: readonly StreamRecord[], runEpoch: number): string {

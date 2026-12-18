@@ -14,6 +14,7 @@ import {
   ownerWordsOfWorkerPrompt,
   type Phase,
   type StreamRecord,
+  stripWorkerHandBackLines,
   systemInputSourceOf,
 } from '@cairn/shared';
 
@@ -1326,7 +1327,15 @@ export function coalesceStreamDisplayItems(
     }
   }
   flushPending();
-  return coalesced;
+  return coalesced.flatMap(withoutHandBackLines);
+}
+
+function withoutHandBackLines(item: OarStreamDisplayItem): OarStreamDisplayItem[] {
+  if (item.kind !== 'assistant' || !item.markdown.includes('HAND_BACK')) return [item];
+  const markdown = stripWorkerHandBackLines(item.markdown);
+  if (markdown === item.markdown) return [item];
+  if (markdown.trim() === '') return [];
+  return [{ ...item, markdown, text: stripWorkerHandBackLines(item.text) }];
 }
 
 /**
