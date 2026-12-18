@@ -123,6 +123,74 @@ describe('a finished task gives its workspace back', () => {
     expect(log.stdout.trim()).toBe('task work');
   }, 30_000);
 
+  test('a follow-up never drops a commit that exists only on the local task branch', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'local-only.txt'), 'unpushed work\n');
+    await ws.commitAll(first.cwd, 'local only', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+    expect(removed).toEqual([CONV_A]);
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(localTip);
+    expect(readFileSync(join(again.cwd, 'local-only.txt'), 'utf8')).toBe('unpushed work\n');
+  }, 30_000);
+
+  test('a local branch ahead of the published one is rebuilt from the local tip', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'one.txt'), '1\n');
+    await ws.commitAll(first.cwd, 'pushed', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+    writeFileSync(join(first.cwd, 'two.txt'), '2\n');
+    await ws.commitAll(first.cwd, 'local ahead', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(localTip);
+  }, 30_000);
+
+  test('a local branch that diverged from the published one parks the task and keeps both tips', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'base.txt'), 'b\n');
+    await ws.commitAll(first.cwd, 'base', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+    writeFileSync(join(first.cwd, 'local.txt'), 'l\n');
+    await ws.commitAll(first.cwd, 'local side', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+    const other = join(testTempDir('cairn-ws-other-'), 'other');
+    await runGit(['clone', '-b', first.branch, originDir, other]);
+    writeFileSync(join(other, 'remote.txt'), 'r\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'remote side'], { cwd: other, env: commitEnv(IDENTITY) });
+    await runGit(['push', 'origin', first.branch], { cwd: other });
+    const remoteTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    await expect(ws.prepare(prepareInput(CONV_A))).rejects.toThrow(
+      new RegExp(`${localTip}[\\s\\S]*${remoteTip}|${remoteTip}[\\s\\S]*${localTip}`),
+    );
+    expect(await gitPrim.resolveRef(first.baseRepoDir, `refs/heads/${first.branch}`)).toBe(
+      localTip,
+    );
+  }, 30_000);
+
   test('an uncommitted change keeps the workspace and says why', async () => {
     const dirty = await ws.prepare(prepareInput(CONV_A));
     mkdirSync(join(dirty.cwd, 'src'), { recursive: true });

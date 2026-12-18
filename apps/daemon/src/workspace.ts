@@ -433,13 +433,18 @@ export class WorkspaceManager implements WorktreeOps {
       await gitPrim.worktreePrune(baseRepoDir);
       const remoteHas = await gitPrim.hasRemoteBranch(baseRepoDir, branch);
       const localHas = await gitPrim.hasLocalBranch(baseRepoDir, branch);
-      if (localHas) await gitPrim.branchDelete(baseRepoDir, branch);
-      const base = remoteHas ? `origin/${branch}` : `origin/${defaultBranch}`;
       if (!(await gitPrim.hasRemoteBranch(baseRepoDir, defaultBranch)) && !remoteHas) {
         throw new Error(`remote has no base branch (origin/${defaultBranch} missing)`);
       }
+      const publishedRef = remoteHas ? `origin/${branch}` : `origin/${defaultBranch}`;
+      const keepLocalBranch =
+        localHas && (await this.localBranchHoldsUnpublishedWork(baseRepoDir, branch, publishedRef));
+      if (localHas && !keepLocalBranch) await gitPrim.branchDelete(baseRepoDir, branch);
+      const base = keepLocalBranch ? null : publishedRef;
       await gitPrim.worktreeAdd(baseRepoDir, branch, convDir, base);
-      this.logger.workspace(`Worktree added (${branch} from ${base})`);
+      this.logger.workspace(
+        `Worktree added (${branch} from ${base ?? `local ${branch}, ahead of ${publishedRef}`})`,
+      );
       const sourceDir = input.repoKind === 'local' ? cloneUrl : baseRepoDir;
       const includeFileDir = existsSync(join(convDir, '.worktreeinclude')) ? convDir : sourceDir;
       const copiedIncludeFiles = copyWorktreeIncludes({
@@ -893,6 +898,25 @@ export class WorkspaceManager implements WorktreeOps {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, SCRATCH_MARKER), `${sessionId}\n`);
     return dir;
+  }
+
+  /**
+   * True when the local task branch has commits the published ref lacks (keep it, never delete);
+   * false when it is equal to or behind the published ref. Diverged branches park the task.
+   */
+  private async localBranchHoldsUnpublishedWork(
+    baseRepoDir: string,
+    branch: string,
+    publishedRef: string,
+  ): Promise<boolean> {
+    const localTip = await gitPrim.resolveRef(baseRepoDir, `refs/heads/${branch}`);
+    const publishedTip = await gitPrim.resolveRef(baseRepoDir, publishedRef);
+    if (localTip === null || publishedTip === null || localTip === publishedTip) return false;
+    if (await gitPrim.isAncestor(baseRepoDir, localTip, publishedTip)) return false;
+    if (await gitPrim.isAncestor(baseRepoDir, publishedTip, localTip)) return true;
+    throw new Error(
+      `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with ${publishedRef} — the local task branch (${localTip}) and the published branch (${publishedTip}) both hold commits the other lacks; nothing was deleted. Reconcile ${branch} by hand, then retry the task.`,
+    );
   }
 
   async reclaimFinished(input: ReclaimFinishedInput): Promise<string[]> {
