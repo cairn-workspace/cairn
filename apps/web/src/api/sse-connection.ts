@@ -180,6 +180,9 @@ export function connect(
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let bizTimer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let resolveTimer: ReturnType<typeof setTimeout> | undefined;
+  let resolving = false;
+  let openGeneration = 0;
   let retryDelay = SSE_RETRY_BASE_MS;
   let lastFrameAt = 0;
   let replaceCurrent: (() => void) | null = null;
@@ -213,6 +216,7 @@ export function connect(
       return;
     }
     if (es === null) {
+      if (resolving && !forced) return;
       retryDelay = SSE_RETRY_BASE_MS;
       open();
       return;
@@ -230,24 +234,32 @@ export function connect(
 
   function open(): void {
     if (disposed) return;
+    const gen = ++openGeneration;
+    clearTimeout(resolveTimer);
+    resolveTimer = undefined;
+    resolving = false;
     const resolved = typeof path === 'function' ? path() : path;
     if (typeof resolved !== 'string') {
+      resolving = true;
       let settled = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
       const fail = () => {
-        if (settled || disposed) return;
+        if (settled || disposed || gen !== openGeneration) return;
         settled = true;
-        clearTimeout(timer);
+        resolving = false;
+        clearTimeout(resolveTimer);
+        resolveTimer = undefined;
         needsRecovery = true;
         options?.onConnectionChange?.(false);
         guards.onAttemptFailed?.();
         scheduleRetry();
       };
-      timer = setTimeout(fail, SSE_RESOLVE_TIMEOUT_MS);
+      resolveTimer = setTimeout(fail, SSE_RESOLVE_TIMEOUT_MS);
       void resolved.then((target) => {
-        if (settled) return;
+        if (settled || gen !== openGeneration) return;
         settled = true;
-        clearTimeout(timer);
+        resolving = false;
+        clearTimeout(resolveTimer);
+        resolveTimer = undefined;
         if (disposed) return;
         attach(target);
       }, fail);
@@ -258,6 +270,14 @@ export function connect(
 
   function attach(target: string | StreamTarget): void {
     if (disposed) return;
+    if (es !== null) {
+      const prev = es;
+      es = null;
+      replaceCurrent = null;
+      clearTimeout(watchdog);
+      clearTimeout(bizTimer);
+      prev.close();
+    }
     const defaultTransport: StreamTransport =
       typeof fetch === 'function' &&
       (typeof EventSource === 'undefined' || String(EventSource).includes('[native code]'))
@@ -401,6 +421,8 @@ export function connect(
 
   return () => {
     disposed = true;
+    openGeneration += 1;
+    resolving = false;
     stopWakeHint?.();
     recovery?.abort();
     recovery = undefined;
@@ -408,6 +430,8 @@ export function connect(
     clearTimeout(watchdog);
     clearTimeout(bizTimer);
     clearTimeout(retryTimer);
+    clearTimeout(resolveTimer);
+    resolveTimer = undefined;
     const source = es;
     es = null;
     source?.close();
