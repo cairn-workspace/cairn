@@ -142,7 +142,7 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     const machineWithIssues: MachineRowModel = {
       id: 'm-mb',
       kind: 'local',
-      name: 'MacBook',
+      displayName: 'MacBook', registeredName: 'MacBook',
       online: true,
       enabledRuntimes: ['claude'],
       syncHealth: {
@@ -157,7 +157,7 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     const healthyMachine: MachineRowModel = {
       id: 'm-mini',
       kind: 'remote',
-      name: 'Mac mini',
+      displayName: 'Mac mini', registeredName: 'Mac mini',
       online: true,
       enabledRuntimes: ['claude'],
       syncHealth: {

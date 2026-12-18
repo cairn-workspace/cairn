@@ -24,6 +24,7 @@ import { chiefMessage, machine, session, team, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { MachinePresenceFacet } from './events.js';
+import { machineRowDisplayName } from './machine-display.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
@@ -945,7 +946,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     writeCoordinatorAccountSwitchedNotice(ctx, {
       teamId,
       machineId: machineRow.id,
-      machineName: machineRow.name,
+      machineName: machineRowDisplayName(machineRow),
       vendor,
       fromLabel,
       toLabel,

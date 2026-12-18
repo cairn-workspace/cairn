@@ -486,7 +486,8 @@ function demoFixtureOf(): FixtureSet {
     {
       id: 'demo-machine-dev-mac',
       kind: 'local',
-      name: 'dev-mac',
+      displayName: 'dev-mac',
+      registeredName: 'dev-mac',
       online: true,
       enabledRuntimes: ['pi', 'claude-code'],
       chiefHost: true,
@@ -495,7 +496,8 @@ function demoFixtureOf(): FixtureSet {
     {
       id: 'demo-machine-build-box',
       kind: 'remote',
-      name: 'build-box',
+      displayName: 'build-box',
+      registeredName: 'build-box',
       online: true,
       enabledRuntimes: ['pi'],
       runningSteps: 1,

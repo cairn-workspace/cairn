@@ -40,8 +40,20 @@ export const boardMachinePicker: FixtureSet = {
     skills: [],
     mcpServers: [],
     machines: [
-      { id: MACHINE_ID, kind: 'local', name: MACHINE_NAME, online: true },
-      { id: 'mea-wsl-offline', kind: 'remote', name: 'mea-wsl', online: false },
+      {
+        id: MACHINE_ID,
+        kind: 'local',
+        displayName: MACHINE_NAME,
+        registeredName: MACHINE_NAME,
+        online: true,
+      },
+      {
+        id: 'mea-wsl-offline',
+        kind: 'remote',
+        displayName: 'mea-wsl',
+        registeredName: 'mea-wsl',
+        online: false,
+      },
     ],
     providerSources: [],
   },

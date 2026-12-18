@@ -59,7 +59,7 @@ describe('composer-area notices are one card above the composer', () => {
 
   test('an offline remote Runner states the fix in one sentence and puts the command on its own copyable line', () => {
     const remote = runnerStep(
-      [{ name: 'build-box', online: false, kind: 'remote' }],
+      [{ displayName: 'build-box', online: false, kind: 'remote' }],
       'cairn start',
       zh,
     );
@@ -70,8 +70,8 @@ describe('composer-area notices are one card above the composer', () => {
 
     const many = runnerStep(
       [
-        { name: 'build-box', online: false },
-        { name: 'studio-mac', online: false },
+        { displayName: 'build-box', online: false },
+        { displayName: 'studio-mac', online: false },
       ],
       'cairn start',
       zh,

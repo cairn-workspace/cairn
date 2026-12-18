@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { MachineIdentityContext, MachineName, machinePlatformLabel, type NamedMachine } from '../src/components/machine-label.js';
 
 function render(capabilities: NamedMachine['capabilities']): string {
-  return renderToStaticMarkup(createElement(MachineName, { machine: { name: 'runner', capabilities } }));
+  return renderToStaticMarkup(createElement(MachineName, { machine: { displayName: 'runner', capabilities } }));
 }
 
 describe('machine OS identity', () => {
@@ -56,20 +56,20 @@ describe('machine OS identity', () => {
   });
 
   test('duplicate-name suffixes survive the leading mark and plain-text names stay escaped', () => {
-    const machine: NamedMachine = { id: 'machine-one1234', name: 'Arch <runner>', capabilities: { osPlatform: 'linux' } };
-    const html = renderToStaticMarkup(createElement(MachineName, { machine, all: [machine, { id: 'other-5678', name: machine.name }] }));
+    const machine: NamedMachine = { id: 'machine-one1234', displayName: 'Arch <runner>', capabilities: { osPlatform: 'linux' } };
+    const html = renderToStaticMarkup(createElement(MachineName, { machine, all: [machine, { id: 'other-5678', displayName: machine.displayName }] }));
     expect(html).toContain('Arch &lt;runner&gt;');
     expect(html).toContain('#1234');
     expect(html).toContain('title="Linux"');
   });
 
   test('id-only references resolve current metadata, never guess by name or replace explicit metadata', () => {
-    const machines: NamedMachine[] = [{ id: 'arch-1', name: 'runner', capabilities: { osPlatform: 'linux', osDistribution: 'arch' } }];
+    const machines: NamedMachine[] = [{ id: 'arch-1', displayName: 'runner', capabilities: { osPlatform: 'linux', osDistribution: 'arch' } }];
     for (const [machine, expected] of [
-      [{ id: 'arch-1', name: 'previous-name' }, 'Arch Linux'],
-      [{ id: 'other-id', name: 'runner' }, null],
-      [{ name: 'runner' }, null],
-      [{ id: 'arch-1', name: 'runner', capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu' } }, 'Ubuntu'],
+      [{ id: 'arch-1', displayName: 'previous-name' }, 'Arch Linux'],
+      [{ id: 'other-id', displayName: 'runner' }, null],
+      [{ displayName: 'runner' }, null],
+      [{ id: 'arch-1', displayName: 'runner', capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu' } }, 'Ubuntu'],
     ] as const) {
       const html = renderToStaticMarkup(createElement(MachineIdentityContext.Provider, { value: machines, children: createElement(MachineName, { machine }) }));
       if (expected === null) expect(html).not.toContain('title=');

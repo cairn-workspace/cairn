@@ -11,10 +11,10 @@ import {
   RESEARCH_BEFORE_PLAN_SOURCE_KIND,
   RESEARCH_STUCK_SOURCE_KIND,
 } from '@cairn/shared';
+import type { MachineView } from '../api/machine-view.js';
 import { formatTokens } from '../api/mappers.js';
 import { glyphOf, isWaiting, type TaskEntry, type TasksView } from '../board/tasks-sections.js';
 import { threadHref } from '../board/thread-copy.js';
-import { machineDisplayName } from '../components/machine-display-name.js';
 import type { GlyphKind } from '../components/status-glyph.js';
 import type { TVars } from '../i18n/translate.js';
 
@@ -79,9 +79,9 @@ export type TrayMachineState =
   | { kind: 'offline'; lastSeenAt: number | null };
 
 export type TrayMachine = Pick<
-  MachineRecord,
+  MachineView,
   | 'id'
-  | 'name'
+  | 'displayName'
   | 'kind'
   | 'online'
   | 'lastSeenAt'
@@ -250,7 +250,7 @@ function machineGroup(machine: TrayMachine, now: number): TrayGroup {
   }
   return {
     key: `machine:${machine.id}`,
-    label: machineDisplayName(machine),
+    label: machine.displayName,
     literal: true,
     os: machine.capabilities,
     meta: machineMeta(machine),

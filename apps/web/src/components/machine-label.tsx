@@ -27,10 +27,6 @@ import {
 } from 'simple-icons';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 
-import { machineDisplayName } from './machine-display-name.js';
-
-export { machineDisplayName };
-
 const SUFFIX_LENGTH = 4;
 const NON_ALPHANUMERIC = /[^a-z0-9]/gi;
 
@@ -136,9 +132,8 @@ export function machineSecondary(
   all: readonly NamedMachine[],
 ): string | null {
   if (machine.id == null) return null;
-  const name = machineDisplayName(machine);
   const twins = all.filter(
-    (other) => other.id !== machine.id && machineDisplayName(other) === name,
+    (other) => other.id !== machine.id && other.displayName === machine.displayName,
   );
   if (twins.length === 0) return null;
   return `#${machine.id.replace(NON_ALPHANUMERIC, '').slice(-SUFFIX_LENGTH)}`;
@@ -148,7 +143,7 @@ export function useMachineNameOf(): (id: string | null | undefined, recorded: st
   const machines = useContext(MachineIdentityContext);
   return (id, recorded) => {
     const known = id == null ? undefined : machines.find((row) => row.id === id);
-    return machineDisplayName(known ?? { name: recorded });
+    return known?.displayName ?? recorded;
   };
 }
 
@@ -163,7 +158,7 @@ export function MachineName({
   showIcon?: boolean;
   compact?: boolean;
 }) {
-  const name = useMachineNameOf()(machine.id, machine.name);
+  const name = useMachineNameOf()(machine.id, machine.displayName);
   const secondary = machineSecondary(machine, all);
   return (
     <span

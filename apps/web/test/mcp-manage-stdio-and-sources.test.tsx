@@ -15,7 +15,7 @@ const mockCheckMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockCreateMutate = vi.fn();
 const mockProjects: Array<{ id: string; name: string; archivedAt: number | null }> = [];
-const mockMachines: Array<{ id: string; name: string; online: boolean; kind: 'local' | 'attached' }> = [];
+const mockMachines: Array<{ id: string; displayName: string; online: boolean; kind: 'local' | 'attached' }> = [];
 const mockSkills: SkillRecord[] = [];
 const mockSkillDetails = new Map<
   string,
@@ -325,9 +325,9 @@ function setInputValue(input: ElementNode | undefined, value: string): void {
 describe('ManageConnectorDialog stdio management', () => {
   it('never renders blank URL input or 地址 label for stdio connectors, and displays command/args/envKeys/machineAvailability', () => {
     mockMachines.push(
-      { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
-      { id: 'm-macbook', name: 'xmonsMac-3574.local', online: true, kind: 'local' },
-      { id: 'm-studio', name: 'Mac-Studio.local', online: false, kind: 'attached' },
+      { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
+      { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
+      { id: 'm-studio', displayName: 'Mac-Studio.local', online: false, kind: 'attached' },
     );
 
     const { container } = mountManageDialog(makeConnector());
@@ -359,8 +359,8 @@ describe('ManageConnectorDialog stdio management', () => {
 
   it('submits stdio command/args/scope/projectId/machineIds/env to patchMcpConnector only when edited', () => {
     mockMachines.push(
-      { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
-      { id: 'm-macbook', name: 'xmonsMac-3574.local', online: true, kind: 'local' },
+      { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
+      { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
     );
     mockProjects.push(
       { id: 'proj-arch', name: 'Archived', archivedAt: 1700000000000 },
@@ -412,7 +412,7 @@ describe('ManageConnectorDialog stdio management', () => {
   it('omits env from patch payload when env inputs are left blank, and clears machineIds to null when unchecked', () => {
     mockMachines.push({
       id: 'm-macbook',
-      name: 'xmonsMac-3574.local',
+      displayName: 'xmonsMac-3574.local',
       online: true,
       kind: 'local',
     });

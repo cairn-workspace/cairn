@@ -1197,7 +1197,7 @@ export function BoardSidebar({
                 search={plain}
                 trigger={
                   <SidebarTip
-                    label={activePlace !== null ? activePlace.name : t('切换执行机')}
+                    label={activePlace !== null ? activePlace.displayName : t('切换执行机')}
                     side="bottom"
                     disabled={inDrawer}
                   >

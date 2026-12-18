@@ -12,11 +12,11 @@ import {
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { machineDisplayName } from '../components/machine-display-name.js';
 import type { FixtureSet } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
+import type { MachineView } from './machine-view.js';
 import { useLiveData } from './provider.js';
 import { serverAccountsKey, serverAccountsQuery } from './settings-queries.js';
 import { ACCOUNT_LOGIN_KEY } from './team-stream-cache.js';
@@ -144,12 +144,12 @@ export const oarSessionQuery = (sessionId: string | null) => ({
   staleTime: 30_000,
 });
 
-export function hostOfMachine(machine: MachineRecord): AccountHost | null {
+export function hostOfMachine(machine: MachineView): AccountHost | null {
   const accounts = machine.capabilities?.accounts;
   if (accounts === undefined) return null;
   return {
     id: machine.id,
-    name: machineDisplayName(machine),
+    name: machine.displayName,
     kind: machine.kind,
     online: machine.online,
     lastSeenAt: machine.lastSeenAt ?? null,
@@ -205,7 +205,7 @@ function fixtureBaseHosts(fixture: FixtureSet): {
     return [
       {
         id: m.id ?? `fixture-m-${idx}`,
-        name: machineDisplayName(m),
+        name: m.displayName,
         kind: m.kind ?? 'remote',
         online: m.online ?? true,
         lastSeenAt: m.lastSeenAt ?? null,

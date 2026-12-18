@@ -1,3 +1,4 @@
+import { toMachineView } from '../src/api/machine-view.js';
 import {
   type DesktopTrayState,
   type NativeTrayItem,
@@ -373,7 +374,7 @@ test('legacy cap uses the available battery budget without dropping additional r
 
 test('tray groups and native headers use the Computers display name', () => {
   const base = { id: 'one', name: 'host', kind: 'remote', online: true, running: [], queued: [], strain: [], capabilities: { hostname: 'host', computerName: 'My Mac' } } as unknown as TrayMachine;
-  const machines = [base, { ...base, id: 'two' }, { ...base, id: 'three', name: 'Custom' }, { ...base, id: 'four', capabilities: null }];
+  const machines = [base, { ...base, id: 'two' }, { ...base, id: 'three', name: 'Custom' }, { ...base, id: 'four', capabilities: null }].map((row) => toMachineView(row as never));
   const grouped = trayGroups({ questions: [], entries: [] }, machines, NOW);
   expect(grouped.map((group) => [group.key, group.label])).toEqual([['machine:one', 'My Mac'], ['machine:two', 'My Mac'], ['machine:three', 'Custom'], ['machine:four', 'host']]);
   const menu = model('zh', { groups: grouped });

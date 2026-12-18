@@ -3,7 +3,7 @@ import { createContext } from 'react';
 
 export interface NamedMachine {
   id?: string | null;
-  name: string;
+  displayName: string;
   capabilities?: Pick<
     MachineCapabilities,
     'osPlatform' | 'osDistribution' | 'arch' | 'computerName' | 'hostname'

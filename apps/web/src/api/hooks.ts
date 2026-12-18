@@ -89,6 +89,7 @@ import {
   globalInstructionsQueryKey,
   useGlobalInstructionsMutations,
 } from './global-instructions-hooks.js';
+import { type MachineView, toMachineView } from './machine-view.js';
 import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
@@ -418,8 +419,14 @@ export const useAutomationRuns = (scheduleId: string | null, enabled: boolean) =
     enabled: enabled && scheduleId !== null,
   });
 
-export function registeredMachines(machines: MachineRecord[]): MachineRecord[] {
+export function registeredMachines<T extends Parameters<typeof isRegisteredMachine>[0]>(
+  machines: readonly T[],
+): T[] {
   return machines.filter(isRegisteredMachine);
+}
+
+function registeredMachineViews(machines: MachineRecord[]): MachineView[] {
+  return registeredMachines(machines).map(toMachineView);
 }
 
 export const machinesQuery = (teamId: string | undefined) => ({
@@ -433,7 +440,7 @@ export const useMachines = (teamId: string | undefined, enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     ...machinesQuery(teamId),
-    select: registeredMachines,
+    select: registeredMachineViews,
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
   });
 };

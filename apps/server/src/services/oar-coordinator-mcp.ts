@@ -86,6 +86,7 @@ import {
   sanitizeDisplayMachineName,
 } from './coordinator-tool-summary.js';
 import { type ConversationStreamHub, TeamStreamHub } from './events.js';
+import { machineRowDisplayName } from './machine-display.js';
 import {
   callMachineTool,
   coordinatorMachineToolName,
@@ -1272,13 +1273,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
 
   const machineNameOf = (id: string | null | undefined): string | null => {
     if (!id) return null;
-    return (
-      deps.db
-        .select({ name: machine.name })
-        .from(machine)
-        .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
-        .get()?.name ?? null
-    );
+    const row = deps.db
+      .select({ name: machine.name, capabilities: machine.capabilities })
+      .from(machine)
+      .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
+      .get();
+    return row === undefined ? null : machineRowDisplayName(row);
   };
 
   const turnDispatches: { turnId: string | null; calls: Map<string, Promise<unknown>> } = {

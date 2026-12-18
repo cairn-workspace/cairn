@@ -31,7 +31,7 @@ import { FilterPicker, type PickOption } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { ICON_BTN } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
-import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
+import { MachineIcon } from '../components/machine-label.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
   SettingsNav,
@@ -108,7 +108,7 @@ function LocalProjectMachineRow({
       : []),
     ...machinesQ.data.map((row) => ({
       value: row.id,
-      label: machineDisplayName(row),
+      label: row.displayName,
       icon: <MachineIcon machine={row} className="size-4 flex-none" />,
     })),
   ];

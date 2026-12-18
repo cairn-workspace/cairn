@@ -90,7 +90,7 @@ export function MachinesPage() {
             <div data-testid="machine-list" className="flex min-w-0 flex-col">
               {machines.map((machine) => (
                 <MachineRowView
-                  key={machine.id ?? machine.name}
+                  key={machine.id ?? machine.registeredName}
                   machine={machine}
                   machines={machines}
                   isDefault={machine.id != null && machine.id === defaultMachineId}

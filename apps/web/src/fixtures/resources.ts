@@ -102,7 +102,8 @@ export const RESOURCES: ResourcesContent = {
     {
       id: MACHINE_ID,
       kind: 'local',
-      name: MACHINE_NAME,
+      displayName: MACHINE_NAME,
+      registeredName: MACHINE_NAME,
       hostname: MACHINE_NAME,
       online: true,
       enabledRuntimes: ['pi'],
@@ -111,7 +112,8 @@ export const RESOURCES: ResourcesContent = {
     {
       id: MACHINE_REMOTE_ID,
       kind: 'remote',
-      name: MACHINE_REMOTE_NAME,
+      displayName: MACHINE_REMOTE_NAME,
+      registeredName: MACHINE_REMOTE_NAME,
       hostname: 'mea-workstation',
       online: true,
       enabledRuntimes: ['pi', 'claude-code'],
@@ -223,7 +225,8 @@ export const machinesMasterDetail: FixtureSet = {
       {
         id: 'md-omarchy',
         kind: 'local',
-        name: 'omarchy',
+        displayName: 'omarchy',
+        registeredName: 'omarchy',
         online: true,
         enabledRuntimes: ['pi', 'claude-code'],
         chiefHost: true,
@@ -267,7 +270,8 @@ export const machinesMasterDetail: FixtureSet = {
       {
         id: 'md-build-box',
         kind: 'remote',
-        name: 'build-box',
+        displayName: 'build-box',
+        registeredName: 'build-box',
         online: true,
         enabledRuntimes: ['pi', 'claude-code'],
         runningSteps: 0,
@@ -288,7 +292,8 @@ export const machinesMasterDetail: FixtureSet = {
       {
         id: 'md-old-laptop',
         kind: 'remote',
-        name: 'old-laptop',
+        displayName: 'old-laptop',
+        registeredName: 'old-laptop',
         online: false,
         lastSeenAt: Date.now() - 12 * 60_000,
         enabledRuntimes: ['pi'],
@@ -308,7 +313,8 @@ export const machinesDuplicateNames: FixtureSet = {
       {
         id: 'md-build-box-b7q2',
         kind: 'remote',
-        name: 'build-box',
+        displayName: 'build-box',
+        registeredName: 'build-box',
         online: false,
         lastSeenAt: Date.now() - 3 * 60 * 60_000,
         enabledRuntimes: ['pi'],
@@ -332,7 +338,8 @@ export const providersFleet: FixtureSet = {
       {
         id: 'fleet-mac',
         kind: 'local',
-        name: MACHINE_NAME,
+        displayName: MACHINE_NAME,
+        registeredName: MACHINE_NAME,
         online: true,
         enabledRuntimes: ['pi', 'claude-code'],
         capabilities: { mcpServers: [], skills: [], executor: 'host', osPlatform: 'darwin' },
@@ -340,7 +347,8 @@ export const providersFleet: FixtureSet = {
       {
         id: 'fleet-box',
         kind: 'remote',
-        name: 'build-box',
+        displayName: 'build-box',
+        registeredName: 'build-box',
         online: true,
         enabledRuntimes: ['pi', 'claude-code'],
         capabilities: { mcpServers: [], skills: [], executor: 'host', osPlatform: 'linux' },
@@ -348,7 +356,8 @@ export const providersFleet: FixtureSet = {
       {
         id: 'fleet-box-orb',
         kind: 'remote',
-        name: 'build-box-orb',
+        displayName: 'build-box-orb',
+        registeredName: 'build-box-orb',
         online: true,
         enabledRuntimes: ['claude-code'],
         capabilities: { mcpServers: [], skills: [], executor: 'host', osPlatform: 'linux' },
@@ -356,14 +365,16 @@ export const providersFleet: FixtureSet = {
       {
         id: 'fleet-old',
         kind: 'remote',
-        name: 'old-laptop',
+        displayName: 'old-laptop',
+        registeredName: 'old-laptop',
         online: false,
         enabledRuntimes: ['pi', 'claude-code'],
       },
       {
         id: 'fleet-new',
         kind: 'remote',
-        name: 'new-box',
+        displayName: 'new-box',
+        registeredName: 'new-box',
         online: true,
         enabledRuntimes: ['pi'],
       },
@@ -605,7 +616,8 @@ function ownMac(
   return {
     id,
     kind: 'local',
-    name,
+    displayName: name,
+    registeredName: name,
     online: true,
     enabledRuntimes: ['pi'],
     runningSteps: 0,
@@ -657,7 +669,8 @@ export const runnersOrder: FixtureSet = {
       {
         id: 'ro-local',
         kind: 'local',
-        name: 'studio-mac.local',
+        displayName: 'studio-mac.local',
+        registeredName: 'studio-mac.local',
         hostname: 'studio-mac.local',
         online: true,
         enabledRuntimes: ['pi', 'claude-code'],
@@ -666,7 +679,8 @@ export const runnersOrder: FixtureSet = {
       {
         id: 'ro-offline-mac',
         kind: 'remote',
-        name: 'travel-mac',
+        displayName: 'travel-mac',
+        registeredName: 'travel-mac',
         hostname: 'travel-mac.local',
         online: false,
         enabledRuntimes: ['pi'],
@@ -675,7 +689,8 @@ export const runnersOrder: FixtureSet = {
       {
         id: 'ro-mini',
         kind: 'remote',
-        name: 'mac-mini',
+        displayName: 'mac-mini',
+        registeredName: 'mac-mini',
         hostname: 'mac-mini.local',
         online: true,
         isDefault: true,
@@ -685,7 +700,8 @@ export const runnersOrder: FixtureSet = {
       {
         id: 'ro-linux',
         kind: 'remote',
-        name: 'build-linux',
+        displayName: 'build-linux',
+        registeredName: 'build-linux',
         hostname: 'build-linux',
         online: true,
         enabledRuntimes: ['pi'],
@@ -694,7 +710,8 @@ export const runnersOrder: FixtureSet = {
       {
         id: 'ro-offline',
         kind: 'remote',
-        name: 'old-laptop',
+        displayName: 'old-laptop',
+        registeredName: 'old-laptop',
         online: false,
         enabledRuntimes: ['pi'],
         capabilities: { mcpServers: [], skills: [], osPlatform: 'linux' },

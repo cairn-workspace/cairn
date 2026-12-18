@@ -180,7 +180,7 @@ describe('useDesktopTraySync', () => {
     harness.machines = [
       {
         id: 'm1',
-        name: 'Mac mini',
+        displayName: 'Mac mini',
         kind: 'remote',
         online: true,
         lastSeenAt: NOW - 5_000,

@@ -39,6 +39,7 @@ export interface SecretBox {
 
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { assertSafeStdioCommand } from './mcp-paste-parser.js';
 import { openConnectorHeaders, openStdioEnv } from './mcp-servers.js';
 import { gitBlobSha, skillContentHash } from './skill-source-store.js';
@@ -811,11 +812,15 @@ function ingestGlobalInstructionsReport(
     return;
   }
 
+  const machineRow = db
+    .select({ name: machine.name, capabilities: machine.capabilities })
+    .from(machine)
+    .where(eq(machine.id, machineRef.id))
+    .get();
   const machineName =
-    machineRef.name ??
-    db.select({ name: machine.name }).from(machine).where(eq(machine.id, machineRef.id)).get()
-      ?.name ??
-    machineRef.id;
+    machineRow === undefined
+      ? (machineRef.name ?? machineRef.id)
+      : machineRowDisplayName(machineRow);
   const existing = giRow.conflicts.find((c) => c.machineId === machineRef.id);
   const stableId =
     existing &&

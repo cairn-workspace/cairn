@@ -13,6 +13,7 @@ import { nowMs } from '../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
 import { requiredGithubPushRepoForStep } from './dispatch-eligibility.js';
 import { projectOfTodo } from './git.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { targetUnavailable, type WorkerStepFacts } from './machine-routing.js';
 import { effectiveModel } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
@@ -252,7 +253,7 @@ function nextContent(
     (todos.every((row) => row.state !== 'waiting') || now - backAt >= RUNNER_OFFLINE_NOTICE_MS);
   return {
     ...current,
-    machineName: runner.name,
+    machineName: machineRowDisplayName(runner),
     todos,
     backAt,
     recoveredAt: settled ? now : null,
@@ -316,7 +317,7 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
       {
         kind: RUNNER_OFFLINE_KIND,
         machineId,
-        machineName: runner.name,
+        machineName: machineRowDisplayName(runner),
         lastSeenAt,
         todos: [],
         backAt: null,

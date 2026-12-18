@@ -44,6 +44,7 @@ import { PlainEditor } from '../overlay/plain-editor.js';
 import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
+import { envPillLabel } from './env-pill-label.js';
 import { modelNameOf, needsModelSource, optionOf } from './model-pane-data.js';
 
 export const TOOL_BTN_CLS =
@@ -453,18 +454,7 @@ export const ComposerSurface = memo(function ComposerSurface({
               className="hidden min-w-0 max-w-52 flex-none items-center gap-1.5 truncate rounded-full bg-(--hover-1) px-2 py-0.5 text-caption text-content-secondary @[28rem]/composer:inline-flex"
             >
               {envModelName !== null && <EnvMark aria-hidden className="size-3.5 flex-none" />}
-              <span className="min-w-0 truncate">
-                {[
-                  envModelName,
-                  onlineMachines[0] !== undefined
-                    ? onlineMachines.length === 1
-                      ? onlineMachines[0].name
-                      : `${onlineMachines[0].name} +${onlineMachines.length - 1}`
-                    : null,
-                ]
-                  .filter((part): part is string => part !== null)
-                  .join(' · ')}
-              </span>
+              <span className="min-w-0 truncate">{envPillLabel(envModelName, onlineMachines)}</span>
             </span>
           )}
           {!narrow && showMeter && (

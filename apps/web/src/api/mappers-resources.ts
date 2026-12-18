@@ -16,6 +16,7 @@ import type {
   SkillRow,
 } from '../fixtures/records.js';
 import type { MachineProvider } from './claude-accounts.js';
+import type { MachineView } from './machine-view.js';
 
 export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
   return rows.map((r) => ({
@@ -55,7 +56,7 @@ export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
 }
 
 export function mapMachines(
-  rows: (MachineRecord & { providers?: MachineProvider[] })[],
+  rows: (MachineView & { providers?: MachineProvider[] })[],
 ): MachineRow[] {
   const local = rows.filter((m) => m.kind === 'local');
   const attached = rows.filter((m) => m.kind !== 'local');
@@ -64,7 +65,8 @@ export function mapMachines(
     return {
       id: m.id,
       kind: m.kind,
-      name: m.name,
+      displayName: m.displayName,
+      registeredName: m.registeredName,
       ...(m.hostname !== undefined ? { hostname: m.hostname } : {}),
       online: m.online,
       ...(m.lastSeenAt !== undefined ? { lastSeenAt: m.lastSeenAt } : {}),

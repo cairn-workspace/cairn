@@ -310,7 +310,8 @@ export interface McpRow {
 export interface MachineRow {
   id?: string;
   kind?: 'local' | 'remote';
-  name: string;
+  displayName: string;
+  registeredName: string;
   hostname?: string;
   online?: boolean;
   lastSeenAt?: number | null;

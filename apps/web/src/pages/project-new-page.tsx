@@ -35,7 +35,7 @@ import { FilterPicker } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { noteCreatedHere } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
+import { MachineIcon } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuRadioItem } from '../components/menu-keys.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -679,7 +679,7 @@ export function ProjectNewPage() {
               <FilterPicker
                 options={availableMachines.map((machine) => ({
                   value: machine.id,
-                  label: machineDisplayName(machine),
+                  label: machine.displayName,
                   icon: <MachineIcon machine={machine} className="size-4 flex-none" />,
                 }))}
                 value={localMachineId}

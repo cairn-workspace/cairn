@@ -10,7 +10,7 @@ import { MachineIdentityContext } from '../src/components/machine-identity-conte
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
-const machine = (id: string, name: string) => ({ id, name, capabilities: null });
+const machine = (id: string, name: string) => ({ id, name, displayName: name, capabilities: null });
 
 const MACHINES = [machine('m1', 'MacBook'), machine('m2', 'Mac mini')];
 

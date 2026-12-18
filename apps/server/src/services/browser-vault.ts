@@ -25,6 +25,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { announceQuestion } from './chief-questions.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { isPersonDecider } from './person-decider.js';
 
 export interface ComputerThread {
@@ -404,11 +405,11 @@ export function prepareBrowserSecretDispatch(
   const now = input.now ?? nowMs();
   const threadOrigin = lastBrowserOriginForThread(deps.db, input.thread);
   const host = deps.db
-    .select({ id: machine.id, name: machine.name })
+    .select({ id: machine.id, name: machine.name, capabilities: machine.capabilities })
     .from(machine)
     .where(eq(machine.id, input.machineId))
     .get();
-  const machineName = host?.name ?? input.machineId;
+  const machineName = host === undefined ? input.machineId : machineRowDisplayName(host);
   const locale = localeOfTeam(deps.db);
   const grants: PlannedBrowserSecretGrant[] = [];
 

@@ -66,7 +66,7 @@ test('running rows fill only what the waiting rows leave of the cap', () => {
 const MIN = 60_000;
 const machine = (extra: Partial<TrayMachine>): TrayMachine => ({
   id: 'm1',
-  name: 'xmon 的 MacBook Pro',
+  displayName: 'xmon 的 MacBook Pro',
   kind: 'remote',
   online: true,
   running: [],
@@ -122,8 +122,8 @@ test('a computer groups its tasks: stalled first, then running oldest first, the
           { threadId: 'full', title: 'full', projectId: 'p', reason: 'waiting', retryAt: null },
         ],
       }),
-      machine({ id: 'idle', name: 'idle', running: [] }),
-      machine({ id: 'off', name: 'off', online: false, running: [thread('ghost', now)] }),
+      machine({ id: 'idle', displayName: 'idle', running: [] }),
+      machine({ id: 'off', displayName: 'off', online: false, running: [thread('ghost', now)] }),
     ],
     now,
   );

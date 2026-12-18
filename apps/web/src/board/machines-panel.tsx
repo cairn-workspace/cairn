@@ -20,7 +20,7 @@ import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
-import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
+import { MachineIcon } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
@@ -434,7 +434,7 @@ export function nextComputerSelectParams(
   return next;
 }
 
-const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
+const keyOf = (machine: MachineRow) => machine.id ?? machine.registeredName;
 
 // The runner on the computer this page is open on, as the server matches it; fixtures put it on the local runner.
 // `pending` holds while the first answer is on its way, so the tab does not draw one runner and then jump to another.
@@ -639,7 +639,7 @@ function RunnerRow({
   const { t } = useI18n();
   const online = machine.online === true;
   const seen = machine.lastSeenAt ?? 0;
-  const name = machineDisplayName(machine);
+  const name = machine.displayName;
   const osPlatform = machine.capabilities?.osPlatform ?? 'unknown';
   return (
     <button
@@ -866,7 +866,7 @@ function ComputersTabContent({
       map.set(target.id, {
         computer: target,
         machine,
-        name: machineDisplayName(machine),
+        name: machine.displayName,
       });
     }
     return map;
@@ -972,7 +972,7 @@ function ComputersTabContent({
   const body = (() => {
     if (selected === null) return null;
     const key = keyOf(selected);
-    const name = machineDisplayName(selected);
+    const name = selected.displayName;
     const fixture = screens?.[key];
     const isHere = hereKey === key;
     // The Coordinator's browser, when it is open on this runner and the runner is online: the frame can show it.

@@ -45,6 +45,7 @@ import type { GithubWriteToken } from '../lib/github-token.js';
 import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import { machineRowDisplayName } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   type OarStreamTailSummary,
@@ -555,7 +556,7 @@ function inProgressOarStatusOf(
     on: 'machine',
     retryAt: null,
     ...(machineRow !== undefined
-      ? { waitingFor: { machineId: machineRow.id, name: machineRow.name } }
+      ? { waitingFor: { machineId: machineRow.id, name: machineRowDisplayName(machineRow) } }
       : {}),
   });
   if (sessionRow.status === 'rate_limited') {

@@ -1,3 +1,4 @@
+import { toMachineView } from '../src/api/machine-view.js';
 import {
   CHIEF_NOTICE_KIND,
   CHIEF_TURN_ERROR_KIND,
@@ -103,7 +104,8 @@ describe('compaction dividers, labels, machine CLI versions, and usage cost', ()
       enabledRuntimes: ['pi'],
       ...patch,
     });
-    const rows = mapMachines([
+    const rows = mapMachines(
+      [
       makeMachine({
         id: 'm-direct',
         latestCliVersion: '0.4.2',
@@ -114,7 +116,7 @@ describe('compaction dividers, labels, machine CLI versions, and usage cost', ()
         capabilities: { mcpServers: [], skills: [], runnerReleaseVersion: '0.3.9' },
       }),
       makeMachine({ id: 'm-none' }),
-    ]);
+    ].map(toMachineView));
     expect(rows.find((r) => r.id === 'm-direct')?.cliVersion).toBe('0.4.2');
     expect(rows.find((r) => r.id === 'm-cap')?.cliVersion).toBe('0.3.9');
     expect(rows.find((r) => r.id === 'm-none')?.cliVersion).toBeUndefined();

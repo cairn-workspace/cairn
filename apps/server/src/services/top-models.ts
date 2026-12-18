@@ -12,6 +12,7 @@ import type { Db } from '../db/client.js';
 import { machine, provider, teamTopModels } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { getModelLiveness } from './model-liveness.js';
 import { getModelSources } from './providers.js';
 import { providerRefusal } from './routing-rules.js';
@@ -172,13 +173,15 @@ function resolveMachineFilterId(db: Db, teamId: string, rawMachine?: string): st
   const trimmed = rawMachine?.trim();
   if (!trimmed) return undefined;
   const rows = db
-    .select({ id: machine.id, name: machine.name })
+    .select({ id: machine.id, name: machine.name, capabilities: machine.capabilities })
     .from(machine)
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all();
   const byId = rows.find((r) => r.id === trimmed);
   if (byId) return byId.id;
-  const byName = rows.find((r) => r.name.toLowerCase() === trimmed.toLowerCase());
+  const byName =
+    rows.find((r) => r.name.toLowerCase() === trimmed.toLowerCase()) ??
+    rows.find((r) => machineRowDisplayName(r).toLowerCase() === trimmed.toLowerCase());
   return byName?.id ?? trimmed;
 }
 

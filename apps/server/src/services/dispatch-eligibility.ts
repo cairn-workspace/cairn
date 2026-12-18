@@ -36,6 +36,7 @@ import type { Db } from '../db/client.js';
 import { machine, type project, provider, session, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
 import { githubRepoOfProject } from './git.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
 export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
@@ -433,14 +434,14 @@ export function homeMachineRejectReason(
 ): string | null {
   const runtime = stepRuntimeFor(agentRow.provider);
   if (!machineRuntimeClaimable(machineRow, runtime)) {
-    return runtimeMissingReason(machineRow.name, runtime);
+    return runtimeMissingReason(machineRowDisplayName(machineRow), runtime);
   }
   if (runtime === 'claude-code' && agentRow.modelId != null && agentRow.modelId !== '') {
     const report = machineRow.claudeCodeReport;
     const catalogEntry = catalog?.find((m) => m.id === agentRow.modelId);
     if (catalogEntry !== undefined && catalogEntry.liveness === 'dead') {
       return t('http.dispatch.model_delisted', {
-        name: machineRow.name,
+        name: machineRowDisplayName(machineRow),
         model: agentRow.modelId,
       });
     }
@@ -449,13 +450,13 @@ export function homeMachineRejectReason(
     }
     if (report == null) {
       return t('http.dispatch.models_unreported', {
-        name: machineRow.name,
+        name: machineRowDisplayName(machineRow),
         model: agentRow.modelId,
       });
     }
     if (!report.installed || !report.models.some((m) => m.id === agentRow.modelId)) {
       return t('http.dispatch.model_not_configured', {
-        name: machineRow.name,
+        name: machineRowDisplayName(machineRow),
         model: agentRow.modelId,
       });
     }

@@ -6,6 +6,7 @@ import { t } from '../lib/ui.js';
 import { existingProjectChannelThread, pickedProjectOf, sendChiefMessage } from './chief.js';
 import { isCorrectionTask } from './correction.js';
 import type { ConversationStreamHub } from './events.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { CORRECTION_PROMPT } from './merge-gate/correction.js';
 import { assertProjectWritable } from './project-writable.js';
 import { getTodo, type TodoDeps } from './todos.js';
@@ -27,14 +28,20 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
       ? existingProjectChannelThread(deps, record.teamId, record.projectId)
       : null;
   const pinnedMachineId = record.routeOverride?.machineId;
-  const pinnedMachineName =
-    pinnedMachineId !== undefined
-      ? (deps.db
-          .select({ name: machine.name })
+  const pinnedMachineRow =
+    pinnedMachineId === undefined
+      ? undefined
+      : deps.db
+          .select({ name: machine.name, capabilities: machine.capabilities })
           .from(machine)
           .where(and(eq(machine.id, pinnedMachineId), eq(machine.teamId, record.teamId)))
-          .get()?.name ?? pinnedMachineId)
-      : undefined;
+          .get();
+  const pinnedMachineName =
+    pinnedMachineId === undefined
+      ? undefined
+      : pinnedMachineRow === undefined
+        ? pinnedMachineId
+        : machineRowDisplayName(pinnedMachineRow);
   const pinnedModelOverride = record.routeOverride?.model;
   const pinnedModel =
     pinnedModelOverride !== undefined

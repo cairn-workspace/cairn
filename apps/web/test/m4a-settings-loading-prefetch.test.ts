@@ -1,3 +1,4 @@
+import { toMachineView } from '../src/api/machine-view.js';
 import type { MachineRecord, ProviderRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, createElement, type ReactNode, StrictMode, useEffect } from 'react';
@@ -207,7 +208,7 @@ describe('M4a F17: non-blocking ProvidersSection and zero /app home server/accou
         client,
         teamId,
         createElement(PlaceMenu, {
-          machines: [runner],
+          machines: [toMachineView(runner)],
           search: '',
           trigger: createElement('button', { type: 'button' }, 'Places'),
         }),

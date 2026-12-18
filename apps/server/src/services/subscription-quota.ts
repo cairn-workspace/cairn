@@ -12,6 +12,7 @@ import type { Db } from '../db/client.js';
 import { chiefThread, chiefTurnUsage, machine, provider } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { hasProviderUsageEndpoint, readProviderUsage } from './provider-usage.js';
 
 const LEGACY_PROVIDER_KINDS: Readonly<Record<string, string>> = { codex: CODEX_PROVIDER_ID };
@@ -146,7 +147,7 @@ function runnerSubscriptionQuota(
         : {}),
       state: account.state,
       machineId: row.id,
-      machineName: row.name,
+      machineName: machineRowDisplayName(row),
     },
     windows,
     balances: [],

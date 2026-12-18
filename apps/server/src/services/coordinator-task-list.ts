@@ -9,6 +9,7 @@ import type { Db } from '../db/client.js';
 import { machine, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { safeTaskLink } from './chief/helpers.js';
+import { machineRowDisplayName } from './machine-display.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -155,6 +156,7 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
   return db
     .select({
       name: machine.name,
+      capabilities: machine.capabilities,
       online: machine.online,
       kind: machine.kind,
       lastSeenAt: machine.lastSeenAt,
@@ -163,7 +165,7 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all()
     .filter((row) => isRegisteredMachine(row))
-    .map((row) => ({ name: row.name, online: row.online === true }))
+    .map((row) => ({ name: machineRowDisplayName(row), online: row.online === true }))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
@@ -207,7 +209,7 @@ export async function listCoordinatorTasks(
         machineId: session.machineId,
         updatedAt: session.updatedAt,
       },
-      machine: { name: machine.name, online: machine.online },
+      machine: { name: machine.name, capabilities: machine.capabilities, online: machine.online },
     })
     .from(todo)
     .leftJoin(project, eq(project.id, todo.projectId))
@@ -252,7 +254,13 @@ export async function listCoordinatorTasks(
   for (const { row, section, lastActivity } of page) {
     const host =
       row.machine !== null && row.machine.name !== null
-        ? { name: row.machine.name, online: row.machine.online === true }
+        ? {
+            name: machineRowDisplayName({
+              name: row.machine.name,
+              capabilities: row.machine.capabilities,
+            }),
+            online: row.machine.online === true,
+          }
         : null;
     const sessionId = row.session?.id ?? null;
     const error =

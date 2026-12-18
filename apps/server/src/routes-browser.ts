@@ -16,6 +16,7 @@ import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
 import { readAgentBrowserActivity } from './services/agent-browser-computer.js';
 import { browserScreensOf } from './services/browser-screen.js';
+import { machineRowDisplayName } from './services/machine-display.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
 
@@ -50,7 +51,7 @@ export function createBrowserRoutes(ctx: AppContext) {
         handoffReason: row.handoffReason,
         machine: {
           id: machineRow.id,
-          name: machineRow.name,
+          name: machineRowDisplayName(machineRow),
           online: machineRow.online,
           capabilities: machineRow.capabilities,
         },

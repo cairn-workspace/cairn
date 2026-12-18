@@ -292,7 +292,8 @@ function readmeFixture(copy: Copy): FixtureSet {
         {
           id: 'readme-studio',
           kind: 'remote',
-          name: 'studio-linux',
+          displayName: 'studio-linux',
+          registeredName: 'studio-linux',
           online: true,
           chiefHost: true,
           runningSteps: 1,
@@ -300,7 +301,8 @@ function readmeFixture(copy: Copy): FixtureSet {
         {
           id: 'readme-laptop',
           kind: 'local',
-          name: 'MacBook Air',
+          displayName: 'MacBook Air',
+          registeredName: 'MacBook Air',
           online: true,
           runningSteps: 0,
         },

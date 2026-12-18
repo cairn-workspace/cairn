@@ -7,7 +7,6 @@ import { useChief, useMachines, useProviders } from '../api/hooks.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
-import { machineDisplayName } from '../components/machine-display-name.js';
 import type { NamedMachine } from '../components/machine-identity-context.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -90,7 +89,7 @@ export function runnerStep(
   }
   if (offline.length === 1 && only.kind === 'local') {
     return {
-      title: t('{name} 离线', { name: machineDisplayName(only) }),
+      title: t('{name} 离线', { name: only.displayName }),
       why: t('Cairn 会在这台电脑唤醒后自动重连。'),
       command: null,
       reconnect: true,
@@ -100,9 +99,9 @@ export function runnerStep(
   }
   if (offline.length === 1) {
     return {
-      title: t('{name} 离线', { name: machineDisplayName(only) }),
+      title: t('{name} 离线', { name: only.displayName }),
       why: t('{name} 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。', {
-        name: machineDisplayName(only),
+        name: only.displayName,
       }),
       command,
       reconnect: false,

@@ -167,7 +167,7 @@ describe('desktop shell descriptor & capability negotiation', () => {
 describe('runnerStep without browser fallback', () => {
   it('treats an offline local machine as reconnectable without falling back to cairn start', () => {
     const step = runnerStep(
-      [{ name: 'studioMac', online: false, kind: 'local' }],
+      [{ displayName: 'studioMac', online: false, kind: 'local' }],
       'cairn start',
       zh,
     );
@@ -179,7 +179,7 @@ describe('runnerStep without browser fallback', () => {
 
   it('keeps the CLI restart hint when a remote machine is offline', () => {
     const step = runnerStep(
-      [{ name: 'build-box', online: false, kind: 'remote' }],
+      [{ displayName: 'build-box', online: false, kind: 'remote' }],
       'cairn start',
       en,
     );

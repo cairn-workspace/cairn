@@ -1,4 +1,5 @@
-import type { AccountVendor, MachineRecord, ModelSourceRuntime } from '@cairn/shared';
+import type { AccountVendor, ModelSourceRuntime } from '@cairn/shared';
+import type { MachineView } from './machine-view.js';
 
 export type { AccountVendor };
 
@@ -16,8 +17,8 @@ export interface MachineProvider {
 }
 
 export type MachineWithProviders = Pick<
-  MachineRecord,
-  'id' | 'name' | 'online' | 'capabilities'
+  MachineView,
+  'id' | 'displayName' | 'online' | 'capabilities'
 > & {
   enabledRuntimes: readonly string[];
   providers?: MachineProvider[];

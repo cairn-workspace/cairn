@@ -480,7 +480,7 @@ function MentionChip({ seg }: { seg: DocSegment }) {
   return (
     <span className={mentionChipClass(seg.mentionKind)}>
       {seg.mentionKind === 'machine' ? (
-        <MachineName machine={{ id: seg.mentionId, name: label }} compact />
+        <MachineName machine={{ id: seg.mentionId, displayName: label }} compact />
       ) : (
         label
       )}

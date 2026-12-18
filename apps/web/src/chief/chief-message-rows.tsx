@@ -28,6 +28,7 @@ import { Link, useLocation } from 'react-router';
 import { activityLabel, activityStore } from '../api/activity.js';
 import { machinesQuery, registeredMachines } from '../api/hooks.js';
 import { liveTextStore } from '../api/live-thinking.js';
+import { toMachineView } from '../api/machine-view.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
@@ -51,7 +52,7 @@ import {
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useTypingToReplyMorph } from '../components/continuity-motion.js';
-import { MachineName, machineDisplayName, useMachineNameOf } from '../components/machine-label.js';
+import { MachineName, useMachineNameOf } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
@@ -669,7 +670,7 @@ function useResolvedTurnMachines(ids: readonly string[] | undefined): string | u
     const resolved = ids
       .flatMap((id) => {
         const found = machines.find((m) => m.id === id);
-        return found === undefined ? [] : [machineDisplayName(found)];
+        return found === undefined ? [] : [toMachineView(found).displayName];
       })
       .join(' → ');
     return resolved === '' ? undefined : resolved;
@@ -725,7 +726,7 @@ function NoteStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'no
         {item.machineName && (
           <>
             <span className="underline decoration-current/40 underline-offset-3">
-              <MachineName machine={{ name: item.machineName }} compact />
+              <MachineName machine={{ displayName: item.machineName }} compact />
             </span>
             {t(' 上')}
           </>

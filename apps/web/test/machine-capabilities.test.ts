@@ -11,7 +11,7 @@ const navigate = (ready: boolean): MachineTool => ({
 
 const machine = (patch: Partial<MachineRow> = {}, machineTools?: MachineTool[]): MachineRow => ({
   id: 'm1',
-  name: 'omarchy',
+  displayName: 'omarchy', registeredName: 'omarchy',
   online: true,
   capabilities: { mcpServers: [], skills: [], ...(machineTools ? { machineTools } : {}) },
   ...patch,

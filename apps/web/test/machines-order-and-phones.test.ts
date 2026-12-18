@@ -6,7 +6,7 @@ function row(id: string, patch: Partial<MachineRow> = {}): MachineRow {
   return {
     id,
     kind: 'remote',
-    name: id,
+    displayName: id, registeredName: id,
     online: true,
     ...patch,
   };

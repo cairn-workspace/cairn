@@ -328,7 +328,7 @@ export function useMentionGroups(): MentionGroups {
       })),
       machine: (machinesQ.data ?? []).map((m) => ({
         id: m.id,
-        label: m.name,
+        label: m.displayName,
         subtitle: machineSecondary(m, machinesQ.data ?? []) ?? undefined,
         capabilities: m.capabilities ?? undefined,
       })),

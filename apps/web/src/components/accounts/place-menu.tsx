@@ -1,12 +1,11 @@
-import type { MachineRecord } from '@cairn/shared';
 import { ChevronLeft, ChevronRight, Laptop, Plus, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
+import type { MachineView } from '../../api/machine-view.js';
 import { hostOfMachine, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { settingsHref } from '../../settings/settings-href.js';
-import { machineDisplayName } from '../machine-display-name.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +20,7 @@ import { hostNeedsYou } from './account-vendors.js';
 
 const ROW_CLS = 'h-auto min-h-11 cursor-pointer items-center gap-3 py-1.5';
 
-function HostGlyph({ kind }: { kind: MachineRecord['kind'] }) {
+function HostGlyph({ kind }: { kind: MachineView['kind'] }) {
   return kind === 'local' ? (
     <Laptop className="size-4 flex-none text-content-secondary" />
   ) : (
@@ -47,7 +46,7 @@ export function PlaceMenu({
   search,
   trigger,
 }: {
-  machines: MachineRecord[];
+  machines: MachineView[];
   /** The page's own search params, kept when the menu opens Settings › 执行机. */
   search: string;
   trigger: ReactNode;
@@ -98,13 +97,8 @@ export function PlaceMenu({
                 host === null ? (
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-ui leading-4.5 font-medium text-foreground">
-                      {machineDisplayName(machine)}
+                      {machine.displayName}
                     </span>
-                    {machine.hostname && (
-                      <span className="truncate text-caption leading-4 text-content-secondary">
-                        {machine.hostname}
-                      </span>
-                    )}
                   </span>
                 ) : (
                   <HostRowLabel host={host} now={now} />

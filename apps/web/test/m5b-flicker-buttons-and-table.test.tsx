@@ -1,3 +1,5 @@
+import { toMachineView } from '../src/api/machine-view.js';
+import { mapMachines } from '../src/api/mappers-resources.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { MachineRecord } from '@cairn/shared';
@@ -882,7 +884,7 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
               initialEntries: ['/app?pane=machines'],
               children: createElement(TooltipProvider, {
                 children: createElement(ComputersTab, {
-                  machines: [machine],
+                  machines: mapMachines([toMachineView(machine)]),
                   query: {
                     isPending: false,
                     isError: false,
@@ -927,7 +929,7 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
                 initialEntries: ['/app?pane=tasks'],
                 children: createElement(TooltipProvider, {
                   children: createElement(ComputersTab, {
-                    machines: [machine],
+                    machines: mapMachines([toMachineView(machine)]),
                     query: {
                       isPending: false,
                       isError: false,

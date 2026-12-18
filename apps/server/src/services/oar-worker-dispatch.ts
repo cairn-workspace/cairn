@@ -65,6 +65,7 @@ import {
 } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
+import { machineRowDisplayName } from './machine-display.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
@@ -437,7 +438,10 @@ type RunnerRow = Pick<typeof machine.$inferSelect, 'name' | 'capabilities'>;
 
 function runnerOutOfWindowError(runners: readonly RunnerRow[]): HttpError {
   const reported = runners
-    .map((row) => `"${row.name}" (runner protocol ${runnerProtocolOf(row.capabilities)})`)
+    .map(
+      (row) =>
+        `"${machineRowDisplayName(row)}" (runner protocol ${runnerProtocolOf(row.capabilities)})`,
+    )
     .join(', ');
   return new HttpError(
     409,
@@ -597,7 +601,7 @@ function runnerLowDiskMessage(
     (typeof disk.floorMb === 'number' && disk.floorMb > 0 && disk.freeMb < disk.floorMb);
   if (!belowFloor) return null;
   const freeGb = (Math.max(0, disk.freeMb) / 1024).toFixed(1);
-  return `${runner.name} 磁盘只剩 ${freeGb} GB`;
+  return `${machineRowDisplayName(runner)} 磁盘只剩 ${freeGb} GB`;
 }
 
 function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
@@ -608,14 +612,14 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
   const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
   if (matrix !== undefined) {
     if (matrix.operations.abort === 'unsupported') {
-      return `Runner "${runner.name}" does not support abort for runtime ${runtime}.`;
+      return `Runner "${machineRowDisplayName(runner)}" does not support abort for runtime ${runtime}.`;
     }
     if (
       matrix.operations.open === 'unsupported' ||
       matrix.operations.prompt === 'unsupported' ||
       matrix.operations.stream === 'unsupported'
     ) {
-      return `Runner "${runner.name}" does not support runtime ${runtime}.`;
+      return `Runner "${machineRowDisplayName(runner)}" does not support runtime ${runtime}.`;
     }
   }
   const invEntry = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
@@ -625,16 +629,16 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
       invEntry.installState === 'unsupported' ||
       invEntry.installState === 'failed')
   ) {
-    return `Runner "${runner.name}" does not have ${runtime} installed.`;
+    return `Runner "${machineRowDisplayName(runner)}" does not have ${runtime} installed.`;
   }
   if (runtime === 'claude' && runner.claudeCodeReport?.installed === false) {
-    return `Runner "${runner.name}" does not have claude installed.`;
+    return `Runner "${machineRowDisplayName(runner)}" does not have claude installed.`;
   }
   if (runtime === 'devin' && runner.capabilities?.devin?.installed === false) {
-    return `Runner "${runner.name}" does not have devin installed.`;
+    return `Runner "${machineRowDisplayName(runner)}" does not have devin installed.`;
   }
   if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
-    return `Runner "${runner.name}" does not have antigravity installed.`;
+    return `Runner "${machineRowDisplayName(runner)}" does not have antigravity installed.`;
   }
   if (
     runtime === 'acp' &&
@@ -642,7 +646,7 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
     runner.capabilities.acp.agents.length > 0 &&
     runner.capabilities.acp.agents.every((a) => a.status === 'unavailable')
   ) {
-    return `Runner "${runner.name}" has no available acp agent.`;
+    return `Runner "${machineRowDisplayName(runner)}" has no available acp agent.`;
   }
   return null;
 }
@@ -729,7 +733,7 @@ function tryWorkerDispatchRunner(
     if (missing.length > 0) {
       throw new HttpError(
         409,
-        `Runner "${runner.name}" is missing required capabilities: ${missing.join(', ')}.`,
+        `Runner "${machineRowDisplayName(runner)}" is missing required capabilities: ${missing.join(', ')}.`,
         'capability_mismatch',
       );
     }
@@ -741,7 +745,7 @@ function tryWorkerDispatchRunner(
       const label = vendorDisplayName(account.vendor);
       throw new HttpError(
         409,
-        `Runner "${runner.name}" has ${label} paused. Resume ${label} on "${runner.name}" before retrying.`,
+        `Runner "${machineRowDisplayName(runner)}" has ${label} paused. Resume ${label} on "${machineRowDisplayName(runner)}" before retrying.`,
         'runner-account-paused',
         { vendor: account.vendor },
       );
@@ -750,7 +754,7 @@ function tryWorkerDispatchRunner(
       const label = vendorDisplayName(account.vendor);
       throw new HttpError(
         409,
-        `Runner "${runner.name}" is not signed in to ${label}. Ask the owner to sign in to ${label} on "${runner.name}" before retrying.`,
+        `Runner "${machineRowDisplayName(runner)}" is not signed in to ${label}. Ask the owner to sign in to ${label} on "${machineRowDisplayName(runner)}" before retrying.`,
         'no-signed-in-runner',
         { vendor: account.vendor },
       );

@@ -25,7 +25,7 @@ const DAY = 24 * HOUR;
 export const PROVIDER_MACHINES: MachineWithProviders[] = [
   {
     id: MACHINE_REMOTE_ID,
-    name: MACHINE_REMOTE_NAME,
+    displayName: MACHINE_REMOTE_NAME,
     online: true,
     enabledRuntimes: ['pi', 'claude-code'],
     providers: [
@@ -60,7 +60,7 @@ export const PROVIDER_MACHINES: MachineWithProviders[] = [
   },
   {
     id: MACHINE_ID,
-    name: MACHINE_NAME,
+    displayName: MACHINE_NAME,
     online: false,
     enabledRuntimes: ['pi'],
     providers: [
@@ -253,7 +253,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
       {
         id: 'm-tw-dev',
         kind: 'local',
-        name: 'tw-dev',
+        displayName: 'tw-dev',
+        registeredName: 'tw-dev',
         hostname: 'tw-dev',
         online: true,
         isDefault: true,
@@ -453,7 +454,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
       {
         id: 'm-mac-mini',
         kind: 'remote',
-        name: 'Mac mini',
+        displayName: 'Mac mini',
+        registeredName: 'Mac mini',
         hostname: 'mac-mini',
         online: true,
         enabledRuntimes: ['pi', 'claude-code', 'antigravity', 'codex'],

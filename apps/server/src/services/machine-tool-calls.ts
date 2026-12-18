@@ -11,6 +11,7 @@ import {
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine } from '../db/schema.js';
+import { machineRowDisplayName } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 
 type MachineToolHub = Pick<
@@ -87,7 +88,7 @@ export function machineToolMounts(db: Pick<Db, 'select'>, teamId: string): Machi
       }
       mount.machines.push({
         id: row.id,
-        name: row.name,
+        name: machineRowDisplayName(row),
         online: row.online,
         ready: tool.ready,
         ...(tool.unavailableReason !== undefined
@@ -124,7 +125,10 @@ export function resolveMachineToolMachine(
     .all();
   return (
     rows.find((candidate) => candidate.id === wanted) ??
-    rows.find((candidate) => candidate.name.toLowerCase() === wanted.toLowerCase())
+    rows.find((candidate) => candidate.name.toLowerCase() === wanted.toLowerCase()) ??
+    rows.find(
+      (candidate) => machineRowDisplayName(candidate).toLowerCase() === wanted.toLowerCase(),
+    )
   );
 }
 
