@@ -908,14 +908,14 @@ export async function connectOarMachineRunner(
   };
 
   let runnerDisposeStarted = false;
-  const activeShipsBySession = new Map<string, Promise<ActiveWorkspaceShipContext>>();
-  const registerActiveShip = (sessionId: string, cwd: string, spec: OarWorkerShipSpec): void => {
-    activeShipsBySession.set(
-      sessionId,
-      listRemoteHeadRefs(cwd)
-        .catch(() => new Map<string, string>())
-        .then((beforeRefs) => ({ spec, beforeRefs, startedAt: Date.now() })),
-    );
+  const activeShipsBySession = new Map<string, ActiveWorkspaceShipContext>();
+  const registerActiveShip = async (
+    sessionId: string,
+    cwd: string,
+    spec: OarWorkerShipSpec,
+  ): Promise<void> => {
+    const beforeRefs = await listRemoteHeadRefs(cwd).catch(() => new Map<string, string>());
+    activeShipsBySession.set(sessionId, { spec, beforeRefs, startedAt: Date.now() });
   };
   const disposedWorkerResult = {
     status: 'failed' as const,
@@ -990,9 +990,8 @@ export async function connectOarMachineRunner(
       if (landing === null) {
         throw new Error('git receipt requires a repo workspace');
       }
-      const pendingShipPromise = activeShipsBySession.get(event.sessionId);
+      const activeShip = activeShipsBySession.get(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
-      const activeShip = pendingShipPromise !== undefined ? await pendingShipPromise : undefined;
       const receipt = await workspaceGitReceipt({
         cwd: landing.cwd,
         branch: landing.branch,
@@ -1085,7 +1084,10 @@ export async function connectOarMachineRunner(
             return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
           }
           if (event.ship !== undefined) {
-            registerActiveShip(event.sessionId, prepared.cwd, event.ship);
+            await registerActiveShip(event.sessionId, prepared.cwd, event.ship);
+            if (runnerDisposeStarted) {
+              return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+            }
           }
           const workspaceNote = [
             `[Workspace] Your task worktree is at ${prepared.cwd} (branch ${prepared.branch}).`,

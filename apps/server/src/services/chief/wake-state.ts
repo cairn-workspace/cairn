@@ -2,7 +2,12 @@ import type { GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
-import { type DeliveryFact, deliveryFact } from './delivery-fact.js';
+import {
+  baseBranchOf,
+  type DeliveryFact,
+  deliveryFact,
+  shipLandedOnBase,
+} from './delivery-fact.js';
 
 type WakeStateKind = 'headline-chief' | 'headline-worker' | 'delivery' | 'closing';
 
@@ -78,7 +83,8 @@ function currentDelivery(
     ship,
     receipt: data.receipt,
     hasChanges: row.hasChanges,
-    unmergedAfterShip: row.phase === 'waiting_merge' && ship?.state === 'shipped',
+    unmergedAfterShip:
+      row.phase === 'waiting_merge' && shipLandedOnBase(ship, baseBranchOf(db, row.projectId)),
   });
   const suffix = fact.noChange
     ? `（buildId=${sessionId ?? ''}；不要声称已修改代码、已提交或已合并）`
