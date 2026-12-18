@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { accountDirFor } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
-  accountDirFor,
   RUNNER_ACCOUNT_VENDORS,
   RunnerAccountsManager,
 } from '../src/runtime/oar/runner-accounts.js';

@@ -328,6 +328,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly cwd: string;
   readonly model?: string;
   readonly env?: Readonly<Record<string, string | null>>;
+  readonly accountEnv?: Readonly<Record<string, string>>;
   readonly appendSystemPrompt?: string;
   readonly mcpServers?: readonly McpServer[];
   readonly keepaliveTtlMs?: number;
@@ -500,8 +501,15 @@ export async function openCoordinatorOarSession(
   const baseOptions: SessionOptions = {
     ...sanitized,
     ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
-    ...(typeof turnLockFile === 'string'
-      ? { env: { ...(sanitized.env ?? {}), [CAIRN_TURN_LOCK_ENV]: turnLockFile } }
+    ...(typeof turnLockFile === 'string' ||
+    (opts.accountEnv !== undefined && Object.keys(opts.accountEnv).length > 0)
+      ? {
+          env: {
+            ...(sanitized.env ?? {}),
+            ...(opts.accountEnv ?? {}),
+            ...(typeof turnLockFile === 'string' ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
+          },
+        }
       : {}),
   };
 

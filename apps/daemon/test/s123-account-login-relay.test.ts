@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation, LoginResult, ProviderLoginInteraction } from '@botiverse/oar';
+import { accountDirFor } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { accountDirFor, RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

@@ -222,6 +222,76 @@ export function resolveNextRunnerVendorAccount(
   return null;
 }
 
+export function retireRunnerAccountOnQuota(
+  ctx: Pick<AppContext, 'db' | 'hub'> & {
+    machineHub: Pick<AppContext['machineHub'], 'sendToMachine'>;
+  },
+  input: {
+    machineRow: MachineRow;
+    caps: MachineCapabilities | null | undefined;
+    vendor: AccountVendor;
+    fromAccountId: string;
+    nextAccount: MachineAccountEntry | null;
+    resetsAt: number | null;
+    now: number;
+  },
+): boolean {
+  const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
+  const cooldownUntil = now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
+  const limitedUntil = resetsAt !== null && resetsAt > now ? resetsAt : cooldownUntil;
+  ctx.machineHub.sendToMachine(machineRow.id, {
+    type: 'machine.account.patch',
+    vendor,
+    accountId: fromAccountId,
+    limitedUntil,
+    cooldownUntil,
+  });
+  if (nextAccount !== null) {
+    const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
+      type: 'machine.account.set_active',
+      vendor,
+      accountId: nextAccount.id,
+    });
+    if (!setSent) return false;
+  }
+
+  const existingVendor = caps?.accounts?.[vendor];
+  if (caps !== undefined && caps !== null && existingVendor !== undefined) {
+    const updatedCaps: MachineCapabilities = {
+      ...caps,
+      accounts: {
+        ...caps.accounts,
+        [vendor]: {
+          ...existingVendor,
+          activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
+          accounts: existingVendor.accounts.map((acc) =>
+            acc.id === fromAccountId
+              ? {
+                  ...acc,
+                  state: 'limited' as const,
+                  limitedUntil,
+                  cooldownUntil,
+                }
+              : acc,
+          ),
+        },
+      },
+    };
+    ctx.db
+      .update(machine)
+      .set({ capabilities: updatedCaps })
+      .where(eq(machine.id, machineRow.id))
+      .run();
+    ctx.hub.publish(machineRow.teamId, () => ({
+      type: 'machine_presence',
+      machineId: machineRow.id,
+      online: machineRow.online,
+      facets: ['accounts'] satisfies MachinePresenceFacet[],
+    }));
+  }
+  return true;
+}
+
 function sessionProjectId(
   ctx: Pick<AppContext, 'db'>,
   row: Pick<SessionRow, 'id' | 'teamId'>,
@@ -401,8 +471,8 @@ function publishTeamAccountSwitchEvent(
   }));
 }
 
-function writeCoordinatorAccountSwitchedNotice(
-  ctx: AppContext,
+export function writeCoordinatorAccountSwitchedNotice(
+  ctx: Pick<AppContext, 'db' | 'hub' | 'user'>,
   input: {
     teamId: string;
     machineId: string;
@@ -740,60 +810,18 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  const cooldownUntil = now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
-  const limitedUntil =
-    pending.resetsAt !== null && pending.resetsAt > now ? pending.resetsAt : cooldownUntil;
-
   // 5. Put old account into 5h cooldown + limited, and activate the new account on runner and server.
-  ctx.machineHub.sendToMachine(machineRow.id, {
-    type: 'machine.account.patch',
+  const retired = retireRunnerAccountOnQuota(ctx, {
+    machineRow,
+    caps,
     vendor,
-    accountId: fromAccountId,
-    limitedUntil,
-    cooldownUntil,
+    fromAccountId,
+    nextAccount,
+    resetsAt: pending.resetsAt,
+    now,
   });
-  const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
-    type: 'machine.account.set_active',
-    vendor,
-    accountId: nextAccount.id,
-  });
-  if (!setSent) {
+  if (!retired) {
     return abortOrBlock('blocked', 'no-account');
-  }
-
-  const existingVendor = caps?.accounts?.[vendor];
-  if (caps !== undefined && caps !== null && existingVendor !== undefined) {
-    const updatedCaps: MachineCapabilities = {
-      ...caps,
-      accounts: {
-        ...caps.accounts,
-        [vendor]: {
-          ...existingVendor,
-          activeAccountId: nextAccount.id,
-          accounts: existingVendor.accounts.map((acc) =>
-            acc.id === fromAccountId
-              ? {
-                  ...acc,
-                  state: 'limited' as const,
-                  limitedUntil,
-                  cooldownUntil,
-                }
-              : acc,
-          ),
-        },
-      },
-    };
-    ctx.db
-      .update(machine)
-      .set({ capabilities: updatedCaps })
-      .where(eq(machine.id, machineRow.id))
-      .run();
-    ctx.hub.publish(teamId, () => ({
-      type: 'machine_presence',
-      machineId: machineRow.id,
-      online: machineRow.online,
-      facets: ['accounts'] satisfies MachinePresenceFacet[],
-    }));
   }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).
