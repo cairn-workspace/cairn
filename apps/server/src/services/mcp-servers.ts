@@ -550,9 +550,7 @@ export function createMcpConnector(
     target = { url: body.url, headers: body.headers ?? {} };
   }
   assertSlugFree(deps, teamId, body.slug);
-  if (new URL(target.url).protocol === 'http:') {
-    assertAllowedMcpConnectorUrl(target.url);
-  }
+  assertAllowedMcpConnectorUrl(target.url);
   deps.db
     .insert(mcpConnector)
     .values({
@@ -664,7 +662,7 @@ export function updateMcpConnector(
       target = { url, headers: patch.headers ?? openHeaders(deps, row) };
     }
   }
-  if (target !== null && new URL(target.url).protocol === 'http:') {
+  if (target !== null) {
     assertAllowedMcpConnectorUrl(target.url);
   }
   const resolvedScope =
