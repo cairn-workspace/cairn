@@ -101,6 +101,37 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(codebuddy?.models?.some((m) => m.id === 'hy4flash-free')).toBe(true);
   });
 
+  it('normalizes ACP effort aliases so a level set is not silently dropped', async () => {
+    const entry = await probeManagedRuntime('codebuddy', {
+      includeModels: true,
+      forceRefresh: true,
+      timeoutMs: 5_000,
+      runtimes: {
+        codebuddy: {
+          installation: async () => ({
+            kind: 'available' as const,
+            via: 'executable' as const,
+            command: '/home/linuxbrew/.linuxbrew/bin/codebuddy',
+            version: '2.190.0',
+          }),
+          authStatus: async () => ({ kind: 'logged_in' as const }),
+          listModels: async () => ({
+            kind: 'ok' as const,
+            models: [
+              { id: 'with-none', displayName: 'With none', effortLevels: ['none', 'high'] },
+              { id: 'only-none', displayName: 'Only none', effortLevels: ['none'] },
+            ],
+          }),
+        } as never,
+      },
+    });
+    expect(entry.models?.find((m) => m.id === 'with-none')?.thinkingLevels).toEqual([
+      'off',
+      'high',
+    ]);
+    expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingLevels).toEqual(['off']);
+  });
+
   it('appends Linuxbrew and macOS Homebrew bin directories to minimal systemd PATH', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin',

@@ -86,28 +86,36 @@ describe('frequently used model rows', () => {
     expect(singleHtml).not.toContain('data-testid="frequent-model-drag-grip"');
   });
 
-  test('a CodeBuddy Hy4 model without reported effort still renders a thinking selector', () => {
-    const codebuddy: ModelSource[] = [
+  test('a model reported by two sources borrows effort levels from the one that declares them', () => {
+    // Same model: a configured pi provider omits capability, the OAR harness
+    // reports low/high/max. The frequent-model row must not show a dead "—".
+    const shared: ModelSource[] = [
       {
-        runtime: 'codebuddy',
+        runtime: 'pi',
+        provider: 'opencode-go',
         installed: true,
         hostname: 'mac',
         machineId: 'm1',
-        models: [{ id: 'hy4flash-free', name: 'Hy4 flash' }],
+        models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }],
+      },
+      {
+        runtime: 'opencode',
+        installed: true,
+        hostname: 'mac',
+        machineId: 'm1',
+        models: [
+          {
+            id: 'opencode-go/deepseek-v4.1-flash',
+            name: 'DeepSeek V4.1 Flash',
+            thinkingLevels: ['low', 'high', 'max'],
+          },
+        ],
       },
     ];
-    const html = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'en',
-        children: createElement(FrequentModelsCard, {
-          models: [{ provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null }],
-          options: toModelOptions(codebuddy),
-          onChange: () => {},
-        }),
-      }),
+    const option = toModelOptions(shared).find(
+      (o) => o.provider === 'opencode-go' && o.modelId === 'deepseek-v4.1-flash',
     );
-    expect(html).toContain('aria-label="Hy4 flash thinking level"');
-    expect(html).toContain('data-slot="select-trigger"');
+    expect(option?.thinkingLevels).toEqual(['low', 'high', 'max']);
   });
 
   test('a selector whose only level is the default it resolves to is not rendered', () => {

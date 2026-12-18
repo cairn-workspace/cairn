@@ -62,7 +62,9 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     expect(cb?.models.some((m) => m.id === 'hy4flash-free')).toBe(true);
   });
 
-  it('infers thinking levels for OAR models whose harness reports none, keeping reported levels', () => {
+  it('keeps vendor-declared effort levels verbatim and never fabricates them for undecided models', () => {
+    // Live probe (codebuddy 2.190.0 listModels): hy4flash declares ["high"];
+    // hy4flash-free declares no effortLevels at all.
     const { db, teamId } = seedTeamAndMachine([
       {
         runtime: 'codebuddy',
@@ -72,7 +74,7 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
         authState: 'logged_in',
         models: [
           { id: 'hy4flash-free', name: 'Hy4 flash free' },
-          { id: 'hy4flash', name: 'Hy4 flash', thinkingLevels: ['low', 'medium'] },
+          { id: 'hy4flash', name: 'Hy4 flash', thinkingLevels: ['high'] },
         ],
         probedAt: Date.now(),
       },
@@ -82,9 +84,8 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     const cb = envelope.sources.find((s) => s.runtime === 'codebuddy');
     const free = cb?.models.find((m) => m.id === 'hy4flash-free');
     const paid = cb?.models.find((m) => m.id === 'hy4flash');
-    expect(free?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high']);
-    expect(free?.thinkingDefault).toBe('high');
-    expect(paid?.thinkingLevels).toEqual(['low', 'medium']);
+    expect(free?.thinkingLevels).toBeUndefined();
+    expect(paid?.thinkingLevels).toEqual(['high']);
   });
 
   it('machineRuntimeAvailable checks capabilities.runtimes for catalog OAR harnesses', () => {

@@ -17,7 +17,6 @@ import {
   OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRuntimeInventoryEntry,
-  oarInferredThinking,
   orderByKeys,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -337,17 +336,12 @@ export function listCatalogOarHarnessSources(
       if (entry.installState !== 'available' && (entry.models?.length ?? 0) === 0) continue;
       const reportedModels =
         harness.id === 'claude' ? canonicalClaudeModels(entry.models ?? []) : (entry.models ?? []);
-      const models: ModelSourceModel[] = reportedModels.map((m) => {
-        const base: ModelSourceModel = {
-          id: m.id,
-          name: m.name !== '' ? m.name : m.id,
-          liveness: getModelLiveness(teamId, harness.id, m.id),
-          ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
-        };
-        if (base.thinkingLevels !== undefined) return base;
-        const inferred = oarInferredThinking(m.id);
-        return inferred.thinkingLevels === undefined ? base : { ...base, ...inferred };
-      });
+      const models: ModelSourceModel[] = reportedModels.map((m) => ({
+        id: m.id,
+        name: m.name !== '' ? m.name : m.id,
+        liveness: getModelLiveness(teamId, harness.id, m.id),
+        ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+      }));
       out.push({
         runtime: sourceRuntime,
         provider: harness.id,
