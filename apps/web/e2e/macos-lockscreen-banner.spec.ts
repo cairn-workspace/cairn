@@ -190,11 +190,12 @@ test('shows actionable lockscreen and FileVault banners when remote Mac reports 
   await expect(page.getByTestId('desktop-live-lock-title')).toContainText(
     '检测到远端 Mac 处于锁屏状态',
   );
-  await expect(page.getByTestId('desktop-live-lock-detail')).toContainText('macOS Keychain');
+  await expect(page.getByTestId('desktop-live-lock-detail')).toContainText('设置 → 密钥与环境变量');
+  await expect(page.getByTestId('desktop-live-lock-detail')).toContainText('锁屏自动解锁');
   await expect(page.getByTestId('desktop-lock-banner-reconnect')).toBeVisible();
   await expect(page.getByTestId('desktop-lock-banner-settings')).toHaveAttribute(
     'href',
-    '/app/settings/machines?machine=m-mac',
+    '/app/settings/secrets',
   );
 
   desktopState.loginWindow = true;
@@ -273,9 +274,10 @@ test('local macOS Keychain auto-unlock UI saves and clears locally with zero ser
     }
   });
 
-  await page.goto('/app/settings/machines');
-  await expect(page.getByTestId('desktop-macos-unlock-row')).toContainText(
-    '记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）',
+  await page.goto('/app/settings/secrets');
+  await expect(page.getByTestId('desktop-macos-unlock-row')).toContainText('锁屏自动解锁');
+  await expect(page.getByTestId('local-keychain-scope-badge')).toContainText(
+    '仅存当前 Mac · 不上传服务端',
   );
 
   await page.getByTestId('desktop-macos-unlock-switch').click();
@@ -287,7 +289,7 @@ test('local macOS Keychain auto-unlock UI saves and clears locally with zero ser
 
   await expect(page.getByTestId('desktop-macos-unlock-form')).toHaveCount(0);
   await expect(page.getByTestId('desktop-macos-unlock-row')).toContainText(
-    '已保存在本机钥匙串（账号：synthetic-user）',
+    '已为账号 synthetic-user 开启',
   );
 
   const savedCall = await page.evaluate(
@@ -298,7 +300,7 @@ test('local macOS Keychain auto-unlock UI saves and clears locally with zero ser
   expect(savedCall).toEqual({ username: 'synthetic-user', password: syntheticPw });
 
   await page.getByTestId('desktop-macos-unlock-switch').click();
-  await expect(page.getByTestId('desktop-macos-unlock-row')).toContainText('可选开启');
+  await expect(page.getByTestId('desktop-macos-unlock-row')).toContainText('未开启');
 
   for (const payload of capturedApiBodies) {
     expect(payload).not.toContain(syntheticPw);

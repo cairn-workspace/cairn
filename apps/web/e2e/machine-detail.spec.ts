@@ -6,12 +6,17 @@ const DETAIL = `${LIST}&machine=${REMOTE}`;
 
 const row = (page: Page) => page.getByTestId('machine-item').filter({ hasText: 'mea-wsl' });
 
-test('machine names are plain text and do not expand a detail', async ({ page }) => {
+test('clicking a machine row opens its detail page and back returns to the list', async ({ page }) => {
   await page.goto(LIST);
-  await row(page).getByTestId('machine-item-name').click();
-  await expect(page).not.toHaveURL(new RegExp(`machine=${REMOTE}`));
   await expect(page.getByTestId('machine-detail')).toHaveCount(0);
-  await expect(row(page).getByTestId('machine-item-status')).toHaveText('在线');
+  await expect(row(page).getByTestId('machine-item-status')).toHaveCount(0);
+  await row(page).getByTestId('machine-item-open').click();
+  await expect(page).toHaveURL(new RegExp(`item=${REMOTE}`));
+  await expect(page.getByTestId('machine-detail')).toBeVisible();
+  await expect(page.getByTestId('machine-detail-status')).toHaveText('在线');
+  await page.getByTestId('machine-detail-back').click();
+  await expect(page.getByTestId('machine-detail')).toHaveCount(0);
+  await expect(page).not.toHaveURL(new RegExp(`item=${REMOTE}`));
 });
 
 test('menu gate: deletable; evacuate entry is retired', async ({ page }) => {

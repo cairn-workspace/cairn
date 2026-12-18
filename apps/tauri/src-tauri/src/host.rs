@@ -13,6 +13,7 @@ const DEVICE_TOKEN_PREFIX: &str = "cairn_dev_";
 #[serde(rename_all = "camelCase")]
 pub struct RemoteHost {
     pub id: String,
+    #[serde(default)]
     pub name: String,
     pub url: String,
     /// Server environmentId from `/api/remote/descriptor` or `/api/remote/pair`, used to reuse device tokens across
@@ -241,6 +242,10 @@ impl PersistedHosts {
                     changed = true;
                 }
             }
+            if remote.name != remote.url {
+                remote.name = remote.url.clone();
+                changed = true;
+            }
         }
         let mut seen_urls: BTreeMap<String, String> = BTreeMap::new();
         let mut deduped = Vec::with_capacity(self.remotes.len());
@@ -382,11 +387,12 @@ pub fn status_from_persisted(hosts: &PersistedHosts) -> DesktopHostStatus {
         url: None,
     }];
     for remote in &hosts.remotes {
+        let origin = normalize_origin(&remote.url).unwrap_or_else(|_| remote.url.clone());
         connections.push(DesktopHostConnection {
             id: remote.id.clone(),
             kind: "remote".to_string(),
-            name: remote.name.clone(),
-            url: Some(remote.url.clone()),
+            name: origin.clone(),
+            url: Some(origin),
         });
     }
     DesktopHostStatus {
@@ -425,7 +431,7 @@ impl BootTarget {
 
 fn display_name(app: &AppHandle, hosts: &PersistedHosts, id: &str) -> String {
     match hosts.remotes.iter().find(|r| r.id == id) {
-        Some(remote) => remote.name.clone(),
+        Some(remote) => normalize_origin(&remote.url).unwrap_or_else(|_| remote.url.clone()),
         None => crate::locale::copy(crate::locale::current(app)).boot_local.to_string(),
     }
 }
@@ -579,30 +585,23 @@ pub fn host_status(app: AppHandle) -> Result<DesktopHostStatus, String> {
 #[tauri::command]
 pub async fn host_add_remote(
     app: AppHandle,
-    name: String,
+    name: Option<String>,
     url: String,
 ) -> Result<DesktopHostStatus, String> {
+    let _ = name;
     let origin = normalize_origin(&url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
     let state = app.state::<host_switch::TransitionState>();
     let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(&app)?;
-    let display_name = if name.trim().is_empty() {
-        Url::parse(&origin)
-            .ok()
-            .and_then(|u| u.host_str().map(|s| s.to_string()))
-            .unwrap_or_else(|| "Remote".to_string())
-    } else {
-        name.trim().to_string()
-    };
 
     let remotes = &mut file.hosts.remotes;
     if let Some(existing) = remotes.iter_mut().find(|r| r.url == origin) {
-        existing.name = display_name;
+        existing.name = origin.clone();
     } else {
         let id = slug_for_remote(&origin, remotes);
         remotes.push(RemoteHost {
             id,
-            name: display_name,
+            name: origin.clone(),
             url: origin,
             environment_id: None,
         });
@@ -995,6 +994,7 @@ mod tests {
         assert_eq!(persisted.remotes.len(), 1);
         assert_eq!(persisted.remotes[0].id, "remote-1");
         assert_eq!(persisted.remotes[0].url, "https://cairn.example.com");
+        assert_eq!(persisted.remotes[0].name, "https://cairn.example.com");
         assert_eq!(persisted.active_id, "remote-1");
         assert_eq!(
             persisted
@@ -1004,6 +1004,18 @@ mod tests {
             Some("cairn_dev_token_123")
         );
         assert!(!persisted.sanitize());
+    }
+
+    #[test]
+    fn legacy_remote_alias_is_replaced_by_pure_origin_in_status_and_sanitize() {
+        let raw = r#"{"activeId":"remote-tw","remotes":[{"id":"remote-tw","name":"Cairn 台湾直连","url":"https://34-80-166-223.sslip.io/app"}]}"#;
+        let mut hosts: PersistedHosts = serde_json::from_str(raw).unwrap();
+        let status = status_from_persisted(&hosts);
+        assert_eq!(status.connections[1].name, "https://34-80-166-223.sslip.io");
+        assert_eq!(status.connections[1].url.as_deref(), Some("https://34-80-166-223.sslip.io"));
+        assert!(hosts.sanitize());
+        assert_eq!(hosts.remotes[0].name, "https://34-80-166-223.sslip.io");
+        assert!(!hosts.sanitize());
     }
 
     #[test]

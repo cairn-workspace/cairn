@@ -87,7 +87,7 @@ for (const theme of ['light', 'dark'] as const) {
         });
 
         await page.goto('/app/settings/machines');
-        await page.getByText('运行环境').first().click();
+        await page.getByTestId('machine-item-open').first().click();
         await expect(page.getByText('无需登录').first()).toBeVisible();
         await page.screenshot({
           path: `${SHOTS_DIR}/before-machines-${viewport.name}-${theme}.png`,
@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
 
       await page.goto('/app/settings/machines');
-      await page.getByText('运行环境').first().click();
+      await page.getByTestId('machine-item-open').first().click();
       await expect(page.getByText('已登录（xiechimon@qq.com）').first()).toBeVisible();
       if (SHOTS_DIR) {
         await page.screenshot({

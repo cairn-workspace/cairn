@@ -2201,7 +2201,6 @@ export const EN: Record<string, string> = {
     'Create a fine-grained token, pick the repositories, and give Contents, Issues and Pull requests read and write access.',
   未知版本: 'Unknown version',
   '开发版 · {commit}': 'Dev · {commit}',
-  当前主机版本: 'Current host version',
   '远程主机正忙，空闲后会自动更新到 {version}。':
     'The remote host is busy; it will update to {version} when idle.',
   '正在把远程主机更新到 {version}。': 'Updating the remote host to {version}.',
@@ -2247,8 +2246,11 @@ export const EN: Record<string, string> = {
   '添加 ACP 代理失败，请重试': 'Could not add ACP agent. Try again.',
   '已移除 ACP 代理 {id}': 'Removed ACP agent {id}',
   '移除 ACP 代理失败，请重试': 'Could not remove ACP agent. Try again.',
-  '运行环境与 ACP 代理': 'Runtimes and ACP agents',
-  '{installed}/{total} 已安装 · {acp} ACP': '{installed}/{total} installed · {acp} ACP',
+  '{installed}/{total} 已安装': '{installed}/{total} installed',
+  收起未安装运行环境: 'Hide uninstalled harnesses',
+  '展开其余 {count} 个未安装运行环境': 'Show {count} more uninstalled harnesses',
+  '{count} 个已配置': '{count} configured',
+  暂无配置: 'None configured',
   社区: 'Community',
   'ACP 代理': 'ACP agents',
   '移除 ACP 代理 {name}': 'Remove ACP agent {name}',
@@ -2605,7 +2607,7 @@ export const EN: Record<string, string> = {
   '此项目文件夹仅在该执行机本地。确认电脑已开机、Cairn 正在运行，上线后本轮会自动继续。':
     'This project folder exists only on that Runner. Check that it is awake and running Cairn.',
   '正在登录…': 'Signing in…',
-  主机连接与常驻: 'Host connection and resident service',
+  主机连接: 'Host connection',
   更换主机: 'Change host',
   '应用会打开所选主机，项目和对话留在各自的主机上。':
     'The app opens the chosen host. Projects and conversations stay on their own host.',
@@ -2755,8 +2757,8 @@ export const EN: Record<string, string> = {
   '下载 Cairn 桌面端 →': 'Download Cairn desktop →',
   复制这台主机的地址: 'Copy this host URL',
   在另一台电脑连接并登录: 'Connect and sign in on the other computer',
-  '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。':
-    'On a fresh launch, click Connect existing Cairn host, paste this URL, and restart; an existing setup can connect under Host connection and resident service at the bottom of the Runners page. After sign-in, that computer automatically connects as a Runner.',
+  '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接」中连接。完成登录后，那台电脑会自动作为执行机接入。':
+    'On a fresh launch, click Connect existing Cairn host, paste this URL, and restart; an existing setup can connect under Host connection at the bottom of the Runners page. After sign-in, that computer automatically connects as a Runner.',
   文档已关闭: 'Document closed',
   '请回到对话里重新打开这篇内容。': 'Reopen this document from the conversation.',
   无法连接服务器: 'Cannot connect to the server',
@@ -3293,22 +3295,24 @@ export const EN: Record<string, string> = {
     'Remote Mac is locked; screen view and input control may be limited',
   '当前处于冷启动 FileVault 或系统登录窗口（尚未进入用户桌面会话），请先在物理机完成首次开机登录。':
     'The Mac is at the cold-boot FileVault or macOS login window (before a user session starts). Sign in directly on the Mac first.',
-  '已开启本机 macOS Keychain 自动解锁，点击「重新连接」即可通过 Apple ARD 恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。':
-    'Local macOS Keychain auto-unlock is enabled. Click Reconnect to restore the session via Apple ARD; if it just rebooted into FileVault, sign in directly on the Mac first.',
-  '请先解锁该 Mac，或在该 Mac 的「设置 → 执行机」中开启「记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）」自动解锁；冷启动 FileVault 需先在物理机首次登录。':
-    'Unlock this Mac first, or enable "Remember local unlock password (stored only in local macOS Keychain, never uploaded to server)" in Settings -> Runners on that Mac; cold-boot FileVault still requires an initial local sign-in.',
-  '记住本机解锁密码（仅存于本机 macOS Keychain，绝不上传服务端）':
-    'Remember local unlock password (stored only in local macOS Keychain, never uploaded to server)',
-  '已保存在本机钥匙串（账号：{username}）。锁屏时将通过 Apple ARD 自动恢复桌面会话；冷启动 FileVault 仍需先在物理机完成首次登录。':
-    'Saved in local Keychain (account: {username}). Apple ARD will restore locked sessions automatically; cold-boot FileVault still requires an initial local sign-in.',
-  '可选开启：凭据仅写入本机 macOS Keychain，绝不落盘明文或上传服务端；冷启动 FileVault 需先在物理机完成首次登录。':
-    'Optional: credentials stay strictly in the local macOS Keychain, never written to disk or sent to the server; cold-boot FileVault still requires an initial local sign-in.',
-  '已从本机 macOS Keychain 清除解锁凭据': 'Cleared unlock credentials from local macOS Keychain',
-  '清除本机 macOS Keychain 凭据失败，请重试。':
-    'Could not clear local macOS Keychain credentials. Try again.',
+  '已开启本机钥匙串锁屏自动解锁，点击「重新连接」即可恢复会话；若刚重启处于 FileVault 界面，请先在物理机完成首次登录。':
+    'Local Keychain lockscreen auto-unlock is enabled. Click Reconnect to restore the session; if it just rebooted into FileVault, sign in directly on the Mac first.',
+  '请先解锁该 Mac，或在该 Mac 的「设置 → 密钥与环境变量」中开启「锁屏自动解锁」（凭据仅存本机钥匙串，绝不上传服务端）；冷启动 FileVault 需先在物理机首次登录。':
+    'Unlock this Mac first, or enable “Lockscreen auto-unlock” in Settings -> Secrets & env vars on that Mac (credentials stay in the local Keychain, never uploaded); cold-boot FileVault still requires an initial local sign-in.',
+  本机钥匙串: 'Local Keychain',
+  '仅存当前 Mac · 不上传服务端': 'Current Mac only · Never uploaded',
+  锁屏自动解锁: 'Lockscreen auto-unlock',
+  '凭据仅写入当前 Mac 的系统钥匙串，绝不落盘明文或上传服务端。仅用于登录后锁屏时自动恢复桌面会话；冷启动或 FileVault 界面仍需先在物理机首次登录。':
+    'Credentials stay strictly in this Mac’s system Keychain and are never written to disk or uploaded. Used only to unlock after screen lock; cold boot and FileVault still require local sign-in.',
+  '已为账号 {username} 开启，锁屏时可自动恢复桌面会话；冷启动 FileVault 仍需先在物理机完成首次登录。':
+    'Enabled for {username}. Unlocks automatically on screen lock; cold-boot FileVault still requires an initial local sign-in.',
+  '未开启。开启后可在锁屏时自动恢复桌面会话；冷启动 FileVault 仍需先在物理机完成首次登录。':
+    'Disabled. Enable to restore locked sessions automatically; cold-boot FileVault still requires an initial local sign-in.',
+  已从本机钥匙串清除解锁凭据: 'Cleared unlock credentials from local Keychain',
+  '清除本机钥匙串凭据失败，请重试。': 'Could not clear local Keychain credentials. Try again.',
   请输入本机登录密码: 'Enter your local macOS login password',
-  '已保存到本机 macOS Keychain': 'Saved to local macOS Keychain',
-  '保存到本机 macOS Keychain 失败，请重试。': 'Could not save to local macOS Keychain. Try again.',
+  已保存到本机钥匙串: 'Saved to local Keychain',
+  '保存到本机钥匙串失败，请重试。': 'Could not save to local Keychain. Try again.',
   'macOS 用户名': 'macOS username',
   本机登录密码: 'Local login password',
   保存到钥匙串: 'Save to Keychain',
@@ -3411,4 +3415,16 @@ export const EN: Record<string, string> = {
   '立即运行 {title}': 'Run {title} now',
   '确认立即运行「{title}」？': 'Run “{title}” now?',
   确认运行: 'Run now',
+  系统与同步: 'System & sync',
+  硬件配置: 'Hardware',
+  版本状态: 'Version status',
+  运行环境对齐: 'Harness alignment',
+  同步状态: 'Sync status',
+  磁盘不足: 'Low disk',
+  版本待对齐: 'Drift',
+  更新失败: 'Update failed',
+  可更新: 'Update available',
+  '{count} 个 ACP': '{count} ACP',
+  钥匙串: 'Keychain',
+  锁屏: 'Lockscreen',
 };

@@ -10,6 +10,7 @@ import { SyncHealthBanner } from '../src/components/sync-health-banner.js';
 import type { MachineRow as MachineRowModel } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { GlobalInstructionsCard } from '../src/resources/global-instructions-card.js';
+import { MachineDetailView } from '../src/resources/machine-detail-view.js';
 import { MachineRowView } from '../src/resources/machine-row.js';
 import { descendants, ElementNode, installDom, TestEvent } from './mini-dom.js';
 
@@ -138,7 +139,7 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     );
   });
 
-  it('surfaces SyncHealthBanner when affected and expands per-machine warnings and broken symlinks in MachineRow', () => {
+  it('surfaces SyncHealthBanner when affected, flags anomaly in MachineRowView, and expands warnings and broken symlinks in MachineDetailView', () => {
     const machineWithIssues: MachineRowModel = {
       id: 'm-mb',
       kind: 'local',
@@ -177,26 +178,50 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     flushSync(() => activeRoot?.unmount());
     activeRoot = null;
 
-    const rowRoot = mount(
+    const compactIssueRow = mount(
       h(MachineRowView, {
         machine: machineWithIssues,
         machines: [machineWithIssues, healthyMachine],
         isDefault: true,
       }),
     );
-    expect(findByTestId(rowRoot, 'machine-sync-health')).toBeDefined();
-    expect(findByTestId(rowRoot, 'machine-gi-status')).toBeDefined();
-    const toggle = findByTestId(rowRoot, 'machine-sync-issues-toggle')!;
+    expect(findByTestId(compactIssueRow, 'machine-sync-anomaly')).toBeDefined();
+    expect(findByTestId(compactIssueRow, 'machine-sync-health')).toBeUndefined();
+    flushSync(() => activeRoot?.unmount());
+    activeRoot = null;
+
+    const compactHealthyRow = mount(
+      h(MachineRowView, {
+        machine: healthyMachine,
+        machines: [machineWithIssues, healthyMachine],
+        isDefault: false,
+      }),
+    );
+    expect(findByTestId(compactHealthyRow, 'machine-sync-anomaly')).toBeUndefined();
+    flushSync(() => activeRoot?.unmount());
+    activeRoot = null;
+
+    const detailRoot = mount(
+      h(MachineDetailView, {
+        machine: machineWithIssues,
+        machines: [machineWithIssues, healthyMachine],
+        isDefault: true,
+        onBack: vi.fn(),
+      }),
+    );
+    expect(findByTestId(detailRoot, 'machine-sync-health')).toBeDefined();
+    expect(findByTestId(detailRoot, 'machine-gi-status')).toBeDefined();
+    const toggle = findByTestId(detailRoot, 'machine-sync-issues-toggle')!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     flushSync(() => {
       toggle.dispatchEvent(new TestEvent('click'));
     });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const detail = findByTestId(rowRoot, 'machine-sync-issues-detail')!;
+    const detail = findByTestId(detailRoot, 'machine-sync-issues-detail')!;
     expect(detail.textContent).toContain('skipped malformed config');
     expect(detail.textContent).toContain('~/.claude/skills/options-prototype');
 
-    const cleanBtn = findByTestId(rowRoot, 'machine-clean-broken-symlinks-btn')!;
+    const cleanBtn = findByTestId(detailRoot, 'machine-clean-broken-symlinks-btn')!;
     expect(cleanBtn.hasAttribute('disabled')).toBe(false);
     flushSync(() => {
       cleanBtn.dispatchEvent(new TestEvent('click'));
@@ -208,20 +233,21 @@ describe('global instructions conflict resolver and machine sync health UI', () 
     flushSync(() => activeRoot?.unmount());
     activeRoot = null;
 
-    const offlineRowRoot = mount(
-      h(MachineRowView, {
+    const offlineDetailRoot = mount(
+      h(MachineDetailView, {
         machine: { ...machineWithIssues, id: 'm-off', online: false },
         machines: [machineWithIssues, healthyMachine],
         isDefault: false,
+        onBack: vi.fn(),
       }),
     );
     flushSync(() => {
-      findByTestId(offlineRowRoot, 'machine-sync-issues-toggle')!.dispatchEvent(
+      findByTestId(offlineDetailRoot, 'machine-sync-issues-toggle')!.dispatchEvent(
         new TestEvent('click'),
       );
     });
-    const offlineCleanBtn = findByTestId(offlineRowRoot, 'machine-clean-broken-symlinks-btn')!;
+    const offlineCleanBtn = findByTestId(offlineDetailRoot, 'machine-clean-broken-symlinks-btn')!;
     expect(offlineCleanBtn.hasAttribute('disabled')).toBe(true);
-    expect(findByTestId(offlineRowRoot, 'machine-clean-broken-symlinks-offline')).toBeDefined();
+    expect(findByTestId(offlineDetailRoot, 'machine-clean-broken-symlinks-offline')).toBeDefined();
   });
 });

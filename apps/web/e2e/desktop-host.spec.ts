@@ -141,14 +141,14 @@ const shellSays = (page: Page, transition: HostTransition) =>
 // anything stops, then the choice is saved, this computer's service stops, and the host's page opens.
 const toRemote = (startedAtMs: number, current: number, stepStartedAtMs: number): HostTransition => ({
   switching: true,
-  title: '正在更换到 Cairn 最新界面',
-  hostName: 'Cairn 最新界面',
+  title: `正在更换到 ${ORIGIN}`,
+  hostName: ORIGIN,
   hostOrigin: ORIGIN,
   steps: [
-    { key: 'probe', label: '连接 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 应答' },
+    { key: 'probe', label: `连接 ${ORIGIN}`, waiting: `仍在等待 ${ORIGIN} 应答` },
     { key: 'save', label: '保存所选主机', waiting: '仍在保存所选主机' },
     { key: 'stop', label: '停止本机服务', waiting: '仍在等待本机服务停止' },
-    { key: 'open', label: '打开 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 的页面' },
+    { key: 'open', label: `打开 ${ORIGIN}`, waiting: `仍在等待 ${ORIGIN} 的页面` },
   ],
   current,
   startedAtMs,
@@ -160,12 +160,12 @@ const secondsIn = async (text: Promise<string | null>) => Number(/(\d+) 秒/.exe
 const hostCalls = (page: Page) =>
   page.evaluate(() => window.hostCalls);
 
-test('settings show a saved host by its origin, never the pairing link it was saved from', async ({
+test('settings show a saved host by its pure origin, never legacy alias or pairing link', async ({
   page,
 }) => {
   await fakeShell(page);
   await page.goto('/app/settings/machines?scenario=06');
-  await expect(page.getByText('Cairn 最新界面', { exact: true })).toBeVisible();
+  await expect(page.getByText('Cairn 最新界面')).toHaveCount(0);
   await expect(page.getByText(/pair=|env=|\/app#/)).toHaveCount(0);
   await expect(page.getByTestId('desktop-host-origin')).toHaveText(ORIGIN);
 });
@@ -192,32 +192,29 @@ test('更换 answers at once, then shows each step of the change and the seconds
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
   const dialog = page.getByTestId('host-change-dialog');
-  await dialog.getByText('Cairn 最新界面', { exact: true }).click();
+  await dialog.getByText(ORIGIN, { exact: true }).click();
   await page.getByTestId('host-change-confirm').click();
 
-  // Before the shell says anything, the dialog already says what is happening.
   const status = dialog.getByTestId('host-change-status');
-  await expect(status).toHaveText('正在更换到 Cairn 最新界面 · 0 秒');
+  await expect(status).toHaveText(`正在更换到 ${ORIGIN} · 0 秒`);
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
 
-  // The shell's steps: two done, the third under way, the last to come; the seconds count from the press.
   const now = Date.now();
   await shellSays(page, toRemote(now - 3000, 2, now - 1000));
   const steps = dialog.getByTestId('host-change-step');
-  await expect(steps).toHaveText(['连接 Cairn 最新界面', '保存所选主机', '停止本机服务', '打开 Cairn 最新界面']);
+  await expect(steps).toHaveText([`连接 ${ORIGIN}`, '保存所选主机', '停止本机服务', `打开 ${ORIGIN}`]);
   expect(await steps.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-state')))).toEqual([
     'done',
     'done',
     'current',
     'pending',
   ]);
-  await expect(status).toHaveText(/^正在更换到 Cairn 最新界面 · [3-5] 秒$/);
+  await expect(status).toHaveText(new RegExp(`^正在更换到 ${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · [3-5] 秒$`));
   const shown = await secondsIn(status.textContent());
   await expect.poll(() => secondsIn(status.textContent())).toBeGreaterThan(shown);
 
-  // A step with no progress for 20 s says what it waits for.
   await shellSays(page, toRemote(now - 25_000, 3, now - 21_000));
-  await expect(status).toHaveText(/^仍在等待 Cairn 最新界面 的页面 · 2[5-7] 秒$/);
+  await expect(status).toHaveText(new RegExp(`^仍在等待 ${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} 的页面 · 2[5-7] 秒$`));
   await expect(steps.nth(3)).toHaveAttribute('data-state', 'current');
   expect(await hostCalls(page)).toEqual(['switch remote-ian']);
 });
@@ -228,19 +225,18 @@ test('the startup page shows the change it is finishing, where it connects and t
   const now = Date.now();
   await fakeShell(page, { transition: toRemote(now - 5000, 3, now - 2000) });
   await page.goto(TAURI_PAGE);
-  await expect(page.locator('#transition-title')).toHaveText('正在更换到 Cairn 最新界面');
+  await expect(page.locator('#transition-title')).toHaveText(`正在更换到 ${ORIGIN}`);
   await expect(page.locator('#transition-origin')).toHaveText(ORIGIN);
   const step = page.locator('#transition-step');
-  await expect(step).toHaveText(/^打开 Cairn 最新界面 · [5-7] 秒$/);
+  await expect(step).toHaveText(new RegExp(`^打开 ${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · [5-7] 秒$`));
   const shown = await secondsIn(step.textContent());
   await expect.poll(() => secondsIn(step.textContent())).toBeGreaterThan(shown);
   await expect(page.getByRole('button', { name: '重试' })).toBeHidden();
   await expect(page.getByRole('button', { name: '更换主机' })).toBeHidden();
 
-  // A plain launch of a host reads the same way, without the change's title.
-  await shellSays(page, { ...toRemote(now, 0, now), switching: false, title: '正在打开 Cairn 最新界面' });
-  await expect(page.locator('#transition-title')).toHaveText('正在打开 Cairn 最新界面');
-  await expect(step).toHaveText(/^连接 Cairn 最新界面 · [0-2] 秒$/);
+  await shellSays(page, { ...toRemote(now, 0, now), switching: false, title: `正在打开 ${ORIGIN}` });
+  await expect(page.locator('#transition-title')).toHaveText(`正在打开 ${ORIGIN}`);
+  await expect(step).toHaveText(new RegExp(`^连接 ${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · [0-2] 秒$`));
 });
 
 test('past 20 s without progress the startup page says what it waits for and offers 重试 and the 更换主机 confirm', async ({
@@ -249,7 +245,7 @@ test('past 20 s without progress the startup page says what it waits for and off
   const now = Date.now();
   await fakeShell(page, { transition: toRemote(now - 30_000, 3, now - 21_000) });
   await page.goto(TAURI_PAGE);
-  await expect(page.locator('#stall-msg')).toHaveText('仍在等待 Cairn 最新界面 的页面');
+  await expect(page.locator('#stall-msg')).toHaveText(`仍在等待 ${ORIGIN} 的页面`);
 
   await page.getByRole('button', { name: '重试' }).click();
   await expect.poll(() => hostCalls(page)).toEqual(['retry']);
@@ -258,7 +254,8 @@ test('past 20 s without progress the startup page says what it waits for and off
   await shellSays(page, toRemote(now - 30_000, 3, now - 21_000));
   await page.getByRole('button', { name: '更换主机' }).click();
   const panel = page.locator('#change-panel');
-  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', /Mac mini/, /新地址/]);
+  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', MINI, '新地址']);
+  await expect(panel).not.toContainText('Mac mini');
   expect(await hostCalls(page)).toEqual(['retry']);
   await panel.getByRole('button', { name: '取消' }).click();
   await expect(panel).toBeHidden();
@@ -277,7 +274,9 @@ test('from this computer the startup page’s 更换主机 offers every saved ho
   await page.goto(TAURI_PAGE);
   await page.getByRole('button', { name: '更换主机' }).click();
   const panel = page.locator('#change-panel');
-  await expect(panel.locator('[data-host-id]')).toHaveText([/Mac mini/, /Cairn 最新界面/, /新地址/]);
+  await expect(panel.locator('[data-host-id]')).toHaveText([MINI, ORIGIN, '新地址']);
+  await expect(panel).not.toContainText('Mac mini');
+  await expect(panel).not.toContainText('Cairn 最新界面');
   await expect(panel).toContainText(ORIGIN);
   await expect(panel).not.toContainText('pair=');
   await panel.getByText('新地址', { exact: true }).click();
@@ -301,9 +300,9 @@ test('while the new host’s page loads, its boot screen paints the shell’s st
   );
   await page.goto('/app', { waitUntil: 'commit' });
   const boot = page.locator('#boot');
-  await expect(boot).toContainText('正在更换到 Cairn 最新界面');
+  await expect(boot).toContainText(`正在更换到 ${ORIGIN}`);
   await expect(boot).toContainText(ORIGIN);
-  await expect(boot).toContainText(/打开 Cairn 最新界面 · [6-8] 秒/);
+  await expect(boot).toContainText(new RegExp(`打开 ${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · [6-8] 秒`));
   await expect
     .poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
     .toBe(1);
@@ -322,13 +321,15 @@ test('a click in the host settings never changes the host; only 更换 in the �
   const dialog = page.getByTestId('host-change-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId('host-change-target')).toHaveText([
-    /Mac mini/,
-    /Cairn 最新界面/,
+    new RegExp(MINI.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    new RegExp(ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
     /新地址/,
   ]);
+  await expect(dialog.getByText('Mac mini')).toHaveCount(0);
+  await expect(dialog.getByText('Cairn 最新界面')).toHaveCount(0);
   await expect(dialog.getByText(ORIGIN, { exact: true })).toBeVisible();
-  await dialog.getByText('Cairn 最新界面', { exact: true }).click();
-  await expect(dialog.getByRole('radio', { name: /Cairn 最新界面/ })).toBeChecked();
+  await dialog.getByText(ORIGIN, { exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: ORIGIN })).toBeChecked();
   expect(await hostCalls(page)).toEqual([]);
 
   await page.getByTestId('host-change-confirm').click();
@@ -345,7 +346,7 @@ test('from an unreachable remote host the startup page allows switching to anoth
   await page.goto(TAURI_PAGE);
   await page.getByRole('button', { name: '更换主机' }).click();
   const panel = page.locator('#change-panel');
-  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', /Mac mini/, /新地址/]);
+  await expect(panel.locator('[data-host-id]')).toHaveText(['本机', MINI, '新地址']);
 
   await panel.getByText('新地址', { exact: true }).click();
   await panel.getByRole('textbox', { name: '主机地址' }).fill('https://34-80-166-223.sslip.io');
@@ -364,7 +365,7 @@ test('the account menu changes the host through the same dialog, and from a remo
   expect(await hostCalls(page)).toEqual([]);
 
   const dialog = page.getByTestId('host-change-dialog');
-  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', /Mac mini/, /新地址/]);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', MINI, /新地址/]);
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch local']);
 });
@@ -382,7 +383,7 @@ test('on the sign-in gate, 切回本机 opens the 更换主机 confirm: the clic
 
   await way.click();
   expect(await hostCalls(page)).toEqual([]);
-  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', /Mac mini/, /新地址/]);
+  await expect(dialog.getByTestId('host-change-target')).toHaveText(['本机', MINI, /新地址/]);
 
   await page.getByRole('dialog', { name: '更换主机' }).getByRole('button', { name: '取消' }).click();
   await expect(dialog).toHaveCount(0);
@@ -425,7 +426,7 @@ test('when the shell answers 更换 and this page stays, the dialog lets go of �
   await fakeShell(page, { activeId: 'local', switchAnswers: true });
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
-  await page.getByTestId('host-change-dialog').getByText('Cairn 最新界面', { exact: true }).click();
+  await page.getByTestId('host-change-dialog').getByText(ORIGIN, { exact: true }).click();
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
   await expect(page.getByTestId('host-change-status')).toHaveCount(0);
@@ -439,12 +440,12 @@ test('a host saved over plain http is refused with the same line, and nothing re
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
   const dialog = page.getByTestId('host-change-dialog');
-  await dialog.getByText('Mac mini', { exact: true }).click();
+  await dialog.getByText(MINI, { exact: true }).click();
   await page.getByTestId('host-change-confirm').click();
   await expect(dialog.getByRole('alert')).toHaveText('请使用主机的 https:// 地址。');
   expect(await hostCalls(page)).toEqual([]);
 
-  await dialog.getByText('Cairn 最新界面', { exact: true }).click();
+  await dialog.getByText(ORIGIN, { exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
@@ -458,7 +459,7 @@ test('at 390px the 更换主机 list fits the dialog: a long address truncates a
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
   const dialog = page.getByTestId('host-change-dialog');
-  await dialog.getByText('Mac mini', { exact: true }).click();
+  await dialog.getByText(MINI, { exact: true }).click();
   const body = page.getByTestId('dialog-body').filter({ has: dialog });
   expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   expect(await body.evaluate((node) => node.scrollLeft)).toBe(0);
@@ -537,7 +538,7 @@ test('from this computer, a new host by its pairing link gets this computer’s 
   await expect(dialog.getByText(NOTE_CONNECT)).toHaveCount(0);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`, `add ${NEW_HOST}`]);
   // The page never calls the new host's pairing itself: the real server answers no CORS preflight.
   expect(seen.pairs).toEqual([]);
   expect(seen.moves).toEqual([
@@ -562,14 +563,14 @@ test('from this computer to a new host by its pairing link, pairing and the data
   await page.getByTestId('host-change-confirm').click();
 
   const steps = dialog.getByTestId('host-change-step');
-  await expect(steps).toHaveText(['配对 studio-mac', '把本机数据搬到 studio-mac', '更换到 studio-mac']);
+  await expect(steps).toHaveText([`配对 ${NEW_HOST}`, `把本机数据搬到 ${NEW_HOST}`, `更换到 ${NEW_HOST}`]);
   await expect(steps.nth(1)).toHaveAttribute('data-state', 'current');
   await expect(steps.nth(0)).toHaveAttribute('data-state', 'done');
-  await expect(dialog.getByTestId('host-change-status')).toHaveText(/^正在更换到 studio-mac · \d+ 秒$/);
-  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
+  await expect(dialog.getByTestId('host-change-status')).toHaveText(/^正在更换到 https:\/\/studio-mac\.tail4c2a\.ts\.net · \d+ 秒$/);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`]);
 
   release();
-  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`, `add ${NEW_HOST}`]);
 });
 
 test('a new host that already has data gets nothing: the dialog says so, and the next 更换 only connects', async ({
@@ -587,10 +588,10 @@ test('a new host that already has data gets nothing: the dialog says so, and the
 
   await expect(dialog.getByText('新主机已有数据，本机的项目和对话留在本机，只连接新主机。')).toBeVisible();
   await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
-  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`]);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`, `add ${NEW_HOST}`]);
   expect(seen.pairs).toEqual([]);
   expect(seen.moves).toHaveLength(1);
 });
@@ -609,10 +610,10 @@ test('a move that fails says so and keeps the dialog; the retry reuses the pairi
   await expect(page.getByText('数据未能搬到新主机，请重试。')).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
-  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`]);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac.tail4c2a.ts.net env-studio`, `add ${NEW_HOST}`]);
   expect(seen.pairs).toEqual([]);
   expect(seen.moves).toHaveLength(2);
   expect(seen.moves[1]).toEqual(seen.moves[0]);
@@ -630,7 +631,7 @@ test('a saved host, or a new address without a pairing link, only connects: noth
 
   await page.reload();
   await page.getByTestId('desktop-host-change').click();
-  await page.getByTestId('host-change-dialog').getByText('Cairn 最新界面', { exact: true }).click();
+  await page.getByTestId('host-change-dialog').getByText(ORIGIN, { exact: true }).click();
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
   expect(seen.pairs).toEqual([]);
@@ -646,10 +647,10 @@ test('s154 Tail #1: Step::Open transition keeps localized seconds unit from shel
   await fakeShell(page, {
     transition: {
       switching: true,
-      title: '正在更换到 Cairn 最新界面',
-      hostName: 'Cairn 最新界面',
+      title: `正在更换到 ${ORIGIN}`,
+      hostName: ORIGIN,
       hostOrigin: ORIGIN,
-      steps: [{ key: 'open', label: '打开 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 的页面' }],
+      steps: [{ key: 'open', label: `打开 ${ORIGIN}`, waiting: `仍在等待 ${ORIGIN} 的页面` }],
       current: 0,
       startedAtMs: now,
       stepStartedAtMs: now,
@@ -665,7 +666,7 @@ test('s154 Tail #1: Step::Open transition keeps localized seconds unit from shel
   );
   await page.goto('/app', { waitUntil: 'commit' });
   const boot = page.locator('#boot');
-  await expect(boot).toContainText('打开 Cairn 最新界面');
+  await expect(boot).toContainText(`打开 ${ORIGIN}`);
   await expect(boot).toContainText(/\d+\s*秒/);
   await expect(boot).not.toContainText(/\d+\s*s\b/);
   await context.close();

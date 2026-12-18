@@ -315,7 +315,7 @@ export interface DiscoveredLanHost {
 
 export interface DesktopHostBridge {
   status: () => Promise<DesktopHostStatus | null>;
-  addRemote: (input: { name: string; url: string }) => Promise<DesktopHostStatus | null>;
+  addRemote: (input: { name?: string; url: string }) => Promise<DesktopHostStatus | null>;
   removeRemote: (id: string) => Promise<DesktopHostStatus | null>;
   // Redeems a pairing link's one-time code with the new host and saves the device token it issues; resolves to the token.
   pairRemote: (input: {

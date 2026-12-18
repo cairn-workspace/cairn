@@ -11,13 +11,10 @@ import { ChevronRight, Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { useAlignMachineRuntimes } from '../api/runner-runtimes.js';
-import { relativeTime } from '../board/rel-time.js';
-import { CODE_PILL_CLS } from '../components/code-pill.js';
-import { Disclosure } from '../components/disclosure.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
+import { MachineIcon, MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
+import { RuntimeBrandIcon } from '../components/runtime-brand-icon.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
@@ -26,9 +23,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { truncateMiddle } from '../lib/truncate-middle.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { RunnerRuntimesPanel } from './runner-runtimes-panel.js';
 
 export interface RunnerUpdateSummary {
   text: string;
@@ -167,42 +162,37 @@ export function MachineRowView({
   machines,
   isDefault,
   highlighted = false,
+  onOpen,
 }: {
   machine: MachineRow;
   machines: MachineRow[];
   isDefault: boolean;
   highlighted?: boolean;
+  onOpen?: () => void;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
-  const alignMachineRuntimes = useAlignMachineRuntimes(teamId);
   const machineId = machine.id ?? '';
   const online = machine.online !== false;
-  const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
-  const diskSummary = runnerDiskSummary(machine.capabilities, online, t);
+  const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
+  const updateSummary = runnerUpdateSummary(capabilities, online, t);
+  const diskSummary = runnerDiskSummary(capabilities, online, t);
   const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
-
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
+
   const syncHealth = machine.syncHealth ?? null;
   const syncIssueCount =
     syncHealth === null ? 0 : syncHealth.warnings.length + syncHealth.brokenSymlinks.length;
+  const hasSyncAnomaly =
+    syncHealth !== null &&
+    (syncHealth.globalInstructionsStatus === 'conflict' || syncIssueCount > 0);
 
-  const alignRuntimes = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    alignMachineRuntimes.mutate(
-      { machineId },
-      {
-        onSuccess: () => toastSuccess(t('已让这台执行机按服务器版本对齐。')),
-        onError: (error) => toastError(t('触发对齐失败，请检查执行机连接后重试。'), error),
-      },
-    );
-  };
+  const installedRuntimes = (capabilities?.runtimes ?? []).filter(
+    (entry) => entry.installState === 'available',
+  );
+  const acpCount = (capabilities?.acp?.agents ?? []).length;
 
   const checkUpdates = () => {
     if (!live) {
@@ -230,20 +220,6 @@ export function MachineRowView({
     );
   };
 
-  const cleanBrokenSymlinksNow = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    mutations.cleanBrokenSymlinks.mutate(
-      { machineId },
-      {
-        onSuccess: () => toastSuccess(t('已发送清理指令，稍候刷新结果')),
-        onError: (error) => toastError(t('清理失效软链失败，请重试。'), error),
-      },
-    );
-  };
-
   const remove = () => {
     if (mutations.deleteMachine.isPending) return;
     if (!live) {
@@ -258,19 +234,14 @@ export function MachineRowView({
   };
 
   const osName = machinePlatformLabel(machine);
-  const hw = machine.capabilities?.hardware;
-  const specItems: string[] = [
-    ...(machine.cliVersion !== undefined
-      ? [t('CLI 版本 v{version}', { version: machine.cliVersion })]
-      : []),
+  const hw = capabilities?.hardware;
+  const compactSpecs: string[] = [
     ...(hw?.cpuCores !== undefined ? [t('{cores} 核', { cores: hw.cpuCores })] : []),
     ...(hw?.memoryTotalMb !== undefined && hw.memoryTotalMb > 0
       ? [t('{mem} GB 内存', { mem: Math.max(1, Math.round(hw.memoryTotalMb / 1024)) })]
       : []),
-    ...(hw?.diskFreeMb !== undefined
-      ? [t('剩余磁盘 {disk} GB', { disk: Math.max(0, Math.round(hw.diskFreeMb / 1024)) })]
-      : []),
   ];
+
   return (
     <div
       data-testid="machine-item"
@@ -280,178 +251,132 @@ export function MachineRowView({
       data-match={highlighted ? '' : undefined}
       className={cn(
         'relative isolate flex min-w-0 flex-col',
-        // The row a link lands on wears the settings search's landing band (V40), 4px in from the 12px card.
         highlighted &&
           'before:absolute before:inset-1 before:-z-10 before:rounded-(--radius-control) before:bg-(--spot-soft)',
       )}
     >
-      <div className="flex min-w-0 items-center gap-3 px-3 py-2 pointer-coarse:pb-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-ui font-medium text-foreground">
-            <span data-testid="machine-item-name" className="min-w-0 wrap-anywhere">
-              <MachineName machine={machine} all={machines} />
-            </span>
-            {isDefault && (
-              <Badge
-                variant="outline"
-                data-testid="machine-default"
-                className="flex-none font-normal"
+      <div className="flex min-w-0 items-center gap-1 px-2 py-1">
+        <button
+          type="button"
+          data-testid="machine-item-open"
+          onClick={onOpen}
+          className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-(--radius-control) px-2 py-2 text-left transition-colors hover:bg-(--menu-hover) pointer-coarse:min-h-14"
+        >
+          <MachineIcon machine={machine} online={online} showPresence className="size-8" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
+              <span
+                data-testid="machine-item-name"
+                className="min-w-0 truncate text-ui font-medium text-foreground [&_*]:whitespace-nowrap"
               >
-                {t('默认')}
-              </Badge>
-            )}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui">
-            <span data-testid="machine-os" className="whitespace-nowrap text-content-secondary">
-              {osName ?? t('系统未知')}
-            </span>
-            {machine.hostname !== undefined && machine.hostname !== machine.displayName && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid="machine-hostname"
-                  className="min-w-0 truncate text-content-secondary"
+                <MachineName machine={machine} all={machines} showIcon={false} />
+              </span>
+              {isDefault && (
+                <Badge
+                  variant="outline"
+                  data-testid="machine-default"
+                  className="flex-none font-normal"
                 >
-                  {machine.hostname}
-                </span>
-              </>
-            )}
-            <span aria-hidden className="text-content-faint">
-              ·
-            </span>
-            <span
-              data-testid="machine-item-status"
-              className="whitespace-nowrap text-content-secondary"
-            >
-              {online ? t('在线') : t('离线')}
-            </span>
-            {updateSummary !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
+                  {t('默认')}
+                </Badge>
+              )}
+              {!online && (
+                <Badge
+                  variant="secondary"
+                  data-testid="machine-item-status"
+                  className="flex-none font-normal text-content-secondary"
+                >
+                  {t('离线')}
+                </Badge>
+              )}
+              {diskSummary !== null && (
+                <Badge variant="destructive" data-testid={diskSummary.testId} className="flex-none">
+                  {t('磁盘不足')}
+                </Badge>
+              )}
+              {alignment.status?.tone === 'error' && (
+                <Badge
+                  variant="destructive"
+                  data-testid={alignment.status.testId}
+                  className="flex-none"
+                >
+                  {t('版本待对齐')}
+                </Badge>
+              )}
+              {hasSyncAnomaly && (
+                <Badge
+                  variant="destructive"
+                  data-testid="machine-sync-anomaly"
+                  className="flex-none"
+                >
+                  {t('需要处理')}
+                </Badge>
+              )}
+              {updateSummary?.tone === 'error' && (
+                <Badge
+                  variant="destructive"
+                  data-testid={updateSummary.testId}
+                  className="flex-none"
+                >
+                  {t('更新失败')}
+                </Badge>
+              )}
+              {updateSummary?.tone === 'quiet' && (
+                <Badge
+                  variant="outline"
                   data-testid={updateSummary.testId}
                   data-out-of-window={updateSummary.outOfWindow || undefined}
-                  className={cn(
-                    'whitespace-nowrap',
-                    updateSummary.tone === 'error'
-                      ? 'text-tint-fail-ink'
-                      : 'text-content-secondary',
-                  )}
+                  className="flex-none font-normal text-content-secondary"
                 >
-                  {updateSummary.text}
-                </span>
-              </>
-            )}
-            {diskSummary !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid={diskSummary.testId}
-                  className="whitespace-nowrap text-tint-fail-ink"
-                >
-                  {diskSummary.text}
-                </span>
-              </>
-            )}
-            {alignment.status !== null && (
-              <>
-                <span aria-hidden className="text-content-faint">
-                  ·
-                </span>
-                <span
-                  data-testid={alignment.status.testId}
-                  className={cn(
-                    'whitespace-nowrap',
-                    alignment.status.tone === 'error'
-                      ? 'text-tint-fail-ink'
-                      : 'text-content-secondary',
-                  )}
-                >
-                  {alignment.status.text}
-                </span>
-              </>
-            )}
-          </div>
-          {specItems.length > 0 && (
-            <div data-testid="machine-specs" className="truncate text-ui text-content-secondary">
-              {specItems.join(' · ')}
+                  {t('可更新')}
+                </Badge>
+              )}
             </div>
-          )}
-          {syncHealth !== null && (
-            <div
-              data-testid="machine-sync-health"
-              className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-content-secondary"
-            >
-              <span>
-                {t('同步：{skills} 个技能 · {mcp} 个 MCP · {time}', {
-                  skills: syncHealth.syncedSkillsCount,
-                  mcp: syncHealth.syncedMcpCount,
-                  time: relativeTime(syncHealth.syncedAt, Date.now(), t),
-                })}
+            <div className="flex h-4 min-w-0 items-center gap-1.5 overflow-hidden text-caption whitespace-nowrap text-content-secondary">
+              <span data-testid="machine-os" className="flex-none">
+                {osName ?? t('系统未知')}
               </span>
-              {syncHealth.globalInstructionsStatus !== 'none' && (
+              {compactSpecs.length > 0 && (
                 <>
-                  <span aria-hidden className="text-content-faint">
+                  <span aria-hidden className="flex-none text-content-faint">
                     ·
                   </span>
-                  <span
-                    data-testid="machine-gi-status"
-                    className={
-                      syncHealth.globalInstructionsStatus === 'conflict'
-                        ? 'text-tint-fail-ink'
-                        : 'text-content-secondary'
-                    }
-                  >
-                    {syncHealth.globalInstructionsStatus === 'conflict'
-                      ? t('全局指令冲突')
-                      : t('全局指令已同步')}
-                  </span>
-                </>
-              )}
-              {syncIssueCount > 0 && (
-                <>
-                  <span aria-hidden className="text-content-faint">
-                    ·
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    data-testid="machine-sync-issues-toggle"
-                    aria-expanded={syncOpen}
-                    className="h-auto px-1 py-0 text-caption font-normal text-(--accent-text)"
-                    onClick={() => setSyncOpen((open) => !open)}
-                  >
-                    <span>{t('{count} 项告警或失效软链', { count: syncIssueCount })}</span>
-                    <ChevronRight
-                      aria-hidden
-                      className={cn(
-                        'size-3.5 transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                        syncOpen && 'rotate-90',
-                      )}
-                    />
-                  </Button>
+                  <span className="min-w-0 truncate">{compactSpecs.join(' · ')}</span>
                 </>
               )}
             </div>
+          </div>
+          {(installedRuntimes.length > 0 || acpCount > 0) && (
+            <div
+              data-testid="machine-runtime-icons"
+              className="hidden flex-none items-center gap-1 sm:flex"
+            >
+              {installedRuntimes.slice(0, 4).map((entry) => (
+                <span
+                  key={entry.runtime}
+                  title={entry.runtime}
+                  className="inline-flex size-6 items-center justify-center rounded-(--radius-control) bg-background/70 dark:bg-(--surface-2)"
+                >
+                  <RuntimeBrandIcon runtime={entry.runtime} size={15} />
+                </span>
+              ))}
+              {installedRuntimes.length > 4 && (
+                <span className="px-0.5 text-caption tabular-nums text-content-secondary">
+                  +{installedRuntimes.length - 4}
+                </span>
+              )}
+              {acpCount > 0 && (
+                <span
+                  data-testid="machine-acp-count"
+                  className="inline-flex items-center rounded-full bg-background/70 px-1.5 py-0.5 text-caption tabular-nums text-content-secondary dark:bg-(--surface-2)"
+                >
+                  {t('{count} 个 ACP', { count: acpCount })}
+                </span>
+              )}
+            </div>
           )}
-        </div>
-        {alignment.retryAlignLabel !== null && (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="machine-align-btn"
-            disabled={machine.id == null || alignMachineRuntimes.isPending}
-            onClick={alignRuntimes}
-          >
-            {alignment.retryAlignLabel}
-          </Button>
-        )}
+          <ChevronRight aria-hidden className="size-4 flex-none text-content-faint" />
+        </button>
         <DropdownMenu>
           <IconTooltip
             label={t('{name} 的菜单', { name: machine.displayName })}
@@ -462,7 +387,7 @@ export function MachineRowView({
                     variant="ghost"
                     size="icon-sm"
                     data-testid="machine-menu"
-                    className="hover:bg-transparent pointer-coarse:-mr-2 pointer-coarse:size-11 dark:hover:bg-transparent"
+                    className="hover:bg-transparent pointer-coarse:size-11 dark:hover:bg-transparent"
                   />
                 }
               />
@@ -501,61 +426,6 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
-      {syncHealth !== null && syncIssueCount > 0 && (
-        <Disclosure open={syncOpen}>
-          <div
-            data-testid="machine-sync-issues-detail"
-            className="flex flex-col gap-2 px-3 pb-2 text-caption"
-          >
-            {syncHealth.warnings.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-content-secondary">{t('同步告警')}</span>
-                {syncHealth.warnings.map((w) => (
-                  <span key={w} className="wrap-anywhere text-content-secondary">
-                    {w}
-                  </span>
-                ))}
-              </div>
-            )}
-            {syncHealth.brokenSymlinks.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-content-secondary">{t('失效软链')}</span>
-                  <div className="flex items-center gap-2">
-                    {!online && (
-                      <span
-                        data-testid="machine-clean-broken-symlinks-offline"
-                        className="text-content-faint"
-                      >
-                        {t('离线无法清理')}
-                      </span>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      data-testid="machine-clean-broken-symlinks-btn"
-                      disabled={
-                        !online || machine.id == null || mutations.cleanBrokenSymlinks.isPending
-                      }
-                      onClick={cleanBrokenSymlinksNow}
-                    >
-                      {t('清理失效软链')}
-                    </Button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {syncHealth.brokenSymlinks.map((p) => (
-                    <code key={p} className={CODE_PILL_CLS} title={p}>
-                      {truncateMiddle(p, 48)}
-                    </code>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </Disclosure>
-      )}
-      <RunnerRuntimesPanel machine={machine} online={online} />
       <DeleteConfirm
         open={confirmOpen}
         busy={mutations.deleteMachine.isPending}
