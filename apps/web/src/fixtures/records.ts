@@ -1,6 +1,7 @@
 import {
   type AgentTodoItem,
   type ApprovalDecision,
+  type AskUserCancelKind,
   type BackgroundTask,
   type ChatBlockResult,
   type ChiefOutage,
@@ -35,6 +36,7 @@ import {
   type SkillSourceStatus,
   type StepPromptOrigin,
   type StepQueueBlocked,
+  type TaskMergeConflict,
   type TaskRequest,
   type TaskShip,
   type ThinkingLevel,
@@ -121,6 +123,7 @@ export interface TodoRecord {
   execution?: TodoExecution;
   /** How 「合并」 went for this task's changes (s133). */
   ship?: TaskShip | null;
+  mergeConflict?: TaskMergeConflict | null;
 }
 
 export interface UsageCostContent {
@@ -317,6 +320,7 @@ export interface MachineRow {
   enabledRuntimes?: string[];
   chiefHost?: boolean;
   isDefault?: boolean;
+  acceptsAutoDispatch?: boolean;
   runningSteps?: number;
   capabilities?: {
     mcpServers: string[];
@@ -525,7 +529,9 @@ export type TranscriptItem =
         }[];
         multiSelect?: boolean;
       }[];
-      answers: { header: string; choices?: string[]; text?: string }[] | null;
+      answers:
+        | { header: string; choices?: string[]; text?: string; attachments?: string[] }[]
+        | null;
     }
   | {
       kind: 'review';
@@ -685,7 +691,10 @@ export type ChiefStreamItem =
         }[];
         multiSelect?: boolean;
       }[];
-      answers: { header: string; choices?: string[]; text?: string }[] | null;
+      answers:
+        | { header: string; choices?: string[]; text?: string; attachments?: string[] }[]
+        | null;
+      cancelKind?: AskUserCancelKind;
       cancelReason?: string;
       todoId?: string;
       forwardedTodoId?: string;

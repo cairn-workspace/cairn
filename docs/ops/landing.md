@@ -6,11 +6,15 @@
 
 1. Work in a lane worktree and rebase onto current `origin/main`.
 2. Run `node scripts/ops/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/preflight.mjs --status` / `--cancel`; they act only on this worktree.
-3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`.
+3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`. Once the head is on `main` it deletes this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
 4. Watch the resulting `ci` run on `main`.
 5. Verify production read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
 
 A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
+
+## Cairn task commits
+
+`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit.
 
 ## Verdicts bind to their base
 

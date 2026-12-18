@@ -86,6 +86,8 @@ Review outcomes belong in product state. When a task is part of a landing flow, 
 
 Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers. A follow-up whose epoch fails before doing any work is reopened at most `RETRY_STREAK_LIMIT` times for the same cause (a deterministic cause: once); the session then stays `failed` with the cause until the owner sends new input (a Coordinator steer does not reset the budget). The Coordinator gets one `[wake:failed]`, when the follow-up stops; a failure that will be retried wakes nothing (`resumeRelayedFollowupsOnTerminalStatus`, `failedEpochRetryOwed`).
 
+A task runs one worker session at a time: the task row's `latestBuildId` is the current one, and `todo_run` (kept by SQLite triggers on every write of that pointer) is the run history the task view pages through. Each scheduler tick retires any session in a task's history that is no longer its current one (`retireSupersededWorkerSessions`): a running turn is aborted, an idle or quota-waiting session is disposed, so a replaced session never resumes. `build-stop-superseded-session.test.ts` locks this.
+
 ## Task orchestration
 
 The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.
@@ -111,6 +113,8 @@ Routing should prefer the active desktop/web surface when the owner is present a
 ## Schedules
 
 Schedules are server-owned persistent state. A schedule wake should create or trigger exactly the work requested, even across server restarts. Missed/late behavior must be explicit; do not silently skip user-visible scheduled work.
+
+The owning project's `archivedAt` timestamp is the read-only source of truth across project-owned resources: once a project is archived, every schedule write, delete, pause, resume, or manual run path across REST routes and MCP tools (`automationsToolInputSchema` mutating actions) must reject mutations with HTTP `409` via `assertScheduleProjectWritable` and `assertScheduleTargetActive`, resolving legacy schedule rows with `projectId === null` through their owning todo or thread. Reads stay allowed, unarchiving restores writes, and deleting or pausing a schedule on an archived todo or thread remains allowed while its project is active.
 
 ## Copy and identity
 

@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 
-import { createSelectionTracker, SETTLE_MS } from '../src/chief/selection-reply-model.js';
+import {
+  chooseSelectionPopupSide,
+  createSelectionTracker,
+  SETTLE_MS,
+  visibleConversationBounds,
+} from '../src/chief/selection-reply-model.js';
 
 function harness() {
   const quote = { text: 'quoted passage' };
@@ -110,4 +115,32 @@ it('reports desktop mouse selection as non-touch and touch selection as touch', 
   h.advance(SETTLE_MS);
   expect(h.current()).toBe(h.quote);
   expect(h.isTouch()).toBe(true);
+});
+
+it('subtracts a floating bottom composer dock from visible conversation bounds so popups flip upward', () => {
+  const conversation = { top: 56, bottom: 600 };
+  const occluded = visibleConversationBounds(conversation, 530);
+  expect(occluded).toEqual({
+    bounds: { top: 56, bottom: 530 },
+    bottomInset: 70,
+  });
+  expect(
+    chooseSelectionPopupSide({
+      selectionRect: { top: 500, bottom: 520 },
+      firstLineRect: { top: 440, bottom: 460 },
+      popupHeight: 44,
+      bounds: occluded.bounds,
+      sideOffset: 6,
+      collisionPadding: 12,
+    }),
+  ).toBe('top');
+
+  expect(visibleConversationBounds(conversation, null)).toEqual({
+    bounds: conversation,
+    bottomInset: 0,
+  });
+  expect(visibleConversationBounds(conversation, 620)).toEqual({
+    bounds: conversation,
+    bottomInset: 0,
+  });
 });

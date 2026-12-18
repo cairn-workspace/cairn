@@ -6,6 +6,7 @@ import {
   type MachineAccountsCapabilities,
   type MachineRecord,
   type MachineVendorAccounts,
+  oarHandoffTargetsResponseSchema,
   oarSessionSchema,
   type TeamRecord,
 } from '@cairn/shared';
@@ -143,6 +144,17 @@ export const oarSessionQuery = (sessionId: string | null) => ({
     api.get<{ session?: unknown }>(`/api/oar/sessions/${encodeURIComponent(sessionId ?? '')}`),
   select: (body: { session?: unknown }) => oarSessionSchema.safeParse(body.session).data ?? null,
   staleTime: 30_000,
+});
+
+export const oarHandoffTargetsKey = (sessionId: string) =>
+  ['oar-handoff-targets', sessionId] as const;
+
+export const oarHandoffTargetsQuery = (sessionId: string, streamSeq: number) => ({
+  queryKey: [...oarHandoffTargetsKey(sessionId), streamSeq] as const,
+  placeholderData: <T>(previous: T | undefined) => previous,
+  queryFn: () =>
+    api.get<unknown>(`/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`),
+  select: (body: unknown) => oarHandoffTargetsResponseSchema.safeParse(body).data?.targets ?? [],
 });
 
 export function hostOfMachine(machine: MachineView): AccountHost | null {

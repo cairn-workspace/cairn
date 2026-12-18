@@ -13,6 +13,7 @@ import {
   machineOarWorkerCredentialResponseSchema,
   nonBlankText,
   OAR_WORKER_ASK_PARKED_REASON,
+  oarHandoffTargetsResponseSchema,
   oarQuestionParkMsForRuntime,
   oarSessionAccountSwitchRequestSchema,
   oarSessionAccountSwitchResponseSchema,
@@ -49,6 +50,7 @@ import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { normalizeAttachmentIdRef } from './services/attachment-authorization.js';
 import {
+  holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
   settleAutomaticAccountSwitchOnTurnEnd,
   withOarSessionAccount,
@@ -73,6 +75,7 @@ import {
   recordHelperReport,
 } from './services/hierarchical-workers.js';
 import { switchOarSessionAccount } from './services/machine-accounts.js';
+import { testWaitingTasksOfProject } from './services/main-catch-up.js';
 import { connectorSlugs, mcpConnectorDepsOf, stdioMcpServerSpecs } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -88,11 +91,10 @@ import {
 } from './services/oar-control-plane-hooks.js';
 import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
 import {
-  coordinatorHandoffSummarizer,
   handoffOarSession,
   type OarHandoffRequest,
-  type OarSessionHandoffDeps,
   oarHandoffRequestSchema,
+  oarHandoffTargets,
 } from './services/oar-session-handoff.js';
 import { compactWorkerStreamRecords } from './services/oar-stream-compact.js';
 import {
@@ -122,7 +124,11 @@ import {
   resolveWorkerRoute,
   resumeRelayedFollowupsOnTerminalStatus,
 } from './services/oar-worker-dispatch.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
+import {
+  oarHandoffDepsOf,
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from './services/oar-worker-dispatch-context.js';
 import {
   parkOarWorkerTodoForQuestion,
   reconcileOpeningWorkerSessions,
@@ -148,7 +154,11 @@ import {
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
 import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
-import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
+import {
+  endMergeStoppedByOwner,
+  settleOarSessionShipIfPending,
+  startOarSessionShip,
+} from './services/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from './services/todo-read.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
@@ -300,24 +310,6 @@ function oarControlPlaneDepsOf(ctx: AppContext) {
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
     user: ctx.user,
     ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
-  };
-}
-
-export function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
-  return {
-    db: ctx.db,
-    store: oarStreamStoreOf(ctx),
-    machineHub: ctx.machineHub,
-    secretBox: ctx.secretBox,
-    dataDir: ctx.dataDir,
-    teamId: ctx.team.id,
-    hub: ctx.hub,
-    user: ctx.user,
-    // The Coordinator's lightweight compaction model carries the handoff brief
-    // when configured; the deterministic zero-LLM brief is always the fallback.
-    summarize:
-      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };
 }
 
@@ -503,7 +495,13 @@ type OarQuestionResolution =
       kind: 'answered';
       content: {
         questions: readonly { header: string; question: string }[];
-        answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+        answers:
+          | readonly {
+              text?: string | undefined;
+              choices?: readonly string[] | undefined;
+              attachments?: readonly string[] | undefined;
+            }[]
+          | null;
       };
     }
   | { kind: 'cancelled' }
@@ -746,6 +744,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               payload,
             });
             if (!autoQueued.handledByAutomaticSwitch) {
+              holdAccountUntilQuotaReset(ctx, {
+                row,
+                store: oarStreamStoreOf(ctx),
+                payload,
+              });
               const resetsAt = quotaResetsAtOf(payload);
               try {
                 const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
@@ -1511,7 +1514,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
         includeParked: updated.status !== 'completed' && !warmIdleDisposed,
       });
-      settleOarSessionShipIfPending({
+      const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
         hub: ctx.hub,
@@ -1524,6 +1527,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               ? 'disposed'
               : updated.status,
       });
+      if (settledShip?.state === 'shipped' && updated.projectId !== null) {
+        testWaitingTasksOfProject(oarWorkerDispatchOf(ctx), updated.projectId);
+      }
       try {
         const streamStore = oarStreamStoreOf(ctx);
         const meta = streamStore.readSessionMetadata(updated.id);
@@ -1867,6 +1873,11 @@ export function createOarStreamRoutes(ctx: AppContext) {
       return c.json(await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId, ...body }));
     })
 
+    .get('/api/oar/sessions/:id/handoff-targets', async (c) => {
+      const targets = await oarHandoffTargets(oarHandoffDepsOf(ctx), c.req.param('id'));
+      return c.json(oarHandoffTargetsResponseSchema.parse({ targets }));
+    })
+
     .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
       const sessionId = c.req.param('id');
       const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
@@ -1891,37 +1902,20 @@ export function createOarStreamRoutes(ctx: AppContext) {
       if (linked !== undefined) {
         assertProjectWritable(ctx.db, linked.teamId, linked.projectId);
       }
-      const priorSession = ctx.db
-        .select({ status: session.status, runtime: session.runtime })
-        .from(session)
-        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-        .get();
-      const priorMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
-      const result = setWorkerSessionModel(
+      const switched = setWorkerSessionModel(
         { ...svcOf(ctx), store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
         ctx.team.id,
         sessionId,
         body.model,
       );
-      const nextMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
-      const nextSession = ctx.db
-        .select({ runtime: session.runtime })
-        .from(session)
-        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-        .get();
-      const changed =
-        priorSession?.runtime !== nextSession?.runtime ||
-        priorMeta?.model !== nextMeta?.model ||
-        priorMeta?.modelChoice?.provider !== body.model?.provider ||
-        priorMeta?.modelChoice?.modelId !== body.model?.modelId;
-      if (priorSession?.status === 'rate_limited' && changed) {
+      if (switched.handOff) {
         await handoffOarSession(oarHandoffDepsOf(ctx), {
           sessionId,
           model: body.model,
         }).catch(() => undefined);
         return c.json(workerSessionModel(ctx.db, ctx.team.id, sessionId, oarStreamStoreOf(ctx)));
       }
-      return c.json(result);
+      return c.json(switched.model);
     })
 
     .post('/api/oar/sessions/:id/model', async (c) => {
@@ -2300,6 +2294,11 @@ export async function stopOarSessionByOwner(
         kind: 'worker',
       });
     } catch {}
+    endMergeStoppedByOwner(
+      { db: ctx.db, store: oarStreamStoreOf(ctx), hub: ctx.hub },
+      sessionId,
+      row.runEpoch,
+    );
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };

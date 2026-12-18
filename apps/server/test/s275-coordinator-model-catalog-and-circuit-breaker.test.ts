@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
@@ -107,6 +108,22 @@ function makeCoordinatorTools(s: ReturnType<typeof bootServer>) {
 }
 
 describe('s275: Coordinator live model catalog, pre-dispatch validation & circuit-breaker', () => {
+  test('resolves reported names and providers for bare and qualified models from every harness', () => {
+    const { s } = setupServerWithLiveModels();
+    const catalog = loadTeamModelCatalog(s.db, s.team.id, { includeBuiltins: false });
+    for (const runtime of Object.keys(OAR_HARNESS_CATALOG)) {
+      const provider = runtime === 'claude' ? 'claude-code' : runtime;
+      const modelId = `${runtime}-live-v1`;
+      for (const ref of [modelId, `${provider}/${modelId}`]) {
+        expect(resolveTeamModelEntry(catalog, ref)).toMatchObject({
+          provider,
+          modelId,
+          modelName: `${runtime} Live V1`,
+        });
+      }
+    }
+  });
+
   test('(1) list_models is exposed as a core read-only Coordinator MCP tool returning live models', async () => {
     expect(COORDINATOR_CORE_TOOL_NAMES).toContain('list_models');
     const { s } = setupServerWithLiveModels();

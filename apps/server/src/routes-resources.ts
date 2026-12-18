@@ -458,6 +458,9 @@ export function createResourceRoutes(ctx: AppContext) {
       }
       const patch: Partial<typeof machine.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name;
+      if (body.acceptsAutoDispatch !== undefined) {
+        patch.acceptsAutoDispatch = body.acceptsAutoDispatch;
+      }
       ctx.db.transaction((tx) => {
         if (Object.keys(patch).length > 0) {
           tx.update(machine).set(patch).where(eq(machine.id, id)).run();
@@ -910,7 +913,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
       const raw = await jsonBody(c);
@@ -934,7 +936,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/machines/:mid/accounts/logins/:loginId', (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         getMachineAccountLogin(
@@ -953,7 +954,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/code', async (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
       return c.json(
@@ -974,7 +974,6 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel', (c) => {
-      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         cancelMachineAccountLogin(

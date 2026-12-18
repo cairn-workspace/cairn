@@ -11,9 +11,10 @@ test('workspace installation never bootstraps package managers into the tracked 
   const env: NodeJS.ProcessEnv = { ...process.env, CI: 'true', npm_config_ignore_scripts: 'true' };
   delete env.npm_config_pm_on_fail;
   writeFileSync(join(cwd, 'package.json'), '{"private":true}');
+  const workspaceYaml = readFileSync(new URL('pnpm-workspace.yaml', repo), 'utf8');
   writeFileSync(
     join(cwd, 'pnpm-workspace.yaml'),
-    readFileSync(new URL('pnpm-workspace.yaml', repo)),
+    workspaceYaml.replace(/^patchedDependencies:\n(?:[ \t]+.*\n?)*/mu, ''),
   );
   execFileSync('pnpm', ['--pm-on-fail=ignore', 'install', '--offline', '--ignore-scripts'], {
     cwd,

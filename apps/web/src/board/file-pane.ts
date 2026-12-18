@@ -12,7 +12,16 @@ export interface FileTarget {
   key: string;
 }
 
-export type OpenFile = (target: FileTarget, fromThreadId?: string | null) => void;
+export interface MediaGallery {
+  readonly items: readonly FileTarget[];
+  readonly index: number;
+}
+
+export type OpenFile = (
+  target: FileTarget,
+  fromThreadId?: string | null,
+  gallery?: MediaGallery,
+) => void;
 
 export const OpenFileContext = createContext<OpenFile | undefined>(undefined);
 
@@ -24,6 +33,29 @@ export function mediaKindOf(target: FileTarget): MediaKind | null {
   const kind = keyKind === 'binary' ? kindFor(target.name) : keyKind;
   if (kind === 'image' || kind === 'svg') return 'image';
   return kind === 'video' || kind === 'audio' ? kind : null;
+}
+
+export function normalizeMediaGallery(
+  gallery: MediaGallery | undefined,
+  target: FileTarget,
+): MediaGallery {
+  if (gallery === undefined) {
+    return { items: [{ name: target.name, key: target.key }], index: 0 };
+  }
+  const mediaItems: FileTarget[] = [];
+  let targetIndex = -1;
+  for (let i = 0; i < gallery.items.length; i += 1) {
+    const item = gallery.items[i];
+    if (item === undefined || mediaKindOf(item) === null) continue;
+    if (i === gallery.index) targetIndex = mediaItems.length;
+    mediaItems.push({ name: item.name, key: item.key });
+  }
+  if (mediaItems.length === 0) {
+    return { items: [{ name: target.name, key: target.key }], index: 0 };
+  }
+  const index =
+    targetIndex >= 0 ? targetIndex : Math.max(0, Math.min(mediaItems.length - 1, gallery.index));
+  return { items: mediaItems, index };
 }
 
 /** Inline documents and runner files are no stored attachment, so they have no artifact record to look up. */

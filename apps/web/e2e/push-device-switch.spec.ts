@@ -79,12 +79,12 @@ async function mockLive(page: Page, options: LiveOptions = {}) {
       }
     }, options.pref);
   }
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route('**/api/teams/team-1/push/key', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/teams/team-1/push/key', (route) =>
     route.fulfill({ json: { publicKey: 'BPdGVzdA' } }),
   );
-  await page.route('**/api/teams/team-1/push/subscriptions', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/push/subscriptions', (route) => {
     const method = route.request().method() === 'POST' ? 'POST' : 'DELETE';
     log.push(`${method} start`);
     (method === 'POST' ? posts : deletes).push(route.request().postDataJSON());

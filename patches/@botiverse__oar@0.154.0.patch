@@ -1,0 +1,14 @@
+diff --git a/dist/runtimes/codebuddy/session.js b/dist/runtimes/codebuddy/session.js
+index 52ff85cfaf86f9f833155bb9de70329e097feb12..4b5f2f3073693c6ef7bff427145f58538062e7a3 100644
+--- a/dist/runtimes/codebuddy/session.js
++++ b/dist/runtimes/codebuddy/session.js
+@@ -13,6 +13,9 @@ export const codebuddyAcpProfile = {
+     capabilities: { queue: { durable: false }, attribution: "opaque" },
+     requestTimeoutMs: 30_000,
+     modelViaConfigOption: true,
++    // CodeBuddy's terminal/create carries a whole shell command line in `command`, without `args` (2.190.0);
++    // spawned as an executable, every command a turn runs fails ("spawn cd … ENOENT").
++    terminalShellCommand: true,
+     promptOutcome: codebuddyPromptOutcome,
+     failureOutcome: codebuddyFailureOutcome,
+     extensionNotifications: codebuddyNotifications,

@@ -1,5 +1,8 @@
+import type { ConversationModel, TopModel } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { api } from '../api/client.js';
 import {
   useApiMutations,
   useChief,
@@ -37,13 +40,23 @@ import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { NotificationBanner, useNotificationBanner } from '../board/notify-banner.js';
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { type SuggestableProject, suggestProjects } from '../board/project-suggestions.js';
-import { QuotaNotice, quotaNoticeFingerprint, quotaNoticeInfo } from '../board/quota-notice.js';
+import {
+  DISMISSED_QUOTA_STORAGE_KEY,
+  type DismissedQuotaState,
+  dismissQuotaLanes,
+  parseDismissedQuotaState,
+  pruneDismissedQuotaState,
+  QuotaNotice,
+  quotaNoticeInfo,
+  serializeDismissedQuotaState,
+  visibleQuotaInfos,
+} from '../board/quota-notice.js';
 import { SheetTitleRow } from '../board/sheet-toolbar-slot.js';
 import { useTasksView } from '../board/use-tasks-view.js';
 import { useChiefRoot } from '../chief/chief-root.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
-import { toastError } from '../components/ui/toaster.js';
+import { toast, toastError } from '../components/ui/toaster.js';
 import { withoutClosed } from '../fixtures/deletions.js';
 import {
   fixtureProjects,
@@ -54,13 +67,33 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 
+function readDismissedQuotaStorage(): DismissedQuotaState {
+  try {
+    return parseDismissedQuotaState(window.localStorage.getItem(DISMISSED_QUOTA_STORAGE_KEY));
+  } catch {
+    return {};
+  }
+}
+
+function writeDismissedQuotaStorage(state: DismissedQuotaState): void {
+  try {
+    const serialized = serializeDismissedQuotaState(state);
+    if (serialized === null) window.localStorage.removeItem(DISMISSED_QUOTA_STORAGE_KEY);
+    else window.localStorage.setItem(DISMISSED_QUOTA_STORAGE_KEY, serialized);
+  } catch (err) {
+    console.debug('localStorage unavailable:', err);
+  }
+}
+
 export const BoardPage = memo(function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { live, teamId } = useLiveData();
   const fixture = resolveScenario(searchParams);
+  const scenarioKey = searchParams.toString();
   const { t } = useI18n();
   const archiveEdits = useFixtureArchiveEdits();
   const { surface: chief } = useChiefRoot();
+  const qc = useQueryClient();
 
   const todosQ = useTodos(teamId, live);
   const tasksQ = useTasks(teamId, live);
@@ -173,44 +206,135 @@ export const BoardPage = memo(function BoardPage() {
       ),
     [projectsQ.data],
   );
+  const [fixtureSwitchedIds, setFixtureSwitchedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  useEffect(() => {
+    void scenarioKey;
+    setFixtureSwitchedIds(new Set());
+  }, [scenarioKey]);
+  const effectiveTodos = useMemo(
+    () =>
+      live || fixtureSwitchedIds.size === 0
+        ? todos
+        : todos.map((item) =>
+            fixtureSwitchedIds.has(item.id) ? { ...item, quotaWait: null } : item,
+          ),
+    [live, fixtureSwitchedIds, todos],
+  );
   // Work that cannot run waits above the composer (C32).
   const quotaInfos = useMemo(
-    () => quotaNoticeInfo(todos, archivedProjectIds),
-    [todos, archivedProjectIds],
+    () => quotaNoticeInfo(effectiveTodos, archivedProjectIds),
+    [effectiveTodos, archivedProjectIds],
   );
-  const quotaFingerprint = quotaInfos !== null ? quotaNoticeFingerprint(quotaInfos) : null;
-  const [dismissedQuotaFp, setDismissedQuotaFp] = useState<string | null>(() => {
-    try {
-      return window.localStorage.getItem('cairn.dismissedQuotaNotice');
-    } catch {
-      return null;
-    }
-  });
+  const [dismissedQuota, setDismissedQuota] =
+    useState<DismissedQuotaState>(readDismissedQuotaStorage);
   useEffect(() => {
-    if (quotaFingerprint === null && dismissedQuotaFp !== null) {
-      setDismissedQuotaFp(null);
-      try {
-        window.localStorage.removeItem('cairn.dismissedQuotaNotice');
-      } catch (err) {
-        console.debug('localStorage unavailable:', err);
-      }
-    }
-  }, [quotaFingerprint, dismissedQuotaFp]);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== DISMISSED_QUOTA_STORAGE_KEY && event.key !== null) return;
+      setDismissedQuota(parseDismissedQuotaState(event.newValue));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const quotaDataLoaded = !live || (todosQ.data !== undefined && projectsQ.data !== undefined);
+  useEffect(() => {
+    if (!quotaDataLoaded) return;
+    setDismissedQuota((prior) => {
+      const next = pruneDismissedQuotaState(prior, effectiveTodos, archivedProjectIds, quotaInfos);
+      if (next !== prior) writeDismissedQuotaStorage(next);
+      return next;
+    });
+  }, [quotaDataLoaded, effectiveTodos, archivedProjectIds, quotaInfos]);
+  const visibleQuota = useMemo(
+    () => visibleQuotaInfos(quotaInfos, dismissedQuota),
+    [quotaInfos, dismissedQuota],
+  );
   const dismissQuotaNotice = useCallback(() => {
-    if (quotaFingerprint === null) return;
-    setDismissedQuotaFp(quotaFingerprint);
-    try {
-      window.localStorage.setItem('cairn.dismissedQuotaNotice', quotaFingerprint);
-    } catch (err) {
-      console.debug('localStorage unavailable:', err);
-    }
-  }, [quotaFingerprint]);
+    if (visibleQuota === null) return;
+    setDismissedQuota((prior) => {
+      const next = dismissQuotaLanes(prior, visibleQuota);
+      writeDismissedQuotaStorage(next);
+      return next;
+    });
+  }, [visibleQuota]);
+  const [switchingQuotaModels, setSwitchingQuotaModels] = useState(false);
+  const switchQuotaModels = useCallback(
+    async (model: TopModel, todoIds: string[]) => {
+      if (todoIds.length === 0 || switchingQuotaModels) return;
+      if (!live) {
+        setFixtureSwitchedIds((prior) => {
+          const next = new Set(prior);
+          for (const id of todoIds) next.add(id);
+          return next;
+        });
+        return;
+      }
+      setSwitchingQuotaModels(true);
+      try {
+        const results = await Promise.allSettled(
+          todoIds.map((todoId) =>
+            api.put<ConversationModel>(`/api/todos/${encodeURIComponent(todoId)}/model`, {
+              model,
+            }),
+          ),
+        );
+        void qc.invalidateQueries({ queryKey: ['todos', teamId] });
+        void qc.invalidateQueries({ queryKey: ['tasks', teamId] });
+        void qc.invalidateQueries({ queryKey: ['oar-session'] });
+        void qc.invalidateQueries({ queryKey: ['task-model'] });
+        let switched = 0;
+        let pending = 0;
+        const rejected: PromiseRejectedResult[] = [];
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            rejected.push(result);
+          } else if (result.value.out === null) {
+            switched += 1;
+          } else {
+            pending += 1;
+          }
+        }
+        if (rejected.length > 0) {
+          if (switched + pending === 0) {
+            toastError(t('换模型失败，请重试。'), rejected[0]?.reason);
+          } else {
+            toast.error(
+              t('已切换 {switched} 个任务，另有 {failed} 个任务切换失败。', {
+                switched: switched + pending,
+                failed: rejected.length,
+              }),
+            );
+          }
+        } else if (pending > 0) {
+          if (switched > 0) {
+            toast.info(
+              t('已切换 {switched} 个任务，另有 {pending} 个任务已保存模型，执行机就绪后继续。', {
+                switched,
+                pending,
+              }),
+            );
+          } else {
+            toast.info(t('已保存新模型，当前没有可立即接手的在线执行机，就绪后自动继续。'));
+          }
+        }
+      } finally {
+        setSwitchingQuotaModels(false);
+      }
+    },
+    [live, qc, switchingQuotaModels, t, teamId],
+  );
   const waitNotice = useMemo(
     () =>
-      quotaInfos != null && quotaFingerprint !== dismissedQuotaFp ? (
-        <QuotaNotice infos={quotaInfos} onDismiss={dismissQuotaNotice} />
+      visibleQuota !== null ? (
+        <QuotaNotice
+          infos={visibleQuota}
+          onDismiss={dismissQuotaNotice}
+          onSwitchModel={switchQuotaModels}
+          switching={switchingQuotaModels}
+        />
       ) : undefined,
-    [quotaInfos, quotaFingerprint, dismissedQuotaFp, dismissQuotaNotice],
+    [visibleQuota, dismissQuotaNotice, switchQuotaModels, switchingQuotaModels],
   );
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);

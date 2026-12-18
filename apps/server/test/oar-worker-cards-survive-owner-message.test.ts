@@ -186,6 +186,7 @@ describe('OAR worker cards follow the task, not the conversation', () => {
     await ownerMessage('unrelated, check the deploy');
 
     expect(cardOf('coordinator-owner-chat')?.status).toBe('cancelled');
+    expect(cardOf('coordinator-owner-chat')?.cancelKind).toBe('superseded_by_message');
     expect(cardOf('coordinator-owner-chat')?.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
   });
 
@@ -207,8 +208,10 @@ describe('OAR worker cards follow the task, not the conversation', () => {
     expect(reported.status).toBe(200);
 
     expect(cardOf(cards.question.requestId)?.status).toBe('cancelled');
+    expect(cardOf(cards.question.requestId)?.cancelKind).toBe('task_ended');
     expect(cardOf(cards.question.requestId)?.cancelReason).toBe(TASK_ENDED_REASON);
     expect(cardOf(cards.approval.cardId)?.status).toBe('cancelled');
+    expect(cardOf(cards.approval.cardId)?.cancelKind).toBe('task_ended');
     expect(cardOf(cards.approval.cardId)?.cancelReason).toBe(TASK_ENDED_REASON);
     expect(cardOf('coordinator-beside-task')?.status).toBe('pending');
   });
@@ -268,8 +271,10 @@ describe('OAR worker cards follow the task, not the conversation', () => {
       ).toBe('stopped');
 
       expect(cardOf(cards.question.requestId)?.status).toBe('cancelled');
+      expect(cardOf(cards.question.requestId)?.cancelKind).toBe('task_ended');
       expect(cardOf(cards.question.requestId)?.cancelReason).toBe(TASK_ENDED_REASON);
       expect(cardOf(cards.approval.cardId)?.status).toBe('cancelled');
+      expect(cardOf(cards.approval.cardId)?.cancelKind).toBe('task_ended');
       expect(cardOf(cards.approval.cardId)?.cancelReason).toBe(TASK_ENDED_REASON);
 
       const ack = await postRunnerStatus(machineId, sessionId, 'disposed');
@@ -297,6 +302,7 @@ describe('OAR worker cards follow the task, not the conversation', () => {
 
     expect(cancelled.status).toBe(200);
     expect(cardOf(cards.question.requestId)?.status).toBe('cancelled');
+    expect(cardOf(cards.question.requestId)?.cancelKind).toBe('skipped');
   });
 
   test('a worker cannot bind its card to a session marker it chose', async () => {

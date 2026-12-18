@@ -7,6 +7,7 @@ import {
   missingSetupCommand,
   type StepFailureCode,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { childEnv } from './child-env.js';
 import { gitCredentialEnv } from './git.js';
 
@@ -176,7 +177,7 @@ export function resolveHookCommand(
 
   const env = options.env ?? process.env;
   const comSpec = options.comSpec ?? env.ComSpec ?? 'cmd.exe';
-  const execPath = options.execPath ?? process.execPath;
+  const execPath = options.execPath ?? nodeExecPath();
   const extension = extname(hookPath).toLowerCase();
 
   if (extension === '.cmd' || extension === '.bat') {

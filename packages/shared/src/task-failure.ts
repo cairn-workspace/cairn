@@ -688,6 +688,9 @@ function localDateAndClock(text: string, now: number, timeZone?: string): number
   return Number.isFinite(rolled) && rolled > now ? rolled : null;
 }
 
+const UTC_OFFSET_DATE_TIME_RE =
+  /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?[ \t]*(?:UTC|GMT|Z)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?(?![A-Za-z])/i;
+
 export function parseQuotaResetAt(
   rawText: string,
   now = Date.now(),
@@ -697,6 +700,28 @@ export function parseQuotaResetAt(
   const text = scanSlice(rawText);
   const local = localDateAndClock(text, now, timeZone);
   if (local !== null && local > now && local - now <= horizonMs) return local;
+
+  const offsetMatch = UTC_OFFSET_DATE_TIME_RE.exec(text);
+  if (offsetMatch !== null) {
+    const [, year, month, day, hour, minute, second, sign, offsetHours, offsetMinutes] =
+      offsetMatch;
+    const offsetMs =
+      sign === undefined
+        ? 0
+        : (sign === '-' ? -1 : 1) *
+          (Number(offsetHours) * 60 + Number(offsetMinutes ?? 0)) *
+          60_000;
+    const parsed =
+      Date.UTC(
+        Number(year),
+        Number(month) - 1,
+        Number(day),
+        Number(hour),
+        Number(minute),
+        Number(second ?? 0),
+      ) - offsetMs;
+    if (Number.isFinite(parsed) && parsed > now && parsed - now <= horizonMs) return parsed;
+  }
 
   const isoMatch =
     /(?:resets?(?:\s+at)?|retry[ _-]?at|available\s+at|until)[\s:=]+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))/i.exec(
@@ -760,6 +785,27 @@ export function parseQuotaResetAt(
   return null;
 }
 
+const NATURAL_DELAY_RE =
+  /(?:try\s+again|retry|wait|resets?)\s+in\s+(?:(\d+)[ \t]*(?:days?|d)\b[ \t]*)?(?:(\d+)[ \t]*(?:hours?|hrs?|hr|h)\b[ \t]*)?(?:(\d+)[ \t]*(?:minutes?|mins?|min|m)\b[ \t]*)?(?:(\d+)[ \t]*(milliseconds?|msecs?|ms|seconds?|secs?|sec|s)\b)?/gi;
+
+function naturalDelayMs(text: string, maxMs: number): number | null {
+  for (const natural of text.matchAll(NATURAL_DELAY_RE)) {
+    if (natural.slice(1, 5).every((part) => part === undefined)) continue;
+    const days = natural[1] !== undefined ? Number(natural[1]) : 0;
+    const hours = natural[2] !== undefined ? Number(natural[2]) : 0;
+    const minutes = natural[3] !== undefined ? Number(natural[3]) : 0;
+    const tail = natural[4] !== undefined ? Number(natural[4]) : 0;
+    const tailUnit = natural[5]?.toLowerCase() ?? 's';
+    const tailMs =
+      tailUnit === 'ms' || tailUnit.startsWith('milli') || tailUnit.startsWith('msec')
+        ? tail
+        : tail * 1_000;
+    const total = days * 86_400_000 + hours * 3_600_000 + minutes * 60_000 + tailMs;
+    if (Number.isFinite(total) && total > 0 && total <= maxMs) return total;
+  }
+  return null;
+}
+
 export function parseRetryDelayMs(rawText: string, now = Date.now()): number | null {
   const text = scanSlice(rawText);
   const msHeader = /retry[ _-]?after[ _-]?ms[ \t:=]+(\d+)\b/i.exec(text);
@@ -771,23 +817,8 @@ export function parseRetryDelayMs(rawText: string, now = Date.now()): number | n
   const direct = parseRetryAfterMs(text);
   if (direct !== null) return direct;
 
-  const naturalRe =
-    /(?:try\s+again|retry|wait|resets?)\s+in\s+(?:(\d+)[ \t]*(?:hours?|hrs?|hr|h)\b[ \t]*)?(?:(\d+)[ \t]*(?:minutes?|mins?|min|m)\b[ \t]*)?(?:(\d+)[ \t]*(milliseconds?|msecs?|ms|seconds?|secs?|sec|s)\b)?/gi;
-  for (const natural of text.matchAll(naturalRe)) {
-    if (natural[1] === undefined && natural[2] === undefined && natural[3] === undefined) {
-      continue;
-    }
-    const hours = natural[1] !== undefined ? Number(natural[1]) : 0;
-    const minutes = natural[2] !== undefined ? Number(natural[2]) : 0;
-    const tail = natural[3] !== undefined ? Number(natural[3]) : 0;
-    const tailUnit = natural[4]?.toLowerCase() ?? 's';
-    const tailMs =
-      tailUnit === 'ms' || tailUnit.startsWith('milli') || tailUnit.startsWith('msec')
-        ? tail
-        : tail * 1_000;
-    const total = hours * 3_600_000 + minutes * 60_000 + tailMs;
-    if (Number.isFinite(total) && total > 0 && total <= RETRY_AFTER_MAX_MS) return total;
-  }
+  const natural = naturalDelayMs(text, RETRY_AFTER_MAX_MS);
+  if (natural !== null) return natural;
 
   const resetAt = parseQuotaResetAt(text, now);
   if (resetAt !== null) {
@@ -795,6 +826,15 @@ export function parseRetryDelayMs(rawText: string, now = Date.now()): number | n
   }
 
   return null;
+}
+
+/** Epoch ms at which a vendor's quota message says the limit lifts: an absolute time, else "resets in 10d 2h". */
+export function parseQuotaResetsAtMs(rawText: string, now = Date.now()): number | null {
+  const text = scanSlice(rawText);
+  const absolute = parseQuotaResetAt(text, now, QUOTA_RESUME_MAX_MS);
+  if (absolute !== null) return absolute;
+  const delay = naturalDelayMs(text, QUOTA_RESUME_MAX_MS);
+  return delay === null ? null : now + delay;
 }
 
 export function parseQuotaResumeMs(

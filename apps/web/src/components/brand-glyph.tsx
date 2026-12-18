@@ -86,14 +86,15 @@ function BrandGlyphMark({
 export function BrandGlyph({
   optical = 'small',
   busy = false,
+  still = false,
   className,
   ...svg
-}: { optical?: BrandGlyphSize; busy?: boolean } & SVGProps<SVGSVGElement>) {
+}: { optical?: BrandGlyphSize; busy?: boolean; still?: boolean } & SVGProps<SVGSVGElement>) {
   const { box } = BRAND_GLYPH[optical];
-  if (!busy) {
+  if (!busy || still) {
     return (
       <svg aria-hidden="true" viewBox={`0 0 ${box} ${box}`} className={className} {...svg}>
-        <BrandGlyphMark optical={optical} />
+        <BrandGlyphMark optical={optical} dimmed={busy} />
       </svg>
     );
   }

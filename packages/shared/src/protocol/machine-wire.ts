@@ -68,6 +68,7 @@ import {
   workspaceFileRawReadEventSchema,
   workspaceFileReadEventSchema,
 } from './workspace-file.js';
+import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -553,6 +554,7 @@ export const machineOarWorkerEventSchema = z
     commitIdentity: z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
       .optional(),
+    taskTitle: z.string().min(1).max(500).optional(),
     ship: oarWorkerShipSpecSchema.optional(),
     helperPolicy: helperPolicySchema.optional(),
     disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
@@ -772,6 +774,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shutdown') }),
   workspaceFileReadEventSchema,
   workspaceFileRawReadEventSchema,
+  workspaceTestMergeEventSchema,
   machineToolCallEventSchema,
   z.object({
     type: z.literal('machine.account.login.start'),
@@ -1327,6 +1330,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/workspace-file/{requestId}',
     reason:
       '[design] Correlated runner response for a bounded read in the producing step workspace',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/workspace-test-merge/{requestId}',
+    reason:
+      "[design] Correlated runner answer to a test merge of a task branch with the latest base, without touching the task's working tree",
   },
   {
     method: 'POST',

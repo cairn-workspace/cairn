@@ -1,6 +1,5 @@
 import {
   buildSteerBodySchema,
-  type ChiefGetResponse,
   type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
   canonicalHarnessWireModel,
@@ -37,13 +36,13 @@ import {
   chiefThreadView,
   ensureChief,
   existingProjectChannelThread,
-  getChiefEnvelope,
   getChiefThread,
   listChiefThreads,
   openProjectChannel,
   rewindChiefThread,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
+import { chiefThreadEnvelope } from './services/chief-envelope.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -52,12 +51,17 @@ import {
   readQuestion,
   writeQuestion,
 } from './services/chief-question-store.js';
-import { answerQuestion, parseAnswerBody, validateAnswers } from './services/chief-questions.js';
+import {
+  answerQuestion,
+  assertAnswerAttachmentTeam,
+  parseAnswerBody,
+  validateAnswers,
+} from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
 import { readCompactionSummary } from './services/compaction-summary.js';
-import { setThreadModel, threadModel } from './services/conversation-model.js';
+import { setThreadModel } from './services/conversation-model.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
 import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
@@ -145,13 +149,7 @@ export function createChiefRoutes(ctx: AppContext) {
       zodQuery(chiefThreadQuerySchema),
       (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        const threadId = c.req.valid('query').threadId;
-        const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
-        const envelope: ChiefGetResponse = {
-          ...getChiefEnvelope(svc, teamId, threadId),
-          conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread),
-        };
-        return c.json(envelope);
+        return c.json(chiefThreadEnvelope(svc, teamId, c.req.valid('query').threadId));
       },
     )
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {
@@ -383,6 +381,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
       const answers = parseAnswerBody(await jsonBody(c));
+      assertAnswerAttachmentTeam(teamId, answers);
       const requestId = c.req.param('requestId');
       const waiting = ctx.db
         .select()
@@ -464,6 +463,9 @@ export function createChiefRoutes(ctx: AppContext) {
         return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
       }
       if (card !== null && proposalId !== null) {
+        if (answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
+          throw new HttpError(400, 'approval answers do not accept attachments');
+        }
         const choices = answers.length === 1 ? answers[0]?.choices : undefined;
         const choice = choices?.length === 1 ? choices[0] : undefined;
         const decision: Decision =
@@ -512,7 +514,12 @@ export function createChiefRoutes(ctx: AppContext) {
             ctx.db,
             threadId,
             requestId,
-            { ...content, status: 'cancelled', cancelReason: t('http.chief.cancel_reason') },
+            {
+              ...content,
+              status: 'cancelled',
+              cancelKind: 'skipped',
+              cancelReason: t('http.chief.cancel_reason'),
+            },
             Date.now(),
           );
           publishQuestion(svc, threadId, requestId);
@@ -544,7 +551,12 @@ export function createChiefRoutes(ctx: AppContext) {
         // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
         return c.json({ ok: true as const });
       }
-      cancelQuestion(svc, { threadId, requestId, reason: t('http.chief.cancel_reason') });
+      cancelQuestion(svc, {
+        threadId,
+        requestId,
+        reason: t('http.chief.cancel_reason'),
+        cancelKind: 'skipped',
+      });
       return c.json({ ok: true as const });
     })
     .post('/api/conversations/:id/stop', async (c) => {

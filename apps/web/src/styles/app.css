@@ -512,6 +512,15 @@
   }
 
   :root
+    [data-slot="composer-glass"]:has(
+      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus
+    ),
+  html:not([data-pointer-focus])
+    [data-slot="composer-glass"]:has([data-compose-target]:focus-visible) {
+    box-shadow: var(--focus-glow-composer);
+  }
+
+  :root
     [data-selection-reply-composer]:has(
       [data-compose-target]:not([aria-readonly="true"], [readonly]):focus
     ),
@@ -955,6 +964,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
     [data-slot$="-row"],
     [data-segmented],
+    [data-attachment-card],
     [class*="hover:bg-transparent"],
     :disabled,
     [aria-disabled="true"]
@@ -966,6 +976,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
   [data-slot$="-row"],
   [data-segmented],
+  [data-attachment-card],
   [class*="hover:bg-transparent"],
   :disabled,
   [aria-disabled="true"]
@@ -1019,6 +1030,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :is(button, a, [role="button"]).panel-round-btn:not(:disabled, [aria-disabled="true"]):hover {
     background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
   }
+
+  :is(button, a, [role="button"])[data-attachment-card]:not(
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
+  }
 }
 
 :is(button, a, [role="button"])[data-variant="secondary"]:not(
@@ -1027,6 +1045,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   :disabled,
   [aria-disabled="true"]
 ):is(:active, [data-pressed], [data-popup-open]):not(:has(:is(button, a, [role="button"]):active)) {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+:is(button, a, [role="button"])[data-attachment-card]:not(:disabled, [aria-disabled="true"]):is(
+  :active,
+  [data-pressed]
+) {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
 }
 
@@ -1469,34 +1494,48 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="popover-content"][data-task-hover-card] {
+  [data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed]) {
     --hover-enter-x: 0px;
     --hover-enter-y: 6px;
     transform-origin: bottom left;
     animation: task-hover-card-in 180ms var(--ease-out-expo) both;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="bottom"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="bottom"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-y: -6px;
     transform-origin: top left;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="left"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="left"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-x: 6px;
     --hover-enter-y: 0px;
     transform-origin: top right;
   }
 
-  [data-slot="popover-content"][data-task-hover-card][data-side="right"] {
+  [data-slot="popover-content"][data-task-hover-card][data-side="right"][data-open]:not(
+    [data-closed]
+  ) {
     --hover-enter-x: -6px;
     --hover-enter-y: 0px;
     transform-origin: top left;
   }
 
-  [data-slot="popover-content"][data-task-hover-card] [data-slot="task-hover-stagger"] {
+  [data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed])
+    [data-slot="task-hover-stagger"] {
     animation: task-hover-item-in 200ms var(--ease-out-expo) both;
     animation-delay: calc(var(--stagger, 0) * 32ms);
   }
+}
+
+[data-slot="popover-content"][data-task-hover-card][data-closed] {
+  animation: none;
+  transition: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @keyframes spiral-draw {
@@ -1869,6 +1908,23 @@ html.light .shimmer-sweep {
   }
 }
 
+@media (min-width: 641px) {
+  html[data-shell="mac-desktop"][data-window-glass="true"],
+  html[data-shell="mac-desktop"][data-window-glass="true"] body {
+    background: transparent;
+  }
+
+  html[data-shell="mac-desktop"][data-window-glass="true"] :is(.board-shell, .page-shell) {
+    background: var(--desktop-window-glass);
+  }
+
+  html[data-shell="mac-desktop"][data-window-glass="true"] .sheet {
+    background-color: var(--sheet-glass-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+  }
+}
+
 .board-shell:not(:has(> .board-sidebar)) [data-testid="home-c-pane-buttons"],
 .page-shell:not(:has(> .board-sidebar)) [data-testid="page-topbar"] {
   padding-left: 52px;
@@ -1918,6 +1974,20 @@ html[data-pointer-focus]
   :is(button, a, [role="button"]):not(.panel-round-btn, [aria-invalid="true"]),
 html[data-pointer-focus] .chat-interaction {
   box-shadow: none;
+}
+
+:is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
+  :is(button, a, [role="button"])[data-attachment-card]:not(:focus-visible),
+html[data-pointer-focus]
+  :is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
+  :is(button, a, [role="button"])[data-attachment-card] {
+  box-shadow: var(--e1);
+}
+
+:is(button, a, [role="button"])[data-attachment-card][data-active]:not(:focus-visible),
+html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][data-active] {
+  outline: 1px solid var(--border-strong);
+  outline-offset: 0;
 }
 
 :is([data-slot="message-scroller"], [data-slot="trace"], .chat-interactions)
@@ -2184,26 +2254,90 @@ html[data-computer-enlarged="true"] [data-slot="side-panel-resize-zone"] {
   visibility: hidden;
 }
 
+[data-slot="composer-glass-rim"] {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  padding: 5px;
+  -webkit-backdrop-filter: blur(5px) saturate(225%) brightness(1.22) contrast(1.1);
+  backdrop-filter: blur(5px) saturate(225%) brightness(1.22) contrast(1.1);
+  -webkit-mask:
+    linear-gradient(var(--mask-keep) 0 0) content-box,
+    linear-gradient(var(--mask-keep) 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(var(--mask-keep) 0 0) content-box,
+    linear-gradient(var(--mask-keep) 0 0);
+  mask-composite: exclude;
+}
+
+html.light [data-slot="composer-glass-rim"] {
+  -webkit-backdrop-filter: blur(4px) saturate(310%) contrast(1.2) brightness(1.04);
+  backdrop-filter: blur(4px) saturate(310%) contrast(1.2) brightness(1.04);
+}
+
+[data-slot="composer-glass-core"] {
+  pointer-events: none;
+  position: absolute;
+  inset: 2px;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--composer-glass-core);
+  -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+  backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+}
+
+html.light [data-slot="composer-glass-core"] {
+  -webkit-backdrop-filter: blur(24px) saturate(245%) contrast(1.07) brightness(0.975);
+  backdrop-filter: blur(24px) saturate(245%) contrast(1.07) brightness(0.975);
+}
+
+[data-slot="composer-glass-specular"] {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  box-shadow: var(--composer-glass-specular-inset);
+}
+
+[data-slot="composer-glass-specular"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--composer-glass-specular-rim);
+  -webkit-mask:
+    linear-gradient(var(--mask-keep) 0 0) content-box,
+    linear-gradient(var(--mask-keep) 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(var(--mask-keep) 0 0) content-box,
+    linear-gradient(var(--mask-keep) 0 0);
+  mask-composite: exclude;
+}
+
+[data-slot="composer-glass-specular"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--composer-glass-sheen);
+}
+
 [data-slot="composer-status-pill"] {
-  --pill-bg: color-mix(in srgb, var(--canvas) 36%, transparent);
-  --pill-rim: color-mix(in srgb, var(--foreground) 7%, transparent);
-  background-color: var(--pill-bg);
-  box-shadow: inset 0 0 0 1px var(--pill-rim);
+  overflow: hidden;
+  contain: layout style;
+  background-color: var(--pill-track-bg);
+  box-shadow: var(--pill-track-inset);
 }
 
 [data-slot="composer-status-pill"][data-engaged="true"] {
-  --pill-bg: color-mix(in srgb, var(--canvas) 44%, transparent);
-  --pill-rim: color-mix(in srgb, var(--foreground) 10%, transparent);
-}
-
-html.light [data-slot="composer-status-pill"] {
-  --pill-bg: color-mix(in srgb, var(--foreground) 4.5%, transparent);
-  --pill-rim: color-mix(in srgb, var(--foreground) 5.5%, transparent);
-}
-
-html.light [data-slot="composer-status-pill"][data-engaged="true"] {
-  --pill-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
-  --pill-rim: color-mix(in srgb, var(--foreground) 8.5%, transparent);
+  background-color: var(--pill-track-engaged-bg);
 }
 
 [data-slot="composer-pill-indicator"] {
@@ -2212,32 +2346,14 @@ html.light [data-slot="composer-status-pill"][data-engaged="true"] {
   z-index: 0;
   border-radius: var(--radius-pill);
   opacity: 0;
-  --pill-cap-bg: color-mix(in srgb, var(--foreground) 11%, var(--composer-fill));
-  --pill-cap-top: color-mix(in srgb, var(--foreground) 12%, transparent);
-  --pill-cap-rim: color-mix(in srgb, var(--foreground) 8%, transparent);
-  background-color: var(--pill-cap-bg);
-  box-shadow:
-    inset 0 1px 0 var(--pill-cap-top),
-    inset 0 0 0 1px var(--pill-cap-rim);
-}
-
-html.light [data-slot="composer-pill-indicator"] {
-  background-color: var(--popover);
-  box-shadow: var(--e1);
+  background: var(--pill-cap-fill);
+  box-shadow: var(--pill-cap-edge);
 }
 
 [data-slot="composer-status-pill"]:is([data-open="true"], :has([data-pill-zone]:active))
   [data-slot="composer-pill-indicator"] {
-  --pill-cap-bg: color-mix(in srgb, var(--foreground) 15%, var(--composer-fill));
-  --pill-cap-top: color-mix(in srgb, var(--foreground) 15%, transparent);
-  --pill-cap-rim: color-mix(in srgb, var(--foreground) 11%, transparent);
-}
-
-html.light
-  [data-slot="composer-status-pill"]:is([data-open="true"], :has([data-pill-zone]:active))
-  [data-slot="composer-pill-indicator"] {
-  background-color: color-mix(in srgb, var(--foreground) 3%, var(--popover));
-  box-shadow: var(--e1);
+  background: var(--pill-cap-active-fill);
+  box-shadow: var(--pill-cap-edge);
 }
 
 [data-slot="composer-pill-indicator"][data-visible="true"] {
@@ -2260,9 +2376,7 @@ html.light
 
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="composer-status-pill"] {
-    transition:
-      background-color var(--dur-fast) var(--ease-standard),
-      box-shadow var(--dur-fast) var(--ease-standard);
+    transition: background-color var(--dur-fast) var(--ease-standard);
   }
 
   [data-slot="composer-pill-indicator"] {

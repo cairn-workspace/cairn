@@ -25,6 +25,7 @@ import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import { BulkSecretDialog } from './bulk-secret-dialog.js';
 import { SECRETS_HREF } from './hrefs.js';
+import { LocalKeychainPanel } from './local-keychain-panel.js';
 import { ResourceList, ResourceNewButton, ResourceRow } from './parts.js';
 import { SecretDialog, type SecretDraft } from './secret-dialog.js';
 
@@ -356,6 +357,7 @@ export function SecretsPage() {
       {secrets.length > 0 && (
         <p className="m-0 mt-3 text-ui text-content-secondary">{precedenceNote}</p>
       )}
+      <LocalKeychainPanel className="mt-6" />
       <SecretDialog
         key={`${dialog?.opened ?? 0}:${searchParams.get('project') ?? ''}`}
         open={dialog !== null}

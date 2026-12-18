@@ -187,6 +187,7 @@ export function toMachineRecord(
     latestCliVersion: row.latestCliVersion,
     kind: row.kind,
     enabledRuntimes: availableRuntimes(row),
+    acceptsAutoDispatch: row.acceptsAutoDispatch,
     ...(runningSteps !== undefined ? { runningSteps } : {}),
     capabilities: parsedCapabilities,
     ...(harnessDrift !== undefined ? { harnessDrift } : {}),

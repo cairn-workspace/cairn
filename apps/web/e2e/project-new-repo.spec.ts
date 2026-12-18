@@ -39,16 +39,16 @@ async function liveGithubInputWithoutSignIn(page: Page) {
  *  session succeed, every other GET 500s (the shell tolerates it). Route
  *  match order = registration reverse: catch-all first, specifics after. */
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -59,7 +59,7 @@ async function stubCreateProject(
   handler: () => { status?: number; json: unknown },
 ): Promise<Record<string, unknown>[]> {
   const bodies: Record<string, unknown>[] = [];
-  await page.route('**/api/projects', (route, request) => {
+  await page.route('{http,https}://*/api/projects', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     bodies.push(JSON.parse(request.postData() ?? '{}'));
     const result = handler();
@@ -287,7 +287,7 @@ test('a picked icon is saved on the new project right after create', async ({ pa
   await stubBoot(page);
   const bodies = await stubCreateProject(page, () => ({ json: okProject }));
   const patches: Record<string, unknown>[] = [];
-  await page.route('**/api/projects/proj-1', (route, request) => {
+  await page.route('{http,https}://*/api/projects/proj-1', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     patches.push(JSON.parse(request.postData() ?? '{}'));
     return route.fulfill({ json: { ...okProject, icon: 'rocket' } });
@@ -331,7 +331,7 @@ test('a local project records the runner on the server\'s computer, where its pa
     { id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' },
     { id: 'm-host', name: 'tw-dev', kind: 'local' },
   ];
-  await page.route('**/api/teams/team-1/machines', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/machines', (route) =>
     route.fulfill({
       json: runners.map((runner) => ({ ...runner, teamId: 'team-1', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] })),
     }),

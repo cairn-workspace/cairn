@@ -188,7 +188,7 @@ test('typing inside another settings field does not steal focus', async ({ page 
   await expect(address).toBeFocused();
 });
 
-test('machines show only name, default, system, online status and menu, including old deep links', async ({
+test('machines show compact list rows with anomaly/offline states, drill down on click, and keep old deep links on list', async ({
   page,
 }) => {
   await page.goto(MACHINES);
@@ -197,7 +197,7 @@ test('machines show only name, default, system, online status and menu, includin
   await expect(settings(page).getByTestId('machine-toggle')).toHaveCount(0);
 
   const host = items(page).filter({ hasText: 'omarchy' });
-  await expect(host.getByTestId('machine-item-status')).toHaveText('在线');
+  await expect(host.getByTestId('machine-item-status')).toHaveCount(0);
   await expect(host.getByTestId('machine-open-runtime')).toHaveCount(0);
   await expect(host.getByTestId('machine-open-capabilities')).toHaveCount(0);
   await expect(host.getByRole('switch')).toHaveCount(0);
@@ -210,12 +210,15 @@ test('machines show only name, default, system, online status and menu, includin
   await expect(oldDaemon.getByTestId('machine-os')).toHaveText('系统未知');
   await expect(
     items(page).filter({ hasText: 'build-box' }).getByTestId('machine-item-status'),
-  ).toHaveText('在线');
+  ).toHaveCount(0);
   await expect(settings(page).getByTestId('machine-list').locator('svg[fill^="#"]')).toHaveCount(0);
   await expect(settings(page).getByTestId('settings-checked')).toHaveCount(0);
 
-  await oldDaemon.getByTestId('machine-item-name').click();
+  await oldDaemon.getByTestId('machine-item-open').click();
+  await expect(detail(page)).toBeVisible();
+  await detail(page).getByTestId('machine-detail-back').click();
   await expect(detail(page)).toHaveCount(0);
+
   await page.goto(`${MACHINES}&machine=md-old-laptop`);
   await expect(items(page)).toHaveCount(3);
   await expect(detail(page)).toHaveCount(0);

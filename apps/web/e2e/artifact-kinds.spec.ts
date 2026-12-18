@@ -131,7 +131,7 @@ test('a PDF in a Coordinator reply shows its first page and page count, and open
   ]);
   await page.goto('/app');
   const card = page.getByTestId('chat-artifact-card');
-  await expect(card.getByTestId('chat-artifact-meta')).toHaveText('文件 · PDF · 3 页');
+  await expect(card.getByTestId('chat-artifact-meta')).toHaveText('PDF · 3 页');
   const edge = await card.evaluate((el) => {
     const style = getComputedStyle(el);
     const border = parseFloat(style.borderTopWidth) > 0 && !/rgba\(.*, 0\)$|transparent/.test(style.borderTopColor);
@@ -146,14 +146,21 @@ test('a PDF in a Coordinator reply shows its first page and page count, and open
   const slack = await card.evaluate((el) => {
     const box = el.getBoundingClientRect();
     const text = el.querySelector('[data-testid="chat-artifact-title"]')?.parentElement;
+    const arrow = el.querySelector('[data-slot="attachment-card-arrow"]');
     const words = [...(text?.children ?? [])].map((child) => {
       const range = document.createRange();
       range.selectNodeContents(child);
       return range.getBoundingClientRect().right;
     });
-    return box.right - Math.max(...words);
+    const textRight = Math.max(...words);
+    const arrowBox = arrow?.getBoundingClientRect();
+    return {
+      textToArrow: arrowBox ? arrowBox.left - textRight : box.right - textRight,
+      arrowToEdge: arrowBox ? box.right - arrowBox.right : box.right - textRight,
+    };
   });
-  expect(slack, 'a short title leaves no empty half: the card hugs its text').toBeLessThanOrEqual(20);
+  expect(slack.textToArrow, 'a short title leaves no empty half before the arrow').toBeLessThanOrEqual(20);
+  expect(slack.arrowToEdge, 'the arrow sits close to the card trailing edge').toBeLessThanOrEqual(20);
   await expect
     .poll(() => card.getByTestId('chat-artifact-cover').evaluate((c: HTMLCanvasElement) => c.width))
     .toBeGreaterThan(0);

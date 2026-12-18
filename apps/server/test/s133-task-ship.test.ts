@@ -13,8 +13,8 @@ import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
-  redispatchQuotaParkedWorker,
   relayOarWorkerInput,
+  resumeQuotaParkedWorker,
 } from '../src/services/oar-worker-dispatch.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
@@ -1179,7 +1179,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       await parkShipEpochAsRateLimited(srv, sessionId);
 
-      const dispatched = redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+      const dispatched = await resumeQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
         sessionId,
         prompt: 'The quota wait is over. Resume the work you paused.',
         promptOrigin: SYSTEM_INPUT.quotaResumed,
@@ -1421,14 +1421,14 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       await parkShipEpochAsRateLimited(srv, sessionId);
       installFollowupResumeFault(srv);
 
-      expect(() =>
-        redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+      await expect(
+        resumeQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
           sessionId,
           prompt: 'The quota wait is over. Resume the work you paused.',
           promptOrigin: SYSTEM_INPUT.quotaResumed,
           clientMessageId: 'quota-resume-atomic',
         }),
-      ).toThrow('injected_followup_resume_failure');
+      ).rejects.toThrow('injected_followup_resume_failure');
 
       expect(workerFrameAtEpoch(sent, sessionId, 3)).toBeUndefined();
       expect(srv.db.select().from(session).where(eq(session.id, sessionId)).get()).toMatchObject({

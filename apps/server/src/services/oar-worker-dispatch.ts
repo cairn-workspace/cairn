@@ -5,11 +5,12 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
-  accountVendorScope,
   assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
   capabilityMissingLabels,
   classifyRetryFailureWithCode,
+  gitReceiptDelivered,
+  gitReceiptOfEpoch,
   type HarnessRuntime,
   type HelperPolicy,
   harnessRuntimeSchema,
@@ -30,6 +31,7 @@ import {
   RETRY_PARKED_MARK,
   RETRY_STREAK_LIMIT,
   type RequiredCapabilities,
+  type RouteOverride,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
@@ -37,6 +39,7 @@ import {
   type StreamRecord,
   shipClientMessageId,
   type TodoRecord,
+  type TopModel,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -56,10 +59,12 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import { coalesceClientMessage } from './client-message.js';
+import { resolveCommitIdentity } from './commit-identity.js';
 import { earliestResumeAt } from './coordinator-account.js';
 import {
   harnessRuntimeForTeamProvider,
@@ -79,7 +84,10 @@ import type {
 } from './oar-worker-dispatch-deps.js';
 import { assertProjectWritable } from './project-writable.js';
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
-import { isRunnerVendorAccountUsable } from './runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountUsable,
+  resolveNextRunnerVendorAccount,
+} from './runner-account-eligibility.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
@@ -301,6 +309,40 @@ export function resolveHarnessEffort(
   return trimmed;
 }
 
+export interface WorkerRunModel {
+  choice: TaskModelChoice | null;
+  runtime: HarnessRuntime;
+  model: string | undefined;
+  effort: string | undefined;
+}
+
+export function pickedWorkerModel(
+  linkedTodo: { routeOverride: RouteOverride | null } | undefined,
+  meta: OarSessionStreamMetadata | null,
+): TopModel | null | undefined {
+  return linkedTodo?.routeOverride?.model ?? meta?.modelChoice;
+}
+
+export function workerRunModel(
+  db: Db,
+  teamId: string,
+  lastRuntime: HarnessRuntime,
+  picked: TaskModelChoice | null | undefined,
+  lastModel: string | undefined,
+): WorkerRunModel {
+  const choice = picked === undefined ? null : (picked ?? taskDefaultModel(db, teamId));
+  if (choice === null) {
+    return { choice, runtime: lastRuntime, model: lastModel, effort: undefined };
+  }
+  const runtime = harnessRuntimeForTeamProvider(db, teamId, choice.provider);
+  return {
+    choice,
+    runtime,
+    model: canonicalHarnessWireModel(runtime, choice.modelId, choice.provider),
+    effort: resolveHarnessEffort(runtime, choice.thinkingLevel),
+  };
+}
+
 export function resolveWorkerRouteCandidates(
   db: Db,
   teamId: string,
@@ -495,7 +537,6 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
-  workspaceOverride?: OarWorkerWorkspace;
   projectId?: string;
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
@@ -554,6 +595,8 @@ export interface WorkerRunnerSelectionOptions {
   explicitAccountId?: string | undefined;
   model?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
+  tieBreakMachineId?: string | undefined;
+  placesWorkspace?: ((runner: FullMachineRow) => boolean) | undefined;
 }
 
 type FullMachineRow = typeof machine.$inferSelect;
@@ -563,7 +606,7 @@ function vendorDisplayName(vendor: AccountVendor): string {
 }
 
 type RunnerAccountEligibility =
-  | { readonly kind: 'eligible' }
+  | { readonly kind: 'eligible'; readonly accountId?: string }
   | {
       readonly kind: 'limited';
       readonly vendor: AccountVendor;
@@ -574,6 +617,7 @@ type RunnerAccountEligibility =
 function runnerAccountEligibility(
   runner: FullMachineRow,
   runtime: HarnessRuntime | undefined,
+  switchesAccounts: boolean,
   explicitAccountId?: string,
   model?: string,
 ): RunnerAccountEligibility {
@@ -601,12 +645,39 @@ function runnerAccountEligibility(
   if (active.state !== 'signed-in' && active.state !== 'limited') {
     return { kind: 'not_signed_in', vendor };
   }
-  if (isRunnerVendorAccountUsable(active, now, scope)) return { kind: 'eligible' };
+  if (isRunnerVendorAccountUsable(active, now, scope)) {
+    return { kind: 'eligible', accountId: active.id };
+  }
+  const spare =
+    switchesAccounts && explicitAccountId === undefined
+      ? resolveNextRunnerVendorAccount(vendorState, active.id, now, scope)
+      : null;
+  if (spare !== null) return { kind: 'eligible', accountId: spare.id };
   return {
     kind: 'limited',
     vendor,
     limitedUntil: earliestResumeAt([active], now, scope, active.id),
   };
+}
+
+export function workerAccountOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'>,
+  runner: FullMachineRow,
+  runtime: HarnessRuntime,
+  model: string | undefined,
+): string | undefined {
+  const account = runnerAccountEligibility(
+    runner,
+    runtime,
+    isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
+    undefined,
+    model,
+  );
+  if (account.kind === 'eligible' && account.accountId !== undefined) return account.accountId;
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  return vendor === null
+    ? undefined
+    : (runner.capabilities?.accounts?.[vendor]?.activeAccountId ?? undefined);
 }
 
 type WorkerRunnerSelectionResult =
@@ -764,9 +835,13 @@ function tryWorkerDispatchRunner(
         'capability_mismatch',
       );
     }
+    if (options?.placesWorkspace?.(runner) === false) {
+      throw workspaceUnreachableError({ id: runner.id, name: machineRowDisplayName(runner) });
+    }
     const account = runnerAccountEligibility(
       runner,
       runtime,
+      isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
       options?.explicitAccountId,
       options?.model,
     );
@@ -793,7 +868,7 @@ function tryWorkerDispatchRunner(
       )
       .orderBy(asc(machine.id))
       .all()
-      .filter((row) => deps.machineHub.isConnected(row.id)),
+      .filter((row) => row.acceptsAutoDispatch && deps.machineHub.isConnected(row.id)),
   );
   if (connected.length === 0) return { kind: 'offline' };
 
@@ -841,11 +916,21 @@ function tryWorkerDispatchRunner(
     );
   }
 
+  const placeable = capable.filter((row) => options?.placesWorkspace?.(row) !== false);
+  if (placeable.length === 0) throw workspaceUnreachableError(null);
+
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
   let unsignedVendor: AccountVendor | null = null;
-  for (const row of capable) {
-    const account = runnerAccountEligibility(row, runtime, undefined, options?.model);
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
+  for (const row of placeable) {
+    const account = runnerAccountEligibility(
+      row,
+      runtime,
+      switchesAccounts,
+      undefined,
+      options?.model,
+    );
     if (account.kind === 'eligible') {
       eligible.push(row);
     } else if (account.kind === 'limited') {
@@ -888,17 +973,61 @@ function tryWorkerDispatchRunner(
       : eligible;
 
   const defaultMachineId =
+    options?.tieBreakMachineId ??
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
-      ?.id ?? null;
-  const first = preferred[0];
-  if (first === undefined) return { kind: 'offline' };
-  return {
-    kind: 'selected',
-    runner: preferred.find((row) => row.id === defaultMachineId) ?? first,
-  };
+      ?.id ??
+    null;
+  const runner = pickLeastBusyRunner(deps.db, deps.teamId, preferred, defaultMachineId);
+  if (runner === undefined) return { kind: 'offline' };
+  return { kind: 'selected', runner };
 }
 
-function isRunnerEligibleForDispatch(
+const MACHINE_HOLDING_SESSION_STATUSES: readonly (typeof session.$inferSelect)['status'][] = [
+  'opening',
+  'active',
+  'stopping',
+];
+
+function runningWorkerCountsByMachine(db: Db, teamId: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  const rows = db
+    .select({ machineId: session.machineId })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...MACHINE_HOLDING_SESSION_STATUSES]),
+      ),
+    )
+    .all();
+  for (const row of rows) {
+    if (row.machineId !== null) counts.set(row.machineId, (counts.get(row.machineId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function pickLeastBusyRunner(
+  db: Db,
+  teamId: string,
+  eligible: readonly FullMachineRow[],
+  defaultMachineId: string | null,
+): FullMachineRow | undefined {
+  const counts = runningWorkerCountsByMachine(db, teamId);
+  const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  let best: FullMachineRow | undefined;
+  for (const row of eligible) {
+    if (best === undefined) {
+      best = row;
+      continue;
+    }
+    const diff = load(row) - load(best);
+    if (diff < 0 || (diff === 0 && row.id === defaultMachineId)) best = row;
+  }
+  return best;
+}
+
+export function isRunnerEligibleForDispatch(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   runner: FullMachineRow,
   options?: WorkerRunnerSelectionOptions,
@@ -908,7 +1037,11 @@ function isRunnerEligibleForDispatch(
   if (runnerLowDiskMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
-  if (runnerAccountEligibility(runner, runtime, undefined, options?.model).kind !== 'eligible') {
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
+  if (
+    runnerAccountEligibility(runner, runtime, switchesAccounts, undefined, options?.model).kind !==
+    'eligible'
+  ) {
     return false;
   }
   const required =
@@ -1202,7 +1335,7 @@ export function buildLazySkillsIndexBlock(
 export function buildOarWorkerEventPlan(
   deps: Pick<
     OarWorkerDispatchDeps,
-    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'githubAppIdentity'
   >,
   input: {
     sessionId: string;
@@ -1212,7 +1345,7 @@ export function buildOarWorkerEventPlan(
     prompt: string;
     promptOrigin?: InputOrigin | undefined;
     projectId: string | null;
-    workspaceOverride?: OarWorkerWorkspace | undefined;
+    runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
     accountId?: string | undefined;
@@ -1226,6 +1359,12 @@ export function buildOarWorkerEventPlan(
     .where(eq(session.id, input.sessionId))
     .get();
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
+  const taskTitle =
+    deps.db
+      .select({ title: todo.title })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, row.teamId)))
+      .get()?.title ?? undefined;
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
   const resolvedRaw =
     input.model !== undefined || input.effort !== undefined || input.accountId !== undefined
@@ -1241,14 +1380,12 @@ export function buildOarWorkerEventPlan(
       ? { model: canonicalHarnessWireModel(input.runtime, resolvedRaw.model) }
       : {}),
   };
-  const effectiveWorkspaceOverride = input.workspaceOverride;
-  const placement =
-    effectiveWorkspaceOverride !== undefined
-      ? ({ kind: 'repo-worktree', workspace: effectiveWorkspaceOverride } as const)
-      : resolveOarWorkerPlacement(deps, {
-          sessionId: input.sessionId,
-          projectId: input.projectId,
-        });
+  const placement = workspaceOnRunner(deps, {
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+    runnerId: input.runner?.id ?? null,
+  });
+  if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
   const effectiveHelperPolicy: HelperPolicy =
     row.kind === 'worker' ? (input.helperPolicy ?? DEFAULT_HELPER_POLICY) : 'none';
@@ -1303,7 +1440,8 @@ export function buildOarWorkerEventPlan(
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.effort !== undefined ? { effort: resolved.effort } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
-    ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
+    commitIdentity: resolveCommitIdentity(deps, row.teamId),
+    ...(taskTitle !== undefined ? { taskTitle } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
     helperPolicy: effectiveHelperPolicy,
   });
@@ -1328,7 +1466,7 @@ export function buildOarWorkerEventPlan(
 export function buildOarWorkerEvent(
   deps: Pick<
     OarWorkerDispatchDeps,
-    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'githubAppIdentity'
   >,
   input: {
     sessionId: string;
@@ -1337,7 +1475,7 @@ export function buildOarWorkerEvent(
     clientMessageId: string;
     prompt: string;
     projectId: string | null;
-    workspaceOverride?: OarWorkerWorkspace | undefined;
+    runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
     accountId?: string | undefined;
@@ -1350,8 +1488,74 @@ export function buildOarWorkerEvent(
   return plan.event;
 }
 
+export function workspaceOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  input: { sessionId: string | null; projectId: string | null; runnerId: string | null },
+): OarWorkerPlacement | 'unreachable' {
+  const placement =
+    input.sessionId !== null
+      ? resolveOarWorkerPlacement(deps, { sessionId: input.sessionId, projectId: input.projectId })
+      : input.projectId !== null
+        ? resolveFreshProjectPlacement(deps.db, input.projectId)
+        : ({ kind: 'scratch' } as const);
+  if (placement.kind !== 'repo-worktree' || placement.workspace.repoKind !== 'local') {
+    return placement;
+  }
+  const { workspace } = placement;
+  const holder = deps.db
+    .select({ localMachineId: project.localMachineId })
+    .from(project)
+    .where(eq(project.id, workspace.projectId))
+    .get()?.localMachineId;
+  if (input.runnerId === null || holder === null || holder === undefined) return placement;
+  if (holder === input.runnerId) return placement;
+  const cloneUrl = readLocalCheckoutOriginUrl(workspace.localPath);
+  if (cloneUrl === null) return 'unreachable';
+  return {
+    kind: 'repo-worktree',
+    workspace: {
+      repoKind: 'github',
+      projectId: workspace.projectId,
+      cloneUrl,
+      baseBranch: workspace.baseBranch ?? null,
+      ...(workspace.landingMode !== undefined ? { landingMode: workspace.landingMode } : {}),
+    },
+  };
+}
+
+export function sessionWorkspaceOnRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  row: { id: string; machineId: string | null; runEpoch: number },
+  projectId: string | null,
+  runnerId: string,
+): OarWorkerPlacement | 'unreachable' {
+  const placement = workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId });
+  if (placement === 'unreachable' || runnerId === row.machineId) return placement;
+  const records = deps.store.readAll(row.id);
+  if (!records.some((record) => record.kind === 'assistant' || record.kind === 'tool')) {
+    return placement;
+  }
+  if (placement.kind !== 'repo-worktree') return 'unreachable';
+  const receipt = gitReceiptOfEpoch(records, row.runEpoch);
+  return receipt !== null && gitReceiptDelivered(receipt) ? placement : 'unreachable';
+}
+
+function workspaceUnreachableError(runner: { id: string; name: string } | null): HttpError {
+  return new HttpError(
+    409,
+    `This task's project folder is on another machine and has no git origin that "${runner?.name ?? 'this runner'}" could clone (reason: project-on-other-machine).`,
+    'project-on-other-machine',
+    runner === null ? undefined : { machineId: runner.id },
+  );
+}
+
+export function runnerRef(db: Db, machineId: string): { id: string; name: string } {
+  const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
+  return { id: machineId, name: row === undefined ? machineId : machineRowDisplayName(row) };
+}
+
 async function resolveLocalProjectDispatchTarget(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'machineHub' | 'teamId'>,
   input: {
     projectId: string | null;
     requestedMachineId: string | undefined;
@@ -1362,7 +1566,6 @@ async function resolveLocalProjectDispatchTarget(
   },
 ): Promise<{
   runner: FullMachineRow | null;
-  workspaceOverride?: OarWorkerWorkspace | undefined;
   rateLimited?: { vendor: AccountVendor | null; limitedUntil: number | null } | undefined;
 }> {
   const runnerOptions: WorkerRunnerSelectionOptions = {
@@ -1410,7 +1613,9 @@ async function resolveLocalProjectDispatchTarget(
         and(eq(machine.teamId, deps.teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)),
       )
       .all()
-      .find((row) => isRunnerEligibleForDispatch(deps, row, runnerOptions));
+      .find(
+        (row) => row.acceptsAutoDispatch && isRunnerEligibleForDispatch(deps, row, runnerOptions),
+      );
     if (localRunner !== undefined) {
       return { runner: localRunner };
     }
@@ -1437,8 +1642,21 @@ async function resolveLocalProjectDispatchTarget(
 
   let selection: WorkerRunnerSelectionResult;
   if (input.requestedMachineId === undefined) {
-    if (ownerRow !== undefined && isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)) {
-      return { runner: ownerRow };
+    if (
+      ownerRow?.acceptsAutoDispatch &&
+      isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)
+    ) {
+      const counts = runningWorkerCountsByMachine(deps.db, deps.teamId);
+      if ((counts.get(ownerRow.id) ?? 0) === 0) return { runner: ownerRow };
+      const projectId = input.projectId;
+      const leastBusy = tryWorkerDispatchRunner(deps, undefined, {
+        ...runnerOptions,
+        tieBreakMachineId: ownerRow.id,
+        placesWorkspace: (runner) =>
+          workspaceOnRunner(deps, { sessionId: null, projectId, runnerId: runner.id }) !==
+          'unreachable',
+      });
+      return { runner: leastBusy.kind === 'selected' ? leastBusy.runner : ownerRow };
     }
     selection = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
   } else {
@@ -1453,17 +1671,14 @@ async function resolveLocalProjectDispatchTarget(
     return { runner };
   }
 
-  const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
-  if (originUrl !== null) {
-    return {
-      runner,
-      workspaceOverride: {
-        repoKind: 'github',
-        projectId: input.projectId,
-        cloneUrl: originUrl,
-        baseBranch: freshPlacement.workspace.baseBranch ?? null,
-      },
-    };
+  if (
+    workspaceOnRunner(deps, {
+      sessionId: null,
+      projectId: input.projectId,
+      runnerId: runner.id,
+    }) !== 'unreachable'
+  ) {
+    return { runner };
   }
 
   throw new HttpError(
@@ -1518,7 +1733,7 @@ export function providerQuotaCooldownUntil(
 }
 
 async function selectWorkerDispatchRoute(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'machineHub' | 'teamId'>,
   candidates: readonly WorkerRouteCandidate[],
   input: {
     projectId: string | null;
@@ -1767,8 +1982,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           requiredCapabilities: body.requiredCapabilities,
         },
       );
-      const { runner, workspaceOverride: targetWorkspaceOverride, rateLimited } = target;
-      const workspaceOverride = body.workspaceOverride ?? targetWorkspaceOverride;
+      const { runner, rateLimited } = target;
       const dedupKey = dispatchFingerprint({
         teamId: deps.teamId,
         parentChiefThreadId: body.parentChiefThreadId ?? null,
@@ -1837,24 +2051,9 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       } catch {
         // Attachment grants are best-effort; dispatch must not fail on grant scan.
       }
-      const runtimeVendor = accountVendorOfHarnessRuntime(row.runtime);
-      const runnerActiveAccountId =
-        runtimeVendor !== null
-          ? (runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId ?? undefined)
-          : undefined;
-      if (
-        requestedAccountId !== undefined &&
-        runtimeVendor !== null &&
-        accountVendorScope(runtimeVendor) === 'single_account' &&
-        runnerActiveAccountId !== undefined &&
-        requestedAccountId !== runnerActiveAccountId
-      ) {
-        throw new HttpError(
-          409,
-          `${runtimeVendor} enforces single_account scope per machine and cannot pin a different account per task`,
-        );
-      }
-      const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerActiveAccountId;
+      const runnerAccountId =
+        runner === null ? undefined : workerAccountOnRunner(deps, runner, row.runtime, route.model);
+      const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerAccountId;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1862,7 +2061,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         clientMessageId: requestId,
         prompt: body.prompt,
         projectId,
-        ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
+        runner,
         model: route.model,
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         accountId: effectiveAccountId,
@@ -2007,6 +2206,7 @@ export function resumeParkedOarWorkersForMachine(
       clientMessageId: row.dispatchClientMessageId ?? row.id,
       prompt,
       projectId: meta.projectId ?? null,
+      runner,
       ...(meta.model !== undefined ? { model: meta.model } : {}),
       ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
     });
@@ -2077,6 +2277,7 @@ export function redispatchMeteredWorker(
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
         projectId: plan.projectId ?? null,
+        runner,
         model: canonicalHarnessWireModel(plan.runtime, plan.modelId, plan.provider),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
@@ -2346,6 +2547,7 @@ export function reconcileOarWorkerPresence(
           `${row.id}:resend:${row.runEpoch}`,
         prompt: promptText,
         projectId: meta?.projectId ?? null,
+        runner: runnerRef(deps.db, machineId),
         ...(meta?.model !== undefined ? { model: meta.model } : {}),
         ...(meta?.accountId !== undefined ? { accountId: meta.accountId } : {}),
         ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
@@ -2437,6 +2639,7 @@ export function reconcileOarWorkerPresence(
             clientMessageId: restartClientMessageId,
             prompt: restartFollowup?.prompt ?? meta.prompt,
             projectId: meta.projectId ?? null,
+            runner: runnerRef(deps.db, machineId),
             ...(meta.model !== undefined ? { model: meta.model } : {}),
             ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
@@ -2487,10 +2690,10 @@ export function reconcileOarWorkerPresence(
  * dispatch event (carrying env, project prompt, workspace, and model/account route)
  * instead of sending `oar.worker.input` to a turn that has already exited.
  */
-export function redispatchQuotaParkedWorker(
+export async function resumeQuotaParkedWorker(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; prompt: string; promptOrigin: InputOrigin; clientMessageId: string },
-): { runEpoch: number } | null {
+): Promise<{ runEpoch: number } | null> {
   const row = sessionRow(deps.db, input.sessionId);
   if (
     row === undefined ||
@@ -2512,25 +2715,26 @@ export function redispatchQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : typeof priorMetadata?.model === 'string'
-        ? priorMetadata.model
-        : undefined;
-  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
-  const runtimeChanged = effectiveRuntime !== row.runtime;
+  const {
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+    effort: effectiveEffort,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
+  const placesWorkspace = (runner: FullMachineRow) =>
+    sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
   let targetRunner: FullMachineRow | null = null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     try {
       const preferred = tryWorkerDispatchRunner(deps, row.machineId, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        placesWorkspace,
       });
       if (preferred.kind === 'selected') targetRunner = preferred.runner;
     } catch {
@@ -2542,6 +2746,7 @@ export function redispatchQuotaParkedWorker(
       const fallback = tryWorkerDispatchRunner(deps, undefined, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        placesWorkspace,
       });
       if (fallback.kind === 'selected') targetRunner = fallback.runner;
     } catch {
@@ -2549,28 +2754,26 @@ export function redispatchQuotaParkedWorker(
     }
   }
   if (targetRunner === null) return null;
+  const continuesInPlace =
+    targetRunner.id === row.machineId &&
+    effectiveRuntime === row.runtime &&
+    row.runtimeSessionId !== null;
+  if (!continuesInPlace) {
+    if (deps.handOffToRunner === undefined) return null;
+    return deps.handOffToRunner({ sessionId: row.id, machineId: targetRunner.id });
+  }
   const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
   const effectiveAccountId =
-    runtimeChanged || typeof priorMetadata?.accountId !== 'string'
-      ? targetVendor !== null
+    typeof priorMetadata?.accountId === 'string'
+      ? priorMetadata.accountId
+      : targetVendor !== null
         ? (targetRunner.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
-        : undefined
-      : priorMetadata.accountId;
+        : undefined;
   const committed = deps.db.transaction(
     () => {
       deps.db
         .update(session)
-        .set({
-          runtime: effectiveRuntime,
-          machineId: targetRunner.id,
-          status: 'opening',
-          runEpoch,
-          ...(runtimeChanged || targetRunner.id !== row.machineId
-            ? { runtimeSessionId: null }
-            : {}),
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
+        .set({ status: 'opening', runEpoch, closedAt: null, updatedAt: nowMs() })
         .where(eq(session.id, row.id))
         .run();
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
@@ -2586,6 +2789,7 @@ export function redispatchQuotaParkedWorker(
         runEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? input.clientMessageId,
         projectId,
+        runner: targetRunner,
         ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
         ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
         ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
@@ -3509,7 +3713,7 @@ function followupStartEventPlan(
   input: {
     runEpoch: number;
     followup: FollowupRow;
-    targetRunner?: typeof machine.$inferSelect | undefined;
+    targetRunner: { id: string; name: string } & Partial<typeof machine.$inferSelect>;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
@@ -3518,16 +3722,17 @@ function followupStartEventPlan(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : priorMetadata?.model;
-  const effectiveEffort = resolveHarnessEffort(effectiveRuntime, overrideModel?.thinkingLevel);
+  const {
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+    effort: effectiveEffort,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
   const runtimeChanged = effectiveRuntime !== row.runtime;
   const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
   const effectiveAccountId =
@@ -3544,6 +3749,7 @@ function followupStartEventPlan(
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
+    runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
     ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
     ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
@@ -3561,23 +3767,20 @@ function resolveFollowupRunner(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const overrideModel = linkedTodo?.routeOverride?.model ?? priorMetadata?.modelChoice ?? null;
-  const effectiveRuntime =
-    overrideModel !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
-      : row.runtime;
-  const effectiveModel =
-    overrideModel !== null
-      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
-      : typeof priorMetadata?.model === 'string'
-        ? priorMetadata.model
-        : undefined;
+  const {
+    choice,
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+  } = workerRunModel(
+    deps.db,
+    deps.teamId,
+    row.runtime,
+    pickedWorkerModel(linkedTodo, priorMetadata),
+    priorMetadata?.model,
+  );
   const runtimeChanged = effectiveRuntime !== row.runtime;
   const allowRetarget =
-    row.machineId === null ||
-    runtimeChanged ||
-    row.runtimeSessionId === null ||
-    overrideModel !== null;
+    row.machineId === null || runtimeChanged || row.runtimeSessionId === null || choice !== null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     const existing = deps.db
       .select()
@@ -3588,8 +3791,13 @@ function resolveFollowupRunner(
       if (!runtimeChanged) return existing;
       if (
         runtimeUnsupportedReason(existing, effectiveRuntime) === null &&
-        runnerAccountEligibility(existing, effectiveRuntime, undefined, effectiveModel).kind ===
-          'eligible'
+        runnerAccountEligibility(
+          existing,
+          effectiveRuntime,
+          isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
+          undefined,
+          effectiveModel,
+        ).kind === 'eligible'
       ) {
         return existing;
       }
@@ -3835,6 +4043,7 @@ export async function drainOarSessionFollowups(
           const plan = followupStartEventPlan(deps, row, {
             runEpoch: row.runEpoch,
             followup,
+            targetRunner: runnerRef(deps.db, machineId),
           });
           plan.recordMetadata();
           deps.machineHub.sendToMachine(machineId, plan.event);
@@ -4131,6 +4340,9 @@ export async function relayOarWorkerInput(
     row.machineId ??
     (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);
   if (machineId === null) throw new HttpError(409, 'OAR session has no runner.');
+  if (origin === 'user' && row.mergeConflict?.state === 'stuck') {
+    deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
+  }
   if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
@@ -4143,7 +4355,7 @@ export async function relayOarWorkerInput(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionId,
       ASK_CLOSED_BY_MESSAGE_REASON,
-      { includeParked: true, parkedOnly: true },
+      { includeParked: true, parkedOnly: true, cancelKind: 'superseded_by_message' },
     );
   }
   const existing = getFollowup(deps.db, sessionId, clientMessageId);

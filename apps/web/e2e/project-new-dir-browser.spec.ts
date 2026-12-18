@@ -5,22 +5,22 @@ const HOME = '/Users/e2e';
 const LAST_DIR_KEY = 'cairn.dirBrowser.lastDir';
 
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
 
 async function stubPick(page: Page, status = 422, reason = 'unavailable') {
-  await page.route('**/api/fs/pick', (route, request) => {
+  await page.route('{http,https}://*/api/fs/pick', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     return route.fulfill({
       status,
@@ -54,7 +54,7 @@ async function stubFsList(page: Page): Promise<() => string[]> {
     ],
   };
   const searches: string[] = [];
-  await page.route('**/api/fs/list*', (route, request) => {
+  await page.route('{http,https}://*/api/fs/list*', (route, request) => {
     const url = new URL(request.url());
     searches.push(url.search);
     const dir = url.searchParams.get('dir');
@@ -300,7 +300,7 @@ test('409 busy → overlay does not open, only the hint row (#440 behavior untou
 test('pick misclassified error (500 with no reason) → overlay does not open, controlled copy + raw text in title', async ({ page }) => {
   await stubBoot(page);
 
-  await page.route('**/api/fs/pick', (route, request) => {
+  await page.route('{http,https}://*/api/fs/pick', (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: pick exploded' } });
   });

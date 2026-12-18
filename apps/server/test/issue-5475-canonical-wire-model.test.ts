@@ -138,6 +138,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
       clientMessageId: 'cm-heal-1',
       prompt: 'Continue',
       projectId: null,
+      runner: { id: machineId, name: 'devin-heal-host' },
     });
     expect(fromPersisted.event.model).toBe('swe-2-1-medium');
 
@@ -148,6 +149,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
       clientMessageId: 'cm-heal-2',
       prompt: 'Continue again',
       projectId: null,
+      runner: { id: machineId, name: 'devin-heal-host' },
       model: 'swe-2-1-high',
     });
     expect(fromCallerFabricated.event.model).toBe('swe-2-1-medium');
@@ -296,6 +298,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
       clientMessageId: 'cm-no-effort',
       prompt: 'No effort',
       projectId: null,
+      runner: { id: machineId, name: 'devin-heal-host' },
       model: 'swe-2-1-medium',
     });
     expect('effort' in planNoEffort.event).toBe(false);
@@ -307,6 +310,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
       clientMessageId: 'cm-with-effort',
       prompt: 'With effort',
       projectId: null,
+      runner: { id: machineId, name: 'devin-heal-host' },
       model: 'swe-2-1-medium',
       effort: 'high',
     });

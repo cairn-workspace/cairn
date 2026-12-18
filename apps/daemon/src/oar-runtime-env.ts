@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   HARNESS_AUTO_UPDATE_DISABLE_ENV,
@@ -6,6 +7,8 @@ import {
   type MachineOarWorkerCredentialRequest,
   type MachineOarWorkerCredentialResponse,
 } from '@cairn/shared';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
+import { hasEnvKey, readEnvValue } from '@cairn/shared/shell-env';
 import {
   CLAUDE_STRIPPED_ENV_KEYS,
   CODEBUDDY_STRIPPED_ENV_KEYS,
@@ -22,6 +25,7 @@ export interface RuntimeEnvResolverOptions {
   readonly userHome?: string;
   readonly fetchCredential: FetchOarWorkerCredential;
   readonly accounts?: RunnerAccountsManager;
+  readonly platform?: NodeJS.Platform;
 }
 
 function isLoopbackUrl(rawUrl: string): boolean {
@@ -55,9 +59,9 @@ function hasLoopbackProvider(providers: Record<string, unknown>): boolean {
 }
 
 function writePrivateJsonAtomic(filePath: string, value: unknown): void {
-  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`;
   writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(tmpPath, 0o600);
+  chmodPosixSync(tmpPath, 0o600);
   renameSync(tmpPath, filePath);
 }
 
@@ -79,7 +83,9 @@ export function createRuntimeEnvResolver(
   runEpoch: number;
   dispatchedEnv?: Readonly<Record<string, string>>;
 }) => Promise<Readonly<Record<string, string>>> {
+  const platform = options.platform ?? process.platform;
   return async (input) => {
+    const dispatched = input.dispatchedEnv ?? {};
     if (input.runtime !== 'pi') {
       const env: Record<string, string> = { ...HARNESS_AUTO_UPDATE_DISABLE_ENV };
       if (input.runtime === 'claude') {
@@ -89,16 +95,19 @@ export function createRuntimeEnvResolver(
       }
       if (input.runtime === 'codebuddy') {
         for (const key of CODEBUDDY_STRIPPED_ENV_KEYS) {
-          if (input.dispatchedEnv?.[key] === undefined) {
+          if (!hasEnvKey(dispatched, key, platform)) {
             env[key] = '';
           }
         }
       }
       if (input.runtime === 'opencode') {
-        if (input.dispatchedEnv?.OPENCODE_AUTH_CONTENT === undefined) {
+        if (!hasEnvKey(dispatched, 'OPENCODE_AUTH_CONTENT', platform)) {
           env.OPENCODE_AUTH_CONTENT = '';
         }
-        const noProxy = mergeNoProxy(input.dispatchedEnv?.NO_PROXY ?? process.env.NO_PROXY);
+        const noProxy = mergeNoProxy(
+          readEnvValue(dispatched, 'NO_PROXY', platform) ??
+            readEnvValue(process.env, 'NO_PROXY', platform),
+        );
         env.NO_PROXY = noProxy;
         env.no_proxy = noProxy;
       }
@@ -111,11 +120,10 @@ export function createRuntimeEnvResolver(
       return env;
     }
 
-    const dispatched = input.dispatchedEnv ?? {};
     // Preserve an explicit user env secret grant that points PI_CODING_AGENT_DIR
     // somewhere other than the server-materialized OAR_PI_AGENT_DIR.
-    const grantedPiDir = dispatched.PI_CODING_AGENT_DIR;
-    const dispatchedOarDir = dispatched.OAR_PI_AGENT_DIR;
+    const grantedPiDir = readEnvValue(dispatched, 'PI_CODING_AGENT_DIR', platform);
+    const dispatchedOarDir = readEnvValue(dispatched, 'OAR_PI_AGENT_DIR', platform);
     if (
       typeof grantedPiDir === 'string' &&
       grantedPiDir.trim() !== '' &&
@@ -137,7 +145,7 @@ export function createRuntimeEnvResolver(
 
     const sessionDir = join(options.home, 'pi-agent', input.sessionId);
     mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-    chmodSync(sessionDir, 0o700);
+    chmodPosixSync(sessionDir, 0o700);
     writePrivateJsonAtomic(join(sessionDir, 'models.json'), {
       providers,
     });

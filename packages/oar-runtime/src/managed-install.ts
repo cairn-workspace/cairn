@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, join, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import type {
   InstallationSnapshot,
@@ -13,6 +13,8 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  normalizeModelDisplayName,
+  normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
@@ -21,17 +23,30 @@ import {
   type OarRuntimeInventoryEntry,
   type OarRuntimeModel,
   redactText,
-  THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
+import { readEnvValue } from '@cairn/shared/shell-env';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 20_000;
 const XATTR_TIMEOUT_MS = 5_000;
 const NO_QUARANTINE_FLAG = '--no-quarantine';
+
+export function defaultRuntimeProbeTimeoutMs(platform: NodeJS.Platform = process.platform): number {
+  return platform === 'win32' ? DEFAULT_WIN32_PROBE_TIMEOUT_MS : DEFAULT_PROBE_TIMEOUT_MS;
+}
+
+function toEnvRecord(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === 'string') out[key] = value;
+  }
+  return out;
+}
 
 export function ensureMacOsNoQuarantineEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -161,14 +176,74 @@ export async function stripMacOsQuarantine(
   return cleared;
 }
 
-export function ensureStandardCliPathsInEnv(env: NodeJS.ProcessEnv = process.env): string {
+export interface EnsureStandardCliPathsOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly homeDir?: string;
+}
+
+export function ensureStandardCliPathsInEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: EnsureStandardCliPathsOptions,
+): string {
+  const platform = opts?.platform ?? process.platform;
+  const homeDir =
+    opts?.homeDir ??
+    (platform === 'win32'
+      ? readEnvValue(env, 'USERPROFILE', 'win32')?.trim() || homedir()
+      : homedir());
+  if (platform === 'win32') {
+    const pathKeys = Object.keys(env).filter(
+      (key) => key.toUpperCase() === 'PATH' && typeof env[key] === 'string',
+    );
+    const rawPath = typeof env.PATH === 'string' ? env.PATH : (env[pathKeys[0] ?? 'PATH'] ?? '');
+    const current = rawPath.split(';').filter((entry) => entry !== '');
+    const seen = new Set(current.map((entry) => entry.toLowerCase()));
+    const winEnv = (key: string) => readEnvValue(env, key, 'win32')?.trim() || undefined;
+    const extras: string[] = [];
+    const appData = winEnv('APPDATA');
+    const pnpmHome = winEnv('PNPM_HOME');
+    const localAppData = winEnv('LOCALAPPDATA');
+    const voltaHome = winEnv('VOLTA_HOME');
+    const programFiles = winEnv('ProgramFiles');
+    if (appData) extras.push(win32.join(appData, 'npm'));
+    if (pnpmHome) extras.push(pnpmHome);
+    if (localAppData) {
+      extras.push(
+        win32.join(localAppData, 'pnpm'),
+        win32.join(localAppData, 'Volta', 'bin'),
+        win32.join(localAppData, 'Yarn', 'bin'),
+        win32.join(localAppData, 'Programs', 'nodejs'),
+      );
+    }
+    if (voltaHome) extras.push(win32.join(voltaHome, 'bin'));
+    extras.push(
+      win32.join(homeDir, '.local', 'bin'),
+      win32.join(homeDir, 'scoop', 'shims'),
+      win32.join(homeDir, '.bun', 'bin'),
+    );
+    if (programFiles) extras.push(win32.join(programFiles, 'nodejs'));
+    for (const dir of extras) {
+      const normalized = dir.toLowerCase();
+      if (!seen.has(normalized)) {
+        current.push(dir);
+        seen.add(normalized);
+      }
+    }
+    const nextPath = current.join(';');
+    for (const key of pathKeys) {
+      delete env[key];
+    }
+    env.PATH = nextPath;
+    return nextPath;
+  }
+
   const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
   const seen = new Set(current);
   const extras = [
     '/home/linuxbrew/.linuxbrew/bin',
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    join(homedir(), '.local', 'bin'),
+    join(homeDir, '.local', 'bin'),
   ];
   for (const dir of extras) {
     if (!seen.has(dir)) {
@@ -195,6 +270,8 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly now?: () => number;
   readonly includeModels?: boolean;
   readonly forceRefresh?: boolean;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
   readonly envForRuntime?: (
     runtime: OarManagedHarnessRuntime,
   ) => Record<string, string> | undefined;
@@ -252,18 +329,9 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
 }
 
 function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel[] | undefined {
-  if (levels === undefined || levels.length === 0) return undefined;
-  const out: ThinkingLevel[] = [];
-  const seen = new Set<ThinkingLevel>();
-  for (const level of levels) {
-    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
-      const typed = level as ThinkingLevel;
-      if (!seen.has(typed)) {
-        seen.add(typed);
-        out.push(typed);
-      }
-    }
-  }
+  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
+  // normalizeThinkingLevels maps aliases while keeping vendor order.
+  const out = levels === undefined ? [] : normalizeThinkingLevels(levels);
   return out.length > 0 ? out : undefined;
 }
 
@@ -309,18 +377,34 @@ export async function probeManagedRuntime(
   runtime: OarManagedHarnessRuntime,
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry> {
-  ensureStandardCliPathsInEnv();
+  const env = opts?.env ?? process.env;
+  const platform = opts?.platform ?? process.platform;
+  ensureStandardCliPathsInEnv(env, { platform });
   const rt = getManagedOarRuntime(runtime, opts);
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);
   const now = opts?.now ?? (() => Date.now());
   const installable = typeof rt.install === 'function' || typeof rt.upgrade === 'function';
 
   const forceRefresh = opts?.forceRefresh === true;
   const installFn = rt.installation;
+  const customEnv = opts?.env !== undefined ? toEnvRecord(opts.env) : undefined;
+  const installScopeKey = customEnv !== undefined ? 'env:custom' : undefined;
   const snapshot =
     typeof installFn === 'function'
       ? await withTimeout<InstallationSnapshot | undefined>(
-          singleFlightRuntimeProbe(rt, 'installation', () => installFn(), { forceRefresh }),
+          singleFlightRuntimeProbe(
+            rt,
+            'installation',
+            () =>
+              installFn.call(rt, {
+                timeoutMs,
+                ...(customEnv !== undefined ? { env: customEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || customEnv !== undefined,
+              ...(installScopeKey !== undefined ? { scopeKey: installScopeKey } : {}),
+            },
+          ),
           timeoutMs,
           undefined,
         )
@@ -328,13 +412,16 @@ export async function probeManagedRuntime(
   const { installState, version, reason } = snapshotInstallState(snapshot);
 
   const isolatedEnv = opts?.envForRuntime?.(runtime);
+  const effectiveEnv = isolatedEnv ?? customEnv;
+  const envScopeSource = isolatedEnv ?? opts?.env;
   const envScopeKey =
-    isolatedEnv !== undefined
+    isolatedEnv !== undefined || opts?.env !== undefined
       ? `env:${
-          isolatedEnv.XDG_DATA_HOME ??
-          isolatedEnv.CLAUDE_CONFIG_DIR ??
-          isolatedEnv.CODEX_HOME ??
-          isolatedEnv.GEMINI_HOME ??
+          readEnvValue(envScopeSource ?? {}, 'XDG_DATA_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CLAUDE_CONFIG_DIR', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CODEX_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'GEMINI_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CODEBUDDY_CONFIG_DIR', platform) ??
           'custom'
         }`
       : undefined;
@@ -357,35 +444,39 @@ export async function probeManagedRuntime(
   }
 
   const [auth, rawResult] = await Promise.all([
-    canProbeAuth
+    canProbeAuth && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
             rt,
             'authStatus',
             () =>
-              isolatedEnv !== undefined
-                ? (Reflect.apply(authFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                    Awaited<ReturnType<NonNullable<typeof authFn>>>
-                  >)
-                : authFn(snapshot),
-            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+              authFn.call(rt, snapshot, {
+                timeoutMs,
+                ...(effectiveEnv !== undefined ? { env: effectiveEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
+            },
           ),
           timeoutMs,
           undefined,
         )
       : Promise.resolve(undefined),
-    canProbeModels
+    canProbeModels && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
             rt,
             'listModels',
             () =>
-              isolatedEnv !== undefined
-                ? (Reflect.apply(listModelsFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                    Awaited<ReturnType<NonNullable<typeof listModelsFn>>>
-                  >)
-                : listModelsFn(snapshot),
-            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+              listModelsFn.call(rt, snapshot, {
+                timeoutMs,
+                ...(effectiveEnv !== undefined ? { env: effectiveEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
+            },
           ),
           timeoutMs,
           undefined,
@@ -412,10 +503,7 @@ export async function probeManagedRuntime(
       authState = 'unknown';
     }
   } else if (runtime === 'opencode' && snapshot !== undefined && snapshot.kind === 'available') {
-    const ocEnv: Record<string, string> = {};
-    for (const [k, v] of Object.entries(isolatedEnv ?? process.env)) {
-      if (typeof v === 'string') ocEnv[k] = v;
-    }
+    const ocEnv = effectiveEnv ?? toEnvRecord(env);
     const ocAuth = await withTimeout(
       probeOpencodeProviderAuth(snapshot, { env: ocEnv, timeoutMs }),
       timeoutMs,
@@ -453,7 +541,7 @@ export async function probeManagedRuntime(
         if (mapped.length >= MAX_MODELS) break;
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
-        const name = (m.displayName ?? m.id).trim().slice(0, 256) || id;
+        const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
         mapped.push({
           id,
@@ -499,13 +587,20 @@ export async function installManagedRuntime(
 ): Promise<ManagedRuntimeInstallOutcome> {
   const env = opts?.env ?? process.env;
   const platform = opts?.platform ?? process.platform;
-  ensureStandardCliPathsInEnv(env);
+  ensureStandardCliPathsInEnv(env, { platform });
   ensureMacOsNoQuarantineEnv(env, platform);
   const rt = getManagedOarRuntime(runtime, opts);
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);
   const beforeSnapshot =
     typeof rt.installation === 'function'
-      ? await withTimeout<InstallationSnapshot | undefined>(rt.installation(), timeoutMs, undefined)
+      ? await withTimeout<InstallationSnapshot | undefined>(
+          rt.installation({
+            timeoutMs,
+            ...(opts?.env !== undefined ? { env: toEnvRecord(env) } : {}),
+          }),
+          timeoutMs,
+          undefined,
+        )
       : undefined;
   const before = await probeManagedRuntime(runtime, {
     ...opts,
@@ -547,6 +642,7 @@ export async function installManagedRuntime(
   }
 
   const clearQuarantine = async (snapshot: InstallationSnapshot | undefined) => {
+    if (platform !== 'darwin') return;
     const targets = collectMacOsQuarantineTargets(runtime, {
       ...(snapshot !== undefined ? { snapshot } : {}),
       env,

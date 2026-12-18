@@ -1,4 +1,4 @@
-import type { ThreadReportContent } from '@cairn/shared';
+import type { QuotaWait, ThreadReportContent } from '@cairn/shared';
 
 export const STATUS_WORDS = {
   needsYou: '待你决定',
@@ -29,4 +29,8 @@ export function reportStatusWord(report: Pick<ThreadReportContent, 'phase'>): St
     case 'needs-you':
       return STATUS_WORDS.needsYou;
   }
+}
+
+export function quotaWaitWord(kind: QuotaWait['kind']): StatusWord {
+  return kind === 'quota' ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit;
 }

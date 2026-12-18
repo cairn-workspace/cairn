@@ -4,10 +4,12 @@ import {
   AGENT_TURN_END_REASON,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
+  type AskUserCancelKind,
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserQuestionContentSchema,
   type Locale,
+  resolveAskUserCancelKind,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
@@ -220,7 +222,7 @@ export function publishQuestion(deps: StoreDeps, threadId: string, requestId: st
 
 export function cancelQuestion(
   deps: StoreDeps,
-  input: { threadId: string; requestId: string; reason: string },
+  input: { threadId: string; requestId: string; reason: string; cancelKind?: AskUserCancelKind },
 ): void {
   const content = readQuestion(deps.db, input.threadId, input.requestId);
   if (content !== null && proposalIdOfCard(content) !== null) {
@@ -236,6 +238,7 @@ export function cancelQuestion(
   const next: AskUserQuestionContent = {
     ...content,
     status: 'cancelled',
+    cancelKind: input.cancelKind ?? resolveAskUserCancelKind({ cancelReason: input.reason }),
     cancelReason: input.reason,
   };
   writeQuestion(deps.db, input.threadId, input.requestId, next, nowMs());
@@ -327,6 +330,7 @@ function closeByMessage(
   const next: AskUserQuestionContent = {
     ...content,
     status: 'cancelled',
+    cancelKind: 'superseded_by_message',
     cancelReason: ASK_CLOSED_BY_MESSAGE_REASON,
   };
   writeQuestion(deps.db, threadId, requestId, next, nowMs());
@@ -409,8 +413,10 @@ export function closeTaskCardsForSession(
   {
     includeParked = true,
     parkedOnly = false,
-  }: { includeParked?: boolean; parkedOnly?: boolean } = {},
+    cancelKind,
+  }: { includeParked?: boolean; parkedOnly?: boolean; cancelKind?: AskUserCancelKind } = {},
 ): number {
+  const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
   const rows = deps.db
     .select()
@@ -435,7 +441,7 @@ export function closeTaskCardsForSession(
       deps.db,
       row.threadId,
       row.id,
-      { ...content, status: 'cancelled', cancelReason: reason },
+      { ...content, status: 'cancelled', cancelKind: resolvedCancelKind, cancelReason: reason },
       nowMs(),
     );
     publishQuestion(deps, row.threadId, row.id);
@@ -468,8 +474,12 @@ export function cancelPendingQuestions(
   deps: StoreDeps,
   threadId: string,
   reason: string,
-  { includeParked = false }: { includeParked?: boolean } = {},
+  {
+    includeParked = false,
+    cancelKind,
+  }: { includeParked?: boolean; cancelKind?: AskUserCancelKind } = {},
 ): void {
+  const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
   for (const row of rows) {
     if (row.id.startsWith('user-') || row.id.startsWith('chief-err-')) continue;
@@ -479,7 +489,12 @@ export function cancelPendingQuestions(
     if (isOarWorkerCard(content)) continue;
     if (isForwardedCard(content)) continue;
     if (!includeParked && content.parkedAt !== undefined) continue;
-    const next: AskUserQuestionContent = { ...content, status: 'cancelled', cancelReason: reason };
+    const next: AskUserQuestionContent = {
+      ...content,
+      status: 'cancelled',
+      cancelKind: resolvedCancelKind,
+      cancelReason: reason,
+    };
     writeQuestion(deps.db, threadId, row.id, next, nowMs());
     publishQuestion(deps, threadId, row.id);
   }

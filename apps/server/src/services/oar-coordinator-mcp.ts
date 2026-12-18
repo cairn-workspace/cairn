@@ -13,13 +13,13 @@ import {
 } from '@cairn/oar-runtime';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserAnswersText,
   askUserQuestionSchema,
   derivePlaceholderTitle,
   type GitIdentity,
   imPlatformOfTranscriptRow,
   isChiefConversationId,
   latestGitReceipt,
-  localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   parseAttachmentTokenLines,
   type RouteOverride,
@@ -28,6 +28,7 @@ import {
   type SecretBox,
   SLICE1_ACTIONS,
   type TaskRequest,
+  type TaskSegment,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
@@ -55,7 +56,7 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch, safeTaskLink } from './chief.js';
-import { ASK_PARKED_REASON } from './chief-question-store.js';
+import { ASK_PARKED_REASON, askQuestionContentOf } from './chief-question-store.js';
 import {
   ASK_PARK_MS,
   announceQuestion,
@@ -97,7 +98,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
-import { oarQuestionAnswerText } from './oar-control-plane-hooks.js';
+import { oarQuestionAnswerText, oarQuestionOwnerAnswerTexts } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
@@ -556,21 +557,46 @@ function resolveDispatchTodoOrigin(
     .all();
   const transcriptById = new Map(transcriptRows.map((row) => [row.id, row]));
 
-  const request: TaskRequest = {
-    segments: ownerMessageIds.map((messageId) => {
-      const row = transcriptById.get(messageId);
-      return {
+  const segments = ownerMessageIds.flatMap((messageId): TaskSegment[] => {
+    const row = transcriptById.get(messageId);
+    const card = askQuestionContentOf(row?.content);
+    if (card === null) {
+      return [
+        {
+          author: 'owner',
+          sourceRef: null,
+          text: extractChiefMessageText(row?.content, fallbackText),
+          source: { kind: 'chat', threadId, messageId, span: 'whole' },
+        },
+      ];
+    }
+    if (card.status !== 'answered' || card.answers === null) return [];
+    return [
+      {
         author: 'owner',
         sourceRef: null,
-        text: extractChiefMessageText(row?.content, fallbackText),
-        source: {
-          kind: 'chat',
-          threadId,
-          messageId,
-          span: 'whole',
+        text: askUserAnswersText(card, card.answers),
+        source: { kind: 'answer', threadId, requestId: messageId, span: 'whole' },
+        context: {
+          messages: [
+            {
+              threadId,
+              messageId,
+              role: 'assistant',
+              text: card.questions
+                .map((question) => `${question.header}: ${question.question}`)
+                .join('\n'),
+            },
+          ],
+          incomplete: false,
         },
-      };
-    }),
+      },
+    ];
+  });
+  if (segments.length === 0) return { turnOrigin: 'typed' };
+
+  const request: TaskRequest = {
+    segments,
     siblings: [],
     difficulty: null,
     titleSource: 'coordinator',
@@ -655,25 +681,32 @@ function resolveSteerOwnerAttachments(
       const rows = deps.db
         .select({
           id: chiefMessage.id,
+          role: chiefMessage.role,
           content: chiefMessage.content,
           origin: chiefMessage.origin,
           sentByAgent: chiefMessage.sentByAgent,
         })
         .from(chiefMessage)
-        .where(
-          and(
-            eq(chiefMessage.threadId, threadId),
-            eq(chiefMessage.role, 'user'),
-            inArray(chiefMessage.id, [...ownerIds]),
-          ),
-        )
+        .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
         .all();
       const rowById = new Map(rows.map((row) => [row.id, row]));
       for (const messageId of ownerIds) {
         const row = rowById.get(messageId);
-        if (row === undefined || !isOwnerChiefMessageRow(row)) continue;
-        const msgText = extractChiefMessageText(row.content, '');
-        for (const [id, token] of attachmentTokenByIdInOwnerText(msgText, deps.teamId)) {
+        if (row === undefined) continue;
+        let ownerText: string;
+        if (row.role === 'user') {
+          if (!isOwnerChiefMessageRow(row)) continue;
+          ownerText = extractChiefMessageText(row.content, '');
+        } else if (row.role === 'assistant' && row.sentByAgent !== true) {
+          const card = askQuestionContentOf(row.content);
+          if (card === null || card.status !== 'answered' || card.answeredBy === 'coordinator') {
+            continue;
+          }
+          ownerText = oarQuestionOwnerAnswerTexts(card).join('\n');
+        } else {
+          continue;
+        }
+        for (const [id, token] of attachmentTokenByIdInOwnerText(ownerText, deps.teamId)) {
           if (granted.has(id) || alreadyGranted.has(id)) continue;
           granted.add(id);
           missingTokens.push(token);
@@ -1160,8 +1193,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     store: deps.store,
     teamId: deps.teamId,
     secretBox: deps.secretBox,
-    commitIdentity:
-      deps.githubAppIdentity ?? localCommitIdentity(deps.user?.displayName ?? 'Cairn'),
+    githubAppIdentity: deps.githubAppIdentity,
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
@@ -1246,7 +1278,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'dispatch_task',
       description:
-        'Delegate a repository, coding, prototyping, or verification task asynchronously to an isolated Worker on an online Runner. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1258,7 +1290,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           briefing: {
             type: 'string',
             description:
-              'Optional concise factual clues from chat or memory not already in the owner’s message (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
+              'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
           },
           prompt: {
             type: 'string',
@@ -1453,7 +1485,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
 
         const ownerAttachmentTexts = [
           ...(finalOrigin.request?.segments
-            .filter((seg) => seg.author === 'owner')
+            .filter((seg) => seg.author === 'owner' && seg.source.kind !== 'answer')
             .map((seg) => seg.text) ?? []),
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
@@ -1587,7 +1619,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'steer_task',
       description:
-        'Deliver live steer/queue input to a running OAR Worker or send a follow-up resume message to a finished Worker.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named. Open separate or post-landing deliverables via `dispatch_task` instead.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -78,6 +78,20 @@ export const taskShipSchema = z.object({
 });
 export type TaskShip = z.infer<typeof taskShipSchema>;
 
+export const taskMergeConflictSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('handing_back') }),
+  z.object({
+    state: z.literal('conflict'),
+    files: z.array(z.string().min(1).max(512)).max(200),
+  }),
+  z.object({
+    state: z.literal('stuck'),
+    files: z.array(z.string().min(1).max(512)).max(200),
+    reason: z.string().min(1).max(2000),
+  }),
+]);
+export type TaskMergeConflict = z.infer<typeof taskMergeConflictSchema>;
+
 export const taskShipResponseSchema = z.object({
   shipId: z.string().min(1).max(128),
 });
@@ -478,6 +492,11 @@ export const oarSessionAccountSwitchResponseSchema = z.object({
   session: oarSessionSchema,
 });
 export type OarSessionAccountSwitchResponse = z.infer<typeof oarSessionAccountSwitchResponseSchema>;
+
+export const oarHandoffTargetsResponseSchema = z.object({
+  targets: z.array(z.object({ machineId: recordId, name: z.string().min(1).max(200) })),
+});
+export type OarHandoffTargetsResponse = z.infer<typeof oarHandoffTargetsResponseSchema>;
 
 export const oarWorkerDispatchResponseSchema = z.object({
   requestId: z.string().min(1).max(200),

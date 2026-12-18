@@ -20,14 +20,17 @@ async function destructiveInk(page: Page): Promise<string> {
   });
 }
 
-test('routing: the page titles its groups one way, frequent models included', async ({ page }) => {
+test('routing: the Coordinator card carries no title above its one row, and the first frequent model is marked 默认 in place of a sentence', async ({
+  page,
+}) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = settingsDialog(page);
-  const frequent = settings.getByRole('heading', { name: '常用模型' });
-  const matrixHeading = settings.getByRole('heading', { name: '总管用的模型' });
-  await expect(frequent).toBeVisible();
-  const style = await fontOf(frequent);
-  expect(await fontOf(matrixHeading)).toBe(style);
+  await expect(settings.getByRole('heading', { name: '常用模型' })).toBeVisible();
+  await expect(settings.getByTestId('routing-section').getByRole('heading')).toHaveCount(0);
+  await expect(settings.getByText('派任务默认用第 1 个')).toHaveCount(0);
+  const rows = settings.getByTestId('frequent-model-row');
+  await expect(rows.first().getByTestId('frequent-model-default')).toHaveText('默认');
+  await expect(settings.getByTestId('frequent-model-default')).toHaveCount(1);
 });
 
 test('role routing matrix: one Coordinator row in its card, without unexplained runtime marks', async ({

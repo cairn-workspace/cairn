@@ -1,17 +1,19 @@
 import { join } from 'node:path';
-import {
-  type GitIdentity,
-  localCommitIdentity,
-  type SecretBox,
-  type UserRecord,
-} from '@cairn/shared';
+import type { GitIdentity, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import {
+  coordinatorHandoffSummarizer,
+  handoffOarSession,
+  type OarHandoffSummarize,
+  type OarSessionHandoffDeps,
+} from './oar-session-handoff.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
+import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
 import { applyOarQuotaWait, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
 
@@ -20,7 +22,7 @@ export interface OarWorkerDispatchContext {
   homeDir: string;
   dataDir?: string | undefined;
   oarStreamStore?: OarStreamStore | undefined;
-  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'> & TestMergeHub;
   secretBox: SecretBox;
   team: { id: string };
   user?: UserRecord | undefined;
@@ -28,6 +30,7 @@ export interface OarWorkerDispatchContext {
   hub?: TeamStreamHub | undefined;
   convHub?: ConversationStreamHub | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
+  oarHandoffSummarize?: OarHandoffSummarize | undefined;
 }
 
 export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore {
@@ -38,15 +41,34 @@ export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore 
   return ctx.oarStreamStore;
 }
 
+export function oarHandoffDepsOf(
+  ctx: OarWorkerDispatchContext & { hub: TeamStreamHub; user: UserRecord },
+): OarSessionHandoffDeps {
+  return {
+    db: ctx.db,
+    store: oarStreamStoreOf(ctx),
+    machineHub: ctx.machineHub,
+    secretBox: ctx.secretBox,
+    dataDir: ctx.dataDir,
+    teamId: ctx.team.id,
+    hub: ctx.hub,
+    user: ctx.user,
+    summarize:
+      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  };
+}
+
 export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDispatchDeps {
   const { hub, user } = ctx;
   return {
     db: ctx.db,
     machineHub: ctx.machineHub,
+    testMergeHub: ctx.machineHub,
     store: oarStreamStoreOf(ctx),
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
-    commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(user?.displayName ?? 'Cairn'),
+    githubAppIdentity: ctx.githubAppIdentity,
     readTodo: (todoId: string) => getTodo({ db: ctx.db, homeDir: ctx.homeDir }, todoId),
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(hub !== undefined ? { hub } : {}),
@@ -56,6 +78,8 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
       ? {
           releaseQuotaWait: (sessionId: string) =>
             releaseOarQuotaWaitForHandoff({ db: ctx.db, hub, user }, sessionId),
+          handOffToRunner: (input) =>
+            handoffOarSession(oarHandoffDepsOf({ ...ctx, hub, user }), input),
           applyQuotaWait: (input) => {
             const retryAfterMs =
               input.limitedUntil !== null ? Math.max(0, input.limitedUntil - nowMs()) : null;

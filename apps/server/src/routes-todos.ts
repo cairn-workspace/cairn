@@ -24,7 +24,6 @@ import {
   zodJson,
   zodQuery,
 } from './routes-helpers.js';
-import { oarHandoffDepsOf } from './routes-oar-streams.js';
 import { attachmentIdsInUserText } from './services/attachment-authorization.js';
 import {
   prepareStopForDone,
@@ -35,7 +34,7 @@ import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, syncWorkerSessionModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
 import { handoffOarSession } from './services/oar-session-handoff.js';
-import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
+import { oarHandoffDepsOf, oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable, assertTodoWritable } from './services/project-writable.js';
@@ -120,7 +119,6 @@ export function createTodoRoutes(ctx: AppContext) {
             teamId: ctx.team.id,
             sessionId: prior.latestBuildId,
             choice: body.model,
-            resolvedNext: result.next,
           },
         );
         if (synced.rateLimited && synced.modelChanged) {

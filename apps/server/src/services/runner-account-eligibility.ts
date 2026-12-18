@@ -27,6 +27,31 @@ function hasExhaustedQuotaWindowFor(
   return false;
 }
 
+function hasElapsedQuotaWindowFor(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope,
+  now: number,
+): boolean {
+  return (entry.usage?.windows ?? []).some((w) => {
+    if (w.usedPercent < 100 || w.resetsAt === undefined) return false;
+    if (!quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
+    const resetMs = Date.parse(w.resetsAt);
+    return Number.isFinite(resetMs) && resetMs <= now;
+  });
+}
+
+function limitedStateElapsed(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope,
+  now: number,
+): boolean {
+  return (
+    entry.state === 'limited' &&
+    !hasExhaustedQuotaWindowFor(entry, scope, now) &&
+    hasElapsedQuotaWindowFor(entry, scope, now)
+  );
+}
+
 export function isRunnerVendorAccountUsable(
   entry: MachineAccountEntry,
   now: number,
@@ -34,7 +59,7 @@ export function isRunnerVendorAccountUsable(
 ): boolean {
   const group = quotaGroupOfModel(scope.vendor, scope.model);
   if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
-  if (entry.state !== 'signed-in') return false;
+  if (entry.state !== 'signed-in' && !limitedStateElapsed(entry, scope, now)) return false;
   if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
   return !hasExhaustedQuotaWindowFor(entry, scope, now);
 }

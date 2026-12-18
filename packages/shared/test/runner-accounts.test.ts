@@ -6,7 +6,6 @@ import {
   ACCOUNT_VENDORS,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
-  accountVendorScope,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   isAccountVendor,
   isQuotaOrRateLimitError,
@@ -15,7 +14,7 @@ import {
 } from '../src/records/runner-accounts.js';
 
 describe('runner-accounts', () => {
-  it('validates account vendors and maps vendor scopes and names', () => {
+  it('validates account vendors and maps vendor names', () => {
     for (const vendor of ACCOUNT_VENDORS) {
       expect(isAccountVendor(vendor)).toBe(true);
       expect(ACCOUNT_VENDOR_NAMES[vendor].length).toBeGreaterThan(0);
@@ -25,10 +24,6 @@ describe('runner-accounts', () => {
     expect(isAccountVendor(null)).toBe(false);
     expect(isAccountVendor(undefined)).toBe(false);
 
-    expect(accountVendorScope('antigravity')).toBe('single_account');
-    expect(accountVendorScope('claude')).toBe('multi_account');
-    expect(accountVendorScope('codex')).toBe('multi_account');
-    expect(accountVendorScope('codebuddy')).toBe('multi_account');
     expect(isAccountVendor('codebuddy')).toBe(true);
     expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
@@ -148,5 +143,52 @@ describe('runner-accounts', () => {
     ).toBe(Date.parse('2026-12-16T06:00:00.000Z'));
     expect(quotaResetsAtOf({ retry_at: 1700000000999 })).toBe(1700000000999);
     expect(quotaResetsAtOf({ resetsAt: 'invalid-date' })).toBeNull();
+  });
+
+  it('reads a relative reset duration out of the provider text', () => {
+    const now = Date.UTC(2026, 11, 18, 6, 0, 0);
+    const day = 24 * 60 * 60_000;
+    const hour = 60 * 60_000;
+    const monthly = (when: string) =>
+      `429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (monthly, resets in ${when}). To keep going now, turn on Use balance."}`;
+
+    expect(quotaResetsAtOf({ failure: 'quota', reason: monthly('10d 2h') }, now)).toBe(
+      now + 10 * day + 2 * hour,
+    );
+    expect(quotaResetsAtOf({ message: monthly('3h 20m') }, now)).toBe(now + 3 * hour + 20 * 60_000);
+    expect(quotaResetsAtOf({ reason: monthly('45m') }, now)).toBe(now + 45 * 60_000);
+    expect(quotaResetsAtOf({ reason: monthly('10d 2h'), resetsAt: now + hour }, now)).toBe(
+      now + hour,
+    );
+    expect(quotaResetsAtOf({ reason: 'usage limit reached, try again later' }, now)).toBeNull();
+  });
+
+  it('reads the absolute reset time out of a CodeBuddy quota message in Chinese', () => {
+    const now = Date.UTC(2026, 11, 18, 17, 0, 0);
+    const reason =
+      'Quota exceeded: 429 您的使用量已超出频率限制，将在 2026-12-19 18:12:59 UTC+8 重置，您也可以切换其他模型继续使用。';
+    const resetAt = Date.UTC(2026, 11, 19, 10, 12, 59);
+
+    expect(quotaResetsAtOf({ failure: 'quota', status: 429, reason }, now)).toBe(resetAt);
+    expect(quotaResetsAtOf({ message: reason }, now)).toBe(resetAt);
+    expect(quotaResetsAtOf({ reason, resetsAt: now + 60_000 }, now)).toBe(now + 60_000);
+  });
+
+  it('reads absolute reset times in the English forms vendors use', () => {
+    const now = Date.UTC(2026, 11, 18, 17, 0, 0);
+    const at = Date.UTC(2026, 11, 19, 6, 30, 0);
+
+    expect(
+      quotaResetsAtOf({ reason: 'Usage limit reached; resets 2026-12-19T06:30:00Z' }, now),
+    ).toBe(at);
+    expect(quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-19 14:30 UTC+8' }, now)).toBe(
+      at,
+    );
+    expect(quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-19 06:30:00 UTC' }, now)).toBe(
+      at,
+    );
+    expect(
+      quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-18 01:00 UTC' }, now),
+    ).toBeNull();
   });
 });

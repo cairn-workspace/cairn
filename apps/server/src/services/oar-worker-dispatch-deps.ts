@@ -6,6 +6,10 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export type OarWorkerSessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+export type TestMergeHub = Pick<
+  MachineWakeHub,
+  'isConnected' | 'connectionId' | 'onDisconnect' | 'pushWorkspaceTestMerge'
+>;
 export type OarWorkerTeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
 
 export interface OarWorkerReconcileScope {
@@ -16,6 +20,7 @@ export interface OarWorkerReconcileScope {
 export interface OarWorkerDispatchDeps {
   db: Db;
   machineHub: OarWorkerSessionHub;
+  testMergeHub?: TestMergeHub | undefined;
   store: OarStreamStore;
   teamId: string;
   secretBox: SecretBox;
@@ -24,9 +29,12 @@ export interface OarWorkerDispatchDeps {
   convHub?: ConversationStreamHub | undefined;
   readTodo?: ((todoId: string) => TodoRecord | null) | undefined;
   logger?: Pick<Logger, 'warn'>;
-  commitIdentity?: GitIdentity | undefined;
+  githubAppIdentity?: GitIdentity | null | undefined;
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
   releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
+  handOffToRunner?:
+    | ((input: { sessionId: string; machineId: string }) => Promise<{ runEpoch: number }>)
+    | undefined;
   /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */
   applyQuotaWait?:
     | ((input: {

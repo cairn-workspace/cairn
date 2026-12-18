@@ -319,7 +319,7 @@ describe('M4a F18: targeted Settings prefetch, per-section queries, and skills t
       '/api/teams/team-1/top-models',
       '/api/teams/team-1/machines/server/accounts',
     ]);
-    await runSection('machines', ['/api/teams/team-1/machines', '/api/server/version']);
+    await runSection('machines', ['/api/teams/team-1/machines']);
 
     const skillsUrls = await runSection('skills', ['/api/skills?teamId=team-1']);
     expect(skillsUrls.some((url) => url.includes('archived-skills'))).toBe(false);

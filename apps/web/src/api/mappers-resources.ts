@@ -1,9 +1,9 @@
 import {
-  type MachineRecord,
   type McpServerRecord,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
   type ModelSourceRuntime,
+  normalizeModelDisplayName,
   type SkillRecord,
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
@@ -72,6 +72,9 @@ export function mapMachines(
       ...(m.lastSeenAt !== undefined ? { lastSeenAt: m.lastSeenAt } : {}),
       ...(cliVersion != null && cliVersion !== '' ? { cliVersion } : {}),
       enabledRuntimes: m.enabledRuntimes,
+      ...(m.acceptsAutoDispatch !== undefined
+        ? { acceptsAutoDispatch: m.acceptsAutoDispatch }
+        : {}),
       ...(m.runningSteps !== undefined ? { runningSteps: m.runningSteps } : {}),
       ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
       ...(m.harnessDrift !== undefined ? { harnessDrift: m.harnessDrift } : {}),
@@ -132,6 +135,31 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       : `${provider}/${id}`;
   };
   const livenessByKey = new Map<string, 'alive' | 'dead' | 'unknown'>();
+  // The same model can be reported by several sources (a configured provider,
+  // an ACP relay, an OAR harness). One of them may declare effort levels while
+  // another omits them; the model would otherwise show a dead "—" selector.
+  // Collect the declared capability by bare model id and lend it to any source
+  // that reports the same model without it.
+  const bareId = (id: string) => {
+    const slash = id.lastIndexOf('/');
+    return (slash === -1 ? id : id.slice(slash + 1)).toLowerCase();
+  };
+  const thinkingByBareId = new Map<
+    string,
+    Pick<ModelOption, 'thinkingLevels' | 'thinkingDefault'>
+  >();
+  for (const source of sources) {
+    for (const m of source.models) {
+      if (m.id === '' || m.thinkingLevels === undefined || m.thinkingLevels.length === 0) continue;
+      const key = bareId(m.id);
+      if (!thinkingByBareId.has(key)) {
+        thinkingByBareId.set(key, {
+          thinkingLevels: m.thinkingLevels,
+          ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
+        });
+      }
+    }
+  }
   for (const source of sources) {
     for (const m of source.models) {
       if (m.id === '') continue;
@@ -160,16 +188,26 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       if (seen.has(key)) continue;
       seen.add(key);
       const lv = livenessByKey.get(key);
+      const thinking = thinkingOf(m);
+      if (thinking.thinkingLevels === undefined) {
+        const borrowed = thinkingByBareId.get(bareId(m.id));
+        if (borrowed !== undefined) {
+          thinking.thinkingLevels = borrowed.thinkingLevels;
+          if (thinking.thinkingDefault === undefined && borrowed.thinkingDefault !== undefined) {
+            thinking.thinkingDefault = borrowed.thinkingDefault;
+          }
+        }
+      }
       options.push({
         runtime: source.runtime,
         provider,
         providerLabel,
         modelId: m.id,
-        modelName: m.name,
+        modelName: normalizeModelDisplayName(m.id, m.name),
         ...(source.machineId !== undefined ? { machineId: source.machineId } : {}),
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),
-        ...thinkingOf(m),
+        ...thinking,
       });
     }
   }

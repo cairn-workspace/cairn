@@ -1,6 +1,7 @@
 import {
   type AskUserAnswer,
   type AskUserQuestionContent,
+  askUserAnswersText,
   redactSecrets,
   type StepActionOrigin,
   TASK_CLOSED,
@@ -15,6 +16,7 @@ import { build, chiefMessage, todo } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
+import { addUserMessageAttachmentGrants } from './attachment-authorization.js';
 import { pauseAutomationsOnHumanTakeover } from './automation-pipeline.js';
 import {
   applyBuildStepAction,
@@ -33,6 +35,7 @@ import {
   replayAfterConflict,
 } from './client-message.js';
 import { effectDedupeKey } from './external-effects.js';
+import { oarQuestionOwnerAnswerTexts } from './oar-control-plane-hooks.js';
 import { assertProjectWritable } from './project-writable.js';
 import {
   nestedLedgerId,
@@ -345,7 +348,7 @@ export interface QuestionAnswerResult {
 export async function answerTaskQuestion(
   deps: BuildDeps,
   teamId: string,
-  input: { todoId: string; requestId: string; answer: string },
+  input: { todoId: string; requestId: string; answers: AskUserAnswer[] },
   by: 'person' | 'coordinator',
 ): Promise<QuestionAnswerResult> {
   const row = deps.db
@@ -368,32 +371,34 @@ export async function answerTaskQuestion(
       `requestId ${input.requestId} is not pending on thread #${row.seqNum}${pending.length > 0 ? `; pending: ${pending.map((q) => q.requestId).join(', ')}` : ''}`,
     );
   }
-  const answer = { question, answer: input.answer, by };
+  const text = askUserAnswersText(question, input.answers);
+  const grantText = oarQuestionOwnerAnswerTexts({
+    questions: question.questions,
+    answers: input.answers,
+  }).join('\n');
+  const answer = { question, answer: text, by, grantText };
   const result = { todoId: row.id, buildId, requestId: input.requestId };
   const running = hasClaimedStep(deps, buildId);
   const held = running && question.parkedAt === undefined;
   if (held || (!running && pending.length > 1)) {
-    deps.db.transaction(() => settleQuestionAnswers(deps, buildId, [answer]));
+    deps.db.transaction(() => {
+      settleQuestionAnswers(deps, buildId, [answer]);
+      if (by === 'person') addUserMessageAttachmentGrants(deps.db, row.id, teamId, grantText);
+    });
     return { ...result, delivered: held ? 'held-step' : 'waiting-other-questions' };
   }
   const sent = await sendBuildSteer(
     deps,
     buildId,
     {
-      content: `Answer to your question ${input.requestId}:\n${input.answer}`,
-      clientMessageId: `answer-${input.requestId}-${effectDedupeKey(input.answer)}`,
+      content: `Answer to your question ${input.requestId}:\n${text}`,
+      clientMessageId: `answer-${input.requestId}-${effectDedupeKey(text)}`,
     },
     by === 'person'
       ? { human: true, afterTurn: true, answer }
       : { actor: 'Coordinator', afterTurn: true, answer },
   );
   return { ...result, buildId: sent.conversationId, delivered: sent.delivered };
-}
-
-function answersAsText(content: AskUserQuestionContent, answers: readonly AskUserAnswer[]): string {
-  const lines = answers.map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
-  if (content.questions.length === 1) return lines[0] ?? '';
-  return content.questions.map((question, i) => `${question.header}: ${lines[i] ?? ''}`).join('\n');
 }
 
 export async function answerForwardedCard(
@@ -415,7 +420,7 @@ export async function answerForwardedCard(
     {
       todoId: card.forwardedFrom.todoId,
       requestId: card.forwardedFrom.requestId,
-      answer: answersAsText(card, validated),
+      answers: validated,
     },
     'person',
   );

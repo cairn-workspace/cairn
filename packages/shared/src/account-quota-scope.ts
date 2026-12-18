@@ -4,7 +4,6 @@ import type {
   MachineAccountUsageWindow,
   QuotaGroup,
 } from './records/machine-capabilities.js';
-import { QUOTA_GROUPS } from './records/machine-capabilities.js';
 
 export type AntigravityQuotaGroup = QuotaGroup;
 
@@ -47,12 +46,19 @@ export function quotaWindowMetersModel(
   return modelGroup === null || windowGroup === null || modelGroup === windowGroup;
 }
 
+const CODEBUDDY_FREE_MODEL_ID = /(?:^|\/)[^/]+-free$/i;
+
 export function quotaGroupOfModel(
   vendor: AccountVendor,
   model: string | undefined,
 ): QuotaGroup | null {
-  return vendor === 'antigravity' ? antigravityQuotaGroupOfModel(model) : null;
+  if (vendor === 'antigravity') return antigravityQuotaGroupOfModel(model);
+  if (vendor === 'codebuddy' && CODEBUDDY_FREE_MODEL_ID.test(model?.trim() ?? '')) return 'free';
+  return null;
 }
+
+/** Quota windows that gate a model with no scope of its own; the free pool never gates a paid model. */
+const MODEL_FAMILY_QUOTA_GROUPS: readonly QuotaGroup[] = ['gemini', '3p'];
 
 export type QuotaHoldKind = 'limitedUntil' | 'cooldownUntil';
 
@@ -65,7 +71,7 @@ export function activeQuotaHoldUntil(
   const times: number[] = [];
   const wide = entry[kind];
   if (typeof wide === 'number' && wide > now) times.push(wide);
-  for (const key of group === null ? QUOTA_GROUPS : [group]) {
+  for (const key of group === null ? MODEL_FAMILY_QUOTA_GROUPS : [group]) {
     const held = entry.groupHolds?.[key]?.[kind];
     if (typeof held === 'number' && held > now) times.push(held);
   }
@@ -77,5 +83,7 @@ export function everyQuotaGroupHeld(
   now: number,
 ): boolean {
   if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return true;
-  return QUOTA_GROUPS.every((key) => (entry.groupHolds?.[key]?.limitedUntil ?? 0) > now);
+  return MODEL_FAMILY_QUOTA_GROUPS.every(
+    (key) => (entry.groupHolds?.[key]?.limitedUntil ?? 0) > now,
+  );
 }

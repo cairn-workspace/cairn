@@ -95,6 +95,7 @@ const SAMPLE_BOOTSTRAP = {
     conversationModel: null,
   },
   chiefThreads: [],
+  coordinatorChief: null,
   machines: [],
   providers: { presets: [], providers: [], canTestConnection: true },
   modelSources: { sources: [] },

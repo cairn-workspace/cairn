@@ -2,7 +2,6 @@ import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountVendorSchema,
-  accountVendorScope,
   type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
@@ -22,6 +21,7 @@ import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   resolveFollowupEpochRestartInTransaction,
+  runnerRef,
 } from './oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
@@ -272,6 +272,7 @@ export function moveMachineVendorSessions(
           runEpoch: nextEpoch,
           clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
           projectId,
+          runner: row,
           ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
           ...(typeof activeAccountId === 'string' && activeAccountId !== ''
             ? { accountId: activeAccountId }
@@ -322,12 +323,6 @@ export async function switchOarSessionAccount(
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) {
     throw new HttpError(400, `Runtime ${row.runtime} does not use runner accounts`);
-  }
-  if (accountVendorScope(vendor) === 'single_account') {
-    throw new HttpError(
-      409,
-      `${vendor} enforces single_account scope per machine and does not support per-task account switching`,
-    );
   }
   const targetAccountId = input.accountId.trim();
   if (!targetAccountId) {
@@ -393,6 +388,7 @@ export async function switchOarSessionAccount(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
+  const runner = runnerRef(ctx.db, row.machineId);
   const committed = ctx.db.transaction(
     () => {
       ctx.db
@@ -417,6 +413,7 @@ export async function switchOarSessionAccount(
         runEpoch: nextEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
         projectId,
+        runner,
         ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
         accountId: targetAccountId,
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),

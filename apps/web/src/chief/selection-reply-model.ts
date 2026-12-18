@@ -15,6 +15,20 @@ export interface VerticalSpan {
   bottom: number;
 }
 
+export function visibleConversationBounds(
+  conversation: VerticalSpan,
+  obstacleTop: number | null | undefined,
+): { bounds: VerticalSpan; bottomInset: number } {
+  const bottomInset =
+    obstacleTop != null && obstacleTop < conversation.bottom
+      ? Math.ceil(conversation.bottom - obstacleTop)
+      : 0;
+  return {
+    bounds: { top: conversation.top, bottom: conversation.bottom - bottomInset },
+    bottomInset,
+  };
+}
+
 export function chooseSelectionPopupSide(input: {
   selectionRect: VerticalSpan;
   firstLineRect: VerticalSpan | null;

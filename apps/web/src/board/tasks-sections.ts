@@ -2,6 +2,7 @@ import {
   type PrPanelRow,
   type TasksQuery,
   TODO_PHASE_CONTRACT,
+  type TodoExecution,
   type TodoLeftControl,
   type TodoSection,
   todoAllowsAction,
@@ -16,7 +17,7 @@ import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
-import { threadCopy } from './thread-copy.js';
+import { mergeConflictPhrase, oneLine, threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
 
@@ -60,6 +61,7 @@ export interface StandaloneQuestion {
   text: string;
   createdAt: number;
   projectId: string | null;
+  execution?: TodoExecution | undefined;
 }
 
 export interface Phrase {
@@ -131,12 +133,19 @@ export function taskRowCopy(
   switch (section) {
     case 'needs_input': {
       if (todo.phase === 'waiting_merge') {
+        const conflict = mergeConflictPhrase(todo);
+        if (conflict !== null)
+          return {
+            ...base,
+            word: '待合并',
+            what: conflict,
+            where:
+              todo.mergeConflict?.state === 'stuck' ? '到任务里回答' : '到任务里查看改动并合并',
+          };
         const what: Phrase =
           todo.ship?.state === 'failed'
             ? (() => {
-                const raw = todo.ship.reason?.trim() ?? '';
-                const firstLine = raw.split('\n')[0] ?? '';
-                const summary = firstLine.length > 64 ? `${firstLine.slice(0, 63)}…` : firstLine;
+                const summary = oneLine(todo.ship.reason ?? '');
                 return summary !== ''
                   ? { key: '合并未能完成：{reason}', params: { reason: summary } }
                   : { key: '合并未能完成，可重试或继续调整' };
@@ -188,6 +197,7 @@ export function taskRowCopy(
         (todo.phase === 'planning' || todo.phase === 'building') &&
         todo.quotaWait == null &&
         todo.waitingOn?.on !== 'quota';
+      const handingBack = todo.mergeConflict?.state === 'handing_back';
       const what: Phrase =
         dead.length > 0
           ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
@@ -204,15 +214,17 @@ export function taskRowCopy(
                   )
                 : todo.waitingOn?.on === 'quota'
                   ? { key: threadCopy(todo).reason }
-                  : todo.owner === 'coordinator'
-                    ? { key: 'Coordinator 在跟进' }
-                    : todo.phase === 'failed'
-                      ? todo.missingCommand != null && todo.missingCommand !== ''
-                        ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                        : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                      : todo.phase === 'todo'
-                        ? { key: '正在启动' }
-                        : { key: threadCopy(todo).reason };
+                  : handingBack
+                    ? { key: '正在接上最新主干' }
+                    : todo.owner === 'coordinator'
+                      ? { key: 'Coordinator 在跟进' }
+                      : todo.phase === 'failed'
+                        ? todo.missingCommand != null && todo.missingCommand !== ''
+                          ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+                          : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                        : todo.phase === 'todo'
+                          ? { key: '正在启动' }
+                          : { key: threadCopy(todo).reason };
       return {
         ...base,
         waiting: base.waiting || dead.length > 0,
@@ -480,6 +492,7 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
         text: entry.content.questions[0]?.question ?? '',
         createdAt: entry.createdAt,
         projectId: entry.projectId,
+        ...(entry.execution !== undefined ? { execution: entry.execution } : {}),
       });
     } else if (entry.section != null && entry.archivedAt == null) {
       view.entries.push({

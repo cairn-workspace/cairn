@@ -138,7 +138,7 @@ const source = (
   runtime: ModelSource['runtime'],
   provider: string,
   providerLabel: string,
-  models: { id: string; name: string }[],
+  models: ModelSource['models'],
 ): ModelSource => ({
   runtime,
   provider,
@@ -151,11 +151,20 @@ const source = (
 
 const SOURCES: ModelSource[] = [
   source('antigravity', 'antigravity', 'Antigravity', [
-    { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
-    { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-    { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
-    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+    {
+      id: 'gemini-4-hydrogen',
+      name: 'Gemini 4 Hydrogen',
+      thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+    },
+    // The CLI declares no effort levels for the orchestrator models.
+    { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', thinkingLevels: [] },
+    {
+      id: 'gemini-4-neon',
+      name: 'Gemini 4 Neon',
+      thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+    },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', thinkingLevels: ['low', 'medium', 'high'] },
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', thinkingLevels: ['low', 'medium', 'high'] },
   ]),
   source('claude-code', 'claude', 'Claude Code', [
     { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
@@ -164,9 +173,21 @@ const SOURCES: ModelSource[] = [
     { id: 'claude-fable-5-1', name: 'Fable 5.1' },
   ]),
   source('codex', 'codex', 'Codex', [
-    { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra' },
-    { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' },
-    { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+    {
+      id: 'gpt-6.3-astra',
+      name: 'GPT-6.3-Astra',
+      thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
+    {
+      id: 'gpt-6.2-sol',
+      name: 'GPT-6.2-Sol',
+      thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
+    {
+      id: 'gpt-6.1-terra',
+      name: 'GPT-6.1 Terra',
+      thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
   ]),
   source('devin', 'devin', 'Devin', [
     { id: 'swe-2', name: 'SWE 2' },
@@ -183,8 +204,9 @@ const SOURCES: ModelSource[] = [
   ]),
   source('codebuddy', 'codebuddy', 'CodeBuddy', [
     { id: 'hy4std', name: 'Hy4' },
-    { id: 'hy4flash-free', name: 'Hy4 flash free' },
-    { id: 'hy4flash', name: 'Hy4 flash' },
+    // The CLI declares ["high"] only for the subscription Hy4 flash.
+    { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+    { id: 'hy4flash', name: 'Hy4 flash', thinkingLevels: ['high'] },
     { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
     { id: 'glm-5.4', name: 'GLM-5.4' },
     { id: 'step-5', name: 'Step-5' },
@@ -200,7 +222,11 @@ const SOURCES: ModelSource[] = [
   ]),
   source('pi', 'opencode-go', 'OpenCode Go', [
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-    { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    {
+      id: 'deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash',
+      thinkingLevels: ['low', 'high', 'max'],
+    },
     { id: 'iceman-contributor-free', name: 'Iceman Contributor' },
   ]),
 ];

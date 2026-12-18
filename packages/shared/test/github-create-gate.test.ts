@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, test } from 'vitest';
 import {
@@ -122,7 +123,7 @@ test('separate CLI processes reserve the same on-disk window', async () => {
       promisify(execFile)(
         process.execPath,
         [
-          'scripts/lib/github-create-gate.mjs',
+          fileURLToPath(new URL('../../../scripts/lib/github-create-gate.mjs', import.meta.url)),
           process.execPath,
           '-e',
           'process.stdout.write("created")',

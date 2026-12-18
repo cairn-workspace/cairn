@@ -355,6 +355,12 @@ export function runCommandInProcessGroupSync(
   };
 }
 
+export function mutationFailureReasons(result) {
+  return (result?.untestedSources ?? []).map(
+    ({ file, baseName }) => `no test file name contains "${baseName}" (${file})`,
+  );
+}
+
 export function runBuiltinDiffMutator(
   repoRoot,
   ranges,
@@ -362,6 +368,7 @@ export function runBuiltinDiffMutator(
 ) {
   const mutants = generateMutantsForRanges(repoRoot, ranges, { maxMutants });
   const filesReport = {};
+  const untestedSources = new Map();
 
   for (const m of mutants) {
     if (!filesReport[m.file]) filesReport[m.file] = { mutants: [] };
@@ -384,6 +391,9 @@ export function runBuiltinDiffMutator(
         else status = res.status === 0 ? 'Survived' : 'Killed';
       } else {
         const found = findCandidateTestsForFile(repoRoot, m.file);
+        if (found === null || found.tests.length === 0) {
+          untestedSources.set(m.file, path.basename(m.file).replace(/\.ts$/, ''));
+        }
         if (found && found.tests.length > 0) {
           const res = runCommandInProcessGroupSync(
             'pnpm',
@@ -414,7 +424,14 @@ export function runBuiltinDiffMutator(
 
   const report = { engine: 'builtin-diff-mutator', files: filesReport };
   const evaluation = evaluateMutationReport(report, { minScore });
-  return { report, evaluation: { ...evaluation, engine: 'builtin-diff-mutator' } };
+  return {
+    report,
+    evaluation: {
+      ...evaluation,
+      engine: 'builtin-diff-mutator',
+      untestedSources: [...untestedSources].map(([file, baseName]) => ({ file, baseName })),
+    },
+  };
 }
 
 export function calibrateFromRecentMerges(repoRoot, { limit = 30, base = 'HEAD' } = {}) {
@@ -597,6 +614,9 @@ export function runMutationGateCli(
     logger.log(
       `[mutation-gate] ${result.ok ? 'PASS' : 'FAIL'} (${result.engine}) score=${result.score}% (min ${result.minScore}%, killed=${result.killed}, survived=${result.survived}, noCoverage=${result.noCoverage})`,
     );
+    if (!result.ok) {
+      for (const reason of mutationFailureReasons(result)) logger.log(`[mutation-gate] ${reason}`);
+    }
   }
   return result.ok ? 0 : 1;
 }

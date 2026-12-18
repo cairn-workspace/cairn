@@ -11,6 +11,7 @@ import {
   devinWireModel,
   devinWireModelAtEffort,
   distinctThinkingLevels,
+  normalizeThinkingLevels,
 } from '../src/thinking-levels.js';
 
 const FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -163,6 +164,16 @@ describe('acpThoughtLevels and distinctThinkingLevels', () => {
     expect(acpThoughtLevel('high')).toBe('high');
     expect(acpThoughtLevel('unknown')).toBeUndefined();
     expect(acpThoughtLevels(['high', 'none', 'low', 'invalid'])).toEqual(['off', 'low', 'high']);
+  });
+
+  it('normalizes vendor ACP effort aliases while keeping first-occurrence order', () => {
+    expect(normalizeThinkingLevels(['high', 'none', 'low', 'unknown-effort'])).toEqual([
+      'high',
+      'off',
+      'low',
+    ]);
+    expect(normalizeThinkingLevels(['none'])).toEqual(['off']);
+    expect(normalizeThinkingLevels(['high', 'high', 'low'])).toEqual(['high', 'low']);
   });
 
   it('drops levels whose wire alias collides with another supported level while keeping unique aliases', () => {

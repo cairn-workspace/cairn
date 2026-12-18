@@ -6,7 +6,9 @@ import {
 } from '@botiverse/oar/observe';
 import {
   ACCOUNT_SWITCH_EVENT,
+  type AskUserCancelKind,
   accountSwitchRecordSchema,
+  askUserCancelKindSchema,
   gitReceiptOfStreamPayload,
   inputRepeatFilter,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -14,7 +16,9 @@ import {
   ownerWordsOfWorkerPrompt,
   type Phase,
   type StreamRecord,
+  stripWorkerHandBackLines,
   systemInputSourceOf,
+  withoutPartialHandBackLine,
 } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
@@ -37,6 +41,7 @@ export interface OarDisplayAnswer {
   header: string | null;
   choices: string[];
   text: string | null;
+  attachments?: readonly string[];
 }
 
 interface OarDisplayBase {
@@ -89,6 +94,8 @@ export interface OarQuestionDisplay extends OarDisplayBase {
   requestId: string | null;
   questions: OarDisplayQuestion[];
   answers: OarDisplayAnswer[] | null;
+  cancelKind?: AskUserCancelKind | null;
+  cancelReason?: string | null;
 }
 
 export interface OarApprovalDisplay extends OarDisplayBase {
@@ -463,11 +470,18 @@ function answerOf(value: unknown): OarDisplayAnswer | null {
   const singleChoice = nonEmptyString(firstField(value, ['choice', 'label']));
   if (singleChoice !== null && !choices.includes(singleChoice)) choices.push(singleChoice);
   const text = nonEmptyString(firstField(value, ['text', 'answer', 'message']));
-  if (choices.length === 0 && text === null) return null;
+  const attachmentsValue = safeGet(value, 'attachments');
+  const attachments = Array.isArray(attachmentsValue)
+    ? attachmentsValue
+        .map((item) => nonEmptyString(item))
+        .filter((item): item is string => item !== null)
+    : [];
+  if (choices.length === 0 && text === null && attachments.length === 0) return null;
   return {
     header: firstString(value, ['header', 'title', 'label']),
     choices,
     text,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
 
@@ -698,8 +712,14 @@ function displayQuestion(record: StreamRecord, payload: unknown): OarQuestionDis
   const questions = questionsOf(payload);
   const answers = answersOf(payload);
   const object = isObject(payload) ? payload : null;
+  const cancelReason =
+    object === null ? null : firstString(object, ['cancelReason', 'cancel_reason']);
+  const rawCancelKind = object === null ? null : firstString(object, ['cancelKind', 'cancel_kind']);
+  const parsedCancelKind = askUserCancelKindSchema.safeParse(rawCancelKind);
   const cancelled =
-    object !== null && firstField(object, ['cancelReason', 'cancel_reason']) !== undefined;
+    cancelReason !== null ||
+    parsedCancelKind.success ||
+    (object !== null && firstField(object, ['cancelReason', 'cancel_reason']) !== undefined);
   let status = explicitStatus(payload);
   if (status === null) {
     status = cancelled ? 'cancelled' : questionAnswersPresent(answers) ? 'answered' : 'pending';
@@ -711,6 +731,8 @@ function displayQuestion(record: StreamRecord, payload: unknown): OarQuestionDis
     requestId: requestIdOf(payload),
     questions,
     answers,
+    ...(parsedCancelKind.success ? { cancelKind: parsedCancelKind.data } : {}),
+    ...(cancelReason !== null ? { cancelReason } : {}),
     payload: record.payload,
   };
 }
@@ -1009,6 +1031,13 @@ export function outlivesOutcome(
   return false;
 }
 
+const RUNTIME_TEARDOWN_EVENTS: ReadonlySet<unknown> = new Set(['dispose_requested', 'exited']);
+
+function isRuntimeTeardown(entry: UnknownObject): boolean {
+  const payload = safeGet(entry, 'payload');
+  return isObject(payload) && RUNTIME_TEARDOWN_EVENTS.has(safeGet(payload, 'event'));
+}
+
 export function streamBadgeStatusOf(input: {
   items: readonly OarStreamDisplayItem[];
   connection?: 'loading' | 'live' | 'reconnecting' | 'error' | null;
@@ -1023,6 +1052,8 @@ export function streamBadgeStatusOf(input: {
       resumedAfterOutcome = true;
     }
     const kind = nonEmptyString(safeGet(entry, 'kind'));
+    const settledThisEpoch = found !== null && found !== 'running' && foundEpoch === entry.runEpoch;
+    if (settledThisEpoch && isRuntimeTeardown(entry)) continue;
     if (kind === 'error') {
       found = isUsageLimitPayload(safeGet(entry, 'payload')) ? 'limited' : 'failed';
       foundEpoch = entry.runEpoch;
@@ -1214,6 +1245,7 @@ const isInputItem = (item: OarStreamDisplayItem) => item.kind === 'user' || item
  */
 export function coalesceStreamDisplayItems(
   items: readonly OarStreamDisplayItem[],
+  status: OarStreamBadgeStatus | null = null,
 ): OarStreamDisplayItem[] {
   const coalesced: OarStreamDisplayItem[] = [];
   const repeatsShownInput = inputRepeatFilter();
@@ -1326,7 +1358,24 @@ export function coalesceStreamDisplayItems(
     }
   }
   flushPending();
-  return coalesced;
+  return coalesced.flatMap((item, index) =>
+    withoutHandBackLines(item, status === 'running' && index === coalesced.length - 1),
+  );
+}
+
+function withoutHandBackLines(
+  item: OarStreamDisplayItem,
+  holdsPartialLine: boolean,
+): OarStreamDisplayItem[] {
+  if (item.kind !== 'assistant') return [item];
+  const settled = (text: string) => {
+    const complete = holdsPartialLine ? withoutPartialHandBackLine(text) : text;
+    return complete.includes('HAND_BACK') ? stripWorkerHandBackLines(complete) : complete;
+  };
+  const markdown = settled(item.markdown);
+  if (markdown === item.markdown) return [item];
+  if (markdown.trim() === '') return [];
+  return [{ ...item, markdown, text: settled(item.text) }];
 }
 
 /**

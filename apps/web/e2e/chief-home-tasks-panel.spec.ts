@@ -1470,11 +1470,31 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
     }),
   };
 
+  const longMergeQuestion = {
+    id: 'q-msg-merge',
+    role: 'assistant',
+    createdAt: now - 2 * 60_000,
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'q-req-merge',
+      status: 'pending',
+      questions: [
+        {
+          header: '确认合并',
+          question:
+            '「统一悬停浮卡宽度与字段排版」已对齐最新主干并更新对比验收报告，是否直接合并到主干还是继续调整样式？',
+          options: [{ label: '直接合并', recommended: true }],
+        },
+      ],
+      answers: null,
+    }),
+  };
+
   await mockLive(
     page,
     {
       threads: [THREAD],
-      messages: [questionMessage],
+      messages: [longMergeQuestion, questionMessage],
       tasks: [waitMergeTask, failTask, runTask, ...extraScrollRows],
       machines: [
         {
@@ -1520,9 +1540,14 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   );
 
   await page.goto('/app?pane=tasks');
-  const rowOf = (title: string) => panel(page).locator('[data-slot="task-row"]').filter({ hasText: title });
+  const rowOf = (title: string) =>
+    panel(page)
+      .locator('[data-slot="task-row"]')
+      .filter({ has: page.locator('[data-slot="task-row-title"]', { hasText: title }) });
   const frameOf = (title: string) =>
-    panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: title });
+    panel(page)
+      .locator('[data-slot="task-row-frame"]')
+      .filter({ has: page.locator('[data-slot="task-row-title"]', { hasText: title }) });
   const card = page.getByTestId('task-row-hover-card');
 
   await rowOf(runTask.title).hover();
@@ -1561,6 +1586,37 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   await expect(card).toHaveCount(1);
   await expect(card.locator('[data-slot="task-ref-waits"]')).toContainText('要将本次改动直接合入主分支吗？');
 
+  await rowOf('确认合并').hover();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Orchestrator (Neon)');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
+  const calloutLayout = await card.evaluate((el) => {
+    const outer = el.querySelector<HTMLElement>('[data-callout]');
+    const inner = el.querySelector<HTMLElement>('[data-slot="task-ref-waits"]');
+    if (!outer || !inner) return null;
+    const outerRect = outer.getBoundingClientRect();
+    const innerRect = inner.getBoundingClientRect();
+    const outerStyle = getComputedStyle(outer);
+    const innerStyle = getComputedStyle(inner);
+    return {
+      outerBottom: outerRect.bottom,
+      innerBottom: innerRect.bottom,
+      paddingBottom: parseFloat(outerStyle.paddingBottom),
+      lineHeight: parseFloat(innerStyle.lineHeight),
+      innerHeight: innerRect.height,
+      outerLineClamp: outerStyle.webkitLineClamp,
+    };
+  });
+  expect(calloutLayout).not.toBeNull();
+  if (calloutLayout) {
+    expect(calloutLayout.outerLineClamp).toBe('none');
+    expect(calloutLayout.innerHeight).toBeLessThanOrEqual(calloutLayout.lineHeight * 2 + 2);
+    expect(calloutLayout.outerBottom - calloutLayout.innerBottom).toBeGreaterThanOrEqual(
+      calloutLayout.paddingBottom - 0.5,
+    );
+  }
+
   await page.getByTestId('side-panel-scroll').evaluate((el) => el.scrollBy(0, 120));
   await expect(card).toHaveCount(0);
 
@@ -1579,6 +1635,120 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   await expect(card).toBeVisible();
   const animDur = await card.evaluate((el) => parseFloat(getComputedStyle(el).animationDuration) || 0);
   expect(animDur).toBeLessThanOrEqual(0.001);
+});
+
+test('rapidly sweeping and scrolling across task rows never leaves blank shells or semi-transparent closing ghosts', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const tasks = Array.from({ length: 14 }, (_, idx) =>
+    taskEntry({
+      id: `todo-sweep-${idx}`,
+      seqNum: 100 + idx,
+      title: `快速掠过验证任务 ${idx + 1}`,
+      phase: idx % 3 === 0 ? 'waiting_merge' : idx % 3 === 1 ? 'building' : 'failed',
+      phaseAt: now - (idx + 1) * 60_000,
+      section: idx % 3 === 1 ? 'working' : idx % 3 === 0 ? 'needs_input' : 'failed',
+      ...(idx % 3 === 2 ? { failureCode: 'model_unavailable' } : {}),
+    }),
+  );
+  await mockLive(page, { threads: [THREAD], messages: [], tasks });
+  await page.goto('/app?pane=tasks');
+
+  const rows = panel(page).locator('[data-slot="task-row"]');
+  await expect(rows).toHaveCount(14);
+
+  await page.evaluate(() => {
+    interface HoverObserverWindow extends Window {
+      __hoverAnomalies?: Array<Record<string, unknown>>;
+      __stopHoverObserver?: () => void;
+      __stopHoverCheck?: boolean;
+    }
+    const w: HoverObserverWindow = window;
+    const anomalies: Array<Record<string, unknown>> = [];
+    const inspect = () => {
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-task-hover-card]')];
+      const visible = cards.filter((c) => getComputedStyle(c).visibility !== 'hidden');
+      if (visible.length > 1) {
+        anomalies.push({ type: 'multiple-visible', count: visible.length });
+      }
+      for (const c of cards) {
+        const cs = getComputedStyle(c);
+        if (c.children.length === 0) {
+          anomalies.push({
+            type: 'empty-shell',
+            closed: c.hasAttribute('data-closed'),
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+          });
+        }
+        if (c.hasAttribute('data-closed') && cs.visibility !== 'hidden') {
+          anomalies.push({
+            type: 'visible-closed-ghost',
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+          });
+        }
+      }
+    };
+    const mo = new MutationObserver(inspect);
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-open', 'data-closed'],
+    });
+    const tick = () => {
+      inspect();
+      if (!w.__stopHoverCheck) {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+    w.__hoverAnomalies = anomalies;
+    w.__stopHoverObserver = () => {
+      w.__stopHoverCheck = true;
+      mo.disconnect();
+    };
+  });
+
+  const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (let i = 0; i < 10; i++) {
+    const box = await rows.nth(i).boundingBox();
+    if (box) boxes.push(box);
+  }
+  await page.mouse.move(boxes[0].x + boxes[0].width / 2, boxes[0].y + boxes[0].height / 2);
+  await expect(page.getByTestId('task-row-hover-card')).toBeVisible();
+
+  for (let round = 0; round < 3; round++) {
+    for (const box of boxes) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
+      await page.waitForTimeout(16);
+    }
+    for (const box of [...boxes].reverse()) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
+      await page.waitForTimeout(16);
+    }
+  }
+  await page.mouse.move(10, 10, { steps: 3 });
+  await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
+
+  await page.mouse.move(boxes[1].x + boxes[1].width / 2, boxes[1].y + boxes[1].height / 2);
+  await page.waitForTimeout(80);
+  await page.getByTestId('side-panel-scroll').evaluate((el) => el.scrollBy(0, 120));
+  await page.waitForTimeout(260);
+  await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
+
+  const anomalies = await page.evaluate(() => {
+    interface HoverObserverWindow extends Window {
+      __hoverAnomalies?: Array<Record<string, unknown>>;
+      __stopHoverObserver?: () => void;
+    }
+    const w: HoverObserverWindow = window;
+    w.__stopHoverObserver?.();
+    return w.__hoverAnomalies ?? [];
+  });
+  expect(anomalies).toEqual([]);
 });
 
 test.describe('mobile 390px TaskRow touch safety', () => {

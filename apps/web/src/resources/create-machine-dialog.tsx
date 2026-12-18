@@ -564,7 +564,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
                       <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
                       <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
                         {t(
-                          '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。',
+                          '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接」中连接。完成登录后，那台电脑会自动作为执行机接入。',
                         )}
                       </p>
                     </div>

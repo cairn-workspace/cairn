@@ -128,6 +128,80 @@
   }
 }
 
+@keyframes nav-edge-top-in {
+  0% {
+    opacity: 0;
+  }
+  0.5%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes nav-edge-bottom-out {
+  0%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.nav-edge-fade-scope {
+  timeline-scope: --nav-edge-scroll;
+}
+
+.nav-edge-fade-source {
+  scroll-timeline: --nav-edge-scroll y;
+}
+
+.nav-edge-fade {
+  --edge-bg: var(--scroll-fade-bg, var(--sidebar-surface));
+  --edge-size: var(--scroll-fade-size, 28px);
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  height: var(--edge-size);
+  pointer-events: none;
+  opacity: 0;
+  animation-timeline: --nav-edge-scroll;
+  animation-fill-mode: both;
+  animation-timing-function: linear;
+}
+
+.nav-edge-fade-top {
+  top: 0;
+  background-image: linear-gradient(
+    to bottom,
+    var(--edge-bg),
+    color-mix(in srgb, var(--edge-bg) 95%, transparent) calc(var(--edge-size) * 0.15),
+    color-mix(in srgb, var(--edge-bg) 85%, transparent) calc(var(--edge-size) * 0.3),
+    color-mix(in srgb, var(--edge-bg) 70%, transparent) calc(var(--edge-size) * 0.45),
+    color-mix(in srgb, var(--edge-bg) 50%, transparent) calc(var(--edge-size) * 0.6),
+    color-mix(in srgb, var(--edge-bg) 30%, transparent) calc(var(--edge-size) * 0.75),
+    color-mix(in srgb, var(--edge-bg) 15%, transparent) calc(var(--edge-size) * 0.87),
+    transparent var(--edge-size)
+  );
+  animation-name: nav-edge-top-in;
+}
+
+.nav-edge-fade-bottom {
+  bottom: 0;
+  background-image: linear-gradient(
+    to top,
+    var(--edge-bg),
+    color-mix(in srgb, var(--edge-bg) 95%, transparent) calc(var(--edge-size) * 0.15),
+    color-mix(in srgb, var(--edge-bg) 85%, transparent) calc(var(--edge-size) * 0.3),
+    color-mix(in srgb, var(--edge-bg) 70%, transparent) calc(var(--edge-size) * 0.45),
+    color-mix(in srgb, var(--edge-bg) 50%, transparent) calc(var(--edge-size) * 0.6),
+    color-mix(in srgb, var(--edge-bg) 30%, transparent) calc(var(--edge-size) * 0.75),
+    color-mix(in srgb, var(--edge-bg) 15%, transparent) calc(var(--edge-size) * 0.87),
+    transparent var(--edge-size)
+  );
+  animation-name: nav-edge-bottom-out;
+}
+
 .scroll-fade {
   --scroll-fade-top: 0px;
   --scroll-fade-bottom: 0px;

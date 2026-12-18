@@ -39,13 +39,13 @@ const TEAM = { id: TEAM_ID, name: 'Team', createdAt: 0, plan: 'free', avatarStyl
 /** Boot face: teams / user me carry the teamId, every other GET 500s.
  *  page.route matches in reverse registration order — catch-all first. */
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route(`**/api/teams/${TEAM_ID}/notifications`, (route) =>
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/notifications`, (route) =>
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
 }
@@ -54,7 +54,7 @@ const CHIEF_DRAFT = '帮我看看这个项目的进展';
 
 async function openChiefHome(page: Page) {
   await stubBoot(page);
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: [] });
   });
@@ -71,7 +71,7 @@ test('chief face: a rejected send (500) stays as an unsent bubble and one press 
 }) => {
   const input = await openChiefHome(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     if (posts === 1) return route.fulfill({ status: 500, json: { error: 'upstream refused' } });
@@ -98,7 +98,7 @@ test('chief face: a rejected send (500) stays as an unsent bubble and one press 
 test('chief face: an accepted send clears the draft', async ({ page }) => {
   const input = await openChiefHome(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     return route.fulfill({
@@ -120,7 +120,7 @@ test('chief face: blur during IME composition without compositionend lets subseq
 }) => {
   const input = await openChiefHome(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     return route.fulfill({
@@ -152,7 +152,7 @@ test('chief face: window blur and document visibilitychange during IME compositi
 }) => {
   const input = await openChiefHome(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     return route.fulfill({
@@ -188,7 +188,7 @@ test('chief face: compositioncancel and non-composing input reset stuck composin
 }) => {
   const input = await openChiefHome(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     return route.fulfill({

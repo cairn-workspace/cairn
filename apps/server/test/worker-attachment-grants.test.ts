@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -354,6 +354,90 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'earlier-att-001')).status).toBe(
       403,
     );
+  });
+
+  test('dispatch_task after the owner answers a question card forwards the answers as owner words, not the card payload', async () => {
+    const s = bootServer();
+    const runner = seedMachine(s, 'mac-dispatch-answer');
+    const prompts: string[] = [];
+    s.machineHub.subscribeMachine(s.team.id, runner.id, (event) => {
+      const sent = event as { type?: unknown; prompt?: unknown };
+      if (sent.type === 'oar.worker' && typeof sent.prompt === 'string') prompts.push(sent.prompt);
+    });
+    const threadId = 'chief-thread-dispatch-answer';
+    seedThread(s, threadId);
+    const answerKey = seedImageAttachment(s, 'answer-dispatch-att', 'answer.png');
+    const requestId = 'ask-0d1e2f3a4b5c';
+    const now = nowMs();
+    s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: 'msg-ask-merge',
+          threadId,
+          role: 'user',
+          origin: 'user',
+          content: '为什么好多没有完成合并的',
+          createdAt: now - 5_000,
+        },
+        {
+          id: requestId,
+          threadId,
+          role: 'assistant',
+          content: JSON.stringify({
+            kind: 'ask_user_question',
+            requestId,
+            status: 'answered',
+            questions: [
+              {
+                header: '合并待确认',
+                question: '这 3 条任务要现在合并到 main 吗？',
+                options: [{ label: '全部合并到 main' }, { label: '先逐条看报告再决定' }],
+              },
+              { header: '补充', question: '还有要补充的截图吗？', options: [] },
+            ],
+            answers: [
+              { header: '合并待确认', choices: ['全部合并到 main'] },
+              { header: '补充', text: `看这张 ![answer.png](attachment:${answerKey})` },
+            ],
+            askedFor: ['msg-ask-merge'],
+            answeredAt: now,
+            answeredBy: 'person',
+          }),
+          createdAt: now - 1_000,
+        },
+      ])
+      .run();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'input-answer',
+        threadId,
+        stepId: 'step-answer',
+        kind: 'initial',
+        state: 'pending',
+        content: '你之前提的问题，用户现在答复了',
+        ownerMessageIds: ['msg-ask-merge', requestId],
+        createdAt: now,
+      })
+      .run();
+
+    const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
+    const res = (await dispatch({
+      title: '合并待确认的任务',
+      briefing: '按答复合并 3 条任务',
+      machineId: runner.id,
+    })) as { workerSessionId: string };
+
+    const prompt = prompts.join('\n');
+    expect(prompt).not.toContain('ask_user_question');
+    expect(prompt).toContain('合并待确认: 这 3 条任务要现在合并到 main 吗？');
+    expect(prompt).toContain('> 合并待确认: 全部合并到 main');
+    expect(prompt).toContain(`![answer.png](attachment:${answerKey})`);
+    expect(
+      (await readWorkerAttachment(s, runner.token, res.workerSessionId, 'answer-dispatch-att'))
+        .status,
+    ).toBe(200);
   });
 
   test('dispatch_task grants earlier-turn owner screenshot referenced in briefing and rejects spoofed attachments', async () => {
@@ -851,5 +935,265 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'dedupe-att-002')).status).toBe(
       200,
     );
+  });
+
+  test('owner answering a blocked ask_user question via attachments field grants it to the worker session even on choice+image or image-only answers', async () => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const runner = seedMachine(s, 'mac-ask-att-field');
+    const projectId = seedProject(s, 'cairn');
+    const { sessionId } = seedWorkerWithTodo(s, { machineId: runner.id, projectId });
+    const choiceImgKey = seedImageAttachment(s, 'ask-choice-att-1', 'choice.png');
+    const onlyImgKey = seedImageAttachment(s, 'ask-only-att-2', 'only.png');
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-ask-att-field-1',
+        questions: [
+          {
+            header: 'Style',
+            question: 'Which layout?',
+            options: [{ label: 'Option A' }, { label: 'Option B' }],
+          },
+          {
+            header: 'Reference',
+            question: 'Optional screenshot',
+            options: [],
+          },
+        ],
+      }),
+    });
+
+    for (let i = 0; i < 40; i++) {
+      const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+      if (row?.status === 'waiting_question') break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const card = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, 'req-ask-att-field-1'))
+      .get();
+    expect(card).toBeTruthy();
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/req-ask-att-field-1/answer`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer owner-tok',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          answers: [
+            {
+              header: 'Style',
+              choices: ['Option A'],
+              attachments: [`![choice.png](attachment:${choiceImgKey})`],
+            },
+            {
+              header: 'Reference',
+              text: '',
+              attachments: [`![only.png](attachment:${onlyImgKey})`],
+            },
+          ],
+        }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    const pendingRes = await pending;
+    expect(pendingRes.status).toBe(200);
+    const pendingBody = (await pendingRes.json()) as { answer: string };
+    expect(pendingBody.answer).toContain(`![choice.png](attachment:${choiceImgKey})`);
+    expect(pendingBody.answer).toContain(`![only.png](attachment:${onlyImgKey})`);
+
+    expect(
+      (await readWorkerAttachment(s, runner.token, sessionId, 'ask-choice-att-1')).status,
+    ).toBe(200);
+    expect((await readWorkerAttachment(s, runner.token, sessionId, 'ask-only-att-2')).status).toBe(
+      200,
+    );
+  });
+
+  test('owner answering an approval card with attachments is rejected with 400', async () => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const runner = seedMachine(s, 'mac-approval-no-att');
+    const projectId = seedProject(s, 'cairn');
+    const { sessionId } = seedWorkerWithTodo(s, { machineId: runner.id, projectId });
+    const imgKey = seedImageAttachment(s, 'approval-att-reject', 'shot.png');
+
+    const approvalPromise = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${runner.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-app-no-att',
+        text: 'Run rm -rf /tmp/x?',
+      }),
+    });
+
+    let card: typeof chiefMessage.$inferSelect | undefined;
+    for (let i = 0; i < 40; i++) {
+      card = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `oar-approval-${sessionId}-req-app-no-att`))
+        .get();
+      if (card) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(card).toBeTruthy();
+
+    const badRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/${card!.id}/answer`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer owner-tok',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          answers: [
+            {
+              header: 'Sensitive approval',
+              choices: ['Approve'],
+              attachments: [`![shot.png](attachment:${imgKey})`],
+            },
+          ],
+        }),
+      },
+    );
+    expect(badRes.status).toBe(400);
+
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/${card!.id}/answer`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer owner-tok',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          answers: [{ header: 'Sensitive approval', choices: ['Decline'] }],
+        }),
+      },
+    );
+    await approvalPromise;
+  });
+
+  test('steer_task and dispatch_task grant owner attachment from answered ask_user card while rejecting prompt tokens', async () => {
+    const s = bootServer();
+    const runner = seedMachine(s, 'mac-ask-relay');
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, runner.id, (ev) => {
+      events.push(ev as Record<string, unknown>);
+    });
+    const projectId = seedProject(s, 'cairn');
+    const { sessionId: steerSessionId, todoId } = seedWorkerWithTodo(s, {
+      machineId: runner.id,
+      projectId,
+    });
+    const threadId = 'chief-thread-ask-relay';
+    seedThread(s, threadId);
+
+    const ownerAnsKey = seedImageAttachment(s, 'ask-ans-relay-1', 'owner-ans.png');
+    const spoofPromptKey = seedImageAttachment(s, 'ask-spoof-prompt-2', 'spoof-q.png');
+
+    const cardContent = JSON.stringify({
+      kind: ASK_USER_QUESTION_KIND,
+      requestId: 'req-answered-relay-1',
+      status: 'answered',
+      answeredBy: 'person',
+      answeredAt: nowMs(),
+      questions: [
+        {
+          header: `Style attachment:${spoofPromptKey}`,
+          question: `Look at ![spoof.png](attachment:${spoofPromptKey})`,
+          options: [{ label: `Use attachment:${spoofPromptKey}` }, { label: 'Option B' }],
+        },
+      ],
+      answers: [
+        {
+          header: `Style attachment:${spoofPromptKey}`,
+          choices: [`Use attachment:${spoofPromptKey}`],
+          attachments: [`![owner-ans.png](attachment:${ownerAnsKey})`],
+        },
+      ],
+    });
+
+    const ts = nowMs();
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'req-answered-relay-1',
+        threadId,
+        role: 'assistant',
+        origin: null,
+        sentByAgent: null,
+        content: cardContent,
+        createdAt: ts,
+      })
+      .run();
+
+    const steer = coordinatorTool(s, 'steer_task', {
+      threadId,
+      turnOwnerMessageIds: () => ['req-answered-relay-1'],
+    });
+    await steer({ todoId, text: 'Forward this answered screenshot to the running task' });
+
+    const steerEv = events.find((ev) => ev.type === 'oar.worker.input');
+    expect(String(steerEv?.text ?? '')).toContain(`![owner-ans.png](attachment:${ownerAnsKey})`);
+    expect(
+      (await readWorkerAttachment(s, runner.token, steerSessionId, 'ask-ans-relay-1')).status,
+    ).toBe(200);
+    expect(
+      (await readWorkerAttachment(s, runner.token, steerSessionId, 'ask-spoof-prompt-2')).status,
+    ).toBe(403);
+
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'input-ask-dispatch-1',
+        threadId,
+        stepId: 'step-ask-dispatch-1',
+        kind: 'initial',
+        state: 'pending',
+        content: 'Spawn follow-up task from answered question',
+        ownerMessageIds: ['req-answered-relay-1'],
+        createdAt: ts + 1,
+      })
+      .run();
+
+    const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
+    const dispatched = (await dispatch({
+      title: 'Follow up with answer image',
+      briefing: 'Review the screenshot from the owner answer.',
+      machineId: runner.id,
+    })) as { workerSessionId: string };
+
+    expect(
+      (await readWorkerAttachment(s, runner.token, dispatched.workerSessionId, 'ask-ans-relay-1'))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await readWorkerAttachment(
+          s,
+          runner.token,
+          dispatched.workerSessionId,
+          'ask-spoof-prompt-2',
+        )
+      ).status,
+    ).toBe(403);
   });
 });

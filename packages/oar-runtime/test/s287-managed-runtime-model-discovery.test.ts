@@ -37,6 +37,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
           kind: 'ok' as const,
           models: [
             { id: 'hy4flash-free', displayName: 'Hy4 flash' },
+            { id: 'hy4flash', displayName: 'Hy4 flash' },
             { id: 'hy4std', displayName: 'Hy4' },
           ],
         };
@@ -53,7 +54,11 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(entry.installState).toBe('available');
     expect(entry.version).toBe('2.190.0');
     expect(entry.authState).toBe('logged_in');
-    expect(entry.models?.map((m) => m.id)).toEqual(['hy4flash-free', 'hy4std']);
+    expect(entry.models?.map((m) => ({ id: m.id, name: m.name }))).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+    ]);
     expect(maxActive).toBe(2);
   });
 
@@ -99,6 +104,37 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     }
     const codebuddy = entries.find((entry) => entry.runtime === 'codebuddy');
     expect(codebuddy?.models?.some((m) => m.id === 'hy4flash-free')).toBe(true);
+  });
+
+  it('normalizes ACP effort aliases so a level set is not silently dropped', async () => {
+    const entry = await probeManagedRuntime('codebuddy', {
+      includeModels: true,
+      forceRefresh: true,
+      timeoutMs: 5_000,
+      runtimes: {
+        codebuddy: {
+          installation: async () => ({
+            kind: 'available' as const,
+            via: 'executable' as const,
+            command: '/home/linuxbrew/.linuxbrew/bin/codebuddy',
+            version: '2.190.0',
+          }),
+          authStatus: async () => ({ kind: 'logged_in' as const }),
+          listModels: async () => ({
+            kind: 'ok' as const,
+            models: [
+              { id: 'with-none', displayName: 'With none', effortLevels: ['none', 'high'] },
+              { id: 'only-none', displayName: 'Only none', effortLevels: ['none'] },
+            ],
+          }),
+        } as never,
+      },
+    });
+    expect(entry.models?.find((m) => m.id === 'with-none')?.thinkingLevels).toEqual([
+      'off',
+      'high',
+    ]);
+    expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingLevels).toEqual(['off']);
   });
 
   it('appends Linuxbrew and macOS Homebrew bin directories to minimal systemd PATH', () => {

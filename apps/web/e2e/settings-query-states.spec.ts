@@ -31,23 +31,23 @@ const ROUTING_PAGE_OK: Record<string, unknown> = {
 };
 
 async function stub(page: Page, endpoint: string, state: { fail: boolean; ok: unknown }) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
   for (const [other, json] of Object.entries(ROUTING_PAGE_OK)) {
     if (other !== endpoint)
-      await page.route(`**/api/teams/team-1/${other}`, (route) => route.fulfill({ json }));
+      await page.route(`{http,https}://*/api/teams/team-1/${other}`, (route) => route.fulfill({ json }));
   }
-  await page.route(`**/api/teams/team-1/${endpoint}`, (route) =>
+  await page.route(`{http,https}://*/api/teams/team-1/${endpoint}`, (route) =>
     state.fail
       ? route.fulfill({ status: 500, json: { error: 'boom' } })
       : route.fulfill({ json: state.ok }),
@@ -79,7 +79,7 @@ for (const pane of PANES) {
 test('machines: a slow list fetch shows a skeleton, not the empty state', async ({ page }) => {
   const state = { fail: false, ok: [] as unknown };
   await stub(page, 'machines', state);
-  await page.route('**/api/teams/team-1/machines', async (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/machines', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await route.fulfill({ json: [] });
   });

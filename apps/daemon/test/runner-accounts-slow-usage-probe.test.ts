@@ -67,3 +67,57 @@ describe('RunnerAccountsManager usage probe on a slow machine', () => {
     expect(received.some((options) => options?.timeoutMs === 2_000)).toBe(true);
   });
 });
+
+describe('RunnerAccountsManager sign-in state on a slow machine', () => {
+  test('an account whose login check outlasts the short probe cap but whose quota reads is signed-in, not unknown', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-slow-auth-'));
+    tempDirs.push(home);
+    const unavailable: RunnerAccountRuntime = { installation: async () => ({ kind: 'not_found' }) };
+    const slowAntigravity: RunnerAccountRuntime = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/agy',
+        version: '1.5.32',
+      }),
+      authStatus: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return { kind: 'logged_in', source: 'mock' };
+      },
+      accountUsage: async (): Promise<AccountUsageSnapshot> => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return {
+          kind: 'available',
+          rateLimited: false,
+          windows: [
+            {
+              id: 'gemini-weekly',
+              label: 'Gemini Models · Weekly Limit',
+              durationMs: 604_800_000,
+              scope: { kind: 'models', name: 'Gemini Models' },
+              usedRatio: 0.55,
+            },
+          ],
+        };
+      },
+    };
+    const manager = new RunnerAccountsManager({
+      home,
+      probeTimeoutMs: 40,
+      usageProbeTimeoutMs: 2_000,
+      runtimes: {
+        claude: unavailable,
+        codex: unavailable,
+        devin: unavailable,
+        opencode: unavailable,
+        antigravity: slowAntigravity,
+      },
+    });
+    manager.ensureAccount('antigravity', 'acct_slow', 'Antigravity');
+
+    const snapshot = await manager.snapshot();
+
+    expect(snapshot.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
+    expect(snapshot.antigravity?.accounts[0]?.state).toBe('signed-in');
+  });
+});

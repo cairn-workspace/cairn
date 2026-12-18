@@ -1,9 +1,9 @@
+import { parseWorkerHandBack } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { buildOarAppendSystemPrompt } from '../src/services/oar-control-plane-hooks.js';
 import { handBackProvenance, isHandBackPrompt } from '../src/services/turn-provenance.js';
 import {
   handBackInstruction,
-  parseWorkerHandBack,
   parseWorkerNeedsOwner,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/services/worker-hand-back.js';
@@ -65,6 +65,14 @@ describe('worker hand-back', () => {
         helperPolicy: 'inherit',
       }).appendSystemPrompt;
       expect(prompt).toContain(WORKER_HAND_BACK_INSTRUCTIONS);
+      expect(prompt).not.toContain('falls outside this task');
+      expect(prompt).toContain('belongs to this project repository and can run on this machine');
+      expect(prompt).toContain('call_helper');
+      expect(prompt).toContain('merge_helper');
+      expect(prompt).toContain(
+        "Hand back ONLY work that belongs to another project repository, requires another machine's hardware or desktop capabilities, or needs Coordinator-only team schedules or settings.",
+      );
+      expect(prompt).toContain('HAND_BACK:');
       expect(prompt).toContain('HAND_BACK_FOLLOW_UP:');
       expect(prompt).toContain('HAND_BACK_SCOPE:');
       expect(prompt).toContain('prototype');
@@ -100,6 +108,23 @@ describe('worker hand-back', () => {
     expect(parseWorkerNeedsOwner('`NEEDS_OWNER` is used when waiting on the owner.')).toBeNull();
     expect(parseWorkerNeedsOwner('原型已附上，请问选方案 A 还是方案 B？')).toBeNull();
     expect(parseWorkerHandBack('示例：\n```\nHAND_BACK: fake example\n```\n全部完成。')).toBeNull();
+  });
+
+  test('a NEEDS_OWNER line that says nothing is needed does not wait on the owner', () => {
+    expect(
+      parseWorkerNeedsOwner(
+        '已合并 main 并推送。\nNEEDS_OWNER: none (effect superseded by main removing the Shipped column; no decision required).',
+      ),
+    ).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: N/A')).toBeNull();
+    expect(parseWorkerNeedsOwner('**NEEDS_OWNER:** 无')).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: 没有。')).toBeNull();
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: 无法判断用哪个名字，请选 Inbox 或 待办')).toBe(
+      '无法判断用哪个名字，请选 Inbox 或 待办',
+    );
+    expect(parseWorkerNeedsOwner('NEEDS_OWNER: Nothing-heavy mode or full mode?')).toBe(
+      'Nothing-heavy mode or full mode?',
+    );
   });
 
   test('hand-back wakes carry their own provenance so their reply is shown', () => {

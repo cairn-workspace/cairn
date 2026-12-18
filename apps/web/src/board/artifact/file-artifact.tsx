@@ -12,7 +12,7 @@ import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
 import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { useAttachmentFiles } from '../file-data.js';
-import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
+import { downloadFile, type FileTarget, mediaKindOf, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
 import { useArtifactEscape } from './artifact-panel.js';
 import { useArtifactPanelControl } from './artifact-panel-control.js';
@@ -23,6 +23,7 @@ import {
   isInlineArtifactKey,
   useInlineArtifact,
 } from './inline-artifact.js';
+import { MediaGalleryScope } from './media-gallery.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
@@ -124,11 +125,35 @@ function VersionedFile({
   );
 }
 
+function ReportMadeFiles({ deliverables }: { deliverables: InlineArtifactMeta['deliverables'] }) {
+  const openFile = useContext(OpenFileContext);
+  return (
+    <MadeFiles
+      deliverables={deliverables}
+      {...(openFile === undefined
+        ? {}
+        : {
+            onOpen: (item) =>
+              openFile({ name: item.name, key: artifactKey(item.attachmentId, item.name) }),
+          })}
+    />
+  );
+}
+
 function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
   const { t } = useI18n();
-  const openFile = useContext(OpenFileContext);
   const stage = meta.stage ?? null;
   const when = meta.when ?? null;
+  const deliverablesRef = useRef(meta.deliverables);
+  deliverablesRef.current = meta.deliverables;
+  const getMediaDeliverables = useCallback(
+    () =>
+      (deliverablesRef.current?.items ?? []).flatMap((item) => {
+        const target = { name: item.name, key: artifactKey(item.attachmentId, item.name) };
+        return mediaKindOf(target) !== null ? [target] : [];
+      }),
+    [],
+  );
   return (
     <header className="mb-7 border-b border-border pb-6">
       <p
@@ -151,15 +176,9 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
         )}
       </p>
       <h2 className="mt-3 m-0 voice-title text-title text-foreground">{meta.title}</h2>
-      <MadeFiles
-        deliverables={meta.deliverables}
-        {...(openFile === undefined
-          ? {}
-          : {
-              onOpen: (item) =>
-                openFile({ name: item.name, key: artifactKey(item.attachmentId, item.name) }),
-            })}
-      />
+      <MediaGalleryScope mode="fallback" getItems={getMediaDeliverables}>
+        <ReportMadeFiles deliverables={meta.deliverables} />
+      </MediaGalleryScope>
     </header>
   );
 }

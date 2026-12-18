@@ -68,7 +68,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
-      credentialStorage: 'vault_hotswap',
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_GEMINI_AGENTS,
     }),
     devin: Object.freeze({

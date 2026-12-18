@@ -1,8 +1,8 @@
 import type { OarSessionStatus, StepKind } from '@cairn/shared';
 import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, session, todo } from '../db/schema.js';
+import { build, session, todo, todoRun } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
@@ -17,6 +17,7 @@ import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.j
 import { cancelPendingOarSessionFollowups } from './oar-worker-dispatch.js';
 import { notifyCoordinatorOfStoppedWorker } from './oar-worker-todo-sync.js';
 import {
+  ENDED_OAR_SESSION_STATUSES,
   isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
   type OarSessionControlDeps,
@@ -54,23 +55,9 @@ export function stopOarWorker(
   if (isEndedOarSessionStatus(sessionRow.status) || sessionRow.status === 'stopping') {
     return { delivered: false, status: sessionRow.status as OarSessionStatus };
   }
-  const now = nowMs();
-  if (sessionRow.status === 'warm_idle') {
-    const delivered = sendOarWorkerControl(deps, sessionRow, 'dispose', {
-      reason,
-      offlineTolerant: true,
-    });
-    deps.db
-      .update(session)
-      .set({ status: 'disposed', closedAt: now, updatedAt: now })
-      .where(eq(session.id, sessionRow.id))
-      .run();
-    cancelQuotaWaitControl(deps.db, sessionRow.id, now);
-    cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
-    closeOarWorkerCardsForSession(deps, sessionRow.id);
-    return { delivered, status: 'disposed' };
-  }
+  if (sessionRow.status === 'warm_idle') return disposeOarWorker(deps, sessionRow, reason);
 
+  const now = nowMs();
   const delivered = sendOarWorkerControl(deps, sessionRow, 'abort', {
     reason,
     offlineTolerant: true,
@@ -96,6 +83,67 @@ export function stopOarWorker(
     timer.unref();
   }
   return { delivered, status };
+}
+
+function disposeOarWorker(
+  deps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps,
+  sessionRow: WorkerSessionStopRow,
+  reason: string,
+): { delivered: boolean; status: OarSessionStatus } {
+  const now = nowMs();
+  const delivered = sendOarWorkerControl(deps, sessionRow, 'dispose', {
+    reason,
+    offlineTolerant: true,
+  });
+  deps.db
+    .update(session)
+    .set({ status: 'disposed', closedAt: now, updatedAt: now })
+    .where(eq(session.id, sessionRow.id))
+    .run();
+  cancelQuotaWaitControl(deps.db, sessionRow.id, now);
+  cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
+  closeOarWorkerCardsForSession(deps, sessionRow.id);
+  return { delivered, status: 'disposed' };
+}
+
+const TURN_RUNNING_STATUSES: ReadonlySet<string> = new Set<OarSessionStatus>([
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+]);
+
+export const SUPERSEDED_SESSION_REASON = 'A newer run of this task replaced this session';
+
+export function retireSupersededWorkerSessions(
+  deps: Pick<BuildDeps, 'db' | 'hub' | 'convHub'> & OarSessionControlDeps,
+): string[] {
+  const superseded = deps.db
+    .selectDistinct({
+      id: session.id,
+      teamId: session.teamId,
+      machineId: session.machineId,
+      status: session.status,
+      runEpoch: session.runEpoch,
+    })
+    .from(session)
+    .innerJoin(todoRun, eq(todoRun.runId, session.id))
+    .innerJoin(todo, eq(todo.id, todoRun.todoId))
+    .where(
+      and(
+        eq(session.kind, 'worker'),
+        notInArray(session.status, [...ENDED_OAR_SESSION_STATUSES, 'stopping']),
+        sql`${todo.latestBuildId} IS NOT ${session.id}`,
+        sql`NOT EXISTS (SELECT 1 FROM ${todo} AS current WHERE current.latestBuildId = ${session.id})`,
+      ),
+    )
+    .all();
+  for (const row of superseded) {
+    if (TURN_RUNNING_STATUSES.has(row.status)) stopOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
+    else disposeOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
+    deps.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+  }
+  return superseded.map((row) => row.id);
 }
 
 function stoppableWorkerSessionForBuild(

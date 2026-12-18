@@ -1,4 +1,4 @@
-import { IN_PROGRESS_PHASES, type OarSession } from '@cairn/shared';
+import { IN_PROGRESS_PHASES, type OarSession, type TodoExecution } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import {
@@ -11,7 +11,7 @@ import {
   useState,
 } from 'react';
 import { useLocation } from 'react-router';
-import { useApiMutations, useProjects } from '../api/hooks.js';
+import { useApiMutations, useChief, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { useListFlip } from '../components/continuity-motion.js';
@@ -375,7 +375,10 @@ function PanelTaskRow({
   const showWhat =
     entry.section === 'failed' ||
     entry.todo.waitingOn != null ||
-    (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
+    (entry.section === 'working' &&
+      (entry.todo.retry != null ||
+        entry.todo.quotaWait != null ||
+        entry.todo.mergeConflict?.state === 'handing_back'));
   const question = entry.question;
   const glance = todoGlanceOf(entry.todo);
   const blockedBy = relationLinks.find((link) => link.kind === 'blocked_by');
@@ -385,7 +388,8 @@ function PanelTaskRow({
       : question !== undefined && question.text !== ''
         ? question.text
         : entry.todo.phase === 'waiting_merge'
-          ? entry.todo.ship?.state === 'failed' ||
+          ? entry.todo.mergeConflict != null ||
+            entry.todo.ship?.state === 'failed' ||
             (entry.todo.ship?.target != null && entry.todo.ship.target.trim() !== '')
             ? t(copy.what.key, copy.what.params)
             : null
@@ -623,6 +627,7 @@ export interface TasksPanelProps {
   now: number;
   openThreadId?: string | null;
   dockedTask?: boolean;
+  focusRowOnClose?: boolean;
   returnedTaskId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
@@ -631,6 +636,60 @@ export interface TasksPanelProps {
   onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
   active?: boolean;
+}
+
+function quotedTodoExecutionForQuestion(
+  question: StandaloneQuestion,
+  entries: readonly TaskEntry[],
+): TodoExecution | undefined {
+  const candidates = entries
+    .filter(
+      (entry) =>
+        entry.todo.title.trim() !== '' && question.text.includes(`「${entry.todo.title}」`),
+    )
+    .map((entry) => ({ entry, execution: todoGlanceOf(entry.todo).execution }))
+    .filter(
+      (item): item is { entry: TaskEntry; execution: TodoExecution } =>
+        item.execution !== undefined,
+    )
+    .sort((a, b) => {
+      const aScope =
+        question.projectId !== null && a.entry.todo.projectId === question.projectId ? 1 : 0;
+      const bScope =
+        question.projectId !== null && b.entry.todo.projectId === question.projectId ? 1 : 0;
+      if (aScope !== bScope) return bScope - aScope;
+      if (a.entry.todo.title.length !== b.entry.todo.title.length) {
+        return b.entry.todo.title.length - a.entry.todo.title.length;
+      }
+      return b.entry.todo.phaseAt - a.entry.todo.phaseAt;
+    });
+  return candidates[0]?.execution;
+}
+
+export function questionHoverCardData(
+  question: StandaloneQuestion,
+  entries: readonly TaskEntry[],
+  options: {
+    now: number;
+    projectName?: string | undefined;
+    questionText: string;
+    coordinatorExecution?: TodoExecution | undefined;
+  },
+): TaskHoverCardData {
+  const execution =
+    question.execution ??
+    quotedTodoExecutionForQuestion(question, entries) ??
+    options.coordinatorExecution;
+  return {
+    label: question.header,
+    phase: 'needs_input',
+    phaseAt: question.createdAt,
+    now: options.now,
+    ...(question.projectId !== null ? { projectId: question.projectId } : {}),
+    ...(options.projectName !== undefined ? { projectName: options.projectName } : {}),
+    ...(execution !== undefined ? { execution } : {}),
+    waitNotice: options.questionText,
+  };
 }
 
 /**
@@ -646,6 +705,7 @@ export function TasksPanel({
   now,
   openThreadId = null,
   dockedTask = false,
+  focusRowOnClose = true,
   returnedTaskId = null,
   onOpenThread,
   onOpenQuestion,
@@ -680,7 +740,7 @@ export function TasksPanel({
     if (dockedTask) {
       const closedId = prevOpenThreadIdRef.current;
       prevOpenThreadIdRef.current = openThreadId;
-      if (closedId === null || openThreadId !== null) return;
+      if (closedId === null || openThreadId !== null || !focusRowOnClose) return;
       const row = listRef.current?.querySelector<HTMLElement>(
         `[data-flip-id="${CSS.escape(closedId)}"] [data-slot="task-row"]`,
       );
@@ -697,7 +757,7 @@ export function TasksPanel({
     if (row == null) return;
     row.scrollIntoView({ block: 'nearest' });
     row.focus({ preventScroll: true });
-  }, [dockedTask, openThreadId, returnedTaskId]);
+  }, [dockedTask, focusRowOnClose, openThreadId, returnedTaskId]);
   useEffect(() => {
     const list = listRef.current;
     if (!dockedTask || openThreadId === null || list === null) return;
@@ -803,9 +863,30 @@ export function TasksPanel({
     );
   };
   const questionCopy = questionRowCopy();
+  const matchedExecutions = new Map<string, TodoExecution | undefined>(
+    questions.map((question) => [
+      question.requestId,
+      question.execution ?? quotedTodoExecutionForQuestion(question, entries),
+    ]),
+  );
+  const needsCoordinatorFallback =
+    connected &&
+    questions.some((question) => matchedExecutions.get(question.requestId) === undefined);
+  const chiefActor = useChief(teamId, needsCoordinatorFallback).data?.agentActor ?? null;
+  const coordinatorFallbackExecution: TodoExecution | undefined =
+    chiefActor != null &&
+    (chiefActor.modelId != null || chiefActor.provider != null || chiefActor.machineId != null)
+      ? {
+          ...(chiefActor.modelId != null ? { modelId: chiefActor.modelId } : {}),
+          ...(chiefActor.provider != null ? { provider: chiefActor.provider } : {}),
+          ...(chiefActor.machineId != null ? { machineId: chiefActor.machineId } : {}),
+        }
+      : undefined;
   const questionRows = questions.map((question) => {
     const qProjectName = projectNameOf(question.projectId);
     const questionText = question.text === '' ? t('Coordinator 在等你回答') : question.text;
+    const questionExecution =
+      matchedExecutions.get(question.requestId) ?? coordinatorFallbackExecution;
     return (
       <TaskRow
         key={question.requestId}
@@ -819,15 +900,12 @@ export function TasksPanel({
         waiting
         why={t('Coordinator 在问你，到对话里回答')}
         check="none"
-        hoverCard={{
-          label: question.header,
-          phase: 'needs_input',
-          phaseAt: question.createdAt,
+        hoverCard={questionHoverCardData(question, entries, {
           now,
-          ...(question.projectId !== null ? { projectId: question.projectId } : {}),
-          ...(qProjectName !== undefined ? { projectName: qProjectName } : {}),
-          waitNotice: questionText,
-        }}
+          projectName: qProjectName,
+          questionText,
+          coordinatorExecution: questionExecution,
+        })}
         onOpen={() => onOpenQuestion(question)}
       />
     );

@@ -1,5 +1,3 @@
-import { type ChiefThread, isChiefSideThreadId } from '@cairn/shared';
-
 export type CoordinatorLoad = 'loading' | 'error' | 'ready';
 
 interface QueryState {
@@ -21,27 +19,4 @@ export function coordinatorLoad(input: {
   if (needed.some((q) => q.isError && q.data === undefined)) return 'error';
   if (!input.wasReady && needed.some((q) => q.isLoading)) return 'loading';
   return 'ready';
-}
-
-type ProjectBoundThread = ChiefThread & {
-  projectId?: string | null;
-  orchestration?: { todoId: string } | null;
-};
-
-function isOrchestrationThread(thread: ProjectBoundThread): boolean {
-  return thread.orchestration != null || /^开始任务 #\d+$/.test(thread.title);
-}
-
-export function globalCoordinatorThread(
-  threads: readonly ProjectBoundThread[],
-): ChiefThread | null {
-  const globalPool = threads.filter(
-    (thread) => thread.projectId == null && !isChiefSideThreadId(thread.id),
-  );
-  const conversations = globalPool.filter((thread) => !isOrchestrationThread(thread));
-  const pool = conversations.length > 0 ? conversations : globalPool;
-  return pool.reduce<ChiefThread | null>(
-    (oldest, thread) => (oldest === null || thread.createdAt < oldest.createdAt ? thread : oldest),
-    null,
-  );
 }

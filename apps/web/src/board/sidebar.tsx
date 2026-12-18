@@ -1262,143 +1262,149 @@ export function BoardSidebar({
 
         {/* One list for both widths (direction A): the rail is the same rows narrowed to 44px capsules, so every icon
             keeps the height it has unfolded. Coordinator first, then the `项目列表` section label, then the projects. */}
-        <nav
-          ref={navRef}
-          data-rail={collapsed ? '' : undefined}
-          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2 scroll-fade`}
-        >
-          <SidebarNavRow
-            icon={<CoordinatorGlyph className="size-4" />}
-            label={t('Coordinator')}
-            active={coordinatorActive}
-            rail={collapsed}
-            count={needsYou}
-            status={needsYou > 0 ? t('{n} 件等你', { n: needsYou }) : null}
-            onClick={() => navigate(coordinatorTarget, { flushSync: true })}
-          />
-          {hasProjectList && (
-            <h2
-              data-testid="sidebar-projects-label"
-              className={cn(DRAWER_SECTION_LABEL, 'mt-2.5 flex-none', collapsed && 'invisible')}
-            >
-              {t('项目列表')}
-            </h2>
-          )}
-          {projectsState === 'loading' && (
-            <div
-              data-testid="sidebar-projects-loading"
-              aria-busy="true"
-              className="flex min-h-26 flex-col gap-0.5"
-            >
-              <span className="sr-only">{t('正在加载项目')}</span>
-              <DelayedGate active>
-                <SidebarProjectRowSkeleton rail={collapsed} />
-                <SidebarProjectRowSkeleton rail={collapsed} />
-                <SidebarProjectRowSkeleton rail={collapsed} />
-              </DelayedGate>
-            </div>
-          )}
-          {projectsState === 'error' &&
-            (collapsed ? (
-              <div className="flex flex-none justify-center">
-                <SidebarRowTip content={`${t('项目未能加载')} · ${t('重试')}`}>
+        <div className="nav-edge-fade-scope relative flex min-h-0 flex-1 flex-col">
+          <nav
+            ref={navRef}
+            data-rail={collapsed ? '' : undefined}
+            className="nav-edge-fade-source flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2"
+          >
+            <SidebarNavRow
+              icon={<CoordinatorGlyph className="size-4" />}
+              label={t('Coordinator')}
+              active={coordinatorActive}
+              rail={collapsed}
+              count={needsYou}
+              status={needsYou > 0 ? t('{n} 件等你', { n: needsYou }) : null}
+              onClick={() => navigate(coordinatorTarget, { flushSync: true })}
+            />
+            {hasProjectList && (
+              <h2
+                data-testid="sidebar-projects-label"
+                className={cn(DRAWER_SECTION_LABEL, 'mt-2.5 flex-none', collapsed && 'invisible')}
+              >
+                {t('项目列表')}
+              </h2>
+            )}
+            {projectsState === 'loading' && (
+              <div
+                data-testid="sidebar-projects-loading"
+                aria-busy="true"
+                className="flex min-h-26 flex-col gap-0.5"
+              >
+                <span className="sr-only">{t('正在加载项目')}</span>
+                <DelayedGate active>
+                  <SidebarProjectRowSkeleton rail={collapsed} />
+                  <SidebarProjectRowSkeleton rail={collapsed} />
+                  <SidebarProjectRowSkeleton rail={collapsed} />
+                </DelayedGate>
+              </div>
+            )}
+            {projectsState === 'error' &&
+              (collapsed ? (
+                <div className="flex flex-none justify-center">
+                  <SidebarRowTip content={`${t('项目未能加载')} · ${t('重试')}`}>
+                    <Button
+                      variant="ghost"
+                      data-testid="sidebar-projects-error"
+                      aria-label={t('重试')}
+                      aria-description={t('项目未能加载')}
+                      onClick={onRetryProjects}
+                      className={cn(SIDEBAR_ROW, SIDEBAR_ROW_RAIL, SIDEBAR_ROW_REST)}
+                    >
+                      <RotateCcw className="size-4" strokeWidth={STROKE} />
+                    </Button>
+                  </SidebarRowTip>
+                </div>
+              ) : (
+                <div
+                  data-testid="sidebar-projects-error"
+                  className="flex h-(--row-h) items-center gap-2 pr-1 pl-3 text-ui text-content-secondary"
+                >
+                  <span className="min-w-0 flex-1">{t('项目未能加载')}</span>
                   <Button
                     variant="ghost"
-                    data-testid="sidebar-projects-error"
-                    aria-label={t('重试')}
-                    aria-description={t('项目未能加载')}
+                    size="sm"
+                    className="h-6 px-2 text-ui"
                     onClick={onRetryProjects}
-                    className={cn(SIDEBAR_ROW, SIDEBAR_ROW_RAIL, SIDEBAR_ROW_REST)}
                   >
-                    <RotateCcw className="size-4" strokeWidth={STROKE} />
+                    {t('重试')}
                   </Button>
-                </SidebarRowTip>
+                </div>
+              ))}
+            {layout.ungrouped.length > 0 && (
+              <div data-testid="sidebar-projects-list" className={ROW_STACK}>
+                {projectRows(layout.ungrouped)}
               </div>
-            ) : (
-              <div
-                data-testid="sidebar-projects-error"
-                className="flex h-(--row-h) items-center gap-2 pr-1 pl-3 text-ui text-content-secondary"
-              >
-                <span className="min-w-0 flex-1">{t('项目未能加载')}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-ui"
-                  onClick={onRetryProjects}
+            )}
+            {layout.groups.map((group, index) => {
+              const expanded = !groupsCollapsed.has(group.name);
+              const previous = layout.groups[index - 1];
+              const spaced =
+                previous === undefined
+                  ? ungroupedSpaced
+                  : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
+              return (
+                <div key={group.name} data-group={group.name} className="flex flex-col">
+                  <GroupHeaderItem
+                    name={group.name}
+                    expanded={expanded}
+                    count={group.projects.length}
+                    waiting={
+                      group.projects.some((row) => waiting.has(row.id)) ? waitingLabel : null
+                    }
+                    spaced={spaced}
+                    rail={collapsed}
+                    onToggle={() => {
+                      // Opened from the rail, the folder leaves the rail: keyboard focus moves on to the group's first
+                      // project instead of falling to the page.
+                      railOpenedGroupRef.current =
+                        collapsed && !expanded && navRef.current?.contains(document.activeElement)
+                          ? group.name
+                          : null;
+                      toggleGroup(group.name);
+                    }}
+                    actions={actions}
+                  />
+                  <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
+                    {projectRows(group.projects)}
+                  </Disclosure>
+                </div>
+              );
+            })}
+            {!collapsed && archivedRows.length > 0 && projectsState === undefined && (
+              <div data-testid="sidebar-archived-section" className="mt-1 flex flex-none flex-col">
+                <button
+                  type="button"
+                  data-testid="sidebar-archived-toggle"
+                  aria-expanded={archivedSectionOpen}
+                  onClick={toggleArchivedSection}
+                  className={cn(
+                    'flex h-7 w-full cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
+                    FOCUS,
+                  )}
                 >
-                  {t('重试')}
-                </Button>
-              </div>
-            ))}
-          {layout.ungrouped.length > 0 && (
-            <div data-testid="sidebar-projects-list" className={ROW_STACK}>
-              {projectRows(layout.ungrouped)}
-            </div>
-          )}
-          {layout.groups.map((group, index) => {
-            const expanded = !groupsCollapsed.has(group.name);
-            const previous = layout.groups[index - 1];
-            const spaced =
-              previous === undefined
-                ? ungroupedSpaced
-                : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
-            return (
-              <div key={group.name} data-group={group.name} className="flex flex-col">
-                <GroupHeaderItem
-                  name={group.name}
-                  expanded={expanded}
-                  count={group.projects.length}
-                  waiting={group.projects.some((row) => waiting.has(row.id)) ? waitingLabel : null}
-                  spaced={spaced}
-                  rail={collapsed}
-                  onToggle={() => {
-                    // Opened from the rail, the folder leaves the rail: keyboard focus moves on to the group's first
-                    // project instead of falling to the page.
-                    railOpenedGroupRef.current =
-                      collapsed && !expanded && navRef.current?.contains(document.activeElement)
-                        ? group.name
-                        : null;
-                    toggleGroup(group.name);
-                  }}
-                  actions={actions}
-                />
-                <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
-                  {projectRows(group.projects)}
+                  <span>{t('已归档')}</span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                      'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
+                      archivedSectionOpen && 'rotate-90',
+                    )}
+                    strokeWidth={STROKE}
+                  />
+                  {!archivedSectionOpen && (
+                    <span className="tabular-nums">{archivedRows.length}</span>
+                  )}
+                </button>
+                <Disclosure open={archivedSectionOpen} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
+                  {projectRows(archivedRows)}
                 </Disclosure>
               </div>
-            );
-          })}
-          {!collapsed && archivedRows.length > 0 && projectsState === undefined && (
-            <div data-testid="sidebar-archived-section" className="mt-1 flex flex-none flex-col">
-              <button
-                type="button"
-                data-testid="sidebar-archived-toggle"
-                aria-expanded={archivedSectionOpen}
-                onClick={toggleArchivedSection}
-                className={cn(
-                  'flex h-7 w-full cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
-                  FOCUS,
-                )}
-              >
-                <span>{t('已归档')}</span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(
-                    'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                    archivedSectionOpen && 'rotate-90',
-                  )}
-                  strokeWidth={STROKE}
-                />
-                {!archivedSectionOpen && (
-                  <span className="tabular-nums">{archivedRows.length}</span>
-                )}
-              </button>
-              <Disclosure open={archivedSectionOpen} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
-                {projectRows(archivedRows)}
-              </Disclosure>
-            </div>
-          )}
-        </nav>
+            )}
+          </nav>
+          <div aria-hidden="true" className="nav-edge-fade nav-edge-fade-top" />
+          <div aria-hidden="true" className="nav-edge-fade nav-edge-fade-bottom" />
+        </div>
 
         {/* Rex's footer: plate-less ink-2 icons centred 25px from the left and the bottom (the corner line). */}
         {collapsed ? (

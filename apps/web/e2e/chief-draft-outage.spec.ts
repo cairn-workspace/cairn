@@ -70,7 +70,7 @@ async function mockCoordinatorWithOutage(page: Page) {
     }
     Object.defineProperty(window, 'EventSource', { configurable: true, value: FakeEventSource });
   });
-  await context.route('**/api/**', async (route) => {
+  await context.route('{http,https}://*/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (!state.up) return route.abort('connectionrefused');

@@ -4,6 +4,7 @@ import {
   type OarWorkerShipSpec,
   type StreamRecord,
   shipClientMessageId,
+  stripWorkerHandBackLines,
   type TaskShip,
   type TaskShipConflictReason,
   taskShipSchema,
@@ -13,7 +14,16 @@ import type { Db } from '../db/client.js';
 import { oarSessionFollowup, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import type { ChiefDeps } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
+import {
+  clearMainCatchUp,
+  handBackForMainCatchUp,
+  markMainCatchUpStuck,
+  mergeConflictOf,
+  mergeTargetOf,
+  testMerge,
+} from './main-catch-up.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { type OarWorkerDispatchDeps, relayOarWorkerInput } from './oar-worker-dispatch.js';
 import { toTodoRecord } from './todo-read.js';
@@ -88,7 +98,7 @@ export function buildDefaultShipPrompt(input: {
   if (input.repoKind === 'local') {
     return [
       `Ship the changes on branch \`${input.taskBranch}\` into the local repository's base branch \`${input.baseBranch}\`:`,
-      `1. Commit any uncommitted task changes in your current worktree.`,
+      `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
       `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has new commits (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolving any conflicts while keeping both sides' intent, and rerun the tests your change touched.`,
       `3. Leave your worktree clean at the final commit on \`${input.taskBranch}\` and summarize the merge readiness. Never cd into or modify the owner's checkout outside your worktree, and never force-push; Cairn's local merge landing will atomically merge your commit into \`${input.baseBranch}\` when the owner's checkout is clean (or refuse without changing anything when dirty).`,
       `4. ${foregroundGuard}`,
@@ -96,12 +106,13 @@ export function buildDefaultShipPrompt(input: {
   }
   return [
     `Ship the changes on branch \`${input.taskBranch}\` into base branch \`${input.baseBranch}\`:`,
-    `1. Commit any uncommitted task changes in your current worktree.`,
+    `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
     `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has commits ahead of HEAD (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, and rerun the tests your change touched.`,
     `3. Push HEAD directly to the base branch without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. This is an explicit owner Ship action—run this direct push yourself; do not divert to a separate push-queue or CI-queue script unless a custom project ship instruction asks for it.`,
-    `4. Only if the remote explicitly rejects pushing to \`${input.baseBranch}\` (for example protected branch or failing checks), push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
-    `5. Never force-push.`,
-    `6. ${foregroundGuard}`,
+    `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
+    `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
+    `6. Never force-push.`,
+    `7. ${foregroundGuard}`,
   ].join('\n');
 }
 
@@ -177,7 +188,7 @@ function latestAssistantTextForEpoch(records: readonly StreamRecord[], runEpoch:
       }
     }
   }
-  return chunks.join('').trim();
+  return stripWorkerHandBackLines(chunks.join('').trim());
 }
 
 function latestErrorTextForEpoch(records: readonly StreamRecord[], runEpoch: number): string {
@@ -206,10 +217,13 @@ function latestEpochReceipt(records: readonly StreamRecord[], runEpoch: number):
   return null;
 }
 
-export async function startOarSessionShip(
-  deps: OarWorkerDispatchDeps,
-  sessionId: string,
-): Promise<{ shipId: string }> {
+type ShipPlan = {
+  prompt: string;
+  shipSpec: OarWorkerShipSpec;
+  targetBranch: string;
+};
+
+function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: string): ShipPlan {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -217,25 +231,6 @@ export async function startOarSessionShip(
   if (row.kind !== 'worker') {
     throwShipConflict('not-a-project-task', 'Only project task worker sessions can be shipped.');
   }
-
-  if (row.ship?.state === 'shipping') {
-    throwShipConflict('already-shipping', 'This task is already shipping.');
-  }
-
-  const inflightFollowups = deps.db
-    .select({ id: oarSessionFollowup.id })
-    .from(oarSessionFollowup)
-    .where(
-      and(
-        eq(oarSessionFollowup.sessionId, sessionId),
-        inArray(oarSessionFollowup.state, ['relayed', 'resuming']),
-      ),
-    )
-    .all();
-  if (RUNNING_STATUSES.has(row.status) || inflightFollowups.length > 0) {
-    throwShipConflict('session-running', 'Wait for the current turn to finish before shipping.');
-  }
-
   const metadata = deps.store.readSessionMetadata(sessionId);
   const linkedTodo = deps.db
     .select()
@@ -279,63 +274,149 @@ export async function startOarSessionShip(
   }
 
   const targetBranch = projectRow.baseBranch?.trim() || workspace.baseBranch?.trim() || 'main';
-  const taskBranch = receipt.branch || `cairn/task-${sessionId}`;
-  const shipId = `ship_${newRecordId()}`;
-  const at = nowMs();
   const { prompt, customInstruction } = buildShipTurnPrompt({
     shipInstruction: projectRow.shipInstruction,
     repoKind: workspace.repoKind,
-    taskBranch,
+    taskBranch: receipt.branch || `cairn/task-${sessionId}`,
     baseBranch: targetBranch,
   });
+  return { prompt, shipSpec: { shipId, targetBranch, customInstruction }, targetBranch };
+}
 
-  const shippingState: TaskShip = taskShipSchema.parse({
-    state: 'shipping',
-    target: targetBranch,
-    at,
-  });
-  const shipSpec: OarWorkerShipSpec = {
-    shipId,
-    targetBranch,
-    customInstruction,
-  };
+export async function startOarSessionShip(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+): Promise<{ shipId: string }> {
+  const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
+  if (!row || row.teamId !== deps.teamId) {
+    throw notFound(`OAR session ${sessionId}`);
+  }
+  if (row.ship?.state === 'shipping') {
+    throwShipConflict('already-shipping', 'This task is already shipping.');
+  }
 
+  const inflightFollowups = deps.db
+    .select({ id: oarSessionFollowup.id })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        inArray(oarSessionFollowup.state, ['relayed', 'resuming']),
+      ),
+    )
+    .all();
+  if (RUNNING_STATUSES.has(row.status) || inflightFollowups.length > 0) {
+    throwShipConflict('session-running', 'Wait for the current turn to finish before shipping.');
+  }
+
+  const shipId = `ship_${newRecordId()}`;
+  const { shipSpec, targetBranch } = shipPlanOf(deps, sessionId, shipId);
+  const at = nowMs();
   deps.db
     .update(session)
-    .set({ ship: shippingState, updatedAt: at })
+    .set({
+      ship: taskShipSchema.parse({ state: 'shipping', target: targetBranch, at }),
+      updatedAt: at,
+    })
     .where(eq(session.id, sessionId))
     .run();
   deps.store.writeSessionMetadata(sessionId, {
-    ...(metadata ?? {}),
+    ...(deps.store.readSessionMetadata(sessionId) ?? {}),
     pendingShip: { ...shipSpec, startedAt: at },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 
+  beginMerge(deps, sessionId, row.ship ?? null).catch((error: unknown) => {
+    deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
+  });
+  return { shipId };
+}
+
+async function beginMerge(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipBefore: TaskShip | null,
+): Promise<void> {
+  if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
+  const target = mergeTargetOf(deps, sessionId);
+  const tested = target === null ? null : await testMerge(deps, target);
+  if (target !== null && tested?.kind === 'conflict') {
+    await handBackForMainCatchUp(deps, target, tested.conflict);
+    return;
+  }
+  await relayShipTurn(deps, sessionId, shipBefore);
+}
+
+export function endMerge(
+  deps: { db: Db; store: OarStreamStore; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+  ship: TaskShip | null = null,
+): void {
+  deps.db.update(session).set({ ship, updatedAt: nowMs() }).where(eq(session.id, sessionId)).run();
+  const metadata = deps.store.readSessionMetadata(sessionId);
+  if (metadata?.pendingShip != null) {
+    deps.store.writeSessionMetadata(sessionId, { ...metadata, pendingShip: null });
+  }
+  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+}
+
+async function relayShipTurn(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipBefore: TaskShip | null,
+): Promise<void> {
+  const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
+  if (pending == null) return;
   try {
+    const { prompt } = shipPlanOf(deps, sessionId, pending.shipId);
     await relayOarWorkerInput(
       deps,
       sessionId,
-      {
-        text: prompt,
-        clientMessageId: shipClientMessageId(shipId),
-      },
+      { text: prompt, clientMessageId: shipClientMessageId(pending.shipId) },
       { origin: 'coordinator' },
     );
   } catch (error) {
-    deps.db
-      .update(session)
-      .set({ ship: row.ship ?? null, updatedAt: nowMs() })
-      .where(eq(session.id, sessionId))
-      .run();
-    deps.store.writeSessionMetadata(sessionId, {
-      ...(metadata ?? {}),
-      pendingShip: null,
-    });
-    publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+    endMerge(deps, sessionId, shipBefore);
     throw error;
   }
+}
 
-  return { shipId };
+export async function continueMergeAfterCatchUp(
+  deps: ChiefDeps & { store: OarStreamStore; dispatchDeps: OarWorkerDispatchDeps },
+  sessionId: string,
+): Promise<void> {
+  const caughtUp = mergeConflictOf(deps.db, sessionId);
+  if (caughtUp?.state !== 'caught_up') return;
+  const target = mergeTargetOf(deps.dispatchDeps, sessionId);
+  if (target === null || !target.shipping) {
+    clearMainCatchUp(deps, sessionId);
+    return;
+  }
+  const tested = await testMerge(deps.dispatchDeps, target);
+  if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
+    markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
+    endMerge(deps, sessionId);
+    return;
+  }
+  if (tested.kind === 'conflict') {
+    await handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict);
+    return;
+  }
+  clearMainCatchUp(deps, sessionId);
+  await relayShipTurn(deps.dispatchDeps, sessionId, null);
+}
+
+export function endMergeStoppedByOwner(
+  deps: { db: Db; store: OarStreamStore; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+  runEpoch: number,
+): void {
+  if (mergeConflictOf(deps.db, sessionId)?.state === 'handing_back') {
+    clearMainCatchUp(deps, sessionId);
+    endMerge(deps, sessionId);
+    return;
+  }
+  settleOarSessionShipIfPending({ ...deps, sessionId, runEpoch, terminalStatus: 'disposed' });
 }
 
 export function settleOarSessionShipIfPending(input: {

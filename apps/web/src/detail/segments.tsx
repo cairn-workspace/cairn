@@ -431,13 +431,13 @@ function MentionChip({ seg, gluedAfter = false }: { seg: DocSegment; gluedAfter?
   );
 }
 
-function wholeFileReference(text: string, enabled: boolean): boolean {
+export function wholeFileReference(text: string, enabled: boolean): boolean {
   if (!enabled) return false;
   const [only, ...rest] = workspaceFileReferences(text);
   return only !== undefined && rest.length === 0 && only.start === 0 && only.end === text.length;
 }
 
-function fileReferenceParts(text: string): { text: string; path?: string }[] {
+export function fileReferenceParts(text: string): { text: string; path?: string }[] {
   const parts: { text: string; path?: string }[] = [];
   let cursor = 0;
   for (const { path, start, end } of workspaceFileReferences(text)) {

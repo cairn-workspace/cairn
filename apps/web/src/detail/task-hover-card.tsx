@@ -33,56 +33,108 @@ const COLD_DELAY = 200;
 const WARM_WINDOW = 600;
 const CLICK_COOLDOWN = 450;
 const SCROLL_COOLDOWN = 220;
+interface HoverCardHandle {
+  hide: () => void;
+  onScroll: () => void;
+  containsTrigger: (target: Node) => boolean;
+}
+
 const hoverCards: {
   open: number;
   lastClosedAt: number;
   suppressUntil: number;
-  active: (() => void) | null;
-  pending: (() => void) | null;
+  active: HoverCardHandle | null;
+  pending: HoverCardHandle | null;
 } = { open: 0, lastClosedAt: 0, suppressUntil: 0, active: null, pending: null };
 
-export function dismissTaskHoverCard(): void {
-  hoverCards.pending?.();
-  hoverCards.active?.();
-  hoverCards.lastClosedAt = 0;
+let scrollListening = false;
+
+function handleHoverCardsScroll(event: Event): void {
+  const target = event.target;
+  for (const slot of [hoverCards.pending, hoverCards.active]) {
+    if (slot === null) continue;
+    if (target instanceof Node && target !== document && !slot.containsTrigger(target)) {
+      continue;
+    }
+    slot.onScroll();
+  }
 }
 
-export function createWarmHoverCardController(setOpen: (open: boolean) => void) {
+function syncScrollListener(): void {
+  if (typeof window === 'undefined') return;
+  const shouldListen = hoverCards.pending !== null || hoverCards.active !== null;
+  if (shouldListen && !scrollListening) {
+    scrollListening = true;
+    window.addEventListener('scroll', handleHoverCardsScroll, { capture: true, passive: true });
+  } else if (!shouldListen && scrollListening) {
+    scrollListening = false;
+    window.removeEventListener('scroll', handleHoverCardsScroll, { capture: true });
+  }
+}
+
+export function dismissTaskHoverCard(): void {
+  hoverCards.pending?.hide();
+  hoverCards.active?.hide();
+  hoverCards.lastClosedAt = 0;
+  syncScrollListener();
+}
+
+export function createWarmHoverCardController(
+  setOpen: (open: boolean) => void,
+  getTriggerEl?: () => HTMLElement | null,
+) {
   let shown = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const containsTrigger = (target: Node): boolean => {
+    const triggerEl = getTriggerEl?.() ?? null;
+    return triggerEl === null || target.contains(triggerEl);
+  };
   const clearPending = () => {
     clearTimeout(timer);
     timer = undefined;
-    if (hoverCards.pending === clearPending) hoverCards.pending = null;
+    if (hoverCards.pending === pendingHandle) hoverCards.pending = null;
+    syncScrollListener();
   };
   const hide = (recordWarm = true) => {
     clearPending();
     if (!shown) return;
     shown = false;
     hoverCards.open = Math.max(0, hoverCards.open - 1);
-    if (hoverCards.active === hide) hoverCards.active = null;
+    if (hoverCards.active === activeHandle) hoverCards.active = null;
     if (recordWarm) hoverCards.lastClosedAt = Date.now();
+    syncScrollListener();
     setOpen(false);
   };
   const closeOnClick = () => {
-    hoverCards.pending?.();
+    hoverCards.pending?.hide();
     hoverCards.suppressUntil = Date.now() + CLICK_COOLDOWN;
-    if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
+    if (hoverCards.active !== null && hoverCards.active !== activeHandle) hoverCards.active.hide();
     hide(false);
     hoverCards.lastClosedAt = 0;
   };
   const onScroll = () => {
-    hoverCards.pending?.();
+    hoverCards.pending?.hide();
     hoverCards.suppressUntil = Date.now() + SCROLL_COOLDOWN;
     hide(false);
     hoverCards.lastClosedAt = 0;
   };
+  const pendingHandle: HoverCardHandle = {
+    hide: clearPending,
+    onScroll,
+    containsTrigger,
+  };
+  const activeHandle: HoverCardHandle = {
+    hide: () => hide(true),
+    onScroll,
+    containsTrigger,
+  };
   const show = () => {
     clearPending();
-    if (hoverCards.active !== null && hoverCards.active !== hide) hoverCards.active();
+    if (hoverCards.active !== null && hoverCards.active !== activeHandle) hoverCards.active.hide();
     shown = true;
     hoverCards.open += 1;
-    hoverCards.active = hide;
+    hoverCards.active = activeHandle;
+    syncScrollListener();
     setOpen(true);
   };
   const onOpenChange = (
@@ -107,7 +159,8 @@ export function createWarmHoverCardController(setOpen: (open: boolean) => void) 
     clearPending();
     if (warm) show();
     else {
-      hoverCards.pending = clearPending;
+      hoverCards.pending = pendingHandle;
+      syncScrollListener();
       timer = setTimeout(show, COLD_DELAY);
     }
   };
@@ -127,27 +180,13 @@ export function useWarmHoverCard(triggerRef?: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
   const controllerRef = useRef<ReturnType<typeof createWarmHoverCardController> | null>(null);
   if (controllerRef.current === null) {
-    controllerRef.current = createWarmHoverCardController(setOpen);
+    controllerRef.current = createWarmHoverCardController(
+      setOpen,
+      () => triggerRef?.current ?? null,
+    );
   }
   const controller = controllerRef.current;
   useEffect(() => controller.dispose, [controller]);
-  useEffect(() => {
-    if (!open) return;
-    const handleScroll = (event: Event) => {
-      const target = event.target;
-      if (
-        triggerRef?.current != null &&
-        target instanceof Node &&
-        target !== document &&
-        !target.contains(triggerRef.current)
-      ) {
-        return;
-      }
-      controller.onScroll();
-    };
-    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
-    return () => window.removeEventListener('scroll', handleScroll, { capture: true });
-  }, [open, controller, triggerRef]);
   return {
     root: { open, onOpenChange: controller.onOpenChange },
     onPointerLeave: controller.onPointerLeave,
@@ -371,12 +410,11 @@ export function TaskHoverCardBody({
           data-slot="task-hover-stagger"
           data-callout={callout.slot}
           style={staggerStyle(stagger++)}
-          className={cn(
-            'm-0 line-clamp-2 rounded-(--radius-control) px-2.5 py-1.5 text-caption',
-            callout.cls,
-          )}
+          className={cn('m-0 rounded-(--radius-control) px-2.5 py-1.5 text-caption', callout.cls)}
         >
-          <span data-slot={callout.slot}>{callout.text}</span>
+          <span data-slot={callout.slot} className="line-clamp-2">
+            {callout.text}
+          </span>
         </p>
       )}
       {rows.length > 0 && (
@@ -460,7 +498,7 @@ export function TaskHoverCard({
           contentClassName,
         )}
       >
-        {hover.root.open && <TaskHoverCardBody {...card} />}
+        <TaskHoverCardBody {...card} />
       </PopoverContent>
     </Popover>
   );

@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
 import { type BrowserNav, ModelBrowser } from '../src/components/model-browser.js';
 import { staleRowState } from '../src/components/model-browser-data.js';
+import { modelNameFor } from '../src/components/model-name.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { MODEL_CATALOG_RESOURCES } from '../src/fixtures/model-catalog.js';
 import { loadScenarioFixtures } from '../src/fixtures/scenario.js';
@@ -157,5 +158,61 @@ describe('the one model picker', () => {
   test('every row draws its model mark, Hunyuan included', () => {
     const html = renderPicker('hy4');
     expect(html).toMatch(/data-model="codebuddy\/hy4flash"[^>]*>.*?data-model-family="hunyuan"/);
+  });
+
+  test('codebuddy hy4flash-free is distinguished from hy4flash with a Free label even when raw catalog omits Free', () => {
+    const rawOptions = toModelOptions([
+      {
+        runtime: 'codebuddy',
+        provider: 'codebuddy',
+        providerLabel: 'CodeBuddy',
+        installed: true,
+        runnable: true,
+        hostname: 'tw-dev',
+        models: [
+          { id: 'hy4std', name: 'Hy4' },
+          { id: 'hy4flash-free', name: 'Hy4 flash' },
+          { id: 'hy4flash', name: 'Hy4 flash' },
+        ],
+      },
+    ]);
+    expect(rawOptions.map((o) => ({ id: o.modelId, name: o.modelName }))).toEqual([
+      { id: 'hy4std', name: 'Hy4' },
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+    ]);
+
+    const htmlAll = inCatalogFixture(
+      createElement(ModelBrowser, {
+        catalog: { options: rawOptions, pinned: [], current: null, rowState: staleRowState(t) },
+        nav: nav('hy4'),
+        onPick: () => undefined,
+        sheet: false,
+        label: '模型',
+      }),
+    );
+    expect(textOf(htmlAll, 'model-option')).toEqual([
+      'Hy4CodeBuddy',
+      'Hy4 flash FreeCodeBuddy',
+      'Hy4 flashCodeBuddy',
+    ]);
+
+    const htmlFree = inCatalogFixture(
+      createElement(ModelBrowser, {
+        catalog: { options: rawOptions, pinned: [], current: null, rowState: staleRowState(t) },
+        nav: nav('free'),
+        onPick: () => undefined,
+        sheet: false,
+        label: '模型',
+      }),
+    );
+    expect(textOf(htmlFree, 'model-option')).toEqual(['Hy4 flash FreeCodeBuddy']);
+
+    expect(
+      modelNameFor({ provider: 'codebuddy', modelId: 'hy4flash-free', catalogName: 'Hy4 flash' }),
+    ).toBe('Hy4 flash Free');
+    expect(modelNameFor({ provider: 'codebuddy', modelId: 'hy4flash-free' })).toBe(
+      'Hy4 flash Free',
+    );
   });
 });

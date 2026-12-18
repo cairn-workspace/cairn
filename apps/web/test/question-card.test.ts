@@ -1,3 +1,5 @@
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -8,10 +10,13 @@ import type { ChiefQuestionItem } from '../src/chief/question-item.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
-function page(children: ReactNode): string {
+function page(children: ReactNode, locale: 'zh' | 'en' = 'zh'): string {
   return renderToStaticMarkup(
-    createElement(MemoryRouter, {
-      children: createElement(I18nProvider, { initialLocale: 'zh', children }),
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(MemoryRouter, {
+        children: createElement(I18nProvider, { initialLocale: locale, children }),
+      }),
     }),
   );
 }
@@ -39,12 +44,16 @@ function ask(over: Partial<ChiefQuestionItem['questions'][number]> = {}): ChiefQ
   };
 }
 
-const card = (item: ChiefQuestionItem) =>
+const card = (
+  item: ChiefQuestionItem,
+  extra: Partial<Parameters<typeof QuestionCard>[0]> = {},
+) =>
   page(
     createElement(QuestionCard, {
       item,
       onAnswer: () => {},
       onCancel: () => {},
+      ...extra,
     }),
   );
 
@@ -102,6 +111,30 @@ describe('a question card in the conversation', () => {
     expect(secondOptIdx).toBeGreaterThan(-1);
     expect(text(html.slice(firstOptStart, firstOptEnd))).toBe('不发');
   });
+
+  test('renders image upload button and hidden image file input when onAttach is provided, never on approval cards', () => {
+    const withAttach = card(ask(), { onAttach: async () => [] });
+    expect(withAttach).toContain('data-testid="chief-question-attach"');
+    expect(withAttach).toContain('data-testid="chief-question-file-input"');
+
+    const approval: ChiefQuestionItem = {
+      kind: 'question',
+      id: 'approval-email-2',
+      requestId: 'approval-email-2',
+      status: 'pending',
+      questions: [
+        {
+          header: '审批',
+          question: '对外发送：mail.send\n收件人：lena@example.com\n正文：你好',
+          options: [{ label: '发送' }, { label: '不发' }],
+        },
+      ],
+      answers: null,
+    };
+    const approvalHtml = card(approval, { onAttach: async () => [] });
+    expect(approvalHtml).not.toContain('chief-question-attach');
+    expect(approvalHtml).not.toContain('chief-question-file-input');
+  });
 });
 
 describe('an answered question leaves one receipt', () => {
@@ -157,5 +190,62 @@ describe('an answered question leaves one receipt', () => {
     );
     expect(text(turnEnded)).toContain('回合已结束');
     expect(text(turnEnded)).not.toContain('已跳过');
+  });
+
+  test('a question closed because the owner sent another message says 因新消息关闭 with a Ban icon, never 已在对话里回复', () => {
+    for (const item of [
+      { ...ask(), status: 'cancelled' as const, cancelKind: 'superseded_by_message' as const },
+      { ...ask(), status: 'cancelled' as const, cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON },
+    ]) {
+      const html = page(createElement(QuestionReceipt, { item }));
+      const plain = text(html);
+      expect(plain).toContain('因新消息关闭');
+      expect(plain).not.toContain('已在对话里回复');
+      expect(plain).not.toContain('已在对话中回复');
+      expect(html).toContain('data-cancel-kind="superseded_by_message"');
+      expect(html).toContain('lucide-ban');
+      expect(html).not.toContain('lucide-circle-check');
+
+      const enHtml = page(createElement(QuestionReceipt, { item }), 'en');
+      const enPlain = text(enHtml);
+      expect(enPlain).toContain('Closed by new message');
+      expect(enPlain).not.toContain('Replied in chat');
+    }
+
+    const explicitSkip = page(
+      createElement(QuestionReceipt, {
+        item: {
+          ...ask(),
+          status: 'cancelled',
+          cancelKind: 'skipped',
+          cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+        },
+      }),
+    );
+    expect(text(explicitSkip)).toContain('已跳过');
+    expect(text(explicitSkip)).not.toContain('因新消息关闭');
+  });
+
+  test('an image-only answered question renders an owner receipt with attachments instead of 已跳过', () => {
+    const html = page(
+      createElement(QuestionReceipt, {
+        item: {
+          ...ask(),
+          status: 'answered',
+          answers: [
+            {
+              header: 'Order',
+              choices: [],
+              attachments: ['![board.png](attachment:t1/board1.png)'],
+            },
+          ],
+        },
+      }),
+    );
+    expect(text(html)).toContain('Order');
+    expect(text(html)).not.toContain('已跳过');
+    expect(html).toContain('data-variant="answer"');
+    expect(html).toContain('data-testid="question-receipt-attachments"');
+    expect(html).toContain('board.png');
   });
 });

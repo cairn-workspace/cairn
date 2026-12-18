@@ -66,6 +66,7 @@ import { useI18n } from '../i18n/provider.js';
 import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch-bus.js';
 import { prefetchNewestPage } from '../oar/newest-page.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { composeColumn } from '../overlay/compose-column.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { settingsHref } from '../settings/settings-href.js';
@@ -792,6 +793,15 @@ export const HomeC = memo(function HomeC({
     },
     [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
   );
+  const [coordinatorOpenedTaskId, setCoordinatorOpenedTaskId] = useState<string | null>(null);
+  const [composerAfterTaskClose, setComposerAfterTaskClose] = useState(false);
+  const openTaskFromCoordinator = useCallback(
+    (id: string) => {
+      setCoordinatorOpenedTaskId(id);
+      openTaskView(id);
+    },
+    [openTaskView],
+  );
   const handleOpenTaskFromList = useCallback(
     (id: string) => {
       if (taskDocked && openedTaskId === id) {
@@ -1362,6 +1372,7 @@ export const HomeC = memo(function HomeC({
               onToggleFold={detailsList.toggleFold}
               openThreadId={taskDocked ? openedTaskId : null}
               dockedTask={wide}
+              focusRowOnClose={!composerAfterTaskClose}
               returnedTaskId={detailsList.returnedTaskId}
               questions={scopedTasks.questions}
               projectId={projectId}
@@ -1619,20 +1630,34 @@ export const HomeC = memo(function HomeC({
       {rawWorkPanel}
     </DockedPanelSlideSlot>
   );
+  const [taskFloating, setTaskFloating] = useState(false);
+  const closeDockedTask = useCallback(() => {
+    if (openedTaskId !== null && openedTaskId === coordinatorOpenedTaskId)
+      setComposerAfterTaskClose(true);
+    setCoordinatorOpenedTaskId(null);
+    openTaskView(null);
+  }, [coordinatorOpenedTaskId, openedTaskId, openTaskView]);
+  useEffect(() => {
+    if (!composerAfterTaskClose || openedTodo !== null || taskFloating) return;
+    setComposerAfterTaskClose(false);
+    composerRef.current?.focus({ preventScroll: true });
+  }, [composerAfterTaskClose, openedTodo, taskFloating]);
   const dockedTaskPanel =
     taskDocked && openedTodo !== null ? (
       <SubtreeErrorBoundary resetKey={openedTodo.id}>
         <SidePanel
           docked
           label={openedTodo.title}
-          onDismiss={() => openTaskView(null)}
+          onDismiss={closeDockedTask}
           testId="docked-task-panel"
+          scrimTestId="docked-task-scrim"
+          onFloatingChange={setTaskFloating}
         >
           <TaskStreamView
             key={openedTodo.id}
             todo={openedTodo}
             docked
-            onBack={() => openTaskView(null)}
+            onBack={closeDockedTask}
             onClose={collapsePanel}
             toolbarSlot={null}
           />
@@ -1730,8 +1755,8 @@ export const HomeC = memo(function HomeC({
           <section
             ref={stageRef}
             data-testid="home-c"
-            inert={layout.chatInert}
-            aria-hidden={layout.chatInert || undefined}
+            inert={layout.chatInert || taskFloating}
+            aria-hidden={layout.chatInert || taskFloating || undefined}
             data-slot="sheet"
             className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
@@ -1793,9 +1818,10 @@ export const HomeC = memo(function HomeC({
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <section
           ref={stageRef}
+          {...composeColumn}
           data-testid="home-c"
-          inert={layout.chatInert}
-          aria-hidden={layout.chatInert || undefined}
+          inert={layout.chatInert || taskFloating}
+          aria-hidden={layout.chatInert || taskFloating || undefined}
           aria-label={t('与 Coordinator 的对话')}
           data-slot="sheet"
           className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
@@ -1810,31 +1836,33 @@ export const HomeC = memo(function HomeC({
               <div className="mx-auto w-full max-w-chat">{banner}</div>
             </div>
           )}
-          <ConversationBoundary resetKey={conversationResetKey}>
-            <ChiefConversation
-              mentionGroups={mentionGroups}
-              focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
-              onFocusMessage={handleFocusMessage}
-              chief={chiefConversationData}
-              onSend={resolvedOnSend}
-              onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
-              onRewind={archived === null ? surface.onRewind : undefined}
-              onWithdraw={archived === null ? surface.onWithdraw : undefined}
-              unsent={archived === null ? surface.unsent : undefined}
-              onStop={archived === null ? surface.onStop : undefined}
-              composerReplacement={archivedBar}
-              hideComposer={setupEmpty}
-              earlier={surface.earlier}
-              onSettings={openChiefModelSetup}
-              todoGlances={todoGlances}
-              draftScope={chiefDraftScope}
-              draftStorageKey={chiefDraftStorageKey}
-              prefill={prefill}
-              placeholder={composerPlaceholder}
-              notice={conversationNotice}
-              composerRef={setComposerNode}
-            />
-          </ConversationBoundary>
+          <OpenTaskContext.Provider value={openTaskFromCoordinator}>
+            <ConversationBoundary resetKey={conversationResetKey}>
+              <ChiefConversation
+                mentionGroups={mentionGroups}
+                focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
+                onFocusMessage={handleFocusMessage}
+                chief={chiefConversationData}
+                onSend={resolvedOnSend}
+                onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
+                onRewind={archived === null ? surface.onRewind : undefined}
+                onWithdraw={archived === null ? surface.onWithdraw : undefined}
+                unsent={archived === null ? surface.unsent : undefined}
+                onStop={archived === null ? surface.onStop : undefined}
+                composerReplacement={archivedBar}
+                hideComposer={setupEmpty}
+                earlier={surface.earlier}
+                onSettings={openChiefModelSetup}
+                todoGlances={todoGlances}
+                draftScope={chiefDraftScope}
+                draftStorageKey={chiefDraftStorageKey}
+                prefill={prefill}
+                placeholder={composerPlaceholder}
+                notice={conversationNotice}
+                composerRef={setComposerNode}
+              />
+            </ConversationBoundary>
+          </OpenTaskContext.Provider>
         </section>
         {dockedTaskPanel}
         {workPanel}

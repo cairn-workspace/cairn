@@ -14,7 +14,7 @@ import {
   PREFLIGHT_CONTROL_HINT,
   recordRunStart,
 } from './preflight-run-state.mjs';
-import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
+import { localLane, parsePreflightArgs, preflightRef, stampUnownedCommits } from './push-queue.mjs';
 import { pollRunToCompletion } from './run-poll.mjs';
 
 export { parsePreflightArgs };
@@ -108,10 +108,6 @@ export function stampPreflightReason({ reason, cwd } = {}) {
     });
   }
   return execFileSync('git', ['rev-parse', 'HEAD'], execOpts).trim();
-}
-
-export function preflightRef(lane) {
-  return `refs/heads/preflight/${lane}`;
 }
 
 export function preflightRun(runs, sha, ref, { priorRunIds = null } = {}) {
@@ -722,12 +718,16 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
           .map((entry) => entry.id),
       );
     } catch {}
+    const laneRefListing = spawnSync('git', ['ls-remote', 'origin', preflightRef(lane)], {
+      encoding: 'utf8',
+    });
+    const laneRefGone = laneRefListing.status === 0 && laneRefListing.stdout.trim() === '';
     const push = spawnSync(
       'git',
       [
         'push',
         '--no-follow-tags',
-        `--force-with-lease=${preflightRef(lane)}`,
+        `--force-with-lease=${preflightRef(lane)}${laneRefGone ? ':' : ''}`,
         'origin',
         `${sha}:${preflightRef(lane)}`,
       ],

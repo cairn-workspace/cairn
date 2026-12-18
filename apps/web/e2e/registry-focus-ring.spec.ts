@@ -95,6 +95,25 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.boxShadow).toContain('0px 0px 0px 2px');
 }
 
+async function sidebarBlankPoint(page: Page): Promise<{ x: number; y: number }> {
+  const point = await page.locator('.board-sidebar').evaluate((aside) => {
+    const box = aside.getBoundingClientRect();
+    const blank = (el: Element | null) =>
+      el !== null &&
+      aside.contains(el) &&
+      el.closest('a, button, input, [role="button"], [role="link"], [tabindex]') === null &&
+      getComputedStyle(el).cursor !== 'pointer' &&
+      ![...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+    for (let y = box.bottom - 80; y > box.top + 24; y -= 8) {
+      const x = box.left + box.width / 2;
+      if (blank(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  if (point === null) throw new Error('no blank space in the sidebar');
+  return point;
+}
+
 async function themed(page: Page, theme: 'dark' | 'light', url: string) {
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
   await page.goto(url);
@@ -264,16 +283,15 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
       '0px 0px 0px 3px',
     );
 
-    const chatBody = page.getByTestId('chief-body');
-    const chatBox = await chatBody.boundingBox();
-    expect(chatBox).not.toBeNull();
-    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    const outside = await sidebarBlankPoint(page);
+    await page.mouse.click(outside.x, outside.y);
     await settleTransitions(page);
+    await expect(input).not.toBeFocused();
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
 
     const surfaceBox = await surface.boundingBox();
     expect(surfaceBox).not.toBeNull();
-    await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + 4);
+    await page.mouse.click(surfaceBox!.x + 6, surfaceBox!.y + surfaceBox!.height / 2);
     await settleTransitions(page);
     await expect(input).toBeFocused();
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
@@ -285,7 +303,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await settleTransitions(page);
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
     expect(await plus.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
-    await page.mouse.click(chatBox!.x + chatBox!.width / 2, chatBox!.y + 80);
+    await page.mouse.click(outside.x, outside.y);
     await settleTransitions(page);
 
     await page.keyboard.press('x');
@@ -483,9 +501,9 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     page,
   }) => {
     await themed(page, 'dark', '/app/settings/machines?scenario=06&machine=TlZ2sSD4EJCxjNJqVhdo_');
-    const toggle = page.getByRole('button', { name: /运行环境与 ACP 代理/ }).first();
-    await expect(toggle).toBeVisible();
-    await toggle.click();
+    const openBtn = page.getByTestId('machine-item-open').first();
+    await expect(openBtn).toBeVisible();
+    await openBtn.click();
     const customInput = page.locator('[data-testid="runner-acp-custom-form"] input').first();
     await expect(customInput).toBeVisible();
     await focusKeyboard(customInput);

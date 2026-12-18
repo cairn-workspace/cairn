@@ -1,9 +1,23 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, test } from 'vitest';
-import { QuotaNotice, quotaNoticeFingerprint, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
+import {
+  DISMISSED_QUOTA_STORAGE_KEY,
+  type DismissedQuotaState,
+  dismissQuotaLanes,
+  parseDismissedQuotaState,
+  pruneDismissedQuotaState,
+  QuotaNotice,
+  quotaNoticeCatalog,
+  quotaNoticeInfo,
+  type QuotaNoticeInfo,
+  quotaNoticeLaneKey,
+  quotaTaskKey,
+  serializeDismissedQuotaState,
+  visibleQuotaInfos,
+} from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, todoRetryPhrase } from '../src/board/retry-copy.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { ModelOption, TodoRecord } from '../src/fixtures/records.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
@@ -203,12 +217,13 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
     expect(quotaNoticeInfo([archived, done, failed, stopped, closed])).toBeNull();
   });
 
-  test('s276: quotaNoticeFingerprint changes when count, probeAt, or lane changes and QuotaNotice renders dismiss button', () => {
-    const a = quotaNoticeFingerprint([lane({ count: 1, probeAt: LATER })]);
-    const b = quotaNoticeFingerprint([lane({ count: 2, probeAt: LATER })]);
-    const c = quotaNoticeFingerprint([lane({ count: 1, probeAt: SOONER })]);
-    expect(a).not.toBe(b);
-    expect(a).not.toBe(c);
+  test('s276: dismissing a quota notice hides count and retry updates but keeps other lanes and kinds visible', () => {
+    const dismissed = dismissQuotaLanes({}, [lane({ taskKeys: ['t1:b1'] })]);
+    expect(visibleQuotaInfos([lane({ count: 2 })], dismissed)).toBeNull();
+    expect(visibleQuotaInfos([lane({ probeAt: SOONER })], dismissed)).toBeNull();
+    const otherLane = lane({ lane: 'Claude Pro' });
+    const otherKind = lane({ kind: 'capacity', kindText: '已限流' });
+    expect(visibleQuotaInfos([otherLane, otherKind], dismissed)).toEqual([otherLane, otherKind]);
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -216,5 +231,195 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
       }),
     );
     expect(html).toContain('data-testid="quota-notice-dismiss"');
+  });
+
+  test('collects affected todoIds, taskKeys, and execution-scoped exhaustedProviders', () => {
+    const piTasks = [1, 2, 3, 4].map((n) =>
+      held({
+        id: `todo-pi-${n}`,
+        latestBuildId: `sess-pi-${n}`,
+        quotaWait: {
+          kind: 'quota',
+          providerId: 'pi',
+          label: 'pi',
+          modelId: null,
+          retryAfterMs: 60_000,
+          probeAt: LATER,
+        },
+        execution: {
+          runtime: 'pi',
+          provider: 'opencode',
+          modelId: 'hy4-flash-free',
+        },
+      }),
+    );
+    const infos = quotaNoticeInfo(piTasks);
+    expect(infos).not.toBeNull();
+    expect(infos).toHaveLength(1);
+    expect(infos?.[0]?.count).toBe(4);
+    expect(infos?.[0]?.providerId).toBe('pi');
+    expect(infos?.[0]?.exhaustedProviders).toEqual(['opencode']);
+    expect(infos?.[0]?.todoIds).toEqual(['todo-pi-1', 'todo-pi-2', 'todo-pi-3', 'todo-pi-4']);
+    expect(infos?.[0]?.taskKeys).toEqual([
+      'todo-pi-1:sess-pi-1',
+      'todo-pi-2:sess-pi-2',
+      'todo-pi-3:sess-pi-3',
+      'todo-pi-4:sess-pi-4',
+    ]);
+  });
+
+  test('dismissed state survives probeAt bumps, count jitter, and transient probe gaps, then clears when tasks finish or switch', () => {
+    const makePi = (id: string, probeAt: number, withQuota = true, extra: Partial<TodoRecord> = {}) =>
+      held({
+        id,
+        latestBuildId: `sess-${id}`,
+        phase: 'building',
+        quotaWait: withQuota
+          ? {
+              kind: 'quota',
+              providerId: 'pi',
+              label: 'pi',
+              modelId: null,
+              retryAfterMs: 60_000,
+              probeAt,
+            }
+          : null,
+        execution: { runtime: 'pi', provider: 'opencode', modelId: 'hy4-flash-free' },
+        ...extra,
+      });
+
+    const initialTodos = ['1', '2', '3', '4'].map((id) => makePi(id, SOONER));
+    const initialInfos = quotaNoticeInfo(initialTodos)!;
+    const dismissed = dismissQuotaLanes({}, initialInfos);
+    expect(visibleQuotaInfos(initialInfos, dismissed)).toBeNull();
+
+    const jitteredTodos = ['1', '2', '3'].map((id) => makePi(id, LATER));
+    const jitteredInfos = quotaNoticeInfo(jitteredTodos)!;
+    const afterJitter = pruneDismissedQuotaState(dismissed, jitteredTodos, new Set(), jitteredInfos);
+    expect(visibleQuotaInfos(jitteredInfos, afterJitter)).toBeNull();
+
+    const backToFour = ['1', '2', '3', '4'].map((id) => makePi(id, LATER + 60_000));
+    const backToFourInfos = quotaNoticeInfo(backToFour)!;
+    const afterBackToFour = pruneDismissedQuotaState(afterJitter, backToFour, new Set(), backToFourInfos);
+    expect(visibleQuotaInfos(backToFourInfos, afterBackToFour)).toBeNull();
+
+    const probingSingle = [makePi('1', LATER, false)];
+    const afterProbeGap = pruneDismissedQuotaState(afterBackToFour, probingSingle, new Set(), null);
+    expect(Object.hasOwn(afterProbeGap, 'pi|quota')).toBe(true);
+
+    const newLaneTodo = held({
+      id: 'todo-claude',
+      latestBuildId: 'sess-claude',
+      quotaWait: {
+        kind: 'quota',
+        providerId: 'claude-code',
+        label: 'Claude',
+        modelId: 'claude-sonnet',
+        retryAfterMs: 60_000,
+        probeAt: LATER,
+      },
+      execution: { runtime: 'claude', provider: 'claude-code', modelId: 'claude-sonnet' },
+    });
+    const mixedTodos = [...backToFour, newLaneTodo];
+    const mixedInfos = quotaNoticeInfo(mixedTodos)!;
+    const visibleMixed = visibleQuotaInfos(mixedInfos, afterBackToFour);
+    expect(visibleMixed?.map(quotaNoticeLaneKey)).toEqual(['Claude|quota']);
+
+    const switchedTodos = ['1', '2', '3', '4'].map((id) =>
+      makePi(id, LATER, false, {
+        execution: { runtime: 'codebuddy', provider: 'codebuddy', modelId: 'hy4flash-free' },
+      }),
+    );
+    const afterSwitch = pruneDismissedQuotaState(afterBackToFour, switchedTodos, new Set(), null);
+    expect(afterSwitch).toEqual({});
+
+    const doneTodos = ['1', '2', '3', '4'].map((id) => makePi(id, LATER, false, { phase: 'done' }));
+    expect(pruneDismissedQuotaState(afterBackToFour, doneTodos, new Set(), null)).toEqual({});
+  });
+
+  test('parseDismissedQuotaState rejects legacy strings and round-trips v1 state', () => {
+    expect(DISMISSED_QUOTA_STORAGE_KEY).toBe('cairn.dismissedQuotaNotice');
+    expect(parseDismissedQuotaState('stale-fingerprint')).toEqual({});
+    expect(parseDismissedQuotaState('{bad json')).toEqual({});
+    expect(parseDismissedQuotaState(JSON.stringify({ v: 1, lanes: { 'pi|quota': { providerId: 'pi', taskKeys: [] } } }))).toEqual({});
+    const valid: DismissedQuotaState = {
+      'pi|quota': { providerId: 'pi', taskKeys: [quotaTaskKey({ id: 't1', latestBuildId: 'b1' })] },
+    };
+    const raw = serializeDismissedQuotaState(valid);
+    expect(raw).not.toBeNull();
+    expect(parseDismissedQuotaState(raw)).toEqual(valid);
+    expect(serializeDismissedQuotaState({})).toBeNull();
+  });
+
+  test('quotaNoticeCatalog disables exhausted providers and selects the first available alternative', () => {
+    const info = quotaNoticeInfo([
+      held({
+        id: 't-opencode',
+        latestBuildId: 's-opencode',
+        quotaWait: {
+          kind: 'quota',
+          providerId: 'pi',
+          label: 'pi',
+          modelId: null,
+          retryAfterMs: 60_000,
+          probeAt: SAME_DAY,
+        },
+        execution: { runtime: 'pi', provider: 'opencode', modelId: 'hy4-flash-free' },
+      }),
+    ])!;
+    const options: ModelOption[] = [
+      { runtime: 'pi', provider: 'opencode', providerLabel: 'OpenCode', modelId: 'hy4-flash-free', modelName: 'HY4 Flash Free' },
+      { runtime: 'codebuddy', provider: 'codebuddy', providerLabel: 'CodeBuddy', modelId: 'hy4flash-free', modelName: 'HY4 Flash Free' },
+      { runtime: 'pi', provider: 'r3-gw', providerLabel: 'R3 网关', modelId: 'claude-sonnet-5', modelName: 'Claude Sonnet 5' },
+    ];
+    const catalog = quotaNoticeCatalog({
+      infos: info,
+      options,
+      favorites: [
+        { provider: 'opencode', modelId: 'hy4-flash-free', thinkingLevel: null },
+        { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
+      ],
+      t,
+      now: COPY_NOW,
+    });
+    expect(catalog.rowState(options[0]!)).toEqual({
+      disabled: true,
+      note: `额度用完 · ${formatRetryWhen(SAME_DAY, COPY_NOW)} 恢复`,
+      wholeProviderOut: `额度用完 · ${formatRetryWhen(SAME_DAY, COPY_NOW)} 恢复`,
+    });
+    expect(catalog.rowState(options[1]!).disabled).toBe(false);
+    expect(catalog.rowState(options[2]!).disabled).toBe(false);
+    expect(catalog.inUse).toEqual({ provider: 'codebuddy', modelId: 'hy4flash-free' });
+  });
+
+  test('QuotaNotice renders switch-model button when onSwitchModel and todoIds are present, including pending state', () => {
+    const info = quotaNoticeInfo([held({ id: 't-1', latestBuildId: 's-1' })])!;
+    const idleHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QuotaNotice, {
+          infos: info,
+          onDismiss: () => {},
+          onSwitchModel: () => {},
+        }),
+      }),
+    );
+    expect(idleHtml).toContain('data-testid="quota-notice-switch-model"');
+    expect(idleHtml).toContain('切换模型');
+
+    const busyHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QuotaNotice, {
+          infos: info,
+          onDismiss: () => {},
+          onSwitchModel: () => {},
+          switching: true,
+        }),
+      }),
+    );
+    expect(busyHtml).toContain('正在切换…');
+    expect(busyHtml).toContain('aria-busy="true"');
+    expect(busyHtml).toContain('disabled=""');
   });
 });

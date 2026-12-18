@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitReceiptStreamPayload } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -74,7 +75,7 @@ function workspaceEntries(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort();
 }
 
-async function dispatchWorker(s: TestServer, machineId: string, cwd: string) {
+async function dispatchWorker(s: TestServer, machineId: string, cwd: string, projectId?: string) {
   const response = await s.app.request('/api/oar/worker-sessions', {
     method: 'POST',
     headers: ownerHeaders(),
@@ -83,6 +84,7 @@ async function dispatchWorker(s: TestServer, machineId: string, cwd: string) {
       prompt: 'Ship the export fix',
       cwd,
       clientMessageId: 'dispatch-gate3',
+      ...(projectId !== undefined ? { projectId } : {}),
     }),
   });
   expect(response.status).toBe(200);
@@ -171,7 +173,12 @@ async function answerCard(
   );
 }
 
-async function parkRateLimited(s: TestServer, token: string, sessionId: string): Promise<void> {
+async function parkRateLimited(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  receipt?: Record<string, unknown>,
+): Promise<void> {
   await appendRecords(s, token, sessionId, 1, [
     {
       oarSeq: 0,
@@ -197,6 +204,7 @@ async function parkRateLimited(s: TestServer, token: string, sessionId: string):
         retryAfterMs: 1_000,
       },
     },
+    ...(receipt === undefined ? [] : [{ oarSeq: 3, at: 4, kind: 'tool', payload: receipt }]),
   ]);
 }
 
@@ -578,9 +586,32 @@ describe('Gate 3: workspace handoff', () => {
     const eventsA = machineEvents(s, machineA);
     const eventsB = machineEvents(s, machineB);
     const workspace = makeGitWorkspace();
-    const dispatched = await dispatchWorker(s, machineA, workspace);
+    const projectId = 'gate3-github-project';
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        name: 'gate3-github-project',
+        teamId: s.team.id,
+        repoKind: 'github',
+        githubRepo: 'acme/export',
+      })
+      .run();
+    const dispatched = await dispatchWorker(s, machineA, workspace, projectId);
     const sessionId = dispatched.workerSessionId;
-    await parkRateLimited(s, tokenA, sessionId);
+    await parkRateLimited(
+      s,
+      tokenA,
+      sessionId,
+      gitReceiptStreamPayload({
+        branch: `cairn/task-${sessionId}`,
+        headSha: '17908e078e5b346382514d0a27391262df8897a3',
+        ahead: 1,
+        files: ['out/report.csv'],
+        pushed: true,
+        reason: null,
+      }),
+    );
 
     const response = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
       method: 'POST',
@@ -595,7 +626,11 @@ describe('Gate 3: workspace handoff', () => {
     expect(handoffDispatches(eventsA, sessionId)).toHaveLength(0);
     const dispatches = handoffDispatches(eventsB, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect(dispatches[0]).toMatchObject({
+      sessionId,
+      runEpoch: 2,
+      workspace: { repoKind: 'github', cloneUrl: 'https://github.com/acme/export.git' },
+    });
     expect('cwd' in (dispatches[0] ?? {})).toBe(false);
 
     // The resumed epoch streams back from the new runner.

@@ -1,8 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const AUTHORIZE = '/app/machines/authorize';
-const POLL = '**/api/machine/enroll/poll';
-const TAILSCALE = '**/api/remote/tailscale';
+const POLL = '{http,https}://*/api/machine/enroll/poll';
+const TAILSCALE = '{http,https}://*/api/remote/tailscale';
 const TAILSCALE_URL = 'https://studio-mac.tail4c2a.ts.net';
 
 async function pollSays(page: Page, body: Record<string, unknown>): Promise<void> {
@@ -62,7 +62,7 @@ test('before the first poll answers, confirm is disabled and says it is connecti
 
 test('a failed confirm says what to do in a sentence and keeps the server text out of it', async ({ page }) => {
   await pollSays(page, { status: 'pending' });
-  await page.route('**/api/machine/enroll/confirm', (route) =>
+  await page.route('{http,https}://*/api/machine/enroll/confirm', (route) =>
     route.fulfill({ status: 403, json: { error: 'enrollment team mismatch' } }),
   );
   await page.goto(`${AUTHORIZE}?enroll=e2e-enroll`);
@@ -80,7 +80,7 @@ test('a confirm that lost a race to another tab shows the authorized face, and a
 }) => {
   await pollSays(page, { status: 'pending' });
   let status = 409;
-  await page.route('**/api/machine/enroll/confirm', (route) =>
+  await page.route('{http,https}://*/api/machine/enroll/confirm', (route) =>
     route.fulfill({ status, json: { error: 'x' } }),
   );
   await page.goto(`${AUTHORIZE}?enroll=e2e-enroll`);
@@ -146,7 +146,7 @@ test('pending with a name → name row, self-report warning, done copy names the
         : { status: 'pending', name: 'omarchy' },
     }),
   );
-  await page.route('**/api/machine/enroll/confirm', (route) => {
+  await page.route('{http,https}://*/api/machine/enroll/confirm', (route) => {
     authorized = true;
     return route.fulfill({
       status: 200,

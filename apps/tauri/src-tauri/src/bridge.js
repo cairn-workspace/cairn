@@ -538,7 +538,7 @@
     },
     host: {
       status: () => invoke('host_status'),
-      addRemote: ({ name, url }) => invoke('host_add_remote', { name, url }),
+      addRemote: (input) => invoke('host_add_remote', { url: input?.url ?? '' }),
       removeRemote: (id) => invoke('host_remove_remote', { id }),
       pairRemote: ({ origin, code, environmentId, name }) =>
         invoke('host_pair_remote', { origin, code, environmentId: environmentId ?? null, name }),

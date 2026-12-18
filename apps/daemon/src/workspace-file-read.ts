@@ -90,6 +90,7 @@ export interface WorkspaceFileService {
   supported(): boolean;
   probe(): Promise<boolean>;
   bind(root: string): string | null;
+  rootOf(instance: string): string | null;
   read(instance: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileResult>;
   openRaw(
     instance: string,
@@ -491,6 +492,20 @@ export function createWorkspaceFileService(
         );
         return null;
       }
+    },
+
+    rootOf(instance) {
+      let payload: InstancePayload | null;
+      try {
+        payload = open(instance);
+      } catch {
+        return null;
+      }
+      if (payload === null || holdsKey(payload.root)) return null;
+      const opened = openRoot(payload.root);
+      if (opened.kind !== 'ok') return null;
+      closeSync(opened.fd);
+      return sameIdentity(opened.identity, payload.identity) ? payload.root : null;
     },
 
     async read(instance, path, signal) {

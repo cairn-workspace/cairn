@@ -304,6 +304,38 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     .filter((r): r is ScheduleRecord => r !== null);
 }
 
+function scheduleProjectId(
+  db: Db,
+  row: Pick<ScheduleRow, 'projectId' | 'todoId' | 'chiefThreadId'>,
+): string | null {
+  if (row.projectId !== null) return row.projectId;
+  if (row.todoId !== null) {
+    return (
+      db.select({ projectId: todo.projectId }).from(todo).where(eq(todo.id, row.todoId)).get()
+        ?.projectId ?? null
+    );
+  }
+  if (row.chiefThreadId !== null) {
+    return (
+      db
+        .select({ projectId: chiefThread.projectId })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, row.chiefThreadId))
+        .get()?.projectId ?? null
+    );
+  }
+  return null;
+}
+
+export function assertScheduleProjectWritable(
+  db: Db,
+  teamId: string,
+  row: Pick<ScheduleRow, 'projectId' | 'todoId' | 'chiefThreadId'>,
+): void {
+  const projectId = scheduleProjectId(db, row);
+  if (projectId !== null) assertProjectWritable(db, teamId, projectId);
+}
+
 export function assertScheduleTargetActive(
   db: Db,
   teamId: string,
@@ -325,7 +357,7 @@ export function assertScheduleTargetActive(
       throw new HttpError(409, 'This schedule belongs to an archived thread');
     }
   }
-  if (target.projectId !== null) assertProjectWritable(db, teamId, target.projectId);
+  assertScheduleProjectWritable(db, teamId, target);
 }
 
 export function createSchedule(
@@ -572,6 +604,7 @@ export function deleteSchedule(
 ): boolean {
   const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (!row || row.teamId !== teamId) return false;
+  assertScheduleProjectWritable(deps.db, teamId, row);
   deps.db.delete(schedule).where(eq(schedule.id, id)).run();
   notifyScheduleClock(deps.db, deps);
   return true;
@@ -622,8 +655,8 @@ export function setScheduleEnabled(
   if (!row || row.teamId !== teamId) return null;
   if (body.enabled) {
     assertScheduleTargetActive(deps.db, teamId, row);
-  } else if (row.projectId !== null) {
-    assertProjectWritable(deps.db, teamId, row.projectId);
+  } else {
+    assertScheduleProjectWritable(deps.db, teamId, row);
   }
   if (row.enabled !== body.enabled) {
     if (body.enabled) {

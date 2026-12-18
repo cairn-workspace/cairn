@@ -85,6 +85,21 @@ export function acpThoughtLevels(values: Iterable<string>): ThinkingLevel[] {
   return THINKING_LEVELS.filter((level) => offered.has(level === 'off' ? ACP_OFF : level));
 }
 
+// Vendors report the "off" level as ACP `none` alongside canonical names. Keep
+// the vendor's first-occurrence order (the selector renders levels in this
+// order) while normalizing aliases; unknown names are dropped.
+export function normalizeThinkingLevels(values: Iterable<string>): ThinkingLevel[] {
+  const out: ThinkingLevel[] = [];
+  const seen = new Set<ThinkingLevel>();
+  for (const value of values) {
+    const level = acpThoughtLevel(value);
+    if (level === undefined || seen.has(level)) continue;
+    seen.add(level);
+    out.push(level);
+  }
+  return out;
+}
+
 export function distinctThinkingLevels(
   supported: readonly ThinkingLevel[],
   sentAs: Partial<Record<ThinkingLevel, string | null>>,

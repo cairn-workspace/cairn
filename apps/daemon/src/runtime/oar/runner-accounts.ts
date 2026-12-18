@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import {
-  chmodSync,
+  type Dirent,
   existsSync,
   lstatSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -17,11 +19,13 @@ import type {
   Runtime,
 } from '@botiverse/oar';
 import {
+  type AccountEnvOptions,
   accountDirFor,
   accountEnvFor,
   accountProbeEnvFor,
   claudeRuntime,
   createAntigravityOwnStore,
+  defaultRuntimeProbeTimeoutMs,
   ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
@@ -36,7 +40,6 @@ import {
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
-  accountVendorScope,
   everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
@@ -51,6 +54,7 @@ import {
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
 } from '@cairn/shared';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
@@ -91,6 +95,7 @@ interface PersistedAccountsFile {
 
 export interface RunnerAccountsManagerOptions {
   readonly home: string;
+  readonly hostHome?: string;
   readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
   readonly probeOpencodeAuth?: (
     installation: AvailableInstallation,
@@ -99,12 +104,22 @@ export interface RunnerAccountsManagerOptions {
   readonly disableHostProbes?: boolean;
   readonly probeTimeoutMs?: number;
   readonly usageProbeTimeoutMs?: number;
+  readonly platform?: NodeJS.Platform;
   readonly now?: () => number;
   readonly onChange?: () => void;
 }
 
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
 const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
+
+function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
+  return (
+    inst !== null &&
+    inst !== undefined &&
+    typeof inst === 'object' &&
+    'kind' in inst &&
+    inst.kind === 'available'
+  );
+}
 
 interface ProbedUsageRecord {
   readonly fingerprint: string;
@@ -158,10 +173,10 @@ function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
 
 function writeJsonAtomic0600(filePath: string, value: unknown): void {
   ensureDir0700(join(filePath, '..'));
-  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`;
   writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   try {
-    chmodSync(tmpPath, 0o600);
+    chmodPosixSync(tmpPath, 0o600);
   } catch {
     // Best-effort.
   }
@@ -292,6 +307,25 @@ function isHostLogin(
 
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+function unlinkSymlinksInsideDir(rootDir: string): void {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const fullPath = join(rootDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      try {
+        unlinkSync(fullPath);
+      } catch {}
+    } else if (entry.isDirectory()) {
+      unlinkSymlinksInsideDir(fullPath);
+    }
+  }
+}
+
 export function removeAccountDirInsideStore(
   home: string,
   vendor: RunnerAccountVendor,
@@ -312,7 +346,10 @@ export function removeAccountDirInsideStore(
   } catch {
     return false;
   }
-  if (realDir === realRoot || !realDir.startsWith(`${realRoot}${sep}`)) return false;
+  const rootCmp = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
+  const dirCmp = process.platform === 'win32' ? realDir.toLowerCase() : realDir;
+  if (dirCmp === rootCmp || !dirCmp.startsWith(`${rootCmp}${sep}`)) return false;
+  unlinkSymlinksInsideDir(realDir);
   try {
     rmSync(realDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   } catch {
@@ -377,11 +414,36 @@ export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVe
 function stripEnvKeys(
   env: Readonly<Record<string, string | undefined>>,
   keys: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const out: Record<string, string> = {};
+  if (platform === 'win32') {
+    const upperToCanonical = new Map<string, string>();
+    for (const key of keys) {
+      upperToCanonical.set(key.toUpperCase(), key);
+    }
+    const matchedCanonical = new Set<string>();
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) continue;
+      const canonical = upperToCanonical.get(key.toUpperCase());
+      if (canonical !== undefined) {
+        matchedCanonical.add(canonical);
+        continue;
+      }
+      out[key] = value;
+    }
+    for (const canonical of matchedCanonical) {
+      out[canonical] = '';
+    }
+    return out;
+  }
   const stripped = new Set<string>(keys);
   for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || stripped.has(key)) continue;
+    if (value === undefined) continue;
+    if (stripped.has(key)) {
+      out[key] = '';
+      continue;
+    }
     out[key] = value;
   }
   return out;
@@ -390,9 +452,10 @@ function stripEnvKeys(
 function baseVendorProbeEnv(
   vendor: RunnerAccountVendor,
   env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-  if (vendor === 'claude') return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS);
-  if (vendor === 'codebuddy') return stripEnvKeys(env, CODEBUDDY_STRIPPED_ENV_KEYS);
+  if (vendor === 'claude') return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS, platform);
+  if (vendor === 'codebuddy') return stripEnvKeys(env, CODEBUDDY_STRIPPED_ENV_KEYS, platform);
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) out[key] = value;
@@ -416,6 +479,7 @@ interface ActiveLoginEntry {
 
 export class RunnerAccountsManager {
   private readonly home: string;
+  private readonly hostHome: string | undefined;
   private readonly statePath: string;
   private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   private readonly probeOpencodeAuth: (
@@ -423,6 +487,7 @@ export class RunnerAccountsManager {
     env: Record<string, string>,
   ) => Promise<OpencodeAuthProbeResult>;
   private readonly disableHostProbes: boolean;
+  private readonly platform: NodeJS.Platform;
   private readonly probeTimeoutMs: number;
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
@@ -437,9 +502,11 @@ export class RunnerAccountsManager {
 
   constructor(options: RunnerAccountsManagerOptions) {
     this.home = options.home;
+    this.hostHome = options.hostHome;
     this.statePath = join(options.home, 'accounts', 'state.json');
     this.disableHostProbes = options.disableHostProbes === true;
-    this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    this.platform = options.platform ?? process.platform;
+    this.probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs(this.platform);
     this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
     this.onChange = options.onChange;
@@ -516,8 +583,10 @@ export class RunnerAccountsManager {
       }
       return existing;
     }
+    const envOptions = this.accountEnvOptions();
     ensureDir0700(accountDirFor(this.home, vendor, accountId));
-    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId);
+    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId, envOptions);
+    accountEnvFor(this.home, vendor, accountId, envOptions);
     const meta: StoredAccountMeta = {
       id: accountId,
       label: label?.trim() || accountId,
@@ -686,21 +755,25 @@ export class RunnerAccountsManager {
     const launch = this.resolveLaunchEnv(vendor);
     if (launch === null) return undefined;
     return {
-      ...baseVendorProbeEnv(vendor, process.env),
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
       ...this.accountProbeEnv(vendor, launch.accountId),
     };
+  }
+
+  private accountEnvOptions(): AccountEnvOptions | undefined {
+    return this.hostHome !== undefined ? { hostHome: this.hostHome } : undefined;
   }
 
   private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountEnvFor(this.home, vendor, accountId);
+      : accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
   }
 
   private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountProbeEnvFor(this.home, vendor, accountId);
+      : accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
   }
 
   async probeAccount(
@@ -717,50 +790,45 @@ export class RunnerAccountsManager {
     const runtime = this.runtimes[vendor];
     const extraEnv = this.accountProbeEnv(vendor, meta.id);
     const probeEnv: Record<string, string> = {
-      ...baseVendorProbeEnv(vendor, process.env),
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
       ...extraEnv,
     };
 
+    const installFn = runtime.installation;
     let inst = this.disableHostProbes ? null : installation;
-    if (
-      !this.disableHostProbes &&
-      inst === undefined &&
-      typeof runtime.installation === 'function'
-    ) {
+    if (!this.disableHostProbes && inst === undefined && typeof installFn === 'function') {
       inst = await withTimeout(
         singleFlightRuntimeProbe(runtime, 'installation', () =>
-          (runtime.installation as unknown as () => Promise<unknown>)(),
+          installFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
         ),
         this.probeTimeoutMs,
         null,
       );
     }
 
-    const instAvailable =
-      inst !== null &&
-      inst !== undefined &&
-      typeof inst === 'object' &&
-      'kind' in inst &&
-      (inst as { kind?: unknown }).kind === 'available';
+    const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
+    const instAvailable = availableInst !== null;
+    const authStatusFn = runtime.authStatus;
+
+    const authBudgetMs =
+      typeof runtime.accountUsage === 'function' ? this.usageProbeTimeoutMs : this.probeTimeoutMs;
 
     const authPromise =
       prefetchedAuth !== undefined
         ? Promise.resolve(prefetchedAuth)
-        : instAvailable && typeof runtime.authStatus === 'function'
+        : availableInst !== null && typeof authStatusFn === 'function'
           ? withTimeout(
               singleFlightRuntimeProbe(
                 runtime,
                 'authStatus',
                 () =>
-                  (
-                    runtime.authStatus as unknown as (
-                      installation: unknown,
-                      opts?: { env?: Record<string, string> },
-                    ) => Promise<unknown>
-                  )(inst, { env: probeEnv }),
+                  authStatusFn.call(runtime, availableInst, {
+                    env: probeEnv,
+                    timeoutMs: authBudgetMs,
+                  }),
                 { scopeKey: `account:${meta.id}` },
               ),
-              this.probeTimeoutMs,
+              authBudgetMs,
               null,
             ).then((res) => {
               if (vendor !== 'devin' || res !== null) return res;
@@ -958,12 +1026,16 @@ export class RunnerAccountsManager {
     }
 
     const listModelsFn = runtime.listModels;
-    if (state === 'signed-in' && instAvailable && typeof listModelsFn === 'function') {
+    if (state === 'signed-in' && availableInst !== null && typeof listModelsFn === 'function') {
       const modelsRaw = await withTimeout(
         singleFlightRuntimeProbe(
           runtime,
           'listModels',
-          () => Reflect.apply(listModelsFn, runtime, [inst, { env: probeEnv }]) as Promise<unknown>,
+          () =>
+            listModelsFn.call(runtime, availableInst, {
+              env: probeEnv,
+              timeoutMs: this.probeTimeoutMs,
+            }),
           { scopeKey: `account:${meta.id}` },
         ).catch(() => ({ kind: 'error' as const })),
         this.probeTimeoutMs,
@@ -979,7 +1051,8 @@ export class RunnerAccountsManager {
           } else if (
             res.kind === 'error' ||
             res.kind === 'auth_required' ||
-            res.kind === 'unauthorized'
+            res.kind === 'unauthorized' ||
+            res.kind === 'unauthenticated'
           ) {
             state = 'signed-out';
           }
@@ -1098,19 +1171,6 @@ export class RunnerAccountsManager {
 
     const existingId = opts.accountId?.trim();
     const isFresh = existingId === undefined || existingId === '';
-    if (
-      isFresh &&
-      accountVendorScope(vendor) === 'single_account' &&
-      this.vendors[vendor].order.length > 0
-    ) {
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `${ACCOUNT_VENDOR_NAMES[vendor]} enforces single_account scope per machine; re-authenticate or remove the existing account first.`,
-      });
-      return;
-    }
     if (!isFresh && this.vendors[vendor].accounts[existingId] === undefined) {
       await emit({
         loginId,
@@ -1157,7 +1217,9 @@ export class RunnerAccountsManager {
       }
     }
 
-    if (isFresh && vendor === 'antigravity') createAntigravityOwnStore(this.home, targetAccountId);
+    if (isFresh && vendor === 'antigravity') {
+      createAntigravityOwnStore(this.home, targetAccountId, this.accountEnvOptions());
+    }
     await emit({ loginId, vendor, state: 'starting' });
 
     const runtime = this.runtimes[vendor];
@@ -1172,21 +1234,17 @@ export class RunnerAccountsManager {
       return;
     }
 
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    const startInstallFn = runtime.installation;
     const inst =
-      typeof runtime.installation === 'function'
+      typeof startInstallFn === 'function'
         ? await withTimeout(
-            (runtime.installation as unknown as () => Promise<unknown>)(),
+            startInstallFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
             this.probeTimeoutMs,
             null,
           )
         : null;
-    if (
-      inst === null ||
-      inst === undefined ||
-      typeof inst !== 'object' ||
-      !('kind' in inst) ||
-      (inst as { kind?: unknown }).kind !== 'available'
-    ) {
+    if (!isAvailableInstallationSnapshot(inst)) {
       cleanupFreshDir();
       await emit({
         loginId,
@@ -1199,7 +1257,7 @@ export class RunnerAccountsManager {
 
     const extraEnv = this.accountProbeEnv(vendor, targetAccountId);
     const loginEnv: Record<string, string> = {
-      ...baseVendorProbeEnv(vendor, process.env),
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
       ...extraEnv,
     };
 
@@ -1402,46 +1460,41 @@ export class RunnerAccountsManager {
     installation?: unknown,
   ): Promise<{ loggedIn: boolean; identity?: string; authRaw?: unknown }> {
     if (this.disableHostProbes) return { loggedIn: false };
-    ensureStandardCliPathsInEnv();
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
     const runtime = this.runtimes[vendor];
-    const probeEnv: Record<string, string> = baseVendorProbeEnv(vendor, process.env);
+    const probeEnv: Record<string, string> = baseVendorProbeEnv(vendor, process.env, this.platform);
 
+    const installFn = runtime.installation;
     let inst = installation;
-    if (inst === undefined && typeof runtime.installation === 'function') {
+    if (inst === undefined && typeof installFn === 'function') {
       inst = await withTimeout(
         singleFlightRuntimeProbe(runtime, 'installation', () =>
-          (runtime.installation as unknown as () => Promise<unknown>)(),
+          installFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
         ),
         this.probeTimeoutMs,
         null,
       );
     }
-    const instAvailable =
-      inst !== null &&
-      inst !== undefined &&
-      typeof inst === 'object' &&
-      'kind' in inst &&
-      (inst as { kind?: unknown }).kind === 'available';
+    const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
+    const authStatusFn = runtime.authStatus;
 
-    const authRaw =
-      instAvailable && typeof runtime.authStatus === 'function'
+    const authRaw: unknown =
+      availableInst !== null && typeof authStatusFn === 'function'
         ? await withTimeout(
             singleFlightRuntimeProbe(runtime, 'authStatus', () =>
-              (
-                runtime.authStatus as unknown as (
-                  installation: unknown,
-                  opts?: { env?: Record<string, string> },
-                ) => Promise<unknown>
-              )(inst, { env: probeEnv }),
+              authStatusFn.call(runtime, availableInst, {
+                env: probeEnv,
+                timeoutMs: this.probeTimeoutMs,
+              }),
             ),
             this.probeTimeoutMs,
             null,
           )
         : vendor === 'devin'
           ? probeDevinLocalAuth(probeEnv)
-          : instAvailable && vendor === 'opencode'
+          : availableInst !== null && vendor === 'opencode'
             ? await withTimeout(
-                this.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
+                this.probeOpencodeAuth(availableInst, probeEnv),
                 this.probeTimeoutMs,
                 null,
               )
@@ -1451,9 +1504,9 @@ export class RunnerAccountsManager {
       authRaw &&
       typeof authRaw === 'object' &&
       'kind' in authRaw &&
-      authRaw.kind === 'ok' &&
+      (authRaw as { kind?: unknown }).kind === 'ok' &&
       'value' in authRaw
-        ? authRaw.value
+        ? (authRaw as { value?: unknown }).value
         : authRaw;
 
     const loggedIn =
@@ -1469,14 +1522,10 @@ export class RunnerAccountsManager {
 
     const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
     let identity = authAccount?.email?.trim() || authAccount?.displayName?.trim() || undefined;
-    if (identity === undefined && instAvailable && typeof runtime.accountUsage === 'function') {
+    const accountUsageFn = runtime.accountUsage;
+    if (identity === undefined && availableInst !== null && typeof accountUsageFn === 'function') {
       const usageRaw = await withTimeout(
-        (
-          runtime.accountUsage as unknown as (
-            installation: unknown,
-            opts?: { env?: Record<string, string> },
-          ) => Promise<unknown>
-        )(inst, { env: probeEnv }),
+        accountUsageFn.call(runtime, availableInst, { env: probeEnv }),
         this.probeTimeoutMs,
         null,
       );
@@ -1521,15 +1570,18 @@ export class RunnerAccountsManager {
   }
 
   async snapshot(): Promise<MachineAccountsCapabilities> {
-    if (!this.disableHostProbes) ensureStandardCliPathsInEnv();
+    if (!this.disableHostProbes) {
+      ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    }
     const vendorEntries = await Promise.all(
       RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
         const runtime = this.runtimes[vendor];
+        const installFn = runtime.installation;
         const inst =
-          !this.disableHostProbes && typeof runtime.installation === 'function'
+          !this.disableHostProbes && typeof installFn === 'function'
             ? await withTimeout(
                 singleFlightRuntimeProbe(runtime, 'installation', () =>
-                  (runtime.installation as unknown as () => Promise<unknown>)(),
+                  installFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
                 ),
                 this.probeTimeoutMs,
                 null,
@@ -1574,7 +1626,6 @@ export class RunnerAccountsManager {
           {
             activeAccountId,
             accounts: entries,
-            scope: accountVendorScope(vendor),
           },
         ] as const;
       }),

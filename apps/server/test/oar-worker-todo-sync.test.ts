@@ -180,6 +180,80 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain('整个任务交回');
   });
 
+  test.each([
+    [
+      'one line',
+      'HAND_BACK: 超出职责范围 HAND_BACK_FOLLOW_UP: 在 billing 加导出 HAND_BACK_SCOPE: whole',
+    ],
+    [
+      'several lines',
+      'HAND_BACK: 超出职责范围\nHAND_BACK_FOLLOW_UP: 在 billing 加导出\nHAND_BACK_SCOPE: whole',
+    ],
+  ])(
+    'a whole hand-back written on %s settles failed and the wake never carries the protocol text',
+    async (_shape, text) => {
+      const s = bootServer({ authToken: `owner-token-hand-back-${_shape.replace(' ', '-')}` });
+      disposables.push(() => s.dispose());
+      seedCoordinatorThread(s);
+      const machineId = insertMachine(s, { name: 'sync-hand-back-shape' });
+      const token = machineToken(s, machineId);
+      const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+      disposables.push(release);
+      const task = await dispatchTask(s, machineId, 'Fix the login check');
+      await appendRecords(s, token, task.workerSessionId, [
+        { oarSeq: 0, at: 1, kind: 'assistant', payload: { text } },
+      ]);
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+
+      expect(s.db.select().from(todoTable).all()[0]?.phase).toBe('failed');
+      const [prompt] = wakePrompts(s);
+      expect(prompt).toContain('worker 交回：超出职责范围');
+      expect(prompt).toContain('followUp: 在 billing 加导出');
+      expect(prompt).not.toMatch(/HAND_BACK(?:_FOLLOW_UP|_SCOPE)?\s*:/);
+    },
+  );
+
+  test.each([
+    [
+      'one line',
+      'HAND_BACK: CSV belongs to billing HAND_BACK_FOLLOW_UP: add CSV export HAND_BACK_SCOPE: part',
+    ],
+    [
+      'several lines',
+      'HAND_BACK: CSV belongs to billing\nHAND_BACK_FOLLOW_UP: add CSV export\nHAND_BACK_SCOPE: part',
+    ],
+  ])(
+    'a part hand-back on %s keeps the worker words and drops the protocol text from the wake',
+    async (_shape, handBackText) => {
+      const s = bootServer({ authToken: `owner-token-hand-back-part-${_shape.replace(' ', '-')}` });
+      disposables.push(() => s.dispose());
+      seedCoordinatorThread(s);
+      const machineId = insertMachine(s, {
+        name: `sync-hand-back-part-${_shape.replace(' ', '-')}`,
+      });
+      const token = machineToken(s, machineId);
+      const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+      disposables.push(release);
+      const task = await dispatchTask(s, machineId, 'Fix the login check');
+      await appendRecords(s, token, task.workerSessionId, [
+        {
+          oarSeq: 0,
+          at: 1,
+          kind: 'assistant',
+          payload: {
+            text: `Login fixed.
+${handBackText}`,
+          },
+        },
+      ]);
+      expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+      const [prompt] = wakePrompts(s);
+      expect(prompt).toContain('Login fixed.');
+      expect(prompt).toContain('followUp: add CSV export');
+      expect(prompt).not.toMatch(/HAND_BACK(?:_FOLLOW_UP|_SCOPE)?\s*:/);
+    },
+  );
+
   test('a completed worker with unmerged git changes moves its todo to waiting_merge and wakes the Coordinator with the result text', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());

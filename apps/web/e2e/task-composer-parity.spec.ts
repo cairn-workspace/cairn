@@ -251,7 +251,7 @@ test('at desktop width a task composer offers the Coordinator composer controls 
   page,
 }) => {
   const server = await mount(page);
-  await openTask(page);
+  await page.goto('/app');
   const coordinator = await controlsOf(page, coordinatorBlock(page));
   expect(coordinator).toEqual({
     plus: 1,
@@ -260,6 +260,7 @@ test('at desktop width a task composer offers the Coordinator composer controls 
     stop: 0,
     menu: { rows: ['添加附件'], disabled: [], meter: false },
   });
+  await openTask(page);
   expect(await controlsOf(page, taskBlock(page))).toEqual({
     ...coordinator,
     send: 0,

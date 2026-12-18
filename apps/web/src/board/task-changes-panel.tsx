@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -145,6 +146,12 @@ interface ResolvedFileItem {
   hunks: readonly ChangesDiffHunk[];
 }
 
+function receiptOf(view: TaskShipView) {
+  return view.state === 'ready' || view.state === 'shipping' || view.state === 'stuck'
+    ? view.receipt
+    : null;
+}
+
 function resolvePanelFiles(
   view: TaskShipView,
   diffFixture?: ChangesDiffFixture | null,
@@ -157,7 +164,15 @@ function resolvePanelFiles(
     }
   }
 
-  const receipt = view.state === 'ready' || view.state === 'shipping' ? view.receipt : null;
+  const receipt = receiptOf(view);
+  if (view.state === 'stuck' && receipt === null) {
+    return view.conflictFiles.map((path) => ({
+      path,
+      additions: null,
+      deletions: null,
+      hunks: [],
+    }));
+  }
   const receiptDiffs = extractReceiptDiffs(receipt);
   const receiptDiffByPath = new Map<string, ChangesFileDiff>();
   for (const item of receiptDiffs) {
@@ -216,15 +231,16 @@ function summarizeStatus(view: TaskShipView, fileCount: number, t: TFunc): strin
       return fileCount > 0
         ? t('{count} 个改动文件 · 未能合并', { count: fileCount })
         : t('未能合并');
+    case 'stuck':
+      return t('接不上最新主干');
   }
 }
 
 export function TaskChangesToggle({ view, open, onToggle }: TaskChangesToggleProps) {
   const { t } = useI18n();
-  const fileCount =
-    view.state === 'ready' || view.state === 'shipping' ? (view.receipt?.files.length ?? 0) : 0;
+  const fileCount = receiptOf(view)?.files.length ?? 0;
   const dotClass =
-    view.state === 'failed'
+    view.state === 'failed' || view.state === 'stuck'
       ? 'bg-destructive'
       : view.state === 'shipping'
         ? 'bg-running animate-pulse'
@@ -302,7 +318,10 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
   const statusText = summarizeStatus(view, files.length, t);
   const isShipping = view.state === 'shipping' || shipPending;
   const canShip = view.state === 'ready' || view.state === 'failed' || view.state === 'shipping';
-  const receipt = view.state === 'ready' || view.state === 'shipping' ? view.receipt : null;
+  const receipt = receiptOf(view);
+  const conflictPaths = new Set(
+    view.state === 'stuck' || view.state === 'ready' ? (view.conflictFiles ?? []) : [],
+  );
   const branch =
     receipt && typeof receipt.branch === 'string' && receipt.branch.trim() !== ''
       ? receipt.branch.trim()
@@ -372,7 +391,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
             <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-(--diff-add-fg)" />
           ) : view.state === 'pull-request' ? (
             <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
-          ) : view.state === 'failed' ? (
+          ) : view.state === 'failed' || view.state === 'stuck' ? (
             <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
           ) : isShipping ? (
             <RingSpinner className="size-3.5 shrink-0" />
@@ -454,7 +473,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
       ) : null}
 
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-        {view.state === 'failed' && view.reason ? (
+        {(view.state === 'failed' || view.state === 'stuck') && view.reason ? (
           <div
             data-testid="task-changes-reason"
             className="m-3 flex items-start gap-2 rounded-(--radius-control) bg-secondary/60 px-3 py-2 text-caption text-foreground"
@@ -462,7 +481,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
             <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
             <div className="min-w-0">
               <p className="m-0 break-words leading-relaxed">{view.reason}</p>
-              {view.detail ? (
+              {view.state === 'failed' && view.detail ? (
                 <p
                   data-testid="task-changes-detail"
                   title={view.detail}
@@ -542,6 +561,15 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
                         </TooltipTrigger>
                         <TooltipContent side="left">{file.path}</TooltipContent>
                       </Tooltip>
+                      {conflictPaths.has(file.path) ? (
+                        <Badge
+                          variant={view.state === 'stuck' ? 'destructive' : 'secondary'}
+                          data-testid="task-changes-file-conflict"
+                          className="shrink-0"
+                        >
+                          {t('冲突')}
+                        </Badge>
+                      ) : null}
                     </div>
 
                     {file.additions !== null || file.deletions !== null ? (

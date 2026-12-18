@@ -3729,6 +3729,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           ],
           "type": "object",
         },
+        "taskTitle": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string",
+        },
         "type": {
           "const": "oar.worker",
           "type": "string",
@@ -4196,6 +4201,76 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "requestId",
         "path",
         "workspace",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "baseBranch": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^(?!-)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
+          "type": "string",
+        },
+        "requestId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "source": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "origin",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "local",
+                  "type": "string",
+                },
+                "path": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+                "path",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        "type": {
+          "const": "workspace.test_merge",
+          "type": "string",
+        },
+        "workspace": {
+          "maxLength": 8192,
+          "minLength": 32,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "workspace",
+        "baseBranch",
+        "source",
       ],
       "type": "object",
     },
@@ -5087,6 +5162,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "enum": [
             "gemini",
             "3p",
+            "free",
           ],
           "type": "string",
         },
@@ -10813,6 +10889,82 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "null",
               ],
             },
+            "mergeConflict": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "const": "handing_back",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "items": {
+                            "maxLength": 512,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "maxItems": 200,
+                          "type": "array",
+                        },
+                        "state": {
+                          "const": "conflict",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                        "files",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "items": {
+                            "maxLength": 512,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "maxItems": 200,
+                          "type": "array",
+                        },
+                        "reason": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "state": {
+                          "const": "stuck",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                        "files",
+                        "reason",
+                      ],
+                      "type": "object",
+                    },
+                  ],
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "missingCommand": {
               "type": [
                 "string",
@@ -14109,6 +14261,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "todo_transition",
   "github_label",
   "todo_github_label",
+  "todo_run",
   "build",
   "message",
   "plan",
@@ -14818,6 +14971,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "DELETE",
     "note": "explicitly closes a manual shell PTY session and tears down its process tree",
     "path": "/api/machines/{id}/pty/{sessionKey}",
+  },
+  {
+    "method": "GET",
+    "note": "runners a worker stopped on its quota can continue on: online, passing the worker dispatch check for its runtime and model, and reachable by its pushed work -> {targets: [{machineId, name}]}",
+    "path": "/api/oar/sessions/{id}/handoff-targets",
   },
   {
     "method": "POST",
@@ -15685,6 +15843,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "acceptsAutoDispatch": {
+      "type": "boolean",
+    },
     "capabilities": {
       "anyOf": [
         {
@@ -15724,6 +15885,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -15913,13 +16090,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -15959,6 +16129,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -16148,13 +16334,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16194,6 +16373,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -16383,13 +16578,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16429,6 +16617,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -16618,13 +16822,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16664,6 +16861,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -16853,13 +17066,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16899,6 +17105,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -17088,13 +17310,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -17134,6 +17349,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -17323,13 +17554,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -17369,6 +17593,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 },
                                 "type": "object",
                               },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
                               "gemini": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -17558,13 +17798,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -20885,6 +21118,82 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "type": [
         "string",
         "null",
+      ],
+    },
+    "mergeConflict": {
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "handing_back",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "files": {
+                  "items": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 200,
+                  "type": "array",
+                },
+                "state": {
+                  "const": "conflict",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+                "files",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "files": {
+                  "items": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 200,
+                  "type": "array",
+                },
+                "reason": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "state": {
+                  "const": "stuck",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+                "files",
+                "reason",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        {
+          "type": "null",
+        },
       ],
     },
     "missingCommand": {

@@ -14,12 +14,12 @@ const TEAM = { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarSty
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
 
 async function stubLiveBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
 }
 
 test('fixture mode shows the `示例数据` chip naming the scenario, site-wide (#1037)', async ({

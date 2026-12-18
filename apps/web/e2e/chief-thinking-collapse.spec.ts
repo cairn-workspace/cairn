@@ -69,7 +69,7 @@ async function setupMock(page: Page, messages: unknown[]) {
   await page.route('**/cdn.example/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: PX_1 }),
   );
-  await page.route('**/api/**', async (route) => {
+  await page.route('{http,https}://*/api/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     const json = (data: unknown) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });

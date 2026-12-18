@@ -10,20 +10,20 @@ const DRAFT_KEY = 'cairn.chief-draft';
 const DRAFT = '帮我看看这个项目的进展 — reload 后逐字还在 (#1056)';
 
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route(`**/api/teams/${TEAM_ID}/notifications`, (route) =>
+  await page.route('{http,https}://*/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/notifications`, (route) =>
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: [] });
   });
-  await page.route(`**/api/teams/${TEAM_ID}/chief`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief`, (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({
       json: {
@@ -57,7 +57,7 @@ async function stubServerDraft(page: Page, seed?: string): Promise<ServerDraft> 
     updatedAt: seed === undefined ? null : 1,
     puts: [],
   };
-  await page.route(`**/api/teams/${TEAM_ID}/drafts/chief`, async (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/drafts/chief`, async (route, request) => {
     if (request.method() === 'PUT') {
       const body = request.postDataJSON() as { content: string };
       store.puts.push(body.content);
@@ -112,7 +112,7 @@ test('live face: an accepted send clears the persisted draft (no resurrection)',
 }) => {
   const { input } = await openChiefComposer(page);
   let posts = 0;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
     return route.fulfill({
@@ -140,7 +140,7 @@ test('live face: a rejected send moves out of the box into the thread and stays 
   page,
 }) => {
   const { input } = await openChiefComposer(page);
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'upstream refused' } });
   });
@@ -229,7 +229,7 @@ test('live face: an accepted send clears the server draft, also when it lands on
   const { input, store } = await openChiefComposer(page, {});
   if (store === null) throw new Error('server stub missing');
   let accept = false;
-  await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
+  await page.route(`{http,https}://*/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     if (!accept) return route.fulfill({ status: 500, json: { error: 'upstream refused' } });
     return route.fulfill({

@@ -524,7 +524,10 @@ export function endChiefStepAsStopped(
   // Signal after the stop row is committed: a running turn answers the signal by
   // reading `fetchStop`, which looks for this row.
   signalCoordinator(threadId, 'stop');
-  cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, { includeParked: true });
+  cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, {
+    includeParked: true,
+    cancelKind: 'turn_ended',
+  });
   runAfterCommit(deps, 'imTurnFinished', () =>
     imTurnFinished({ ...head, status: 'stopped' }, deps.db),
   );

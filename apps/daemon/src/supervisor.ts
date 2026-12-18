@@ -4,6 +4,7 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sleep } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -97,7 +98,7 @@ export async function startRunner(
   ensurePrivateDir(paths.home);
   const envChanged = writeServiceEnv(opts.home, host.env, opts.apiKey);
   const cliPath = opts.cliPath ?? process.argv[1] ?? '';
-  const command = [process.execPath, ...nodeCliArgv(cliPath, ['supervise', ...opts.runnerArgv])];
+  const command = [nodeExecPath(), ...nodeCliArgv(cliPath, ['supervise', ...opts.runnerArgv])];
   const daemon = loadDaemonJson(paths);
   const runningPid = daemon && isAlive(daemon.pid) ? daemon.pid : null;
   const manager = serviceManagerFor(host.platform);
@@ -134,7 +135,7 @@ export async function startRunner(
     await stopSupervisor(opts.home);
   }
   const logFd = openSync(paths.daemonLog, 'a');
-  const child = spawn(command[0] ?? process.execPath, command.slice(1), {
+  const child = spawn(command[0] ?? nodeExecPath(), command.slice(1), {
     detached: true,
     stdio: ['ignore', logFd, logFd],
     env: { ...process.env, [DAEMON_LOG_REDIRECTED_ENV]: '1' },
@@ -186,7 +187,7 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
   let backoff = 1_000;
   while (!stopping) {
     const exitCode = await new Promise<number | null>((resolve) => {
-      runner = spawn(process.execPath, nodeCliArgv(cliPath, opts.runnerArgv), {
+      runner = spawn(nodeExecPath(), nodeCliArgv(cliPath, opts.runnerArgv), {
         stdio: 'inherit',
         env: process.env,
       });

@@ -150,6 +150,31 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(html).toContain('data-testid="question-receipt-partial-toggle"');
   });
 
+  test('a multi-question receipt closed by another message renders 因新消息关闭 with Ban icon, never 已在对话里回复', () => {
+    const html = renderPage(
+      createElement(QuestionReceipt, {
+        item: {
+          kind: 'question',
+          id: 'ask-superseded-3',
+          requestId: 'ask-superseded-3',
+          status: 'cancelled',
+          cancelKind: 'superseded_by_message',
+          questions: THREE_QUESTIONS,
+          answers: null,
+        },
+      }),
+    );
+    const plain = stripHtmlTags(html);
+    expect(plain.match(/因新消息关闭/g)).toHaveLength(1);
+    expect(plain).toContain('3 个提问未作答');
+    expect(plain).toContain('展开原题');
+    expect(plain).not.toContain('已在对话里回复');
+    expect(plain).not.toContain('已在对话中回复');
+    expect(html).toContain('data-cancel-kind="superseded_by_message"');
+    expect(html).toContain('lucide-ban');
+    expect(html).not.toContain('lucide-circle-check');
+  });
+
   test('a multi-question pending QuestionCard renders top step tabs and a single StepPager', () => {
     const html = renderPage(
       createElement(QuestionCard, {
@@ -170,5 +195,40 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(html).toContain('data-testid="chief-question-step-1"');
     expect(html).toContain('data-testid="chief-question-step-2"');
     expect(html.match(/data-testid="chief-question-pager"/g)).toHaveLength(1);
+  });
+
+  test('answered receipts render compact image thumbnails for both text+image and image-only answers', () => {
+    const html = renderPage(
+      createElement(QuestionReceipt, {
+        item: {
+          kind: 'question',
+          id: 'ask-img-receipt-2',
+          requestId: 'ask-img-receipt-2',
+          status: 'answered',
+          questions: [
+            { header: '参考图', question: '哪版对比更好', options: [{ label: '版本 A' }] },
+            { header: '补充截图', question: '附上移动端截图', options: [] },
+          ],
+          answers: [
+            {
+              header: '参考图',
+              choices: ['版本 A'],
+              attachments: ['![a.png](attachment:t1/a1.png)'],
+            },
+            {
+              header: '补充截图',
+              attachments: ['![mobile.png](attachment:t1/m1.png)'],
+            },
+          ],
+        },
+      }),
+    );
+    const plain = stripHtmlTags(html);
+    expect(plain).toContain('已回答 2 个问题');
+    expect(plain).toContain('版本 A');
+    expect(plain).not.toContain('已跳过');
+    expect(html.match(/data-testid="question-receipt-attachments"/g)).toHaveLength(2);
+    expect(html).toContain('a.png');
+    expect(html).toContain('mobile.png');
   });
 });

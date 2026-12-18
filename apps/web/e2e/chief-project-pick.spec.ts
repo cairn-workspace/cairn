@@ -123,7 +123,7 @@ async function mockLive(page: Page, opts: { projects?: typeof PROJECTS } = {}) {
     threads: [] as (typeof THREAD & { projectId?: string })[],
     messages: [] as { id: string; role: string; content: unknown; createdAt: number }[],
   };
-  await page.route('**/api/**', (route) => {
+  await page.route('{http,https}://*/api/**', (route) => {
     const request = route.request();
     const p = new URL(request.url()).pathname;
     const json = (body: unknown, status = 200) =>

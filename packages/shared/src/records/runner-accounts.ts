@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseQuotaResetsAtMs } from '../task-failure.js';
 
 export const ACCOUNT_VENDORS = [
   'claude',
@@ -15,25 +16,6 @@ export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
 
 export function isAccountVendor(value: string | null | undefined): value is AccountVendor {
   return typeof value === 'string' && (ACCOUNT_VENDORS as readonly string[]).includes(value);
-}
-
-export const ACCOUNT_VENDOR_SCOPES = ['multi_account', 'single_account'] as const;
-export type AccountVendorScope = (typeof ACCOUNT_VENDOR_SCOPES)[number];
-export const accountVendorScopeSchema = z.enum(ACCOUNT_VENDOR_SCOPES);
-
-export const ACCOUNT_VENDOR_SCOPE_MAP: Record<AccountVendor, AccountVendorScope> = {
-  claude: 'multi_account',
-  codex: 'multi_account',
-  devin: 'multi_account',
-  opencode: 'multi_account',
-  antigravity: 'single_account',
-  codebuddy: 'multi_account',
-  xai: 'multi_account',
-  copilot: 'multi_account',
-};
-
-export function accountVendorScope(vendor: AccountVendor): AccountVendorScope {
-  return ACCOUNT_VENDOR_SCOPE_MAP[vendor];
 }
 
 export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
@@ -179,14 +161,27 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
   return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
 }
 
-/** Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record. */
-export function quotaResetsAtOf(payload: unknown): number | null {
+function textResetAt(payload: Record<string, unknown>, now: number): number | null {
+  for (const key of ['reason', 'message', 'error']) {
+    const value = ownField(payload, key);
+    const parsed = typeof value === 'string' ? parseQuotaResetsAtMs(value, now) : null;
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record: an explicit
+ * timestamp field, else the provider's own wording: an absolute time or "resets in 10d 2h" counted from `now`.
+ */
+export function quotaResetsAtOf(payload: unknown, now: number = Date.now()): number | null {
   if (!isPlainRecord(payload)) return null;
   return (
     epochOf(ownField(payload, 'resetsAt')) ??
     epochOf(ownField(payload, 'retryAt')) ??
     epochOf(ownField(payload, 'resumesAt')) ??
     epochOf(ownField(payload, 'resetAt')) ??
-    epochOf(ownField(payload, 'retry_at'))
+    epochOf(ownField(payload, 'retry_at')) ??
+    textResetAt(payload, now)
   );
 }

@@ -241,8 +241,7 @@ fn navigate_main_window(app: &AppHandle, target_url: &str) -> Result<(), String>
         .get_webview_window("main")
         .ok_or_else(|| "Main window not found.".to_string())?;
     let parsed = Url::parse(target_url).map_err(|e| format!("Invalid URL '{target_url}': {e}"))?;
-    window
-        .navigate(parsed)
+    crate::host_switch::replace_page(&window, &parsed)
         .map_err(|e| format!("Failed to navigate main window: {e}"))
 }
 

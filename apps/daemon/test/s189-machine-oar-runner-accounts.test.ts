@@ -59,3 +59,60 @@ describe('s189 machine-oar-runner cached account prober', () => {
     expect(errors).toHaveLength(1);
   });
 });
+
+describe('cached account prober refreshes on its own', () => {
+  const exhausted = (resetsAt: number): MachineCapabilities['accounts'] => ({
+    antigravity: {
+      activeAccountId: 'a1',
+      accounts: [
+        {
+          id: 'a1',
+          label: 'a1',
+          state: 'limited',
+          paused: false,
+          usage: {
+            updatedAt: 0,
+            windows: [
+              { name: 'gemini-5h', usedPercent: 100, resetsAt: new Date(resetsAt).toISOString() },
+            ],
+          },
+        },
+      ],
+    },
+  });
+
+  test('re-probes once an exhausted window has reset, not before', async () => {
+    let clock = 1_000_000;
+    const snapshot = vi.fn(async () => exhausted(clock + 5 * 60_000));
+    const prober = createCachedAccountProber({
+      snapshot,
+      withGrace: async (p) => await p,
+      now: () => clock,
+    });
+    await prober.probe();
+    clock += 4 * 60_000;
+    await prober.probe();
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    clock += 2 * 60_000;
+    await prober.probe();
+    expect(snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  test('re-probes after the refresh interval even when nothing is exhausted', async () => {
+    let clock = 1_000_000;
+    const snapshot = vi.fn(async () => ({ claude: { activeAccountId: 'a', accounts: [] } }));
+    const prober = createCachedAccountProber({
+      snapshot,
+      withGrace: async (p) => await p,
+      now: () => clock,
+      refreshMs: 10 * 60_000,
+    });
+    await prober.probe();
+    clock += 9 * 60_000;
+    await prober.probe();
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    clock += 2 * 60_000;
+    await prober.probe();
+    expect(snapshot).toHaveBeenCalledTimes(2);
+  });
+});

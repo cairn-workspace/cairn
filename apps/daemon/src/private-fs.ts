@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import {
-  chmodSync,
   closeSync,
   constants,
   fsyncSync,
@@ -14,7 +13,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { fchmodPosixSync } from '@cairn/shared/posix-fs';
+import { chmodPosixSync, fchmodPosixSync } from '@cairn/shared/posix-fs';
 
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
@@ -23,7 +22,7 @@ const TEMP_OPEN_ATTEMPTS = 32;
 
 export function ensurePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
-  chmodSync(dir, PRIVATE_DIR_MODE);
+  chmodPosixSync(dir, PRIVATE_DIR_MODE);
 }
 
 let writeSequence = 0;

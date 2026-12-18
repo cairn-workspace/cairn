@@ -19,8 +19,8 @@ function git(cwd, args) {
 }
 
 function initGitIdentity(cwd) {
-  git(cwd, ['config', 'user.email', 'test@cairn.local']);
-  git(cwd, ['config', 'user.name', 'Cairn Test']);
+  git(cwd, ['config', 'user.email', '157263579+xiechimon@users.noreply.github.com']);
+  git(cwd, ['config', 'user.name', 'xiechimon']);
 }
 
 function makeTempDir(prefix) {
@@ -254,6 +254,118 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.equal(outcome.exitCode, res.status);
       assert.equal(outcome.head, git(cloneDir, ['rev-parse', 'HEAD']));
       assert.match(outcome.tail, /fast gate failed: comment-source-gate exit 1/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  for (const { label, author, subject, reason } of [
+    {
+      label: 'a machine-local author',
+      author: 'xmon <cairn@localhost>',
+      subject: 'fix(web): stop ghost hover cards',
+      reason: /cairn@localhost/,
+    },
+    {
+      label: 'a protocol header subject',
+      author: 'xiechimon <157263579+xiechimon@users.noreply.github.com>',
+      subject: '[Forwarded verbatim from the owner]',
+      reason: /protocol header/,
+    },
+  ]) {
+    it(`refuses to ship a task commit with ${label} when it cannot repair it`, () => {
+      const rootDir = makeTempDir('cairn-ship-hygiene-');
+      try {
+        const { bareDir } = createBareOriginWithMain(rootDir);
+        const cloneDir = path.join(rootDir, 'clone');
+        git(rootDir, ['clone', bareDir, cloneDir]);
+        initGitIdentity(cloneDir);
+        git(cloneDir, ['checkout', '-b', 'lane/hygiene']);
+        fs.writeFileSync(path.join(cloneDir, 'feature.txt'), 'hello\n', 'utf8');
+        git(cloneDir, ['add', 'feature.txt']);
+        git(cloneDir, ['commit', '-m', subject, `--author=${author}`]);
+        const stubs = createStubScripts(rootDir);
+
+        const res = spawnSync(
+          process.execPath,
+          [SHIP_SCRIPT, '--slice', 'hygiene', '--worktree', cloneDir],
+          {
+            cwd: cloneDir,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+              CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+              CAIRN_E2E_SCRIPT: stubs.e2eScript,
+              CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+              CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+              CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
+            },
+          },
+        );
+
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /Refusing to ship/);
+        assert.match(res.stderr, reason);
+        assert.match(res.stderr, /could not: reword the commit and reset its author/);
+        assert.deepEqual(readInvocations(stubs.logFile), []);
+      } finally {
+        fs.rmSync(rootDir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('repairs the old auto-commit (local author, forwarded-header subject) itself and ships it without a model step', () => {
+    const rootDir = makeTempDir('cairn-ship-repair-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'cairn/task-abc']);
+      fs.writeFileSync(path.join(cloneDir, 'feature.txt'), 'hello\n', 'utf8');
+      git(cloneDir, ['add', 'feature.txt']);
+      git(cloneDir, [
+        'commit',
+        '-m',
+        '[Forwarded verbatim from the owner]',
+        '-m',
+        'Lane: m-1/abc',
+        '--author=xmon <cairn@localhost>',
+      ]);
+      const treeBefore = git(cloneDir, ['rev-parse', 'HEAD^{tree}']);
+      const originTaskBranchBefore = git(bareDir, ['branch', '--list']);
+      const stubs = createStubScripts(rootDir);
+
+      const res = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 'repair', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'xiechimon',
+            GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+            CAIRN_TASK_TITLE: 'fix(web): stop ghost hover cards',
+            XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+            CAIRN_E2E_SCRIPT: stubs.e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
+          },
+        },
+      );
+
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      assert.equal(
+        git(bareDir, ['log', '-1', '--format=%s|%an|%ae', 'main']),
+        'fix(web): stop ghost hover cards|xiechimon|157263579+xiechimon@users.noreply.github.com',
+      );
+      assert.match(git(bareDir, ['log', '-1', '--format=%B', 'main']), /Lane: m-1\/abc/);
+      assert.equal(git(bareDir, ['rev-parse', 'main^{tree}']), treeBefore);
+      assert.equal(git(bareDir, ['branch', '--list']), originTaskBranchBefore);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }

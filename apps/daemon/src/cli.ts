@@ -14,6 +14,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import {
   createOarHarnessRegistry,
+  defaultRuntimeProbeTimeoutMs,
   ensureStandardCliPathsInEnv,
   probeAllManagedRuntimes,
 } from '@cairn/oar-runtime';
@@ -29,6 +30,7 @@ import {
   sleep,
 } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
@@ -254,7 +256,7 @@ function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] {
 function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
   const cliPath = process.argv[1];
   if (cliPath !== undefined && cliPath !== '') {
-    return { command: process.execPath, args: nodeCliArgv(cliPath, ['mcp-bridge']) };
+    return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
   return { command: BRAND.cliCommandName, args: ['mcp-bridge'] };
 }
@@ -693,7 +695,7 @@ export function foregroundRunnerOptions(
         },
         probeRuntimes: () =>
           probeAllManagedRuntimes({
-            timeoutMs: 10_000,
+            timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
             envForRuntime: (runtimeId) =>
               isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
@@ -750,7 +752,7 @@ export function foregroundRunnerOptions(
             listOptions: async (): Promise<readonly HelperOptionItem[]> => {
               try {
                 const probed = await probeAllManagedRuntimes({
-                  timeoutMs: 5_000,
+                  timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
                   includeModels: true,
                   envForRuntime: (runtimeId) =>
                     isRunnerAccountVendor(runtimeId)
@@ -1442,7 +1444,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
 function isMainModule(): boolean {
   if (!process.argv[1]) return false;
   try {
-    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+    const entryUrl = pathToFileURL(realpathSync(process.argv[1])).href;
+    return process.platform === 'win32'
+      ? import.meta.url.toLowerCase() === entryUrl.toLowerCase()
+      : import.meta.url === entryUrl;
   } catch {
     return false;
   }

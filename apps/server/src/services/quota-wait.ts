@@ -24,8 +24,8 @@ import type { OarStreamStore } from './oar-stream-store.js';
 import {
   meteredDispatchPlanSchema,
   type OarWorkerDispatchDeps,
-  redispatchQuotaParkedWorker,
   resolveMeteredFallback,
+  resumeQuotaParkedWorker,
 } from './oar-worker-dispatch.js';
 import type { VapidKeys } from './push.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
@@ -34,6 +34,7 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import { getTodo } from './todo-read.js';
 import { localeOfTeam } from './user-locale.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
@@ -135,6 +136,22 @@ function writeControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
       set: { content: JSON.stringify(control) },
     })
     .run();
+}
+
+function publishWaitingTask(deps: QuotaWaitDeps, sessionId: string): void {
+  const linked = deps.db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionId))
+    .get();
+  if (linked === undefined) return;
+  const record = getTodo({ db: deps.db }, linked.id);
+  if (record !== null) deps.hub.publishTodoDoc(record.teamId, record);
+}
+
+function settleControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
+  writeControl(deps, control);
+  publishWaitingTask(deps, control.sessionId);
 }
 
 function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
@@ -274,6 +291,7 @@ export function applyOarQuotaWait(
     );
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
+  publishWaitingTask(deps, input.sessionId);
   deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   return { firstAttempt: attempts === 1 };
 }
@@ -334,16 +352,16 @@ export function setQuotaResume(
     quota: { ...control.quota, userResumeAt: resume ? control.quota.probeAt : null },
     updatedAt: nowMs(),
   };
-  writeControl(deps, next);
+  settleControl(deps, next);
   return { userResumeAt: resume ? control.quota.probeAt : null };
 }
 
-function releaseOne(
+async function releaseOne(
   deps: QuotaWaitDeps,
   control: OarQuotaControl,
   text: string,
   state: 'resumed' | 'switched',
-): boolean {
+): Promise<boolean> {
   const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
@@ -354,18 +372,30 @@ function releaseOne(
   }
   const dispatchDeps = deps.oarWorkers?.();
   if (dispatchDeps === undefined) return false;
-  const dispatched = redispatchQuotaParkedWorker(dispatchDeps, {
-    sessionId: row.id,
-    prompt: text,
-    promptOrigin,
-    clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
-  });
-  if (dispatched === null) return false;
-  writeControl(deps, { ...control, state, updatedAt: nowMs() });
+  if (row.status === 'parked_offline') markSession(deps, row.id, 'rate_limited');
+  try {
+    const dispatched = await resumeQuotaParkedWorker(dispatchDeps, {
+      sessionId: row.id,
+      prompt: text,
+      promptOrigin,
+      clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
+    });
+    if (dispatched === null) return false;
+  } catch (err) {
+    dispatchDeps.logger?.warn(
+      { component: 'quota-wait', event: 'quota_resume_failed', sessionId: row.id, err },
+      'quota resume left the session waiting',
+    );
+    return false;
+  }
+  settleControl(deps, { ...control, state, updatedAt: nowMs() });
   return true;
 }
 
-export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()): number {
+export async function sweepQuotaWaitSteps(
+  deps: QuotaWaitDeps,
+  now: number = nowMs(),
+): Promise<number> {
   let released = 0;
   for (const row of deps.db
     .select()
@@ -386,14 +416,14 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
       linkedTodo?.archivedAt != null ||
       (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
     ) {
-      writeControl(deps, { ...control, state: 'cancelled', updatedAt: now });
+      settleControl(deps, { ...control, state: 'cancelled', updatedAt: now });
       continue;
     }
     if (control.userOptedOut === true) continue;
     const dueAt = control.quota.userResumeAt ?? control.quota.probeAt;
     if (dueAt === null || dueAt === undefined || dueAt > now) continue;
     const text = `The ${control.quota.providerId} ${control.quota.kind} wait is over. Resume the work you paused for rate limiting; if it still fails, report the new error honestly.`;
-    if (releaseOne(deps, control, text, 'resumed')) released += 1;
+    if (await releaseOne(deps, control, text, 'resumed')) released += 1;
   }
   return released;
 }
@@ -401,12 +431,12 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
 // Legacy SQL consumers keep a false condition; OAR quota state is queried by session id.
 export const parkedStepCondition = sql`1 = 0`;
 
-export function releaseParkedSteps(
+export async function releaseParkedSteps(
   deps: QuotaWaitDeps,
   _teamId: string,
   ids: string[],
   picked: ModelRef | null,
-): string[] {
+): Promise<string[]> {
   const released: string[] = [];
   for (const id of ids) {
     const control = readControl(deps, id);
@@ -414,7 +444,7 @@ export function releaseParkedSteps(
     const pickedText =
       picked === null ? 'the replacement runtime/profile' : `${picked.provider}/${picked.modelId}`;
     if (
-      releaseOne(
+      await releaseOne(
         deps,
         control,
         `The owner switched this work away from ${control.quota.providerId}; continue with ${pickedText} or report clearly if the current runtime cannot switch.`,

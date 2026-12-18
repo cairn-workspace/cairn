@@ -1,4 +1,5 @@
 import {
+  globalCoordinatorThread,
   type MachineRecord,
   type MachineRunningThread,
   machineStrain,
@@ -9,7 +10,7 @@ import {
   type TodoSection,
   tasksQuerySchema,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import {
@@ -26,7 +27,8 @@ import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
-import { getChiefEnvelope, listChiefThreads } from './chief.js';
+import { listChiefThreads } from './chief.js';
+import { chiefThreadEnvelope } from './chief-envelope.js';
 import { getTeamDesiredHarnessVersions } from './desired-harness-versions.js';
 import { toProjectRecord } from './git.js';
 import { machineRunningCounts, toMachineRecord } from './machines.js';
@@ -267,7 +269,7 @@ export async function buildBootstrapPayload(
     .select()
     .from(provider)
     .where(eq(provider.teamId, teamId))
-    .orderBy(asc(provider.createdAt))
+    .orderBy(asc(provider.createdAt), sql`rowid`)
     .all();
   const teamProvidersForRouting = [...teamProviders].sort(
     (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
@@ -302,6 +304,8 @@ export async function buildBootstrapPayload(
     if (row.archivedAt === null) todos.push(record);
     else archivedTodos.push(record);
   }
+  const chiefThreads = listChiefThreads(svc, teamId);
+  const coordinatorThread = globalCoordinatorThread(chiefThreads);
   return {
     user: ctx.user,
     teams,
@@ -313,14 +317,18 @@ export async function buildBootstrapPayload(
       listTasks(svc, teamId, {
         sectionedOnly: true,
         now,
-        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds },
+        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds, routingSnapshot },
       }),
     ),
-    chief: {
-      ...getChiefEnvelope(svc, teamId, undefined, routingSnapshot),
-      conversationModel: null,
-    },
-    chiefThreads: listChiefThreads(svc, teamId),
+    chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),
+    chiefThreads,
+    coordinatorChief:
+      coordinatorThread === null
+        ? null
+        : {
+            threadId: coordinatorThread.id,
+            chief: chiefThreadEnvelope(svc, teamId, coordinatorThread.id, routingSnapshot),
+          },
     machines: listTeamMachines(ctx, teamId, activeMachines),
     providers: {
       ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),

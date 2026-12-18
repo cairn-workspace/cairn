@@ -805,7 +805,12 @@
         const list = $('change-targets');
         list.replaceChildren(
           ...targets.map((conn, i) =>
-            targetRow(conn.id, conn.kind === 'local' ? copy.local : conn.name, originOf(conn.url ?? ''), i === 0),
+            targetRow(
+              conn.id,
+              conn.kind === 'local' ? copy.local : (originOf(conn.url ?? '') || conn.url || ''),
+              null,
+              i === 0,
+            ),
           ),
         );
         list.append(targetRow(NEW_ADDRESS, copy.newAddress, null, targets.length === 0));
@@ -837,7 +842,7 @@
           let targetId = id;
           if (id === NEW_ADDRESS) {
             const url = $('change-address').value.trim();
-            const status = await desktop.host.addRemote({ name: '', url });
+            const status = await desktop.host.addRemote({ url });
             targetId =
               status?.connections?.find((conn) => conn.kind === 'remote' && conn.url === originOf(url))?.id ?? null;
           }

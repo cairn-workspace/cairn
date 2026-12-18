@@ -2,8 +2,9 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { type Browser, type BrowserServer, chromium, expect, type Page, test } from '@playwright/test';
+import { mockLive, PROJECT, TASK, THREAD } from '../e2e/chief-home-mock';
 import { type Fixture, isUserMessage, loadFixture, longHistory, openChat, playTimeline } from './harness';
-import { cdp, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
+import { cdp, drawnQuadsPerFrame, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
 import { installProbes, readProbe } from './probes';
 
 type Numbers = Record<string, number>;
@@ -114,6 +115,35 @@ test('flicker: replays of real Coordinator turns show no flash, jump or remount 
   });
 });
 
+test('first switch to a project whose history is slow to arrive', async () => {
+  const fixture = loadFixture<Fixture>('long-reply');
+  await best(async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => ({ ...fixture.history[i % fixture.history.length]!, id: `proj-1-${i}`, createdAt: 1000 + i * 1000 }));
+    const p = await page();
+    await installProbes(p, { flicker: false });
+    await mockLive(p, { threads: [THREAD], messages: [], todos: [TASK], tasks: [], projects: [PROJECT], channels: { 'proj-1': rows } } as never);
+    await p.route(/\/api\/(conversations\/[^/]+\/messages|teams\/t1\/chief\/(channels\/|threads))/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.fallback();
+    });
+    await p.goto('/app');
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => {
+      const w = window as unknown as { __greeting: number };
+      w.__greeting = 0;
+      new MutationObserver(() => {
+        if (document.body.innerText.includes('你想在 cairn 里做什么')) w.__greeting += 1;
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    await p.getByText('cairn', { exact: true }).first().click();
+    await p.waitForTimeout(2600);
+    const greeting = await p.evaluate(() => (window as unknown as { __greeting: number }).__greeting);
+    const shift = (await readProbe(p)).layoutShift;
+    await p.context().close();
+    return { 'projectSwitch.greetingFlash': greeting, 'cls.project-switch': shift };
+  });
+});
+
 test('cold start to first message, five loads', async () => {
   const fixture = loadFixture<Fixture>('long-reply');
   await best(async () => {
@@ -208,6 +238,95 @@ test('keystroke, scroll, idle CPU and memory on a 1200-message conversation', as
   });
 });
 
+test('resizing the window mid-reply never leaves a blank screen or an oversized reserve', async () => {
+  const fixture = loadFixture('long-reply');
+  await best(async () => {
+    const p = await page();
+    const setup = await openFixture(p, fixture, { flicker: false });
+    await sendAndReplay(p, fixture, setup, async () => {
+      await p.waitForTimeout(300);
+      await p.setViewportSize({ width: 1280, height: 732 });
+      await p.waitForTimeout(200);
+      await p.setViewportSize({ width: 1440, height: 640 });
+    });
+    await p.waitForTimeout(1500);
+    const m = await p.evaluate(() => {
+      const body = document.querySelector('[data-testid="chief-body"]') as HTMLElement;
+      const spacer = document.querySelector('[data-slot="turn-anchor-spacer"]') as HTMLElement | null;
+      const visible = [...document.querySelectorAll('[data-testid="chief-msg"]')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const b = body.getBoundingClientRect();
+        return r.height > 0 && r.bottom > b.top && r.top < b.bottom;
+      }).length;
+      return { reserve: Math.max(0, (spacer?.offsetHeight ?? 0) - body.clientHeight), visible };
+    });
+    await p.context().close();
+    return { 'resize.reserveOverViewportPx': m.reserve, 'resize.blankScreen': m.visible > 0 ? 0 : 1 };
+  });
+});
+
+test('open a long conversation cold: no blank band above the composer, pinned to the bottom', async () => {
+  const history = longHistory(400);
+  await best(async () => {
+    let gap = 0;
+    let fromBottom = 0;
+    for (let i = 0; i < 6; i++) {
+      const p = await page();
+      await openChat(p, { rows: history.rows, todos: history.todos });
+      await p.goto('/app');
+      await expect(p.getByTestId('chief-msg').first()).toBeVisible();
+      await p.waitForTimeout(2500);
+      const m = await p.evaluate(() => {
+        const body = document.querySelector('[data-testid="chief-body"]') as HTMLElement;
+        const composer = document.querySelector('[data-testid="chief-composer-block"]') as HTMLElement;
+        const rows = [...document.querySelectorAll('[data-testid="chief-virtual-rows"] [data-testid="chief-msg"]')];
+        const last = rows.at(-1) as HTMLElement;
+        return {
+          gap: composer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+          fromBottom: body.scrollHeight - body.clientHeight - body.scrollTop,
+        };
+      });
+      gap = Math.max(gap, m.gap);
+      fromBottom = Math.max(fromBottom, m.fromBottom);
+      await p.context().close();
+    }
+    return { 'coldOpen.gapPx': gap, 'coldOpen.fromBottomPx': fromBottom };
+  });
+});
+
+test('content that grows and shrinks again leaves no height floor and no blank band', async () => {
+  const history = longHistory(400);
+  await best(async () => {
+    let gap = 0;
+    let floor = 0;
+    for (let i = 0; i < 3; i++) {
+      const p = await page();
+      await openChat(p, { rows: history.rows, todos: history.todos });
+      await p.goto('/app');
+      await expect(p.getByTestId('chief-msg').first()).toBeVisible();
+      await p.waitForTimeout(1500);
+      await p.setViewportSize({ width: 1280, height: 420 });
+      await p.waitForTimeout(400);
+      await p.setViewportSize({ width: 1280, height: 732 });
+      await p.waitForTimeout(2000);
+      const m = await p.evaluate(() => {
+        const composer = document.querySelector('[data-testid="chief-composer-block"]') as HTMLElement;
+        const rows = [...document.querySelectorAll('[data-testid="chief-virtual-rows"] [data-testid="chief-msg"]')];
+        const last = rows.at(-1) as HTMLElement;
+        const sc = document.querySelector('[data-virtuoso-scroller]') as HTMLElement | null;
+        return {
+          gap: composer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+          floor: Number.parseFloat(sc?.style.minHeight || '0') - Number.parseFloat(sc?.style.height || '0'),
+        };
+      });
+      gap = Math.max(gap, m.gap);
+      floor = Math.max(floor, m.floor);
+      await p.context().close();
+    }
+    return { 'regrow.gapPx': gap, 'regrow.floorPx': Math.max(0, floor) };
+  });
+});
+
 test('idle CPU while waiting for a reply', async () => {
   const fixture = loadFixture<Fixture>('long-reply');
   await best(async () => {
@@ -220,8 +339,13 @@ test('idle CPU while waiting for a reply', async () => {
     await playTimeline(p, setup.chat, fixture.timeline.slice(0, 3).filter((e) => e.ev.type !== 'message'), { skipUntilSend: false });
     await p.waitForTimeout(1500);
     const waiting = await idleCpu(p, session, pid, 6000);
+    const drawn = await drawnQuadsPerFrame(browser, 3000);
     await p.context().close();
-    return { 'idleCpu.waiting.treePercent': waiting.treePercent, 'idleCpu.waiting.mainThreadPercent': waiting.mainThreadPercent };
+    return {
+      'idleCpu.waiting.treePercent': waiting.treePercent,
+      'idleCpu.waiting.mainThreadPercent': waiting.mainThreadPercent,
+      'idleCpu.waiting.drawnQuadsPerFrame': drawn.quadsPerFrame,
+    };
   });
 });
 

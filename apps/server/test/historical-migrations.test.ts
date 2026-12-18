@@ -27,8 +27,12 @@ const EXPECTED_TRIGGERS = [
   { name: 'step_require_writer_generation_update' },
 ];
 
-// Once `0310_retire_step_tables` drops the step tables, only the memory trigger remains.
-const AFTER_STEP_RETIRE_TRIGGERS = [{ name: 'agent_memory_require_writer_generation_layer' }];
+const AFTER_STEP_RETIRE_TRIGGERS = [
+  { name: 'agent_memory_require_writer_generation_layer' },
+  { name: 'todo_run_on_build_insert' },
+  { name: 'todo_run_on_todo_insert' },
+  { name: 'todo_run_on_todo_relink' },
+];
 
 const RETIRE_STEP_CUT = journal.entries.findIndex((entry) =>
   entry.tag.endsWith('_retire_step_tables'),

@@ -82,7 +82,7 @@ async function mockCoordinator(
     }
     Object.defineProperty(window, 'EventSource', { configurable: true, value: FakeEventSource });
   });
-  await context.route('**/api/**', async (route) => {
+  await context.route('{http,https}://*/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const json = (body: unknown, status = 200) =>

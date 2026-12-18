@@ -1,7 +1,6 @@
 import {
-  accountVendorOfHarnessRuntime,
-  canonicalHarnessWireModel,
   type HarnessRuntime,
+  type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
@@ -12,29 +11,33 @@ import {
   topModelSchema,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
 import type { Db } from '../db/client.js';
-import { session, todo } from '../db/schema.js';
+import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { requireOfferedModel } from './conversation-model.js';
 import { saveTaskModel } from './conversation-model-store.js';
-import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import type { TeamStreamHub } from './events.js';
 import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './handoff-text.js';
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
+import { machineRowDisplayName } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import type { OarStreamStore } from './oar-stream-store.js';
+import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
+  isRunnerEligibleForDispatch,
+  pickedWorkerModel,
   resolveFollowupEpochRestartInTransaction,
   resolveOarWorkerRunner,
-  taskDefaultModel,
+  sessionWorkspaceOnRunner,
+  workerAccountOnRunner,
+  workerRunModel,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
@@ -321,30 +324,12 @@ function linkedProjectId(db: Db, sessionId: string): string | null {
   );
 }
 
-function handoffEffortOf(
-  runtime: HarnessRuntime,
-  thinkingLevel?: string | null,
-): string | undefined {
-  const trimmed = thinkingLevel?.trim();
-  if (!trimmed) return undefined;
-  if (runtime === 'devin' && trimmed === 'off') return 'none';
-  return trimmed;
-}
-
 function selectHandoffRunner(
   deps: OarSessionHandoffDeps,
-  requestedMachineId: string | undefined,
   currentMachineId: string | null,
   targetRuntime: HarnessRuntime,
   runtimeChanged: boolean,
 ) {
-  if (requestedMachineId !== undefined) {
-    return resolveOarWorkerRunner(
-      deps,
-      requestedMachineId,
-      runtimeChanged ? { runtime: targetRuntime } : undefined,
-    );
-  }
   if (currentMachineId !== null) {
     if (!runtimeChanged) {
       return resolveOarWorkerRunner(deps, currentMachineId);
@@ -356,6 +341,114 @@ function selectHandoffRunner(
     }
   }
   return resolveOarWorkerRunner(deps, undefined, { runtime: targetRuntime });
+}
+
+type SessionRow = typeof session.$inferSelect;
+
+function repinTask(deps: OarSessionHandoffDeps, todoId: string, machineId: string): void {
+  const current = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
+  if (current === undefined) return;
+  deps.db
+    .update(todo)
+    .set({
+      routeOverride: { ...(current.routeOverride ?? {}), machineId },
+      v: sql`${todo.v} + 1`,
+    })
+    .where(eq(todo.id, todoId))
+    .run();
+}
+
+type TodoRow = typeof todo.$inferSelect;
+
+interface HandoffRoute {
+  runtime: HarnessRuntime;
+  runtimeChanged: boolean;
+  modelChoice: TopModel | null | undefined;
+  wireModel: string | undefined;
+  effort: string | undefined;
+}
+
+function handoffRoute(
+  deps: OarSessionHandoffDeps,
+  row: SessionRow,
+  metadata: OarSessionStreamMetadata | null,
+  linkedTodoRow: TodoRow | undefined,
+  model: TopModel | null | undefined,
+): HandoffRoute {
+  const picked = model !== undefined ? model : pickedWorkerModel(linkedTodoRow, metadata);
+  const run = workerRunModel(deps.db, deps.teamId, row.runtime, picked, metadata?.model);
+  return {
+    runtime: run.runtime,
+    runtimeChanged: run.runtime !== row.runtime || model !== undefined || run.choice !== null,
+    modelChoice: picked,
+    wireModel: run.model,
+    effort: run.effort,
+  };
+}
+
+function teamSession(deps: OarSessionHandoffDeps, sessionId: string): SessionRow {
+  const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
+  if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
+  return row;
+}
+
+function linkedTodoOf(deps: OarSessionHandoffDeps, sessionId: string): TodoRow | undefined {
+  return deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
+    .get();
+}
+
+function sessionProjectId(
+  deps: OarSessionHandoffDeps,
+  sessionId: string,
+  metadata: OarSessionStreamMetadata | null,
+  linkedTodoRow: TodoRow | undefined,
+): string | null {
+  return (
+    linkedTodoRow?.projectId ??
+    linkedProjectId(deps.db, sessionId) ??
+    metadata?.projectId ??
+    metadata?.workspace?.projectId ??
+    null
+  );
+}
+
+export async function oarHandoffTargets(
+  deps: OarSessionHandoffDeps,
+  sessionId: string,
+): Promise<OarHandoffTargetsResponse['targets']> {
+  const row = teamSession(deps, sessionId);
+  if (row.kind !== 'worker' || row.status !== 'rate_limited') return [];
+  const metadata = deps.store.readSessionMetadata(sessionId);
+  const linkedTodoRow = linkedTodoOf(deps, sessionId);
+  const route = handoffRoute(deps, row, metadata, linkedTodoRow, undefined);
+  const projectId = sessionProjectId(deps, sessionId, metadata, linkedTodoRow);
+  const defaultMachineId =
+    deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
+      ?.id ?? null;
+  return deps.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
+    .all()
+    .filter(
+      (runner) =>
+        runner.id !== row.machineId &&
+        isRunnerEligibleForDispatch(deps, runner, {
+          runtime: route.runtime,
+          model: route.wireModel,
+          requiredCapabilities: linkedTodoRow?.routeOverride?.requiredCapabilities ?? null,
+        }) &&
+        sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable',
+    )
+    .map((runner) => ({ machineId: runner.id, name: machineRowDisplayName(runner) }))
+    .sort(
+      (a, b) =>
+        Number(b.machineId === defaultMachineId) - Number(a.machineId === defaultMachineId) ||
+        a.name.localeCompare(b.name),
+    );
 }
 
 /**
@@ -370,8 +463,7 @@ export async function handoffOarSession(
   deps: OarSessionHandoffDeps,
   input: { sessionId: string; machineId?: string; model?: TopModel | null },
 ): Promise<OarHandoffResponse> {
-  const row = deps.db.select().from(session).where(eq(session.id, input.sessionId)).all()[0];
-  if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${input.sessionId}`);
+  const row = teamSession(deps, input.sessionId);
   if (row.kind !== 'worker')
     throw new HttpError(409, 'Only worker sessions support workspace handoff.');
   if (row.status !== 'rate_limited')
@@ -380,64 +472,35 @@ export async function handoffOarSession(
       `Handoff requires a rate_limited session; this session is ${row.status}.`,
     );
   const metadata = deps.store.readSessionMetadata(input.sessionId);
-  const recordedWorkspace = metadata?.workspace;
-  const linkedTodoRow = deps.db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, deps.teamId)))
-    .get();
+  const linkedTodoRow = linkedTodoOf(deps, input.sessionId);
   if (input.model !== undefined && input.model !== null) {
     requireOfferedModel(deps.db, deps.teamId, input.model);
   }
-  const effectiveModelChoice =
-    input.model !== undefined
-      ? input.model
-      : (linkedTodoRow?.routeOverride?.model ?? metadata?.modelChoice ?? null);
-  const defaultModel = input.model === null ? taskDefaultModel(deps.db, deps.teamId) : null;
-  const targetRuntime: HarnessRuntime =
-    effectiveModelChoice !== null
-      ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, effectiveModelChoice.provider)
-      : defaultModel !== null
-        ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, defaultModel.provider)
-        : row.runtime;
-  const runtimeChanged =
-    targetRuntime !== row.runtime || input.model !== undefined || effectiveModelChoice !== null;
-  const targetWireModel =
-    effectiveModelChoice !== null
-      ? canonicalHarnessWireModel(
-          targetRuntime,
-          effectiveModelChoice.modelId,
-          effectiveModelChoice.provider,
-        )
-      : defaultModel !== null
-        ? canonicalHarnessWireModel(targetRuntime, defaultModel.modelId, defaultModel.provider)
-        : metadata?.model;
-  const targetEffort = handoffEffortOf(
-    targetRuntime,
-    effectiveModelChoice?.thinkingLevel ?? defaultModel?.thinkingLevel ?? null,
-  );
-  const runner = selectHandoffRunner(
-    deps,
-    input.machineId,
-    row.machineId,
-    targetRuntime,
-    runtimeChanged,
-  );
-  const targetVendor = accountVendorOfHarnessRuntime(targetRuntime);
-  const targetAccountId = runtimeChanged
-    ? targetVendor !== null
-      ? (runner.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
-      : undefined
-    : metadata?.accountId;
+  const route = handoffRoute(deps, row, metadata, linkedTodoRow, input.model);
+  const runner =
+    input.machineId !== undefined
+      ? resolveOarWorkerRunner(deps, input.machineId, {
+          runtime: route.runtime,
+          model: route.wireModel,
+          requiredCapabilities: linkedTodoRow?.routeOverride?.requiredCapabilities ?? null,
+        })
+      : selectHandoffRunner(deps, row.machineId, route.runtime, route.runtimeChanged);
+  const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
+  const movesRunner = runner.id !== row.machineId;
+  if (movesRunner && sessionWorkspaceOnRunner(deps, row, projectId, runner.id) === 'unreachable') {
+    throw new HttpError(
+      409,
+      `The work of OAR session ${input.sessionId} cannot reach runner "${machineRowDisplayName(runner)}".`,
+      'handoff_work_stays',
+    );
+  }
+  const targetAccountId =
+    movesRunner || route.runtimeChanged
+      ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
+      : metadata?.accountId;
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
   });
-  const projectId =
-    linkedTodoRow?.projectId ??
-    linkedProjectId(deps.db, input.sessionId) ??
-    metadata?.projectId ??
-    recordedWorkspace?.projectId ??
-    null;
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
     projectId,
@@ -474,7 +537,7 @@ export async function handoffOarSession(
       const claimed = deps.db
         .update(session)
         .set({
-          runtime: targetRuntime,
+          runtime: route.runtime,
           status: 'opening',
           runEpoch: nextEpoch,
           machineId: runner.id,
@@ -504,6 +567,9 @@ export async function handoffOarSession(
       if (input.model !== undefined && freshTodo !== undefined) {
         saveTaskModel(deps.db, freshTodo, input.model);
       }
+      if (movesRunner && freshTodo?.routeOverride?.machineId !== undefined) {
+        repinTask(deps, freshTodo.id, runner.id);
+      }
       if (freshTodo !== undefined && freshTodo.phase !== 'building') {
         const ts = nowMs();
         deps.db
@@ -519,14 +585,15 @@ export async function handoffOarSession(
       });
       const eventPlan = buildOarWorkerEventPlan(deps, {
         sessionId: input.sessionId,
-        runtime: targetRuntime,
+        runtime: route.runtime,
         prompt: epochRestart?.prompt ?? brief,
         runEpoch: nextEpoch,
         clientMessageId:
           epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
         projectId,
-        ...(targetWireModel !== undefined ? { model: targetWireModel } : {}),
-        ...(targetEffort !== undefined ? { effort: targetEffort } : {}),
+        runner: { id: runner.id, name: machineRowDisplayName(runner) },
+        ...(route.wireModel !== undefined ? { model: route.wireModel } : {}),
+        ...(route.effort !== undefined ? { effort: route.effort } : {}),
         ...(targetAccountId !== undefined ? { accountId: targetAccountId } : {}),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
@@ -548,7 +615,7 @@ export async function handoffOarSession(
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
     ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
-    modelChoice: effectiveModelChoice,
+    ...(route.modelChoice !== undefined ? { modelChoice: route.modelChoice } : {}),
     pendingModelSwitchEpoch: undefined,
   });
   if (linkedTodoRow !== undefined) {

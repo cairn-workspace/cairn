@@ -198,6 +198,21 @@ describe('displayItemOfStreamRecord', () => {
       status: 'answered',
       answers: [{ header: '方向', choices: ['小步落地'], text: null }],
     });
+
+    const cancelled = displayItemOfStreamRecord(
+      record('question', {
+        requestId: 'q-3',
+        question: '是否继续？',
+        cancelKind: 'superseded_by_message',
+        cancelReason: 'closed by message',
+      }),
+    );
+    expect(cancelled).toMatchObject({
+      kind: 'question',
+      status: 'cancelled',
+      cancelKind: 'superseded_by_message',
+      cancelReason: 'closed by message',
+    });
   });
 
   it('maps approvals and usage counters into structured fields', () => {
@@ -438,6 +453,52 @@ describe('displayItemOfStreamRecord', () => {
 });
 
 describe('coalesceStreamDisplayItems', () => {
+  it('never renders a half-written HAND_BACK tag while the reply streams in', () => {
+    const own = '已修好。';
+    const frames = (full: string, status: 'running' | 'done') =>
+      [...full].map((_, i) => {
+        const chunks = [...full.slice(0, i + 1)].map((text, n) =>
+          displayItemOfStreamRecord(record('assistant', { text }, n + 1)),
+        );
+        return coalesceStreamDisplayItems(chunks, status)
+          .filter((item) => item.kind === 'assistant')
+          .map((item) => item.markdown)
+          .join('');
+      });
+    for (const protocol of [
+      'HAND_BACK: 理由\nHAND_BACK_SCOPE: whole',
+      '**HAND_BACK:** 理由 **HAND_BACK_SCOPE:** part',
+      '- `HAND_BACK_FOLLOW_UP`: 跟进',
+      '> HAND_BACK_SCOPE: part',
+    ]) {
+      for (const frame of frames(`${own}\n${protocol}`, 'running')) {
+        expect(own.startsWith(frame.trim()), JSON.stringify(frame)).toBe(true);
+      }
+    }
+    expect(frames(`${own}\n接着写`, 'running').at(-1)).toBe(`${own}\n接着写`);
+    expect(frames(`${own}\nH`, 'running').at(-1)).toBe(own);
+    expect(frames(`${own}\nH`, 'done').at(-1)).toBe(`${own}\nH`);
+  });
+
+  it("never shows a worker's HAND_BACK protocol lines, one line or several, streamed in chunks", () => {
+    const oneLine =
+      'HAND_BACK: 需要另一个仓库的权限 HAND_BACK_FOLLOW_UP: 在 billing 仓库加导出 HAND_BACK_SCOPE: whole';
+    const shown = (...chunks: string[]) =>
+      coalesceStreamDisplayItems(
+        chunks.map((text, i) => displayItemOfStreamRecord(record('assistant', { text }, i + 1))),
+      ).filter((item) => item.kind === 'assistant');
+    expect(shown(oneLine)).toEqual([]);
+    expect(shown('HAND_BACK: 需要另一个', '仓库的权限\nHAND_BACK_SCOPE: whole')).toEqual([]);
+    const multi = shown(
+      '登录已修好。\n',
+      'HAND_BACK: 账单导出属于 billing\nHAND_BACK_FOLLOW_UP: 加月度导出\nHAND_BACK_SCOPE: part',
+    );
+    expect(multi).toHaveLength(1);
+    expect(multi[0]).toMatchObject({ markdown: '登录已修好。', text: '登录已修好。' });
+    expect(shown('**HAND_BACK:** 理由 **HAND_BACK_SCOPE:** whole')).toEqual([]);
+    expect(shown('文档里写 HAND_BACK: 是协议行')[0]?.markdown).toBe('文档里写 HAND_BACK: 是协议行');
+  });
+
   it('shows a sent prompt once when the runtime echoes it back as a user message', () => {
     const input = '在当前工作目录新建文件 hello.txt\n完成后用 cat 验证。';
     const items = coalesceStreamDisplayItems(
@@ -632,6 +693,40 @@ describe('worker header status and context-shaped usage', () => {
     ).toBe('limited');
     expect(streamBadgeStatusOf({ items: [], connection: 'error' })).toBe('failed');
     expect(streamBadgeStatusOf({ items: [], connection: 'loading' })).toBeNull();
+  });
+
+  it('keeps the turn outcome when the runner then disposes and the runtime exits', () => {
+    const teardown = (outcome: StreamRecord) =>
+      streamBadgeStatusOf({
+        items: [
+          outcome,
+          record('lifecycle', { event: 'dispose_requested', control: 'dispose' }, 3),
+          record('lifecycle', { event: 'exited', code: 0 }, 4),
+        ].map(displayItemOfStreamRecord),
+      });
+    expect(
+      teardown(
+        record(
+          'error',
+          {
+            event: 'turn_ended',
+            outcome: 'failed',
+            failure: 'quota',
+            reason: 'Individual quota reached. Resets in 59m53s.',
+          },
+          2,
+        ),
+      ),
+    ).toBe('limited');
+    expect(
+      teardown(record('error', { event: 'turn_ended', outcome: 'failed', failure: 'unknown' }, 2)),
+    ).toBe('failed');
+    expect(
+      teardown(record('lifecycle', { event: 'turn_aborted', reason: 'owner_abort' }, 2)),
+    ).toBe('cancelled');
+    expect(
+      teardown(record('lifecycle', { event: 'turn_ended', outcome: 'completed' }, 2)),
+    ).toBe('done');
   });
 
   it('clears a completed badge when a same-epoch warm_idle follow-up resumes execution', () => {

@@ -71,7 +71,7 @@ describe('s123 unified account login relay', () => {
     }
   });
 
-  test('enforces owner auth, cross-team 404, and offline 409', async () => {
+  test('a paired device logs in like the owner, cross-team 404, and offline 409', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const vpsId = insertMachine(s, { name: 'tw-dev' });
@@ -108,7 +108,7 @@ describe('s123 unified account login relay', () => {
         body: JSON.stringify({ label: 'Work' }),
       },
     );
-    expect(devRes.status).toBe(403);
+    expect(devRes.status).toBe(409);
 
     const foreignRes = await s.app.request(
       `/api/teams/${s.team.id}/machines/${foreignId}/accounts/claude/login`,

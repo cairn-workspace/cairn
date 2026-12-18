@@ -79,6 +79,30 @@ describe('workspaceGitReceipt', () => {
     expect(tree).not.toContain('node_modules');
   });
 
+  test('auto-commits a forwarded-owner brief under the task title and the product identity', async () => {
+    const cwd = await prepareWorktree();
+    writeFileSync(join(cwd, 'work.txt'), 'real work\n');
+    const productIdentity = {
+      name: 'Owner Name',
+      email: '157263579+owner@users.noreply.github.com',
+    };
+
+    await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      prompt:
+        '[Forwarded verbatim from the owner]\n![pasted-image-1.png](attachment:x/y.png)\n> fast scrolling leaves a ghost card\n[End of forwarded owner message]\n\n[Briefing from the Coordinator: clues]\nGhost card on fast scroll',
+      taskTitle: '#173 fix ghost hover card on fast scroll',
+      commitIdentity: productIdentity,
+    });
+
+    const log = (
+      await runGit(['log', '-1', '--format=%s|%an|%ae|%cn|%ce', BRANCH], { cwd: ownerRepo })
+    ).stdout.trim();
+    expect(log).toBe(
+      '#173 fix ghost hover card on fast scroll|Owner Name|157263579+owner@users.noreply.github.com|Owner Name|157263579+owner@users.noreply.github.com',
+    );
+  });
+
   test('pushes the commits that already exist when the auto-commit fails, and reports both outcomes', async () => {
     const cwd = await prepareWorktree();
     writeFileSync(join(cwd, 'committed.txt'), 'already committed\n');

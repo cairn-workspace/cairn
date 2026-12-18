@@ -1,6 +1,13 @@
 import { z } from 'zod';
+import {
+  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+  AGENT_TURN_END_REASON,
+  OAR_TASK_ENDED_REASON,
+} from '../agent-text.js';
 import { agentTodoItemSchema } from '../agent-todo.js';
 import {
+  isImageAttachmentExt,
+  parseAttachmentTokenLines,
   renderAttachmentRefsToLabels,
   stripAttachmentTokensForQuestion,
 } from '../attachment-token.js';
@@ -492,20 +499,82 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
   });
 }
 
+export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
+
+export const askUserAnswerAttachmentTokenSchema = z.string().refine(
+  (value) => {
+    if (value.includes('\n') || value.includes('\r')) return false;
+    const refs = parseAttachmentTokenLines(value);
+    return refs.length === 1 && isImageAttachmentExt(refs[0]?.ext ?? '');
+  },
+  {
+    message: 'attachment must be a single image attachment token',
+  },
+);
+
 export const askUserAnswerSchema = z
   .object({
     header: z.string(),
     choices: z.array(z.string().min(1)).optional(),
     text: z.string().optional(),
+    attachments: z
+      .array(askUserAnswerAttachmentTokenSchema)
+      .max(ASK_USER_ANSWER_MAX_ATTACHMENTS)
+      .optional(),
   })
-  .refine((a) => (a.choices !== undefined) !== (a.text !== undefined), {
-    message: 'answer carries exactly one of choices | text',
-  });
+  .refine(
+    (a) =>
+      !(a.choices !== undefined && a.text !== undefined) &&
+      (a.choices !== undefined || a.text !== undefined || (a.attachments?.length ?? 0) > 0),
+    {
+      message: 'answer carries choices, text, or attachments (not both choices and text)',
+    },
+  );
 export type AskUserAnswer = z.infer<typeof askUserAnswerSchema>;
+
+export function formatAskUserAnswerText(
+  answer:
+    | {
+        readonly header?: string | undefined;
+        readonly text?: string | undefined;
+        readonly choices?: readonly string[] | undefined;
+        readonly attachments?: readonly string[] | undefined;
+      }
+    | undefined,
+  choiceSeparator = ', ',
+): string {
+  if (answer === undefined) return '';
+  const body = (answer.text ?? answer.choices?.join(choiceSeparator) ?? '').trim();
+  const attachments = (answer.attachments ?? [])
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+  if (attachments.length === 0) return body;
+  return body === '' ? attachments.join('\n') : `${body}\n${attachments.join('\n')}`;
+}
 
 export const ANSWER_DELIVERY_VIAS = ['poll', 'steer', 'session-start'] as const;
 export const answerDeliveryViaSchema = z.enum(ANSWER_DELIVERY_VIAS);
 export type AnswerDeliveryVia = z.infer<typeof answerDeliveryViaSchema>;
+
+export const ASK_USER_CANCEL_KINDS = [
+  'skipped',
+  'superseded_by_message',
+  'task_ended',
+  'turn_ended',
+] as const;
+export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
+export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
+
+export function resolveAskUserCancelKind(item: {
+  cancelKind?: AskUserCancelKind | undefined;
+  cancelReason?: string | undefined;
+}): AskUserCancelKind {
+  if (item.cancelKind !== undefined) return item.cancelKind;
+  if (item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON) return 'superseded_by_message';
+  if (item.cancelReason === OAR_TASK_ENDED_REASON) return 'task_ended';
+  if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
+  return 'skipped';
+}
 
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
@@ -513,6 +582,7 @@ export const askUserQuestionContentSchema = z.object({
   status: z.enum(['pending', 'answered', 'cancelled']),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   answers: z.array(askUserAnswerSchema).nullable(),
+  cancelKind: askUserCancelKindSchema.optional(),
   cancelReason: z.string().optional(),
   parkedAt: z.number().int().optional(),
   provenance: provenanceSchema.optional(),
@@ -531,6 +601,21 @@ export const askUserQuestionContentSchema = z.object({
     .optional(),
 });
 export type AskUserQuestionContent = z.infer<typeof askUserQuestionContentSchema>;
+
+export function askUserAnswersText(
+  content: Pick<AskUserQuestionContent, 'questions'>,
+  answers: readonly AskUserAnswer[],
+): string {
+  const lines = answers.map((answer) => formatAskUserAnswerText(answer));
+  if (content.questions.length === 1) return lines[0] ?? '';
+  return content.questions
+    .map((question, i) => {
+      const line = lines[i] ?? '';
+      const separator = line.startsWith('![') ? '\n' : ' ';
+      return `${question.header}:${separator}${line}`;
+    })
+    .join('\n');
+}
 
 export const askUserAnswerBodySchema = z.object({
   answers: z.array(askUserAnswerSchema).min(1),

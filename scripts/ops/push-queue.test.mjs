@@ -27,7 +27,6 @@ import {
   PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS,
   parsePreflightArgs,
   preflightCapacityDecision,
-  preflightRef,
   preflightRun,
   runFastGateBeforePush,
   upsertPreflightReason,
@@ -45,6 +44,7 @@ import {
   localLane,
   machineLaneId,
   missingGreenContexts,
+  preflightRef,
   pushToMain,
   resolveRebaseOnlyEvidence,
   stampCommand,
@@ -438,7 +438,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     const landed = git(work, ['rev-parse', 'HEAD']);
     assert.equal(waited.status, 0, `${waited.stdout}${waited.stderr}`);
     assert.equal(git(work, ['log', '-1', '--format=%s', landed]), 'during push');
-    assert.equal(remotePreflight(), landed);
+    assert.equal(remotePreflight(), '');
     assert.equal(remoteMain(), landed);
     assert.equal(git(work, ['ls-remote', '--tags', 'origin']), '');
 
@@ -2356,5 +2356,133 @@ test('a rebase that brings in new scripts/ops continues with the rebased push-qu
     assert.equal(readFileSync(marker, 'utf8'), '1');
   } finally {
     releaseTestTempDir(repo.root);
+  }
+});
+
+const PREFLIGHT_REF_GH_STUB = (runsFile) => `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const branch = 'preflight/' + process.env.STUB_LANE;
+const runs = JSON.parse(fs.readFileSync(${JSON.stringify(runsFile)}, 'utf8'));
+const apiUrl = args.find((a) => a.startsWith('repos/')) || '';
+if (apiUrl.includes('/check-runs')) {
+  console.log(JSON.stringify([{ check_runs: [{ name: 'check', conclusion: 'success' }] }]));
+} else if (apiUrl.includes('status=')) {
+  console.log(JSON.stringify({ workflow_runs: [] }));
+} else if (apiUrl.includes('head_sha=')) {
+  const sha = (apiUrl.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
+  const entry = { id: 100 + runs.length, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, status: 'completed', conclusion: process.env.STUB_CONCLUSION || 'success', html_url: 'https://example/run/' + (100 + runs.length) };
+  runs.unshift(entry);
+  fs.writeFileSync(${JSON.stringify(runsFile)}, JSON.stringify(runs));
+  console.log(JSON.stringify({ workflow_runs: [entry] }));
+} else if (apiUrl.includes('workflows/ci.yml/runs')) {
+  console.log(JSON.stringify({ workflow_runs: runs }));
+} else {
+  console.log('{}');
+}
+`;
+
+function repoWithPreflight() {
+  const root = makeTestTempDir('preflight-ref-cleanup-');
+  const bare = join(root, 'origin.git');
+  const work = join(root, 'work');
+  const bin = join(root, 'bin');
+  const home = join(root, 'home');
+  for (const dir of [bare, bin, home]) mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
+  execFileSync('git', ['clone', bare, work], { encoding: 'utf8' });
+  const env = {
+    ...process.env,
+    NODE_TEST_CONTEXT: undefined,
+    HOME: home,
+    STUB_LANE: localLane(work, home),
+    PATH: `${bin}:${process.env.PATH}`,
+    GIT_AUTHOR_NAME: 'xiechimon',
+    GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+    GIT_COMMITTER_NAME: 'xiechimon',
+    GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+    CAIRN_PREFLIGHT_GATE_WRAPPER: '',
+    CAIRN_HEAVY_SLOTS_DIR: join(root, 'slots'),
+    PUSH_QUEUE_POLL_SECONDS: '0.05',
+    PUSH_QUEUE_WAIT_MINUTES: '2',
+  };
+  const git = (args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', env }).trim();
+  mkdirSync(join(work, 'scripts/ops'), { recursive: true });
+  writeFileSync(join(work, 'scripts/ops/preflight-fast-gate.mjs'), 'process.exit(0);\n');
+  git(['add', 'scripts/ops/preflight-fast-gate.mjs']);
+  git(['commit', '--quiet', '-m', 'chore: base']);
+  git(['push', '--quiet', '-u', 'origin', 'main']);
+  const runsFile = join(root, 'gh-runs.json');
+  writeFileSync(runsFile, '[]');
+  writeFileSync(join(bin, 'gh'), PREFLIGHT_REF_GH_STUB(runsFile), { mode: 0o755 });
+  const lane = localLane(work, home);
+  const script = fileURLToPath(new URL('./preflight.mjs', import.meta.url));
+  const preflight = (args = [], extraEnv = {}) =>
+    spawnSync(process.execPath, [script, ...args], {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...env, ...extraEnv },
+    });
+  const pushQueue = () =>
+    spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./push-queue.mjs', import.meta.url)), '--wait'],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env,
+      },
+    );
+  const commit = (name) => {
+    writeFileSync(join(work, name), `${name}\n`);
+    git(['add', name]);
+    git(['commit', '--quiet', '-m', `fix: ${name}`]);
+  };
+  const laneRefOnOrigin = () => git(['ls-remote', 'origin', preflightRef(lane)]);
+  return { root, bare, git, lane, preflight, pushQueue, commit, laneRefOnOrigin };
+}
+
+test('the lane preflight ref stays while the lane is red or waiting to land, and push-queue deletes it once the lane lands', () => {
+  const r = repoWithPreflight();
+  try {
+    r.git(['checkout', '--quiet', '-b', 'task-red-then-green']);
+    r.commit('red.txt');
+    const red = r.preflight(['--wait'], { STUB_CONCLUSION: 'failure' });
+    assert.equal(red.status, 1, red.stderr);
+    assert.equal(r.laneRefOnOrigin().split(/\s+/)[0], r.git(['rev-parse', 'HEAD']));
+
+    r.commit('green.txt');
+    const green = r.preflight(['--wait']);
+    assert.equal(green.status, 0, green.stderr);
+    assert.equal(r.laneRefOnOrigin().split(/\s+/)[0], r.git(['rev-parse', 'HEAD']));
+
+    const landed = r.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}\n${landed.stderr}`);
+    assert.equal(
+      r.git(['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/)[0],
+      r.git(['rev-parse', 'HEAD']),
+    );
+    assert.equal(r.laneRefOnOrigin(), '');
+  } finally {
+    releaseTestTempDir(r.root);
+  }
+});
+
+test('the next preflight pushes after another machine deleted the lane ref it last pushed', () => {
+  const r = repoWithPreflight();
+  try {
+    r.git(['checkout', '--quiet', '-b', 'task-ref-deleted-elsewhere']);
+    r.commit('first.txt');
+    const first = r.preflight();
+    assert.equal(first.status, 0, first.stderr);
+    assert.notEqual(r.laneRefOnOrigin(), '');
+    execFileSync('git', ['--git-dir', r.bare, 'update-ref', '-d', preflightRef(r.lane)]);
+
+    r.commit('second.txt');
+    const second = r.preflight();
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(r.laneRefOnOrigin().split(/\s+/)[0], r.git(['rev-parse', 'HEAD']));
+  } finally {
+    releaseTestTempDir(r.root);
   }
 });

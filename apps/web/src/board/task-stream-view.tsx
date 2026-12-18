@@ -1,7 +1,7 @@
 import type { AccountSwitchRecord, OarSession, StreamSummary } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -16,14 +16,16 @@ import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
 import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
-import { oarSessionIdOfTodo } from '../oar/session-link.js';
+import { oarSessionIdOfTodo, priorOarSessionIdsOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
+import { composeColumn } from '../overlay/compose-column.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { DrawerHead } from './drawer-head.js';
+import { quotaWaitWord } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
 import { failureCauseCopy } from './thread-copy.js';
@@ -49,6 +51,8 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
       return `pr:${view.prUrl}:${view.reason ?? ''}:${runFlag}`;
     case 'failed':
       return `failed:${view.target ?? ''}:${view.reason ?? ''}:${runFlag}`;
+    case 'stuck':
+      return `stuck:${view.receipt?.headSha ?? ''}:${view.conflictFiles.join(',')}:${view.reason}:${runFlag}`;
   }
 }
 
@@ -85,13 +89,14 @@ export interface TaskStreamViewProps extends StreamDependencies {
   onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
-function headStatusOf(
-  todo: Pick<TodoRecord, 'phase' | 'waitingOn'>,
+export function headStatusOf(
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'ship' | 'mergeConflict' | 'quotaWait'>,
   status: OarStreamBadgeStatus | null,
-  shipping: boolean,
+  changesShipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   const { phase } = todo;
-  if (shipping) {
+  const catchingUp = todo.mergeConflict?.state === 'handing_back';
+  if ((todo.ship?.state === 'shipping' && !catchingUp) || changesShipping) {
     return { tone: 'running', label: '合并中' };
   }
   const ended = (end: TodoRecord['phase']) => {
@@ -114,7 +119,7 @@ function headStatusOf(
     case 'cancelled':
       return ended('stopped');
     case 'limited':
-      return { tone: 'confirm', label: '额度用完' };
+      return { tone: 'confirm', label: quotaWaitWord(todo.quotaWait?.kind ?? 'quota') };
     default:
       return null;
   }
@@ -182,6 +187,8 @@ export function TaskStreamView({
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
+  const priorKey = priorOarSessionIdsOfTodo(todo).join('\n');
+  const priorSessionIds = useMemo(() => (priorKey === '' ? [] : priorKey.split('\n')), [priorKey]);
   const sessionStatus = useOarSessionStatus(sessionId);
   const helperSessionStatus = useOarSessionStatus(openedHelper?.id ?? null);
   const narrow = useNarrow();
@@ -199,8 +206,7 @@ export function TaskStreamView({
     view: null,
     running: false,
   });
-  const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
-  const chip = headStatusOf(todo, streamStatus, shipping);
+  const chip = headStatusOf(todo, streamStatus, changesState.view?.state === 'shipping');
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
   const { live, teamId } = useLiveData();
@@ -213,10 +219,15 @@ export function TaskStreamView({
   const renderChanges = useCallback(
     ({ summary, running }: { summary: StreamSummary | null; running: boolean }) => {
       if (sessionId === null) return null;
-      const view = taskShipView({ ship: todo.ship, project, latest: summary?.gitReceipt ?? null });
+      const view = taskShipView({
+        ship: todo.ship,
+        project,
+        latest: summary?.gitReceipt ?? null,
+        conflict: todo.mergeConflict,
+      });
       return <ChangesStateBridge view={view} running={running} onSync={syncChangesState} />;
     },
-    [project, sessionId, syncChangesState, todo.ship],
+    [project, sessionId, syncChangesState, todo.ship, todo.mergeConflict],
   );
   useEffect(() => {
     setChangesOpen(false);
@@ -236,6 +247,7 @@ export function TaskStreamView({
     const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
     return (
       <div
+        {...composeColumn}
         data-testid="helper-stream-view"
         data-session-id={openedHelper.id}
         data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
@@ -304,6 +316,7 @@ export function TaskStreamView({
 
   return (
     <div
+      {...composeColumn}
       data-testid="task-stream-view"
       data-session-id={sessionId ?? ''}
       className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -369,6 +382,7 @@ export function TaskStreamView({
             <WorkerConversation
               key={sessionId}
               sessionId={sessionId}
+              priorSessionIds={priorSessionIds}
               draftScope={`todo:${todo.id}`}
               taskPhase={todo.phase}
               sessionStatus={sessionStatus}

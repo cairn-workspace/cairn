@@ -152,6 +152,13 @@ function machinePresenceEffect(
   if (kind === 'oar-session' || kind === 'todo') {
     return presenceMovesTasks(facets) ? 'cancel' : 'ignore';
   }
+  if (kind === 'oar-handoff-targets') {
+    return facets === undefined ||
+      facets.length === 0 ||
+      facets.some((facet) => PRESENCE_ACCOUNT_OR_RUNTIME_FACETS.has(facet))
+      ? 'cancel'
+      : 'ignore';
+  }
   if (id !== teamId) return 'ignore';
   if ((kind === 'todos' || kind === 'tasks') && presenceMovesTasks(facets)) return 'cancel';
   if (facets === undefined || facets.length === 0) {
@@ -196,14 +203,19 @@ export function streamEventQueryEffect(
     case 'todo': {
       const { doc, previous, teamId } = event;
       if (kind === 'search') return searchEffect(event, id, data);
-      if (kind === 'messages' || kind === 'oar-session') {
+      if (
+        kind === 'messages' ||
+        kind === 'oar-session' ||
+        kind === 'session-model' ||
+        kind === 'oar-handoff-targets'
+      ) {
         return typeof id === 'string' &&
           (id === doc.latestBuildId || id === previous?.latestBuildId)
           ? 'cancel'
           : 'ignore';
       }
       return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
-        ((kind === 'todo' || kind === 'design') && id === doc.id) ||
+        ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === doc.id) ||
         kind === 'schedules'
         ? 'cancel'
         : 'ignore';

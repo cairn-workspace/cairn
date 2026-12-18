@@ -705,6 +705,7 @@ export const runnersOrder: FixtureSet = {
         registeredName: 'build-linux',
         hostname: 'build-linux',
         online: true,
+        acceptsAutoDispatch: false,
         enabledRuntimes: ['pi'],
         capabilities: { mcpServers: [], skills: [], osPlatform: 'linux' },
       },

@@ -36,26 +36,26 @@ test('project instructions save, survive reload and clear back to empty', async 
     }
     Object.defineProperty(window, 'EventSource', { configurable: true, value: FakeEventSource });
   });
-  await page.route('**/api/**', (route) =>
+  await page.route('{http,https}://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Owner', avatarUrl: null } }),
   );
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project] }));
-  await page.route('**/api/projects/rules-project', (route, request) => {
+  await page.route('{http,https}://*/api/projects?*', (route) => route.fulfill({ json: [project] }));
+  await page.route('{http,https}://*/api/projects/rules-project', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
     const body = request.postDataJSON() as { instructions: string | null };
     patches.push(body);
     project = { ...project, instructions: body.instructions ?? undefined };
     return route.fulfill({ json: project });
   });
-  await page.route('**/api/projects/rules-project/branches', (route) =>
+  await page.route('{http,https}://*/api/projects/rules-project/branches', (route) =>
     route.fulfill({ json: { defaultBranch: 'main', branches: [{ name: 'main', isDefault: true }] } }),
   );
 

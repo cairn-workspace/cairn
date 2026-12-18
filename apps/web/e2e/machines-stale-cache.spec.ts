@@ -22,26 +22,26 @@ const machine = (id: string, name: string): StubMachine => ({
 
 async function stubStack(page: Page) {
   const state = { rows: [machine('m-1', 'alpha'), machine('m-2', 'beta')], gets: 0 };
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
-  await page.route('**/api/teams/team-1/machines', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/machines', (route) => {
     state.gets += 1;
     return route.fulfill({ json: state.rows });
   });
-  await page.route('**/api/teams/team-1/members', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/members', (route) =>
     route.fulfill({ json: [] }),
   );
-  await page.route('**/api/machines/*', (route, request) => {
+  await page.route('{http,https}://*/api/machines/*', (route, request) => {
     if (request.method() !== 'DELETE') return route.fallback();
     const id = new URL(request.url()).pathname.split('/').pop();
     state.rows = state.rows.filter((r) => r.id !== id);

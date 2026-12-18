@@ -8,6 +8,7 @@ import {
   memo,
   type ReactNode,
   Suspense,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -15,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { extractMarkdownMedia, MediaGalleryScope } from '../board/artifact/media-gallery.js';
 import { DiffFence } from '../components/chat/diff-glance.js';
 import type { BubbleRun } from '../components/chat/message-bubble.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
@@ -1151,12 +1153,22 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     ) : (
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />
     );
+  const textRef = useRef(text);
+  textRef.current = text;
+  const fileSourceRef = useRef(fileSource);
+  fileSourceRef.current = fileSource;
+  const getMarkdownMedia = useCallback(
+    () => extractMarkdownMedia(textRef.current, fileSourceRef.current),
+    [],
+  );
   return (
     <InlineHtmlKeyContext.Provider value={inlineHtmlKey ?? null}>
       <InlineOnlyContext.Provider value={inlineOnly}>
         <ReplyContext.Provider value={bubbles}>
           <WorkspaceFileSourceContext.Provider value={fileSource}>
-            {body}
+            <MediaGalleryScope mode="fallback" getItems={getMarkdownMedia}>
+              {body}
+            </MediaGalleryScope>
           </WorkspaceFileSourceContext.Provider>
         </ReplyContext.Provider>
       </InlineOnlyContext.Provider>

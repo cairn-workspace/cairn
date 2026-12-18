@@ -1,5 +1,6 @@
 import type {
   ApprovalDecision,
+  AskUserCancelKind,
   ChiefGetResponse,
   ChiefModelFallbackReason,
   ChiefPendingMessage,
@@ -339,6 +340,7 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     ...(w.routeOverride !== undefined ? { routeOverride: w.routeOverride } : {}),
     ...(w.execution !== undefined ? { execution: w.execution } : {}),
     ...(w.ship != null ? { ship: w.ship } : {}),
+    ...(w.mergeConflict != null ? { mergeConflict: w.mergeConflict } : {}),
   };
 }
 
@@ -643,7 +645,8 @@ export function askQuestionOfContent(content: unknown): {
     options: { label: string; description?: string; decision?: ApprovalDecision }[];
     multiSelect?: boolean;
   }[];
-  answers: { header: string; choices?: string[]; text?: string }[] | null;
+  answers: { header: string; choices?: string[]; text?: string; attachments?: string[] }[] | null;
+  cancelKind?: AskUserCancelKind;
   cancelReason?: string;
   todoId?: string;
   forwardedTodoId?: string;
@@ -670,6 +673,7 @@ export function askQuestionOfContent(content: unknown): {
     status: row.data.status,
     questions: row.data.questions,
     answers: row.data.answers,
+    ...(row.data.cancelKind !== undefined ? { cancelKind: row.data.cancelKind } : {}),
     ...(row.data.cancelReason !== undefined ? { cancelReason: row.data.cancelReason } : {}),
     ...(row.data.provenance?.startsWith(WATCH_PROVENANCE_PREFIX)
       ? { todoId: row.data.provenance.slice(WATCH_PROVENANCE_PREFIX.length) }
@@ -1474,6 +1478,7 @@ function computeChiefStream(
         status: ask.status,
         questions: ask.questions,
         answers: ask.answers,
+        ...(ask.cancelKind !== undefined ? { cancelKind: ask.cancelKind } : {}),
         ...(ask.cancelReason !== undefined ? { cancelReason: ask.cancelReason } : {}),
         ...(ask.todoId !== undefined ? { todoId: ask.todoId } : {}),
         ...(ask.forwardedTodoId !== undefined ? { forwardedTodoId: ask.forwardedTodoId } : {}),

@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   clearHealthyRecord,
   pruneOldVersionSlots,
@@ -62,6 +64,13 @@ export async function runSelfUpdateBootstrap(opts: {
             attemptId = randomUUID();
             clearHealthyRecord(opts.cairnHome);
           }
+        } else if (
+          state.pending === candidateVersion &&
+          !existsSync(`${versionsDir}/${candidateVersion}`)
+        ) {
+          state = { ...state, pending: null };
+          writeSelfUpdateState(opts.cairnHome, state);
+          continue;
         } else if (state.pending === candidateVersion) {
           const restored = state.activeVersion ?? opts.baseReleaseVersion ?? 'base';
           state = {
@@ -105,7 +114,7 @@ export async function runSelfUpdateBootstrap(opts: {
             clearInterval(watchTimer);
             resolveExit({ code, timedOutPreBoot });
           };
-          const child = spawn(process.execPath, nodeSpawnArgv(entryPath, opts.argv), {
+          const child = spawn(nodeExecPath(), nodeSpawnArgv(entryPath, opts.argv), {
             stdio: 'inherit',
             env: childEnv,
           });
@@ -130,7 +139,12 @@ export async function runSelfUpdateBootstrap(opts: {
                 writeSelfUpdateState(opts.cairnHome, updated);
                 const keep = new Set<string>([launchedVersion]);
                 if (updated.previousVersion !== null) keep.add(updated.previousVersion);
-                pruneOldVersionSlots(opts.cairnHome, keep);
+                pruneOldVersionSlots(opts.cairnHome, {
+                  keepVersions: keep,
+                  stagedAfterVersion: launchedVersion,
+                  blocked: updated.blocked,
+                  now: now(),
+                });
                 clearHealthyRecord(opts.cairnHome);
                 isProbation = false;
               }

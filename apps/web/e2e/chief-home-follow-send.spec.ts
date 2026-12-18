@@ -133,11 +133,6 @@ test('messages show their actions on hover, including the newest reply', async (
 
 const gapToBottom = (page: Page) =>
   viewport(page).evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
-const realGapToBottom = (page: Page) =>
-  viewport(page).evaluate((node) => {
-    const spacer = node.querySelector<HTMLElement>('[data-slot="turn-anchor-spacer"]');
-    return node.scrollHeight - (spacer?.offsetHeight ?? 0) - node.scrollTop - node.clientHeight;
-  });
 const readerTopRow = (page: Page) =>
   viewport(page).evaluate((body) => {
     const top = body.getBoundingClientRect().top;
@@ -204,15 +199,14 @@ test('the typing dots after a send are visible without scrolling', async ({ page
   await evidenceShot(page, 'chief-stick-status.png');
 });
 
-test('landed replies keep turn-top anchor until jumping to bottom, then pin subsequent replies', async ({
+test('landed replies and a tool row stay pinned while the reader is at the bottom', async ({
   page,
 }) => {
   const history = await sendAtBottom(page);
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 6; n++) {
     await landReply(page, history, paragraph(n));
+    await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
   }
-  await expect(row(page, 'stay pinned')).toBeInViewport();
-  await expect(row(page, paragraph(0).trim())).toBeInViewport();
   const tool = toolRow(
     'tool-1',
     'todo_write',
@@ -222,12 +216,8 @@ test('landed replies keep turn-top anchor until jumping to bottom, then pin subs
   history.push(tool);
   await emit(page, { type: 'message', message: tool });
   await landReply(page, history, paragraph(99));
-  const jump = home(page).getByTestId('jump-to-latest');
-  await expect(jump).toHaveAttribute('data-active', 'true');
-  await jump.click();
-  await landReply(page, history, paragraph(100));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
-  await expect(jump).toHaveAttribute('data-active', 'false');
+  await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'false');
   await evidenceShot(page, 'chief-stick-replies.png');
 });
 
@@ -237,7 +227,7 @@ test('scrolling up stops following, and the jump button resumes it', async ({ pa
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
   await viewport(page).hover();
-  await page.mouse.wheel(0, -1000);
+  await page.mouse.wheel(0, -700);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
   await heightSettled(page);
   const parked = await gapToBottom(page);
@@ -287,11 +277,11 @@ test.describe('touch', () => {
     await touch('touchStart', x, y);
     for (let step = 1; step <= 18; step++) await touch('touchMove', x, y + step * 40);
     await touch('touchEnd');
-    await expect.poll(() => realGapToBottom(page)).toBeGreaterThan(100);
+    await expect.poll(() => gapToBottom(page)).toBeGreaterThan(100);
     await heightSettled(page);
-    const parked = await realGapToBottom(page);
+    const parked = await gapToBottom(page);
     for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
-    await expect.poll(() => realGapToBottom(page)).toBeGreaterThan(parked);
+    await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
     await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
   });
 });
@@ -520,23 +510,26 @@ for (const width of [1440, 390]) {
       await expect(row(page, 'answer 249')).toBeInViewport();
       await page.reload();
       await expect(row(page, 'answer 249')).toBeInViewport();
-      const expectedTopInset = width === 390 ? 120 : 32;
       await home(page).getByTestId('chief-composer-input').fill('Send without jumping');
       await viewport(page).evaluate((node) => {
-        const frames: { shown: boolean; copies: number; sending: boolean; top: number | null; opacity: number; dots: number }[] = [];
+        const frames: { shown: boolean; copies: number; sending: boolean; gap: number; opacity: number; dots: number }[] = [];
         const started = performance.now();
         const sample = () => {
           const copies = [...node.querySelectorAll('[data-testid="chief-bubble"]')].filter(
             (bubble) => bubble.textContent === 'Send without jumping',
           );
           const sent = copies[0];
-          const nodeRect = node.getBoundingClientRect();
-          const sentTop = sent ? Math.round(sent.getBoundingClientRect().top - nodeRect.top) : null;
+          const newest = node.querySelector('[data-testid="chief-virtual-rows"]')?.lastElementChild;
           frames.push({
             shown: sent !== undefined,
             copies: copies.length,
             sending: sent?.getAttribute('data-delivery') === 'sending',
-            top: sentTop,
+            gap:
+              newest === null || newest === undefined
+                ? 0
+                : node.getBoundingClientRect().bottom -
+                  parseFloat(getComputedStyle(node).paddingBottom) -
+                  newest.getBoundingClientRect().bottom,
             opacity: Number(getComputedStyle(node).opacity),
             dots: node.querySelectorAll('[data-testid="typing-dots"]').length,
           });
@@ -551,7 +544,7 @@ for (const width of [1440, 390]) {
         shown: boolean;
         copies: number;
         sending: boolean;
-        top: number | null;
+        gap: number;
         opacity: number;
         dots: number;
       }[];
@@ -562,22 +555,15 @@ for (const width of [1440, 390]) {
       expect(visible.some((frame) => frame.sending)).toBe(true);
       expect(visible.some((frame) => !frame.sending)).toBe(true);
       expect(visible.every((frame) => frame.shown && frame.copies === 1 && frame.opacity === 1)).toBe(true);
-      const settledIndex = visible.findIndex(
-        (frame) => frame.top !== null && Math.abs(frame.top - expectedTopInset) <= 2,
-      );
-      expect(settledIndex).toBeGreaterThanOrEqual(0);
-      const postAnchor = visible.slice(settledIndex).map((frame) => frame.top ?? -1);
-      expect(
-        postAnchor.every((top) => Math.abs(top - expectedTopInset) <= 2),
-      ).toBe(true);
+      expect(Math.max(...visible.map((frame) => Math.abs(frame.gap)))).toBeLessThanOrEqual(2);
       const typing = frames.findIndex((frame) => frame.dots > 0);
       expect(typing).toBeGreaterThanOrEqual(0);
       expect(frames.slice(typing).every((frame) => frame.dots > 0)).toBe(true);
+      await expect(home(page).locator('[data-slot="turn-anchor-spacer"]')).toHaveCount(0);
       await expect(row(page, 'Send without jumping')).toBeInViewport();
       await expect(home(page).getByTestId('typing-dots')).toBeInViewport();
       expect(await viewport(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await evidenceShot(page, `send-motion-${width}-${colorScheme}.png`);
-    });
+      await evidenceShot(page, `send-motion-${width}-${colorScheme}.png`);    });
   }
 }
 
@@ -915,11 +901,12 @@ const LONG_ANCHOR_REPLY = Array.from(
   (_, n) => `第 ${n} 段：诊断结论与详细步骤说明。${'检查上下文锚定与滚动位置稳定性。'.repeat(2)}`,
 ).join('\n\n');
 
-for (const { width, colorScheme, expectedTop } of [
-  { width: 1440, colorScheme: 'dark' as const, expectedTop: 32 },
-  { width: 390, colorScheme: 'light' as const, expectedTop: 120 },
+for (const { width, colorScheme } of [
+  { width: 1440, colorScheme: 'dark' as const },
+  { width: 1440, colorScheme: 'light' as const },
+  { width: 390, colorScheme: 'light' as const },
 ]) {
-  test(`Turn-Top Anchor keeps sent message and reply start visible on long reply at ${width}px in ${colorScheme}`, async ({
+  test(`Sent message and waiting indicator stay bottom-anchored above composer without top-jump blank space at ${width}px in ${colorScheme}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -951,183 +938,51 @@ for (const { width, colorScheme, expectedTop } of [
       .toBe(true);
 
     const input = home(page).getByTestId('chief-composer-input');
-    const prompt = '验证长回复不直接弹到最底下';
+    const prompt = '你要不直接换成摘要吧，不要对话流了。主要是给人看摘要，看看摘要里有什么内容。';
     await input.fill(prompt);
     await input.press('Enter');
 
     await expect(row(page, prompt)).toBeInViewport();
-    await expect
-      .poll(async () =>
-        viewport(page).evaluate(
-          (vpEl, text) => {
-            const rect = vpEl.getBoundingClientRect();
-            const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].findLast(
-              (el) => el.textContent?.includes(text),
-            );
-            return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : null;
-          },
-          prompt,
-        ),
-      )
-      .toBeGreaterThanOrEqual(expectedTop - 2);
-    await expect
-      .poll(async () =>
-        viewport(page).evaluate((vpEl) => {
-          const rect = vpEl.getBoundingClientRect();
-          const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-          return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : 999;
-        }),
-      )
-      .toBeLessThanOrEqual(expectedTop + 2);
+    await expect(
+      messageOf(page, prompt).getByTestId('chief-bubble'),
+    ).not.toHaveAttribute('data-delivery', 'sending');
+    await emit(page, { type: 'activity', activity: { phase: 'starting' } });
+    const dots = home(page).getByTestId('typing-dots');
+    await expect(dots).toBeVisible();
+    await page.waitForTimeout(250);
 
-    await emit(page, { type: 'activity', activity: { phase: 'thinking' } });
-    await page.waitForTimeout(80);
-    await emit(page, { type: 'text_delta', text: '第 0 段：先定位锚点。' });
-    await expect(home(page).getByTestId('chief-streaming-text')).toContainText('第 0 段');
-
-    const replyRow: Row = {
-      id: `a-${history.length}`,
-      role: 'assistant',
-      content: LONG_ANCHOR_REPLY,
-      createdAt: Date.now() + 10,
-    };
-    history.push(replyRow);
-    running = false;
-    await emit(page, { type: 'message', message: replyRow });
-    await emit(page, {
-      type: 'step',
-      step: {
-        id: replyRow.id,
-        buildId: THREAD.id,
-        kind: 'chief',
-        machineId: null,
-        createdAt: Date.now(),
-        status: 'done',
-        checkpointCommit: null,
-        skillInjection: null,
-      },
-    });
-    await expect(home(page).getByText('第 0 段', { exact: false })).toBeVisible();
-    await expect(home(page).getByText('第 21 段', { exact: false })).not.toBeInViewport();
-    const sentTopAfter = await viewport(page).evaluate((vpEl) => {
-      const rect = vpEl.getBoundingClientRect();
-      const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-      return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-    });
-    expect(Math.abs(sentTopAfter - expectedTop)).toBeLessThanOrEqual(2);
-    const jump = home(page).getByTestId('jump-to-latest');
-    await expect(jump).toHaveAttribute('data-active', 'true');
-
-    await jump.click();
-    await expect(home(page).getByText('第 21 段', { exact: false })).toBeInViewport();
+    await expect(home(page).locator('[data-slot="turn-anchor-spacer"]')).toHaveCount(0);
     await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
-    await expect(jump).toHaveAttribute('data-active', 'false');
-    expect(await viewport(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expect(row(page, 'answer 59')).toBeInViewport();
+
+    const geometry = await home(page).evaluate((root) => {
+      const vp = root.querySelector<HTMLElement>('[data-testid="chief-body"]');
+      const composer = root.querySelector<HTMLElement>('.chief-composer');
+      const sent = [...root.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
+      const typing = root.querySelector<HTMLElement>('[data-testid="typing-dots"]');
+      if (!vp || !composer || !sent || !typing) throw new Error('missing chat DOM nodes');
+      const vpRect = vp.getBoundingClientRect();
+      const sentRect = sent.getBoundingClientRect();
+      const typingRect = typing.getBoundingClientRect();
+      const composerRect = composer.getBoundingClientRect();
+      return {
+        viewportHeight: vpRect.height,
+        sentTop: sentRect.top - vpRect.top,
+        blankGap: composerRect.top - typingRect.bottom,
+        overflowX: vp.scrollWidth > vp.clientWidth,
+      };
+    });
+    expect(geometry.sentTop).toBeGreaterThan(geometry.viewportHeight * 0.4);
+    expect(geometry.blankGap).toBeLessThanOrEqual(100);
+    expect(geometry.overflowX).toBe(false);
   });
 }
 
-test('Zero upward UI lift during model wait in long threads', async ({ page }) => {
+test('Short threads stay bottom-anchored above composer without top-jump blank space', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 844 });
-  const longHistory = historyOf(60);
-  let longRunning = false;
-  await mockLive(page, { threads: [THREAD], messages: longHistory }, (path, route, json) => {
-    if (path === '/api/teams/t1/chief/threads' && route.request().method() === 'GET')
-      return json([{ ...THREAD, activeRun: longRunning ? { phase: 'chief' } : null }]);
-    if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
-      const sent = route.request().postDataJSON() as { content: string; clientMessageId?: string };
-      const message = {
-        id: `u-wait-${longHistory.length}`,
-        role: 'user',
-        content: sent.content,
-        ...(sent.clientMessageId ? { clientMessageId: sent.clientMessageId } : {}),
-        createdAt: Date.now(),
-      };
-      longHistory.push(message);
-      longRunning = true;
-      return json({ thread: { ...THREAD, activeRun: { phase: 'chief' }, turnRunning: true }, message }, 201);
-    }
-    return undefined;
-  });
-  await page.goto('/app');
-  await expect(row(page, 'answer 59')).toBeInViewport();
-  await expect
-    .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
-    .toBe(true);
-
-  const input = home(page).getByTestId('chief-composer-input');
-  await input.fill('等待回复期间不能往上提');
-  await input.press('Enter');
-  await expect
-    .poll(() =>
-      viewport(page).evaluate((vpEl) => {
-        const rect = vpEl.getBoundingClientRect();
-        const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-        return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-      }),
-    )
-    .toBe(32);
-
-  await viewport(page).evaluate((vpEl) => {
-    const tops: number[] = [];
-    let running = true;
-    const sample = () => {
-      const rect = vpEl.getBoundingClientRect();
-      const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-      if (bubble) tops.push(Math.round(bubble.getBoundingClientRect().top - rect.top));
-      if (running) requestAnimationFrame(sample);
-      else vpEl.setAttribute('data-wait-tops', JSON.stringify(tops));
-    };
-    (vpEl as HTMLElement & { __stopWaitTrace?: () => void }).__stopWaitTrace = () => {
-      running = false;
-    };
-    requestAnimationFrame(sample);
-  });
-
-  await emit(page, { type: 'activity', activity: { phase: 'thinking' } });
-  await page.waitForTimeout(80);
-  await emit(page, { type: 'text_delta', text: '第 0 段：先定位原因。' });
-  await page.waitForTimeout(80);
-  const seg0: Row = {
-    id: `seg0-${longHistory.length}`,
-    role: 'assistant',
-    content: '第 0 段：先定位原因。',
-    createdAt: Date.now() + 5,
-  };
-  const finalLong: Row = {
-    id: `final-${longHistory.length}`,
-    role: 'assistant',
-    content: LONG_ANCHOR_REPLY,
-    createdAt: Date.now() + 10,
-  };
-  longHistory.push(seg0, finalLong);
-  longRunning = false;
-  await emit(page, { type: 'message', message: finalLong });
-  await emit(page, {
-    type: 'step',
-    step: {
-      id: finalLong.id,
-      buildId: THREAD.id,
-      kind: 'chief',
-      machineId: null,
-      createdAt: Date.now(),
-      status: 'done',
-      checkpointCommit: null,
-      skillInjection: null,
-    },
-  });
-  await expect(home(page).getByText('第 0 段', { exact: false })).toBeVisible();
-  await page.waitForTimeout(120);
-  await viewport(page).evaluate((vpEl) => {
-    (vpEl as HTMLElement & { __stopWaitTrace?: () => void }).__stopWaitTrace?.();
-  });
-  await expect(viewport(page)).toHaveAttribute('data-wait-tops');
-  const longTops = JSON.parse((await viewport(page).getAttribute('data-wait-tops')) ?? '[]') as number[];
-  expect(longTops.length).toBeGreaterThan(3);
-  expect(Math.max(...longTops.map((top) => Math.abs(top - 32)))).toBeLessThanOrEqual(2);
-});
-
-test('Zero upward UI lift during model wait in short threads', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
   const shortHistory = historyOf(4);
   let shortRunning = false;
   await mockLive(page, { threads: [THREAD], messages: shortHistory }, (path, route, json) => {
@@ -1153,78 +1008,87 @@ test('Zero upward UI lift during model wait in short threads', async ({ page }) 
   await expect
     .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
     .toBe(true);
-  const firstQuestionTopBefore = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const first = vpEl.querySelector<HTMLElement>('[data-testid="chief-bubble"]');
-    return first ? Math.round(first.getBoundingClientRect().top - rect.top) : -1;
-  });
-  const shortInput = home(page).getByTestId('chief-composer-input');
-  await shortInput.fill('短对话发消息也不上提');
-  await shortInput.press('Enter');
-  await expect(row(page, '短对话发消息也不上提')).toBeVisible();
-  await expect(
-    messageOf(page, '短对话发消息也不上提').getByTestId('chief-bubble'),
-  ).not.toHaveAttribute('data-delivery', 'sending');
-  await expect
-    .poll(() =>
-      messageOf(page, '短对话发消息也不上提').evaluate((el) =>
-        el.getAnimations().every((a) => a.playState === 'finished'),
-      ),
-    )
-    .toBe(true);
-  const firstQuestionTopAfterSend = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const first = vpEl.querySelector<HTMLElement>('[data-testid="chief-bubble"]');
-    return first ? Math.round(first.getBoundingClientRect().top - rect.top) : -1;
-  });
-  const sentBubbleTopBefore = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const sent = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return sent ? Math.round(sent.getBoundingClientRect().top - rect.top) : -1;
-  });
-  await emit(page, { type: 'activity', activity: { phase: 'thinking' } });
-  await page.waitForTimeout(80);
-  const sentBubbleTopWait = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const sent = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return sent ? Math.round(sent.getBoundingClientRect().top - rect.top) : -1;
-  });
-  await emit(page, { type: 'text_delta', text: '正在输出第一段结论。' });
-  await page.waitForTimeout(80);
-  const sentBubbleTopDelta = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const sent = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return sent ? Math.round(sent.getBoundingClientRect().top - rect.top) : -1;
-  });
-  const firstQuestionTopAfter = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const first = vpEl.querySelector<HTMLElement>('[data-testid="chief-bubble"]');
-    return first ? Math.round(first.getBoundingClientRect().top - rect.top) : -1;
-  });
-  expect(Math.abs(firstQuestionTopAfterSend - firstQuestionTopBefore)).toBeLessThanOrEqual(2);
-  expect(Math.abs(firstQuestionTopAfter - firstQuestionTopBefore)).toBeLessThanOrEqual(2);
-  expect(Math.abs(sentBubbleTopWait - sentBubbleTopBefore)).toBeLessThanOrEqual(2);
-  expect(Math.abs(sentBubbleTopDelta - sentBubbleTopBefore)).toBeLessThanOrEqual(2);
 
-  const shortOverflowReply: Row = {
-    id: `a-short-${shortHistory.length}`,
-    role: 'assistant',
-    content: LONG_ANCHOR_REPLY,
-    createdAt: Date.now() + 10,
-  };
-  shortHistory.push(shortOverflowReply);
-  shortRunning = false;
-  await emit(page, { type: 'message', message: shortOverflowReply });
-  await expect(home(page).getByText('第 0 段', { exact: false })).toBeVisible();
-  const firstQuestionTopFinal = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const first = vpEl.querySelector<HTMLElement>('[data-testid="chief-bubble"]');
-    return first ? Math.round(first.getBoundingClientRect().top - rect.top) : -1;
+  const shortInput = home(page).getByTestId('chief-composer-input');
+  await shortInput.fill('短对话发消息贴底显示');
+  await shortInput.press('Enter');
+  await expect(row(page, '短对话发消息贴底显示')).toBeInViewport();
+  await expect(
+    messageOf(page, '短对话发消息贴底显示').getByTestId('chief-bubble'),
+  ).not.toHaveAttribute('data-delivery', 'sending');
+  await emit(page, { type: 'activity', activity: { phase: 'starting' } });
+  await expect(home(page).getByTestId('typing-dots')).toBeVisible();
+  await page.waitForTimeout(200);
+
+  await expect(home(page).locator('[data-slot="turn-anchor-spacer"]')).toHaveCount(0);
+  await expect(row(page, 'question 0')).toBeInViewport();
+  const shortGap = await home(page).evaluate((root) => {
+    const composer = root.querySelector<HTMLElement>('.chief-composer');
+    const typing = root.querySelector<HTMLElement>('[data-testid="typing-dots"]');
+    if (!composer || !typing) throw new Error('missing composer or typing');
+    return composer.getBoundingClientRect().top - typing.getBoundingClientRect().bottom;
   });
-  expect(Math.abs(firstQuestionTopFinal - firstQuestionTopBefore)).toBeLessThanOrEqual(2);
+  expect(shortGap).toBeLessThanOrEqual(100);
 });
 
-test('Scrolled-up 120-message paginated thread stays top-anchored without yankback or overshoot', async ({
+test('First message after greeting stays bottom-anchored above composer without jumping to top', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const greetingHistory: Row[] = [
+    { id: 'greet-1', role: 'assistant', content: '下午好，ian。你想让我做什么？', createdAt: 100 },
+  ];
+  let greetRunning = false;
+  await mockLive(page, { threads: [THREAD], messages: greetingHistory }, (path, route, json) => {
+    if (path === '/api/teams/t1/chief/threads' && route.request().method() === 'GET')
+      return json([{ ...THREAD, activeRun: greetRunning ? { phase: 'chief' } : null }]);
+    if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
+      const sent = route.request().postDataJSON() as { content: string; clientMessageId?: string };
+      const message = {
+        id: `u-greet-${greetingHistory.length}`,
+        role: 'user',
+        content: sent.content,
+        ...(sent.clientMessageId ? { clientMessageId: sent.clientMessageId } : {}),
+        createdAt: Date.now(),
+      };
+      greetingHistory.push(message);
+      greetRunning = true;
+      return json({ thread: { ...THREAD, activeRun: { phase: 'chief' }, turnRunning: true }, message }, 201);
+    }
+    return undefined;
+  });
+  await page.goto('/app');
+  await expect(row(page, '下午好，ian。你想让我做什么？')).toBeInViewport();
+  await expect
+    .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
+    .toBe(true);
+  const greetInput = home(page).getByTestId('chief-composer-input');
+  await greetInput.fill('新对话第一条消息贴底不跳顶');
+  await greetInput.press('Enter');
+  await expect(row(page, '新对话第一条消息贴底不跳顶')).toBeInViewport();
+  await emit(page, { type: 'activity', activity: { phase: 'starting' } });
+  await expect(home(page).getByTestId('typing-dots')).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(home(page).locator('[data-slot="turn-anchor-spacer"]')).toHaveCount(0);
+  const greetMetrics = await home(page).evaluate((root) => {
+    const vp = root.querySelector<HTMLElement>('[data-testid="chief-body"]');
+    const composer = root.querySelector<HTMLElement>('.chief-composer');
+    const sent = [...root.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
+    const typing = root.querySelector<HTMLElement>('[data-testid="typing-dots"]');
+    if (!vp || !composer || !sent || !typing) throw new Error('missing greet nodes');
+    const vpRect = vp.getBoundingClientRect();
+    return {
+      viewportHeight: vpRect.height,
+      sentTop: sent.getBoundingClientRect().top - vpRect.top,
+      blankGap: composer.getBoundingClientRect().top - typing.getBoundingClientRect().bottom,
+    };
+  });
+  expect(greetMetrics.sentTop).toBeGreaterThan(greetMetrics.viewportHeight * 0.4);
+  expect(greetMetrics.blankGap).toBeLessThanOrEqual(100);
+});
+
+test('Scrolled-up 120-message paginated thread sends cleanly to bottom and later upward scroll stays parked', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 844 });
@@ -1262,22 +1126,29 @@ test('Scrolled-up 120-message paginated thread stays top-anchored without yankba
     .toBe(true);
   await viewport(page).hover();
   await page.mouse.wheel(0, -1200);
-  await expect.poll(() => realGapToBottom(page)).toBeGreaterThan(800);
+  await expect.poll(() => gapToBottom(page)).toBeGreaterThan(800);
 
   const input = home(page).getByTestId('chief-composer-input');
   await input.fill('从长历史翻看处发起新一轮');
   await input.press('Enter');
-  await expect
-    .poll(async () =>
-      viewport(page).evaluate((vpEl) => {
-        const rect = vpEl.getBoundingClientRect();
-        const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-        return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-      }),
-    )
-    .toBe(32);
+  await expect(row(page, '从长历史翻看处发起新一轮')).toBeInViewport();
+  await expect(home(page).locator('[data-slot="turn-anchor-spacer"]')).toHaveCount(0);
+  await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
+  await expect(row(page, 'answer 119')).toBeInViewport();
+  const sentTop = await viewport(page).evaluate((vpEl) => {
+    const rect = vpEl.getBoundingClientRect();
+    const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
+    return bubble ? { top: bubble.getBoundingClientRect().top - rect.top, height: rect.height } : null;
+  });
+  expect(sentTop).not.toBeNull();
+  expect(sentTop!.top).toBeGreaterThan(sentTop!.height * 0.4);
 
-  await page.waitForTimeout(250);
+  await viewport(page).hover();
+  await page.mouse.wheel(0, -400);
+  await heightSettled(page);
+  const parked = await gapToBottom(page);
+  expect(parked).toBeGreaterThan(200);
+
   const replyRow: Row = {
     id: `a-paginated-${history.length}`,
     role: 'assistant',
@@ -1287,97 +1158,7 @@ test('Scrolled-up 120-message paginated thread stays top-anchored without yankba
   history.push(replyRow);
   running = false;
   await emit(page, { type: 'message', message: replyRow });
-  await emit(page, {
-    type: 'step',
-    step: {
-      id: replyRow.id,
-      buildId: THREAD.id,
-      kind: 'chief',
-      machineId: null,
-      createdAt: Date.now(),
-      status: 'done',
-      checkpointCommit: null,
-      skillInjection: null,
-    },
-  });
-  await expect(home(page).getByText('第 0 段', { exact: false })).toBeInViewport();
-  await page.waitForTimeout(150);
-  const sentTopAfter = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-  });
-  expect(Math.abs(sentTopAfter - 32)).toBeLessThanOrEqual(2);
-  await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
-});
-
-test('User upward wheel scroll interrupts turn anchor smoothly without backward jump', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 844 });
-  const history = historyOf(60);
-  let running = false;
-  await mockLive(page, { threads: [THREAD], messages: history }, (path, route, json) => {
-    if (path === '/api/teams/t1/chief/threads' && route.request().method() === 'GET')
-      return json([{ ...THREAD, activeRun: running ? { phase: 'chief' } : null }]);
-    if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
-      const sent = route.request().postDataJSON() as { content: string; clientMessageId?: string };
-      const message = {
-        id: `u-interrupt-${history.length}`,
-        role: 'user',
-        content: sent.content,
-        ...(sent.clientMessageId ? { clientMessageId: sent.clientMessageId } : {}),
-        createdAt: Date.now(),
-      };
-      history.push(message);
-      running = true;
-      return json({ thread: { ...THREAD, activeRun: { phase: 'chief' }, turnRunning: true }, message }, 201);
-    }
-    return undefined;
-  });
-  await page.goto('/app');
-  await expect(row(page, 'answer 59')).toBeInViewport();
-  await expect
-    .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
-    .toBe(true);
-
-  const input = home(page).getByTestId('chief-composer-input');
-  await input.fill('测试向上滚轮顺滑打断锚点');
-  await input.press('Enter');
-  await expect
-    .poll(() =>
-      viewport(page).evaluate((vpEl) => {
-        const rect = vpEl.getBoundingClientRect();
-        const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-        return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-      }),
-    )
-    .toBe(32);
-
-  await viewport(page).hover();
-  await page.mouse.wheel(0, -400);
   await heightSettled(page);
-  const sentTopAfterWheel = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-  });
-  expect(sentTopAfterWheel).toBeGreaterThan(250);
-
-  const replyRow: Row = {
-    id: `a-interrupt-${history.length}`,
-    role: 'assistant',
-    content: LONG_ANCHOR_REPLY,
-    createdAt: Date.now() + 10,
-  };
-  history.push(replyRow);
-  running = false;
-  await emit(page, { type: 'message', message: replyRow });
-  await page.waitForTimeout(150);
-  const sentTopAfterReply = await viewport(page).evaluate((vpEl) => {
-    const rect = vpEl.getBoundingClientRect();
-    const bubble = [...vpEl.querySelectorAll<HTMLElement>('[data-testid="chief-bubble"]')].at(-1);
-    return bubble ? Math.round(bubble.getBoundingClientRect().top - rect.top) : -1;
-  });
-  expect(Math.abs(sentTopAfterReply - sentTopAfterWheel)).toBeLessThanOrEqual(4);
+  await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
+  await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
 });

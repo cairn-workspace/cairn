@@ -153,19 +153,27 @@ export function breachesOf(summary, budgets) {
 }
 
 export function measureBestOf(step, dist, budgets, measureOnce = measure) {
-  let best = null;
+  const attempts = [];
   const longRun = step.seconds > 600;
-  for (let attempt = 0; attempt < (longRun ? 1 : ATTEMPTS); attempt += 1) {
+  let passedOnAttempt = null;
+  for (let attempt = 1; attempt <= (longRun ? 1 : ATTEMPTS); attempt += 1) {
     const summary = measureOnce(step, dist);
-    if (
-      best === null ||
-      (summary.cpuMedian ?? Number.POSITIVE_INFINITY) < (best.cpuMedian ?? Number.POSITIVE_INFINITY)
-    ) {
-      best = summary;
+    attempts.push(summary);
+    if (breachesOf(summary, budgets).length === 0) {
+      passedOnAttempt = attempt;
+      break;
     }
-    if (breachesOf(summary, budgets).length === 0) return summary;
   }
-  return best;
+  const chosen =
+    passedOnAttempt === null
+      ? attempts.reduce((best, next) =>
+          (next.cpuMedian ?? Number.POSITIVE_INFINITY) <
+          (best.cpuMedian ?? Number.POSITIVE_INFINITY)
+            ? next
+            : best,
+        )
+      : attempts[passedOnAttempt - 1];
+  return { ...chosen, passedOnAttempt, attempts };
 }
 
 export function main(argv = process.argv.slice(2)) {

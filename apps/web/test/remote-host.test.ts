@@ -8,14 +8,12 @@ import {
 } from '../src/resources/remote-host.js';
 
 describe('parseRemoteHostOrigin', () => {
-  it('normalizes origin and derives the default host name from hostname', () => {
+  it('normalizes origin without guessing a host alias', () => {
     expect(parseRemoteHostOrigin(' https://studio-mac.tail4c2a.ts.net/app/settings ')).toEqual({
       origin: 'https://studio-mac.tail4c2a.ts.net',
-      defaultName: 'studio-mac',
     });
     expect(parseRemoteHostOrigin('http://100.64.0.12:8787/')).toEqual({
       origin: 'http://100.64.0.12:8787',
-      defaultName: '100.64.0.12',
     });
   });
 
@@ -53,7 +51,7 @@ describe('remoteHostAddressError', () => {
 });
 
 describe('addRemoteHost', () => {
-  it('saves with the derived host name when omitted and returns the saved host for 更换 to switch to', async () => {
+  it('saves only the normalized origin URL without a host alias and returns the saved host id', async () => {
     const remoteStatus: DesktopHostStatus = {
       activeId: 'local',
       connections: [
@@ -61,7 +59,7 @@ describe('addRemoteHost', () => {
         {
           id: 'remote-1234',
           kind: 'remote',
-          name: 'studio-mac',
+          name: 'https://studio-mac.tail4c2a.ts.net',
           url: 'https://studio-mac.tail4c2a.ts.net',
         },
       ],
@@ -82,17 +80,21 @@ describe('addRemoteHost', () => {
       addRemoteHost(bridge, { url: 'https://studio-mac.tail4c2a.ts.net/app' }),
     ).resolves.toBe('remote-1234');
     expect(addRemote).toHaveBeenCalledWith({
-      name: 'studio-mac',
       url: 'https://studio-mac.tail4c2a.ts.net',
     });
   });
 
-  it('prefers the explicit host name when provided and throws on invalid URLs', async () => {
+  it('throws on invalid URLs and ignores legacy fragments/paths when adding a remote host', async () => {
     const remoteStatus: DesktopHostStatus = {
       activeId: 'local',
       connections: [
         { id: 'local', kind: 'local', name: 'This computer', url: null },
-        { id: 'remote-9', kind: 'remote', name: 'Work Mac', url: 'http://mac-mini.local:8787' },
+        {
+          id: 'remote-9',
+          kind: 'remote',
+          name: 'http://mac-mini.local:8787',
+          url: 'http://mac-mini.local:8787',
+        },
       ],
       residentSupported: false,
       residentInstalled: false,
@@ -111,10 +113,9 @@ describe('addRemoteHost', () => {
       'Invalid remote host URL',
     );
     await expect(
-      addRemoteHost(bridge, { name: '  Work Mac ', url: 'http://mac-mini.local:8787' }),
+      addRemoteHost(bridge, { url: 'http://mac-mini.local:8787/app/settings' }),
     ).resolves.toBe('remote-9');
     expect(addRemote).toHaveBeenCalledWith({
-      name: 'Work Mac',
       url: 'http://mac-mini.local:8787',
     });
   });
@@ -123,7 +124,6 @@ describe('addRemoteHost', () => {
     const parsed = parseRemoteHostOrigin('https://host.example/app#pair=code123&env=env-9');
     expect(parsed).toEqual({
       origin: 'https://host.example',
-      defaultName: 'host',
       pairing: { code: 'code123', environmentId: 'env-9' },
     });
     const pairRemote = vi.fn().mockResolvedValue('cairn_dev_abc');

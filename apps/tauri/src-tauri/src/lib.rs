@@ -7,6 +7,7 @@ mod mdns;
 mod menu;
 mod notifications;
 mod presence;
+mod relaunch;
 mod sidecar;
 mod tray;
 mod unlock;
@@ -124,6 +125,25 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
     host::boot_active(&app).await
 }
 
+#[cfg(target_os = "macos")]
+const MAIN_WINDOW_INIT_SCRIPT: &str = concat!(
+    "document.documentElement?.setAttribute(\"data-window-glass\",\"true\");document.addEventListener(\"DOMContentLoaded\",()=>document.documentElement?.setAttribute(\"data-window-glass\",\"true\"),{once:true});\n",
+    include_str!("bridge.js"),
+);
+#[cfg(not(target_os = "macos"))]
+const MAIN_WINDOW_INIT_SCRIPT: &str = include_str!("bridge.js");
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_window_glass_effects() -> tauri::utils::config::WindowEffectsConfig {
+    tauri::window::EffectsBuilder::new()
+        .effects([
+            tauri::window::Effect::LiquidGlassRegular,
+            tauri::window::Effect::Sidebar,
+        ])
+        .state(tauri::window::EffectState::FollowsWindowActiveState)
+        .build()
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const STARTUP_WINDOW_SIZE: (f64, f64) = (520.0, 272.0);
 #[cfg(target_os = "macos")]
@@ -152,6 +172,24 @@ fn style_startup_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
         }
     }
     Ok(())
+}
+
+/// WebKit takes Backspace outside a text field as Back (Shift+Backspace as Forward), from the page and from any frame in
+/// it. Safari turns that off with this WebKit preference and so does the app, whose Back and Forward are ⌘[ and ⌘].
+/// The setter is WebKit SPI (WKPreferencesPrivate.h), so a WebKit without it leaves the key as it was.
+#[cfg(target_os = "macos")]
+fn keep_backspace_in_page(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| unsafe {
+        use objc2::{msg_send, runtime::AnyObject, sel};
+        let view = &*(webview.inner() as *const AnyObject);
+        let configuration: *mut AnyObject = msg_send![view, configuration];
+        let preferences: *mut AnyObject = msg_send![&*configuration, preferences];
+        let preferences = &*preferences;
+        let settable: bool = msg_send![preferences, respondsToSelector: sel!(_setBackspaceKeyNavigationEnabled:)];
+        if settable {
+            let _: () = msg_send![preferences, _setBackspaceKeyNavigationEnabled: false];
+        }
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -289,8 +327,9 @@ pub fn run() {
             .title("Cairn")
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
+            .theme(locale::current_theme(app.handle()).window_theme())
             .user_agent(DESKTOP_USER_AGENT)
-            .initialization_script(include_str!("bridge.js"))
+            .initialization_script(MAIN_WINDOW_INIT_SCRIPT)
             // The window's page loads carry a host change through its last step (host_switch.rs).
             .on_page_load(|window, payload| {
                 let finished = matches!(payload.event(), PageLoadEvent::Finished);
@@ -321,12 +360,17 @@ pub fn run() {
                 win_builder = win_builder
                     .visible(false)
                     .focused(false)
+                    .transparent(true)
+                    .effects(macos_window_glass_effects())
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
                     .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
             }
 
-            win_builder.build()?;
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+            let main_window = win_builder.build()?;
+            #[cfg(target_os = "macos")]
+            keep_backspace_in_page(&main_window)?;
 
             #[cfg(target_os = "macos")]
             let startup = WebviewWindowBuilder::new(
@@ -350,6 +394,8 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             style_startup_window(&startup)?;
+            #[cfg(target_os = "macos")]
+            keep_backspace_in_page(&startup)?;
 
             menu::rebuild(app.handle());
             presence::start_listener(app.handle().clone());
@@ -401,6 +447,8 @@ pub fn run() {
                 updater::install_pending_on_quit(app_handle);
                 sidecar::shutdown_all(app_handle);
                 awake::stop_awake(app_handle);
+                #[cfg(target_os = "macos")]
+                relaunch::on_exit(app_handle);
             }
             _ => {}
         });
@@ -408,11 +456,27 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::STARTUP_WINDOW_SIZE;
+    use super::{STARTUP_WINDOW_SIZE, macos_window_glass_effects};
 
     #[test]
     fn startup_window_is_horizontal_landscape() {
         assert_eq!(STARTUP_WINDOW_SIZE, (520.0, 272.0));
         assert!(STARTUP_WINDOW_SIZE.0 > STARTUP_WINDOW_SIZE.1);
+    }
+
+    #[test]
+    fn macos_window_glass_uses_liquid_glass_with_sidebar_fallback() {
+        let config = macos_window_glass_effects();
+        assert_eq!(
+            config.effects,
+            vec![
+                tauri::window::Effect::LiquidGlassRegular,
+                tauri::window::Effect::Sidebar,
+            ]
+        );
+        assert_eq!(
+            config.state,
+            Some(tauri::window::EffectState::FollowsWindowActiveState)
+        );
     }
 }

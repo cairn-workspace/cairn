@@ -191,6 +191,51 @@ describe('a finished task gives its workspace back', () => {
     );
   }, 30_000);
 
+  test('a task whose work already landed on main is rebuilt from the published branch on a follow-up, not parked', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'landed.txt'), 'shipped work\n');
+    await ws.commitAll(first.cwd, 'task work', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+
+    // ship lands the task's patch on main as a squash, so main holds the work
+    // under a different commit than the local task branch.
+    await runGit(['fetch', 'origin', first.branch], { cwd: seedDir });
+    await runGit(['checkout', 'main'], { cwd: seedDir });
+    await runGit(['merge', '--squash', 'FETCH_HEAD'], { cwd: seedDir });
+    await runGit(['commit', '-m', 'ship: land task work'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+
+    // a follow-up run publishes a new commit on the task branch, so the local
+    // task branch and origin/<branch> now hold commits the other lacks.
+    const other = join(testTempDir('cairn-ws-landed-'), 'other');
+    await runGit(['clone', originDir, other]);
+    await runGit(['checkout', '-B', first.branch, 'origin/main'], { cwd: other });
+    writeFileSync(join(other, 'followup.txt'), 'follow-up work\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'follow-up on the task branch'], {
+      cwd: other,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', '-f', 'origin', first.branch], { cwd: other });
+    const publishedTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(false);
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(publishedTip);
+    expect(existsSync(join(again.cwd, 'followup.txt'))).toBe(true);
+    expect(existsSync(join(again.cwd, 'landed.txt'))).toBe(true);
+  }, 30_000);
+
   test('an uncommitted change keeps the workspace and says why', async () => {
     const dirty = await ws.prepare(prepareInput(CONV_A));
     mkdirSync(join(dirty.cwd, 'src'), { recursive: true });

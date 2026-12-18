@@ -197,7 +197,7 @@ test('Details lists no schedules; Details → Schedules lists them, and the row 
 
 test('Schedules list while the tasks request has failed', async ({ page }) => {
   await setup(page);
-  await page.route('**/api/tasks?*', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await page.route('{http,https}://*/api/tasks?*', (route) => route.fulfill({ status: 500, body: '{}' }));
   await page.goto('/app?pane=tasks');
   await expect(details(page).getByTestId('query-error')).toBeVisible();
   await page.getByTestId('drawer-tab-tasks').click();
@@ -308,7 +308,7 @@ test('a fire skipped as past due or still running reads as words, never the raw 
     tokensUsed: 0, causedByAutomationId: null, error: null, sessionId: null,
     createdAt: NOW - 3_600_000, startedAt: null, finishedAt: null,
   };
-  await page.route('**/api/schedules/schedule-1/runs**', (route) => route.fulfill({ json: [run] }));
+  await page.route('{http,https}://*/api/schedules/schedule-1/runs**', (route) => route.fulfill({ json: [run] }));
   await open(page);
   await expect(editor(page).getByTestId('schedule-dialog-runs')).toContainText('Skipped, past due');
   await expect(editor(page).getByRole('region', { name: 'Recent runs' })).toContainText('Skipped, still running');

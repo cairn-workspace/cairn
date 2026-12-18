@@ -97,6 +97,7 @@ export function CoordinatorGlyph({
     <span className={cn('relative inline-grid flex-none', className)} data-chief-mark={id}>
       <BrandGlyph
         busy={isActiveMark(id)}
+        still
         className={cn('size-full', id === 'offline' && 'opacity-55')}
       />
     </span>

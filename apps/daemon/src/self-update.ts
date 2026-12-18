@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -24,6 +25,7 @@ import {
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { DAEMON_BUILD_RELEASE_VERSION } from './build-info.js';
 
 const execFileAsync = promisify(execFile);
@@ -282,13 +284,34 @@ export function resolveSlotEntryPath(slotDir: string): string | null {
   return null;
 }
 
-export function pruneOldVersionSlots(cairnHome: string, keepVersions: ReadonlySet<string>): void {
+const STALE_STAGING_DIR_MS = 60 * 60_000;
+
+export function pruneOldVersionSlots(
+  cairnHome: string,
+  opts: {
+    keepVersions: ReadonlySet<string>;
+    stagedAfterVersion: string;
+    blocked: Readonly<Record<string, unknown>>;
+    now?: number;
+  },
+): void {
   const { versionsDir } = selfUpdatePaths(cairnHome);
   if (!existsSync(versionsDir)) return;
+  const now = opts.now ?? Date.now();
   for (const name of readdirSync(versionsDir)) {
-    if (name.startsWith('.staging-') || !keepVersions.has(name)) {
-      rmSync(join(versionsDir, name), { recursive: true, force: true });
+    const slotPath = join(versionsDir, name);
+    if (name.startsWith('.staging-')) {
+      if (now - statSync(slotPath).mtimeMs >= STALE_STAGING_DIR_MS) {
+        rmSync(slotPath, { recursive: true, force: true });
+      }
+      continue;
     }
+    if (opts.keepVersions.has(name)) continue;
+    const stagedForNextSwap =
+      isValidSemverVersion(name) &&
+      isServerVersionNewer(name, opts.stagedAfterVersion) &&
+      opts.blocked[name] === undefined;
+    if (!stagedForNextSwap) rmSync(slotPath, { recursive: true, force: true });
   }
 }
 
@@ -463,7 +486,7 @@ async function downloadAndVerifyArchive(opts: {
 
 async function smokeTestSlot(cliPath: string): Promise<void> {
   try {
-    await execFileAsync(process.execPath, [cliPath, '--version'], {
+    await execFileAsync(nodeExecPath(), [cliPath, '--version'], {
       timeout: 10_000,
       env: { ...process.env, CAIRN_SELF_UPDATE_CHILD: '1' },
     });

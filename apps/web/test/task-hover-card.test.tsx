@@ -5,10 +5,14 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import * as liveData from '../src/api/provider.js';
+import { questionHoverCardData, TasksPanel } from '../src/board/tasks-panel.js';
+import { tasksFromQuery } from '../src/board/tasks-sections.js';
 import {
   MachineIdentityContext,
   type NamedMachine,
 } from '../src/components/machine-identity-context.js';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { TaskGlyph } from '../src/detail/segments.js';
 import {
   createWarmHoverCardController,
@@ -113,6 +117,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(html).toContain('待合并');
     expect(html).toContain('data-slot="task-ref-waits"');
     expect(html).toContain('代码改动已就绪，待合并');
+    expect(html).toContain('Hy4 flash Free');
     expect(html).toContain('CodeBuddy');
   });
 
@@ -167,6 +172,154 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(doneHtml).not.toContain('data-slot="task-ref-waits"');
   });
 
+  test('applies line-clamp-2 on inner callout text rather than padded container so bottom padding never slices line 3', () => {
+    const html = renderCard(
+      <TaskHoverCardBody
+        label="确认合并"
+        phase="needs_input"
+        ageText="2 分钟前"
+        projectName="Cairn"
+        waitNotice="「修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug」已对齐最新主干并更新对比验收报告，接下来怎么处理？"
+        statusLabel="待回答"
+        statusTone="confirm"
+        statusGlyph={createElement(TaskGlyph, { phase: 'needs_input', className: 'size-3.5 shrink-0' })}
+      />,
+    );
+    const calloutTag = /<p[^>]*data-callout="task-ref-waits"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(calloutTag).toContain('py-1.5');
+    expect(calloutTag).not.toContain('line-clamp-');
+    const innerSpanTag = /<span[^>]*data-slot="task-ref-waits"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(innerSpanTag).toContain('line-clamp-2');
+    expect(innerSpanTag).not.toContain('py-');
+  });
+
+  test('TasksPanel questionRows preserve server or quoted-todo execution metadata on TaskHoverCard', () => {
+    vi.spyOn(liveData, 'useLiveData').mockReturnValue({
+      live: false,
+      teamId: 't1',
+      userName: '我',
+      user: { displayName: '我', avatarUrl: null },
+      instanceQuery: undefined,
+    });
+    const now = 1_800_000_000_000;
+    const view = tasksFromQuery({
+      entries: [
+        {
+          kind: 'question',
+          requestId: 'q-server-exec',
+          threadId: 'chief-home',
+          projectId: 'proj-1',
+          title: '确认合并',
+          section: 'needs_input',
+          createdAt: now - 120_000,
+          execution: {
+            runtime: 'antigravity',
+            provider: 'antigravity',
+            modelId: 'gemini-4-neon',
+            machineId: 'm-mac',
+          },
+          content: {
+            kind: 'ask_user_question',
+            requestId: 'q-server-exec',
+            status: 'pending',
+            questions: [
+              {
+                header: '确认合并',
+                question: '「某个已完成的任务」已准备就绪，接下来怎么处理？',
+                options: [],
+              },
+            ],
+            answers: null,
+          },
+        },
+        {
+          kind: 'todo',
+          id: 'todo-fallback-1',
+          teamId: 't1',
+          projectId: 'proj-1',
+          title: '修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug',
+          spec: '',
+          phase: 'done',
+          phaseAt: now - 180_000,
+          archivedAt: null,
+          seqNum: 12,
+          orderIndex: 0,
+          githubLabelIds: [],
+          latestBuildId: 'b-1',
+          lastRunAt: now - 180_000,
+          hasChanges: true,
+          hasPlan: false,
+          buildHistory: [],
+          sourceTodo: null,
+          blockedBy: null,
+          v: 1,
+          createdBy: 'u1',
+          ownerId: 'u1',
+          sourceBuildId: null,
+          sourceKind: null,
+          sourceRef: null,
+          output: 'code',
+          owner: null,
+          section: 'resolved',
+          execution: {
+            runtime: 'antigravity',
+            provider: 'antigravity',
+            modelId: 'gemini-4-neon',
+            machineId: 'm-mac',
+          },
+        },
+      ],
+    });
+    expect(view.questions[0]?.execution).toEqual({
+      runtime: 'antigravity',
+      provider: 'antigravity',
+      modelId: 'gemini-4-neon',
+      machineId: 'm-mac',
+    });
+
+    const fallbackQuestion = {
+      requestId: 'q-client-fallback',
+      threadId: 'chief-home',
+      header: '确认合并',
+      text: '「修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug」已对齐最新主干，接下来怎么处理？',
+      createdAt: now - 60_000,
+      projectId: 'proj-1',
+    };
+    const panelHtml = renderCard(
+      <TooltipProvider>
+        <TasksPanel
+          entries={view.entries}
+          folds={{ up_next: false, resolved: false }}
+          onToggleFold={() => {}}
+          questions={[...view.questions, fallbackQuestion]}
+          projectId={null}
+          now={now}
+          onOpenThread={() => {}}
+          onOpenQuestion={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    expect(panelHtml).toContain('确认合并');
+
+    for (const q of [...view.questions, fallbackQuestion]) {
+      const cardData = questionHoverCardData(q, view.entries, {
+        now,
+        projectName: 'Cairn',
+        questionText: q.text,
+      });
+      const cardHtml = renderCard(<TaskHoverCardBody {...cardData} />);
+      expect(cardHtml).toContain('确认合并');
+      expect(cardHtml).toContain('data-slot="task-ref-model"');
+      expect(cardHtml).toContain('Gemini 4 Neon');
+      expect(cardHtml).toContain('data-slot="task-ref-harness"');
+      expect(cardHtml).toContain('Antigravity');
+      expect(cardHtml).toContain('data-slot="task-ref-machine"');
+      expect(cardHtml).toContain('Ian’s Mac mini');
+      expect(cardHtml).toContain('data-slot="task-ref-project"');
+      expect(cardHtml).toContain('Cairn');
+    }
+  });
+
   test('TaskRow reuses unified TaskHoverCard without legacy task-row-tooltip and app.css defines directional motion', () => {
     const taskRowSrc = readFileSync(resolve(WEB_ROOT, 'src/components/thread/task-row.tsx'), 'utf8');
     expect(taskRowSrc).toContain('TaskHoverCard');
@@ -176,6 +329,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
 
     const hoverCardSrc = readFileSync(resolve(WEB_ROOT, 'src/detail/task-hover-card.tsx'), 'utf8');
     expect(hoverCardSrc).toContain('w-66');
+    expect(hoverCardSrc).not.toContain('hover.root.open &&');
     expect(hoverCardSrc).not.toContain('打开任务');
 
     const appCss = readFileSync(resolve(WEB_ROOT, 'src/styles/app.css'), 'utf8');
@@ -186,6 +340,8 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(appCss).toContain('@keyframes task-hover-card-in');
     expect(appCss).toContain('@keyframes task-hover-item-in');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card]');
+    expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-open]:not([data-closed])');
+    expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-closed]');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-side="left"]');
     expect(appCss).toContain('[data-slot="popover-content"][data-task-hover-card][data-side="right"]');
   });
@@ -374,6 +530,13 @@ describe('createWarmHoverCardController', () => {
 
     dismissTaskHoverCard();
     expect(openB).toBe(false);
+
+    vi.advanceTimersByTime(500);
+    cardA.onOpenChange(true, { reason: 'trigger-hover' });
+    vi.advanceTimersByTime(100);
+    cardA.onScroll();
+    vi.advanceTimersByTime(300);
+    expect(openA).toBe(false);
 
     cardA.dispose();
     cardB.dispose();

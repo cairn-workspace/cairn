@@ -21,10 +21,10 @@ test('Account settings omits the redundant Local scripts API toggle and does not
   page,
 }) => {
   const localApiRequests: string[] = [];
-  await page.route('**/api/**', (route) =>
+  await page.route('{http,https}://*/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/auth/clerk/config*', (route) =>
+  await page.route('{http,https}://*/api/auth/clerk/config*', (route) =>
     route.fulfill({
       json: {
         enabled: false,
@@ -35,15 +35,15 @@ test('Account settings omits the redundant Local scripts API toggle and does not
       },
     }),
   );
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({ json: { instance: TEAM, singleUser: true } }),
   );
-  await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  await page.route('**/api/teams/*/machines', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/server/version', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) => route.fulfill({ json: USER }));
+  await page.route('{http,https}://*/api/teams/*/machines', (route) => route.fulfill({ json: [] }));
+  await page.route('{http,https}://*/api/server/version', (route) =>
     route.fulfill({ json: { version: '0.1.2', commit: null } }),
   );
-  await page.route('**/api/local-api', async (route) => {
+  await page.route('{http,https}://*/api/local-api', async (route) => {
     localApiRequests.push(route.request().method());
     await route.fulfill({
       status: 200,

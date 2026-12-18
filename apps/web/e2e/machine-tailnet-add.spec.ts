@@ -192,22 +192,22 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
     delayMs: 0,
     ...options,
   };
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: TEAM, name: 'Studio', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null, locale: 'zh' } }),
   );
-  await page.route(`**/api/teams/${TEAM}/machines`, (route) =>
+  await page.route(`{http,https}://*/api/teams/${TEAM}/machines`, (route) =>
     route.fulfill({ json: state.machines }),
   );
-  await page.route('**/api/remote/tailscale', (route) =>
+  await page.route('{http,https}://*/api/remote/tailscale', (route) =>
     route.fulfill({
       json: {
         state: state.accessState,
@@ -216,7 +216,7 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
       },
     }),
   );
-  await page.route('**/api/remote/tailnet/peers', async (route) => {
+  await page.route('{http,https}://*/api/remote/tailnet/peers', async (route) => {
     if (state.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
     if (state.discoveryFails) return route.fulfill({ status: 500, json: { error: 'unavailable' } });
     const body: TailnetDiscovery = {
@@ -226,7 +226,7 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
     };
     return route.fulfill({ json: body });
   });
-  await page.route('**/api/remote/tailnet/jobs', async (route) => {
+  await page.route('{http,https}://*/api/remote/tailnet/jobs', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     if (state.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
     const body = route.request().postDataJSON() as { peerId?: string; loginUser?: string };
@@ -242,14 +242,14 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
     if (state.mode === 'online') finish(state);
     return route.fulfill({ status: 201, json: state.jobs[0] });
   });
-  await page.route('**/api/remote/tailnet/jobs/job-1/retry', async (route) => {
+  await page.route('{http,https}://*/api/remote/tailnet/jobs/job-1/retry', async (route) => {
     state.retries += 1;
     const body = (route.request().postDataJSON() ?? {}) as { loginUser?: string };
     finish(state);
     if (body.loginUser !== undefined) state.jobs[0] = { ...state.jobs[0]!, loginUser: body.loginUser };
     return route.fulfill({ json: state.jobs[0] });
   });
-  await page.route('**/api/remote/tailnet/jobs/job-1/cancel', (route) =>
+  await page.route('{http,https}://*/api/remote/tailnet/jobs/job-1/cancel', (route) =>
     route.fulfill({ json: { ...job(state), status: 'cancelled', errorKind: 'cancelled' } }),
   );
   return state;
@@ -266,11 +266,11 @@ async function openDialog(page: Page): Promise<ReturnType<Page['getByRole']>> {
 
 test('no Tailscale keeps the existing manual dialog and never fetches peers', async ({ page }) => {
   await stubStack(page);
-  await page.route('**/api/remote/tailscale', (route) =>
+  await page.route('{http,https}://*/api/remote/tailscale', (route) =>
     route.fulfill({ json: { state: 'not-installed', url: null, consentUrl: null } }),
   );
   let peerFetches = 0;
-  await page.route('**/api/remote/tailnet/peers', (route) => {
+  await page.route('{http,https}://*/api/remote/tailnet/peers', (route) => {
     peerFetches += 1;
     return route.fulfill({ json: { state: 'ready', peers: [], jobs: [] } });
   });

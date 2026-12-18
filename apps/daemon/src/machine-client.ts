@@ -24,6 +24,7 @@ import {
   type MachineWorkspaceFileRawError,
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
+  type MachineWorkspaceTestMergeReply,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
   machineEnrollPollResponseSchema,
@@ -448,6 +449,18 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
     });
+  }
+
+  async workspaceTestMergeReply(
+    requestId: string,
+    body: MachineWorkspaceTestMergeReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/workspace-test-merge/${encodeURIComponent(requestId)}`,
+      { body, ...(signal ? { signal } : {}) },
+    );
   }
 
   async workspaceFileRawError(

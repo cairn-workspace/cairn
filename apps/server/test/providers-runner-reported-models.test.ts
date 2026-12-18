@@ -47,7 +47,6 @@ describe('model lists only carry what the account can run', () => {
         claude: {
           activeAccountId: 'a',
           accounts: [{ id: 'a', label: 'a', state: 'signed-in', paused: false }],
-          scope: 'multi_account',
         },
       },
     });

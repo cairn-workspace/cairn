@@ -29,6 +29,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
       'codex',
       'gemini',
       'antigravity',
+      'devin',
+      'codebuddy',
       'deepseek',
       'kimi',
       'qwen',
@@ -60,8 +62,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   },
   {
     section: 'machines',
-    label: '主机连接与常驻',
-    keywords: ['host', 'desktop', 'resident', 'tray'],
+    label: '主机连接',
+    keywords: ['host', 'desktop', 'resident', 'tray', 'url'],
   },
   { section: 'skills', label: '技能', keywords: ['skill', 'skills', 'workflow', '技能'] },
   {
@@ -103,6 +105,11 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     section: 'secrets',
     label: '转为机密',
     keywords: ['secret', 'mask', 'encrypt', '机密'],
+  },
+  {
+    section: 'secrets',
+    label: '锁屏自动解锁',
+    keywords: ['keychain', 'macos', 'unlock', 'lock', 'password', '钥匙串', '锁屏'],
   },
   {
     section: 'remote',

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { join, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { stripMacOsQuarantine } from '@cairn/oar-runtime';
+import { defaultRuntimeProbeTimeoutMs, stripMacOsQuarantine } from '@cairn/oar-runtime';
 import {
   type DesiredHarnessPin,
   type DesiredHarnessVersions,
@@ -9,13 +10,61 @@ import {
   type HarnessRuntime,
   harnessRuntimeSchema,
   normalizeHarnessVersion,
+  OAR_HARNESS_CATALOG,
   type OarManagedHarnessRuntime,
   type OarRuntimeInventoryEntry,
 } from '@cairn/shared';
 import { sha256File } from '@cairn/shared/managed-bin';
+import { readEnvValue } from '@cairn/shared/shell-env';
 import { childEnv } from '../child-env.js';
 
 const execFileAsync = promisify(execFile);
+
+export function resolveManagedHarnessBinaryPath(
+  home: string,
+  runtime: HarnessRuntime,
+  opts?: { readonly platform?: NodeJS.Platform; readonly exists?: (path: string) => boolean },
+): string | null {
+  const cli = OAR_HARNESS_CATALOG[runtime]?.cliCommand;
+  if (!cli) return null;
+  const platform = opts?.platform ?? process.platform;
+  const pathExists = opts?.exists ?? existsSync;
+  const pathJoin = platform === 'win32' ? win32.join : join;
+  const binDir = pathJoin(home, 'runtimes', runtime, 'current', 'bin');
+  const candidates = platform === 'win32' ? [`${cli}.exe`, `${cli}.cmd`, `${cli}.bat`, cli] : [cli];
+  for (const name of candidates) {
+    const fullPath = pathJoin(binDir, name);
+    if (pathExists(fullPath)) return fullPath;
+  }
+  return null;
+}
+
+function escapeWinCmdArg(value: string): string {
+  return value.replace(/[()[\]%!^"`<>&|;, *?]/g, '^$&');
+}
+
+function buildVersionProbeCommand(
+  binPath: string,
+  platform: NodeJS.Platform,
+  launchEnv: Readonly<Record<string, string>>,
+): {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly windowsVerbatimArguments: boolean;
+} {
+  if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(binPath)) {
+    return {
+      file: readEnvValue(launchEnv, 'ComSpec', 'win32') || 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${escapeWinCmdArg(binPath)}" --version`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return {
+    file: binPath,
+    args: ['--version'],
+    windowsVerbatimArguments: false,
+  };
+}
 
 export const RUNNER_AUTO_UPDATE_DISABLE_ENV: Readonly<Record<string, string>> = Object.freeze({
   ...HARNESS_AUTO_UPDATE_DISABLE_ENV,
@@ -44,6 +93,18 @@ export interface VerifyHarnessBinaryOptions {
   readonly expectedChecksum?: string;
   readonly timeoutMs?: number;
   readonly env?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+  readonly execProbe?: (
+    file: string,
+    args: readonly string[],
+    options: {
+      readonly env: Record<string, string>;
+      readonly timeout: number;
+      readonly maxBuffer: number;
+      readonly windowsHide?: boolean;
+      readonly windowsVerbatimArguments?: boolean;
+    },
+  ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
 }
 
 export interface HarnessBinaryVerification {
@@ -82,13 +143,20 @@ export async function verifyHarnessBinary(
       mismatchReason: `checksum_mismatch: expected ${opts.expectedChecksum.toLowerCase()}, got ${binSha256}`,
     };
   }
-  await stripMacOsQuarantine([binPath]);
+  const platform = opts.platform ?? process.platform;
+  await stripMacOsQuarantine([binPath], { platform });
   let verifiedVersion: string | undefined;
   try {
-    const { stdout, stderr } = await execFileAsync(binPath, ['--version'], {
-      env: harnessLaunchEnv(opts.env),
-      timeout: opts.timeoutMs ?? 10_000,
+    const launchEnv = harnessLaunchEnv(opts.env);
+    const cmd = buildVersionProbeCommand(binPath, platform, launchEnv);
+    const runProbe =
+      opts.execProbe ?? ((file, args, options) => execFileAsync(file, [...args], options));
+    const { stdout, stderr } = await runProbe(cmd.file, cmd.args, {
+      env: launchEnv,
+      timeout: opts.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform),
       maxBuffer: 1024 * 1024,
+      windowsHide: true,
+      ...(cmd.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     const parsed = parseVersionOutput(`${stdout}\n${stderr}`);
     if (parsed !== null) verifiedVersion = parsed;

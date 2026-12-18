@@ -2,13 +2,33 @@ import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
 import { taskStatus } from '../phase.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
-import { STATUS_WORDS } from './status-words.js';
+import { quotaWaitWord, STATUS_WORDS } from './status-words.js';
 
 const RUNNING_PHASES: ReadonlySet<TodoRecord['phase']> = new Set([
   'queued',
   'planning',
   'building',
 ]);
+
+export function oneLine(raw: string): string {
+  const firstLine = raw.trim().split('\n')[0] ?? '';
+  return firstLine.length > 64 ? `${firstLine.slice(0, 63)}…` : firstLine;
+}
+
+export function mergeConflictPhrase(
+  todo: TodoRecord,
+): { key: string; params?: Record<string, string | number> } | null {
+  const conflict = todo.mergeConflict;
+  if (conflict == null) return null;
+  switch (conflict.state) {
+    case 'handing_back':
+      return { key: '正在接上最新主干' };
+    case 'conflict':
+      return { key: '和最新主干有冲突，合并时先接上' };
+    case 'stuck':
+      return { key: '接不上最新主干：{reason}', params: { reason: oneLine(conflict.reason) } };
+  }
+}
 
 export type ThreadStatus = 'running' | 'needs-you' | 'failed' | 'done' | 'idle';
 
@@ -122,7 +142,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     const quota = todo.quotaWait.kind === 'quota';
     const armed = todo.quotaWait.userResumeAt != null;
     return {
-      state: quota ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit,
+      state: quotaWaitWord(todo.quotaWait.kind),
       reason: quota
         ? armed
           ? '额度用完，到点将自动继续'
@@ -139,6 +159,9 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'waiting_merge':
+      if (todo.mergeConflict?.state === 'stuck') {
+        return { state: STATUS_WORDS.waitingMerge, reason: '接不上最新主干' };
+      }
       return todo.ship?.state === 'failed'
         ? {
             state: STATUS_WORDS.waitingMerge,

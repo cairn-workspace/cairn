@@ -189,6 +189,11 @@ export function stampUnownedCommits({
 }
 
 export const LAND_REF_PREFIX = 'refs/heads/land/';
+
+export function preflightRef(lane) {
+  return `refs/heads/preflight/${lane}`;
+}
+
 const MAX_LAND_ATTEMPTS = 5;
 const CHECK_LAG_REFUSAL = /GH013: Repository rule violations[\s\S]*required status check/i;
 const STALE_MAIN_REFUSAL = /\[rejected\][^\n]*\((?:fetch first|non-fast-forward)\)/;
@@ -537,6 +542,14 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       continue;
     }
     console.log(`[push-queue] landed ${head.slice(0, 9)} on main`);
+    runQuiet('git', [
+      'push',
+      '--quiet',
+      '--no-follow-tags',
+      'origin',
+      '--delete',
+      preflightRef(lane),
+    ]);
     process.exit(0);
   }
 }

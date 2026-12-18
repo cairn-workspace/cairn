@@ -10,16 +10,16 @@ interface SkillRow {
 }
 
 async function stubBoot(page: Page) {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
 }
@@ -31,11 +31,11 @@ async function stubSkills(page: Page, seed: SkillRow[] = []) {
   let failDelete: number | null = null;
   let alreadyGone = false;
   let systemTrash = true;
-  await page.route('**/api/skills*', (route, request) => {
+  await page.route('{http,https}://*/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ json: store });
   });
-  await page.route('**/api/teams/*/skills/*', async (route, request) => {
+  await page.route('{http,https}://*/api/teams/*/skills/*', async (route, request) => {
     if (request.method() !== 'DELETE') return route.fallback();
     const id = decodeURIComponent(request.url().split('/skills/')[1]?.split('?')[0] ?? '');
     deletes.push(id);

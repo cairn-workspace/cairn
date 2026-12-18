@@ -1,5 +1,6 @@
 import {
   type AskUserAnswer,
+  formatAskUserAnswerText,
   isBuildStepKind,
   type SteerAnswer,
   type StepKind,
@@ -34,7 +35,7 @@ export function recordAnswer(
     header: question.header,
     text: answer.text,
   }));
-  const { cancelReason: _cancelled, ...rest } = row.content;
+  const { cancelReason: _cancelled, cancelKind: _cancelKind, ...rest } = row.content;
   updateWorkerQuestion(
     deps,
     buildId,
@@ -53,7 +54,7 @@ export function recordAnswer(
 }
 
 function answerText(answers: readonly AskUserAnswer[] | null): string {
-  const texts = (answers ?? []).map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
+  const texts = (answers ?? []).map((answer) => formatAskUserAnswerText(answer, ', '));
   return [...new Set(texts)].join('\n');
 }
 

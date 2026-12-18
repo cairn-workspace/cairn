@@ -1,4 +1,4 @@
-import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
+import { automationsToolInputSchema, scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -7,7 +7,9 @@ import {
   schedule as scheduleTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { pauseSchedule } from '../src/services/schedules.js';
+import { HttpError } from '../src/lib/errors.js';
+import { executeAutomationsTool } from '../src/services/automations-tool.js';
+import { deleteSchedule, pauseSchedule } from '../src/services/schedules.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const TZ = 'Asia/Shanghai';
@@ -208,5 +210,208 @@ describe('schedule archived target guards and runs 404', () => {
     const existingRes = await req(s.app, 'GET', `/api/schedules/${created.id}/runs`);
     expect(existingRes.status).toBe(200);
     expect(await existingRes.json()).toEqual([]);
+  });
+
+  test('DELETE /api/schedules/:id and automations delete/pause reject archived projects with 409 and succeed after unarchive', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'archived-proj');
+    const todoDoc = await createTodo(s, projectId);
+    const todoSched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          todoId: todoDoc.id,
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    insertChiefThread(s, 'ct-proj-sched', projectId);
+    const threadSched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          chiefThreadId: 'ct-proj-sched',
+          prompt: '项目巡检',
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    insertChiefThread(s, 'ct-global-sched', null);
+    const globalSched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          chiefThreadId: 'ct-global-sched',
+          prompt: '全局巡检',
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    expect((await req(s.app, 'POST', `/api/projects/${projectId}/archive`, {})).status).toBe(200);
+
+    const expectedError = `project ${projectId} is archived; unarchive it before changing it`;
+
+    const delTodoRes = await req(s.app, 'DELETE', `/api/schedules/${todoSched.id}`);
+    expect(delTodoRes.status).toBe(409);
+    expect(((await delTodoRes.json()) as { error: string }).error).toBe(expectedError);
+    expect(
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, todoSched.id)).get(),
+    ).toBeDefined();
+
+    const delThreadRes = await req(s.app, 'DELETE', `/api/schedules/${threadSched.id}`);
+    expect(delThreadRes.status).toBe(409);
+    expect(((await delThreadRes.json()) as { error: string }).error).toBe(expectedError);
+    expect(
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, threadSched.id)).get(),
+    ).toBeDefined();
+
+    s.db
+      .update(scheduleTable)
+      .set({ projectId: null })
+      .where(eq(scheduleTable.id, threadSched.id))
+      .run();
+    const delLegacyNullProjRes = await req(s.app, 'DELETE', `/api/schedules/${threadSched.id}`);
+    expect(delLegacyNullProjRes.status).toBe(409);
+    expect(((await delLegacyNullProjRes.json()) as { error: string }).error).toBe(expectedError);
+
+    expect(deleteSchedule({ ...s.svc, user: s.user }, todoSched.id, 'other-team')).toBe(false);
+
+    const toolCtx = { teamId: s.team.id, createdBy: s.user.id };
+    expect(() =>
+      executeAutomationsTool(s.svc as never, { action: 'delete', id: todoSched.id }, toolCtx),
+    ).toThrowError(new HttpError(409, expectedError));
+    expect(() =>
+      executeAutomationsTool(s.svc as never, { action: 'pause', id: todoSched.id }, toolCtx),
+    ).toThrowError(new HttpError(409, expectedError));
+    expect(
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, todoSched.id)).get(),
+    ).toBeDefined();
+
+    const delGlobalRes = await req(s.app, 'DELETE', `/api/schedules/${globalSched.id}`);
+    expect(delGlobalRes.status).toBe(204);
+
+    expect((await req(s.app, 'POST', `/api/projects/${projectId}/unarchive`, {})).status).toBe(200);
+
+    expect((await req(s.app, 'DELETE', `/api/schedules/${todoSched.id}`)).status).toBe(204);
+    expect(
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, todoSched.id)).get(),
+    ).toBeUndefined();
+    expect((await req(s.app, 'DELETE', `/api/schedules/${threadSched.id}`)).status).toBe(204);
+    expect(
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, threadSched.id)).get(),
+    ).toBeUndefined();
+  });
+
+  test('DELETE /api/schedules/:id allows deleting schedules of archived todo/thread when project is active', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'active-proj');
+    const todoDoc = await createTodo(s, projectId);
+    const todoSched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          todoId: todoDoc.id,
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    insertChiefThread(s, 'ct-archived-del', projectId);
+    const threadSched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          chiefThreadId: 'ct-archived-del',
+          prompt: '巡检',
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    s.db
+      .update(todoTable)
+      .set({ archivedAt: Date.now() })
+      .where(eq(todoTable.id, todoDoc.id))
+      .run();
+    s.db
+      .update(chiefThread)
+      .set({ archivedAt: Date.now() })
+      .where(eq(chiefThread.id, 'ct-archived-del'))
+      .run();
+
+    expect((await req(s.app, 'DELETE', `/api/schedules/${todoSched.id}`)).status).toBe(204);
+    expect((await req(s.app, 'DELETE', `/api/schedules/${threadSched.id}`)).status).toBe(204);
+  });
+
+  test('archived projects enforce read-only across every automationsToolInputSchema action', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'matrix-archived-proj');
+    const primaryTodo = await createTodo(s, projectId, '主定时任务');
+    const spareTodo = await createTodo(s, projectId, '备用创建目标');
+    const sched = scheduleRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', '/api/schedules', {
+          todoId: primaryTodo.id,
+          kind: 'daily',
+          at: Date.now() + 3_600_000,
+          tz: TZ,
+        })
+      ).json(),
+    );
+
+    expect((await req(s.app, 'POST', `/api/projects/${projectId}/archive`, {})).status).toBe(200);
+
+    type ToolAction =
+      (typeof automationsToolInputSchema)['options'][number]['shape']['action']['value'];
+    const allActions = automationsToolInputSchema.options.map((opt) => opt.shape.action.value);
+    const readActions = new Set<ToolAction>(['list', 'get', 'runs']);
+    const payloadByAction: Record<ToolAction, unknown> = {
+      list: { action: 'list' },
+      get: { action: 'get', id: sched.id },
+      runs: { action: 'runs', id: sched.id },
+      create: {
+        action: 'create',
+        target: { todoId: spareTodo.id },
+        trigger: { kind: 'daily', at: Date.now() + 3_600_000, tz: TZ },
+        prompt: 'archived create should fail',
+      },
+      update: { action: 'update', id: sched.id, prompt: 'archived update should fail' },
+      pause: { action: 'pause', id: sched.id, reason: 'manual pause' },
+      resume: { action: 'resume', id: sched.id },
+      delete: { action: 'delete', id: sched.id },
+      run_now: { action: 'run_now', id: sched.id },
+    };
+
+    const ctx = { teamId: s.team.id, createdBy: s.user.id };
+    for (const action of allActions) {
+      const payload = payloadByAction[action];
+      if (readActions.has(action)) {
+        expect(() => executeAutomationsTool(s.svc as never, payload, ctx)).not.toThrow();
+        continue;
+      }
+      let caught: unknown;
+      try {
+        executeAutomationsTool(s.svc as never, payload, ctx);
+      } catch (err) {
+        caught = err;
+      }
+      expect(
+        caught,
+        `mutating action ${action} must reject archived project with 409`,
+      ).toBeInstanceOf(HttpError);
+      expect((caught as HttpError).status).toBe(409);
+    }
+
+    const row = s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get();
+    expect(row).toBeDefined();
+    expect(row?.enabled).toBe(true);
   });
 });

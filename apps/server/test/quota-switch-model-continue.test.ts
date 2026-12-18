@@ -497,8 +497,7 @@ describe('quota exhausted -> switch model and continue', () => {
 
     const afterOfflineSwitch = s.db.select().from(session).where(eq(session.id, sessionId)).get();
     expect(afterOfflineSwitch?.status).toBe('rate_limited');
-    expect(afterOfflineSwitch?.runtime).toBe('codebuddy');
-    expect(afterOfflineSwitch?.runtimeSessionId).toBeNull();
+    expect(afterOfflineSwitch?.runtime).toBe('claude');
 
     const events: Array<Record<string, unknown>> = [];
     s.machineHub.subscribeMachine(s.team.id, machineId, (ev) =>

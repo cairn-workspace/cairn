@@ -546,6 +546,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onWorkspaceFileRaw?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
   ) => void | Promise<void>;
+  readonly onWorkspaceTestMerge?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.test_merge' }>,
+  ) => void | Promise<void>;
   readonly onAccountLoginStart?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
   ) => void | Promise<void>;
@@ -658,6 +661,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'workspace.file.raw':
         runAsync(() => options.onWorkspaceFileRaw?.(event));
+        return;
+      case 'workspace.test_merge':
+        runAsync(() => options.onWorkspaceTestMerge?.(event));
         return;
       case 'machine.account.login.start':
         runAsync(() => options.onAccountLoginStart?.(event));
@@ -783,6 +789,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onWorkspaceFileRaw?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
+  ) => void | Promise<void>;
+  readonly onWorkspaceTestMerge?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.test_merge' }>,
   ) => void | Promise<void>;
   readonly onAccountLoginStart?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
@@ -962,6 +971,9 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onWorkspaceFileRaw !== undefined
       ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
+      : {}),
+    ...(options.onWorkspaceTestMerge !== undefined
+      ? { onWorkspaceTestMerge: options.onWorkspaceTestMerge }
       : {}),
     ...(options.onWorkerInput !== undefined ? { onWorkerInput: options.onWorkerInput } : {}),
     ...(options.onAccountLoginStart !== undefined

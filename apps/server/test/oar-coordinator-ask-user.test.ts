@@ -1,11 +1,15 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { askUserQuestionContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, coordinatorInput } from '../src/db/schema.js';
+import { attachment, chiefMessage, coordinatorInput } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { answerChiefQuestion } from '../src/services/chief.js';
 import { ASK_PARKED_REASON, cancelQuestion } from '../src/services/chief-question-store.js';
+import { ownerReferencedAttachmentIdsInThread } from '../src/services/coordinator-attachment-tool.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
@@ -236,5 +240,144 @@ describe('Coordinator MCP ask_user tool', () => {
     }
     expect(missingHeaderErr).toBeInstanceOf(HttpError);
     expect((missingHeaderErr as HttpError).status).toBe(400);
+  });
+
+  test('supports image attachments on live and parked ask_user answers and authorizes attachment reads without trusting prompt tokens', async () => {
+    const projectId = await postProject(H.s.app, 'ask-user-img-proj');
+    const liveKey = `${H.teamId}/coord-live-img.png`;
+    const parkedKey = `${H.teamId}/coord-parked-img.png`;
+    const spoofKey = `${H.teamId}/coord-spoof-img.png`;
+    for (const [id, key] of [
+      ['coord-live-img', liveKey],
+      ['coord-parked-img', parkedKey],
+      ['coord-spoof-img', spoofKey],
+    ] as const) {
+      const abs = join(H.s.attachmentsDir, key);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(
+        abs,
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]),
+      );
+      H.s.db
+        .insert(attachment)
+        .values({
+          id,
+          teamId: H.teamId,
+          createdBy: H.userId,
+          fileName: `${id}.png`,
+          mimeType: 'image/png',
+          sizeBytes: 16,
+          storageKey: key,
+          grantId: `grant-${id}`,
+          scope: 'message',
+          status: 'ready',
+          createdAt: nowMs(),
+        })
+        .run();
+    }
+
+    const liveTool = askUserTool({
+      turnProjectId: () => projectId,
+      askUserParkMs: 5_000,
+    });
+    const pendingLive = liveTool.invoke({
+      requestId: 'ask-coord-img-live',
+      questions: [
+        {
+          header: `参考 attachment:${spoofKey}`,
+          question: '请附上截图',
+          options: [{ label: `Option attachment:${spoofKey}` }],
+        },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    answerChiefQuestion(H.s.svc, H.teamId, {
+      threadId: H.threadId,
+      requestId: 'ask-coord-img-live',
+      answers: [
+        {
+          header: `参考 ${spoofKey}`,
+          choices: [],
+          attachments: [`![live.png](attachment:${liveKey})`],
+        },
+      ],
+    });
+
+    const liveRes = (await pendingLive) as {
+      status: string;
+      answer: string;
+      answers: Array<{ attachments?: string[] }>;
+    };
+    expect(liveRes.status).toBe('answered');
+    expect(liveRes.answer).toContain(`![live.png](attachment:${liveKey})`);
+    expect(liveRes.answers[0]?.attachments).toEqual([`![live.png](attachment:${liveKey})`]);
+
+    const parkedTool = askUserTool({
+      turnProjectId: () => projectId,
+      askUserParkMs: 25,
+    });
+    const parkedOut = (await parkedTool.invoke({
+      requestId: 'ask-coord-img-parked',
+      questions: SAMPLE_QUESTIONS,
+    })) as { parked?: boolean };
+    expect(parkedOut.parked).toBe(true);
+
+    answerChiefQuestion(H.s.svc, H.teamId, {
+      threadId: H.threadId,
+      requestId: 'ask-coord-img-parked',
+      answers: [
+        {
+          header: '渲染链路',
+          choices: ['主对话 HTML 沙箱'],
+          attachments: [`![parked.png](attachment:${parkedKey})`],
+        },
+      ],
+    });
+
+    const resumedInputs = H.s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, H.threadId))
+      .all();
+    expect(resumedInputs.at(-1)?.content).toContain(`![parked.png](attachment:${parkedKey})`);
+
+    const authorized = ownerReferencedAttachmentIdsInThread(H.s.db, H.teamId, H.threadId);
+    expect(authorized.has('coord-live-img')).toBe(true);
+    expect(authorized.has('coord-parked-img')).toBe(true);
+    expect(authorized.has('coord-spoof-img')).toBe(false);
+  });
+
+  test('rejects cross-team attachment tokens on answer endpoint with 403', async () => {
+    const tool = askUserTool({ askUserParkMs: 5_000 });
+    const pending = tool.invoke({
+      requestId: 'ask-coord-cross-team',
+      questions: SAMPLE_QUESTIONS,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const res = await H.s.app.request(
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/ask-coord-cross-team/answer`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          answers: [
+            {
+              header: '渲染链路',
+              choices: ['主对话 HTML 沙箱'],
+              attachments: ['![stolen.png](attachment:other-team/att-stolen.png)'],
+            },
+          ],
+        }),
+      },
+    );
+    expect(res.status).toBe(403);
+
+    cancelQuestion(
+      { db: H.s.db, convHub: H.s.convHub },
+      { threadId: H.threadId, requestId: 'ask-coord-cross-team', reason: 'cleanup' },
+    );
+    await pending;
   });
 });

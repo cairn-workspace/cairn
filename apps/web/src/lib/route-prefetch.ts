@@ -132,9 +132,7 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
     case 'machines':
       warmupChunk('settings-machines', () => import('../resources/machines-page.js'));
       void loadCachedHostStatus(desktopHost());
-      void loadCachedMacosUnlockStatus(desktopMacosUnlock());
       if (qc !== undefined) {
-        prefetchQueryQuiet(qc, serverVersionQuery());
         if (teamId !== undefined) prefetchQueryQuiet(qc, machinesQuery(teamId));
       }
       return;
@@ -156,6 +154,7 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
       return;
     case 'secrets':
       warmupChunk('settings-secrets', () => import('../resources/secrets-page.js'));
+      void loadCachedMacosUnlockStatus(desktopMacosUnlock());
       if (qc !== undefined && teamId !== undefined) prefetchQueryQuiet(qc, secretsQuery(teamId));
       return;
     case 'remote':

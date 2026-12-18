@@ -16,6 +16,7 @@ import {
   SortableList,
 } from '../components/providers/provider-panel.js';
 import { SETTINGS_ROW_CLS, SettingsCard, SettingsSection } from '../components/settings-list.js';
+import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -152,6 +153,7 @@ function FrequentModelRow({
   providers,
   replacement,
   bind,
+  isDefault,
   onLevel,
   onReplace,
   onRemove,
@@ -163,6 +165,7 @@ function FrequentModelRow({
   providers?: readonly Pick<ProviderRecord, 'providerId' | 'label'>[];
   replacement: ModelOption | null;
   bind?: SortableItemBind;
+  isDefault: boolean;
   onLevel: (level: ThinkingLevel | null) => void;
   onReplace: () => void;
   onRemove: () => void;
@@ -209,13 +212,24 @@ function FrequentModelRow({
           <ModelIdentity mark model={model} markClassName="text-foreground" />
         </span>
         <span className="flex min-w-0 flex-col">
-          <span
-            className={cn(
-              'truncate text-ui',
-              unavailable ? 'text-content-secondary' : 'text-foreground',
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={cn(
+                'truncate text-ui',
+                unavailable ? 'text-content-secondary' : 'text-foreground',
+              )}
+            >
+              {name}
+            </span>
+            {isDefault && (
+              <Badge
+                variant="outline"
+                data-testid="frequent-model-default"
+                className="flex-none font-normal"
+              >
+                {t('默认')}
+              </Badge>
             )}
-          >
-            {name}
           </span>
           {statusLine !== null && (
             <span
@@ -406,13 +420,53 @@ export function FrequentModelsCard({
             : t('暂无常用模型，任务默认使用 Coordinator 的模型。')}
         </p>
       ) : (
-        <>
-          <p className="px-1 text-ui text-pretty text-content-secondary">
-            {t('派任务默认用第 1 个')}
-          </p>
-          <SettingsCard>
-            {models.length === 1 ? (
-              models.map((model, index) => {
+        <SettingsCard>
+          {models.length === 1 ? (
+            models.map((model, index) => {
+              const opt = optionOf(model, options);
+              const replacement =
+                opt === undefined
+                  ? suggestAvailableModel(options, {
+                      provider: model.provider,
+                      modelId: model.modelId,
+                    })
+                  : null;
+              return (
+                <FrequentModelRow
+                  key={frequentKey(model)}
+                  model={model}
+                  option={opt}
+                  reserveThinkingSlot={reserveThinkingSlot}
+                  options={options}
+                  {...(providers !== undefined ? { providers } : {})}
+                  replacement={replacement}
+                  isDefault={index === 0}
+                  onLevel={(thinkingLevel) =>
+                    onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
+                  }
+                  onReplace={() => {
+                    if (replacement !== null) replaceAt(index, replacement);
+                  }}
+                  onRemove={() => onChange(models.filter((_, i) => i !== index))}
+                />
+              );
+            })
+          ) : (
+            <SortableList
+              items={models}
+              getId={frequentKey}
+              getName={(model) => optionOf(model, options)?.modelName ?? model.modelId}
+              onReorder={(keys) => {
+                const reordered = keys.flatMap((key) => {
+                  const hit = byKey.get(key);
+                  return hit === undefined ? [] : [hit];
+                });
+                onChange(reordered, 'reorder');
+              }}
+              className="flex flex-col"
+              renderItem={(model, bind) => {
+                const key = frequentKey(model);
+                const index = models.findIndex((m) => frequentKey(m) === key);
                 const opt = optionOf(model, options);
                 const replacement =
                   opt === undefined
@@ -423,72 +477,29 @@ export function FrequentModelsCard({
                     : null;
                 return (
                   <FrequentModelRow
-                    key={frequentKey(model)}
                     model={model}
                     option={opt}
                     reserveThinkingSlot={reserveThinkingSlot}
                     options={options}
                     {...(providers !== undefined ? { providers } : {})}
                     replacement={replacement}
+                    bind={bind}
+                    isDefault={index === 0}
                     onLevel={(thinkingLevel) =>
-                      onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
+                      onChange(
+                        models.map((m) => (frequentKey(m) === key ? { ...m, thinkingLevel } : m)),
+                      )
                     }
                     onReplace={() => {
-                      if (replacement !== null) replaceAt(index, replacement);
+                      if (index >= 0 && replacement !== null) replaceAt(index, replacement);
                     }}
-                    onRemove={() => onChange(models.filter((_, i) => i !== index))}
+                    onRemove={() => onChange(models.filter((m) => frequentKey(m) !== key))}
                   />
                 );
-              })
-            ) : (
-              <SortableList
-                items={models}
-                getId={frequentKey}
-                getName={(model) => optionOf(model, options)?.modelName ?? model.modelId}
-                onReorder={(keys) => {
-                  const reordered = keys.flatMap((key) => {
-                    const hit = byKey.get(key);
-                    return hit === undefined ? [] : [hit];
-                  });
-                  onChange(reordered, 'reorder');
-                }}
-                className="flex flex-col"
-                renderItem={(model, bind) => {
-                  const key = frequentKey(model);
-                  const index = models.findIndex((m) => frequentKey(m) === key);
-                  const opt = optionOf(model, options);
-                  const replacement =
-                    opt === undefined
-                      ? suggestAvailableModel(options, {
-                          provider: model.provider,
-                          modelId: model.modelId,
-                        })
-                      : null;
-                  return (
-                    <FrequentModelRow
-                      model={model}
-                      option={opt}
-                      reserveThinkingSlot={reserveThinkingSlot}
-                      options={options}
-                      {...(providers !== undefined ? { providers } : {})}
-                      replacement={replacement}
-                      bind={bind}
-                      onLevel={(thinkingLevel) =>
-                        onChange(
-                          models.map((m) => (frequentKey(m) === key ? { ...m, thinkingLevel } : m)),
-                        )
-                      }
-                      onReplace={() => {
-                        if (index >= 0 && replacement !== null) replaceAt(index, replacement);
-                      }}
-                      onRemove={() => onChange(models.filter((m) => frequentKey(m) !== key))}
-                    />
-                  );
-                }}
-              />
-            )}
-          </SettingsCard>
-        </>
+              }}
+            />
+          )}
+        </SettingsCard>
       )}
     </SettingsSection>
   );

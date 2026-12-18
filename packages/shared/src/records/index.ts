@@ -34,6 +34,7 @@ export * from './composio.js';
 export * from './connector-directory.js';
 export * from './conversation-model.js';
 export * from './conversation-usage.js';
+export * from './coordinator-thread.js';
 export * from './daily-usage.js';
 export * from './deploy-status.js';
 export * from './design.js';

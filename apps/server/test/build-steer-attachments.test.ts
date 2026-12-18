@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   attachment,
   build,
+  chiefMessage,
   machine,
   project,
   session as sessionTable,
@@ -15,6 +16,9 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
 import { oarWorkerDispatchOf } from '../src/services/oar-worker-dispatch-context.js';
+import { answerForwardedCard } from '../src/services/thread-message.js';
+import { forwardWorkerQuestions } from '../src/services/worker-question-forward.js';
+import { forwardCardId, writeWorkerQuestion } from '../src/services/worker-question-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
@@ -208,6 +212,43 @@ describe('sendBuildSteer attachment grants', () => {
     const granted =
       oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.grantedAttachmentIds ?? [];
     expect(granted).not.toContain('spoof-live-att');
+  });
+
+  test('forwarded card grants the uploaded image but not an attachment in the selected label', async () => {
+    const s = bootServer();
+    const runner = seedMachine(s, 'mac-cold-card');
+    s.machineHub.subscribeMachine(s.team.id, runner.id, () => {});
+    const projectId = seedProject(s, 'cairn-scratch', null);
+    const { buildId, todoId } = seedColdBuild(s, { projectId, spec: 'Review screenshot' });
+    const label = `Use attachment:${seedImageAttachment(s, 'option-att')}`;
+    const token = `![screen.png](attachment:${seedImageAttachment(s, 'uploaded-att')})`;
+    const deps = buildDeps(s);
+    const requestId = 'wq-forward-image';
+    writeWorkerQuestion(
+      deps,
+      buildId,
+      requestId,
+      {
+        kind: 'ask_user_question',
+        requestId,
+        status: 'pending',
+        questions: [{ header: 'Image', question: 'Which?', options: [{ label }] }],
+        answers: null,
+      },
+      nowMs(),
+    );
+    const task = s.db.select().from(todo).where(eq(todo.id, todoId)).get()!;
+    forwardWorkerQuestions(deps, task);
+    const id = forwardCardId(requestId);
+    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get()!;
+    await answerForwardedCard(deps, s.team.id, {
+      threadId: card.threadId,
+      requestId: id,
+      answers: [{ header: 'Image', choices: [label], attachments: [token] }],
+    });
+    const grants = oarStreamStoreOf(s.ctx).readSessionMetadata(buildId)?.grantedAttachmentIds ?? [];
+    expect(grants).not.toContain('option-att');
+    expect(grants).toContain('uploaded-att');
   });
 
   test('cold human continuation grants attachments from both follow-up text and todo spec', async () => {

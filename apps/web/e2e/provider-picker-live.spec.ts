@@ -29,6 +29,9 @@ test.describe('a fresh install with no GitHub OAuth client', () => {
     await expect(picker.locator('[data-preset-id="github-copilot"]')).toHaveCount(0);
     await expect(picker.locator('[data-preset-id="openai-codex"]')).toBeVisible();
     await expect(picker.locator('[data-preset-id="claude-subscription"]')).toBeVisible();
+    await expect(picker.locator('[data-preset-id="codebuddy-subscription"]')).toHaveText(
+      'CodeBuddy 订阅',
+    );
   });
 });
 
@@ -62,6 +65,7 @@ test.describe('a server with a GitHub OAuth client', () => {
       'Antigravity 订阅',
       'ChatGPT 订阅',
       'Claude 订阅',
+      'CodeBuddy 订阅',
       'Devin 订阅',
       'GitHub Copilot 订阅',
       'OpenCode Go',
@@ -71,5 +75,21 @@ test.describe('a server with a GitHub OAuth client', () => {
     ]) {
       expect(labels).toContain(expected);
     }
+  });
+
+  test('searching and clicking CodeBuddy 订阅 hands off to the CodeBuddy account sign-in dialog', async ({
+    page,
+  }) => {
+    const picker = await openPicker(page, server);
+    const search = picker.getByLabel('搜索服务商…');
+    await search.fill('codebuddy');
+    const codebuddyRow = picker.locator('[data-preset-id="codebuddy-subscription"]');
+    await expect(picker.locator('[data-preset-id]')).toHaveCount(1);
+    await expect(codebuddyRow).toHaveText('CodeBuddy 订阅');
+    await expect(codebuddyRow.locator('svg image')).toHaveCount(2);
+
+    await codebuddyRow.click();
+    await expect(page.getByRole('dialog', { name: '添加服务商' })).toBeHidden();
+    await expect(page.getByRole('dialog', { name: '添加 CodeBuddy 账号' })).toBeVisible();
   });
 });

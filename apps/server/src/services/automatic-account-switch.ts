@@ -418,6 +418,41 @@ export function noteConfirmedQuotaLimitOnAppend(
   return { handledByAutomaticSwitch: true };
 }
 
+/**
+ * A confirmed quota failure that states its reset time holds that account, for the failing
+ * model's quota window, until the reset, so dispatch and the Coordinator's model choice skip it
+ * even when the vendor reports no usage windows.
+ */
+export function holdAccountUntilQuotaReset(
+  ctx: AppContext,
+  input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
+): void {
+  const { row, store, payload } = input;
+  if (row.kind !== 'worker' || row.machineId === null) return;
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  if (vendor === null) return;
+  const now = nowMs();
+  const resetsAt = quotaResetsAtOf(payload, now);
+  if (resetsAt === null || resetsAt <= now) return;
+  const machineRow = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, row.machineId), eq(machine.teamId, row.teamId)))
+    .get();
+  if (machineRow === undefined) return;
+  const caps = parseStoredCapabilities(machineRow.capabilities);
+  retireRunnerAccountOnQuota(ctx, {
+    machineRow,
+    caps,
+    vendor,
+    fromAccountId: resolveSessionFromAccountId(store, row.id, caps, vendor),
+    nextAccount: null,
+    model: store.readSessionMetadata(row.id)?.model,
+    resetsAt,
+    now,
+  });
+}
+
 function parkSessionAsQuotaRateLimited(input: {
   ctx: AppContext;
   quotaDeps: QuotaWaitDeps;
@@ -704,6 +739,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
             epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
           prompt: epochRestart?.prompt ?? continuationPrompt,
           projectId,
+          runner: machineRow,
           ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
           accountId: nextAccount.id,
           ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),

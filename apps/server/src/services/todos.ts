@@ -552,9 +552,11 @@ export function setTodoPhase(
         txDeps,
         row.latestBuildId,
         'The thread moved on before an answer.',
+        'task_ended',
       );
       closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
         includeParked: true,
+        cancelKind: 'task_ended',
       });
     }
     txDeps.db

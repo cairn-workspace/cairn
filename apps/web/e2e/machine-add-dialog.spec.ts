@@ -69,7 +69,7 @@ test('the approval code from the terminal approves the computer inside the dialo
   page,
 }) => {
   let confirmed: unknown = null;
-  await page.route('**/api/machine/enroll/confirm', async (route) => {
+  await page.route('{http,https}://*/api/machine/enroll/confirm', async (route) => {
     confirmed = route.request().postDataJSON();
     await route.fulfill({ status: 200, json: { machine: {} } });
   });

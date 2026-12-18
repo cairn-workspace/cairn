@@ -18,7 +18,6 @@ import {
   type MachineWorkspaceDisk,
   machineCapabilitiesSchema,
   normalizeManagedUpdateRuntime,
-  OAR_HARNESS_CATALOG,
   type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -33,6 +32,7 @@ import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-
 import {
   applyVerifiedHarnessMetadata,
   reconcileDesiredHarnesses,
+  resolveManagedHarnessBinaryPath,
   type VerifiedHarnessRecord,
 } from './backend/harness-reconcile.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
@@ -47,6 +47,7 @@ import {
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
+import { commitEnv } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { RunnerCredential } from './machine-credential.js';
@@ -93,6 +94,7 @@ import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
+import { testMergeWorkspace } from './workspace-test-merge.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
@@ -174,22 +176,57 @@ export interface CachedAccountProber {
   readonly markDirty: () => void;
 }
 
+const ACCOUNT_REFRESH_MS = 10 * 60_000;
+const ACCOUNT_RESET_SETTLE_MS = 30_000;
+
+export function nextAccountRefreshAt(
+  accounts: MachineCapabilities['accounts'] | undefined,
+  now: number,
+  refreshMs: number = ACCOUNT_REFRESH_MS,
+): number {
+  let next = now + refreshMs;
+  const consider = (at: number | undefined): void => {
+    if (typeof at === 'number' && at > now) next = Math.min(next, at + ACCOUNT_RESET_SETTLE_MS);
+  };
+  for (const vendor of Object.values(accounts ?? {})) {
+    for (const entry of vendor?.accounts ?? []) {
+      consider(entry.limitedUntil);
+      consider(entry.cooldownUntil);
+      for (const hold of Object.values(entry.groupHolds ?? {})) {
+        consider(hold?.limitedUntil);
+        consider(hold?.cooldownUntil);
+      }
+      for (const window of entry.usage?.windows ?? []) {
+        if (window.usedPercent >= 100 && window.resetsAt !== undefined) {
+          consider(Date.parse(window.resetsAt));
+        }
+      }
+    }
+  }
+  return next;
+}
+
 export function createCachedAccountProber(options: {
   readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
   readonly onError?: (error: unknown) => void;
   readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
+  readonly now?: () => number;
+  readonly refreshMs?: number;
 }): CachedAccountProber {
   const withGrace = options.withGrace ?? withOarPresenceProbeGrace;
+  const now = options.now ?? Date.now;
   let cachedAccounts: MachineCapabilities['accounts'] | undefined;
   let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
   let accountsSnapshotCompleted = false;
   let accountsDirty = true;
+  let refreshDueAt = Number.POSITIVE_INFINITY;
 
   return {
     markDirty() {
       accountsDirty = true;
     },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
+      if (now() >= refreshDueAt) accountsDirty = true;
       if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
         return cachedAccounts;
       }
@@ -201,12 +238,14 @@ export function createCachedAccountProber(options: {
           .then((snap) => {
             cachedAccounts = snap;
             accountsSnapshotCompleted = true;
+            refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
             if (timedOut) onLateResolve?.();
             return snap;
           })
           .catch((error: unknown) => {
             options.onError?.(error);
             accountsSnapshotCompleted = true;
+            refreshDueAt = now() + (options.refreshMs ?? ACCOUNT_REFRESH_MS);
             return cachedAccounts;
           })
           .finally(() => {
@@ -637,6 +676,7 @@ export async function connectOarMachineRunner(
     options.accounts ??
     new RunnerAccountsManager({
       home: options.paths.home,
+      ...(options.skillsSyncHomeDir !== undefined ? { hostHome: options.skillsSyncHomeDir } : {}),
       disableHostProbes: true,
       onChange: () => {
         accountProber.markDirty();
@@ -664,12 +704,7 @@ export async function connectOarMachineRunner(
     if (harnessReconcileInFlight) return;
     harnessReconcileInFlight = true;
     void reconcileDesiredHarnesses(desired, {
-      resolveBinaryPath: (runtime) => {
-        const cli = OAR_HARNESS_CATALOG[runtime]?.cliCommand;
-        if (!cli) return null;
-        const managedBin = join(options.paths.home, 'runtimes', runtime, 'current', 'bin', cli);
-        return existsSync(managedBin) ? managedBin : null;
-      },
+      resolveBinaryPath: (runtime) => resolveManagedHarnessBinaryPath(options.paths.home, runtime),
       installRuntime: async (runtime) => {
         const outcome = await installManagedRuntime(runtime);
         return { ok: outcome.ok, ...(outcome.error !== undefined ? { error: outcome.error } : {}) };
@@ -797,6 +832,7 @@ export async function connectOarMachineRunner(
           );
           const converged = await convergeSkillsAndMcp({
             ...fingerprintOpts,
+            cairnHomeDir: options.paths.home,
             machineId: authenticated.machineId,
             skills: bundle.skills,
             mcpServers: bundle.mcpServers,
@@ -985,6 +1021,7 @@ export async function connectOarMachineRunner(
       readonly localPath?: string | undefined;
       readonly landingMode: 'branch' | 'main';
       readonly prompt: string;
+      readonly taskTitle?: string | undefined;
       readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
     } | null = null;
     const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
@@ -1003,6 +1040,7 @@ export async function connectOarMachineRunner(
         landingMode: landing.landingMode,
         sessionId: event.sessionId,
         prompt: landing.prompt,
+        ...(landing.taskTitle !== undefined ? { taskTitle: landing.taskTitle } : {}),
         commitIdentity: landing.commitIdentity,
         workspaces,
         ...(activeShip !== undefined ? { ship: activeShip } : {}),
@@ -1073,6 +1111,7 @@ export async function connectOarMachineRunner(
             ...(isLocal ? { localPath: workspace.localPath } : {}),
             landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
             prompt: event.prompt,
+            ...(event.taskTitle !== undefined ? { taskTitle: event.taskTitle } : {}),
             commitIdentity: event.commitIdentity,
           };
           if (
@@ -1111,6 +1150,15 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
+            ...(event.commitIdentity !== undefined || event.taskTitle !== undefined
+              ? {
+                  env: {
+                    ...eventWithoutWorkspace.env,
+                    ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
+                    ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
+                  },
+                }
+              : {}),
           };
         } catch (error) {
           const detail = messageOf(error);
@@ -1330,6 +1378,20 @@ export async function connectOarMachineRunner(
       if (connectionId === undefined) return;
       const result = await workspaceFiles.read(event.workspace, event.path, options.signal);
       await authenticated.client.workspaceFileReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onWorkspaceTestMerge: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const root = workspaceFiles.rootOf(event.workspace);
+      const result =
+        root === null
+          ? ({ status: 'gone' } as const)
+          : await testMergeWorkspace(root, event.baseBranch, event.source);
+      await authenticated.client.workspaceTestMergeReply(
         event.requestId,
         { connectionId, result },
         options.signal,

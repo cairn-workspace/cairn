@@ -1,9 +1,13 @@
-import { CHIEF_MESSAGE_READ, NOTHING_TO_STOP } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, CHIEF_MESSAGE_READ, NOTHING_TO_STOP } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import {
+  askQuestionContentOf,
+  CHIEF_TURN_END_REASON,
+} from '../src/services/chief-question-store.js';
 import {
   chiefPendingMessages,
   hasEarlierLiveChiefStep,
@@ -195,6 +199,42 @@ describe('stopChiefTurn & sweepOverlongChiefTurns orphaned activeRun recovery', 
       H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, pending.id)).get()
         ?.state,
     ).toBe('released');
+  });
+
+  test('stopChiefTurn cancels parked pending questions on the stopped turn with turn_ended', () => {
+    const claimed = insertCoordinatorInput({ state: 'consumed' });
+    setActiveRun({ phase: 'thinking', stepId: claimed.stepId });
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'ask-parked-stop-1',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'ask-parked-stop-1',
+          status: 'pending',
+          questions: [{ header: 'Scope', question: 'Which scope?', options: [{ label: 'A' }] }],
+          answers: null,
+          parkedAt: nowMs(),
+        }),
+        createdAt: nowMs(),
+      })
+      .run();
+
+    stopChiefTurn(
+      deps(() => false),
+      H.teamId,
+      H.threadId,
+    );
+
+    const stoppedCard = askQuestionContentOf(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-parked-stop-1')).get()
+        ?.content,
+    );
+    expect(stoppedCard?.status).toBe('cancelled');
+    expect(stoppedCard?.cancelKind).toBe('turn_ended');
+    expect(stoppedCard?.cancelReason).toBe(CHIEF_TURN_END_REASON);
   });
 
   test('sweepOverlongChiefTurns settles orphaned activeRun when no pending input exists, keeps when pending exists', () => {

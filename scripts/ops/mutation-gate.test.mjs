@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
   appendMaxOldSpace,
+  mutationFailureReasons,
   runBuiltinDiffMutator,
   runCommandInProcessGroupSync,
 } from './mutation-gate.mjs';
@@ -85,6 +86,32 @@ describe('mutation-gate process-group lifetime & heap bounds', () => {
           process.kill(recordedPid, 'SIGKILL');
         } catch {}
       }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('mutation-gate failure names the source no test file is paired with', () => {
+  it('says no test file name contains the source base name', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-unpaired-'));
+    const srcRel = 'apps/server/src/services/handoff-sample.ts';
+    try {
+      fs.mkdirSync(path.join(tmp, 'apps/server/src/services'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'apps/server/test'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, srcRel), 'export const ready = true;\n', 'utf8');
+      fs.writeFileSync(path.join(tmp, 'apps/server/test/other-machine.test.ts'), '', 'utf8');
+
+      const { evaluation } = runBuiltinDiffMutator(tmp, [{ file: srcRel, start: 1, end: 1 }], {
+        minScore: 60,
+        maxMutants: 1,
+      });
+
+      assert.equal(evaluation.ok, false);
+      assert.equal(evaluation.noCoverage, 1);
+      assert.deepEqual(mutationFailureReasons(evaluation), [
+        `no test file name contains "handoff-sample" (${srcRel})`,
+      ]);
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

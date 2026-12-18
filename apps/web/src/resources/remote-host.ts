@@ -13,11 +13,8 @@ import { writeCachedHostStatus } from './desktop-host-cache.js';
 
 export interface ParsedRemoteHost {
   origin: string;
-  defaultName: string;
   pairing?: ParsedPairFragment | null;
 }
-
-const IPV4_HOST = /^\d+(?:\.\d+){3}$/;
 
 export function parseRemoteHostOrigin(raw: string): ParsedRemoteHost | null {
   const trimmed = raw.trim();
@@ -31,12 +28,9 @@ export function parseRemoteHostOrigin(raw: string): ParsedRemoteHost | null {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
   const host = parsed.hostname;
   if (host === '') return null;
-  const defaultName =
-    IPV4_HOST.test(host) || host.includes(':') ? host : host.split('.')[0] || host;
   const pairing = parsePairFragment(parsed.hash);
   return {
     origin: parsed.origin,
-    defaultName,
     ...(pairing !== null ? { pairing } : {}),
   };
 }
@@ -53,13 +47,11 @@ export function remoteHostAddressError(raw: string, t: TFunc): string | null {
 // not save it.
 export async function addRemoteHost(
   bridge: DesktopHostBridge,
-  input: { url: string; name?: string },
+  input: { url: string },
 ): Promise<string | null> {
   const parsed = parseRemoteHostOrigin(input.url);
   if (parsed === null) throw new Error('Invalid remote host URL');
-  const trimmedName = input.name?.trim() ?? '';
-  const name = trimmedName === '' ? parsed.defaultName : trimmedName;
-  const status = await bridge.addRemote({ name, url: parsed.origin });
+  const status = await bridge.addRemote({ url: parsed.origin });
   if (status !== null) writeCachedHostStatus(bridge, status);
   const target = status?.connections.find(
     (conn) => conn.kind === 'remote' && conn.url === parsed.origin,

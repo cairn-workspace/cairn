@@ -1,11 +1,10 @@
-import {
-  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
-  AGENT_TURN_END_REASON,
-  OAR_TASK_ENDED_REASON,
-} from '@cairn/shared';
+import { resolveAskUserCancelKind } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, ChevronDown, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import { MediaGalleryScope, MediaItemScope } from '../board/artifact/media-gallery.js';
+import { mediaKindOf } from '../board/file-pane.js';
+import { FileTile } from '../board/file-tile.js';
 import { MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { Disclosure } from '../components/disclosure.js';
@@ -15,7 +14,7 @@ import { useI18n } from '../i18n/provider.js';
 import { ApprovalHistoryLine } from './approval-card.js';
 import { approvalCardOf, approvalChoiceLabel } from './approval-card-model.js';
 import type { ChiefQuestionItem, ChiefQuestionPrompt } from './question-item.js';
-import { answerLineOf } from './question-lifecycle.js';
+import { answerViewOf } from './question-lifecycle.js';
 import { questionState } from './question-state.js';
 
 const INLINE_MD_CLS = '[&_.chat-md-block]:m-0 [&_.chat-md-block]:inline [&_p]:m-0 [&_p]:inline';
@@ -46,26 +45,46 @@ export function QuestionReceipt({
     if (releaseState && item.status !== 'pending') questionState.release(item.requestId);
   }, [releaseState, item.status, item.requestId]);
 
+  const cancelKind =
+    item.status === 'cancelled'
+      ? resolveAskUserCancelKind({
+          ...(item.cancelKind !== undefined ? { cancelKind: item.cancelKind } : {}),
+          ...(item.cancelReason !== undefined ? { cancelReason: item.cancelReason } : {}),
+        })
+      : null;
   const unanswered =
-    item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
-      ? t('已在对话里回复')
-      : item.status === 'cancelled' && item.cancelReason === OAR_TASK_ENDED_REASON
+    cancelKind === 'superseded_by_message'
+      ? t('因新消息关闭')
+      : cancelKind === 'task_ended'
         ? t('任务已结束')
-        : item.status === 'cancelled' && item.cancelReason === AGENT_TURN_END_REASON
+        : cancelKind === 'turn_ended'
           ? t('回合已结束')
           : t('已跳过');
 
-  const lines = item.questions.map((question, n) => ({
-    question,
-    answer: answerLineOf(item.answers?.[n]),
-  }));
-  const answeredLines = lines.filter((line) => line.answer !== '');
-  const unansweredLines = lines.filter((line) => line.answer === '');
+  const lines = item.questions.map((question, n) => {
+    const view = answerViewOf(item.answers?.[n]);
+    return {
+      question,
+      answer: view.text,
+      attachments: view.attachments,
+    };
+  });
+  const answeredLines = lines.filter((line) => line.answer !== '' || line.attachments.length > 0);
+  const unansweredLines = lines.filter(
+    (line) => line.answer === '' && line.attachments.length === 0,
+  );
 
   if (answeredLines.length > 0) {
     const multi = answeredLines.length > 1;
     const hasExpandable = answeredLines.some(({ question }) => hasExpandableOriginal(question));
     const single = answeredLines[0];
+    const receiptScopeId = item.id ?? item.requestId;
+    const getReceiptMedia = () =>
+      answeredLines.flatMap((line) =>
+        line.attachments
+          .filter((att) => mediaKindOf(att) !== null)
+          .map((att) => ({ ...att, scopeId: receiptScopeId })),
+      );
 
     return (
       <div
@@ -112,7 +131,7 @@ export function QuestionReceipt({
                 )}
               </div>
               <div id={detailsId} className="flex min-w-0 flex-col gap-3">
-                {answeredLines.map(({ question, answer }, n) => {
+                {answeredLines.map(({ question, answer, attachments }, n) => {
                   const header = question.header.trim();
                   const expandable = hasExpandableOriginal(question);
                   return (
@@ -130,12 +149,28 @@ export function QuestionReceipt({
                           </span>
                         )}
                       </div>
-                      <div
-                        data-testid="chief-question-receipt-answer"
-                        className="min-w-0 text-ui leading-5.5 font-medium text-foreground wrap-anywhere"
-                      >
-                        {answer}
-                      </div>
+                      {answer !== '' && (
+                        <div
+                          data-testid="chief-question-receipt-answer"
+                          className="min-w-0 text-ui leading-5.5 font-medium text-foreground wrap-anywhere"
+                        >
+                          {answer}
+                        </div>
+                      )}
+                      {attachments.length > 0 && (
+                        <div
+                          data-testid="question-receipt-attachments"
+                          className="mt-1.5 flex flex-wrap gap-1.5"
+                        >
+                          <MediaGalleryScope mode="fallback" getItems={getReceiptMedia}>
+                            {attachments.map((att, ai) => (
+                              <MediaItemScope key={`${att.key}#${ai}`} scopeId={receiptScopeId}>
+                                <FileTile compact file={att} />
+                              </MediaItemScope>
+                            ))}
+                          </MediaGalleryScope>
+                        </div>
+                      )}
                       {expandable && (
                         <Disclosure open={open}>
                           <div
@@ -190,12 +225,28 @@ export function QuestionReceipt({
                     </Button>
                   )}
                 </div>
-                <div
-                  data-testid="chief-question-receipt-answer"
-                  className="min-w-0 text-ui leading-5.5 font-medium text-foreground wrap-anywhere"
-                >
-                  {single.answer}
-                </div>
+                {single.answer !== '' && (
+                  <div
+                    data-testid="chief-question-receipt-answer"
+                    className="min-w-0 text-ui leading-5.5 font-medium text-foreground wrap-anywhere"
+                  >
+                    {single.answer}
+                  </div>
+                )}
+                {single.attachments.length > 0 && (
+                  <div
+                    data-testid="question-receipt-attachments"
+                    className="mt-1.5 flex flex-wrap gap-1.5"
+                  >
+                    <MediaGalleryScope mode="fallback" getItems={getReceiptMedia}>
+                      {single.attachments.map((att, ai) => (
+                        <MediaItemScope key={`${att.key}#${ai}`} scopeId={receiptScopeId}>
+                          <FileTile compact file={att} />
+                        </MediaItemScope>
+                      ))}
+                    </MediaGalleryScope>
+                  </div>
+                )}
                 {hasExpandable && (
                   <Disclosure open={open}>
                     <div
@@ -266,10 +317,6 @@ export function QuestionReceipt({
     );
   }
 
-  const StatusIcon =
-    item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
-      ? CircleCheck
-      : Ban;
   const multiUnanswered = lines.length > 1;
   const onlyQuestion = lines[0]?.question;
   const canExpand =
@@ -282,6 +329,7 @@ export function QuestionReceipt({
       data-testid="chief-question-receipt"
       data-request-id={item.requestId}
       data-status={item.status}
+      data-cancel-kind={cancelKind ?? undefined}
       data-variant="cancelled"
       className="flex w-full min-w-0 flex-col"
     >
@@ -292,7 +340,7 @@ export function QuestionReceipt({
         label={
           multiUnanswered ? (
             <>
-              <StatusIcon aria-hidden="true" className="size-4 flex-none text-content-secondary" />
+              <Ban aria-hidden="true" className="size-4 flex-none text-content-secondary" />
               <span
                 data-testid="chief-question-receipt-answer"
                 className="flex-none text-ui text-content-secondary"
@@ -312,10 +360,7 @@ export function QuestionReceipt({
           ) : (
             onlyQuestion !== undefined && (
               <>
-                <StatusIcon
-                  aria-hidden="true"
-                  className="size-4 flex-none text-content-secondary"
-                />
+                <Ban aria-hidden="true" className="size-4 flex-none text-content-secondary" />
                 <span
                   data-testid="chief-question-receipt-answer"
                   className="flex-none text-ui text-content-secondary"

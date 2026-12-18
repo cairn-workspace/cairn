@@ -177,25 +177,25 @@ test('10. grant-and-return: window focus and picker reopen refetch the repo list
     { id: 1, owner: 'octo', name: 'alpha', full_name: 'octo/alpha', private: true },
   ];
   let repoCalls = 0;
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({
       json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
-  await page.route('**/api/capabilities', (route) =>
+  await page.route('{http,https}://*/api/capabilities', (route) =>
     route.fulfill({ json: { thinkingLevels: [], githubOAuth: true } }),
   );
-  await page.route('**/api/teams/team-1/github/connection', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/github/connection', (route) =>
     route.fulfill({ json: { connected: true, login: 'octo' } }),
   );
-  await page.route('**/api/github/repos', (route) => {
+  await page.route('{http,https}://*/api/github/repos', (route) => {
     repoCalls += 1;
     return route.fulfill({ json: { repos: granted } });
   });
@@ -273,23 +273,23 @@ test('11. FilterPicker keyboard contract: focus enters combobox, Arrow/type move
 test('13. repo list error maps to plain C5 copy without leaking raw upstream error text', async ({
   page,
 }) => {
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({ json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
-  await page.route('**/api/capabilities', (route) =>
+  await page.route('{http,https}://*/api/capabilities', (route) =>
     route.fulfill({ json: { thinkingLevels: [], githubOAuth: true } }),
   );
-  await page.route('**/api/teams/team-1/github/connection', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/github/connection', (route) =>
     route.fulfill({ json: { connected: true, login: 'octocat' } }),
   );
-  await page.route('**/api/github/repos', (route) =>
+  await page.route('{http,https}://*/api/github/repos', (route) =>
     route.fulfill({ status: 502, json: { error: 'GitHub API 502 Bad Gateway (upstream timeout)' } }),
   );
 
@@ -304,17 +304,17 @@ test('13. repo list error maps to plain C5 copy without leaking raw upstream err
 
 async function mockDeviceFlow(page: Page, completeAfter: number | null) {
   const state = { connected: false, polls: 0 };
-  await page.route('**/api/**', (route, request) => {
+  await page.route('{http,https}://*/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/instance', (route) =>
+  await page.route('{http,https}://*/api/instance', (route) =>
     route.fulfill({ json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
-  await page.route('**/api/user/me', (route) =>
+  await page.route('{http,https}://*/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
   );
-  await page.route('**/api/capabilities', (route) =>
+  await page.route('{http,https}://*/api/capabilities', (route) =>
     route.fulfill({
       json: {
         thinkingLevels: [],
@@ -323,15 +323,15 @@ async function mockDeviceFlow(page: Page, completeAfter: number | null) {
       },
     }),
   );
-  await page.route('**/api/teams/team-1/github/connection', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/github/connection', (route) =>
     route.fulfill({ json: state.connected ? { connected: true, login: 'octo' } : { connected: false } }),
   );
-  await page.route('**/api/github/repos', (route) =>
+  await page.route('{http,https}://*/api/github/repos', (route) =>
     route.fulfill({
       json: { repos: [{ id: 1, owner: 'octo', name: 'alpha', full_name: 'octo/alpha', private: true }] },
     }),
   );
-  await page.route('**/api/teams/team-1/github/connection/device', (route) =>
+  await page.route('{http,https}://*/api/teams/team-1/github/connection/device', (route) =>
     route.fulfill({
       json: {
         attemptId: 'attempt-1',
@@ -342,7 +342,7 @@ async function mockDeviceFlow(page: Page, completeAfter: number | null) {
       },
     }),
   );
-  await page.route('**/api/teams/team-1/github/connection/device/attempt-1', (route) => {
+  await page.route('{http,https}://*/api/teams/team-1/github/connection/device/attempt-1', (route) => {
     state.polls += 1;
     if (completeAfter === null || state.polls < completeAfter)
       return route.fulfill({ json: { status: 'pending', intervalSeconds: 1 } });

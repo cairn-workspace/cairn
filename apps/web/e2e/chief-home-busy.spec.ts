@@ -115,7 +115,7 @@ async function mockLive(page: Page, state: State) {
     Object.defineProperty(window, 'EventSource', { configurable: true, value: FakeEventSource });
   });
   const calls: string[] = [];
-  await page.route('**/api/**', (route) => {
+  await page.route('{http,https}://*/api/**', (route) => {
     const request = route.request();
     const p = new URL(request.url()).pathname;
     const json = (body: unknown, status = 200) =>
@@ -874,7 +874,7 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
       releasePost = resolve;
     });
     await mockLive(page, s);
-    await page.route('**/api/conversations/chief-home/messages', async (route) => {
+    await page.route('{http,https}://*/api/conversations/chief-home/messages', async (route) => {
       const req = route.request();
       if (req.method() !== 'POST') return route.fallback();
       const body = req.postDataJSON() as { content: string };
@@ -976,7 +976,7 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
       });
     });
 
-    await page.route('**/api/conversations/chief-home/messages', async (route) => {
+    await page.route('{http,https}://*/api/conversations/chief-home/messages', async (route) => {
       const req = route.request();
       if (req.method() !== 'POST') return route.fallback();
       const body = req.postDataJSON() as { content: string; clientMessageId?: string };

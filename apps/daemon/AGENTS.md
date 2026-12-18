@@ -44,6 +44,17 @@ Runner self-update must drain or preserve active sessions deliberately. A machin
 
 Linux headless runners, macOS desktops and laptops do not have identical behavior. Keep capability checks runtime-driven rather than inferring from hostnames.
 
+## Canonical skills, MCP, instructions and per-account isolation
+
+The server owns the team's desired skills, MCP servers and global instructions. Each runner materializes one canonical copy on disk (`~/.agents/skills` and `~/.agents/AGENTS.md`) and projects it into every installed harness's default home location (symlinks for skills and instruction files; native format merges for MCP config files).
+
+Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist solely to isolate authentication credentials across multiple logins on one runner. Any per-account environment override that redirects a harness away from its default home must preserve the full non-credential surface:
+
+- authentication tokens and login state stay strictly isolated per account;
+- synced global skills, global instruction files and global MCP servers remain visible inside every isolated account environment, including subsequent MCP additions and removals;
+- conversation history directories are shared across accounts on the same runner wherever the runtime stores resumable per-session files, so mid-task account switches can resume in place;
+- removing an account unlinks its symlinks and deletes its private credentials without touching canonical or shared targets.
+
 ## Agent runtimes
 
 Cairn has two agent roles with different runtime needs.

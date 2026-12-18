@@ -1,4 +1,4 @@
-import { formatModelDisplayName, parseModelKey } from '@cairn/shared';
+import { formatModelDisplayName, normalizeModelDisplayName, parseModelKey } from '@cairn/shared';
 import type { ModelOption } from '../fixtures/records.js';
 
 export interface ModelRef {
@@ -24,8 +24,12 @@ function catalogEntryOf(ref: ModelRef, options: readonly ModelOption[]): ModelOp
 }
 
 export function modelNameFor(ref: ModelRef, options: readonly ModelOption[] = []): string {
-  const given = ref.catalogName?.trim();
-  if (given !== undefined && given !== '') return given;
   const { modelId } = parsedModelRef(ref);
-  return catalogEntryOf(ref, options)?.modelName ?? formatModelDisplayName(modelId);
+  const given = ref.catalogName?.trim();
+  if (given !== undefined && given !== '') return normalizeModelDisplayName(modelId, given);
+  const catalogName = catalogEntryOf(ref, options)?.modelName?.trim();
+  if (catalogName !== undefined && catalogName !== '') {
+    return normalizeModelDisplayName(modelId, catalogName);
+  }
+  return formatModelDisplayName(modelId);
 }

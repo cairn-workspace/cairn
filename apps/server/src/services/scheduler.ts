@@ -27,6 +27,7 @@ import {
   markAutomationRunWakeFailed,
   recordAutomationSkippedRunning,
 } from './automation-pipeline.js';
+import { retireSupersededWorkerSessions } from './build-stop.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -36,11 +37,13 @@ import {
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
 import { sweepOverlongChiefTurns } from './chief-turns.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
+import { sweepCoordinatorQuotaRetries } from './coordinator-quota-resume.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
 import { projectOfTodo } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
+import { sweepWaitingTaskTests } from './main-catch-up.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
 import { sweepFailedRetries } from './needs-you.js';
 import {
@@ -155,6 +158,7 @@ export function createScheduler(
   let digestSweeping = false;
   let alertsSweeping = false;
   let effectsSweeping = false;
+  let quotaWaitsSweeping = false;
   let lastGcAt = 0;
   let lastSweepWallAt: number | null = null;
   let hostWokeAt = Number.NEGATIVE_INFINITY;
@@ -605,13 +609,29 @@ export function createScheduler(
     for (const row of dueSchedules(deps, now)) pending.push(runSchedule(row, now));
     sweepIdleChiefUnread(deps, now);
     fireDueChiefWakes(deps, now);
+    sweepCoordinatorQuotaRetries(deps, now);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);
     }
     sweepZombieQueuedTodos(deps, now);
-    sweepQuotaWaitSteps(deps, now);
+    const oarWorkers = deps.oarWorkers?.();
+    if (oarWorkers !== undefined) sweepWaitingTaskTests(oarWorkers, now);
+    retireSupersededWorkerSessions(deps);
+    if (!quotaWaitsSweeping) {
+      quotaWaitsSweeping = true;
+      pending.push(
+        sweepQuotaWaitSteps(deps, now)
+          .then(() => undefined)
+          .catch(() => {
+            process.stderr.write('Quota wait sweep failed\n');
+          })
+          .finally(() => {
+            quotaWaitsSweeping = false;
+          }),
+      );
+    }
     if (!hostSettling) sweepOfflineRunners(deps, now);
     expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});

@@ -170,7 +170,7 @@ function useScopedModelControl(
   const { live, teamId } = useLiveData();
   const qc = useQueryClient();
   const fixture = useFixtureModel(!live && id !== null);
-  const key = [scope, teamId, id];
+  const key = [scope, id, teamId];
   const modelQ = useQuery({
     queryKey: key,
     queryFn: () => api.get<ConversationModel>(path),

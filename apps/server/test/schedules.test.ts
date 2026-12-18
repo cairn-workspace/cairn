@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   project as projectTable,
+  schedule,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
@@ -620,7 +621,7 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     expect((await patch(s, created.id, { enabled: false, kind: 'once' })).status).toBe(400);
   });
 
-  test('archived projects reject POST, PUT, and PATCH schedule mutations with 409', async () => {
+  test('archived projects reject POST, PUT, PATCH, and DELETE schedule mutations with 409', async () => {
     const s = await withTodo();
     const created = await createDaily(s);
     const archived = await req(s.app, 'POST', `/api/projects/${s.projectId}/archive`, {});
@@ -645,5 +646,9 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
 
     const patchRes = await patch(s, created.id, { enabled: false });
     expect(patchRes.status).toBe(409);
+
+    const deleteRes = await req(s.app, 'DELETE', `/api/schedules/${created.id}`);
+    expect(deleteRes.status).toBe(409);
+    expect(s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()).toBeDefined();
   });
 });
