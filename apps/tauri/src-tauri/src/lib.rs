@@ -173,6 +173,24 @@ fn style_startup_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// WebKit takes Backspace outside a text field as Back (Shift+Backspace as Forward), from the page and from any frame in
+/// it. Safari turns that off with this WebKit preference and so does the app, whose Back and Forward are ⌘[ and ⌘].
+/// The setter is WebKit SPI (WKPreferencesPrivate.h), so a WebKit without it leaves the key as it was.
+#[cfg(target_os = "macos")]
+fn keep_backspace_in_page(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| unsafe {
+        use objc2::{msg_send, runtime::AnyObject, sel};
+        let view = &*(webview.inner() as *const AnyObject);
+        let configuration: *mut AnyObject = msg_send![view, configuration];
+        let preferences: *mut AnyObject = msg_send![&*configuration, preferences];
+        let preferences = &*preferences;
+        let settable: bool = msg_send![preferences, respondsToSelector: sel!(_setBackspaceKeyNavigationEnabled:)];
+        if settable {
+            let _: () = msg_send![preferences, _setBackspaceKeyNavigationEnabled: false];
+        }
+    })
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct StartupHandoff(AtomicBool);
@@ -348,7 +366,10 @@ pub fn run() {
                     .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
             }
 
-            win_builder.build()?;
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+            let main_window = win_builder.build()?;
+            #[cfg(target_os = "macos")]
+            keep_backspace_in_page(&main_window)?;
 
             #[cfg(target_os = "macos")]
             let startup = WebviewWindowBuilder::new(
@@ -372,6 +393,8 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             style_startup_window(&startup)?;
+            #[cfg(target_os = "macos")]
+            keep_backspace_in_page(&startup)?;
 
             menu::rebuild(app.handle());
             presence::start_listener(app.handle().clone());
