@@ -6,11 +6,11 @@ import {
   type session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { evaluateSessionAccountSwitchEligibility } from '../src/services/automatic-account-switch.js';
 import {
+  evaluateSessionAccountSwitchEligibility,
   isRunnerVendorAccountEligible,
   resolveNextRunnerVendorAccount,
-} from '../src/services/runner-account-eligibility.js';
+} from '../src/services/automatic-account-switch.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

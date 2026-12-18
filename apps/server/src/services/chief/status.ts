@@ -14,12 +14,10 @@ import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '.
 import { existingCoordinatorThread, notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, hasRunningChiefTurn } from '../chief-turns.js';
-import { selectCoordinatorAccount } from '../coordinator-account.js';
 import { channelUsageSummary, lastTurnContext } from '../coordinator-context.js';
 import {
   antigravityUsable,
   antigravityUsesHostLogin,
-  harnessRuntimeForTeamProvider,
   runtimeGatePasses,
 } from '../dispatch-eligibility.js';
 import {
@@ -203,11 +201,6 @@ function chiefOutage(
     !antigravityUsable(db, chiefRow.teamId, snapshot?.machines)
   ) {
     return { reason: 'subscription', model, retryAt: null };
-  }
-  if (profile?.provider != null) {
-    const runtime = harnessRuntimeForTeamProvider(db, chiefRow.teamId, profile.provider);
-    const pool = selectCoordinatorAccount({ db }, { teamId: chiefRow.teamId, runtime });
-    if (pool.kind === 'exhausted') return { reason: 'quota', model, retryAt: pool.retryAt };
   }
   const home = profile?.machineId ?? null;
   if (home !== null) {
