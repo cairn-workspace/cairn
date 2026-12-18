@@ -1333,6 +1333,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/workspace-test-merge/{requestId}',
+    reason:
+      "[design] Correlated runner answer to a test merge of a task branch with the latest base, without touching the task's working tree",
+  },
+  {
+    method: 'POST',
     path: '/api/machine/workspace-file-raw/{requestId}',
     reason:
       '[design] Correlated runner response for a raw binary read in the producing step workspace',
