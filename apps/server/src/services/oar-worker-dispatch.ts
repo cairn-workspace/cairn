@@ -1528,8 +1528,7 @@ async function resolveLocalProjectDispatchTarget(
   let selection: WorkerRunnerSelectionResult;
   if (input.requestedMachineId === undefined) {
     if (
-      ownerRow !== undefined &&
-      ownerRow.acceptsAutoDispatch &&
+      ownerRow?.acceptsAutoDispatch &&
       isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)
     ) {
       const counts = runningWorkerCountsByMachine(deps.db, deps.teamId);
