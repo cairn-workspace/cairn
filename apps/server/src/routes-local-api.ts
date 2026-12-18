@@ -29,6 +29,7 @@ import {
   sendChiefMessageFromComposer,
 } from './services/chief.js';
 import { publishQuestion } from './services/chief-question-store.js';
+import { assertAnswerAttachmentTeam } from './services/chief-questions.js';
 import { existingCoordinatorThread } from './services/chief-rows.js';
 import { findClientMessage } from './services/client-message.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
@@ -210,6 +211,7 @@ export function createLocalApiApp(
 
   app.post('/v1/questions/:questionId/answer', async (c) => {
     const { answers } = parseWith(askUserAnswerBodySchema, await readLocalJson(c), 'body');
+    assertAnswerAttachmentTeam(deps.team.id, answers);
     const questionId = c.req.param('questionId');
     const row = deps.db
       .select({ id: chiefMessage.id, threadId: chiefMessage.threadId })

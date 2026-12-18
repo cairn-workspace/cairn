@@ -215,6 +215,16 @@ export function extractChiefStreamMedia(
       out.push(...extractMarkdownMedia(item.markdown, fileSource, scopeId));
       continue;
     }
+    if (item.kind === 'question') {
+      if (item.status !== 'answered' || item.answers === null) continue;
+      const seenKeys = new Set<string>();
+      for (const answer of item.answers) {
+        for (const att of parseAttachmentTokens((answer.attachments ?? []).join('\n'))) {
+          pushMedia(out, seenKeys, att, scopeId);
+        }
+      }
+      continue;
+    }
     if (
       item.kind === 'streaming' &&
       item.blocked !== true &&

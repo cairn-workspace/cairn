@@ -3435,4 +3435,10 @@ export const EN: Record<string, string> = {
   '{count} 个 ACP': '{count} ACP',
   钥匙串: 'Keychain',
   锁屏: 'Lockscreen',
+  添加图片: 'Add image',
+  图片附件: 'Image attachments',
+  仅支持上传图片附件: 'Only image attachments are supported',
+  '单个问题最多附带 {max} 张图片': 'At most {max#1 image|# images} per question',
+  '已选 {n} 项 · {m} 张图': '{n} selected · {m#1 image|# images}',
+  '已附 {m} 张图': '{m#1 image|# images} attached',
 };

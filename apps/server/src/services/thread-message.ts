@@ -1,6 +1,7 @@
 import {
   type AskUserAnswer,
   type AskUserQuestionContent,
+  formatAskUserAnswerText,
   redactSecrets,
   type StepActionOrigin,
   TASK_CLOSED,
@@ -15,6 +16,7 @@ import { build, chiefMessage, todo } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
+import { addUserMessageAttachmentGrants } from './attachment-authorization.js';
 import { pauseAutomationsOnHumanTakeover } from './automation-pipeline.js';
 import {
   applyBuildStepAction,
@@ -369,6 +371,9 @@ export async function answerTaskQuestion(
     );
   }
   const answer = { question, answer: input.answer, by };
+  if (by === 'person') {
+    addUserMessageAttachmentGrants(deps.db, row.id, teamId, input.answer);
+  }
   const result = { todoId: row.id, buildId, requestId: input.requestId };
   const running = hasClaimedStep(deps, buildId);
   const held = running && question.parkedAt === undefined;
@@ -391,7 +396,7 @@ export async function answerTaskQuestion(
 }
 
 function answersAsText(content: AskUserQuestionContent, answers: readonly AskUserAnswer[]): string {
-  const lines = answers.map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
+  const lines = answers.map((answer) => formatAskUserAnswerText(answer, ', '));
   if (content.questions.length === 1) return lines[0] ?? '';
   return content.questions.map((question, i) => `${question.header}: ${lines[i] ?? ''}`).join('\n');
 }

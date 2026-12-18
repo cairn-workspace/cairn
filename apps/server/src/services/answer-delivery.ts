@@ -1,5 +1,6 @@
 import {
   type AskUserAnswer,
+  formatAskUserAnswerText,
   isBuildStepKind,
   type SteerAnswer,
   type StepKind,
@@ -53,7 +54,7 @@ export function recordAnswer(
 }
 
 function answerText(answers: readonly AskUserAnswer[] | null): string {
-  const texts = (answers ?? []).map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
+  const texts = (answers ?? []).map((answer) => formatAskUserAnswerText(answer, ', '));
   return [...new Set(texts)].join('\n');
 }
 

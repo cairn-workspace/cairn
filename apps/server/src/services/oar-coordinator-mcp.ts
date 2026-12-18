@@ -55,7 +55,7 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { stopActiveStepsForArchive, stopOarWorker } from './build-stop.js';
 import { restoreChiefWatchForWorkerSession } from './chief/wakes.js';
 import { addChiefWatch, safeTaskLink } from './chief.js';
-import { ASK_PARKED_REASON } from './chief-question-store.js';
+import { ASK_PARKED_REASON, askQuestionContentOf } from './chief-question-store.js';
 import {
   ASK_PARK_MS,
   announceQuestion,
@@ -97,7 +97,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
-import { oarQuestionAnswerText } from './oar-control-plane-hooks.js';
+import { oarQuestionAnswerText, oarQuestionOwnerAnswerTexts } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
   dispatchOarWorker,
@@ -655,25 +655,32 @@ function resolveSteerOwnerAttachments(
       const rows = deps.db
         .select({
           id: chiefMessage.id,
+          role: chiefMessage.role,
           content: chiefMessage.content,
           origin: chiefMessage.origin,
           sentByAgent: chiefMessage.sentByAgent,
         })
         .from(chiefMessage)
-        .where(
-          and(
-            eq(chiefMessage.threadId, threadId),
-            eq(chiefMessage.role, 'user'),
-            inArray(chiefMessage.id, [...ownerIds]),
-          ),
-        )
+        .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
         .all();
       const rowById = new Map(rows.map((row) => [row.id, row]));
       for (const messageId of ownerIds) {
         const row = rowById.get(messageId);
-        if (row === undefined || !isOwnerChiefMessageRow(row)) continue;
-        const msgText = extractChiefMessageText(row.content, '');
-        for (const [id, token] of attachmentTokenByIdInOwnerText(msgText, deps.teamId)) {
+        if (row === undefined) continue;
+        let ownerText: string;
+        if (row.role === 'user') {
+          if (!isOwnerChiefMessageRow(row)) continue;
+          ownerText = extractChiefMessageText(row.content, '');
+        } else if (row.role === 'assistant' && row.sentByAgent !== true) {
+          const card = askQuestionContentOf(row.content);
+          if (card === null || card.status !== 'answered' || card.answeredBy === 'coordinator') {
+            continue;
+          }
+          ownerText = oarQuestionOwnerAnswerTexts(card).join('\n');
+        } else {
+          continue;
+        }
+        for (const [id, token] of attachmentTokenByIdInOwnerText(ownerText, deps.teamId)) {
           if (granted.has(id) || alreadyGranted.has(id)) continue;
           granted.add(id);
           missingTokens.push(token);
@@ -1454,7 +1461,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const ownerAttachmentTexts = [
           ...(finalOrigin.request?.segments
             .filter((seg) => seg.author === 'owner')
-            .map((seg) => seg.text) ?? []),
+            .flatMap((seg) => {
+              const card = askQuestionContentOf(seg.text);
+              if (card !== null) {
+                return card.status === 'answered' && card.answeredBy !== 'coordinator'
+                  ? oarQuestionOwnerAnswerTexts(card)
+                  : [];
+              }
+              return [seg.text];
+            }) ?? []),
           ...(targetTodo?.spec ? [targetTodo.spec] : []),
         ];
         const threadOwnerAttachmentIds = ownerAuthorizedAttachmentIdsInText(

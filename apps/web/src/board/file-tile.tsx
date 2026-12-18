@@ -7,11 +7,13 @@ export function FileTile({
   file,
   testId,
   previewSrc,
+  compact = false,
   onRemove,
 }: {
   file: FileTarget;
   testId?: string;
   previewSrc?: string;
+  compact?: boolean;
   onRemove?: () => void;
 }) {
   const openFile = useContext(OpenFileContext);
@@ -23,6 +25,7 @@ export function FileTile({
       name={file.name}
       state="ready"
       interactive
+      {...(compact ? { compact: true } : {})}
       {...(kind === 'image' || kind === 'svg' ? { imageSrc: previewSrc ?? src } : {})}
       {...(kind === 'video' ? { videoSrc: src } : {})}
       previewLines={previewLines}

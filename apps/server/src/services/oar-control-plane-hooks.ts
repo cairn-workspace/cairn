@@ -2,6 +2,7 @@ import {
   ASK_USER_QUESTION_KIND,
   type AskUserQuestion,
   type AskUserQuestionContent,
+  formatAskUserAnswerText,
   type HelperPolicy,
   type NotificationRecord,
   type NotificationType,
@@ -343,11 +344,17 @@ export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: 
 
 export function oarQuestionAnswerText(content: {
   questions: readonly { header: string; question: string }[];
-  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+  answers:
+    | readonly {
+        text?: string | undefined;
+        choices?: readonly string[] | undefined;
+        attachments?: readonly string[] | undefined;
+      }[]
+    | null;
 }): string {
   const lines = content.questions.map((question, index) => {
     const answer = content.answers?.[index];
-    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
+    const reply = formatAskUserAnswerText(answer, ', ').replace(/\n/g, '\n  ');
     return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
   });
   return [
@@ -359,13 +366,23 @@ export function oarQuestionAnswerText(content: {
 
 export function oarQuestionOwnerAnswerTexts(content: {
   questions: readonly { options?: readonly { label: string }[] | undefined }[];
-  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+  answers:
+    | readonly {
+        text?: string | undefined;
+        choices?: readonly string[] | undefined;
+        attachments?: readonly string[] | undefined;
+      }[]
+    | null;
 }): string[] {
   const texts: string[] = [];
   for (let index = 0; index < content.questions.length; index += 1) {
     const question = content.questions[index];
     const answer = content.answers?.[index];
     if (!question || !answer) continue;
+    for (const token of answer.attachments ?? []) {
+      const trimmed = token.trim();
+      if (trimmed !== '') texts.push(trimmed);
+    }
     const predefinedLabels = new Set((question.options ?? []).map((option) => option.label));
     if (predefinedLabels.size === 0) {
       if (typeof answer.text === 'string' && answer.text.trim() !== '') {
@@ -552,7 +569,7 @@ export function settleOarApproval(
   if (ref === null) throw new HttpError(404, `approval ${input.requestId}`);
   if (content.status !== 'pending')
     throw new HttpError(409, `approval ${input.requestId} already ${content.status}`);
-  const validated = validateAnswers(content, input.answers);
+  const validated = validateAnswers(content, input.answers, { allowAttachments: false });
   const choice = validated[0]?.choices?.[0] ?? validated[0]?.text ?? 'Decline';
   const option = content.questions[0]?.options.find((candidate) => candidate.label === choice);
   const approved = option?.decision === 'allow-once' || choice === 'Approve';

@@ -171,4 +171,39 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(html).toContain('data-testid="chief-question-step-2"');
     expect(html.match(/data-testid="chief-question-pager"/g)).toHaveLength(1);
   });
+
+  test('answered receipts render compact image thumbnails for both text+image and image-only answers', () => {
+    const html = renderPage(
+      createElement(QuestionReceipt, {
+        item: {
+          kind: 'question',
+          id: 'ask-img-receipt-2',
+          requestId: 'ask-img-receipt-2',
+          status: 'answered',
+          questions: [
+            { header: '参考图', question: '哪版对比更好', options: [{ label: '版本 A' }] },
+            { header: '补充截图', question: '附上移动端截图', options: [] },
+          ],
+          answers: [
+            {
+              header: '参考图',
+              choices: ['版本 A'],
+              attachments: ['![a.png](attachment:t1/a1.png)'],
+            },
+            {
+              header: '补充截图',
+              attachments: ['![mobile.png](attachment:t1/m1.png)'],
+            },
+          ],
+        },
+      }),
+    );
+    const plain = stripHtmlTags(html);
+    expect(plain).toContain('已回答 2 个问题');
+    expect(plain).toContain('版本 A');
+    expect(plain).not.toContain('已跳过');
+    expect(html.match(/data-testid="question-receipt-attachments"/g)).toHaveLength(2);
+    expect(html).toContain('a.png');
+    expect(html).toContain('mobile.png');
+  });
 });

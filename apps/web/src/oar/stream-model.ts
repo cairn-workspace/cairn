@@ -37,6 +37,7 @@ export interface OarDisplayAnswer {
   header: string | null;
   choices: string[];
   text: string | null;
+  attachments?: readonly string[];
 }
 
 interface OarDisplayBase {
@@ -463,11 +464,18 @@ function answerOf(value: unknown): OarDisplayAnswer | null {
   const singleChoice = nonEmptyString(firstField(value, ['choice', 'label']));
   if (singleChoice !== null && !choices.includes(singleChoice)) choices.push(singleChoice);
   const text = nonEmptyString(firstField(value, ['text', 'answer', 'message']));
-  if (choices.length === 0 && text === null) return null;
+  const attachmentsValue = safeGet(value, 'attachments');
+  const attachments = Array.isArray(attachmentsValue)
+    ? attachmentsValue
+        .map((item) => nonEmptyString(item))
+        .filter((item): item is string => item !== null)
+    : [];
+  if (choices.length === 0 && text === null && attachments.length === 0) return null;
   return {
     header: firstString(value, ['header', 'title', 'label']),
     choices,
     text,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
 

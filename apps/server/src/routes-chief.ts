@@ -51,7 +51,12 @@ import {
   readQuestion,
   writeQuestion,
 } from './services/chief-question-store.js';
-import { answerQuestion, parseAnswerBody, validateAnswers } from './services/chief-questions.js';
+import {
+  answerQuestion,
+  assertAnswerAttachmentTeam,
+  parseAnswerBody,
+  validateAnswers,
+} from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
@@ -376,6 +381,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
       const answers = parseAnswerBody(await jsonBody(c));
+      assertAnswerAttachmentTeam(teamId, answers);
       const requestId = c.req.param('requestId');
       const waiting = ctx.db
         .select()
@@ -457,6 +463,9 @@ export function createChiefRoutes(ctx: AppContext) {
         return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
       }
       if (card !== null && proposalId !== null) {
+        if (answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
+          throw new HttpError(400, 'approval answers do not accept attachments');
+        }
         const choices = answers.length === 1 ? answers[0]?.choices : undefined;
         const choice = choices?.length === 1 ? choices[0] : undefined;
         const decision: Decision =

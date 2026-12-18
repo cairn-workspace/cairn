@@ -9,7 +9,9 @@ import { chiefMessage, chiefThread } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { requireAttachmentRow } from './attachments.js';
+import { askQuestionContentOf } from './chief-question-store.js';
 import { downscaleImageToJpeg } from './image-preview.js';
+import { oarQuestionOwnerAnswerTexts } from './oar-control-plane-hooks.js';
 
 export const COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES = 256 * 1024;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
@@ -87,18 +89,33 @@ export function ownerReferencedAttachmentIdsInThread(
   const rows = db
     .select({
       id: chiefMessage.id,
+      role: chiefMessage.role,
       content: chiefMessage.content,
       origin: chiefMessage.origin,
       sentByAgent: chiefMessage.sentByAgent,
     })
     .from(chiefMessage)
-    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'user')))
+    .where(eq(chiefMessage.threadId, threadId))
     .all();
   const ids = new Set<string>();
   for (const row of rows) {
-    if (!isOwnerChiefMessageRow(row)) continue;
-    for (const id of attachmentIdsInUserText(messageText(row.content), teamId)) {
-      ids.add(id);
+    if (row.role === 'user') {
+      if (!isOwnerChiefMessageRow(row)) continue;
+      for (const id of attachmentIdsInUserText(messageText(row.content), teamId)) {
+        ids.add(id);
+      }
+      continue;
+    }
+    if (row.role === 'assistant' && row.sentByAgent !== true) {
+      const card = askQuestionContentOf(row.content);
+      if (card === null || card.status !== 'answered' || card.answeredBy === 'coordinator') {
+        continue;
+      }
+      for (const text of oarQuestionOwnerAnswerTexts(card)) {
+        for (const id of attachmentIdsInUserText(text, teamId)) {
+          ids.add(id);
+        }
+      }
     }
   }
   return ids;

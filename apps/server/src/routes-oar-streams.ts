@@ -505,7 +505,13 @@ type OarQuestionResolution =
       kind: 'answered';
       content: {
         questions: readonly { header: string; question: string }[];
-        answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+        answers:
+          | readonly {
+              text?: string | undefined;
+              choices?: readonly string[] | undefined;
+              attachments?: readonly string[] | undefined;
+            }[]
+          | null;
       };
     }
   | { kind: 'cancelled' }

@@ -43,8 +43,19 @@ export function ProductChiefSection() {
               item={QUESTION_PENDING}
               onAnswer={({ answers }) =>
                 setLast(
-                  `Answered: ${answers.map((a) => a.choices?.join(' + ') ?? a.text).join(' / ')}`,
+                  `Answered: ${answers
+                    .map((a) => {
+                      const parts = [
+                        a.choices?.join(' + ') ?? a.text ?? '',
+                        a.attachments?.length ? `[${a.attachments.length} img]` : '',
+                      ].filter(Boolean);
+                      return parts.join(' ');
+                    })
+                    .join(' / ')}`,
                 )
+              }
+              onAttach={(files) =>
+                files.map((file, i) => `![${file.name}](attachment:fixture/q-${i}.png)`)
               }
               onCancel={() => setLast('Question skipped')}
             />
