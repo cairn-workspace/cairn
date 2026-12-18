@@ -1,6 +1,10 @@
 import { type ReactNode, useState } from 'react';
 import { useApiMutations, useCapabilities } from '../api/hooks.js';
 import { openAccountDialog } from '../components/accounts/account-actions.js';
+import {
+  DetectedSubscriptionsGroup,
+  useDetectedSubscriptions,
+} from '../components/providers/detected-subscriptions.js';
 import type { FoundProviderImport } from '../components/providers/found-providers.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -35,6 +39,7 @@ export function AddProviderFlow({
 }) {
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
+  const detected = useDetectedSubscriptions();
   const mutations = useApiMutations(teamId);
   const capabilities = useCapabilities(live);
   const pickerOpen = inline || view === 'picker' || view === 'codex-sign-in';
@@ -69,6 +74,15 @@ export function AddProviderFlow({
       testId={testId}
       lead={lead}
       found={found}
+      detectedGroup={
+        <DetectedSubscriptionsGroup
+          rows={detected}
+          onUsed={() => {
+            onViewChange('closed');
+            onConnectError(null);
+          }}
+        />
+      }
       onClose={() => {
         onViewChange('closed');
         onConnectError(null);

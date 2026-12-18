@@ -57,15 +57,16 @@ import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 
 const FIELD_TITLE_CLS = 'text-ui font-medium text-foreground';
 
-const PICKER_ROW_CLS =
+export const PICKER_ROW_CLS =
   'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-control) px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-secondary disabled:opacity-100';
 
-const PICKER_TILE_CLS =
+export const PICKER_TILE_CLS =
   'flex size-7 flex-none items-center justify-center rounded-(--radius-control) bg-card text-caption font-semibold ring-1 ring-border';
 
-const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
+export const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 
-const PICKER_GROUP_HEAD_CLS = 'px-2.5 pt-3 pb-1 text-caption font-medium text-content-secondary';
+export const PICKER_GROUP_HEAD_CLS =
+  'px-2.5 pt-3 pb-1 text-caption font-medium text-content-secondary';
 
 const GROUP_LABEL: Record<ProviderPickerSection | 'custom', string> = {
   subscription: '订阅',
@@ -227,6 +228,7 @@ interface CreateProviderDialogProps {
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
+  detectedGroup?: ReactNode;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -256,6 +258,7 @@ export function CreateProviderDialog({
   testId,
   lead,
   found,
+  detectedGroup,
   onClose,
   pending,
   onCreate,
@@ -534,6 +537,7 @@ export function CreateProviderDialog({
         </SearchField>
         {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
         <div className="flex flex-col">
+          {detectedGroup}
           {foundRows.length > 0 && found !== undefined && (
             <fieldset data-testid="local-provider-found" className={PICKER_GROUP_CLS}>
               <legend className={PICKER_GROUP_HEAD_CLS}>{t('在这台 Mac 上找到')}</legend>
