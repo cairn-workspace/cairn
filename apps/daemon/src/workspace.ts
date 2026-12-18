@@ -900,10 +900,6 @@ export class WorkspaceManager implements WorktreeOps {
     return dir;
   }
 
-  /**
-   * True when the local task branch has commits the published ref lacks (keep it, never delete);
-   * false when it is equal to or behind the published ref. Diverged branches park the task.
-   */
   private async localBranchHoldsUnpublishedWork(
     baseRepoDir: string,
     branch: string,
