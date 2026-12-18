@@ -1,4 +1,5 @@
 import type { ProviderRecord, RoutingRuleRecord } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { ArrowRight, Check } from 'lucide-react';
 import { type CSSProperties, lazy, Suspense, useEffect, useState } from 'react';
@@ -14,6 +15,7 @@ import {
   macPermissionsComplete,
 } from '../components/mac-permission-rows.js';
 import { ModelIdentity } from '../components/model-identity.js';
+import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { SegmentedRadio } from '../components/segmented.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
 import { SettingsCard } from '../components/settings-list.js';
@@ -114,8 +116,21 @@ function ModelsBody({
 }) {
   const { t } = useI18n();
   const { live } = useLiveData();
+  const client = useQueryClient();
   const [addView, setAddView] = useState<AddProviderView>('closed');
   const [connectError, setConnectError] = useState<string | null>(null);
+  const foundImport = useFoundProviderImport({
+    teamId: setup.teamId,
+    providers: setup.providers,
+    onImported: (_providerId, id) => {
+      void client.invalidateQueries({ queryKey: ['providers', setup.teamId] });
+      void client.invalidateQueries({ queryKey: ['model-sources', setup.teamId] });
+      void client.invalidateQueries({ queryKey: ['chief', setup.teamId] });
+      void client.invalidateQueries({ queryKey: ['model-routing', setup.teamId] });
+      void client.invalidateQueries({ queryKey: ['routing-settings', setup.teamId] });
+      onImported([id]);
+    },
+  });
   const hasProvider = progress.models.coordinator;
   const subscriptionSaved = setup.connections.some(
     (connection) => connection.kind === 'subscription' && connection.available !== false,
@@ -178,6 +193,7 @@ function ModelsBody({
           onViewChange={setAddView}
           connectError={connectError}
           onConnectError={setConnectError}
+          found={foundImport}
           lead={
             <Suspense fallback={null}>
               <LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />
