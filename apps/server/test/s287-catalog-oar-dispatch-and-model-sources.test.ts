@@ -62,6 +62,31 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     expect(cb?.models.some((m) => m.id === 'hy4flash-free')).toBe(true);
   });
 
+  it('infers thinking levels for OAR models whose harness reports none, keeping reported levels', () => {
+    const { db, teamId } = seedTeamAndMachine([
+      {
+        runtime: 'codebuddy',
+        installState: 'available',
+        version: '2.190.0',
+        installable: true,
+        authState: 'logged_in',
+        models: [
+          { id: 'hy4flash-free', name: 'Hy4 flash free' },
+          { id: 'hy4flash', name: 'Hy4 flash', thinkingLevels: ['low', 'medium'] },
+        ],
+        probedAt: Date.now(),
+      },
+    ]);
+
+    const envelope = getModelSources({ db }, teamId);
+    const cb = envelope.sources.find((s) => s.runtime === 'codebuddy');
+    const free = cb?.models.find((m) => m.id === 'hy4flash-free');
+    const paid = cb?.models.find((m) => m.id === 'hy4flash');
+    expect(free?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high']);
+    expect(free?.thinkingDefault).toBe('high');
+    expect(paid?.thinkingLevels).toEqual(['low', 'medium']);
+  });
+
   it('machineRuntimeAvailable checks capabilities.runtimes for catalog OAR harnesses', () => {
     const withCodebuddy = {
       claudeCodeReport: { installed: false },

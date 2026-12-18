@@ -11,6 +11,7 @@ import {
   devinWireModel,
   devinWireModelAtEffort,
   distinctThinkingLevels,
+  oarInferredThinking,
 } from '../src/thinking-levels.js';
 
 const FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -98,6 +99,23 @@ describe('claudeCodeThinkingDefault', () => {
 
   it('has no default on a custom backend', () => {
     expect(claudeCodeThinkingDefault('claude-opus-4-7', { customBackend: true })).toBeUndefined();
+  });
+});
+
+describe('oarInferredThinking', () => {
+  it('infers Hy4 flash effort when the harness reports no effort levels', () => {
+    for (const id of ['hy4flash-free', 'hy4flash', 'hy4std', 'hy4-flash', 'hy4-flash-free']) {
+      expect(oarInferredThinking(id)).toEqual({
+        thinkingLevels: ['off', 'low', 'medium', 'high'],
+        thinkingDefault: 'high',
+      });
+    }
+  });
+
+  it('does not infer effort for unrelated models or blank ids', () => {
+    for (const id of ['', 'deepseek-v4.1-flash', 'hy4unknown', 'glm-5.4', 'step-5']) {
+      expect(oarInferredThinking(id)).toEqual({});
+    }
   });
 });
 

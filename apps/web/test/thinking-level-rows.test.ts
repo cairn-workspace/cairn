@@ -86,6 +86,30 @@ describe('frequently used model rows', () => {
     expect(singleHtml).not.toContain('data-testid="frequent-model-drag-grip"');
   });
 
+  test('a CodeBuddy Hy4 model without reported effort still renders a thinking selector', () => {
+    const codebuddy: ModelSource[] = [
+      {
+        runtime: 'codebuddy',
+        installed: true,
+        hostname: 'mac',
+        machineId: 'm1',
+        models: [{ id: 'hy4flash-free', name: 'Hy4 flash' }],
+      },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'en',
+        children: createElement(FrequentModelsCard, {
+          models: [{ provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null }],
+          options: toModelOptions(codebuddy),
+          onChange: () => {},
+        }),
+      }),
+    );
+    expect(html).toContain('aria-label="Hy4 flash thinking level"');
+    expect(html).toContain('data-slot="select-trigger"');
+  });
+
   test('a selector whose only level is the default it resolves to is not rendered', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {

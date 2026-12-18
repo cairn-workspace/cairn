@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>常用模型「思考强度」不可选：排查与修复验收</title>
+<style>
+  :root{--ink:#1d2433;--sub:#5b6779;--line:#e3e8f0;--bg:#f6f8fb;--ok:#1a7f4b;--bad:#b42318;--brand:#3457d5;--warn:#9a6700}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  main{max-width:960px;margin:32px auto;padding:32px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 24px rgba(28,40,70,.06)}
+  h1{font-size:24px;margin:0 0 6px}
+  h2{font-size:17px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--brand)}
+  h3{font-size:15px;margin:18px 0 8px}
+  p{margin:8px 0}
+  .meta{color:var(--sub);font-size:13px;margin-bottom:18px}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;margin-right:6px}
+  .t-real{background:#e7f2ff;color:#1c4fb3}.t-infer{background:#fff4e0;color:var(--warn)}.t-fix{background:#e6f6ed;color:var(--ok)}
+  table{width:100%;border-collapse:collapse;margin:10px 0 4px;font-size:13px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#f0f4fa;font-weight:600}
+  code{background:#f2f5fa;padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:#233}
+  .path{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sub)}
+  .before{color:var(--bad)}.after{color:var(--ok)}
+  .box{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0}
+  .answer{background:#eefbf3;border-left:4px solid var(--ok);padding:12px 16px;border-radius:0 8px 8px 0;margin:12px 0}
+  ul{margin:8px 0 8px 20px;padding:0}li{margin:3px 0}
+  .small{font-size:12px;color:var(--sub)}
+</style>
+</head>
+<body>
+<main>
+  <h1>常用模型「思考强度」不可选 — 排查与修复验收</h1>
+  <div class="meta">分支 <code>cairn/task-TU1qsiPTVISUicgfMedlR</code> · 范围：设置 → 模型 → 常用模型 · 状态：本地已修复、<b>未提交、未合并</b></div>
+
+  <h2>一、结论先行</h2>
+  <div class="answer">
+    <p><b>「两条 Hy4 flash 一个能选、一个不能」不是 UI 偏袒，而是两条模型上报的能力数据不同。</b></p>
+    <p>常用模型的思考强度下拉框，只在「该模型有至少两个不同取值」时出现；取值来自运行器上报的模型能力 <code>effortLevels</code>。</p>
+    <ul>
+      <li><code>hy4flash</code>（CodeBuddy 订阅额度档）：CLI 上报了 effort levels → 有下拉框。</li>
+      <li><code>hy4flash-free</code>（免费 / 限流档）：CLI 没有上报 effort levels → 落回「—」占位，无法选择。</li>
+    </ul>
+    <p class="small">标注：<span class="tag t-real">实测</span>代码链路与「无上报即无下拉框」的机制来自本轮逐行阅读；<span class="tag t-infer">推断</span>两条模型各自的 vendor 上报差异由模型命名、限额表现与代码路径推出（本轮未直接抓取生产 CLI 的 initialize 响应）。</p>
+  </div>
+
+  <h2>二、根因链路</h2>
+  <table>
+    <tr><th style="width:32%">环节</th><th>行为</th></tr>
+    <tr><td class="path">frequent-models-card.tsx:175-176, 268-286</td><td>仅当 <code>hasThinkingLevelChoices(option.thinkingLevels, option.thinkingDefault)</code> 为真才渲染 <code>ThinkingLevelSelect</code>；否则渲染「—」占位。</td></tr>
+    <tr><td class="path">thinking-level-select.tsx:43-48</td><td><code>hasThinkingLevelChoices</code> 以 <code>{默认值 + 各档位}</code> 去重后的集合大小 ≥ 2 为判定条件。</td></tr>
+    <tr><td class="path">managed-install.ts:254-268, 457</td><td>运行器把 CLI 的 <code>effortLevels</code> 经白名单过滤成 <code>thinkingLevels</code>；未上报或全不合法时返回 <code>undefined</code>。</td></tr>
+    <tr><td class="path">presence-capabilities.ts:168-203</td><td>上报模型能力时只在有值的情况下写入 <code>thinkingLevels</code>。</td></tr>
+    <tr><td class="path">providers.ts:316-362</td><td>服务端 <code>listCatalogOarHarnessSources</code> 原样透传上报的 <code>thinkingLevels</code>，没有兜底。</td></tr>
+    <tr><td class="path">mappers-resources.ts:112-127</td><td>前端 <code>toModelOptions</code> 同样只透传，没有兜底。</td></tr>
+  </table>
+  <p>结果：<b>供应商没上报，就没有任何一层补上能力</b>——于是多个模型（含 <code>hy4flash-free</code>）在常用模型里统一显示「—」。</p>
+
+  <h2>三、改前 / 改后行为对照</h2>
+  <table>
+    <tr><th>场景</th><th>改前</th><th>改后</th></tr>
+    <tr>
+      <td>常用模型列表中的 <code>hy4flash-free</code>（上报无 effort levels）</td>
+      <td class="before">— 占位，无法选思考强度</td>
+      <td class="after">「思考 默认（高）」下拉框，可选 关 / 低 / 中 / 高</td>
+    </tr>
+    <tr>
+      <td>同一 Hy4 家族的 <code>hy4flash</code>（供应商已上报，如 low / medium）</td>
+      <td class="before">按上报值显示下拉框</td>
+      <td class="after">不变——供应商上报优先，推断只在上报缺失时生效</td>
+    </tr>
+    <tr>
+      <td>OpenCode relay 上的 <code>opencode-go/hy4-flash</code></td>
+      <td class="before">无上报 → 无下拉框</td>
+      <td class="after">同样获得 Hy4 家族档位（覆盖「多个模型」）</td>
+    </tr>
+    <tr>
+      <td>无关模型 <code>deepseek-v4.1-flash</code> / <code>glm-5.4</code> / <code>step-5</code></td>
+      <td class="before">无下拉框</td>
+      <td class="after">不变——白名单只匹配 Hy4 家族，不会误加</td>
+    </tr>
+  </table>
+
+  <h2>四、改动内容</h2>
+  <div class="box">
+    <p><span class="tag t-fix">新增</span><code>packages/shared/src/thinking-levels.ts</code> — <code>oarInferredThinking(modelId)</code>：Hy4 家族（<code>hy4flash-*</code> / <code>hy4std</code> / <code>hy4-flash*</code>）在缺少上报时回退到 <code>off / low / medium / high</code>，默认 <code>high</code>。</p>
+    <p><span class="tag t-fix">接入</span><code>apps/server/src/services/providers.ts:339-348</code> — 服务端模型源仅在“上报缺失”时应用推断。</p>
+    <p><span class="tag t-fix">接入</span><code>apps/web/src/api/mappers-resources.ts:167-185</code> — <code>toModelOptions</code> 同规则兜底，使在线数据与演示/QA fixture 表现一致。</p>
+    <p class="small">设计取舍：供应商上报始终优先；只在字段缺失（不是空数组、不是显式声明不支持）时推断，避免覆盖真实能力。</p>
+  </div>
+
+  <h2>五、红 — 绿证据</h2>
+  <table>
+    <tr><th>测试</th><th>改前（父提交）</th><th>改后（当前）</th></tr>
+    <tr><td class="path">packages/shared/test/thinking-levels.test.ts</td><td class="before">RED · 2 failed / 69</td><td class="after">GREEN · 69 passed</td></tr>
+    <tr><td class="path">apps/server/test/s287-catalog-oar-dispatch-and-model-sources.test.ts</td><td class="before">RED · 1 failed / 5</td><td class="after">GREEN · 5 passed</td></tr>
+    <tr><td class="path">apps/web/test/thinking-level-rows.test.ts</td><td class="before">RED · 1 failed / 5</td><td class="after">GREEN · 5 passed</td></tr>
+    <tr><td>相关回归（qa-inbox-ui-defects / frequent-models-import / model-display）</td><td>—</td><td class="after">3 文件 · 26 passed</td></tr>
+    <tr><td>类型检查（shared / web / server）</td><td>—</td><td class="after">全部通过（tsc --noEmit）</td></tr>
+  </table>
+  <p class="small">红证实使用仓库 <code>node scripts/red-on-parent.mjs -- …</code> 在父提交源码上执行，三条均判定 RED；绿为当前工作树实跑输出。</p>
+
+  <h2>六、交付状态</h2>
+  <ul>
+    <li>只改源码与测试 6 个文件；本 HTML 仅作附件交付，<b>未加入 git、未提交</b>。</li>
+    <li><b>未合并</b>到 main；等 owner 验收后再决定落地。</li>
+    <li>验证方式：设置 → 模型 → 常用模型，观察 <code>hy4flash-free</code> 行出现思考强度下拉框；<code>hy4flash</code> 行保持原上报档位。</li>
+  </ul>
+</main>
+</body>
+</html>
