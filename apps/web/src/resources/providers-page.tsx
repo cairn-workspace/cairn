@@ -119,15 +119,19 @@ export function ProvidersSection() {
   const mutations = useApiMutations(teamId);
   const client = useQueryClient();
   const [addView, setAddView] = useState<AddProviderView>(() =>
-    searchParams.get('oauth') === 'error' ? 'picker' : 'closed',
+    active && searchParams.get('oauth') === 'error' ? 'picker' : 'closed',
   );
-  const [addFlowMounted, setAddFlowMounted] = useState(() => searchParams.get('oauth') === 'error');
+  const [addFlowMounted, setAddFlowMounted] = useState(
+    () => active && searchParams.get('oauth') === 'error',
+  );
   const updateAddView = (next: AddProviderView) => {
     if (next !== 'closed') setAddFlowMounted(true);
     setAddView(next);
   };
   const [connectError, setConnectError] = useState<string | null>(() =>
-    searchParams.get('oauth') === 'error' ? oauthReasonCopy(searchParams.get('reason'), t) : null,
+    active && searchParams.get('oauth') === 'error'
+      ? oauthReasonCopy(searchParams.get('reason'), t)
+      : null,
   );
   const saveOrder = useSaveProviderOrder(teamId);
   const [fixtureOrder, setFixtureOrder] = useState<readonly string[] | null>(
@@ -146,6 +150,7 @@ export function ProvidersSection() {
   const fixtureAccounts = fixture.resources?.accounts;
 
   useEffect(() => {
+    if (!active) return;
     const oauth = searchParams.get('oauth');
     if (oauth === null) return;
     const presetId = searchParams.get('provider');
@@ -172,6 +177,7 @@ export function ProvidersSection() {
       { replace: true },
     );
   }, [
+    active,
     live,
     providersQ.data,
     providersQ.isFetching,
