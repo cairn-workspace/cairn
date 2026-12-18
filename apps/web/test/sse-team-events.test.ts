@@ -32,11 +32,13 @@ const keys = {
   machines: ['machines', TEAM], computers: ['computers', TEAM, 1], routing: ['model-routing', TEAM],
   schedules: ['schedules'], session: ['session'],
   oarSession: ['oar-session', 'build-a'], otherOarSession: ['oar-session', 'build-z'],
+  taskModel: ['task-model', doc.id, TEAM], otherTaskModel: ['task-model', 'todo-z', TEAM],
+  sessionModel: ['session-model', 'build-a', TEAM], otherSessionModel: ['session-model', 'build-z', TEAM],
 };
 
 type Key = keyof typeof keys;
 const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
-  { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'messages', 'title', 'schedules', 'oarSession'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
+  { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'messages', 'title', 'schedules', 'oarSession', 'taskModel', 'sessionModel'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
   { event: step, cancel: ['todo', 'design', 'artifactOf', 'messages'] },
   { event: message, cancel: ['todo', 'design', 'artifactOf', 'messages', 'source', 'target'] },
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },

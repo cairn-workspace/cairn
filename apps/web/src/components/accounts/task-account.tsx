@@ -208,11 +208,18 @@ function SwitchAccountAction({ host, vendor }: { host: AccountHost; vendor: Acco
   );
 }
 
-export function ContinueElsewhereAction({ sessionId }: { sessionId: string }) {
+export function ContinueElsewhereAction({
+  sessionId,
+  streamSeq,
+}: {
+  sessionId: string;
+  streamSeq: number;
+}) {
   const { t } = useI18n();
   const { live } = useLiveData();
   const client = useQueryClient();
-  const targets = useQuery({ ...oarHandoffTargetsQuery(sessionId), enabled: live }).data ?? [];
+  const targets =
+    useQuery({ ...oarHandoffTargetsQuery(sessionId, streamSeq), enabled: live }).data ?? [];
   const [moving, setMoving] = useState<string | null>(null);
   if (targets.length === 0) return null;
   const moveTo = (target: { machineId: string; name: string }) => {
@@ -353,6 +360,7 @@ export function SwitchModelAction({ model }: { model: ModelControl | null }) {
  */
 export function AccountLimitNotice({
   sessionId,
+  streamSeq,
   account,
   record,
   rateLimited,
@@ -361,6 +369,7 @@ export function AccountLimitNotice({
   model = null,
 }: {
   sessionId: string;
+  streamSeq: number;
   account: TaskAccount;
   /** The stream's latest account switch. */
   record: AccountSwitchRecord | null;
@@ -423,7 +432,7 @@ export function AccountLimitNotice({
             >
               {t('添加账号')}
             </Button>
-            <ContinueElsewhereAction sessionId={sessionId} />
+            <ContinueElsewhereAction sessionId={sessionId} streamSeq={streamSeq} />
           </>
         }
       />
@@ -438,7 +447,7 @@ export function AccountLimitNotice({
         actions={
           <>
             <SwitchModelAction model={model} />
-            <ContinueElsewhereAction sessionId={sessionId} />
+            <ContinueElsewhereAction sessionId={sessionId} streamSeq={streamSeq} />
           </>
         }
       />
@@ -453,7 +462,7 @@ export function AccountLimitNotice({
         <>
           <SwitchModelAction model={model} />
           <SwitchAccountAction host={host} vendor={vendor} />
-          <ContinueElsewhereAction sessionId={sessionId} />
+          <ContinueElsewhereAction sessionId={sessionId} streamSeq={streamSeq} />
         </>
       }
     />

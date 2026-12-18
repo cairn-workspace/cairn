@@ -203,14 +203,19 @@ export function streamEventQueryEffect(
     case 'todo': {
       const { doc, previous, teamId } = event;
       if (kind === 'search') return searchEffect(event, id, data);
-      if (kind === 'messages' || kind === 'oar-session' || kind === 'oar-handoff-targets') {
+      if (
+        kind === 'messages' ||
+        kind === 'oar-session' ||
+        kind === 'session-model' ||
+        kind === 'oar-handoff-targets'
+      ) {
         return typeof id === 'string' &&
           (id === doc.latestBuildId || id === previous?.latestBuildId)
           ? 'cancel'
           : 'ignore';
       }
       return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
-        ((kind === 'todo' || kind === 'design') && id === doc.id) ||
+        ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === doc.id) ||
         kind === 'schedules'
         ? 'cancel'
         : 'ignore';

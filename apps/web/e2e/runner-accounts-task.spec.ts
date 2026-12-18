@@ -131,6 +131,31 @@ test('out of quota, the notice offers the one other runner whose account has quo
   ]);
 });
 
+test('the offer appears once the stopped run reports its pushed work', async ({ page }) => {
+  const server = accountsServer();
+  const targets: Array<{ machineId: string; name: string }> = [];
+  await openTask(page, server, [...BASE, LIMITED], undefined, 'claude', 'rate_limited', targets);
+  await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
+  await expect(notice(page).getByTestId('quota-limit-continue-elsewhere')).toHaveCount(0);
+
+  targets.push({ machineId: 'm-mini', name: 'mac-mini' });
+  const receipt = record(4, 'tool', {
+    type: 'git_receipt',
+    name: 'git_receipt',
+    stage: 'ended',
+    result: 'ok',
+    output: { branch: `cairn/task-${SESSION}`, headSha: 'ffbf05d9', ahead: 1, files: ['board/count.ts'], pushed: true, reason: null },
+  });
+  await page.evaluate(
+    ({ session, receipt }) => {
+      const source = window.__es.find((entry) => entry.url.includes(`/api/oar/sessions/${session}/events`));
+      source?.emit({ type: 'records', sessionId: session, records: [receipt] });
+    },
+    { session: SESSION, receipt },
+  );
+  await expect(notice(page).getByTestId('quota-limit-continue-elsewhere')).toHaveText('换到 mac-mini 继续');
+});
+
 test('with several runners that have quota, the owner picks one from a menu', async ({ page }) => {
   const server = accountsServer();
   await openTask(page, server, [...BASE, LIMITED, sw(4, { state: 'blocked', reason: 'no-account' })], undefined, 'claude', 'rate_limited', [

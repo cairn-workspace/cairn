@@ -533,6 +533,7 @@ export function WorkerConversationView({
           <AccountLimitNotice
             key="rate-limited"
             sessionId={sessionId}
+            streamSeq={state.afterSeq}
             account={account}
             record={accountSwitch}
             rateLimited={rateLimited}
@@ -553,7 +554,7 @@ export function WorkerConversationView({
             actions={
               <>
                 <SwitchModelAction model={model} />
-                <ContinueElsewhereAction sessionId={sessionId} />
+                <ContinueElsewhereAction sessionId={sessionId} streamSeq={state.afterSeq} />
               </>
             }
           />

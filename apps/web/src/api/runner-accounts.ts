@@ -149,8 +149,9 @@ export const oarSessionQuery = (sessionId: string | null) => ({
 export const oarHandoffTargetsKey = (sessionId: string) =>
   ['oar-handoff-targets', sessionId] as const;
 
-export const oarHandoffTargetsQuery = (sessionId: string) => ({
-  queryKey: oarHandoffTargetsKey(sessionId),
+export const oarHandoffTargetsQuery = (sessionId: string, streamSeq: number) => ({
+  queryKey: [...oarHandoffTargetsKey(sessionId), streamSeq] as const,
+  placeholderData: <T>(previous: T | undefined) => previous,
   queryFn: () =>
     api.get<unknown>(`/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`),
   select: (body: unknown) => oarHandoffTargetsResponseSchema.safeParse(body).data?.targets ?? [],
