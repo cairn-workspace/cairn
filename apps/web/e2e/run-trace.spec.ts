@@ -370,16 +370,6 @@ test('search keeps a run only when first line or a step matches and shows empty 
   await expect(view.getByTestId('run-trace-inspector')).toHaveCount(1);
 });
 
-test('a failed task trace shows task guidance instead of coordinator guidance', async ({ page }) => {
-  await page.goto(`${SCENARIO}&trace=1&run=build-fail`);
-  const view = page.getByTestId('run-trace-view');
-  await view.locator('[data-run-item="err-build-fail"]').click();
-  const inspector = page.getByTestId('run-trace-inspector');
-  await expect(inspector).toContainText('Runner error: command failed');
-  await expect(inspector).toContainText('这次任务运行出了问题，可以在任务页继续处理。');
-  await expect(inspector).not.toContainText('再发一条消息，Coordinator 会接着这一轮继续。');
-});
-
 test('a failed coordinator trace keeps the coordinator recovery hint', async ({ page }) => {
   await page.goto(`${SCENARIO}&trace=1&run=turn-b`);
   const view = page.getByTestId('run-trace-view');

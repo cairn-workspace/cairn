@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { durationText } from './run-items.js';
+import { durationText } from '../src/runs/run-items.js';
 
 describe('durationText', () => {
   test('formats sub-second and second durations', () => {
