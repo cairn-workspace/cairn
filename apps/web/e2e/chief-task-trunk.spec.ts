@@ -51,8 +51,10 @@ test('three dispatched tasks render inline inside one reply bubble with live sta
   await expect(tip).toBeVisible();
   await expect(tip).toContainText('待合并');
   await expect(tip).toContainText('代码改动已就绪，待合并');
-  await expect(tip).toContainText('打开任务');
+  await expect(tip).not.toContainText('打开任务');
   await expect(tip).toHaveAttribute('data-task-hover-card', '');
+  const tipBox = await tip.boundingBox();
+  expect(tipBox?.width ?? 0).toBeLessThanOrEqual(270);
   const mentionDecoration = await mentions.nth(1).evaluate((el) => getComputedStyle(el).textDecorationLine);
   expect(mentionDecoration).toBe('none');
 });
@@ -219,10 +221,15 @@ test('inline task hover card displays structured execution details without pill 
   expect(badgeColors.text).toBe(badgeColors.glyph);
   await expect(card.locator('[data-slot="task-ref-age"]')).toBeVisible();
   await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Gemini 4 Neon');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('环境');
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('执行机');
   await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
   await expect(card.locator('[data-slot="task-ref-project"]')).toContainText('cairn');
-  await expect(card.locator('[data-slot="separator"]')).toHaveCount(1);
+  await expect(card.locator('[data-slot="separator"]')).toHaveCount(0);
+  await expect(card).not.toContainText('打开任务');
+  const cardBox = await card.boundingBox();
+  expect(cardBox?.width ?? 0).toBeLessThanOrEqual(270);
   expect(await mentions.nth(0).evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
 
   await mentions.nth(1).hover();

@@ -1446,11 +1446,11 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes task-hover-card-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translate3d(var(--hover-enter-x, 0px), var(--hover-enter-y, 6px), 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -1467,11 +1467,26 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="popover-content"][data-task-hover-card] {
+    --hover-enter-x: 0px;
+    --hover-enter-y: 6px;
     transform-origin: bottom left;
     animation: task-hover-card-in 180ms var(--ease-out-expo) both;
   }
 
   [data-slot="popover-content"][data-task-hover-card][data-side="bottom"] {
+    --hover-enter-y: -6px;
+    transform-origin: top left;
+  }
+
+  [data-slot="popover-content"][data-task-hover-card][data-side="left"] {
+    --hover-enter-x: 6px;
+    --hover-enter-y: 0px;
+    transform-origin: top right;
+  }
+
+  [data-slot="popover-content"][data-task-hover-card][data-side="right"] {
+    --hover-enter-x: -6px;
+    --hover-enter-y: 0px;
     transform-origin: top left;
   }
 

@@ -79,8 +79,15 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   for (const row of await working.all()) {
     expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(50);
   }
-  await working.first().hover();
-  await expect(page.locator('[data-slot="task-row-tooltip"]')).toContainText('进行中 · ');
+  await working.filter({ hasText: 'Push for finished threads' }).hover();
+  const hoverCard = page.getByTestId('task-row-hover-card');
+  await expect(hoverCard).toBeVisible();
+  await expect(hoverCard).toHaveAttribute('data-task-hover-card', '');
+  await expect(hoverCard).toContainText('执行中');
+  await expect(hoverCard).not.toContainText('打开任务');
+  await expect(page.locator('[data-slot="task-row-tooltip"]')).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await expect(hoverCard).toHaveCount(0);
 });
 
 test('completable rows lead with unified status icons at rest that reveal a checkbox on hover while failed rows show retry/archive actions', async ({
@@ -1383,4 +1390,240 @@ test('on wide desktop an opened task docks in the middle beside stationary Detai
   await expect(undocked.getByTestId('task-stream-back')).toBeVisible();
   await undocked.getByTestId('task-stream-back').click();
   await expect(detailsDrawer.getByRole('tab')).toHaveCount(3);
+});
+
+test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich metadata, warm switching, scroll dismiss, dark reduced-motion and 390px safety', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const runTask = taskEntry({
+    id: 'todo-rich-run',
+    seqNum: 41,
+    title: '统一悬停浮卡宽度与字段排版',
+    phase: 'building',
+    phaseAt: now - 2 * 60_000,
+    section: 'working',
+    execution: {
+      runtime: 'antigravity',
+      modelId: 'gemini-pro-orchestrator-neon',
+      provider: 'antigravity',
+      machineId: 'm-mac',
+    },
+  });
+  const waitMergeTask = taskEntry({
+    id: 'todo-rich-merge',
+    seqNum: 42,
+    title: '验证待合并任务浮卡状态提示',
+    phase: 'waiting_merge',
+    phaseAt: now - 4 * 60_000,
+    section: 'needs_input',
+    owner: 'owner',
+    execution: {
+      runtime: 'antigravity',
+      modelId: 'gemini-4-neon',
+      provider: 'antigravity',
+      machineId: 'm-mac',
+    },
+  });
+  const failTask = taskEntry({
+    id: 'todo-rich-fail',
+    seqNum: 43,
+    title: '验证失败态离线执行机浮卡横幅',
+    phase: 'failed',
+    phaseAt: now - 15 * 60_000,
+    section: 'failed',
+    failureCode: 'model_unavailable',
+    execution: {
+      runtime: 'pi',
+      modelId: 'deepseek-reasoner',
+      provider: 'deepseek',
+      machineId: 'm-dev',
+    },
+    waitingOn: { on: 'machine', retryAt: null, waitingFor: { machineId: 'm-dev', name: 'tw-dev' } },
+  });
+  const extraScrollRows = Array.from({ length: 12 }, (_, idx) =>
+    taskEntry({
+      id: `todo-scroll-${idx}`,
+      seqNum: 50 + idx,
+      title: `滚动列表验证项 ${idx + 1}`,
+      phase: 'building',
+      phaseAt: now - (idx + 6) * 60_000,
+      section: 'working',
+    }),
+  );
+  const questionMessage = {
+    id: 'q-msg-1',
+    role: 'assistant',
+    createdAt: now - 6 * 60_000,
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'q-req-1',
+      status: 'pending',
+      questions: [
+        {
+          header: '确认发布目标',
+          question: '要将本次改动直接合入主分支吗？',
+          options: [{ label: '合入主分支', recommended: true }],
+        },
+      ],
+      answers: null,
+    }),
+  };
+
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [questionMessage],
+      tasks: [waitMergeTask, failTask, runTask, ...extraScrollRows],
+      machines: [
+        {
+          id: 'm-mac',
+          name: 'Ian’s Mac mini',
+          online: true,
+          capabilities: { osPlatform: 'darwin', arch: 'arm64', computerName: 'Ian’s Mac mini' },
+        },
+        {
+          id: 'm-dev',
+          name: 'tw-dev',
+          online: false,
+          capabilities: { osPlatform: 'linux', osDistribution: 'ubuntu', arch: 'x64', computerName: 'tw-dev' },
+        },
+      ],
+    },
+    (path, _route, json) => {
+      if (path === '/api/teams/t1/model-sources') {
+        return json({
+          sources: [
+            {
+              runtime: 'antigravity',
+              provider: 'antigravity',
+              providerLabel: 'Antigravity',
+              installed: true,
+              models: [
+                { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+                { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+              ],
+            },
+            {
+              runtime: 'deepseek',
+              provider: 'deepseek',
+              providerLabel: 'DeepSeek',
+              installed: true,
+              models: [{ id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' }],
+            },
+          ],
+        });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app?pane=tasks');
+  const rowOf = (title: string) => panel(page).locator('[data-slot="task-row"]').filter({ hasText: title });
+  const frameOf = (title: string) =>
+    panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: title });
+  const card = page.getByTestId('task-row-hover-card');
+
+  await rowOf(runTask.title).hover();
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-task-hover-card', '');
+  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
+  await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Orchestrator (Neon)');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('环境');
+  await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('执行机');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('Ian’s Mac mini');
+  await expect(card.locator('[data-slot="task-ref-project"]')).toContainText('cairn');
+  await expect(card.locator('[data-slot="separator"]')).toHaveCount(0);
+  await expect(card).not.toContainText('打开任务');
+
+  const [rowBox, cardBox] = await Promise.all([rowOf(runTask.title).boundingBox(), card.boundingBox()]);
+  expect(rowBox && cardBox).toBeTruthy();
+  if (rowBox && cardBox) {
+    expect(cardBox.width).toBeLessThanOrEqual(270);
+    expect(cardBox.x).toBeGreaterThanOrEqual(0);
+    expect(cardBox.y).toBeGreaterThanOrEqual(0);
+    expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(rowBox.x + 1);
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(732);
+  }
+
+  await rowOf(waitMergeTask.title).hover();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-waits"]')).toContainText('代码改动已就绪，待合并');
+
+  await rowOf(failTask.title).hover();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-failure"]')).toContainText('所选模型不可用，请更换模型后重试');
+  await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
+
+  await rowOf('确认发布目标').hover();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-slot="task-ref-waits"]')).toContainText('要将本次改动直接合入主分支吗？');
+
+  await page.getByTestId('side-panel-scroll').evaluate((el) => el.scrollBy(0, 120));
+  await expect(card).toHaveCount(0);
+
+  await page.getByTestId('side-panel-scroll').evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await frameOf(runTask.title).hover();
+  await frameOf(runTask.title).getByTestId('task-row-menu-button').hover();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('更多');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => localStorage.setItem('cairn-theme', 'dark'));
+  await page.reload();
+  await rowOf(runTask.title).hover();
+  await expect(card).toBeVisible();
+  const animDur = await card.evaluate((el) => parseFloat(getComputedStyle(el).animationDuration) || 0);
+  expect(animDur).toBeLessThanOrEqual(0.001);
+});
+
+test.describe('mobile 390px TaskRow touch safety', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('tapping a task row on 390px touch opens the task without horizontal overflow or stuck hover card', async ({
+    page,
+  }) => {
+    const now = Date.now();
+    const runTask = taskEntry({
+      id: 'todo-mobile-touch',
+      seqNum: 91,
+      title: '移动端点击任务行不溢出且不残留悬停卡片',
+      phase: 'building',
+      phaseAt: now - 60_000,
+      section: 'working',
+      execution: {
+        runtime: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        provider: 'antigravity',
+        machineId: 'm-mac',
+      },
+    });
+    await mockLive(page, {
+      threads: [THREAD],
+      messages: [],
+      tasks: [runTask],
+      todos: [runTask],
+      machines: [
+        {
+          id: 'm-mac',
+          name: 'Ian’s Mac mini',
+          online: true,
+          capabilities: { osPlatform: 'darwin', arch: 'arm64', computerName: 'Ian’s Mac mini' },
+        },
+      ],
+    });
+    await page.goto('/app?pane=tasks');
+    const row = panel(page).locator('[data-slot="task-row"]').filter({ hasText: runTask.title });
+    await expect(row).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBe(0);
+    await row.tap();
+    await expect(page.getByTestId('task-stream-view')).toBeVisible();
+    await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
+  });
 });

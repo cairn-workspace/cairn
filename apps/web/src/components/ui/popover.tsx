@@ -12,6 +12,7 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
 
 function PopoverContent({
   className,
+  positionerClassName,
   align = 'center',
   alignOffset = 0,
   side = 'bottom',
@@ -33,7 +34,9 @@ function PopoverContent({
     | 'collisionPadding'
     | 'collisionAvoidance'
     | 'anchor'
-  >) {
+  > & {
+    positionerClassName?: string;
+  }) {
   return (
     <PopoverPrimitive.Portal keepMounted={keepMounted} container={container}>
       <PopoverPrimitive.Positioner
@@ -44,7 +47,7 @@ function PopoverContent({
         collisionPadding={collisionPadding}
         collisionAvoidance={collisionAvoidance}
         anchor={anchor}
-        className="isolate z-(--z-popover)"
+        className={cn('isolate z-(--z-popover)', positionerClassName)}
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"

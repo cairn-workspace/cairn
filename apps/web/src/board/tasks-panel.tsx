@@ -10,12 +10,15 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useLocation } from 'react-router';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber } from '../components/growth.js';
 import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
+import { TaskGlyph } from '../components/task-glyph.js';
 import { TaskRelationLine } from '../components/thread/task-relation-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
@@ -23,6 +26,8 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
+import type { TaskHoverCardData } from '../detail/task-hover-card.js';
+import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { groupHelpersByParent } from '../oar/helper-sessions.js';
@@ -306,6 +311,7 @@ function PanelTaskRow({
   entries,
   lookup,
   place,
+  projectName,
   moved,
   selected,
   selectionActive,
@@ -326,6 +332,7 @@ function PanelTaskRow({
   entries: readonly TaskEntry[];
   lookup: (id: string) => TaskEntry['todo'] | undefined;
   place: { name: string; shown: boolean } | undefined;
+  projectName?: string | undefined;
   moved: boolean;
   now: number;
   onOpenThread: (id: string) => void;
@@ -370,6 +377,62 @@ function PanelTaskRow({
     entry.todo.waitingOn != null ||
     (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const question = entry.question;
+  const glance = todoGlanceOf(entry.todo);
+  const blockedBy = relationLinks.find((link) => link.kind === 'blocked_by');
+  const waitNotice =
+    entry.todo.phase === 'failed'
+      ? null
+      : question !== undefined && question.text !== ''
+        ? question.text
+        : entry.todo.phase === 'waiting_merge'
+          ? entry.todo.ship?.state === 'failed' ||
+            (entry.todo.ship?.target != null && entry.todo.ship.target.trim() !== '')
+            ? t(copy.what.key, copy.what.params)
+            : null
+          : blockedBy !== undefined
+            ? t(blockedBy.label.key, blockedBy.label.params)
+            : entry.todo.waitingOn?.on === 'machine'
+              ? t('等待执行机上线')
+              : entry.todo.waitingOn?.on === 'quota' ||
+                  entry.todo.quotaWait != null ||
+                  entry.todo.retry != null ||
+                  entry.section === 'needs_input'
+                ? t(copy.what.key, copy.what.params)
+                : null;
+  const statusOverride: Pick<
+    TaskHoverCardData,
+    'statusLabel' | 'statusTone' | 'statusGlyph'
+  > | null =
+    entry.section === 'needs_input' &&
+    entry.todo.owner === 'owner' &&
+    (entry.todo.phase === 'planning' ||
+      entry.todo.phase === 'building' ||
+      entry.todo.phase === 'queued')
+      ? {
+          statusLabel: t('待回答'),
+          statusTone: 'confirm',
+          statusGlyph: <TaskGlyph phase="needs_input" className="size-3.5 shrink-0" />,
+        }
+      : entry.todo.phase === 'todo' && entry.section === 'working'
+        ? {
+            statusLabel: t('运行中'),
+            statusTone: 'running',
+            statusGlyph: <TaskGlyph phase="building" className="size-3.5 shrink-0" />,
+          }
+        : null;
+  const hoverCard: TaskHoverCardData = {
+    label: entry.todo.title,
+    phase: entry.todo.phase,
+    phaseAt: entry.todo.phaseAt,
+    now,
+    projectId: entry.todo.projectId,
+    ...(projectName !== undefined ? { projectName } : {}),
+    ...(glance.execution !== undefined ? { execution: glance.execution } : {}),
+    ...(glance.failureCause !== undefined ? { failureCause: glance.failureCause } : {}),
+    ...(glance.waitingOn !== undefined ? { waitingOn: glance.waitingOn } : {}),
+    waitNotice,
+    ...(statusOverride ?? {}),
+  };
   const open = () =>
     question === undefined
       ? onOpenThread(entry.todo.id)
@@ -497,6 +560,7 @@ function PanelTaskRow({
           />
         }
         below={below}
+        hoverCard={hoverCard}
         onOpen={open}
         open={expanded}
         grow={moved}
@@ -692,10 +756,19 @@ export function TasksPanel({
       setArchivingFailed(false);
     }
   };
-  const projects = useProjects(teamId, connected && projectId === null).data;
+  const { search } = useLocation();
+  const projects = useProjects(teamId, connected, { includeArchived: true }).data;
+  const fixtureProjectNames = useMemo(
+    () => (connected ? undefined : resolveScenario(new URLSearchParams(search)).projectNames),
+    [connected, search],
+  );
+  const projectNameOf = (id: string | null | undefined) => {
+    if (id == null) return undefined;
+    return connected ? projects?.find((p) => p.id === id)?.name : fixtureProjectNames?.[id];
+  };
   const ambiguous = titlesNeedingProject(entries);
   const rowPlace = (entry: TaskEntry) => {
-    if (projectId !== null) return undefined;
+    if (!connected || projectId !== null) return undefined;
     const name = projects?.find((p) => p.id === entry.todo.projectId)?.name;
     return name === undefined ? undefined : { name, shown: ambiguous.has(entry.todo.title) };
   };
@@ -713,6 +786,7 @@ export function TasksPanel({
           entries={entries}
           lookup={(id) => listed.get(id)}
           place={rowPlace(entry)}
+          projectName={projectNameOf(entry.todo.projectId)}
           moved={moved.has(entry.todo.id)}
           selected={picked.has(entry.todo.id)}
           selectionActive={picked.size > 0}
@@ -729,22 +803,35 @@ export function TasksPanel({
     );
   };
   const questionCopy = questionRowCopy();
-  const questionRows = questions.map((question) => (
-    <TaskRow
-      key={question.requestId}
-      title={question.header}
-      glyph="question"
-      word={t(questionCopy.word)}
-      what={question.text === '' ? t('Coordinator 在等你回答') : question.text}
-      where={questionCopy.where === null ? null : t(questionCopy.where)}
-      age={relativeTime(question.createdAt, now, t)}
-      stamp={compactAge(question.createdAt, now)}
-      waiting
-      why={t('Coordinator 在问你，到对话里回答')}
-      check="none"
-      onOpen={() => onOpenQuestion(question)}
-    />
-  ));
+  const questionRows = questions.map((question) => {
+    const qProjectName = projectNameOf(question.projectId);
+    const questionText = question.text === '' ? t('Coordinator 在等你回答') : question.text;
+    return (
+      <TaskRow
+        key={question.requestId}
+        title={question.header}
+        glyph="question"
+        word={t(questionCopy.word)}
+        what={questionText}
+        where={questionCopy.where === null ? null : t(questionCopy.where)}
+        age={relativeTime(question.createdAt, now, t)}
+        stamp={compactAge(question.createdAt, now)}
+        waiting
+        why={t('Coordinator 在问你，到对话里回答')}
+        check="none"
+        hoverCard={{
+          label: question.header,
+          phase: 'needs_input',
+          phaseAt: question.createdAt,
+          now,
+          ...(question.projectId !== null ? { projectId: question.projectId } : {}),
+          ...(qProjectName !== undefined ? { projectName: qProjectName } : {}),
+          waitNotice: questionText,
+        }}
+        onOpen={() => onOpenQuestion(question)}
+      />
+    );
+  });
   const count = (section: ActiveSection) =>
     groups[section].length + (section === 'needs_input' ? questions.length : 0);
   const nothingAtAll = entries.length === 0 && questions.length === 0;
