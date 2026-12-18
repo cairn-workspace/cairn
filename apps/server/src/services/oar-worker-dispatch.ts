@@ -60,6 +60,7 @@ import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import { coalesceClientMessage } from './client-message.js';
+import { earliestResumeAt } from './coordinator-account.js';
 import {
   harnessRuntimeForTeamProvider,
   missingCapabilityItems,
@@ -78,6 +79,7 @@ import type {
 } from './oar-worker-dispatch-deps.js';
 import { assertProjectWritable } from './project-writable.js';
 import { coordinatorRuleRow, workPolicyFor } from './routing-rules.js';
+import { isRunnerVendorAccountUsable } from './runner-account-eligibility.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
@@ -524,6 +526,7 @@ function ownerMachine(
 export interface WorkerRunnerSelectionOptions {
   runtime?: HarnessRuntime | undefined;
   explicitAccountId?: string | undefined;
+  model?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
 }
 
@@ -547,6 +550,7 @@ function runnerAccountEligibility(
   runner: FullMachineRow,
   runtime: HarnessRuntime | undefined,
   explicitAccountId?: string,
+  model?: string,
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -571,17 +575,16 @@ function runnerAccountEligibility(
     return { kind: 'paused', vendor };
   }
   const now = nowMs();
-  const limitedUntil =
-    typeof active.limitedUntil === 'number' && Number.isFinite(active.limitedUntil)
-      ? active.limitedUntil
-      : null;
-  if (active.state === 'limited' || (limitedUntil !== null && limitedUntil > now)) {
-    return { kind: 'limited', vendor, limitedUntil };
+  const scope = { vendor, model };
+  if (active.state !== 'signed-in' && active.state !== 'limited') {
+    return { kind: 'not_signed_in', vendor };
   }
-  if (active.state === 'signed-in') {
-    return { kind: 'eligible' };
-  }
-  return { kind: 'not_signed_in', vendor };
+  if (isRunnerVendorAccountUsable(active, now, scope)) return { kind: 'eligible' };
+  return {
+    kind: 'limited',
+    vendor,
+    limitedUntil: earliestResumeAt([active], now, scope, active.id),
+  };
 }
 
 type WorkerRunnerSelectionResult =
@@ -739,7 +742,12 @@ function tryWorkerDispatchRunner(
         'capability_mismatch',
       );
     }
-    const account = runnerAccountEligibility(runner, runtime, options?.explicitAccountId);
+    const account = runnerAccountEligibility(
+      runner,
+      runtime,
+      options?.explicitAccountId,
+      options?.model,
+    );
     if (account.kind === 'limited') {
       return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
     }
@@ -825,7 +833,7 @@ function tryWorkerDispatchRunner(
   let pausedVendor: AccountVendor | null = null;
   let unsignedVendor: AccountVendor | null = null;
   for (const row of capable) {
-    const account = runnerAccountEligibility(row, runtime);
+    const account = runnerAccountEligibility(row, runtime, undefined, options?.model);
     if (account.kind === 'eligible') {
       eligible.push(row);
     } else if (account.kind === 'limited') {
@@ -899,7 +907,9 @@ function isRunnerEligibleForDispatch(
   if (runnerLowDiskMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
-  if (runnerAccountEligibility(runner, runtime).kind !== 'eligible') return false;
+  if (runnerAccountEligibility(runner, runtime, undefined, options?.model).kind !== 'eligible') {
+    return false;
+  }
   const required =
     options?.requiredCapabilities !== undefined
       ? options.requiredCapabilities
@@ -1346,6 +1356,7 @@ async function resolveLocalProjectDispatchTarget(
     requestedMachineId: string | undefined;
     runtime: HarnessRuntime;
     explicitAccountId?: string | undefined;
+    model?: string | undefined;
     requiredCapabilities?: RequiredCapabilities | null | undefined;
   },
 ): Promise<{
@@ -1358,6 +1369,7 @@ async function resolveLocalProjectDispatchTarget(
     ...(input.explicitAccountId !== undefined
       ? { explicitAccountId: input.explicitAccountId }
       : {}),
+    model: input.model,
     requiredCapabilities: input.requiredCapabilities,
   };
   const unwrapSelection = (selection: WorkerRunnerSelectionResult) => {
@@ -1538,7 +1550,11 @@ async function selectWorkerDispatchRoute(
         };
       }
     }
-    return resolveLocalProjectDispatchTarget(deps, { ...input, runtime: route.runtime });
+    return resolveLocalProjectDispatchTarget(deps, {
+      ...input,
+      runtime: route.runtime,
+      model: route.model,
+    });
   };
   const movable = candidates.length > 1 && candidates.every((c) => c.source === 'top_models');
   if (!movable) return { route: first, target: await attempt(first) };
@@ -2506,7 +2522,10 @@ export function redispatchQuotaParkedWorker(
   let targetRunner: FullMachineRow | null = null;
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     try {
-      const preferred = tryWorkerDispatchRunner(deps, row.machineId, { runtime: effectiveRuntime });
+      const preferred = tryWorkerDispatchRunner(deps, row.machineId, {
+        runtime: effectiveRuntime,
+        model: effectiveModel,
+      });
       if (preferred.kind === 'selected') targetRunner = preferred.runner;
     } catch {
       targetRunner = null;
@@ -2514,7 +2533,10 @@ export function redispatchQuotaParkedWorker(
   }
   if (targetRunner === null) {
     try {
-      const fallback = tryWorkerDispatchRunner(deps, undefined, { runtime: effectiveRuntime });
+      const fallback = tryWorkerDispatchRunner(deps, undefined, {
+        runtime: effectiveRuntime,
+        model: effectiveModel,
+      });
       if (fallback.kind === 'selected') targetRunner = fallback.runner;
     } catch {
       targetRunner = null;
@@ -3538,6 +3560,12 @@ function resolveFollowupRunner(
     overrideModel !== null
       ? harnessRuntimeForTeamProvider(deps.db, deps.teamId, overrideModel.provider)
       : row.runtime;
+  const effectiveModel =
+    overrideModel !== null
+      ? canonicalHarnessWireModel(effectiveRuntime, overrideModel.modelId, overrideModel.provider)
+      : typeof priorMetadata?.model === 'string'
+        ? priorMetadata.model
+        : undefined;
   const runtimeChanged = effectiveRuntime !== row.runtime;
   const allowRetarget =
     row.machineId === null ||
@@ -3554,7 +3582,8 @@ function resolveFollowupRunner(
       if (!runtimeChanged) return existing;
       if (
         runtimeUnsupportedReason(existing, effectiveRuntime) === null &&
-        runnerAccountEligibility(existing, effectiveRuntime).kind === 'eligible'
+        runnerAccountEligibility(existing, effectiveRuntime, undefined, effectiveModel).kind ===
+          'eligible'
       ) {
         return existing;
       }
@@ -3562,7 +3591,10 @@ function resolveFollowupRunner(
   }
   if (allowRetarget) {
     try {
-      const selected = tryWorkerDispatchRunner(deps, undefined, { runtime: effectiveRuntime });
+      const selected = tryWorkerDispatchRunner(deps, undefined, {
+        runtime: effectiveRuntime,
+        model: effectiveModel,
+      });
       if (selected.kind === 'selected') return selected.runner;
     } catch {
       return null;
