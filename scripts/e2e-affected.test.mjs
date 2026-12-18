@@ -517,7 +517,6 @@ const KNOWN_STALE_SPEC_PREFIXES = [
   'diff-word-highlight',
   'elevation-',
   'empty-review-closeout',
-  'escape-',
   'file-viewer',
   'footer-',
   'hc-machine-and-harness',
