@@ -1619,6 +1619,7 @@ export const HomeC = memo(function HomeC({
       {rawWorkPanel}
     </DockedPanelSlideSlot>
   );
+  const [taskFloating, setTaskFloating] = useState(false);
   const dockedTaskPanel =
     taskDocked && openedTodo !== null ? (
       <SubtreeErrorBoundary resetKey={openedTodo.id}>
@@ -1627,6 +1628,8 @@ export const HomeC = memo(function HomeC({
           label={openedTodo.title}
           onDismiss={() => openTaskView(null)}
           testId="docked-task-panel"
+          scrimTestId="docked-task-scrim"
+          onFloatingChange={setTaskFloating}
         >
           <TaskStreamView
             key={openedTodo.id}
@@ -1730,8 +1733,8 @@ export const HomeC = memo(function HomeC({
           <section
             ref={stageRef}
             data-testid="home-c"
-            inert={layout.chatInert}
-            aria-hidden={layout.chatInert || undefined}
+            inert={layout.chatInert || taskFloating}
+            aria-hidden={layout.chatInert || taskFloating || undefined}
             data-slot="sheet"
             className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
@@ -1794,8 +1797,8 @@ export const HomeC = memo(function HomeC({
         <section
           ref={stageRef}
           data-testid="home-c"
-          inert={layout.chatInert}
-          aria-hidden={layout.chatInert || undefined}
+          inert={layout.chatInert || taskFloating}
+          aria-hidden={layout.chatInert || taskFloating || undefined}
           aria-label={t('与 Coordinator 的对话')}
           data-slot="sheet"
           className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}

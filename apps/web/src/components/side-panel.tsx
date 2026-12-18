@@ -293,6 +293,31 @@ function useDockRow(node: HTMLElement | null): { row: number; panel: number | nu
   return size;
 }
 
+function SidePanelScrim({
+  testId,
+  onDismiss,
+  style,
+  className,
+}: {
+  testId?: string;
+  onDismiss: () => void;
+  style?: CSSProperties;
+  className: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      aria-hidden
+      style={style}
+      className={cn(
+        'side-panel-scrim absolute z-(--z-backdrop-low) bg-(--dialog-backdrop) min-[641px]:rounded-(--radius-sheet)',
+        className,
+      )}
+      onClick={onDismiss}
+    />
+  );
+}
+
 export function SidePanel({
   ref,
   label,
@@ -307,6 +332,7 @@ export function SidePanel({
   preferredWidth,
   overrideWidth,
   onResizeWidth,
+  onFloatingChange,
   testId,
   children,
 }: {
@@ -323,6 +349,7 @@ export function SidePanel({
   preferredWidth?: number;
   overrideWidth?: number;
   onResizeWidth?: (next: number) => void;
+  onFloatingChange?: (floating: boolean) => void;
   testId?: string;
   children: ReactNode;
 }) {
@@ -342,6 +369,12 @@ export function SidePanel({
   const dockRow = useDockRow(docked && !column ? node : null);
   const besideWidth = dockRow?.panel ?? width;
   const layout = dockRow === null ? null : dockedThreadLayout(dockRow.row, besideWidth);
+  const floating = docked && !hidden && layout?.floating === true;
+  useLayoutEffect(() => {
+    if (!floating) return;
+    onFloatingChange?.(true);
+    return () => onFloatingChange?.(false);
+  }, [floating, onFloatingChange]);
   const setRef = (element: HTMLElement | null) => {
     asideRef.current = element;
     setNode(element);
@@ -350,39 +383,48 @@ export function SidePanel({
   };
   if (docked) {
     return (
-      <aside
-        ref={setRef}
-        aria-label={label}
-        data-testid={testId}
-        data-docked={layout?.floating === true ? 'floating' : ''}
-        hidden={hidden}
-        style={
-          {
-            '--side-panel-w': `${layout?.width ?? width}px`,
-            '--side-panel-right': `${besideWidth}px`,
-          } as CSSProperties
-        }
-        className={cn(
-          'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-none flex-col overflow-hidden',
-          layout?.floating === true
-            ? 'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) w-(--side-panel-w) shadow-(--popover-edge) after:hidden'
-            : 'relative ml-(--sheet-gap) w-[calc(var(--side-panel-w)-var(--sheet-gap))]',
-          hidden && 'hidden',
+      <>
+        {floating && (
+          <SidePanelScrim
+            testId={scrimTestId}
+            onDismiss={onDismiss}
+            style={{ '--side-panel-right': `${besideWidth}px` } as CSSProperties}
+            className="inset-y-0 left-0 right-(--side-panel-right)"
+          />
         )}
-      >
-        {children}
-      </aside>
+        <aside
+          ref={setRef}
+          aria-label={label}
+          data-testid={testId}
+          data-docked={layout?.floating === true ? 'floating' : ''}
+          hidden={hidden}
+          style={
+            {
+              '--side-panel-w': `${layout?.width ?? width}px`,
+              '--side-panel-right': `${besideWidth}px`,
+            } as CSSProperties
+          }
+          className={cn(
+            'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-none flex-col overflow-hidden',
+            layout?.floating === true
+              ? 'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) w-(--side-panel-w) shadow-(--popover-edge) after:hidden'
+              : 'relative ml-(--sheet-gap) w-[calc(var(--side-panel-w)-var(--sheet-gap))]',
+            hidden && 'hidden',
+          )}
+        >
+          {children}
+        </aside>
+      </>
     );
   }
   const expanded = maximized || fullWidth;
   return (
     <>
       {!expanded && !hidden && (
-        <div
-          data-testid={scrimTestId}
-          aria-hidden
-          className="side-panel-scrim absolute inset-0 z-(--z-backdrop-low) hidden bg-(--dialog-backdrop) max-[1100px]:block min-[641px]:rounded-(--radius-sheet)"
-          onClick={onDismiss}
+        <SidePanelScrim
+          testId={scrimTestId}
+          onDismiss={onDismiss}
+          className="inset-0 hidden max-[1100px]:block"
         />
       )}
       <aside
