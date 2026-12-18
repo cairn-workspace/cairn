@@ -438,7 +438,7 @@ export const ComposerSurface = memo(function ComposerSurface({
           {!narrow && (modelParts.chip !== null || showMeter) && (
             <div
               data-testid="composer-status-pill"
-              className="inline-flex h-7 max-w-full flex-none items-center rounded-full border border-border bg-(--tonal) p-0.5"
+              className="inline-flex h-7 min-w-0 max-w-full shrink items-center rounded-full border border-border bg-(--tonal) p-0.5"
             >
               {modelParts.chip}
               {modelParts.chip !== null && showMeter && (

@@ -189,9 +189,10 @@ function ModelPicker({
     <PopoverTrigger
       data-testid="composer-model-pill"
       aria-label={label}
+      title={name}
       className={cn(
         FOCUS_RING_INSET,
-        'inline-flex h-6 max-w-44 min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors select-none hover:bg-(--menu-hover) hover:text-foreground aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground',
+        'inline-flex h-6 max-w-[min(26rem,100%)] min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors select-none hover:bg-(--menu-hover) hover:text-foreground aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground',
       )}
     >
       {outNow && (
@@ -202,8 +203,10 @@ function ModelPicker({
           <span className="sr-only">{outReason(model, t, Date.now())}</span>
         </span>
       )}
-      <Mark aria-hidden className="size-3.5 flex-none" />
-      <span className="min-w-0 truncate">{name}</span>
+      {modelMark('size-3.5 flex-none')}
+      <span className="min-w-0 truncate" title={name}>
+        {name}
+      </span>
       {model.fromNextTurn && (
         <span
           data-testid="composer-model-next-turn"
