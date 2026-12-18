@@ -150,23 +150,37 @@ export function installWindowDrag(doc: Document): void {
       height: style?.height ?? '',
     };
   };
-  doc.addEventListener('mousedown', (event) => {
-    if (event.button !== 0 || event.defaultPrevented || event.detail > 1) return;
-    if (doc.documentElement?.hasAttribute('data-fullscreen')) return;
-    const target =
-      event.target instanceof Element
-        ? event.target
-        : event.target instanceof Node
-          ? event.target.parentElement
-          : null;
-    const stripHeight =
-      doc.documentElement?.dataset?.shell === MAC_DESKTOP_SHELL ? DESKTOP_DRAG_STRIP_HEIGHT : 0;
-    if (!isWindowDragPoint(target, event.clientY, readStyle, stripHeight)) return;
-    const win = doc.defaultView ?? window;
-    const tauriWindow = (win as Window & { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
-      ?.window;
-    void tauriWindow?.getCurrentWindow?.().startDragging?.();
-  });
+  doc.addEventListener(
+    'mousedown',
+    (event) => {
+      if (event.button !== 0 || event.defaultPrevented || event.detail > 1) return;
+      if (doc.documentElement?.hasAttribute('data-fullscreen')) return;
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      const stripHeight =
+        doc.documentElement?.dataset?.shell === MAC_DESKTOP_SHELL ? DESKTOP_DRAG_STRIP_HEIGHT : 0;
+      if (!isWindowDragPoint(target, event.clientY, readStyle, stripHeight)) return;
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      const win = doc.defaultView ?? window;
+      const windowDrag = (win as Window & { cairnDesktop?: { windowDrag?: () => unknown } })
+        .cairnDesktop?.windowDrag;
+      if (typeof windowDrag === 'function') {
+        void Promise.resolve(windowDrag()).catch((error) => {
+          console.debug('cairn: window drag bridge failed', error);
+        });
+        return;
+      }
+      const tauriWindow = (win as Window & { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__
+        ?.window;
+      void tauriWindow?.getCurrentWindow?.().startDragging?.();
+    },
+    true,
+  );
 }
 
 interface DesktopWindowControlsBridge {

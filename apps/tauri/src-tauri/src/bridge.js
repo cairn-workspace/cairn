@@ -464,6 +464,7 @@
         invoke('set_window_controls_visible', { visible: visible === true });
       },
     },
+    windowDrag: () => invoke('cairn_start_window_drag'),
     navigate: {
       subscribe: (listener) => listen('cairn:navigate', listener),
     },
