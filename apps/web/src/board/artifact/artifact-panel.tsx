@@ -1,5 +1,4 @@
 import { artifactScopeOf } from '@cairn/shared';
-import { createContext, useContext } from 'react';
 import { useArtifactOf } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { DelayedArtifactFrame } from '../../components/loading-frames.js';
@@ -8,6 +7,7 @@ import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useKeyCommand } from '../../keymap/keymap.js';
 import { type FileTarget, isStoredAttachmentKey } from '../file-pane.js';
+import { ArtifactPanelControlContext } from './artifact-panel-control.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { FileArtifact } from './file-artifact.js';
 import { PageArtifact } from './page-artifact.js';
@@ -28,12 +28,6 @@ export function useArtifactEscape(enabled: boolean, onEscape: () => void): void 
     },
     enabled,
   );
-}
-
-const ArtifactPanelControlContext = createContext<{ active: boolean }>({ active: true });
-
-export function useArtifactPanelControl() {
-  return useContext(ArtifactPanelControlContext);
 }
 
 type Focus = 'chat' | 'artifact';
@@ -88,10 +82,12 @@ function FocusSwitch({ value, onChange }: { value: Focus; onChange: (next: Focus
 
 export function ArtifactBody({
   target,
+  keptTargets = [],
   active,
   closePanel,
 }: {
-  target: FileTarget;
+  target: FileTarget | null;
+  keptTargets?: readonly FileTarget[];
   active: boolean;
   closePanel: () => void;
 }) {
@@ -105,14 +101,30 @@ export function ArtifactBody({
     active,
   );
 
+  const entries =
+    target !== null && !keptTargets.some((item) => item.key === target.key)
+      ? [...keptTargets, target]
+      : keptTargets;
+
   return (
-    <ArtifactPanelControlContext.Provider value={{ active }}>
-      <div className="artifact-panel-enter flex min-h-0 flex-1 flex-col">
-        <div key={target.key} className="pane-stage-enter flex min-h-0 flex-1 flex-col">
-          <ArtifactTab target={target} />
-        </div>
-      </div>
-    </ArtifactPanelControlContext.Provider>
+    <div className="artifact-panel-enter flex min-h-0 flex-1 flex-col">
+      {entries.map((entry) => {
+        const isCurrent = active && target !== null && entry.key === target.key;
+        return (
+          <ArtifactPanelControlContext.Provider key={entry.key} value={{ active: isCurrent }}>
+            <div
+              hidden={!isCurrent}
+              aria-hidden={!isCurrent || undefined}
+              data-artifact-keepalive-key={entry.key}
+              data-artifact-active={isCurrent ? 'true' : 'false'}
+              className={isCurrent ? 'pane-stage-enter flex min-h-0 flex-1 flex-col' : 'hidden'}
+            >
+              <ArtifactTab target={entry} />
+            </div>
+          </ArtifactPanelControlContext.Provider>
+        );
+      })}
+    </div>
   );
 }
 

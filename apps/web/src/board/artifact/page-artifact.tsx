@@ -13,7 +13,8 @@ import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
 import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { deliverableHref } from '../made-files.js';
-import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js';
+import { useArtifactEscape } from './artifact-panel.js';
+import { useArtifactPanelControl } from './artifact-panel-control.js';
 import {
   ArtifactToolbar,
   OldVersionBar,
@@ -186,14 +187,14 @@ export function PageArtifact({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {missing ? (
             <EmptyState
-              testId="design-missing"
+              testId={panelActive ? 'design-missing' : undefined}
               icon={FileWarning}
               title={t('这一版的文件已不存在')}
               className="mt-[12vh]"
             />
           ) : htmlQ.isError ? (
             <EmptyState
-              testId="design-error"
+              testId={panelActive ? 'design-error' : undefined}
               icon={FileWarning}
               title={t('网页未能加载')}
               description={t('请检查网络后重试。')}
@@ -201,14 +202,20 @@ export function PageArtifact({
               className="mt-[12vh]"
             />
           ) : srcdoc === null || htmlQ.data === undefined ? (
-            <DelayedArtifactFrame testId="design-loading" mode="canvas" />
+            <DelayedArtifactFrame
+              testId={panelActive ? 'design-loading' : 'design-loading-inactive'}
+              mode="canvas"
+            />
           ) : source ? (
-            <div data-testid="design-source" className="min-h-0 flex-1 overflow-auto">
+            <div
+              data-testid={panelActive ? 'design-source' : undefined}
+              className="min-h-0 flex-1 overflow-auto"
+            >
               <TextViewer name={fileName} text={htmlQ.data} />
             </div>
           ) : emptyHtml ? (
             <EmptyState
-              testId="design-empty"
+              testId={panelActive ? 'design-empty' : undefined}
               icon={FileWarning}
               title={t('这个网页文件是空的')}
               className="mt-[12vh]"
@@ -221,6 +228,7 @@ export function PageArtifact({
               srcdoc={srcdoc}
               title={`${fileName} · ${versionLabel(shown, t)}`}
               frameKey={`${shown.id}:${reloads}`}
+              frameTestId={panelActive ? 'design-frame' : undefined}
               pageFrameClassName={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-border bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
             />
           )}

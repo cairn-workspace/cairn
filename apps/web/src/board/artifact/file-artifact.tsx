@@ -14,7 +14,8 @@ import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
-import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js';
+import { useArtifactEscape } from './artifact-panel.js';
+import { useArtifactPanelControl } from './artifact-panel-control.js';
 import { artifactKey } from './artifact-route.js';
 import { ArtifactToolbar, OldVersionBar, TOOL_BUTTON, VersionHistory } from './artifact-toolbar.js';
 import {
@@ -163,7 +164,15 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
   );
 }
 
-function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
+function UnversionedHtmlView({
+  html,
+  name,
+  active,
+}: {
+  html: string;
+  name: string;
+  active: boolean;
+}) {
   const { t } = useI18n();
   const deckLike = isSlideDeck(html);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -176,7 +185,7 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
   if (html.trim() === '') {
     return (
       <EmptyState
-        testId="artifact-html-empty"
+        testId={active ? 'artifact-html-empty' : undefined}
         icon={FileText}
         title={t('这个网页文件是空的')}
         className="mt-[12vh]"
@@ -190,7 +199,8 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
       frameRef={frameRef}
       srcdoc={srcdoc}
       title={name}
-      shellTestId="artifact-html-preview"
+      shellTestId={active ? 'artifact-html-preview' : undefined}
+      frameTestId={active ? 'design-frame' : undefined}
       shellClassName={
         deck
           ? 'relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-(--surface-1) p-3 outline-none'
@@ -280,7 +290,7 @@ function FileView({
     SOURCE_KINDS.has(artifactKind) && mode === 'source' ? (
       source
     ) : artifactKind === 'page' ? (
-      withText((value) => <UnversionedHtmlView html={value} name={name} />)
+      withText((value) => <UnversionedHtmlView html={value} name={name} active={panelActive} />)
     ) : artifactKind === 'sheet' ? (
       withText((value) => <SheetViewer name={name} text={value} />)
     ) : artifactKind === 'diagram' ? (
@@ -442,7 +452,7 @@ function FileView({
       {banner}
       <div className="relative flex min-h-0 flex-1">
         <div
-          data-testid="artifact-body"
+          data-testid={panelActive ? 'artifact-body' : undefined}
           data-kind={kind}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >

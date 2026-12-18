@@ -43,11 +43,11 @@ import {
 import {
   ArtifactAttachment,
   ChatImageComparison,
-  isHtmlAttachmentKey,
   PrototypeEntryRow,
 } from './artifact-attachment.js';
 import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
 import { type CodeToken, highlightCode } from './code-highlight.js';
+import { InlineHtmlKeyContext, isHtmlAttachmentKey } from './inline-html-policy.js';
 import { Segments } from './segments.js';
 
 const LazyMermaidBlock = lazy(() =>
@@ -991,12 +991,14 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
 const REPLY_TEXT_CLS =
   'w-fit max-w-full rounded-(--radius-tile) text-pretty [overflow-wrap:anywhere] data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
 
-const isFullWidthBlock = (group: ChatBubbleGroup) =>
+const isFullWidthBlock = (group: ChatBubbleGroup, inlineHtmlKey: string | null | undefined) =>
   group.blocks.length === 1 &&
   ((group.blocks[0]?.kind === 'code' &&
     (group.blocks[0].lang === 'diff' || group.blocks[0].lang === 'patch')) ||
     group.blocks[0]?.kind === 'image-compare' ||
     (group.blocks[0]?.kind === 'attachment' &&
+      inlineHtmlKey != null &&
+      group.blocks[0].key === inlineHtmlKey &&
       isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
 
 type ReplySurface = (children: ReactNode, run: BubbleRun | undefined) => ReactNode;
@@ -1004,12 +1006,14 @@ type ReplySurface = (children: ReactNode, run: BubbleRun | undefined) => ReactNo
 function ReplyGroup({
   group,
   highlighted,
+  inlineHtmlKey,
   surface,
   run,
   trailing,
 }: {
   group: ChatBubbleGroup;
   highlighted: boolean;
+  inlineHtmlKey?: string | null | undefined;
   surface: ReplySurface | undefined;
   run: BubbleRun | undefined;
   trailing?: ReactNode;
@@ -1027,7 +1031,7 @@ function ReplyGroup({
   ) : (
     <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
   );
-  const fullWidth = !group.bubble && isFullWidthBlock(group);
+  const fullWidth = !group.bubble && isFullWidthBlock(group, inlineHtmlKey);
   if (surface !== undefined && group.bubble)
     return (
       <div
@@ -1059,6 +1063,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   bubbles = false,
   streaming = false,
   inlineOnly = false,
+  inlineHtmlKey,
   highlight,
   fileMessageId,
   filePaths,
@@ -1072,6 +1077,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   bubbles?: boolean;
   streaming?: boolean;
   inlineOnly?: boolean;
+  inlineHtmlKey?: string | null | undefined;
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
   highlight?: (group: ChatBubbleGroup) => boolean;
@@ -1129,6 +1135,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
             key={i}
             group={group}
             highlighted={highlight?.(group) === true}
+            inlineHtmlKey={inlineHtmlKey}
             surface={surface}
             run={runOf(i)}
             trailing={i === lastBubbleIndex ? trailing : undefined}
@@ -1144,12 +1151,14 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />
     );
   return (
-    <InlineOnlyContext.Provider value={inlineOnly}>
-      <ReplyContext.Provider value={bubbles}>
-        <WorkspaceFileSourceContext.Provider value={fileSource}>
-          {body}
-        </WorkspaceFileSourceContext.Provider>
-      </ReplyContext.Provider>
-    </InlineOnlyContext.Provider>
+    <InlineHtmlKeyContext.Provider value={inlineHtmlKey ?? null}>
+      <InlineOnlyContext.Provider value={inlineOnly}>
+        <ReplyContext.Provider value={bubbles}>
+          <WorkspaceFileSourceContext.Provider value={fileSource}>
+            {body}
+          </WorkspaceFileSourceContext.Provider>
+        </ReplyContext.Provider>
+      </InlineOnlyContext.Provider>
+    </InlineHtmlKeyContext.Provider>
   );
 });

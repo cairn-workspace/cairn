@@ -80,6 +80,14 @@ const ArtifactFocusSwitch = retryableLazy(
   { warmup: false },
 );
 
+import {
+  EMPTY_KEEP_ALIVE_POOL,
+  evictKeepAliveArtifact,
+  isKeepAliveArtifactTarget,
+  type KeepAliveArtifactPool,
+  keepOnlyKeepAliveArtifact,
+  upsertKeepAliveArtifact,
+} from './artifact/artifact-keepalive.js';
 import { artifactFromOf, artifactTargetOf } from './artifact/artifact-route.js';
 import { useAgentBrowser } from './browser-pane.js';
 import { DetailsLinks, type MadeCount } from './details-links.js';
@@ -304,6 +312,7 @@ function DockedPanelSlideSlot({
   fullWidth,
   targetWidth,
   switchKey,
+  keepAlive = false,
   children,
 }: {
   open: boolean;
@@ -312,6 +321,7 @@ function DockedPanelSlideSlot({
   fullWidth: boolean;
   targetWidth: number;
   switchKey: string;
+  keepAlive?: boolean;
   children: ReactNode;
 }) {
   const dockedAnimatable = wide && !maximized && !fullWidth;
@@ -388,7 +398,20 @@ function DockedPanelSlideSlot({
     return () => window.clearTimeout(timer);
   }, [open, dockedAnimatable]);
 
-  if (!open && (!dockedAnimatable || !mounted)) return null;
+  if (!open && (!dockedAnimatable || !mounted)) {
+    if (!keepAlive) return null;
+    return dockedAnimatable ? (
+      <div data-slot="docked-panel-slot" hidden aria-hidden className="hidden">
+        <div data-slot="docked-panel-inner" className="hidden">
+          {children}
+        </div>
+      </div>
+    ) : (
+      <div hidden aria-hidden className="hidden">
+        <div className="hidden">{children}</div>
+      </div>
+    );
+  }
 
   if (!dockedAnimatable) {
     return (
@@ -397,7 +420,7 @@ function DockedPanelSlideSlot({
       </div>
     );
   }
-  const content = open ? children : lastChildrenRef.current;
+  const content = open || keepAlive ? children : lastChildrenRef.current;
   return (
     <div
       ref={slotRef}
@@ -600,6 +623,26 @@ export const HomeC = memo(function HomeC({
         convPanel.files.at(-1) ??
         null)
       : null);
+  const [keptByConv, setKeptByConv] = useState<{
+    readonly convKey: string;
+    readonly pool: KeepAliveArtifactPool;
+  }>(() => ({ convKey, pool: EMPTY_KEEP_ALIVE_POOL }));
+  const keptArtifacts = keptByConv.convKey === convKey ? keptByConv.pool.items : [];
+  const activeArtifactKey =
+    sidePanelVisible && activePane === 'artifact' ? (activeFile?.key ?? null) : null;
+  const activeArtifactName =
+    sidePanelVisible && activePane === 'artifact' ? (activeFile?.name ?? null) : null;
+  useEffect(() => {
+    if (activeArtifactKey === null || activeArtifactName === null) return;
+    const candidate = { key: activeArtifactKey, name: activeArtifactName };
+    if (!isKeepAliveArtifactTarget(candidate)) return;
+    setKeptByConv((prev) => {
+      const base = prev.convKey === convKey ? prev.pool : EMPTY_KEEP_ALIVE_POOL;
+      const next = upsertKeepAliveArtifact(base, candidate);
+      if (prev.convKey === convKey && next === base) return prev;
+      return { convKey, pool: next };
+    });
+  }, [convKey, activeArtifactKey, activeArtifactName]);
   const panelMaximized = !narrow && activePane !== 'tasks' && convPanel.maximized;
   const layout = resolveSidePanelLayout({
     pane: sidePanelVisible ? (activePane ?? 'launcher') : null,
@@ -752,6 +795,9 @@ export const HomeC = memo(function HomeC({
   );
   const closeSideFile = useCallback(
     (key: string) => {
+      setKeptByConv((prev) =>
+        prev.convKey === convKey ? { convKey, pool: evictKeepAliveArtifact(prev.pool, key) } : prev,
+      );
       const updated = sidePanelStore.closeFile(convKey, key, { lifecycle: lifecycleCtx });
       if (updated.selected === null) {
         const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
@@ -770,6 +816,16 @@ export const HomeC = memo(function HomeC({
   );
   const closeOtherTabs = useCallback(
     (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
+      setKeptByConv((prev) => {
+        if (prev.convKey !== convKey) return prev;
+        return {
+          convKey,
+          pool:
+            keep.kind === 'file'
+              ? keepOnlyKeepAliveArtifact(prev.pool, keep.key)
+              : EMPTY_KEEP_ALIVE_POOL,
+        };
+      });
       const updated = sidePanelStore.closeOtherTabs(convKey, keep, { lifecycle: lifecycleCtx });
       if (updated.selected === 'artifact') {
         const nextFile =
@@ -1338,7 +1394,10 @@ export const HomeC = memo(function HomeC({
     : drawerSection === 'computer' && isBrowserWide
       ? (customWideWidth ?? browserExpandedWidth)
       : dockedBaseWidth;
-  const rawWorkPanel = sidePanelVisible && (
+  const hasArtifactKeepAlive = keptArtifacts.length > 0;
+  const isArtifactOpen = sidePanelVisible && isArtifactPane;
+  const keepWorkPanelMounted = sidePanelVisible || hasArtifactKeepAlive;
+  const rawWorkPanel = keepWorkPanelMounted && (
     <PanelBoundary
       title={panelTitle}
       phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
@@ -1351,41 +1410,53 @@ export const HomeC = memo(function HomeC({
         phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
         maximized={panelMaximized}
         fullWidth={layout.fullWidth}
-        hidden={layout.panelHidden}
+        hidden={!sidePanelVisible || layout.panelHidden}
         overrideWidth={resolvedDockSlotWidth}
         // The widened browser keeps its width for this visit only; every other drawer width is the shared, stored one.
         onResizeWidth={
           drawerSection === 'computer' && isBrowserWide ? setCustomWideWidth : undefined
         }
         testId={
-          isArtifactPane ? 'artifact-panel' : activePane === 'browser' ? 'browser-pane' : undefined
+          isArtifactOpen
+            ? 'artifact-panel'
+            : sidePanelVisible && activePane === 'browser'
+              ? 'browser-pane'
+              : undefined
         }
       >
-        {isArtifactPane ? (
-          <SidePanelTabBar
-            files={convPanel.files}
-            activePane={activePane}
-            activeFileKey={activeFile?.key ?? null}
-            maximized={panelMaximized}
-            narrow={narrow}
-            hideHead={false}
-            toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
-            focusSwitcher={layout.panelHidden ? null : focusSwitcher}
-            onSelectFile={selectSideFile}
-            onCloseFile={closeSideFile}
-            onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
-            onToggleMaximized={toggleMaximized}
-            onCollapse={collapsePanel}
+        {(isArtifactPane || hasArtifactKeepAlive) && (
+          <div
+            hidden={!isArtifactOpen}
+            aria-hidden={!isArtifactOpen || undefined}
+            className={isArtifactOpen ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
-            <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
-              <ArtifactBody
-                target={activeFile}
-                active={!layout.panelHidden}
-                closePanel={collapsePanel}
-              />
-            </Suspense>
-          </SidePanelTabBar>
-        ) : (
+            <SidePanelTabBar
+              files={convPanel.files}
+              activePane={activePane}
+              activeFileKey={activeFile?.key ?? null}
+              maximized={panelMaximized}
+              narrow={narrow}
+              hideHead={!isArtifactOpen}
+              toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+              focusSwitcher={layout.panelHidden || !isArtifactOpen ? null : focusSwitcher}
+              onSelectFile={selectSideFile}
+              onCloseFile={closeSideFile}
+              onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
+              onToggleMaximized={toggleMaximized}
+              onCollapse={collapsePanel}
+            >
+              <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
+                <ArtifactBody
+                  target={activeFile}
+                  keptTargets={keptArtifacts}
+                  active={isArtifactOpen && !layout.panelHidden}
+                  closePanel={collapsePanel}
+                />
+              </Suspense>
+            </SidePanelTabBar>
+          </div>
+        )}
+        {sidePanelVisible && !isArtifactPane && (
           <OpenedTaskDrawer
             todos={todos}
             archivedTodos={archivedOpenedTodos}
@@ -1524,6 +1595,7 @@ export const HomeC = memo(function HomeC({
       fullWidth={layout.fullWidth}
       targetWidth={resolvedDockSlotWidth}
       switchKey={convKey}
+      keepAlive={hasArtifactKeepAlive}
     >
       {rawWorkPanel}
     </DockedPanelSlideSlot>

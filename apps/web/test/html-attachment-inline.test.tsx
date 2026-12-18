@@ -14,6 +14,43 @@ import { I18nProvider } from '../src/i18n/provider.js';
 
 afterEach(() => vi.restoreAllMocks());
 
+function renderMarkdown(markdown: string, inlineHtmlKey?: string | null) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  vi.spyOn(liveData, 'useLiveData').mockReturnValue({
+    live: false,
+    teamId: 'team-1',
+    userName: '我',
+    user: { displayName: '我', avatarUrl: null },
+    instanceQuery: undefined,
+  });
+  vi.spyOn(hooks, 'useArtifactOf').mockReturnValue({
+    data: undefined,
+  } as ReturnType<typeof hooks.useArtifactOf>);
+  return renderToStaticMarkup(
+    createElement(I18nProvider, {
+      initialLocale: 'zh',
+      children: createElement(QueryClientProvider, {
+        client,
+        children: createElement(MemoryRouter, {
+          children: createElement(TooltipProvider, null, [
+            createElement(OpenFileContext.Provider, {
+              key: 'ctx',
+              value: () => {},
+              children: createElement(ChatMarkdown, {
+                text: markdown,
+                bubbles: true,
+                inlineHtmlKey,
+              }),
+            }),
+          ]),
+        }),
+      }),
+    }),
+  );
+}
+
 describe('inline HTML prototype attachment', () => {
   test('isHtmlAttachmentKey matches .html and .htm and rejects non-HTML extensions', () => {
     expect(isHtmlAttachmentKey('team-1/att-1.html')).toBe(true);
@@ -24,72 +61,34 @@ describe('inline HTML prototype attachment', () => {
     expect(isHtmlAttachmentKey('team-1/att-1.md')).toBe(false);
   });
 
-  test('renders sandboxed inline HTML card inside a full-width reply-block with CSP and expand button', () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
-    });
-    vi.spyOn(liveData, 'useLiveData').mockReturnValue({
-      live: false,
-      teamId: 'team-1',
-      userName: '我',
-      user: { displayName: '我', avatarUrl: null },
-      instanceQuery: undefined,
-    });
-    vi.spyOn(hooks, 'useArtifactOf').mockReturnValue({
-      data: undefined,
-    } as ReturnType<typeof hooks.useArtifactOf>);
-    vi.spyOn(fileData, 'useAttachmentFiles').mockReturnValue({
-      kind: 'text',
-      live: false,
-      url: '/api/attachments/team-1/att-1.html',
-      src: '/api/attachments/team-1/att-1.html',
-      fixture: undefined,
-      downloadHref: '/api/attachments/team-1/att-1.html?download=1',
-      readsText: true,
-      readsDocument: false,
-      size: undefined,
-      document: { data: undefined, isPending: false, isError: false } as never,
-      text: {
-        data: '<!doctype html><html><body><button>Switch</button></body></html>',
-        isPending: false,
-        isError: false,
-      } as never,
-    });
+  test('renders lightweight prototype entry card when not selected for inline preview', () => {
+    const attachmentFilesSpy = vi.spyOn(fileData, 'useAttachmentFiles');
+    const html = renderMarkdown('![原型对比](attachment:team-1/att-1.html)');
 
-    const html = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(QueryClientProvider, {
-          client,
-          children: createElement(MemoryRouter, {
-            children: createElement(TooltipProvider, null, [
-              createElement(OpenFileContext.Provider, {
-                key: 'ctx',
-                value: () => {},
-                children: createElement(ChatMarkdown, {
-                  text: '![原型对比](attachment:team-1/att-1.html)',
-                  bubbles: true,
-                }),
-              }),
-            ]),
-          }),
-        }),
-      }),
-    );
+    expect(html).toContain('data-testid="chat-artifact-html"');
+    expect(html).toContain('data-testid="chat-artifact-html-open"');
+    expect(html).toContain('原型对比');
+    expect(html).toContain('交互原型 · 在面板预览');
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('data-testid="chat-artifact-html-frame"');
+    expect(html).not.toContain('data-cairn-inline-fit');
+    expect(attachmentFilesSpy).not.toHaveBeenCalled();
+  });
+
+  test('renders capped 560px inline iframe without resize bridge when inlineHtmlKey matches', () => {
+    vi.spyOn(fileData, 'useAttachmentFiles').mockReturnValue({
+      src: '/api/attachments/att-1',
+      text: { data: '<h1>Live Prototype</h1>', isPending: false, isError: false },
+      size: { data: 24 },
+    } as unknown as ReturnType<typeof fileData.useAttachmentFiles>);
+
+    const html = renderMarkdown('![最新原型](attachment:team-1/att-1.html)', 'team-1/att-1.html');
 
     expect(html).toContain('data-testid="chat-artifact-html"');
     expect(html).toContain('data-immersive-html="true"');
-    expect(html).toContain('data-testid="chat-artifact-html-frame"');
-    expect(html).toContain('scrolling="no"');
-    expect(html).toContain('data-cairn-inline-fit');
-    expect(html).toContain('overflow:hidden');
-    expect(html).toContain('d.style.zoom');
-    expect(html).toContain('addEventListener(&#x27;resize&#x27;');
-    expect(html).toContain('sandbox="allow-scripts allow-forms allow-downloads"');
-    expect(html).toContain('Content-Security-Policy');
     expect(html).toContain('data-testid="chat-artifact-html-open"');
-    expect(html).not.toContain('data-testid="chat-artifact-title"');
-    expect(html).toContain('class="relative max-w-full w-full"');
-    expect(html).toContain('data-full-width="true"');
+    expect(html).toContain('data-testid="chat-artifact-html-frame"');
+    expect(html).toContain('height:560px');
+    expect(html).not.toContain('data-cairn-inline-fit');
   });
 });

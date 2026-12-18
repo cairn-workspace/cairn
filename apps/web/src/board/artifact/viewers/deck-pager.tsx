@@ -118,6 +118,7 @@ export function HtmlPreviewStage({
   title,
   frameKey,
   shellTestId,
+  frameTestId,
   shellClassName,
   pageFrameClassName,
 }: {
@@ -128,6 +129,7 @@ export function HtmlPreviewStage({
   title: string;
   frameKey?: string;
   shellTestId?: string;
+  frameTestId?: string | undefined;
   shellClassName?: string;
   pageFrameClassName: string;
 }) {
@@ -175,13 +177,13 @@ export function HtmlPreviewStage({
     >
       {deck ? (
         <div
-          data-testid="design-stage"
+          data-testid={frameTestId !== undefined ? 'design-stage' : undefined}
           className="relative aspect-video w-full max-h-full max-w-full overflow-hidden rounded-(--radius-control) border border-border bg-(--page-preview)"
         >
           <iframe
             key={frameKey}
             ref={frameRef}
-            data-testid="design-frame"
+            data-testid={frameTestId}
             srcDoc={srcdoc}
             sandbox={FRAME_SANDBOX}
             title={title}
@@ -192,7 +194,7 @@ export function HtmlPreviewStage({
         <iframe
           key={frameKey}
           ref={frameRef}
-          data-testid="design-frame"
+          data-testid={frameTestId}
           srcDoc={srcdoc}
           sandbox={FRAME_SANDBOX}
           title={title}

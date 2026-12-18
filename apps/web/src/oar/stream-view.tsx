@@ -33,6 +33,7 @@ import {
   TraceTitle,
 } from '../components/ui/trace.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
+import { resolveLatestInlineHtml } from '../detail/inline-html-policy.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { readOarSessionRecord } from './api.js';
@@ -366,15 +367,31 @@ const ASSISTANT_SURFACE = (
   </MessageBubble>
 );
 
-function AssistantRow({ input }: { input: unknown }) {
+function AssistantRow({
+  input,
+  inlineHtmlKey,
+}: {
+  input: unknown;
+  inlineHtmlKey?: string | undefined;
+}) {
   if (!isObject(input)) return null;
   const markdown = stringValue(safeGet(input, 'markdown')) ?? stringValue(safeGet(input, 'text'));
   if (markdown === null) return null;
   return (
     <div data-testid="oar-stream-assistant" className="flex min-w-0 flex-col gap-1.5">
       <Message>
-        <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
-          <ChatMarkdown text={markdown} bubbles surface={ASSISTANT_SURFACE} />
+        <MessageContent
+          className={cn(
+            BARE_MESSAGE_COL_MAX_CLS,
+            'flex-none gap-0 has-[[data-full-width=true]]:w-full',
+          )}
+        >
+          <ChatMarkdown
+            text={markdown}
+            bubbles
+            surface={ASSISTANT_SURFACE}
+            inlineHtmlKey={inlineHtmlKey}
+          />
         </MessageContent>
       </Message>
     </div>
@@ -718,11 +735,13 @@ function ErrorRow({ input }: { input: unknown }) {
 
 export const OarStreamItemView = memo(function OarStreamItemView({
   item,
+  inlineHtmlKey,
   onQuestionAnswer,
   onQuestionCancel,
   onApprovalDecision,
 }: {
   item: OarStreamDisplayItem;
+  inlineHtmlKey?: string | undefined;
   onQuestionAnswer?: OarStreamViewProps['onQuestionAnswer'];
   onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
   onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
@@ -734,7 +753,7 @@ export const OarStreamItemView = memo(function OarStreamItemView({
     case 'notice':
       return <SystemInputRow input={item} />;
     case 'assistant':
-      return <AssistantRow input={item} />;
+      return <AssistantRow input={item} inlineHtmlKey={inlineHtmlKey} />;
     case 'thinking':
       return <ThinkingDisplayRow input={item} />;
     case 'tool':
@@ -1007,6 +1026,7 @@ function renderStreamEntry(
     'onQuestionAnswer' | 'onQuestionCancel' | 'onApprovalDecision'
   >,
   traceState?: OarStepTraceState,
+  inlineHtmlKey?: string | undefined,
 ) {
   return entry.kind === 'steps' ? (
     <OarStepTrace
@@ -1017,6 +1037,7 @@ function renderStreamEntry(
   ) : (
     <OarStreamItemView
       item={entry.row.item}
+      inlineHtmlKey={inlineHtmlKey}
       onQuestionAnswer={handlers.onQuestionAnswer}
       onQuestionCancel={handlers.onQuestionCancel}
       onApprovalDecision={handlers.onApprovalDecision}
@@ -1064,6 +1085,31 @@ export function OarStreamView({
     );
   }, [items, streamStatus, windowSize, olderLoaded, displayMode]);
   const entryKeys = useMemo(() => entries.map(entryKeyOf), [entries]);
+  const latestInlineHtml = useMemo(
+    () =>
+      resolveLatestInlineHtml(
+        entries.flatMap((entry) => {
+          if (entry.kind !== 'row' || !isObject(entry.row.item)) return [];
+          if (stringValue(safeGet(entry.row.item, 'kind')) !== 'assistant') return [];
+          return [
+            {
+              id: String(entry.row.index),
+              markdown:
+                stringValue(safeGet(entry.row.item, 'markdown')) ??
+                stringValue(safeGet(entry.row.item, 'text')) ??
+                undefined,
+            },
+          ];
+        }),
+      ),
+    [entries],
+  );
+  const inlineHtmlKeyForEntry = (entry: StreamEntry): string | undefined =>
+    latestInlineHtml !== null &&
+    entry.kind === 'row' &&
+    String(entry.row.index) === latestInlineHtml.id
+      ? latestInlineHtml.attachmentKey
+      : undefined;
   const showOlder = hasOlder || loadingOlder;
   const handlers = useMemo(
     () => ({ onQuestionAnswer, onQuestionCancel, onApprovalDecision }),
@@ -1114,6 +1160,7 @@ export function OarStreamView({
                   entry.kind === 'steps'
                     ? entryTraceState(entries, index, streamStatus)
                     : undefined,
+                  inlineHtmlKeyForEntry(entry),
                 )}
               </div>
             );
@@ -1126,6 +1173,7 @@ export function OarStreamView({
               entry,
               handlers,
               entry.kind === 'steps' ? entryTraceState(entries, index, streamStatus) : undefined,
+              inlineHtmlKeyForEntry(entry),
             )}
           </div>
         ))

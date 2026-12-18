@@ -435,6 +435,7 @@ interface ChiefStreamRowProps {
   blockGap?: boolean;
   continuesChannel?: boolean;
   started?: readonly string[];
+  inlineHtmlKey?: string | undefined;
   glancesReady?: boolean;
 }
 
@@ -1125,6 +1126,7 @@ function RobotReplyContent({
   item,
   markdown,
   pureHtmlAttachment,
+  inlineHtmlKey,
   entering,
   joinsPrev,
   joinsNext,
@@ -1134,6 +1136,7 @@ function RobotReplyContent({
   item: Extract<GroupedRow['item'], { kind: 'robot' }>;
   markdown: string | undefined;
   pureHtmlAttachment: boolean;
+  inlineHtmlKey?: string | undefined;
   entering: boolean;
   joinsPrev: boolean;
   joinsNext: boolean;
@@ -1195,6 +1198,7 @@ function RobotReplyContent({
           fileMessageId={item.workspaceFileLinks === true ? item.id : undefined}
           filePaths={item.workspaceFilePaths}
           bubbles
+          inlineHtmlKey={inlineHtmlKey}
           run={replyRun}
           surface={animateEnter ? ENTERING_COORDINATOR_SURFACE : STATIC_COORDINATOR_SURFACE}
           highlight={sourceHighlighted ? highlightReplyGroup : undefined}
@@ -1263,6 +1267,7 @@ function RobotReplyContent({
 
 function AssistantReplyRow({
   item,
+  inlineHtmlKey,
   entering,
   animateStatusEnter = true,
   joinsPrev,
@@ -1271,6 +1276,7 @@ function AssistantReplyRow({
   started,
 }: {
   item: Extract<GroupedRow['item'], { kind: 'robot' | 'streaming' }>;
+  inlineHtmlKey?: string | undefined;
   entering: boolean;
   animateStatusEnter?: boolean;
   joinsPrev: boolean;
@@ -1298,6 +1304,7 @@ function AssistantReplyRow({
         : item.markdown
       : undefined;
   const pureHtmlAttachment =
+    inlineHtmlKey !== undefined &&
     item.kind === 'robot' &&
     robotMarkdown != null &&
     /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(robotMarkdown.trim());
@@ -1333,6 +1340,7 @@ function AssistantReplyRow({
               item={item}
               markdown={robotMarkdown}
               pureHtmlAttachment={pureHtmlAttachment}
+              inlineHtmlKey={inlineHtmlKey}
               entering={entering}
               joinsPrev={joinsPrev}
               joinsNext={joinsNext}
@@ -1358,6 +1366,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   blockGap = false,
   continuesChannel = false,
   started = NO_TASKS,
+  inlineHtmlKey,
 }: ChiefStreamRowProps) {
   if (item.kind === 'error') return <ErrorStreamRow item={item} />;
   if (!chiefRowShows(item, null)) return null;
@@ -1428,6 +1437,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   return (
     <AssistantReplyRow
       item={item}
+      inlineHtmlKey={inlineHtmlKey}
       entering={entering}
       animateStatusEnter={animateStatusEnter}
       joinsPrev={joinsPrev}

@@ -56,6 +56,7 @@ import {
   useMessageScroller,
   useMessageScrollerScrollable,
 } from '../components/ui/message-scroller.js';
+import { resolveLatestInlineHtml } from '../detail/inline-html-policy.js';
 import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
@@ -1452,6 +1453,19 @@ export const ChiefConversation = memo(function ChiefConversation({
     clampShrinkingSpacer,
     clearTurnAnchor,
   ]);
+  const latestInlineHtml = useMemo(() => {
+    const combined =
+      day == null ? streamLayout.grouped : [...earlierLayout.grouped, ...streamLayout.grouped];
+    return resolveLatestInlineHtml(
+      combined.map((entry) => ({
+        id: String(chiefStreamRowKey(entry.item, entry.i)),
+        markdown:
+          entry.item.kind === 'robot' && entry.item.plain === undefined
+            ? entry.item.markdown
+            : undefined,
+      })),
+    );
+  }, [day, earlierLayout.grouped, streamLayout.grouped]);
   const currentLiveStreamingIndex = streamLayout.grouped.findIndex(
     ({ item }) => item.kind === 'streaming' && item.blocked !== true,
   );
@@ -1613,6 +1627,12 @@ export const ChiefConversation = memo(function ChiefConversation({
       const at = layout.dividers[n];
       const run = layout.runs[n];
       const started = layout.started.get(entry.item);
+      const rowKey = chiefStreamRowKey(entry.item, entry.i);
+      const rowKeyStr = String(rowKey);
+      const inlineHtmlKey =
+        latestInlineHtml !== null && rowKeyStr === latestInlineHtml.id
+          ? latestInlineHtml.attachmentKey
+          : undefined;
       return (
         <>
           {at != null && (
@@ -1624,8 +1644,7 @@ export const ChiefConversation = memo(function ChiefConversation({
             item={entry.item}
             turnAnchorKey={layout.keys[n]}
             entering={
-              (activeEnteringKey !== null &&
-                chiefStreamRowKey(entry.item, entry.i) === activeEnteringKey) ||
+              (activeEnteringKey !== null && rowKey === activeEnteringKey) ||
               (entry.item.kind === 'robot' &&
                 entry.item.id !== undefined &&
                 arrivedReplies.has(entry.item.id))
@@ -1638,6 +1657,7 @@ export const ChiefConversation = memo(function ChiefConversation({
             blockGap={run?.blockGap === true}
             continuesChannel={run?.continuesChannel === true}
             {...(started !== undefined ? { started } : {})}
+            inlineHtmlKey={inlineHtmlKey}
             glancesReady={glancesReady}
           />
           {quickAfter !== undefined && entry.item === quickAfter && quickRepliesElement}
@@ -1648,6 +1668,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       activeEnteringKey,
       animateLiveStatusEnter,
       arrivedReplies,
+      latestInlineHtml,
       withdrawOnRow,
       unsentActionsOnRow,
       glancesReady,

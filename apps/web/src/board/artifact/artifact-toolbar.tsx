@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { relativeTime } from '../rel-time.js';
 import { FileSwitcher, HeadSlot, LABEL_BELOW_FULL } from '../side-panel-head.js';
+import { useArtifactPanelControl } from './artifact-panel-control.js';
 
 export const TOOL_BUTTON =
   'h-7 gap-1.5 px-2 text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground aria-expanded:bg-(--hover-1) aria-expanded:text-foreground';
@@ -35,6 +36,8 @@ export function ArtifactToolbar({
   exportMenu?: ReactNode;
 }) {
   const { t } = useI18n();
+  const { active } = useArtifactPanelControl();
+  if (!active) return null;
   return (
     <HeadSlot>
       <FileSwitcher name={name} menu={menu} />
@@ -180,6 +183,8 @@ export function OldVersionBar({
   onCurrent: () => void;
 }) {
   const { t } = useI18n();
+  const { active } = useArtifactPanelControl();
+  if (!active) return null;
   return (
     <div
       data-testid="artifact-version-banner"
