@@ -90,6 +90,55 @@ export function accountDetail(
   return parts.join(' · ');
 }
 
+export interface AccountPlace {
+  readonly host: AccountHost;
+  readonly slot: MachineVendorAccounts;
+  readonly account: MachineAccountEntry;
+}
+
+export interface AccountIdentity {
+  readonly key: string;
+  readonly lead: AccountPlace;
+  readonly places: readonly AccountPlace[];
+}
+
+/**
+ * The sign-in identity, else an email label, else the runner's account id: runners mint a random id for each login, so
+ * only a fixed id (a CLI's own default login) matches across hosts.
+ */
+export function accountIdentityKey(
+  account: Pick<MachineAccountEntry, 'id' | 'identity' | 'label'>,
+) {
+  const identity = account.identity?.trim().toLowerCase() ?? '';
+  if (identity !== '') return `who:${identity}`;
+  const label = account.label.trim().toLowerCase();
+  return label.includes('@') ? `who:${label}` : `id:${account.id}`;
+}
+
+const usageAt = (place: AccountPlace) => place.account.usage?.updatedAt ?? -1;
+
+export function accountIdentities(
+  rows: readonly { host: AccountHost; slot: MachineVendorAccounts }[],
+): AccountIdentity[] {
+  const byKey = new Map<string, AccountPlace[]>();
+  for (const { host, slot } of rows) {
+    for (const account of slot.accounts) {
+      const key = accountIdentityKey(account);
+      const places = byKey.get(key);
+      if (places === undefined) byKey.set(key, [{ host, slot, account }]);
+      else places.push({ host, slot, account });
+    }
+  }
+  return [...byKey].map(([key, places]) => {
+    const usable = places.filter((place) => !needsSignIn(place.account));
+    const lead = usable.reduce<AccountPlace | undefined>(
+      (best, place) => (best === undefined || usageAt(place) > usageAt(best) ? place : best),
+      undefined,
+    );
+    return { key, lead: lead ?? (places[0] as AccountPlace), places };
+  });
+}
+
 export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntry | null {
   if (slot.activeAccountId === null) return null;
   return slot.accounts.find((account) => account.id === slot.activeAccountId) ?? null;

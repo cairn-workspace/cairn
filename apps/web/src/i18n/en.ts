@@ -3198,6 +3198,9 @@ export const EN: Record<string, string> = {
     'Sign-in to {vendor} on {host} did not finish. Try again. The account is unchanged.',
   '{host} 上的 {vendor} 登录未完成，请重试。账号没有添加。':
     'Sign-in to {vendor} on {host} did not finish. Try again. No account was added.',
+  '{hosts} 冷却至 {time}': 'Cooling on {hosts} until {time}',
+  '{hosts} 当前使用': 'In use on {hosts}',
+  '{hosts} 已暂停': 'Paused on {hosts}',
   '{host} 上的 {vendor} 账号会退出登录，登录目录一并删除。':
     'The {vendor} account on {host} is signed out and its sign-in folder is deleted.',
   '{host} 上还有 {n} 个 {vendor} 任务在用 {prev}。重启后，任务在 {next} 上接着原来的对话继续；正在工作的任务会中断当前这一步。':
@@ -3209,6 +3212,7 @@ export const EN: Record<string, string> = {
   '{host} 离线 · {seen}，暂时不能切换':
     '{host} is offline · {seen}; switching is unavailable for now',
   '{host} 离线，暂时不能修改': '{host} is offline; changes are unavailable for now',
+  '{host} 离线，这次不会移除那里的登录。': '{host} is offline, so its sign-in stays for now.',
   '{host} 需要登录': 'Sign-in needed on {host}',
   '{host} 额度用完': '{host} is out of quota',
   '{host} 额度用完 · {time} 恢复': '{host} is out of quota · back at {time}',

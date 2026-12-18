@@ -204,7 +204,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(html).toContain('data-testid="account-vendor-scroll"');
     expect(html).toContain('data-testid="account-row"');
     expect(html).toContain('data-testid="account-detail"');
-    expect(html).toContain('data-testid="account-host-meta"');
+    expect(html).not.toContain('data-testid="account-host-meta"');
     expect(html).toContain('Gemini · 5 小时');
     expect(html).toContain('Claude / GPT · 每周');
     expect(html).toContain('data-testid="account-apikey-row"');
