@@ -259,4 +259,36 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       expect(markup, text).toContain('<a ');
     }
   });
+
+  test('trailing punctuation binds to the preceding task mention cluster so commas never strand at line start', () => {
+    const linkWithComma = page(
+      createElement(ChatMarkdown, {
+        text: '已新开任务 [排查并修复发消息时界面一闪一闪的状态问题](todo:t7)，排查并处理发消息时的闪烁问题。',
+      }),
+      KNOWN,
+    );
+    expect(plain(linkWithComma)).toBe(
+      '已新开任务 排查并修复发消息时界面一闪一闪的状态问题执行中，排查并处理发消息时的闪烁问题。',
+    );
+    expect(linkWithComma).toMatch(
+      /<span[^>]*data-slot="task-mention-cluster"[^>]*>.*?data-slot="task-mention".*?<span[^>]*>，<\/span><\/span>/s,
+    );
+
+    const refWithComma = page(
+      createElement(ChatMarkdown, { text: '查看 任务 #7，稍后汇报。' }),
+      KNOWN,
+    );
+    expect(plain(refWithComma)).toBe('查看 任务 Export the report as CSV执行中，稍后汇报。');
+    expect(refWithComma).toMatch(
+      /<span[^>]*data-slot="task-mention-cluster"[^>]*>.*?data-slot="task-mention".*?<span[^>]*>，<\/span><\/span>/s,
+    );
+
+    const spaced = page(
+      createElement(ChatMarkdown, {
+        text: '已新开任务 [Export the report as CSV](todo:t7) 稍后汇报。',
+      }),
+      KNOWN,
+    );
+    expect(spaced).not.toContain('data-slot="task-mention-cluster"');
+  });
 });

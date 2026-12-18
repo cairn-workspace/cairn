@@ -1043,6 +1043,7 @@ export class OarCoordinatorSupervisor {
     let maxSealedAt: number | null = null;
     let minNextCreatedAt = 0;
     let sawToolCall = false;
+    let pendingParagraphBreak = false;
     let lastActivityKey: string | null = null;
     const activeTools = new Map<string, string>();
     let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
@@ -1056,6 +1057,11 @@ export class OarCoordinatorSupervisor {
         .replace(/^cairn:/i, '')
         .trim();
       return stripped === '' ? raw : stripped;
+    };
+    const isHarnessInlineQuestionTool = (raw: string): boolean => {
+      if (/^mcp__/i.test(raw)) return false;
+      const normalized = normalizeActivityTool(raw).toLowerCase();
+      return normalized === 'ask_question' || normalized === 'askuserquestion';
     };
     const publishActivity = (
       phase: StepActivity['phase'],
@@ -1085,6 +1091,7 @@ export class OarCoordinatorSupervisor {
       if (shouldSuppressNonUserFragment(trimmed)) {
         assistantText = '';
         sawToolCall = false;
+        pendingParagraphBreak = false;
         lastActivityKey = null;
         publishActivity('awaiting_model', undefined, true);
         return false;
@@ -1093,7 +1100,7 @@ export class OarCoordinatorSupervisor {
       const sealedText = normalizeTeamCoordinatorTaskLinks(
         this.deps.db,
         managed.teamId,
-        assistantText,
+        trimmed,
         input.projectId ?? managed.projectId,
       );
       const sealedContent = [{ type: 'text', text: sealedText }];
@@ -1121,6 +1128,7 @@ export class OarCoordinatorSupervisor {
       minNextCreatedAt = Math.max(minNextCreatedAt, createdAt);
       assistantText = '';
       sawToolCall = false;
+      pendingParagraphBreak = false;
       lastActivityKey = null;
       return true;
     };
@@ -1154,6 +1162,7 @@ export class OarCoordinatorSupervisor {
       maxSealedAt = null;
       minNextCreatedAt = 0;
       sawToolCall = false;
+      pendingParagraphBreak = false;
       lastActivityKey = null;
       activeTools.clear();
       terminalStatus = undefined;
@@ -1177,14 +1186,32 @@ export class OarCoordinatorSupervisor {
               assistantText = '';
               sawToolCall = false;
             }
+            let delta = event.text;
+            if (assistantText === '') {
+              delta = delta.replace(/^(?:\r?\n)+/, '');
+              if (delta === '') continue;
+            } else if (pendingParagraphBreak) {
+              const cleaned = delta.replace(/^(?:\r?\n)+/, '');
+              if (cleaned === '') continue;
+              delta = `\n\n${cleaned}`;
+              pendingParagraphBreak = false;
+            }
             publishActivity('responding');
-            assistantText += event.text;
+            assistantText += delta;
             if (!input.suppressTextStream) {
-              this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+              this.deps.convHub?.publishTextDelta(managed.threadId, delta);
             }
           } else if (event.kind === 'tool_call_started') {
-            if (sealInterimText(Math.max(nowMs(), minNextCreatedAt), `seg-${segmentIndex}`)) {
-              segmentIndex += 1;
+            if (isHarnessInlineQuestionTool(event.tool)) {
+              if (assistantText.trim() !== '') {
+                assistantText = assistantText.replace(/(?:\r?\n)+$/, '');
+                pendingParagraphBreak = true;
+              }
+            } else {
+              if (sealInterimText(Math.max(nowMs(), minNextCreatedAt), `seg-${segmentIndex}`)) {
+                segmentIndex += 1;
+              }
+              pendingParagraphBreak = false;
             }
             sawToolCall = true;
             const toolName = normalizeActivityTool(event.tool);
@@ -1487,6 +1514,7 @@ export class OarCoordinatorSupervisor {
       }
 
       const finalStatus = terminalStatus ?? 'completed';
+      const finalAssistantText = assistantText.trim();
       if (input.messageId !== undefined) {
         try {
           const fullModel = (managed.model ?? managed.runtime).trim();
@@ -1497,7 +1525,7 @@ export class OarCoordinatorSupervisor {
             slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(slash + 1) : fullModel;
           const combinedOutput = [
             ...sealedSegments,
-            ...(assistantText !== '' ? [assistantText] : []),
+            ...(finalAssistantText !== '' ? [finalAssistantText] : []),
           ].join('\n\n');
           const records: CoordinatorTurnSpanRecord[] = [
             {
@@ -1553,7 +1581,7 @@ export class OarCoordinatorSupervisor {
         runtimeSessionId: managed.live.runtimeSessionId,
         runEpoch: managed.live.runEpoch,
         status: finalStatus,
-        assistantText,
+        assistantText: finalAssistantText,
         ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
         ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
         ...(terminalError !== undefined ? { error: terminalError } : {}),

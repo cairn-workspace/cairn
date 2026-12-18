@@ -459,7 +459,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           assistantText = normalizeTeamCoordinatorTaskLinks(
             txDeps.db,
             teamId,
-            result.assistantText,
+            result.assistantText.trim(),
             scopeProjectId ?? projectId,
           );
           combinedAssistantText = buildCombinedAssistantText(assistantText);

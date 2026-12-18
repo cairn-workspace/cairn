@@ -932,4 +932,125 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     expect(rows[2]!.createdAt).toBeLessThan(rows[3]!.createdAt);
     expect(result.minReplyCreatedAt).toBeGreaterThan(rows[2]!.createdAt);
   });
+
+  test('trims leading and trailing blank lines from sealed and final coordinator reply segments', async () => {
+    const s = bootServer({ authToken: 'owner-token-trim-blank-lines' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-trim-blank-lines';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const streamedDeltas: string[] = [];
+    disposables.push(
+      s.convHub.subscribe(threadId, {
+        nextSeq: () => 1,
+        send: (payload: object) => {
+          const ev = payload as { type?: string; text?: string };
+          if (ev.type === 'text_delta' && typeof ev.text === 'string') {
+            streamedDeltas.push(ev.text);
+          }
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    const stepId = 'step-trim-1';
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: '查一下',
+      messageId: stepId,
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '\n\n前面一句。\n' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__list_tasks' },
+      { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
+      { kind: 'text_delta', text: '\n\n后面一句。\n\n' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.sealedSegments).toEqual(['前面一句。']);
+    expect(result.assistantText).toBe('后面一句。');
+    expect(streamedDeltas[0]?.startsWith('\n')).toBe(false);
+
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all();
+    expect(persistedRows[0]?.content).toEqual([{ type: 'text', text: '前面一句。' }]);
+  });
+
+  test('does not split one continuous reply across an un-intercepted harness ask_question call', async () => {
+    const s = bootServer({ authToken: 'owner-token-harness-ask-question' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-harness-ask-question';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-ask-q-1';
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: '确认一下',
+      messageId: stepId,
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: '先确认一下你的复现情况。' },
+      { kind: 'tool_call_started', callId: 'tc-ask', tool: 'ask_question' },
+      { kind: 'tool_call_ended', callId: 'tc-ask', result: 'ok' },
+      { kind: 'text_delta', text: '\n窗口是完全拖不动？\n- [1] 选项一\n' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.sealedSegments).toBeUndefined();
+    expect(result.assistantText).toBe(
+      '先确认一下你的复现情况。\n\n窗口是完全拖不动？\n- [1] 选项一',
+    );
+
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all();
+    expect(persistedRows).toHaveLength(0);
+  });
 });

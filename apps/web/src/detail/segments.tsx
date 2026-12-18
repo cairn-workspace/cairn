@@ -345,8 +345,24 @@ export function useStartsAfter(todoId: string, phase: Phase | undefined): string
     : t('等 {n} 个任务', { n: waitingFor.length });
 }
 
-const TASK_WORD_CLS =
-  'mx-0.5 inline-flex max-w-[min(24em,calc(100%-8px))] cursor-pointer items-center gap-1 rounded-(--radius-tile) bg-group px-1.5 py-px align-baseline font-sans text-ui font-medium text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-(--menu-hover) focus-visible:bg-(--menu-hover)';
+const TASK_WORD_BASE_CLS =
+  'inline-flex cursor-pointer items-center gap-1 rounded-(--radius-tile) bg-group px-1.5 py-px align-baseline font-sans text-ui font-medium text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-(--menu-hover) focus-visible:bg-(--menu-hover)';
+const TASK_WORD_CLS = `mx-0.5 max-w-[min(24em,calc(100%-8px))] ${TASK_WORD_BASE_CLS}`;
+const TASK_WORD_GLUED_CLS = `min-w-0 max-w-[24em] ${TASK_WORD_BASE_CLS}`;
+const TRAILING_PUNCT_RE = /^([，。、；：？！,.;:?!）)\]}》」』】]+)/;
+
+function wrapTodoWithPunct(node: ReactNode, punct: string, key: number | string): ReactNode {
+  return (
+    <span
+      key={key}
+      data-slot="task-mention-cluster"
+      className="ml-0.5 inline-flex max-w-full items-baseline align-baseline whitespace-nowrap"
+    >
+      {node}
+      <span className="shrink-0">{punct}</span>
+    </span>
+  );
+}
 
 const INLINE_STATUS_PHASES: ReadonlySet<Phase> = new Set([
   'planning',
@@ -362,11 +378,13 @@ export function TaskWord({
   label,
   href,
   live = false,
+  gluedAfter = false,
 }: {
   todoId: string;
   label: string;
   href: string;
   live?: boolean;
+  gluedAfter?: boolean;
 }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
@@ -406,7 +424,7 @@ export function TaskWord({
             data-testid="task-mention"
             data-hl={signal.hovered ? '' : undefined}
             aria-label={lines.join(t('，'))}
-            className={TASK_WORD_CLS}
+            className={gluedAfter ? TASK_WORD_GLUED_CLS : TASK_WORD_CLS}
             onClick={openTaskClick}
             onPointerEnter={() => hoverTaskRef(todoId)}
             onPointerLeave={() => leaveTaskRef(todoId)}
@@ -467,7 +485,7 @@ export function TaskWord({
   );
 }
 
-function MentionChip({ seg }: { seg: DocSegment }) {
+function MentionChip({ seg, gluedAfter = false }: { seg: DocSegment; gluedAfter?: boolean }) {
   const { t } = useI18n();
   const glances = useContext(TodoGlanceContext);
   const href = mentionHref(seg, useThreadHref());
@@ -477,7 +495,8 @@ function MentionChip({ seg }: { seg: DocSegment }) {
       ? (glances?.get(todoId)?.title ?? t('任务'))
       : seg.text;
   if (seg.mentionKind === 'agent') return <span data-slot="agent-mention">{label}</span>;
-  if (todoId != null && href != null) return <TaskWord todoId={todoId} label={label} href={href} />;
+  if (todoId != null && href != null)
+    return <TaskWord todoId={todoId} label={label} href={href} gluedAfter={gluedAfter} />;
   return (
     <span className={mentionChipClass(seg.mentionKind)}>
       {seg.mentionKind === 'machine' ? (
@@ -596,6 +615,25 @@ function linkTaskReferences(
   return changed ? out : null;
 }
 
+function todoSegmentOf(seg: DocSegment): DocSegment | null {
+  if (seg.em === true || seg.del === true) return null;
+  if (seg.style === 'mention' && seg.mentionKind === 'todo' && seg.mentionId != null) {
+    return seg;
+  }
+  if (seg.style === 'anchor' && seg.internal === true) {
+    const linkedTodoId = todoIdFromInternalHref(seg.href);
+    if (linkedTodoId !== null) {
+      return {
+        text: seg.text,
+        style: 'mention',
+        mentionKind: 'todo',
+        mentionId: linkedTodoId,
+      };
+    }
+  }
+  return null;
+}
+
 function withTaskLinks(
   text: string,
   glances: ReadonlyMap<string, TodoGlance> | null,
@@ -603,11 +641,33 @@ function withTaskLinks(
   matchBareTitle = false,
 ): ReactNode {
   const leaf = (piece: string) => (breakable ? breakTokens(piece) : piece);
-  return (
-    (glances === null ? null : linkTaskReferences(text, glances, matchBareTitle))?.map((part, n) =>
-      part.style === 'mention' ? <MentionChip key={n} seg={part} /> : leaf(part.text),
-    ) ?? leaf(text)
-  );
+  const parts = glances === null ? null : linkTaskReferences(text, glances, matchBareTitle);
+  if (parts === null) return leaf(text);
+  const nodes: ReactNode[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (part === undefined) continue;
+    if (part.style === 'mention' && part.mentionKind === 'todo') {
+      const next = parts[i + 1];
+      const punctMatch =
+        next !== undefined && next.style === undefined ? TRAILING_PUNCT_RE.exec(next.text) : null;
+      if (punctMatch !== null && punctMatch[1] !== undefined && next !== undefined) {
+        nodes.push(wrapTodoWithPunct(<MentionChip seg={part} gluedAfter />, punctMatch[1], i));
+        const rest = next.text.slice(punctMatch[1].length);
+        if (rest !== '') nodes.push(<Fragment key={`${i}-rest`}>{leaf(rest)}</Fragment>);
+        i += 1;
+        continue;
+      }
+    }
+    nodes.push(
+      part.style === 'mention' ? (
+        <MentionChip key={i} seg={part} />
+      ) : (
+        <Fragment key={i}>{leaf(part.text)}</Fragment>
+      ),
+    );
+  }
+  return nodes;
 }
 
 export function Segments({
@@ -639,148 +699,175 @@ export function Segments({
             fileLink(part.path, n, part.text)
           ),
         );
-  return (
-    <>
-      {segments.map((seg, j) =>
-        decorate(
-          seg,
-          j,
-          seg.workspaceFile && fileSource?.mentions.has(seg.workspaceFile.path) ? (
-            seg.workspaceFile.image === true ? (
-              <WorkspaceFileImage
-                key={j}
-                source={fileSource}
-                path={seg.workspaceFile.path}
-                alt={imageAlt(seg.workspaceFile)}
-              />
-            ) : (
-              fileLink(seg.workspaceFile.path, j, leafText(seg.workspaceFile.label))
-            )
-          ) : seg.style === 'code' && wholeFileReference(seg.text, fileSource !== null) ? (
-            fileLink(
-              seg.text,
-              j,
-              <code translate="no" className={cn(codeClassName, CODE_SKIN[codeClassName])}>
-                {codeText(seg.text)}
-              </code>,
-            )
-          ) : seg.style === 'break' ? (
-            <br key={j} />
-          ) : seg.style === 'genui-inline' && seg.genuiTag !== undefined ? (
-            <Suspense key={j} fallback={seg.text}>
-              <LazyGenuiInline
-                tag={seg.genuiTag}
-                props={seg.genuiProps}
-                text={seg.genuiText}
-                fallback={seg.text}
-              />
-            </Suspense>
-          ) : seg.style === 'mention' ? (
-            <MentionChip key={j} seg={seg} />
-          ) : seg.style === 'attachment' && seg.attachmentKey != null ? (
-            <AttachmentChip
+  const nodes: ReactNode[] = [];
+  let pendingTextTrim = 0;
+  for (let j = 0; j < segments.length; j += 1) {
+    const rawSeg = segments[j];
+    if (rawSeg === undefined) continue;
+    let seg = rawSeg;
+    if (pendingTextTrim > 0) {
+      const rest = seg.text.slice(pendingTextTrim);
+      pendingTextTrim = 0;
+      if (rest === '') continue;
+      seg = { ...seg, text: rest };
+    }
+    const todoSeg = todoSegmentOf(seg);
+    if (todoSeg !== null) {
+      const next = segments[j + 1];
+      const punctMatch =
+        next !== undefined &&
+        next.style == null &&
+        next.workspaceFile == null &&
+        next.em !== true &&
+        next.del !== true
+          ? TRAILING_PUNCT_RE.exec(next.text)
+          : null;
+      if (punctMatch !== null && punctMatch[1] !== undefined) {
+        nodes.push(wrapTodoWithPunct(<MentionChip seg={todoSeg} gluedAfter />, punctMatch[1], j));
+        pendingTextTrim = punctMatch[1].length;
+        continue;
+      }
+    }
+    nodes.push(
+      decorate(
+        seg,
+        j,
+        seg.workspaceFile && fileSource?.mentions.has(seg.workspaceFile.path) ? (
+          seg.workspaceFile.image === true ? (
+            <WorkspaceFileImage
               key={j}
-              name={seg.text}
-              attachmentKey={seg.attachmentKey}
-              onOpen={
-                openFile === undefined
-                  ? undefined
-                  : () => openFile({ name: seg.text, key: seg.attachmentKey ?? '' })
-              }
+              source={fileSource}
+              path={seg.workspaceFile.path}
+              alt={imageAlt(seg.workspaceFile)}
             />
-          ) : seg.style === 'anchor' ? (
-            seg.internal === true ? (
-              (() => {
-                const linkedTodoId = todoIdFromInternalHref(seg.href);
-                if (linkedTodoId !== null) {
-                  return (
-                    <MentionChip
-                      key={j}
-                      seg={{
-                        text: seg.text,
-                        style: 'mention',
-                        mentionKind: 'todo',
-                        mentionId: linkedTodoId,
-                      }}
-                    />
-                  );
-                }
+          ) : (
+            fileLink(seg.workspaceFile.path, j, leafText(seg.workspaceFile.label))
+          )
+        ) : seg.style === 'code' && wholeFileReference(seg.text, fileSource !== null) ? (
+          fileLink(
+            seg.text,
+            j,
+            <code translate="no" className={cn(codeClassName, CODE_SKIN[codeClassName])}>
+              {codeText(seg.text)}
+            </code>,
+          )
+        ) : seg.style === 'break' ? (
+          <br key={j} />
+        ) : seg.style === 'genui-inline' && seg.genuiTag !== undefined ? (
+          <Suspense key={j} fallback={seg.text}>
+            <LazyGenuiInline
+              tag={seg.genuiTag}
+              props={seg.genuiProps}
+              text={seg.genuiText}
+              fallback={seg.text}
+            />
+          </Suspense>
+        ) : seg.style === 'mention' ? (
+          <MentionChip key={j} seg={seg} />
+        ) : seg.style === 'attachment' && seg.attachmentKey != null ? (
+          <AttachmentChip
+            key={j}
+            name={seg.text}
+            attachmentKey={seg.attachmentKey}
+            onOpen={
+              openFile === undefined
+                ? undefined
+                : () => openFile({ name: seg.text, key: seg.attachmentKey ?? '' })
+            }
+          />
+        ) : seg.style === 'anchor' ? (
+          seg.internal === true ? (
+            (() => {
+              const linkedTodoId = todoIdFromInternalHref(seg.href);
+              if (linkedTodoId !== null) {
                 return (
-                  <Link
+                  <MentionChip
                     key={j}
-                    to={seg.href ?? ''}
-                    className={cn(
-                      codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
-                      seg.strong === true && 'font-semibold',
-                    )}
-                  >
-                    {leafText(seg.text)}
-                  </Link>
+                    seg={{
+                      text: seg.text,
+                      style: 'mention',
+                      mentionKind: 'todo',
+                      mentionId: linkedTodoId,
+                    }}
+                  />
                 );
-              })()
-            ) : (
-              (() => {
-                const pr = parseGitHubPrLink(seg.href, seg.text);
-                if (pr !== null) {
-                  return (
-                    <a
-                      key={j}
-                      data-slot="pr-chip"
-                      data-pr-state="open"
-                      href={seg.href}
-                      title={seg.href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-tonal px-2 py-0.5 align-baseline font-sans text-caption font-medium text-foreground no-underline transition-[border-color,background-color] duration-(--dur-fast) hover:border-(--border-strong) hover:bg-(--menu-hover)"
-                    >
-                      <span aria-hidden className="size-1.5 flex-none rounded-full bg-pr-open" />
-                      <span className="truncate">
-                        {pr.repo}#{pr.number}
-                      </span>
-                    </a>
-                  );
-                }
+              }
+              return (
+                <Link
+                  key={j}
+                  to={seg.href ?? ''}
+                  className={cn(
+                    codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
+                    seg.strong === true && 'font-semibold',
+                  )}
+                >
+                  {leafText(seg.text)}
+                </Link>
+              );
+            })()
+          ) : (
+            (() => {
+              const pr = parseGitHubPrLink(seg.href, seg.text);
+              if (pr !== null) {
                 return (
                   <a
                     key={j}
+                    data-slot="pr-chip"
+                    data-pr-state="open"
                     href={seg.href}
-                    title={seg.text === seg.href ? undefined : seg.href}
+                    title={seg.href}
                     target="_blank"
                     rel="noreferrer"
-                    className={cn(
-                      codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
-                      seg.strong === true && 'font-semibold',
-                    )}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-tonal px-2 py-0.5 align-baseline font-sans text-caption font-medium text-foreground no-underline transition-[border-color,background-color] duration-(--dur-fast) hover:border-(--border-strong) hover:bg-(--menu-hover)"
                   >
-                    {leafText(seg.text)}
+                    <span aria-hidden className="size-1.5 flex-none rounded-full bg-pr-open" />
+                    <span className="truncate">
+                      {pr.repo}#{pr.number}
+                    </span>
                   </a>
                 );
-              })()
-            )
-          ) : seg.style === 'strong' ? (
-            <strong key={j}>
-              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable, true))}
-            </strong>
-          ) : seg.style != null ? (
-            <code
-              key={j}
-              translate="no"
-              className={cn(
-                codeClassName,
-                CODE_SKIN[codeClassName],
-                seg.style === 'link' && `${codeClassName}--link`,
-                seg.style === 'link' && CODE_LINK_SKIN,
-              )}
-            >
-              {codeText(seg.text)}
-            </code>
-          ) : (
-            <span key={j}>
-              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable))}
-            </span>
-          ),
+              }
+              return (
+                <a
+                  key={j}
+                  href={seg.href}
+                  title={seg.text === seg.href ? undefined : seg.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={cn(
+                    codeClassName === 'chat-code' ? CHAT_ANCHOR_SKIN : ANCHOR_SKIN,
+                    seg.strong === true && 'font-semibold',
+                  )}
+                >
+                  {leafText(seg.text)}
+                </a>
+              );
+            })()
+          )
+        ) : seg.style === 'strong' ? (
+          <strong key={j}>
+            {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable, true))}
+          </strong>
+        ) : seg.style != null ? (
+          <code
+            key={j}
+            translate="no"
+            className={cn(
+              codeClassName,
+              CODE_SKIN[codeClassName],
+              seg.style === 'link' && `${codeClassName}--link`,
+              seg.style === 'link' && CODE_LINK_SKIN,
+            )}
+          >
+            {codeText(seg.text)}
+          </code>
+        ) : (
+          <span key={j}>
+            {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakable))}
+          </span>
         ),
-      )}
-    </>
-  );
+      ),
+    );
+  }
+  return <>{nodes}</>;
 }
