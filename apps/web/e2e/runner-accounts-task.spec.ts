@@ -65,6 +65,7 @@ async function openTask(
   account: { vendor: string; accountId: string } | null = { vendor: 'claude', accountId: 'personal' },
   runtime = 'claude',
   status = 'active',
+  handoffTargets: Array<{ machineId: string; name: string }> = [],
 ) {
   await mountAccounts(
     page,
@@ -72,6 +73,19 @@ async function openTask(
     (path, route, json) => {
       if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, records, route));
       if (path === `/api/oar/sessions/${SESSION}`) return json({ session: session(account, runtime, status) });
+      if (path === `/api/oar/sessions/${SESSION}/handoff-targets`) return json({ targets: handoffTargets });
+      if (path === `/api/oar/sessions/${SESSION}/handoff`) {
+        const body = route.request().postDataJSON() as { machineId: string };
+        server.calls.push({ method: 'POST', path, body });
+        return json({
+          sessionId: SESSION,
+          runEpoch: 2,
+          machineId: body.machineId,
+          status: 'opening',
+          summaryKind: 'deterministic',
+          brief: '接着修复看板拖拽后计数不刷新',
+        });
+      }
       return undefined;
     },
     { threads: [THREAD] },
@@ -89,6 +103,7 @@ test('the task names its runner, vendor and account; out of quota it offers to s
   await expect(notice(page)).toHaveAttribute('data-variant', 'waiting');
   await expect(notice(page)).toContainText(/个人 额度用完，\d{2}:\d{2} 恢复后继续/);
   await expect(page.getByText('已限流，请稍后重试。')).toHaveCount(0);
+  await expect(notice(page).getByTestId('quota-limit-continue-elsewhere')).toHaveCount(0);
   // Out of quota is a wait: the head chip says so instead of 失败.
   await expect(page.getByTestId('task-stream-status')).toHaveText('额度用完');
 
@@ -98,6 +113,36 @@ test('the task names its runner, vendor and account; out of quota it offers to s
   await menu.locator('[data-testid="account-switch-item"][data-account-id="work"]').click();
   expect(callsTo(server, 'PUT', '/m-omarchy/accounts/claude/active').map((call) => call.body)).toEqual([
     { accountId: 'work' },
+  ]);
+});
+
+test('out of quota, the notice offers the one other runner whose account has quota and moves the task there', async ({
+  page,
+}) => {
+  const server = accountsServer();
+  await openTask(page, server, [...BASE, LIMITED], undefined, 'claude', 'rate_limited', [
+    { machineId: 'm-mini', name: 'mac-mini' },
+  ]);
+  const action = notice(page).getByTestId('quota-limit-continue-elsewhere');
+  await expect(action).toHaveText('换到 mac-mini 继续');
+  await action.click();
+  expect(callsTo(server, 'POST', `/oar/sessions/${SESSION}/handoff`).map((call) => call.body)).toEqual([
+    { machineId: 'm-mini' },
+  ]);
+});
+
+test('with several runners that have quota, the owner picks one from a menu', async ({ page }) => {
+  const server = accountsServer();
+  await openTask(page, server, [...BASE, LIMITED, sw(4, { state: 'blocked', reason: 'no-account' })], undefined, 'claude', 'rate_limited', [
+    { machineId: 'm-mini', name: 'mac-mini' },
+    { machineId: 'm-build', name: 'buildbox' },
+  ]);
+  await notice(page).getByTestId('quota-limit-continue-elsewhere').click();
+  const items = page.getByTestId('quota-limit-continue-elsewhere-item');
+  await expect(items).toHaveText(['mac-mini', 'buildbox']);
+  await items.nth(1).click();
+  expect(callsTo(server, 'POST', `/oar/sessions/${SESSION}/handoff`).map((call) => call.body)).toEqual([
+    { machineId: 'm-build' },
   ]);
 });
 

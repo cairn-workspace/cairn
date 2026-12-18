@@ -982,7 +982,7 @@ function pickLeastBusyRunner(
   return best;
 }
 
-function isRunnerEligibleForDispatch(
+export function isRunnerEligibleForDispatch(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   runner: FullMachineRow,
   options?: WorkerRunnerSelectionOptions,
@@ -1438,6 +1438,34 @@ export function buildOarWorkerEvent(
   return plan.event;
 }
 
+export async function projectPlacementOnRunner(
+  db: Db,
+  projectId: string,
+  runnerId: string,
+): Promise<OarWorkerPlacement | 'repo-unreachable'> {
+  const placement = resolveFreshProjectPlacement(db, projectId);
+  if (placement.kind !== 'repo-worktree' || placement.workspace.repoKind !== 'local') {
+    return placement;
+  }
+  const holder = db
+    .select({ localMachineId: project.localMachineId })
+    .from(project)
+    .where(eq(project.id, projectId))
+    .get()?.localMachineId;
+  if (holder === null || holder === undefined || holder === runnerId) return placement;
+  const originUrl = await readLocalCheckoutOriginUrl(placement.workspace.localPath);
+  if (originUrl === null) return 'repo-unreachable';
+  return {
+    kind: 'repo-worktree',
+    workspace: {
+      repoKind: 'github',
+      projectId,
+      cloneUrl: originUrl,
+      baseBranch: placement.workspace.baseBranch ?? null,
+    },
+  };
+}
+
 async function resolveLocalProjectDispatchTarget(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   input: {
@@ -1565,17 +1593,9 @@ async function resolveLocalProjectDispatchTarget(
     return { runner };
   }
 
-  const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
-  if (originUrl !== null) {
-    return {
-      runner,
-      workspaceOverride: {
-        repoKind: 'github',
-        projectId: input.projectId,
-        cloneUrl: originUrl,
-        baseBranch: freshPlacement.workspace.baseBranch ?? null,
-      },
-    };
+  const onRunner = await projectPlacementOnRunner(deps.db, input.projectId, runner.id);
+  if (onRunner !== 'repo-unreachable' && onRunner.kind === 'repo-worktree') {
+    return { runner, workspaceOverride: onRunner.workspace };
   }
 
   throw new HttpError(

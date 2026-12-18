@@ -19,6 +19,7 @@ import {
   AccountLimitNotice,
   accountKnown,
   accountSwitchNotes,
+  ContinueElsewhereAction,
   latestAccountSwitch,
   limitResetsAt,
   limitUnsettled,
@@ -531,6 +532,7 @@ export function WorkerConversationView({
       ? (rateLimited || switching) && (
           <AccountLimitNotice
             key="rate-limited"
+            sessionId={sessionId}
             account={account}
             record={accountSwitch}
             rateLimited={rateLimited}
@@ -548,7 +550,12 @@ export function WorkerConversationView({
             label={
               <span data-testid="oar-worker-rate-limited-label">{t('已限流，请稍后重试。')}</span>
             }
-            actions={<SwitchModelAction model={model} />}
+            actions={
+              <>
+                <SwitchModelAction model={model} />
+                <ContinueElsewhereAction sessionId={sessionId} />
+              </>
+            }
           />
         ),
     state.controlRejection != null && (

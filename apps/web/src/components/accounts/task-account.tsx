@@ -5,14 +5,17 @@ import {
   type AccountVendor,
   accountSwitchRecordSchema,
 } from '@cairn/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { api } from '../../api/client.js';
 import { type ModelControl, useModelCatalog } from '../../api/conversation-model.js';
 import { useMachines } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   COORDINATOR_HOST_ID,
+  oarHandoffTargetsKey,
+  oarHandoffTargetsQuery,
   oarSessionQuery,
   useAccountHosts,
   useAccountSwitchSettings,
@@ -26,8 +29,14 @@ import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { ModelBrowser, useBrowserNav } from '../model-browser.js';
 import { Button } from '../ui/button.js';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.js';
+import { toastError } from '../ui/toaster.js';
 import { openAccountDialog } from './account-actions.js';
 import { HostAccountsMenu } from './account-switch-menu.js';
 import { useResetClock } from './account-usage.js';
@@ -199,6 +208,79 @@ function SwitchAccountAction({ host, vendor }: { host: AccountHost; vendor: Acco
   );
 }
 
+export function ContinueElsewhereAction({ sessionId }: { sessionId: string }) {
+  const { t } = useI18n();
+  const { live } = useLiveData();
+  const client = useQueryClient();
+  const targets = useQuery({ ...oarHandoffTargetsQuery(sessionId), enabled: live }).data ?? [];
+  const [moving, setMoving] = useState<string | null>(null);
+  if (targets.length === 0) return null;
+  const moveTo = (target: { machineId: string; name: string }) => {
+    setMoving(target.name);
+    api
+      .post<unknown>(`/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`, {
+        machineId: target.machineId,
+      })
+      .then(
+        () => client.invalidateQueries({ queryKey: ['oar-session', sessionId] }),
+        (error: unknown) => {
+          setMoving(null);
+          toastError(t('换到 {name} 失败，请重试。', { name: target.name }), error);
+          void client.invalidateQueries({ queryKey: oarHandoffTargetsKey(sessionId) });
+        },
+      );
+  };
+  const [only] = targets;
+  if (moving !== null || (targets.length === 1 && only !== undefined))
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        data-testid="quota-limit-continue-elsewhere"
+        className={NOTICE_ACTION_CLS}
+        disabled={moving !== null}
+        onClick={() => only !== undefined && moveTo(only)}
+      >
+        {moving !== null
+          ? t('正在换到 {name}…', { name: moving })
+          : t('换到 {name} 继续', { name: only?.name ?? '' })}
+      </Button>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="quota-limit-continue-elsewhere"
+            className={NOTICE_ACTION_CLS}
+          />
+        }
+      >
+        {t('换到其他电脑继续')}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        className="min-w-48"
+        data-testid="quota-limit-continue-elsewhere-menu"
+      >
+        {targets.map((target) => (
+          <DropdownMenuItem
+            key={target.machineId}
+            data-testid="quota-limit-continue-elsewhere-item"
+            data-machine-id={target.machineId}
+            onClick={() => moveTo(target)}
+          >
+            <span className="truncate">{target.name}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function SwitchModelAction({ model }: { model: ModelControl | null }) {
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
@@ -270,6 +352,7 @@ export function SwitchModelAction({ model }: { model: ModelControl | null }) {
  * automatic switch waits for the turn to end it says so instead.
  */
 export function AccountLimitNotice({
+  sessionId,
   account,
   record,
   rateLimited,
@@ -277,6 +360,7 @@ export function AccountLimitNotice({
   resetsAt,
   model = null,
 }: {
+  sessionId: string;
   account: TaskAccount;
   /** The stream's latest account switch. */
   record: AccountSwitchRecord | null;
@@ -339,6 +423,7 @@ export function AccountLimitNotice({
             >
               {t('添加账号')}
             </Button>
+            <ContinueElsewhereAction sessionId={sessionId} />
           </>
         }
       />
@@ -350,7 +435,12 @@ export function AccountLimitNotice({
         data-variant="history"
         tone="waiting"
         label={t('{from} 额度用完，这个任务的对话无法转到其他账号，{when}', { from, when })}
-        actions={<SwitchModelAction model={model} />}
+        actions={
+          <>
+            <SwitchModelAction model={model} />
+            <ContinueElsewhereAction sessionId={sessionId} />
+          </>
+        }
       />
     );
   return (
@@ -363,6 +453,7 @@ export function AccountLimitNotice({
         <>
           <SwitchModelAction model={model} />
           <SwitchAccountAction host={host} vendor={vendor} />
+          <ContinueElsewhereAction sessionId={sessionId} />
         </>
       }
     />

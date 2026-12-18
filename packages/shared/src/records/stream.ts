@@ -479,6 +479,11 @@ export const oarSessionAccountSwitchResponseSchema = z.object({
 });
 export type OarSessionAccountSwitchResponse = z.infer<typeof oarSessionAccountSwitchResponseSchema>;
 
+export const oarHandoffTargetsResponseSchema = z.object({
+  targets: z.array(z.object({ machineId: recordId, name: z.string().min(1).max(200) })),
+});
+export type OarHandoffTargetsResponse = z.infer<typeof oarHandoffTargetsResponseSchema>;
+
 export const oarWorkerDispatchResponseSchema = z.object({
   requestId: z.string().min(1).max(200),
   workerSessionId: recordId,

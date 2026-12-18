@@ -3133,6 +3133,10 @@ export const EN: Record<string, string> = {
   '{from} 额度用完，{host} 上暂无其他可用的 {vendor} 账号，{when}':
     '{from} is out of quota and {host} has no other {vendor} account available; {when}',
   '{from} 额度用完，{when}': '{from} is out of quota; {when}',
+  '换到 {name} 继续': 'Continue on {name}',
+  换到其他电脑继续: 'Continue on another computer',
+  '正在换到 {name}…': 'Moving to {name}…',
+  '换到 {name} 失败，请重试。': 'Could not move to {name}. Try again.',
   '{from} 额度用完，已自动切换到 {to}，接着原来的对话继续':
     '{from} ran out of quota; switched to {to} automatically and continued the conversation',
   '{from} 额度用完，正在自动切换账号': '{from} is out of quota; switching accounts automatically',

@@ -13,6 +13,7 @@ import {
   machineOarWorkerCredentialResponseSchema,
   nonBlankText,
   OAR_WORKER_ASK_PARKED_REASON,
+  oarHandoffTargetsResponseSchema,
   oarQuestionParkMsForRuntime,
   oarSessionAccountSwitchRequestSchema,
   oarSessionAccountSwitchResponseSchema,
@@ -93,6 +94,7 @@ import {
   type OarHandoffRequest,
   type OarSessionHandoffDeps,
   oarHandoffRequestSchema,
+  oarHandoffTargets,
 } from './services/oar-session-handoff.js';
 import { compactWorkerStreamRecords } from './services/oar-stream-compact.js';
 import {
@@ -1865,6 +1867,11 @@ export function createOarStreamRoutes(ctx: AppContext) {
         'body',
       );
       return c.json(await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId, ...body }));
+    })
+
+    .get('/api/oar/sessions/:id/handoff-targets', async (c) => {
+      const targets = await oarHandoffTargets(oarHandoffDepsOf(ctx), c.req.param('id'));
+      return c.json(oarHandoffTargetsResponseSchema.parse({ targets }));
     })
 
     .get('/api/oar/sessions/:id/context-breakdown', async (c) => {

@@ -188,23 +188,29 @@ export function NoticeLine({
         className={cn('gap-1.5 text-ui text-content-secondary', className)}
         {...rest}
       >
-        {Icon !== null && (
-          <MarkerIcon className={TONE_INK[tone]}>
-            <Icon />
-          </MarkerIcon>
-        )}
-        <MarkerContent
-          data-testid="failure-marker-label"
-          className={cn(
-            'text-pretty tabular-nums group-data-[variant=separator]/marker:flex-initial',
-            contentClassName,
+        <span className="flex min-w-0 flex-initial flex-wrap items-center justify-center gap-x-1.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {Icon !== null && (
+              <MarkerIcon className={TONE_INK[tone]}>
+                <Icon />
+              </MarkerIcon>
+            )}
+            <MarkerContent
+              data-testid="failure-marker-label"
+              className={cn(
+                'text-pretty tabular-nums group-data-[variant=separator]/marker:flex-initial',
+                contentClassName,
+              )}
+            >
+              {label ?? children}
+            </MarkerContent>
+            {infoTip}
+            {detailToggle}
+          </span>
+          {actions !== undefined && actions !== null && actions !== false && (
+            <span className="flex flex-none items-center gap-1.5">{actions}</span>
           )}
-        >
-          {label ?? children}
-        </MarkerContent>
-        {infoTip}
-        {detailToggle}
-        {actions}
+        </span>
       </Marker>
     ) : (
       <div
