@@ -113,3 +113,11 @@ test('advancedRouteSync canonicalizes bare tab=scheduled and resolves memories v
     }),
   ).toEqual({ kind: 'none', syncUrl: false });
 });
+
+test('opening another project drops the previous conversation task and memory params', () => {
+  route.search = '?scenario=home-c&task=T1&memories=1&memoryId=m1&msg=x';
+  expect(redirectTarget({ pane: 'tasks' })).toEqual({
+    pathname: '/app',
+    params: { scenario: 'home-c', project: 'project-1', chat: '1', pane: 'tasks' },
+  });
+});

@@ -74,6 +74,7 @@ import {
 } from '../lib/route-prefetch-bus.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { defaultSettingsHref } from '../settings/settings-href.js';
+import { projectSwitchSearch } from './conversation-params.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
@@ -83,7 +84,7 @@ import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js'
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
 import { useSheetToolbarSlot } from './sidebar-state.js';
 import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';
-import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
+import { TASKS_TAB_PARAM } from './work-panel.js';
 
 export type SidebarSelected =
   | 'board'
@@ -683,15 +684,6 @@ const ProjectRowItem = memo(function ProjectRowItem({
   const { rename, pending, start } = useRowRename(t('项目名称'), (next) =>
     actionsRef?.current?.rename(row.id, next),
   );
-  const appSearch = (set: Record<string, string>) => {
-    const next = new URLSearchParams(plain);
-    next.delete(PANE_PARAM);
-    next.delete('artifact');
-    next.delete('artifactName');
-    next.delete('artifactFrom');
-    for (const [key, value] of Object.entries(set)) next.set(key, value);
-    return `?${next}`;
-  };
   const archivedRow = isArchivedProject(row);
   const name = pending ?? row.name;
   let menu: ReactNode;
@@ -740,7 +732,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
       active={active}
       onClick={() =>
         navigate(
-          { pathname: '/app', search: appSearch({ project: row.id, chat: '1' }) },
+          { pathname: '/app', search: projectSwitchSearch(plain, row.id) },
           { flushSync: true },
         )
       }

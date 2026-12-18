@@ -30,6 +30,7 @@ const FirstRunSetup = retryableLazy(
   { warmup: false },
 );
 
+import { withoutConversationParams } from '../board/conversation-params.js';
 import { HomeC } from '../board/home-c.js';
 
 import { MESSAGE_PARAM } from '../board/message-jump.js';
@@ -371,7 +372,7 @@ export const BoardPage = memo(function BoardPage() {
                   unknownId={homeProjectId}
                   suggestions={suggestProjects(homeProjectId, knownProjects)}
                   projectHref={(id) => {
-                    const params = new URLSearchParams(searchParams);
+                    const params = withoutConversationParams(searchParams);
                     params.set('project', id);
                     params.set('chat', '1');
                     return `/app?${params.toString()}`;
