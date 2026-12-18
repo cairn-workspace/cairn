@@ -113,6 +113,7 @@ export function useAttachmentFiles(
     enabled: readsText,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    retryOnMount: false,
   });
   const fixtureDocument = fixture?.document;
   const readsDocument = kind === 'document' && (live || fixtureDocument !== undefined);
@@ -123,6 +124,7 @@ export function useAttachmentFiles(
     enabled: readsDocument,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    retryOnMount: false,
   });
   const sizeQ = useQuery({
     queryKey: ['attachment-size', key],
@@ -130,6 +132,7 @@ export function useAttachmentFiles(
     enabled: size && live && !inline && workspace === null,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    retryOnMount: false,
   });
   const inlineText = fixtureText ?? (inline ? fallbackText : undefined);
   const downloadHref =
