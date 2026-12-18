@@ -101,6 +101,7 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
       '[data-message-id], [data-testid="chief-composer-input"], [data-testid="chief-msg"], [data-testid="chief-reply"], [data-testid="chief-streaming-text"], [data-testid="typing-dots"], [data-testid="chief-inline-tasks"], [data-testid="chief-task-started"], [data-testid="home-c"], [data-testid="chief-body"], header';
     const gone = new Map<string, number>();
     const goneEl = new Map<string, Element>();
+    const where = new Map<string, string>();
     const keyOf = (el: Element) => {
       const id = el.getAttribute('data-message-id');
       const tid = el.getAttribute('data-testid');
@@ -116,13 +117,14 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
         for (const node of record.removedNodes) for (const el of matching(node)) {
             gone.set(keyOf(el), now);
             goneEl.set(keyOf(el), el);
+            where.set(keyOf(el), `${(record.previousSibling as Element | null)?.getAttribute?.('data-message-id')}|${(record.nextSibling as Element | null)?.getAttribute?.('data-message-id')}|${(record.target as Element).getAttribute?.('data-message-id') ?? (record.target as Element).getAttribute?.('data-testid') ?? (record.target as Element).tagName}`);
           }
         for (const node of record.addedNodes)
           for (const el of matching(node)) {
             const key = keyOf(el);
             const removedAt = gone.get(key);
             if (removedAt !== undefined && now - removedAt <= REMOUNT_WINDOW_MS && el.isConnected) {
-              probe.incidents.push({ kind: 'remount', at: now, key, detail: `${Math.round(now - removedAt)}ms${goneEl.get(key) === el ? ' same-element' : ''}` });
+              probe.incidents.push({ kind: 'remount', at: now, key, detail: `${Math.round(now - removedAt)}ms${goneEl.get(key) === el ? ' same-element' : ''} removedAt=${where.get(key)} addedIn=${(record.target as Element).getAttribute?.('data-message-id') ?? (record.target as Element).getAttribute?.('data-testid') ?? (record.target as Element).tagName} prev=${el.previousElementSibling?.getAttribute('data-message-id')}` });
               gone.delete(key);
             }
           }
