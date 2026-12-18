@@ -2216,7 +2216,13 @@ export function reconcileOarWorkerPresence(
     if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
     const heldInfo = heldBySession.get(row.id);
     if (heldInfo && heldInfo.runEpoch === row.runEpoch) {
-      // Runner holds it at current epoch.
+      if (row.status === 'opening' && heldInfo.phase === 'opening') {
+        deps.db
+          .update(session)
+          .set({ updatedAt: now })
+          .where(and(eq(session.id, row.id), eq(session.status, 'opening')))
+          .run();
+      }
       if (row.status === 'stopping') {
         actions.push({
           type: 'close',
