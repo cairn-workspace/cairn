@@ -778,13 +778,6 @@ describe('worker status chip comes from the server, records only refine it', () 
     expect(workerChipStatusOf(null, 'stopped', 'disposed')).toBe('cancelled');
   });
 
-  it('a running task whose runner went offline waits for the runner', () => {
-    expect(workerChipStatusOf('running', 'building', 'parked_offline')).toBe('waiting_runner');
-    expect(workerChipStatusOf(null, 'queued', 'parked_offline')).toBe('waiting_runner');
-    expect(workerChipStatusOf('running', 'failed', 'parked_offline')).toBe('failed');
-    expect(workerChipStatusOf('limited', 'building', 'parked_offline')).toBe('limited');
-  });
-
   it('while the session is active the records refine the chip', () => {
     expect(workerChipStatusOf('limited', 'building', 'active')).toBe('limited');
     expect(workerChipStatusOf('failed', 'building', 'active')).toBe('failed');

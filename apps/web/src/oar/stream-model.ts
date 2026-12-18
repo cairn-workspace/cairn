@@ -851,8 +851,6 @@ export type OarStreamBadgeStatus =
   | 'cancelled'
   | 'limited';
 
-export type OarWorkerChipStatus = OarStreamBadgeStatus | 'waiting_runner';
-
 export type OarStepTraceState = 'running' | 'settled' | 'interrupted';
 
 const ENDED_SESSION_STATUSES: ReadonlySet<OarSessionStatus> = new Set([
@@ -896,17 +894,14 @@ export function workerChipStatusOf(
   badge: OarStreamBadgeStatus | null,
   taskPhase: Phase | null | undefined,
   sessionStatus: OarSessionStatus | null,
-): OarWorkerChipStatus | null {
+): OarStreamBadgeStatus | null {
   const followUpRunning =
     taskPhase === 'done' &&
     sessionStatus !== null &&
     TURN_SESSION_STATUSES.has(sessionStatus) &&
     (badge === 'running' || badge === null);
   if (followUpRunning) return 'running';
-  const effective = effectiveWorkerStreamStatus(badge, taskPhase, sessionStatus);
-  return sessionStatus === 'parked_offline' && (effective === 'running' || effective === null)
-    ? 'waiting_runner'
-    : effective;
+  return effectiveWorkerStreamStatus(badge, taskPhase, sessionStatus);
 }
 
 export function stepTraceStateOf(input: {

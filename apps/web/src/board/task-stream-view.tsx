@@ -18,7 +18,7 @@ import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
 import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
-import type { OarWorkerChipStatus } from '../oar/stream-model.js';
+import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
@@ -86,10 +86,11 @@ export interface TaskStreamViewProps extends StreamDependencies {
 }
 
 function headStatusOf(
-  phase: TodoRecord['phase'],
-  status: OarWorkerChipStatus | null,
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn'>,
+  status: OarStreamBadgeStatus | null,
   shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
+  const { phase } = todo;
   if (shipping) {
     return { tone: 'running', label: '合并中' };
   }
@@ -98,6 +99,9 @@ function headStatusOf(
     return { tone, label: word };
   };
   if (isEndPhase(phase) && status !== 'running') return ended(phase);
+  if (todo.waitingOn?.on === 'machine' && (status === 'running' || status === null)) {
+    return { tone: 'idle', label: '等待执行机上线' };
+  }
   switch (status) {
     case 'running':
       return { tone: 'running', label: '运行中' };
@@ -111,8 +115,6 @@ function headStatusOf(
       return ended('stopped');
     case 'limited':
       return { tone: 'confirm', label: '额度用完' };
-    case 'waiting_runner':
-      return { tone: 'idle', label: '等待执行机上线' };
     default:
       return null;
   }
@@ -177,7 +179,7 @@ export function TaskStreamView({
   capabilities,
 }: TaskStreamViewProps) {
   const { t } = useI18n();
-  const [streamStatus, setStreamStatus] = useState<OarWorkerChipStatus | null>(null);
+  const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
   const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
   const sessionStatus = useOarSessionStatus(sessionId);
@@ -198,7 +200,7 @@ export function TaskStreamView({
     running: false,
   });
   const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
-  const chip = headStatusOf(todo.phase, streamStatus, shipping);
+  const chip = headStatusOf(todo, streamStatus, shipping);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
   const { live, teamId } = useLiveData();

@@ -42,7 +42,6 @@ import {
   isUsageLimitPayload,
   type OarStreamBadgeStatus,
   type OarStreamDisplayItem,
-  type OarWorkerChipStatus,
   type OarWorkerTerminalStatus,
   settleStreamToolItems,
   streamBadgeStatusOf,
@@ -286,7 +285,7 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
   onSummaryChange?: ((summary: StreamSummary | null) => void) | undefined;
   /** Lifecycle and error records feed the header status chip, never chat rows. */
-  onStreamStatus?: ((status: OarWorkerChipStatus | null) => void) | undefined;
+  onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
   /** The task's model picker (its override); null where the conversation belongs to no task. */
   model?: ModelControl | null | undefined;
   changes?:

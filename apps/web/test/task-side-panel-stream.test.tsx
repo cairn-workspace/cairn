@@ -336,6 +336,75 @@ describe('task side panel stream', () => {
     expect(captured.chipLabel).toBe('已停止');
   });
 
+  const OFFLINE: ReadonlyArray<readonly [TodoRecord['phase'], string | null, string]> = [
+    ['building', 'running', '等待执行机上线'],
+    ['queued', null, '等待执行机上线'],
+    ['building', 'limited', '额度用完'],
+  ];
+  test.each(OFFLINE)(
+    'a %s task waiting for its runner while its stream reads %s shows %s in the head',
+    async (phase, stream, label) => {
+      const item = todo({
+        phase,
+        latestBuildId: 's-offline',
+        oarSessionId: 's-offline',
+        waitingOn: { on: 'machine', retryAt: null, waitingFor: { machineId: 'm-mac', name: 'studio-mac' } },
+      });
+      const { host } = installPresenceDom();
+      captured.streamStatus = stream;
+      captured.chipLabel = undefined;
+      const root = createRoot(host as HTMLElement);
+      roots.push(root);
+      await act(async () => {
+        root.render(
+          providers(
+            createElement(TaskStreamView, {
+              todo: item,
+              onBack: () => {},
+              onClose: () => {},
+              toolbarSlot: null,
+            }),
+          ) as never,
+        );
+      });
+      captured.streamStatus = null;
+      expect(captured.chipLabel).toBe(label);
+    },
+  );
+
+  test('a running task whose runner went offline reads 等待执行机上线 in the head while its row waits for that runner', async () => {
+    const item = todo({
+      phase: 'building',
+      latestBuildId: 's-offline',
+      oarSessionId: 's-offline',
+      waitingOn: { on: 'machine', retryAt: null, waitingFor: { machineId: 'm-mac', name: 'studio-mac' } },
+    });
+    const { host } = installPresenceDom();
+    captured.streamStatus = 'running';
+    captured.chipLabel = undefined;
+    const root = createRoot(host as HTMLElement);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        providers(
+          createElement(TaskStreamView, {
+            todo: item,
+            onBack: () => {},
+            onClose: () => {},
+            toolbarSlot: null,
+          }),
+        ) as never,
+      );
+    });
+    captured.streamStatus = null;
+    expect(taskRowCopy({ todo: item, section: 'working' }).what).toEqual({
+      key: '等 {machine} 上线',
+      params: { machine: 'studio-mac' },
+    });
+    expect(captured.chipLabel).toBe('等待执行机上线');
+    expect(captured.chipTone).toBe('idle');
+  });
+
   const ENDED: ReadonlyArray<readonly [TodoRecord['phase'], string | null]> = (
     ['done', 'failed', 'stopped', 'closed'] as const
   ).flatMap((phase) =>
