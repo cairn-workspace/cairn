@@ -16,6 +16,8 @@ import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
   'GET /api/instance',
+  'GET /api/desktop-perf',
+  'POST /api/desktop-perf',
   'POST /api/teams',
   'POST /api/teams/{id}/skills/prune',
   'POST /api/teams/{id}/skills/reflexion',

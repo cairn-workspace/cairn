@@ -46,6 +46,29 @@
       ],
       "vitest": false
     },
+    "apps/native": {
+      "entry": [
+        "src/App.tsx!",
+        "scripts/**/*.mjs!"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}!",
+        "scripts/**/*.mjs!"
+      ],
+      "ignoreIssues": {
+        "src/slots.ts": ["exports"],
+        "src/theme/theme.ts": ["exports"],
+        "src/core/routes.ts": ["exports"],
+        "src/core/api.ts": ["exports"],
+        "src/shell/state.ts": ["exports"]
+      },
+      "ignore": [
+        "src/core/snapshot.ts",
+        "src/core/api.ts",
+        "src/core/invalidation.ts"
+      ],
+      "vitest": false
+    },
     "apps/tauri": {
       "entry": [
         "scripts/**/*.mjs!",

@@ -1,0 +1,44 @@
+{
+  "name": "Cairn",
+  "id": "com.xiechimon.cairn",
+  "version": "0.1.9000",
+  "build": 1,
+  "entry": "src/App.tsx",
+  "singleInstance": true,
+  "schemes": ["cairn"],
+  "window": {
+    "title": "Cairn",
+    "defaultSize": { "width": 1280, "height": 820 },
+    "minSize": { "width": 800, "height": 600 },
+    "titleBar": { "style": "hidden", "height": 44, "controlsOffset": { "x": 18, "y": 14 } },
+    "backdrop": "sidebar",
+    "transparent": true,
+    "restoreBounds": true,
+    "closeOnPress": false
+  },
+  "updater": {
+    "source": "runtime",
+    "publicKey": "RUNTIME_KEY_STAMPED_BY_PACKAGE_SCRIPT"
+  },
+  "capabilities": {
+    "windows": true,
+    "application": true,
+    "notifications": true,
+    "clipboard": true,
+    "homeDir": true,
+    "network": { "hosts": ["*"] },
+    "webview": { "hosts": [], "input": true, "runtimeOrigin": true },
+    "openUrl": { "schemes": ["https", "http", "mailto"] },
+    "fs": {
+      "read": ["${homeDir}/Library/Application Support/com.xiechimon.cairn"],
+      "write": ["${homeDir}/Library/Application Support/com.xiechimon.cairn"]
+    },
+    "process": {
+      "execute": ["/usr/bin/caffeinate"],
+      "env": ["CAIRN_NATIVE_GATE", "CAIRN_NATIVE_HOST", "CAIRN_NATIVE_ROUTE", "CAIRN_NATIVE_SCREEN", "CAIRN_NATIVE_TELEMETRY_URL", "CAIRN_NATIVE_UPDATE_URL"]
+    }
+  },
+  "macos": {
+    "infoPlist": { "LSMinimumSystemVersion": "14.0" }
+  }
+}

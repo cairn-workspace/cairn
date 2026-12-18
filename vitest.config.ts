@@ -12,6 +12,7 @@ const ALL_PROJECTS = [
   'apps/server',
   'apps/web',
   'apps/daemon',
+  'apps/native',
   'workers/*',
   'integration',
   'eval',
