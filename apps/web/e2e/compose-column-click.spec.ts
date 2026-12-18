@@ -42,7 +42,7 @@ test('a click on blank thread space puts focus back in the composer, at the care
   await page.keyboard.type('abc');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
-  await page.getByText(LAST_REPLY).click();
+  await page.keyboard.press('Tab');
   await expect(composer(page)).not.toBeFocused();
 
   const { x, y } = await blankPoint(page);
@@ -52,4 +52,27 @@ test('a click on blank thread space puts focus back in the composer, at the care
   expect(await caretOf(composer(page))).toBe(1);
   await page.keyboard.type('X');
   await expectDraft(composer(page)).toBe('aXbc');
+});
+
+test('a click on message text puts focus back in the composer, so typing goes there', async ({ page }) => {
+  await openThread(page);
+  await composer(page).click();
+  await page.keyboard.press('Tab');
+  await expect(composer(page)).not.toBeFocused();
+
+  await page.getByText(LAST_REPLY).click();
+
+  await expect(composer(page)).toBeFocused();
+  await page.keyboard.type('X');
+  await expectDraft(composer(page)).toBe('X');
+});
+
+test('a double click on a reply still selects a word there', async ({ page }) => {
+  await openThread(page);
+  await page.getByText(LAST_REPLY).dblclick();
+
+  const selected = await page.evaluate(() => String(document.getSelection()));
+  expect(selected.length).toBeGreaterThan(0);
+  expect(LAST_REPLY).toContain(selected);
+  await expectDraft(composer(page)).toBe('');
 });

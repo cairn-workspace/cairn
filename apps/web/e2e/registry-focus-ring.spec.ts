@@ -95,24 +95,22 @@ function expectFieldRing(info: FocusInfo) {
   expect(info.boxShadow).toContain('0px 0px 0px 2px');
 }
 
-async function messageTextPoint(chatBody: Locator): Promise<{ x: number; y: number }> {
-  const point = await chatBody.evaluate((body) => {
-    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      const owner = node.parentElement;
-      if (owner === null || node.textContent?.trim() === '') continue;
-      if (owner.closest('a, button, [role="button"], [contenteditable], pre, code') !== null) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const rect = range.getClientRects()[0];
-      if (rect === undefined || rect.width < 8) continue;
-      const x = rect.left + Math.min(rect.width / 2, 24);
-      const y = rect.top + rect.height / 2;
-      if (document.elementFromPoint(x, y) === owner) return { x, y };
+async function sidebarBlankPoint(page: Page): Promise<{ x: number; y: number }> {
+  const point = await page.locator('.board-sidebar').evaluate((aside) => {
+    const box = aside.getBoundingClientRect();
+    const blank = (el: Element | null) =>
+      el !== null &&
+      aside.contains(el) &&
+      el.closest('a, button, input, [role="button"], [role="link"], [tabindex]') === null &&
+      getComputedStyle(el).cursor !== 'pointer' &&
+      ![...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+    for (let y = box.bottom - 80; y > box.top + 24; y -= 8) {
+      const x = box.left + box.width / 2;
+      if (blank(document.elementFromPoint(x, y))) return { x, y };
     }
     return null;
   });
-  if (point === null) throw new Error('no message text in the thread');
+  if (point === null) throw new Error('no blank space in the sidebar');
   return point;
 }
 
@@ -285,9 +283,8 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
       '0px 0px 0px 3px',
     );
 
-    const chatBody = page.getByTestId('chief-body');
-    const text = await messageTextPoint(chatBody);
-    await page.mouse.click(text.x, text.y);
+    const outside = await sidebarBlankPoint(page);
+    await page.mouse.click(outside.x, outside.y);
     await settleTransitions(page);
     await expect(input).not.toBeFocused();
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
@@ -306,7 +303,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await settleTransitions(page);
     expect(await surface.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(restingShadow);
     expect(await plus.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
-    await page.mouse.click(text.x, text.y);
+    await page.mouse.click(outside.x, outside.y);
     await settleTransitions(page);
 
     await page.keyboard.press('x');
