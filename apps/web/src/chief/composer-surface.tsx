@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -39,6 +40,7 @@ import { PlainEditor } from '../overlay/plain-editor.js';
 import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
+import { usePillHoverGlide } from './use-pill-hover-glide.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -159,6 +161,7 @@ export const ComposerSurface = memo(function ComposerSurface({
   const chiefQ = useChief(teamId, live && thread, threadId);
   const historyQ = useComposerHistory(teamId, live && editable);
   const [breakdown, setBreakdown] = useState<OarContextBreakdown | null>(null);
+  const [meterOpen, setMeterOpen] = useState(false);
   const handleLoadBreakdown = useCallback(() => {
     if (!live || !thread || !threadId || !teamId) return;
     void fetchChiefContextBreakdown({ teamId, threadId }).then(
@@ -246,6 +249,13 @@ export const ComposerSurface = memo(function ComposerSurface({
     narrow ? undefined : { pill: true },
   );
   const showMeter = !live || contextPercent != null || contextLoading || running;
+  useEffect(() => {
+    if (narrow || !active || !showMeter) setMeterOpen(false);
+  }, [narrow, active, showMeter]);
+  const pillGlide = usePillHoverGlide(
+    modelParts.open ? 'model' : meterOpen ? 'meter' : null,
+    active,
+  );
   const showPlus = composerPlusVisible({
     editable,
     hasAttachment: onAttachment != null || attachBlocked !== undefined,
@@ -426,12 +436,32 @@ export const ComposerSurface = memo(function ComposerSurface({
           {trailing}
           {!narrow && (modelParts.chip !== null || showMeter) && (
             <div
+              ref={pillGlide.trackRef}
+              data-slot="composer-status-pill"
               data-testid="composer-status-pill"
-              className="inline-flex h-7 min-w-0 max-w-full shrink items-center rounded-full border border-border bg-(--tonal) p-0.5"
+              data-engaged={pillGlide.engaged ? 'true' : undefined}
+              data-open={pillGlide.isOpen ? 'true' : undefined}
+              {...pillGlide.bind}
+              className="relative inline-flex h-7 min-w-0 max-w-full shrink items-center gap-0.5 rounded-full p-0.5"
             >
+              <span
+                aria-hidden="true"
+                data-slot="composer-pill-indicator"
+                data-visible={pillGlide.indicator.visible ? 'true' : 'false'}
+                data-glide={pillGlide.indicator.glide ? 'true' : 'false'}
+                style={{
+                  width: `${pillGlide.indicator.width}px`,
+                  height: `${pillGlide.indicator.height}px`,
+                  transform: `translate3d(${pillGlide.indicator.left}px, ${pillGlide.indicator.top}px, 0)`,
+                }}
+              />
               {modelParts.chip}
               {modelParts.chip !== null && showMeter && (
-                <span aria-hidden="true" className="h-3.5 w-px flex-none bg-border" />
+                <span
+                  aria-hidden="true"
+                  data-slot="composer-pill-divider"
+                  className="relative z-1 h-3 w-px flex-none rounded-full bg-border"
+                />
               )}
               {showMeter && (
                 <ContextMeterRing
@@ -440,6 +470,7 @@ export const ComposerSurface = memo(function ComposerSurface({
                   running={running}
                   loading={contextLoading}
                   breakdown={breakdown}
+                  onPopoverOpenChange={setMeterOpen}
                   onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
                 />
               )}
