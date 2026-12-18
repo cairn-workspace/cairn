@@ -1,6 +1,7 @@
 mod awake;
 mod host;
 mod host_switch;
+mod icon_cache;
 mod locale;
 mod mdns;
 mod menu;

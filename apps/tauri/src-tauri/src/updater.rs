@@ -282,15 +282,16 @@ fn clear_quarantine_xattr(bundle_path: &Path) {
 fn clear_quarantine_xattr(_bundle_path: &Path) {}
 
 #[cfg(target_os = "macos")]
-fn clear_current_bundle_quarantine() {
+fn finalize_installed_bundle(app: &AppHandle) {
     if let Ok(exe_path) = std::env::current_exe() {
         let bundle = bundle_root_or_parent(&exe_path);
         clear_quarantine_xattr(&bundle);
+        crate::icon_cache::sync_bundle_after_update(app, &bundle);
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn clear_current_bundle_quarantine() {}
+fn finalize_installed_bundle(_app: &AppHandle) {}
 
 fn ensure_bundle_updatable(app: &AppHandle) -> bool {
     let access = check_current_bundle_access();
@@ -665,9 +666,10 @@ async fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
     // Yield an async paint tick so the WebView renders "正在安装…" before blocking disk/bundle I/O starts.
     tokio::time::sleep(Duration::from_millis(80)).await;
 
+    let install_app = app.clone();
     let install_result = tokio::task::spawn_blocking(move || {
         pending.update.install(&pending.bytes).map_err(|e| e.to_string())?;
-        clear_current_bundle_quarantine();
+        finalize_installed_bundle(&install_app);
         Ok::<(), String>(())
     })
     .await
@@ -724,7 +726,7 @@ pub fn install_pending_on_quit(app: &AppHandle) {
         );
         st.installing.store(false, Ordering::SeqCst);
     } else {
-        clear_current_bundle_quarantine();
+        finalize_installed_bundle(app);
     }
 }
 
