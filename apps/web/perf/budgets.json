@@ -11,6 +11,8 @@
     "scroll.loafMaxMs": 400,
     "scroll.framesOver50": 8,
     "scroll.cls": 30,
+    "regrow.gapPx": 45,
+    "regrow.floorPx": 0,
     "coldOpen.gapPx": 45,
     "coldOpen.fromBottomPx": 4,
     "idleCpu.settled.treePercent": 8,

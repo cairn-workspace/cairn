@@ -262,6 +262,39 @@ test('open a long conversation cold: no blank band above the composer, pinned to
   });
 });
 
+test('content that grows and shrinks again leaves no height floor and no blank band', async () => {
+  const history = longHistory(400);
+  await best(async () => {
+    let gap = 0;
+    let floor = 0;
+    for (let i = 0; i < 3; i++) {
+      const p = await page();
+      await openChat(p, { rows: history.rows, todos: history.todos });
+      await p.goto('/app');
+      await expect(p.getByTestId('chief-msg').first()).toBeVisible();
+      await p.waitForTimeout(1500);
+      await p.setViewportSize({ width: 1280, height: 420 });
+      await p.waitForTimeout(400);
+      await p.setViewportSize({ width: 1280, height: 732 });
+      await p.waitForTimeout(2000);
+      const m = await p.evaluate(() => {
+        const composer = document.querySelector('[data-testid="chief-composer-block"]') as HTMLElement;
+        const rows = [...document.querySelectorAll('[data-testid="chief-virtual-rows"] [data-testid="chief-msg"]')];
+        const last = rows.at(-1) as HTMLElement;
+        const sc = document.querySelector('[data-virtuoso-scroller]') as HTMLElement | null;
+        return {
+          gap: composer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+          floor: Number.parseFloat(sc?.style.minHeight || '0') - Number.parseFloat(sc?.style.height || '0'),
+        };
+      });
+      gap = Math.max(gap, m.gap);
+      floor = Math.max(floor, m.floor);
+      await p.context().close();
+    }
+    return { 'regrow.gapPx': gap, 'regrow.floorPx': Math.max(0, floor) };
+  });
+});
+
 test('idle CPU while waiting for a reply', async () => {
   const fixture = loadFixture<Fixture>('long-reply');
   await best(async () => {
