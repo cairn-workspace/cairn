@@ -32,7 +32,7 @@ import {
   materializeCommitTree,
   overlayCommitFiles,
 } from '../harness/snapshot.js';
-import { ASSIGNED_MODELS, taskCalls } from './classify.js';
+import { ASSIGNED_MODELS, TrialIncomplete, taskCalls } from './classify.js';
 import {
   askCoordinator,
   attachDaemon,
@@ -40,8 +40,10 @@ import {
   failedTurnCount,
   HarnessInfraError,
   isEntryPoint,
+  lastStreamActivity,
   openStack,
   priceCalls,
+  progress,
   redact,
   sessionEvidence,
   type TappedProviderCall,
@@ -774,11 +776,18 @@ const TERMINAL_OR_IDLE_WORKER = /^(completed|closed|done|succeeded|warm_idle|dis
 const SHIP_TIMEOUT_MS = 3 * 60_000;
 const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 
+/** A worker that has written nothing but lifecycle notes for this long is stuck, not slow. */
+export const WORKER_SILENCE_LIMIT_MS = 5 * 60_000;
+const SETTLE_HEARTBEAT_MS = 30_000;
+
 export interface CodeTaskSettleTarget {
   idle: () => Promise<void>;
   workers: () => ReadonlyArray<{ id: string; status: string }>;
   hasPendingCoordinatorInput: () => boolean;
   hasInflightWorkerFollowup: () => boolean;
+  /** Milliseconds since the worker last produced output, or null when it has produced none. */
+  workerSilentMs: (workerId: string) => number | null;
+  report: (line: string) => void;
 }
 
 export async function settleCodeTaskWorkersAndCoordinator(
@@ -787,9 +796,20 @@ export async function settleCodeTaskWorkersAndCoordinator(
   pollMs = 250,
 ): Promise<void> {
   let quiet = 0;
+  let lastHeartbeat = 0;
+  const seenStatus = new Map<string, string>();
+  const describe = (w: { id: string; status: string }) => {
+    const silent = target.workerSilentMs(w.id);
+    return `worker ${w.id} ${w.status}, ${silent === null ? 'no output yet' : `last output ${Math.round(silent / 1000)}s ago`}`;
+  };
   while (Date.now() < deadlineMs && quiet < 2) {
     await target.idle();
     const workers = target.workers();
+    for (const w of workers)
+      if (seenStatus.get(w.id) !== w.status) {
+        seenStatus.set(w.id, w.status);
+        target.report(describe(w));
+      }
     if (
       workers.length === 0 &&
       !target.hasPendingCoordinatorInput() &&
@@ -797,9 +817,20 @@ export async function settleCodeTaskWorkersAndCoordinator(
     ) {
       return;
     }
-    const unsettledWorker = workers.some((w) => !TERMINAL_OR_IDLE_WORKER.test(w.status));
+    const running = workers.filter((w) => !TERMINAL_OR_IDLE_WORKER.test(w.status));
+    for (const w of running) {
+      const silent = target.workerSilentMs(w.id);
+      if (silent !== null && silent > WORKER_SILENCE_LIMIT_MS)
+        throw new TrialIncomplete(
+          `${describe(w)}: no model or tool output for more than ${WORKER_SILENCE_LIMIT_MS} ms`,
+        );
+    }
+    if (Date.now() - lastHeartbeat >= SETTLE_HEARTBEAT_MS) {
+      lastHeartbeat = Date.now();
+      target.report(`waiting: ${running.map(describe).join('; ') || 'for the Coordinator'}`);
+    }
     if (
-      unsettledWorker ||
+      running.length > 0 ||
       target.hasPendingCoordinatorInput() ||
       target.hasInflightWorkerFollowup()
     ) {
@@ -810,6 +841,11 @@ export async function settleCodeTaskWorkersAndCoordinator(
       if (quiet < 2) await sleep(pollMs);
     }
   }
+  const unsettled = target.workers().filter((w) => !TERMINAL_OR_IDLE_WORKER.test(w.status));
+  if (quiet < 2 && unsettled.length > 0)
+    throw new TrialIncomplete(
+      `the wall cap passed while ${unsettled.map(describe).join('; ')} was still working`,
+    );
   await target.idle();
 }
 
@@ -819,12 +855,16 @@ export async function runCodeTaskTrial(
   repoRoot = resolve(import.meta.dirname, '../..'),
   toolsHome = join(homedir(), '.cairn'),
 ): Promise<CodeTaskTrial> {
+  progress('code-task', `case ${c.id}: opening the isolated stack`);
   const stack = await openStack({ apiKey });
+  progress('code-task', 'stack open, preparing the project repository');
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
   try {
     const projectDir = join(stack.homeDir, 'projects', PROJECT_NAME);
     const baseline = prepareProjectRepo(repoRoot, c, projectDir);
+    progress('code-task', 'repository ready, attaching the runner');
     daemon = await attachDaemon(stack, { toolsHome });
+    progress('code-task', `runner ${daemon.machineId} online, creating the project`);
     const createdProject = await req(stack.s.app, 'POST', '/api/projects', {
       name: PROJECT_NAME,
       repoKind: 'local',
@@ -842,12 +882,17 @@ export async function runCodeTaskTrial(
     if (!projectRow) throw new Error(`project ${PROJECT_NAME} missing after create`);
 
     const startedAt = Date.now();
+    progress('code-task', 'asking the Coordinator');
     const reply = await withinMs(
       'the code-task Coordinator turn',
       askCoordinator(stack, c.request, { projectId: projectRow.id }),
       WALL_CAP_MS,
     );
 
+    progress(
+      'code-task',
+      `Coordinator turn finished (${reply.texts.length} repl${reply.texts.length === 1 ? 'y' : 'ies'})`,
+    );
     const workersOf = () =>
       stack.s.db
         .select()
@@ -875,12 +920,18 @@ export async function runCodeTaskTrial(
               .from(oarSessionFollowup)
               .where(inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']))
               .get() !== undefined,
+          workerSilentMs: (workerId) => {
+            const last = lastStreamActivity(join(stack.s.homeDir, 'streams'), workerId);
+            return last === null ? null : Date.now() - last.at;
+          },
+          report: (line) => progress('code-task', line),
         },
         deadline,
       ),
       Math.max(30_000, deadline - Date.now()),
     );
 
+    progress('code-task', 'workers settled, collecting the result');
     const workers = workersOf();
     const primaryWorker = workers.at(-1) ?? null;
     const store = oarStreamStoreOf(stack.s.ctx);
@@ -897,6 +948,7 @@ export async function runCodeTaskTrial(
       receipt !== null &&
       ((receipt.ahead ?? 0) > 0 || Boolean(receipt.headSha))
     ) {
+      progress('code-task', `shipping worker ${primaryWorker.id}`);
       const shipRes = await req(
         stack.s.app,
         'POST',
@@ -918,6 +970,12 @@ export async function runCodeTaskTrial(
           }
           await sleep(500);
         }
+        progress(
+          'code-task',
+          shipOutcome === null
+            ? `ship of worker ${primaryWorker.id} still pending after ${SHIP_TIMEOUT_MS} ms`
+            : `ship finished: ${String(shipOutcome.state)}`,
+        );
       } else {
         shipOutcome = { status: shipRes.status, body: (await shipRes.text()).slice(0, 300) };
       }
@@ -980,6 +1038,7 @@ export async function runCodeTaskTrial(
     };
 
     let evaluated: EvaluatedCodeBranch | null = null;
+    progress('code-task', `grading ${landedPaths.length} changed path(s) against the hidden tests`);
     if (evalRef !== null && landedPaths.length > 0) {
       const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
       try {

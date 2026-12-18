@@ -1,10 +1,14 @@
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -699,31 +703,49 @@ function hideSelfUseEnv(): () => void {
 }
 
 /** Runs every teardown step even if earlier steps throw; rethrows the error or an AggregateError. */
-async function runTeardown(steps: ReadonlyArray<() => unknown>): Promise<void> {
+export const TEARDOWN_STEP_MS = 30_000;
+
+export type TeardownStep = readonly [name: string, run: () => unknown];
+
+/**
+ * Runs every step in order. A step that outlasts `stepMs` is abandoned with a progress line that
+ * names it, so a stuck teardown can never hold the verdict back in silence.
+ */
+export async function runTeardownSteps(
+  steps: ReadonlyArray<TeardownStep>,
+  stepMs = TEARDOWN_STEP_MS,
+): Promise<unknown[]> {
   const errors: unknown[] = [];
-  for (const step of steps) {
+  for (const [name, run] of steps) {
+    let timer: NodeJS.Timeout | undefined;
+    const abandoned = Symbol('abandoned');
+    const limit = new Promise<typeof abandoned>((done) => {
+      timer = setTimeout(() => done(abandoned), stepMs);
+    });
     try {
-      await step();
+      const outcome = await Promise.race([Promise.resolve().then(run), limit]);
+      if (outcome === abandoned)
+        progress('teardown', `${name} still running after ${stepMs} ms, abandoned`);
     } catch (error) {
       errors.push(error);
+    } finally {
+      clearTimeout(timer);
     }
   }
+  return errors;
+}
+
+async function runTeardown(steps: ReadonlyArray<TeardownStep>): Promise<void> {
+  const errors = await runTeardownSteps(steps);
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, 'teardown failed');
 }
 
 async function runTeardownAndRethrow(
   primary: unknown,
-  steps: ReadonlyArray<() => unknown>,
+  steps: ReadonlyArray<TeardownStep>,
 ): Promise<never> {
-  const errors: unknown[] = [primary];
-  for (const step of steps) {
-    try {
-      await step();
-    } catch (error) {
-      errors.push(error);
-    }
-  }
+  const errors = [primary, ...(await runTeardownSteps(steps))];
   if (errors.length === 1) throw errors[0];
   throw new AggregateError(errors, 'failed with teardown errors');
 }
@@ -819,29 +841,29 @@ export async function openStack(
       ...opened,
       close: async () => {
         await runTeardown([
-          () => setCoordinatorWake(() => {}),
-          () => opened.coordinator.close(),
-          () => opened.tap.close(),
-          () => opened.clock.restore(),
-          () => opened.shellClock.restore(),
-          () => restoreHome(),
-          () => restoreSelfUseEnv(),
-          () => opened.s.dispose(),
-          () => rmSync(homeDir, { recursive: true, force: true }),
+          ['coordinator wake', () => setCoordinatorWake(() => {})],
+          ['coordinator close', () => opened.coordinator.close()],
+          ['provider tap close', () => opened.tap.close()],
+          ['virtual clock restore', () => opened.clock.restore()],
+          ['shell clock restore', () => opened.shellClock.restore()],
+          ['home restore', () => restoreHome()],
+          ['env restore', () => restoreSelfUseEnv()],
+          ['server dispose', () => opened.s.dispose()],
+          ['stack directory removal', () => rmSync(homeDir, { recursive: true, force: true })],
         ]);
       },
     };
   } catch (error) {
     return await runTeardownAndRethrow(error, [
-      () => setCoordinatorWake(() => {}),
-      () => coordinator?.close(),
-      () => tap?.close(),
-      () => clock.restore(),
-      () => shellClock.restore(),
-      () => restoreHome(),
-      () => restoreSelfUseEnv(),
-      () => s?.dispose(),
-      () => rmSync(homeDir, { recursive: true, force: true }),
+      ['coordinator wake', () => setCoordinatorWake(() => {})],
+      ['coordinator close', () => coordinator?.close()],
+      ['provider tap close', () => tap?.close()],
+      ['virtual clock restore', () => clock.restore()],
+      ['shell clock restore', () => shellClock.restore()],
+      ['home restore', () => restoreHome()],
+      ['env restore', () => restoreSelfUseEnv()],
+      ['server dispose', () => s?.dispose()],
+      ['stack directory removal', () => rmSync(homeDir, { recursive: true, force: true })],
     ]);
   }
 }
@@ -970,6 +992,51 @@ export function sessionEvidence(
     .from(session)
     .all()
     .map((row) => ({ id: row.id, kind: row.kind, status: row.status }));
+}
+
+const PROCESS_START_MS = performance.now();
+
+/** One stderr line per trial phase, so a long run is never silent: `[self-use +12.3s] phase: detail`. */
+export function progress(phase: string, detail = ''): void {
+  const seconds = ((performance.now() - PROCESS_START_MS) / 1000).toFixed(1);
+  process.stderr.write(`[self-use +${seconds}s] ${phase}${detail === '' ? '' : `: ${detail}`}\n`);
+}
+
+const STREAM_TAIL_BYTES = 256 * 1024;
+
+/**
+ * When the session last produced output other than its own lifecycle notes (a `session_stalled`
+ * note must not count as the session being alive), read from the tail of its OAR stream file.
+ */
+export function lastStreamActivity(
+  streamsDir: string,
+  sessionId: string,
+): { at: number; kind: string } | null {
+  const file = join(streamsDir, `${sessionId}.jsonl`);
+  if (!existsSync(file)) return null;
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size;
+    const length = Math.min(size, STREAM_TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    const lines = buffer.toString('utf8').split('\n');
+    if (size > length) lines.shift();
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      try {
+        const record = JSON.parse(lines[i] as string) as { at?: unknown; kind?: unknown };
+        if (
+          typeof record.at === 'number' &&
+          typeof record.kind === 'string' &&
+          record.kind !== 'lifecycle'
+        )
+          return { at: record.at, kind: record.kind };
+      } catch {}
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Rejects with TrialIncomplete when `work` outlasts `ms`: a wall cap is not evidence about the product. */
@@ -1291,10 +1358,10 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       daemonLog: readLog,
       close: async () => {
         await runTeardown([
-          () => attached.dispose(),
-          () => stop.abort(),
-          () => stopServer(),
-          () => restoreBrowserEnv(),
+          ['runner dispose', () => attached.dispose()],
+          ['runner abort', () => stop.abort()],
+          ['runner http close', () => stopServer()],
+          ['browser env restore', () => restoreBrowserEnv()],
         ]);
       },
     };

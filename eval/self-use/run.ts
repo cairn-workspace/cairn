@@ -10,6 +10,7 @@ import {
   HarnessRefusal,
   isEntryPoint,
   outcomeOfReport,
+  progress,
   readCredential,
   redact,
   reportOf,
@@ -367,6 +368,7 @@ export async function executeRun(
   const commit = deps.commit ?? currentRepoCommit();
   const runners = new Map<ScenarioName, ScenarioRunner>();
   for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
+  progress('run', 'canary: one-token call to each assigned model');
   const canary =
     deps.canary === undefined
       ? await runCanary({ probe: canaryProbeForRun(deps.apiKey) }, startedAt)
@@ -396,10 +398,15 @@ export async function executeRun(
       }
     }
     const runner = runners.get(name) as ScenarioRunner;
+    progress('run', `scenario ${name}: ${plan.repetitions} repetition(s)`);
     let recordedCaseId: string | undefined;
     const run: ScenarioRun = await runScenarioTrials(
       async () => {
         const report = await runner(deps.apiKey);
+        progress(
+          'run',
+          `scenario ${name}: trial finished, failed checks [${report.failedChecks.join(', ')}]`,
+        );
         if (typeof report.evidence.case === 'string' && report.evidence.case.length > 0) {
           recordedCaseId = report.evidence.case;
         }
@@ -407,6 +414,12 @@ export async function executeRun(
         return outcomeOfReport(report);
       },
       { repetitions: plan.repetitions, required: plan.required },
+    );
+    progress(
+      'run',
+      `scenario ${name}: ${run.verdict} (${run.repetitions
+        .flatMap((rep) => rep.attempts.map((attempt) => attempt.reason))
+        .join(' | ')})`,
     );
     const costUsd = run.repetitions.reduce(
       (sum, rep) => sum + rep.attempts.reduce((inner, a) => inner + a.costUsd, 0),

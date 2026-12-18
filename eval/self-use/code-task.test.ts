@@ -746,6 +746,8 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
           workers: () => ReadonlyArray<{ id: string; status: string }>;
           hasPendingCoordinatorInput: () => boolean;
           hasInflightWorkerFollowup: () => boolean;
+          workerSilentMs: (workerId: string) => number | null;
+          report: (line: string) => void;
         },
         deadlineMs: number,
         pollMs?: number,
@@ -770,6 +772,8 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
           workers: () => [{ id: 'w1', status: workerStatus }],
           hasPendingCoordinatorInput: () => false,
           hasInflightWorkerFollowup: () => followupInflight,
+          workerSilentMs: () => 0,
+          report: () => {},
         },
         Date.now() + 5_000,
         5,
