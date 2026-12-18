@@ -249,7 +249,12 @@ export function CommitInput({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
   const commit = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      return;
+    }
     if (draft === null) return;
     const next = draft.trim();
     if (next === '' || next === value) {
@@ -277,17 +282,25 @@ export function CommitInput({
         aria-invalid={error !== null || undefined}
         className={cn(FORM_CONTROL_CLS, 'w-full sm:w-64', className)}
         value={draft ?? value}
+        onFocus={() => {
+          cancelledRef.current = false;
+        }}
         onChange={(event) => {
+          cancelledRef.current = false;
           setDraft(event.target.value);
           if (error !== null) setError(null);
         }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (isImeComposing(event)) return;
-          if (event.key === 'Enter') commit();
+          if (event.key === 'Enter') {
+            cancelledRef.current = false;
+            commit();
+          }
           if (event.key === 'Escape' && (draft !== null || error !== null)) {
             event.preventDefault();
             event.stopPropagation();
+            cancelledRef.current = true;
             setDraft(null);
             setError(null);
           }
