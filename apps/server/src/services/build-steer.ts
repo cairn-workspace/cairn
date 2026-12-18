@@ -147,8 +147,9 @@ async function relayLiveOarSteer(
         externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
       );
       const grantsHumanAttachments = messageRow.origin === 'user';
+      const grantText = continuationOptions.answer?.grantText ?? body.content;
       if (grantsHumanAttachments)
-        addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, body.content);
+        addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, grantText);
       const startsNextTurn =
         continuationOptions.afterTurn === true ||
         task.phase === 'stopped' ||
@@ -187,7 +188,7 @@ async function relayLiveOarSteer(
       drainFollowup = {
         sessionId: sessionRow.id,
         reopenTodo: liveInput,
-        ...(grantsHumanAttachments ? { grantText: body.content } : {}),
+        ...(grantsHumanAttachments ? { grantText } : {}),
       };
       if (!liveInput) {
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
@@ -456,10 +457,11 @@ export async function sendBuildSteer(
       completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
       continuationOptions.beforeCommit?.();
       if (todoRow) {
+        const grantText = continuationOptions.answer?.grantText ?? body.content;
         const grantsHumanAttachments =
           !continuationOptions.schedule && messageRow.origin === 'user';
         if (grantsHumanAttachments)
-          addUserMessageAttachmentGrants(fencedDeps.db, todoRow.id, todoRow.teamId, body.content);
+          addUserMessageAttachmentGrants(fencedDeps.db, todoRow.id, todoRow.teamId, grantText);
         fencedDeps.db
           .update(build)
           .set({
@@ -537,7 +539,7 @@ export async function sendBuildSteer(
           ...(grantsHumanAttachments
             ? {
                 grantAttachmentTexts: [
-                  body.content,
+                  grantText,
                   ...(typeof todoRow.spec === 'string' ? [todoRow.spec] : []),
                 ],
               }

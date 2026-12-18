@@ -1,4 +1,5 @@
 import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
@@ -11,8 +12,11 @@ import { stripHtmlTags } from './strip-html-tags.js';
 
 function page(children: ReactNode, locale: 'zh' | 'en' = 'zh'): string {
   return renderToStaticMarkup(
-    createElement(MemoryRouter, {
-      children: createElement(I18nProvider, { initialLocale: locale, children }),
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(MemoryRouter, {
+        children: createElement(I18nProvider, { initialLocale: locale, children }),
+      }),
     }),
   );
 }
@@ -40,12 +44,16 @@ function ask(over: Partial<ChiefQuestionItem['questions'][number]> = {}): ChiefQ
   };
 }
 
-const card = (item: ChiefQuestionItem) =>
+const card = (
+  item: ChiefQuestionItem,
+  extra: Partial<Parameters<typeof QuestionCard>[0]> = {},
+) =>
   page(
     createElement(QuestionCard, {
       item,
       onAnswer: () => {},
       onCancel: () => {},
+      ...extra,
     }),
   );
 
@@ -102,6 +110,30 @@ describe('a question card in the conversation', () => {
     expect(firstOptIdx).toBeGreaterThan(-1);
     expect(secondOptIdx).toBeGreaterThan(-1);
     expect(text(html.slice(firstOptStart, firstOptEnd))).toBe('不发');
+  });
+
+  test('renders image upload button and hidden image file input when onAttach is provided, never on approval cards', () => {
+    const withAttach = card(ask(), { onAttach: async () => [] });
+    expect(withAttach).toContain('data-testid="chief-question-attach"');
+    expect(withAttach).toContain('data-testid="chief-question-file-input"');
+
+    const approval: ChiefQuestionItem = {
+      kind: 'question',
+      id: 'approval-email-2',
+      requestId: 'approval-email-2',
+      status: 'pending',
+      questions: [
+        {
+          header: '审批',
+          question: '对外发送：mail.send\n收件人：lena@example.com\n正文：你好',
+          options: [{ label: '发送' }, { label: '不发' }],
+        },
+      ],
+      answers: null,
+    };
+    const approvalHtml = card(approval, { onAttach: async () => [] });
+    expect(approvalHtml).not.toContain('chief-question-attach');
+    expect(approvalHtml).not.toContain('chief-question-file-input');
   });
 });
 
@@ -192,5 +224,28 @@ describe('an answered question leaves one receipt', () => {
     );
     expect(text(explicitSkip)).toContain('已跳过');
     expect(text(explicitSkip)).not.toContain('因新消息关闭');
+  });
+
+  test('an image-only answered question renders an owner receipt with attachments instead of 已跳过', () => {
+    const html = page(
+      createElement(QuestionReceipt, {
+        item: {
+          ...ask(),
+          status: 'answered',
+          answers: [
+            {
+              header: 'Order',
+              choices: [],
+              attachments: ['![board.png](attachment:t1/board1.png)'],
+            },
+          ],
+        },
+      }),
+    );
+    expect(text(html)).toContain('Order');
+    expect(text(html)).not.toContain('已跳过');
+    expect(html).toContain('data-variant="answer"');
+    expect(html).toContain('data-testid="question-receipt-attachments"');
+    expect(html).toContain('board.png');
   });
 });

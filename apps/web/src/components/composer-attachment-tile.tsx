@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { Play, X } from 'lucide-react';
+import { CircleAlert, Play, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useI18n } from '../i18n/provider.js';
 import { splitFileExt } from '../lib/truncate-middle.js';
@@ -20,6 +20,7 @@ export interface ComposerAttachmentTileProps {
   onPreview?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
   interactive?: boolean;
+  compact?: boolean;
   testId?: string | undefined;
 }
 
@@ -43,6 +44,7 @@ export function ComposerAttachmentTile({
   onPreview,
   onRemove,
   interactive = false,
+  compact = false,
   testId,
 }: ComposerAttachmentTileProps) {
   const { t } = useI18n();
@@ -115,13 +117,28 @@ export function ComposerAttachmentTile({
       data-slot="attachment-tile"
       title={hasTrigger ? undefined : name}
       className={cn(
-        'group/tile relative size-30.5 flex-none rounded-(--radius-tile) bg-background',
+        'group/tile relative flex-none rounded-(--radius-tile) bg-background',
+        compact ? 'size-16 aspect-square' : 'size-30.5',
         uploading && 'animate-pulse bg-(--surface-tertiary) motion-reduce:animate-none',
         interactive && !uploading && 'hover:bg-(--surface-tertiary)',
       )}
     >
       {media !== null ? (
         (trigger(MEDIA_TRIGGER_CLS, media) ?? media)
+      ) : compact ? (
+        <div className="flex size-full min-w-0 flex-col items-center justify-center p-1.5">
+          {failed ? (
+            <span
+              title={errorReason ?? t('上传失败')}
+              className="flex size-7 items-center justify-center rounded-full bg-(--danger-soft) text-destructive"
+            >
+              <CircleAlert aria-hidden className="size-4" strokeWidth={1.75} />
+              <span className="sr-only">{errorReason ?? t('上传失败')}</span>
+            </span>
+          ) : (
+            <FileGlyph name={name} />
+          )}
+        </div>
       ) : (
         <div className="flex size-full min-w-0 flex-col">
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2.5 pt-2.5">
@@ -165,13 +182,23 @@ export function ComposerAttachmentTile({
         </div>
       )}
       {uploading && <span className="sr-only">{t('上传中')}</span>}
-      {failed && imageSrc !== undefined && (
-        <span
-          className={`${PILL_CLS} absolute bottom-2.5 left-2.5 bg-(--danger-soft) text-destructive`}
-        >
-          {errorReason ?? t('上传失败')}
-        </span>
-      )}
+      {failed &&
+        imageSrc !== undefined &&
+        (compact ? (
+          <span
+            title={errorReason ?? t('上传失败')}
+            className="absolute bottom-1 left-1 flex size-5 items-center justify-center rounded-full bg-(--danger-soft) text-destructive"
+          >
+            <CircleAlert aria-hidden className="size-3.5" strokeWidth={1.75} />
+            <span className="sr-only">{errorReason ?? t('上传失败')}</span>
+          </span>
+        ) : (
+          <span
+            className={`${PILL_CLS} absolute bottom-2.5 left-2.5 bg-(--danger-soft) text-destructive`}
+          >
+            {errorReason ?? t('上传失败')}
+          </span>
+        ))}
       <span
         aria-hidden="true"
         className={cn(
@@ -192,7 +219,10 @@ export function ComposerAttachmentTile({
               variant="ghost"
               size="icon-xs"
               data-slot="attachment-remove"
-              className="absolute -top-2 -right-2 z-20 size-5 rounded-full bg-background text-content-secondary opacity-0 ring-1 ring-border hover:bg-background hover:text-foreground focus-visible:opacity-100 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100 dark:hover:bg-background [&_svg:not([class*='size-'])]:size-2.5"
+              className={cn(
+                'absolute z-20 size-5 rounded-full bg-background text-content-secondary opacity-0 ring-1 ring-border hover:bg-background hover:text-foreground focus-visible:opacity-100 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100 dark:hover:bg-background [&_svg:not([class*="size-"])]:size-2.5',
+                compact ? '-top-1.5 -right-1.5' : '-top-2 -right-2',
+              )}
               onClick={onRemove}
             />
           }

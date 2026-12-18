@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   applyQuestionPick,
+  draftAttachmentsOf,
   emptyQuestionDrafts,
   questionActionThread,
+  questionDraftComplete,
   questionDraftKey,
   questionDraftStore,
   questionSubmitStore,
+  withDraftAttachments,
 } from '../src/chief/question-drafts.js';
 import { originChiefQuestions } from '../src/chief/question-origin.js';
 
@@ -122,6 +125,24 @@ describe('Coordinator question drafts stay on their own request', () => {
     questionDraftStore.clear(first);
     expect(questionDraftStore.get(first)).toBeUndefined();
     expect(questionDraftStore.get(second)?.step).toBe(0);
+  });
+
+  test('image attachments count as complete for both choice and text questions and survive option picks', () => {
+    const imgToken = '![shot.png](attachment:t1/att-1.png)';
+    const initial = emptyQuestionDrafts(questions);
+    const choiceWithImg = withDraftAttachments(initial[0]!, [imgToken]);
+    expect(draftAttachmentsOf(choiceWithImg)).toEqual([imgToken]);
+    expect(questionDraftComplete(choiceWithImg, questions[0])).toBe(true);
+
+    const updated = applyQuestionPick([choiceWithImg, initial[1]!, initial[2]!], 0, questions[0]!, 0);
+    expect(draftAttachmentsOf(updated[0])).toEqual([imgToken]);
+    expect(updated[0]).toMatchObject({ kind: 'choices', picked: ['Active only'], attachments: [imgToken] });
+
+    const textWithImg = withDraftAttachments(initial[2]!, [imgToken]);
+    expect(questionDraftComplete(textWithImg, questions[2])).toBe(true);
+
+    const cleared = withDraftAttachments(choiceWithImg, []);
+    expect('attachments' in cleared).toBe(false);
   });
 });
 

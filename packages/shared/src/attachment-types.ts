@@ -1,4 +1,8 @@
-import { ATTACHMENT_EXT_SOURCE, INLINE_IMAGE_MIME_BY_EXT } from './attachment-token.js';
+import {
+  ATTACHMENT_EXT_SOURCE,
+  IMAGE_ATTACHMENT_EXTS,
+  INLINE_IMAGE_MIME_BY_EXT,
+} from './attachment-token.js';
 
 const EXT_ONLY = new RegExp(`^${ATTACHMENT_EXT_SOURCE}$`);
 
@@ -229,3 +233,5 @@ export function inlineImageMimeOfBytes(bytes: Uint8Array): string | null {
 export const ATTACHMENT_ACCEPT = Object.keys(ATTACHMENT_TYPES)
   .map((ext) => `.${ext}`)
   .join(',');
+
+export const IMAGE_ATTACHMENT_ACCEPT = IMAGE_ATTACHMENT_EXTS.map((ext) => `.${ext}`).join(',');
