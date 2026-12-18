@@ -162,6 +162,14 @@ function errorMatchesProfile(
   return true;
 }
 
+export function chiefOutageBeforeTurn(
+  db: Db,
+  chiefId: string,
+  threadId: string | null,
+): ChiefOutage | null {
+  return chiefOutage(db, chiefId, threadId, undefined, false);
+}
+
 function chiefOutage(
   db: Db,
   chiefId: string,
@@ -172,6 +180,7 @@ function chiefOutage(
     readonly profile?: RouteProfile | null;
     readonly snapshot?: TeamRoutingSnapshot;
   },
+  includeTurnError = true,
 ): ChiefOutage | null {
   const chiefRow =
     precomputed?.chiefRow ?? db.select().from(chief).where(eq(chief.id, chiefId)).get();
@@ -230,7 +239,7 @@ function chiefOutage(
       return { reason: 'runner-offline', model, retryAt: null };
     }
   }
-  if (threadRow !== undefined && threadRow.activeRun === null) {
+  if (includeTurnError && threadRow !== undefined && threadRow.activeRun === null) {
     const latestError = latestThreadTurnError(db, threadRow.id);
     if (
       latestError !== null &&

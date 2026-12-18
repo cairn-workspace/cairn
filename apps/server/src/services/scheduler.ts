@@ -36,6 +36,7 @@ import {
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
 import { sweepOverlongChiefTurns } from './chief-turns.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
+import { sweepCoordinatorQuotaRetries } from './coordinator-quota-resume.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
 import { projectOfTodo } from './git.js';
@@ -605,6 +606,7 @@ export function createScheduler(
     for (const row of dueSchedules(deps, now)) pending.push(runSchedule(row, now));
     sweepIdleChiefUnread(deps, now);
     fireDueChiefWakes(deps, now);
+    sweepCoordinatorQuotaRetries(deps, now);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {

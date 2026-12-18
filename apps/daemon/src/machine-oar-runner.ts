@@ -174,22 +174,57 @@ export interface CachedAccountProber {
   readonly markDirty: () => void;
 }
 
+const ACCOUNT_REFRESH_MS = 10 * 60_000;
+const ACCOUNT_RESET_SETTLE_MS = 30_000;
+
+export function nextAccountRefreshAt(
+  accounts: MachineCapabilities['accounts'] | undefined,
+  now: number,
+  refreshMs: number = ACCOUNT_REFRESH_MS,
+): number {
+  let next = now + refreshMs;
+  const consider = (at: number | undefined): void => {
+    if (typeof at === 'number' && at > now) next = Math.min(next, at + ACCOUNT_RESET_SETTLE_MS);
+  };
+  for (const vendor of Object.values(accounts ?? {})) {
+    for (const entry of vendor?.accounts ?? []) {
+      consider(entry.limitedUntil);
+      consider(entry.cooldownUntil);
+      for (const hold of Object.values(entry.groupHolds ?? {})) {
+        consider(hold?.limitedUntil);
+        consider(hold?.cooldownUntil);
+      }
+      for (const window of entry.usage?.windows ?? []) {
+        if (window.usedPercent >= 100 && window.resetsAt !== undefined) {
+          consider(Date.parse(window.resetsAt));
+        }
+      }
+    }
+  }
+  return next;
+}
+
 export function createCachedAccountProber(options: {
   readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
   readonly onError?: (error: unknown) => void;
   readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
+  readonly now?: () => number;
+  readonly refreshMs?: number;
 }): CachedAccountProber {
   const withGrace = options.withGrace ?? withOarPresenceProbeGrace;
+  const now = options.now ?? Date.now;
   let cachedAccounts: MachineCapabilities['accounts'] | undefined;
   let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
   let accountsSnapshotCompleted = false;
   let accountsDirty = true;
+  let refreshDueAt = Number.POSITIVE_INFINITY;
 
   return {
     markDirty() {
       accountsDirty = true;
     },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
+      if (now() >= refreshDueAt) accountsDirty = true;
       if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
         return cachedAccounts;
       }
@@ -201,12 +236,14 @@ export function createCachedAccountProber(options: {
           .then((snap) => {
             cachedAccounts = snap;
             accountsSnapshotCompleted = true;
+            refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
             if (timedOut) onLateResolve?.();
             return snap;
           })
           .catch((error: unknown) => {
             options.onError?.(error);
             accountsSnapshotCompleted = true;
+            refreshDueAt = now() + (options.refreshMs ?? ACCOUNT_REFRESH_MS);
             return cachedAccounts;
           })
           .finally(() => {
