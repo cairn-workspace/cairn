@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  type Dirent,
   existsSync,
   lstatSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -17,6 +20,7 @@ import type {
   Runtime,
 } from '@botiverse/oar';
 import {
+  type AccountEnvOptions,
   accountDirFor,
   accountEnvFor,
   accountProbeEnvFor,
@@ -90,6 +94,7 @@ interface PersistedAccountsFile {
 
 export interface RunnerAccountsManagerOptions {
   readonly home: string;
+  readonly hostHome?: string;
   readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
   readonly probeOpencodeAuth?: (
     installation: AvailableInstallation,
@@ -291,6 +296,25 @@ function isHostLogin(
 
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+function unlinkSymlinksInsideDir(rootDir: string): void {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const fullPath = join(rootDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      try {
+        unlinkSync(fullPath);
+      } catch {}
+    } else if (entry.isDirectory()) {
+      unlinkSymlinksInsideDir(fullPath);
+    }
+  }
+}
+
 export function removeAccountDirInsideStore(
   home: string,
   vendor: RunnerAccountVendor,
@@ -312,6 +336,7 @@ export function removeAccountDirInsideStore(
     return false;
   }
   if (realDir === realRoot || !realDir.startsWith(`${realRoot}${sep}`)) return false;
+  unlinkSymlinksInsideDir(realDir);
   try {
     rmSync(realDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   } catch {
@@ -415,6 +440,7 @@ interface ActiveLoginEntry {
 
 export class RunnerAccountsManager {
   private readonly home: string;
+  private readonly hostHome: string | undefined;
   private readonly statePath: string;
   private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   private readonly probeOpencodeAuth: (
@@ -436,6 +462,7 @@ export class RunnerAccountsManager {
 
   constructor(options: RunnerAccountsManagerOptions) {
     this.home = options.home;
+    this.hostHome = options.hostHome;
     this.statePath = join(options.home, 'accounts', 'state.json');
     this.disableHostProbes = options.disableHostProbes === true;
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
@@ -515,8 +542,10 @@ export class RunnerAccountsManager {
       }
       return existing;
     }
+    const envOptions = this.accountEnvOptions();
     ensureDir0700(accountDirFor(this.home, vendor, accountId));
-    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId);
+    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId, envOptions);
+    accountEnvFor(this.home, vendor, accountId, envOptions);
     const meta: StoredAccountMeta = {
       id: accountId,
       label: label?.trim() || accountId,
@@ -690,16 +719,20 @@ export class RunnerAccountsManager {
     };
   }
 
+  private accountEnvOptions(): AccountEnvOptions | undefined {
+    return this.hostHome !== undefined ? { hostHome: this.hostHome } : undefined;
+  }
+
   private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountEnvFor(this.home, vendor, accountId);
+      : accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
   }
 
   private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountProbeEnvFor(this.home, vendor, accountId);
+      : accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
   }
 
   async probeAccount(
@@ -1143,7 +1176,9 @@ export class RunnerAccountsManager {
       }
     }
 
-    if (isFresh && vendor === 'antigravity') createAntigravityOwnStore(this.home, targetAccountId);
+    if (isFresh && vendor === 'antigravity') {
+      createAntigravityOwnStore(this.home, targetAccountId, this.accountEnvOptions());
+    }
     await emit({ loginId, vendor, state: 'starting' });
 
     const runtime = this.runtimes[vendor];

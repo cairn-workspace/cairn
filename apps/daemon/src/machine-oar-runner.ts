@@ -674,6 +674,7 @@ export async function connectOarMachineRunner(
     options.accounts ??
     new RunnerAccountsManager({
       home: options.paths.home,
+      ...(options.skillsSyncHomeDir !== undefined ? { hostHome: options.skillsSyncHomeDir } : {}),
       disableHostProbes: true,
       onChange: () => {
         accountProber.markDirty();
@@ -834,6 +835,7 @@ export async function connectOarMachineRunner(
           );
           const converged = await convergeSkillsAndMcp({
             ...fingerprintOpts,
+            cairnHomeDir: options.paths.home,
             machineId: authenticated.machineId,
             skills: bundle.skills,
             mcpServers: bundle.mcpServers,

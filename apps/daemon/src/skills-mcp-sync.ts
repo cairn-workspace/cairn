@@ -21,23 +21,27 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  accountDirFor,
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
+  ensureAccountInheritedSurfaceLinks,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
   type OarHarnessMcpConfigLocation,
 } from '@cairn/oar-runtime';
-import type {
-  GlobalInstructionsSyncStatus,
-  HarnessRuntime,
-  MachineConnectorAvailabilityReport,
-  MachineDesiredGlobalInstructions,
-  MachineDiscoveredMcp,
-  MachineDiscoveredSkill,
-  MachineGlobalInstructionsReport,
-  MachineSyncDesiredMcp,
-  MachineSyncDesiredSkill,
-  MachineSyncSkillFile,
+import {
+  type GlobalInstructionsSyncStatus,
+  type HarnessRuntime,
+  type MachineConnectorAvailabilityReport,
+  type MachineDesiredGlobalInstructions,
+  type MachineDiscoveredMcp,
+  type MachineDiscoveredSkill,
+  type MachineGlobalInstructionsReport,
+  type MachineSyncDesiredMcp,
+  type MachineSyncDesiredSkill,
+  type MachineSyncSkillFile,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  type OarRunnerAccountVendor,
 } from '@cairn/shared';
 import { parseSkillFrontmatter as parseSharedSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import {
@@ -95,10 +99,22 @@ function readExistingUtf8(filePath: string): string | undefined {
   }
 }
 
-function writeFileIfChanged(filePath: string, content: string): void {
-  if (readExistingUtf8(filePath) === content) return;
+function writeFileIfChanged(filePath: string, content: string, mode?: number): void {
+  if (readExistingUtf8(filePath) === content) {
+    if (mode !== undefined) {
+      try {
+        chmodSync(filePath, mode);
+      } catch {}
+    }
+    return;
+  }
   mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, content, 'utf8');
+  writeFileSync(filePath, content, mode !== undefined ? { encoding: 'utf8', mode } : 'utf8');
+  if (mode !== undefined) {
+    try {
+      chmodSync(filePath, mode);
+    } catch {}
+  }
 }
 
 function isValidSkillSlug(slug: string): boolean {
@@ -1340,6 +1356,7 @@ function updateOpenCodeJsoncFile(opts: {
   createIfMissing: boolean;
   staleNames: readonly string[];
   entries: ReadonlyArray<{ key: string; value: Record<string, unknown> }>;
+  mode?: number;
 }): void {
   const exists = existsSync(opts.filePath);
   if (!exists && !opts.createIfMissing) return;
@@ -1386,12 +1403,193 @@ function updateOpenCodeJsoncFile(opts: {
   }
 
   if (!exists || modified) {
-    writeFileIfChanged(opts.filePath, text.endsWith('\n') ? text : `${text}\n`);
+    writeFileIfChanged(opts.filePath, text.endsWith('\n') ? text : `${text}\n`, opts.mode);
+  } else if (opts.mode !== undefined) {
+    try {
+      chmodSync(opts.filePath, opts.mode);
+    } catch {}
+  }
+}
+
+function updateOpenCodeMcpFiles(opts: {
+  jsoncPath: string | null;
+  jsonPath: string | null;
+  scopedMcp: readonly ExtendedDesiredMcp[];
+  staleMcpNames: readonly string[];
+  warnings: string[];
+  warningPrefix: string;
+  mode?: number;
+}): void {
+  const useJsonc = opts.jsoncPath !== null && existsSync(opts.jsoncPath);
+  const primaryPath = useJsonc ? opts.jsoncPath : opts.jsonPath;
+  const secondaryPath = useJsonc ? opts.jsonPath : null;
+
+  if (primaryPath) {
+    try {
+      updateOpenCodeJsoncFile({
+        filePath: primaryPath,
+        createIfMissing: opts.scopedMcp.length > 0,
+        staleNames: opts.staleMcpNames,
+        entries: opts.scopedMcp.map((m) => ({
+          key: m.slug,
+          value: formatOpenCodeMcpEntry(m),
+        })),
+        mode: opts.mode,
+      });
+    } catch (err) {
+      opts.warnings.push(`${opts.warningPrefix} ${primaryPath}: ${errorMessage(err)}`);
+    }
+  }
+  if (secondaryPath && existsSync(secondaryPath)) {
+    const secondaryCleanupNames = [
+      ...new Set([...opts.staleMcpNames, ...opts.scopedMcp.map((m) => m.slug)]),
+    ];
+    if (secondaryCleanupNames.length > 0) {
+      try {
+        updateOpenCodeJsoncFile({
+          filePath: secondaryPath,
+          createIfMissing: false,
+          staleNames: secondaryCleanupNames,
+          entries: [],
+          mode: opts.mode,
+        });
+      } catch (err) {
+        opts.warnings.push(`${opts.warningPrefix} ${secondaryPath}: ${errorMessage(err)}`);
+      }
+    }
+  }
+}
+
+function updateTomlMcpServersFile(opts: {
+  filePath: string;
+  scopedMcp: readonly ExtendedDesiredMcp[];
+  prevMcpNames: readonly string[];
+  mode?: number;
+}): void {
+  const exists = existsSync(opts.filePath);
+  if (!exists && opts.scopedMcp.length === 0) return;
+  const existingText = exists ? readFileSync(opts.filePath, 'utf8') : '';
+  if (existingText.trim() !== '') {
+    parseToml(existingText);
+  }
+  const codexKey = (m: ExtendedDesiredMcp): string =>
+    m.originalName && m.originalName.trim() !== '' ? m.originalName : m.slug;
+  const removeNames = new Set([
+    ...opts.prevMcpNames,
+    ...opts.scopedMcp.map(codexKey),
+    ...opts.scopedMcp.map((m) => m.slug),
+  ]);
+  const kept = stripTomlMcpSections(existingText, removeNames);
+  const sections = opts.scopedMcp.map((m) => serializeTomlMcpSection(codexKey(m), m));
+  const combined = [kept, ...sections].filter(Boolean).join('\n\n');
+  const nextText = combined ? `${combined}\n` : '';
+  writeFileIfChanged(opts.filePath, nextText, opts.mode);
+}
+
+function updateJsonMcpServersFile(opts: {
+  filePath: string;
+  harness: HarnessRuntime;
+  scopedMcp: readonly ExtendedDesiredMcp[];
+  staleMcpNames: readonly string[];
+  mode?: number;
+}): void {
+  const exists = existsSync(opts.filePath);
+  if (!exists && opts.scopedMcp.length === 0) return;
+  let parsed: Record<string, unknown> = {};
+  if (exists) {
+    try {
+      const raw: unknown = JSON.parse(readFileSync(opts.filePath, 'utf8'));
+      if (!isPlainObject(raw)) return;
+      parsed = raw;
+    } catch {
+      return;
+    }
+  }
+  const currentMap = isPlainObject(parsed.mcpServers) ? { ...parsed.mcpServers } : {};
+  for (const stale of opts.staleMcpNames) {
+    delete currentMap[stale];
+  }
+  for (const m of opts.scopedMcp) {
+    currentMap[m.slug] = formatJsonMcpServersEntry(opts.harness, m);
+  }
+  parsed.mcpServers = currentMap;
+  writeFileIfChanged(opts.filePath, JSON.stringify(parsed, null, 2), opts.mode);
+}
+
+function listVendorAccountIds(cairnHomeDir: string, vendor: OarRunnerAccountVendor): string[] {
+  const vendorRoot = join(cairnHomeDir, 'accounts', vendor);
+  if (!existsSync(vendorRoot)) return [];
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(vendorRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((entry) => entry.isDirectory() && entry.name !== '_shared')
+    .map((entry) => entry.name);
+}
+
+function convergeVendorAccountsSurface(opts: {
+  homeDir: string;
+  cairnHomeDir: string;
+  activeMcp: readonly ExtendedDesiredMcp[];
+  prevMcpNames: readonly string[];
+  staleMcpNames: readonly string[];
+  warnings: string[];
+}): void {
+  const globalMcp = opts.activeMcp.filter((m) => m.scope === 'global');
+  const shouldSyncMcp = globalMcp.length > 0 || opts.staleMcpNames.length > 0;
+
+  for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+    for (const accountId of listVendorAccountIds(opts.cairnHomeDir, vendor)) {
+      try {
+        ensureAccountInheritedSurfaceLinks(opts.cairnHomeDir, vendor, accountId, {
+          hostHome: opts.homeDir,
+        });
+      } catch (err) {
+        opts.warnings.push(`${vendor} account ${accountId} surface: ${errorMessage(err)}`);
+      }
+      if (!shouldSyncMcp) continue;
+      const acctDir = accountDirFor(opts.cairnHomeDir, vendor, accountId);
+      try {
+        if (vendor === 'claude') {
+          updateJsonMcpServersFile({
+            filePath: join(acctDir, '.claude.json'),
+            harness: 'claude',
+            scopedMcp: globalMcp,
+            staleMcpNames: opts.staleMcpNames,
+            mode: 0o600,
+          });
+        } else if (vendor === 'codex') {
+          updateTomlMcpServersFile({
+            filePath: join(acctDir, 'config.toml'),
+            scopedMcp: globalMcp,
+            prevMcpNames: opts.prevMcpNames,
+            mode: 0o600,
+          });
+        } else if (vendor === 'opencode') {
+          const ocDir = join(acctDir, 'config', 'opencode');
+          updateOpenCodeMcpFiles({
+            jsoncPath: join(ocDir, 'opencode.jsonc'),
+            jsonPath: join(ocDir, 'opencode.json'),
+            scopedMcp: globalMcp,
+            staleMcpNames: opts.staleMcpNames,
+            warnings: opts.warnings,
+            warningPrefix: `opencode account ${accountId} mcp`,
+            mode: 0o600,
+          });
+        }
+      } catch (err) {
+        opts.warnings.push(`${vendor} account ${accountId} mcp: ${errorMessage(err)}`);
+      }
+    }
   }
 }
 
 export async function convergeSkillsAndMcp(opts: {
   homeDir?: string;
+  cairnHomeDir?: string;
   projectDir?: string;
   machineId: string;
   skills: readonly ExtendedDesiredSkill[];
@@ -1409,6 +1607,7 @@ export async function convergeSkillsAndMcp(opts: {
   brokenSymlinks: string[];
 }> {
   const homeDir = opts.homeDir ?? homedir();
+  const cairnHomeDir = opts.cairnHomeDir ?? join(homeDir, '.cairn');
   const harnesses =
     opts.harnesses ?? (Object.keys(OAR_HARNESS_CONFIG_LOCATIONS) as HarnessRuntime[]);
   const prevManifest = readManifest(homeDir);
@@ -1564,42 +1763,14 @@ export async function convergeSkillsAndMcp(opts: {
           ? expandConfigPath(jsoncCfg.path, homeDir, opts.projectDir)
           : null;
         const jsonPath = jsonCfg ? expandConfigPath(jsonCfg.path, homeDir, opts.projectDir) : null;
-        const useJsonc = jsoncPath !== null && existsSync(jsoncPath);
-        const primaryPath = useJsonc ? jsoncPath : jsonPath;
-        const secondaryPath = useJsonc ? jsonPath : null;
-
-        if (primaryPath) {
-          try {
-            updateOpenCodeJsoncFile({
-              filePath: primaryPath,
-              createIfMissing: scopedMcp.length > 0,
-              staleNames: staleMcpNames,
-              entries: scopedMcp.map((m) => ({
-                key: m.slug,
-                value: formatOpenCodeMcpEntry(m),
-              })),
-            });
-          } catch (err) {
-            warnings.push(`${harness} mcp ${primaryPath}: ${errorMessage(err)}`);
-          }
-        }
-        if (secondaryPath && existsSync(secondaryPath)) {
-          const secondaryCleanupNames = [
-            ...new Set([...staleMcpNames, ...scopedMcp.map((m) => m.slug)]),
-          ];
-          if (secondaryCleanupNames.length > 0) {
-            try {
-              updateOpenCodeJsoncFile({
-                filePath: secondaryPath,
-                createIfMissing: false,
-                staleNames: secondaryCleanupNames,
-                entries: [],
-              });
-            } catch (err) {
-              warnings.push(`${harness} mcp ${secondaryPath}: ${errorMessage(err)}`);
-            }
-          }
-        }
+        updateOpenCodeMcpFiles({
+          jsoncPath,
+          jsonPath,
+          scopedMcp,
+          staleMcpNames,
+          warnings,
+          warningPrefix: `${harness} mcp`,
+        });
       }
       continue;
     }
@@ -1612,42 +1783,20 @@ export async function convergeSkillsAndMcp(opts: {
 
       try {
         if (cfg.format === 'toml-mcp_servers') {
-          const existingText = existsSync(filePath) ? readFileSync(filePath, 'utf8') : '';
-          if (existingText.trim() !== '') {
-            parseToml(existingText);
-          }
-          const codexKey = (m: ExtendedDesiredMcp): string =>
-            m.originalName && m.originalName.trim() !== '' ? m.originalName : m.slug;
-          const removeNames = new Set([
-            ...prevManifest.mcpNames,
-            ...scopedMcp.map(codexKey),
-            ...scopedMcp.map((m) => m.slug),
-          ]);
-          const kept = stripTomlMcpSections(existingText, removeNames);
-          const sections = scopedMcp.map((m) => serializeTomlMcpSection(codexKey(m), m));
-          const combined = [kept, ...sections].filter(Boolean).join('\n\n');
-          const nextText = combined ? `${combined}\n` : '';
-          writeFileIfChanged(filePath, nextText);
+          updateTomlMcpServersFile({
+            filePath,
+            scopedMcp,
+            prevMcpNames: prevManifest.mcpNames,
+          });
           continue;
         }
 
-        let parsed: Record<string, unknown> = {};
-        if (existsSync(filePath)) {
-          try {
-            parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-          } catch {
-            continue;
-          }
-        }
-        const currentMap = isPlainObject(parsed.mcpServers) ? { ...parsed.mcpServers } : {};
-        for (const stale of staleMcpNames) {
-          delete currentMap[stale];
-        }
-        for (const m of scopedMcp) {
-          currentMap[m.slug] = formatJsonMcpServersEntry(harness, m);
-        }
-        parsed.mcpServers = currentMap;
-        writeFileIfChanged(filePath, JSON.stringify(parsed, null, 2));
+        updateJsonMcpServersFile({
+          filePath,
+          harness,
+          scopedMcp,
+          staleMcpNames,
+        });
       } catch (err) {
         warnings.push(`${harness} mcp ${filePath}: ${errorMessage(err)}`);
       }
@@ -1661,6 +1810,15 @@ export async function convergeSkillsAndMcp(opts: {
     prevBaseHash: prevManifest.globalInstructionsBaseHash,
     symlinkFn,
     canSymlink,
+    warnings,
+  });
+
+  convergeVendorAccountsSurface({
+    homeDir,
+    cairnHomeDir,
+    activeMcp,
+    prevMcpNames: prevManifest.mcpNames,
+    staleMcpNames,
     warnings,
   });
 
