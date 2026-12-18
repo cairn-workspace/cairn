@@ -123,16 +123,21 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function playTimeline(page: Page, chat: Chat, timeline: TimelineEvent[], options: { skipUntilSend: boolean }): Promise<void> {
   const events = options.skipUntilSend ? timeline.filter((e, i) => !(i === timeline.findIndex(isUserMessage) && isUserMessage(e))) : timeline;
+  const finalReplyIndex = events.findLastIndex((e) => e.ev.type === 'message' && (e.ev.message as Row).role === 'assistant');
   const t0 = performance.now();
   let i = 0;
   while (i < events.length) {
     const t = events[i]!.t;
     const batch: unknown[] = [];
     while (i < events.length && events[i]!.t - t < 8) {
-      const ev = events[i]!.ev;
+      let ev = events[i]!.ev;
       if (ev.type === 'message') {
         const row = ev.message as Row;
         if (!chat.rows.some((r) => r.id === row.id)) chat.rows.push(row);
+        if (i === finalReplyIndex) {
+          chat.running = false;
+          ev = { ...ev, runSettled: true };
+        }
       }
       if (ev.type === 'step') {
         const status = (ev.step as { status: string }).status;

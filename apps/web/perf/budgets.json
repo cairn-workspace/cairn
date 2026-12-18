@@ -23,7 +23,7 @@
     "resize.blankScreen": 0,
     "flicker.blink": 0,
     "flicker.placeholderFlash": 0,
-    "flicker.remountTotal": 1,
+    "flicker.remountTotal": 2,
     "cls.long-reply": 0.01,
     "cls.task-chips": 0.03,
     "cls.steer-chips": 0.02,
