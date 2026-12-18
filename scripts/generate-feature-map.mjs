@@ -980,10 +980,6 @@ export function generateFeatureMap(cwd) {
       'apps/web/src/resources/routing-settings-page.tsx',
     ],
     search: ['apps/server/src/services/memory.ts', 'packages/oar-runtime/src/mcp-tool-economy.ts'],
-    'selection-reply': [
-      'apps/web/src/chief/selection-reply.tsx',
-      'apps/web/src/chief/selection-reply-model.ts',
-    ],
     'server-status': ['apps/server/src/app.ts'],
     sidebar: ['apps/web/src/App.tsx'],
     'steer-queue-stop': [

@@ -128,19 +128,91 @@ test('the status pill omits the down chevron, keeps 24px concentric geometry, an
   expect(Math.abs((modelIndBox?.x ?? 0) - (modelBox?.x ?? 0))).toBeLessThanOrEqual(1.5);
   expect(Math.abs((modelIndBox?.width ?? 0) - (modelBox?.width ?? 0))).toBeLessThanOrEqual(1.5);
 
+  const sampleGlide = () =>
+    page.evaluate(
+      () =>
+        new Promise<Array<{ width: number; height: number; right: number; pillRight: number; left: number; pillLeft: number }>>(
+          (resolve) => {
+            const track = document.querySelector('[data-testid="composer-status-pill"]');
+            const ind = track?.querySelector('[data-slot="composer-pill-indicator"]');
+            if (track == null || ind == null) {
+              resolve([]);
+              return;
+            }
+            const samples: Array<{
+              width: number;
+              height: number;
+              right: number;
+              pillRight: number;
+              left: number;
+              pillLeft: number;
+            }> = [];
+            const start = performance.now();
+            const step = () => {
+              const p = track.getBoundingClientRect();
+              const r = ind.getBoundingClientRect();
+              samples.push({
+                width: r.width,
+                height: r.height,
+                right: r.right,
+                pillRight: p.right,
+                left: r.left,
+                pillLeft: p.left,
+              });
+              if (performance.now() - start < 280) requestAnimationFrame(step);
+              else resolve(samples);
+            };
+            requestAnimationFrame(step);
+          },
+        ),
+    );
+
+  const glideToMeterPromise = sampleGlide();
   await page.mouse.move(
     (meterBox?.x ?? 0) + (meterBox?.width ?? 0) / 2,
     (meterBox?.y ?? 0) + (meterBox?.height ?? 0) / 2,
   );
   await expect(indicator).toHaveAttribute('data-glide', 'true');
   await expect(indicator).toHaveAttribute('data-visible', 'true');
+  const transitionProps = await indicator.evaluate((el) => getComputedStyle(el).transitionProperty);
+  expect(transitionProps).toContain('left');
+  expect(transitionProps).toContain('right');
+  expect(transitionProps).not.toContain('width');
   await expect.poll(() => divider.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
   await expect
     .poll(async () => {
       const box = await indicator.boundingBox();
       return Math.abs((box?.x ?? 0) - (meterBox?.x ?? 0)) + Math.abs((box?.width ?? 0) - (meterBox?.width ?? 0));
     })
-    .toBeLessThanOrEqual(2);
+    .toBeLessThanOrEqual(1);
+  const toMeterFrames = await glideToMeterPromise;
+  expect(toMeterFrames.length).toBeGreaterThan(0);
+  for (let i = 0; i < toMeterFrames.length; i += 1) {
+    const f = toMeterFrames[i]!;
+    expect(f.right).toBeLessThanOrEqual(f.pillRight - 1);
+    expect(f.left).toBeGreaterThanOrEqual(f.pillLeft + 1);
+    if (i > 0) expect(f.width).toBeLessThanOrEqual(toMeterFrames[i - 1]!.width + 0.5);
+  }
+  const settledMeterInd = await indicator.boundingBox();
+  expect(Math.abs((settledMeterInd?.width ?? 0) - 24)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs((settledMeterInd?.height ?? 0) - 24)).toBeLessThanOrEqual(0.5);
+
+  const glideToModelPromise = sampleGlide();
+  await page.mouse.move(
+    (modelBox?.x ?? 0) + (modelBox?.width ?? 0) / 2,
+    (modelBox?.y ?? 0) + (modelBox?.height ?? 0) / 2,
+  );
+  await expect
+    .poll(async () => {
+      const box = await indicator.boundingBox();
+      return Math.abs((box?.x ?? 0) - (modelBox?.x ?? 0)) + Math.abs((box?.width ?? 0) - (modelBox?.width ?? 0));
+    })
+    .toBeLessThanOrEqual(1.5);
+  const toModelFrames = await glideToModelPromise;
+  for (const f of toModelFrames) {
+    expect(f.right).toBeLessThanOrEqual(f.pillRight - 1);
+    expect(f.left).toBeGreaterThanOrEqual(f.pillLeft + 1);
+  }
 
   await page.mouse.move(10, 10);
   await expect(pill).not.toHaveAttribute('data-engaged', 'true');

@@ -25,7 +25,7 @@ async function openConversation(page: Page, width: number, scheme: 'light' | 'da
   await page.emulateMedia({ colorScheme: scheme });
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), scheme);
   const now = Date.now();
-  const sent = await mockLive(page, {
+  await mockLive(page, {
     threads: [THREAD],
     messages: [
       { id: 'u-wide', role: 'user', content: WIDE_USER_MSG, createdAt: now - 240_000 },
@@ -38,7 +38,7 @@ async function openConversation(page: Page, width: number, scheme: 'light' | 'da
   await page.goto('/app');
   const stream = page.getByTestId('home-c').getByTestId('chief-stream');
   await expect(stream).toContainText(SHORT_ASSISTANT_MSG);
-  return { stream, sent };
+  return { stream };
 }
 
 async function captureRowShot(page: Page, name: string, stream: Locator, row: Locator) {
@@ -137,10 +137,10 @@ for (const width of [1440, COMPACT_WIDTH, 390] as const) {
   });
 }
 
-test('select-to-quote works on both user and Coordinator messages without a hover reply button', async ({
+test('drag-selecting either user or Coordinator messages shows no hover reply button and no floating selection-reply box', async ({
   page,
 }) => {
-  const { stream, sent } = await openConversation(page, 1440, 'light');
+  const { stream } = await openConversation(page, 1440, 'light');
   await expect(stream.getByTestId('chief-msg-reply')).toHaveCount(0);
 
   const assistantBubble = stream
@@ -148,29 +148,20 @@ test('select-to-quote works on both user and Coordinator messages without a hove
     .filter({ hasText: SHORT_ASSISTANT_MSG })
     .getByTestId('chief-reply-bubble');
   await dragSelectBubble(page, assistantBubble);
-  const box = page.getByTestId('selection-quote-box');
-  await expect(box).toBeVisible();
-  await expect(box).toHaveAttribute('data-source', 'a-short');
-  const quoteInput = page.getByTestId('selection-quote-input');
-  await expect(quoteInput).toBeFocused();
-  await quoteInput.fill('明白');
-  await quoteInput.press('Enter');
-  await expect(page.getByTestId('composer-quote-text')).toContainText('有结果马上同步你');
-  const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
-  await composer.press('Enter');
-  await expect.poll(() => sent.at(-1)).toMatch(/^<!-- reply source=a-short -->\n> .+\n\n明白$/);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
+  await expect(page.getByTestId('selection-reply-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('有结果马上同步你');
 
   const userBubble = stream
     .getByTestId('chief-msg')
     .filter({ hasText: SHORT_USER_MSG })
     .getByTestId('chief-bubble');
   await dragSelectBubble(page, userBubble);
-  await expect(box).toBeVisible();
-  await expect(box).toHaveAttribute('data-source', 'u-short');
-  await expect(quoteInput).toBeFocused();
-  await quoteInput.fill('再补一句');
-  await quoteInput.press('Enter');
-  await expect(page.getByTestId('composer-quote-text')).toContainText('跑完告诉我');
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('selection-quote-box')).toHaveCount(0);
+  await expect(page.getByTestId('selection-reply-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain('跑完告诉我');
 });
 
 test('steering owner row shows copy and a direct withdraw button beside it', async ({

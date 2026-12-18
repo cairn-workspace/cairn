@@ -408,12 +408,7 @@
     )
     input:is(:focus, :focus-visible),
   :root
-    :is(
-      .composer,
-      .chief-composer,
-      [data-slot="memory-edit-composer"],
-      [data-selection-reply-composer]
-    )
+    :is(.composer, .chief-composer, [data-slot="memory-edit-composer"])
     [data-compose-target]:is(:focus, :focus-visible),
   :root [data-slot="input-group"] [data-slot="input-group-control"]:is(:focus, :focus-visible) {
     outline: none;
@@ -494,15 +489,6 @@
       [data-compose-target]:focus-visible
     ) {
     box-shadow: var(--focus-glow-surface);
-  }
-
-  :root
-    [data-selection-reply-composer]:has(
-      [data-compose-target]:not([aria-readonly="true"], [readonly]):focus
-    ),
-  html:not([data-pointer-focus])
-    [data-selection-reply-composer]:has([data-compose-target]:focus-visible) {
-    box-shadow: var(--focus-glow-popover);
   }
 
   :root [data-slot="search-field"][data-head]:has(input:not([readonly], :disabled):focus),
@@ -1570,53 +1556,36 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@keyframes shimmer-band-hold {
-  from {
-    transform: translateX(calc(100% + var(--shimmer-spread) * 2));
-  }
-  to {
-    transform: none;
-  }
-}
-
 .shimmer-text {
   --shimmer-spread: calc(3ch + 40px);
   position: relative;
+  display: inline-block;
+  vertical-align: bottom;
   overflow-x: clip;
+
+  &.block {
+    display: block;
+  }
 }
 
 .shimmer-band {
   position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: calc(200% + var(--shimmer-spread) * 2);
+  inset: 0;
   pointer-events: none;
   user-select: none;
-  -webkit-mask-image: linear-gradient(
-    110deg,
-    transparent calc(50% - var(--shimmer-spread)),
-    black 50%,
-    transparent calc(50% + var(--shimmer-spread))
-  );
-  mask-image: linear-gradient(
-    110deg,
-    transparent calc(50% - var(--shimmer-spread)),
-    black 50%,
-    transparent calc(50% + var(--shimmer-spread))
-  );
-  animation: shimmer-band-sweep 2s linear infinite;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--mask-cut);
+  mix-blend-mode: lighten;
 
   &::before {
     content: attr(data-text);
     position: absolute;
-    inset-block: 0;
-    left: 0;
-    width: calc(50% - var(--shimmer-spread));
+    inset: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     color: var(--foreground);
-    animation: shimmer-band-hold 2s linear infinite;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1624,10 +1593,40 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
+.shimmer-sweep {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(200% + var(--shimmer-spread) * 2);
+  background: linear-gradient(
+    110deg,
+    var(--mask-cut) calc(50% - var(--shimmer-spread)),
+    var(--mask-keep) 50%,
+    var(--mask-cut) calc(50% + var(--shimmer-spread))
+  );
+  mix-blend-mode: multiply;
+  animation: shimmer-band-sweep 2s linear infinite;
+}
+
+html.light .shimmer-band {
+  background: var(--mask-keep);
+  mix-blend-mode: darken;
+}
+
+html.light .shimmer-sweep {
+  background: linear-gradient(
+    110deg,
+    var(--mask-keep) calc(50% - var(--shimmer-spread)),
+    var(--mask-cut) 50%,
+    var(--mask-keep) calc(50% + var(--shimmer-spread))
+  );
+  mix-blend-mode: lighten;
+}
+
 :is(html[data-page-idle="true"], [hidden], [data-state="closed"])
   :is(
     .frame-strip-row,
-    .shimmer-band,
+    .shimmer-sweep,
     .live-pulse,
     .spin-ring,
     .i2-waiting-breathe,
@@ -1636,8 +1635,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     .animate-pulse,
     .animate-ping,
     .animate-bounce
-  ),
-:is(html[data-page-idle="true"], [hidden], [data-state="closed"]) .shimmer-band::before {
+  ) {
   animation-play-state: paused;
 }
 
@@ -2179,12 +2177,9 @@ html.light [data-slot="composer-status-pill"][data-engaged="true"] {
 [data-slot="composer-pill-indicator"] {
   pointer-events: none;
   position: absolute;
-  top: 0;
-  left: 0;
   z-index: 0;
   border-radius: var(--radius-pill);
   opacity: 0;
-  will-change: transform, width, opacity;
   --pill-cap-bg: color-mix(in srgb, var(--foreground) 11%, var(--composer-fill));
   --pill-cap-top: color-mix(in srgb, var(--foreground) 12%, transparent);
   --pill-cap-rim: color-mix(in srgb, var(--foreground) 8%, transparent);
@@ -2244,8 +2239,8 @@ html.light
 
   [data-slot="composer-pill-indicator"][data-glide="true"] {
     transition:
-      transform 190ms var(--ease-out-strong),
-      width 190ms var(--ease-out-strong),
+      left 190ms var(--ease-out-strong),
+      right 190ms var(--ease-out-strong),
       opacity 130ms var(--ease-standard);
   }
 
