@@ -11,6 +11,7 @@ export const SYSTEM_INPUT = {
   worktreeBoundary: { kind: 'automation', source: 'worktree-boundary' },
   quotaResumed: { kind: 'automation', source: 'quota-resumed' },
   quotaSwitched: { kind: 'automation', source: 'quota-switched' },
+  mainCatchUp: { kind: 'automation', source: 'main-catch-up' },
 } as const satisfies Record<string, InputOrigin>;
 
 export type SystemInputSource =

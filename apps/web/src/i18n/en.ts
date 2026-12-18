@@ -3129,6 +3129,7 @@ export const EN: Record<string, string> = {
   '点击任务的「合并」时，这段文字原样发给该任务；留空时按默认方式合并。':
     "When you click a task's Merge, this text is sent to that task as written; empty uses the default method.",
   开始合并: 'Shipping started',
+  开始接上最新主干: 'Catching up with main started',
   已提醒任务只在自己的工作区内操作: 'Reminded the task to stay inside its own workspace',
   '额度已恢复，任务继续': 'Quota is back; the task continues',
   '已换用其他模型，任务继续': 'Switched to another model; the task continues',

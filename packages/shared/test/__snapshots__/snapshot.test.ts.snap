@@ -10818,6 +10818,59 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "null",
               ],
             },
+            "mergeConflict": {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "const": "handing_back",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "items": {
+                            "maxLength": 512,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "maxItems": 200,
+                          "type": "array",
+                        },
+                        "reason": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "state": {
+                          "const": "stuck",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "state",
+                        "files",
+                        "reason",
+                      ],
+                      "type": "object",
+                    },
+                  ],
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "missingCommand": {
               "type": [
                 "string",
@@ -20842,6 +20895,59 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "type": [
         "string",
         "null",
+      ],
+    },
+    "mergeConflict": {
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "handing_back",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "files": {
+                  "items": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 200,
+                  "type": "array",
+                },
+                "reason": {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "state": {
+                  "const": "stuck",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "state",
+                "files",
+                "reason",
+              ],
+              "type": "object",
+            },
+          ],
+        },
+        {
+          "type": "null",
+        },
       ],
     },
     "missingCommand": {
