@@ -43,9 +43,6 @@ export const ReaderFollowContext = createContext<ReaderFollow>({
   turnAnchored: false,
 });
 
-export const useReaderLeft = () => useContext(ReaderFollowContext).readerLeft;
-export const useSetReaderLeft = () => useContext(ReaderFollowContext).setReaderLeft;
-
 const UP_KEYS = new Set(['PageUp', 'Home']);
 const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' ']);
 const DISCLOSURE = '[aria-expanded]:not([aria-haspopup])';
