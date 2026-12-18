@@ -37,6 +37,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
           kind: 'ok' as const,
           models: [
             { id: 'hy4flash-free', displayName: 'Hy4 flash' },
+            { id: 'hy4flash', displayName: 'Hy4 flash' },
             { id: 'hy4std', displayName: 'Hy4' },
           ],
         };
@@ -53,7 +54,11 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(entry.installState).toBe('available');
     expect(entry.version).toBe('2.190.0');
     expect(entry.authState).toBe('logged_in');
-    expect(entry.models?.map((m) => m.id)).toEqual(['hy4flash-free', 'hy4std']);
+    expect(entry.models?.map((m) => ({ id: m.id, name: m.name }))).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+    ]);
     expect(maxActive).toBe(2);
   });
 

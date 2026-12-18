@@ -205,7 +205,7 @@ const SOURCES: ModelSource[] = [
   source('codebuddy', 'codebuddy', 'CodeBuddy', [
     { id: 'hy4std', name: 'Hy4' },
     // The CLI declares ["high"] only for the subscription Hy4 flash.
-    { id: 'hy4flash-free', name: 'Hy4 flash free' },
+    { id: 'hy4flash-free', name: 'Hy4 flash Free' },
     { id: 'hy4flash', name: 'Hy4 flash', thinkingLevels: ['high'] },
     { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
     { id: 'glm-5.4', name: 'GLM-5.4' },

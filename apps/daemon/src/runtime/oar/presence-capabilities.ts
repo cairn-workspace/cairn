@@ -21,6 +21,7 @@ import {
   type AntigravityReport,
   type DevinReport,
   type MachineCapabilities,
+  normalizeModelDisplayName,
   normalizeThinkingLevels,
   type OarRuntimeInventoryEntry,
   type ThinkingLevel,
@@ -184,8 +185,8 @@ function mapModels(
     if (mapped.length >= cap) break;
     const id = model.id.trim().slice(0, MAX_MODEL_TEXT_LENGTH);
     if (id === '') continue;
-    const rawName = (model.displayName ?? model.id).trim().slice(0, MAX_MODEL_TEXT_LENGTH);
-    const name = rawName === '' ? id : rawName;
+    const name =
+      normalizeModelDisplayName(id, model.displayName).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
     const thinkingLevels = mapThinkingLevels(model.effortLevels);
     mapped.push({
       id,

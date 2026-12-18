@@ -4,6 +4,8 @@ import {
   DEFAULT_CLAUDE_CODE_MODELS,
   DEFAULT_DEVIN_MODELS,
   formatModelDisplayName,
+  MODEL_SOURCE_RUNTIME_LABELS,
+  normalizeModelDisplayName,
   parseModelKey,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -16,11 +18,14 @@ export interface TeamModelCatalog {
   devinModels: Map<string, string>;
   antigravityModels: Map<string, string>;
   claudeModels: Map<string, string>;
+  runtimeModels: Map<string, Map<string, string>>;
 }
 
 function addModels(target: Map<string, string>, rows: readonly { id: string; name: string }[]) {
   for (const row of rows) {
-    if (row.id !== '' && row.name !== '') target.set(row.id, row.name);
+    if (row.id === '') continue;
+    const normalized = normalizeModelDisplayName(row.id, row.name);
+    if (normalized !== '') target.set(row.id, normalized);
   }
 }
 
@@ -51,6 +56,7 @@ export function loadTeamModelCatalog(
   const devinModels = new Map<string, string>();
   const antigravityModels = new Map<string, string>();
   const claudeModels = new Map<string, string>();
+  const runtimeModels = new Map<string, Map<string, string>>();
   if (includeBuiltins) {
     addModels(devinModels, DEFAULT_DEVIN_MODELS);
     addModels(antigravityModels, DEFAULT_ANTIGRAVITY_MODELS);
@@ -68,6 +74,24 @@ export function loadTeamModelCatalog(
     addModels(devinModels, row.capabilities?.devin?.models ?? []);
     addModels(antigravityModels, row.capabilities?.antigravity?.models ?? []);
     addModels(claudeModels, row.claudeCodeReport?.models ?? []);
+    for (const entry of row.capabilities?.runtimes ?? []) {
+      const models = entry.models ?? [];
+      if (models.length === 0) continue;
+      if (entry.runtime === 'devin') {
+        addModels(devinModels, models);
+      } else if (entry.runtime === 'antigravity') {
+        addModels(antigravityModels, models);
+      } else if (entry.runtime === 'claude') {
+        addModels(claudeModels, models);
+      } else {
+        let map = runtimeModels.get(entry.runtime);
+        if (map === undefined) {
+          map = new Map<string, string>();
+          runtimeModels.set(entry.runtime, map);
+        }
+        addModels(map, models);
+      }
+    }
   }
 
   const migratedDevin = providers.get('devin');
@@ -75,20 +99,21 @@ export function loadTeamModelCatalog(
     for (const [id, name] of migratedDevin.models) devinModels.set(id, name);
   }
 
-  return { providers, devinModels, antigravityModels, claudeModels };
+  return { providers, devinModels, antigravityModels, claudeModels, runtimeModels };
 }
 
 function inferProviderFromModelId(catalog: TeamModelCatalog, modelId: string): string | null {
   if (catalog.devinModels.has(modelId) || /^swe-/i.test(modelId)) return 'devin';
   if (catalog.antigravityModels.has(modelId)) return 'antigravity';
   if (catalog.claudeModels.has(modelId)) return 'claude-code';
+  for (const [runtimeId, models] of catalog.runtimeModels) {
+    if (models.has(modelId)) return runtimeId;
+  }
   return null;
 }
 
 const RUNTIME_PROVIDER_LABELS: Record<string, string> = {
-  'claude-code': 'Claude Code',
-  devin: 'Devin',
-  antigravity: 'Antigravity',
+  ...MODEL_SOURCE_RUNTIME_LABELS,
   pi: 'Cairn',
   gemini: 'Gemini',
 };
@@ -118,7 +143,9 @@ export function resolveTeamModelEntry(
         ? catalog.antigravityModels.get(modelId)
         : runtime === 'claude-code'
           ? catalog.claudeModels.get(modelId)
-          : undefined);
+          : resolvedProvider !== null
+            ? catalog.runtimeModels.get(resolvedProvider)?.get(modelId)
+            : undefined);
   const modelName =
     catalogName !== undefined && catalogName !== '' && catalogName !== modelId
       ? catalogName

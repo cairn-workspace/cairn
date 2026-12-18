@@ -117,6 +117,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(html).toContain('待合并');
     expect(html).toContain('data-slot="task-ref-waits"');
     expect(html).toContain('代码改动已就绪，待合并');
+    expect(html).toContain('Hy4 flash Free');
     expect(html).toContain('CodeBuddy');
   });
 

@@ -596,4 +596,27 @@ describe('OAR presence capabilities collector', () => {
     expect(logs.some((line) => line.includes('runtimes boom: EACCES'))).toBe(true);
     expect(logs.some((line) => line.includes('agy probe EACCES'))).toBe(true);
   });
+
+  test('normalizes missing Free label on -free model displayName during capability mapping', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'hy4flash-free', displayName: 'Hy4 flash' },
+            { id: 'hy4flash', displayName: 'Hy4 flash' },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const result = await collector();
+    expect(result.antigravity?.models).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+    ]);
+  });
 });
