@@ -140,7 +140,8 @@ rl.on('line', (line) => {
         opencode: { installation: async () => ({ kind: 'not_found' }) },
         antigravity: {
           installation: async () => ({ kind: 'available', via: 'executable', command: fakeBin }),
-          authStatus: async () => {
+          authStatus: async (_installation, opts) => {
+            if (opts?.env?.GEMINI_HOME === undefined) return { kind: 'logged_out', source: 'agy' };
             probeCount += 1;
             return probeCount === 1
               ? { kind: 'logged_in', source: 'agy', account: { email: 'parity@example.com' } }
