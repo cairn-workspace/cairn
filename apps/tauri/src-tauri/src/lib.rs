@@ -308,6 +308,7 @@ pub fn run() {
             .title("Cairn")
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
+            .theme(locale::current_theme(app.handle()).window_theme())
             .user_agent(DESKTOP_USER_AGENT)
             .initialization_script(MAIN_WINDOW_INIT_SCRIPT)
             // The window's page loads carry a host change through its last step (host_switch.rs).

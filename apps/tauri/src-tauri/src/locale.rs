@@ -34,6 +34,20 @@ impl ThemePreference {
             _ => None,
         }
     }
+
+    pub const fn window_theme(self) -> Option<tauri::Theme> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(tauri::Theme::Light),
+            Self::Dark => Some(tauri::Theme::Dark),
+        }
+    }
+}
+
+pub fn apply_window_theme(app: &AppHandle, theme: ThemePreference) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_theme(theme.window_theme());
+    }
 }
 
 #[derive(Default)]
@@ -156,16 +170,21 @@ pub fn current_theme(app: &AppHandle) -> ThemePreference {
 pub fn set_app_theme(app: AppHandle, theme: String) -> Result<(), String> {
     let parsed = ThemePreference::parse(&theme)
         .ok_or_else(|| format!("Unknown app theme '{theme}'"))?;
-    let state = app.state::<ThemeState>();
-    let mut guard = state.0.lock().expect("theme mutex poisoned");
-    if *guard == Some(parsed) {
-        return Ok(());
+    {
+        let state = app.state::<ThemeState>();
+        let mut guard = state.0.lock().expect("theme mutex poisoned");
+        if *guard == Some(parsed) {
+            drop(guard);
+            apply_window_theme(&app, parsed);
+            return Ok(());
+        }
+        *guard = Some(parsed);
     }
-    *guard = Some(parsed);
     if let Ok(store) = app.store(STORE_FILE) {
         store.set(THEME_KEY, serde_json::Value::String(parsed.as_str().to_string()));
         let _ = store.save();
     }
+    apply_window_theme(&app, parsed);
     Ok(())
 }
 
@@ -683,5 +702,12 @@ mod tests {
         assert!(script.contains("const theme = 'light';"));
         assert!(script.contains("'cairn.locale'"));
         assert!(script.contains("'cairn-theme'"));
+    }
+
+    #[test]
+    fn theme_preference_maps_to_native_window_theme() {
+        assert_eq!(ThemePreference::System.window_theme(), None);
+        assert_eq!(ThemePreference::Light.window_theme(), Some(tauri::Theme::Light));
+        assert_eq!(ThemePreference::Dark.window_theme(), Some(tauri::Theme::Dark));
     }
 }
