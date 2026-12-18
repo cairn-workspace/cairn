@@ -1362,6 +1362,7 @@ function landingRepo(prefix) {
   const env = {
     ...process.env,
     NODE_TEST_CONTEXT: undefined,
+    PUSH_QUEUE_REEXEC: undefined,
     PATH: `${bin}:${process.env.PATH}`,
     HOME: home,
     STUB_LANE: localLane(work, home),
