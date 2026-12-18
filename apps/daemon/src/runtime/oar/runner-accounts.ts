@@ -36,7 +36,6 @@ import {
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
-  accountVendorScope,
   everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
@@ -1098,19 +1097,6 @@ export class RunnerAccountsManager {
 
     const existingId = opts.accountId?.trim();
     const isFresh = existingId === undefined || existingId === '';
-    if (
-      isFresh &&
-      accountVendorScope(vendor) === 'single_account' &&
-      this.vendors[vendor].order.length > 0
-    ) {
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `${ACCOUNT_VENDOR_NAMES[vendor]} enforces single_account scope per machine; re-authenticate or remove the existing account first.`,
-      });
-      return;
-    }
     if (!isFresh && this.vendors[vendor].accounts[existingId] === undefined) {
       await emit({
         loginId,
@@ -1574,7 +1560,6 @@ export class RunnerAccountsManager {
           {
             activeAccountId,
             accounts: entries,
-            scope: accountVendorScope(vendor),
           },
         ] as const;
       }),

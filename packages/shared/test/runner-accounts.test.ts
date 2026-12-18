@@ -6,7 +6,6 @@ import {
   ACCOUNT_VENDORS,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
-  accountVendorScope,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   isAccountVendor,
   isQuotaOrRateLimitError,
@@ -15,7 +14,7 @@ import {
 } from '../src/records/runner-accounts.js';
 
 describe('runner-accounts', () => {
-  it('validates account vendors and maps vendor scopes and names', () => {
+  it('validates account vendors and maps vendor names', () => {
     for (const vendor of ACCOUNT_VENDORS) {
       expect(isAccountVendor(vendor)).toBe(true);
       expect(ACCOUNT_VENDOR_NAMES[vendor].length).toBeGreaterThan(0);
@@ -25,10 +24,6 @@ describe('runner-accounts', () => {
     expect(isAccountVendor(null)).toBe(false);
     expect(isAccountVendor(undefined)).toBe(false);
 
-    expect(accountVendorScope('antigravity')).toBe('single_account');
-    expect(accountVendorScope('claude')).toBe('multi_account');
-    expect(accountVendorScope('codex')).toBe('multi_account');
-    expect(accountVendorScope('codebuddy')).toBe('multi_account');
     expect(isAccountVendor('codebuddy')).toBe(true);
     expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);

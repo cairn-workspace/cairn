@@ -90,7 +90,6 @@ describe('worker dispatch reads the quota hold of the model quota group', () => 
         accounts: {
           antigravity: {
             activeAccountId: 'acct_645c7cfe660a',
-            scope: 'single_account',
             accounts: [
               {
                 id: 'acct_645c7cfe660a',

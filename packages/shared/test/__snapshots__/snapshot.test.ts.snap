@@ -15914,13 +15914,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       ],
                     },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
-                    },
                   },
                   "required": [
                     "activeAccountId",
@@ -16148,13 +16141,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16384,13 +16370,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       ],
                     },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
-                    },
                   },
                   "required": [
                     "activeAccountId",
@@ -16618,13 +16597,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -16854,13 +16826,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       ],
                     },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
-                    },
                   },
                   "required": [
                     "activeAccountId",
@@ -17088,13 +17053,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [
@@ -17324,13 +17282,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       ],
                     },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
-                    },
                   },
                   "required": [
                     "activeAccountId",
@@ -17558,13 +17509,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
-                    },
-                    "scope": {
-                      "enum": [
-                        "multi_account",
-                        "single_account",
-                      ],
-                      "type": "string",
                     },
                   },
                   "required": [

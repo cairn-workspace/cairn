@@ -2,7 +2,6 @@ import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountVendorSchema,
-  accountVendorScope,
   type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
@@ -322,12 +321,6 @@ export async function switchOarSessionAccount(
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) {
     throw new HttpError(400, `Runtime ${row.runtime} does not use runner accounts`);
-  }
-  if (accountVendorScope(vendor) === 'single_account') {
-    throw new HttpError(
-      409,
-      `${vendor} enforces single_account scope per machine and does not support per-task account switching`,
-    );
   }
   const targetAccountId = input.accountId.trim();
   if (!targetAccountId) {

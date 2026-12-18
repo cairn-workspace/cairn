@@ -17,25 +17,6 @@ export function isAccountVendor(value: string | null | undefined): value is Acco
   return typeof value === 'string' && (ACCOUNT_VENDORS as readonly string[]).includes(value);
 }
 
-export const ACCOUNT_VENDOR_SCOPES = ['multi_account', 'single_account'] as const;
-export type AccountVendorScope = (typeof ACCOUNT_VENDOR_SCOPES)[number];
-export const accountVendorScopeSchema = z.enum(ACCOUNT_VENDOR_SCOPES);
-
-export const ACCOUNT_VENDOR_SCOPE_MAP: Record<AccountVendor, AccountVendorScope> = {
-  claude: 'multi_account',
-  codex: 'multi_account',
-  devin: 'multi_account',
-  opencode: 'multi_account',
-  antigravity: 'single_account',
-  codebuddy: 'multi_account',
-  xai: 'multi_account',
-  copilot: 'multi_account',
-};
-
-export function accountVendorScope(vendor: AccountVendor): AccountVendorScope {
-  return ACCOUNT_VENDOR_SCOPE_MAP[vendor];
-}
-
 export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'devin',
   'opencode',

@@ -3,12 +3,7 @@ import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
-import {
-  ACCOUNT_VENDORS,
-  type AccountVendor,
-  accountVendorSchema,
-  accountVendorScopeSchema,
-} from './runner-accounts.js';
+import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
@@ -410,7 +405,6 @@ export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
 export const machineVendorAccountsSchema = z.object({
   activeAccountId: z.string().min(1).max(64).nullable(),
   accounts: z.array(machineAccountEntrySchema).max(32),
-  scope: accountVendorScopeSchema.optional(),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 

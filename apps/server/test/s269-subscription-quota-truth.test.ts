@@ -22,7 +22,6 @@ function makeCaps(withUsage: boolean): MachineCapabilities {
   for (const r of RUNTIMES) {
     accounts[r.vendor] = {
       activeAccountId: `acct_${r.vendor}`,
-      scope: r.vendor === 'antigravity' ? 'single_account' : 'multi_account',
       accounts: [
         {
           id: `acct_${r.vendor}`,
