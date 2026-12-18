@@ -158,4 +158,17 @@ describe('s176-merge-is-a-prompt', () => {
     expect(pullRequest).toMatch(/never because `main` moved/);
     expect(steps.indexOf(raced ?? '')).toBeLessThan(steps.indexOf(pullRequest ?? ''));
   });
+
+  it.each(['github', 'local'] as const)(
+    'the default %s ship tells the worker to commit with a descriptive subject and the configured identity',
+    (repoKind) => {
+      const commitStep = taskShip
+        .buildDefaultShipPrompt({ repoKind, taskBranch: 'cairn/task-1', baseBranch: 'main' })
+        .split('\n')
+        .find((step) => step.startsWith('1. Commit'));
+      expect(commitStep).toMatch(/subject must say what the change does/);
+      expect(commitStep).toMatch(/\[Forwarded verbatim from the owner\]/);
+      expect(commitStep).toMatch(/identity already configured/);
+    },
+  );
 });

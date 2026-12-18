@@ -62,6 +62,7 @@ import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-
 import { restoreChiefWatchForWorkerSession } from './chief/watch-store.js';
 import { ASK_CLOSED_BY_MESSAGE_REASON, closeTaskCardsForSession } from './chief-question-store.js';
 import { coalesceClientMessage } from './client-message.js';
+import { resolveCommitIdentity } from './commit-identity.js';
 import { earliestResumeAt } from './coordinator-account.js';
 import {
   harnessRuntimeForTeamProvider,
@@ -1298,7 +1299,7 @@ export function buildLazySkillsIndexBlock(
 export function buildOarWorkerEventPlan(
   deps: Pick<
     OarWorkerDispatchDeps,
-    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'githubAppIdentity'
   >,
   input: {
     sessionId: string;
@@ -1322,6 +1323,12 @@ export function buildOarWorkerEventPlan(
     .where(eq(session.id, input.sessionId))
     .get();
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
+  const taskTitle =
+    deps.db
+      .select({ title: todo.title })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, row.teamId)))
+      .get()?.title ?? undefined;
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
   const resolvedRaw =
     input.model !== undefined || input.effort !== undefined || input.accountId !== undefined
@@ -1397,7 +1404,8 @@ export function buildOarWorkerEventPlan(
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.effort !== undefined ? { effort: resolved.effort } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
-    ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
+    commitIdentity: resolveCommitIdentity(deps, row.teamId),
+    ...(taskTitle !== undefined ? { taskTitle } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
     helperPolicy: effectiveHelperPolicy,
   });
@@ -1422,7 +1430,7 @@ export function buildOarWorkerEventPlan(
 export function buildOarWorkerEvent(
   deps: Pick<
     OarWorkerDispatchDeps,
-    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'githubAppIdentity'
   >,
   input: {
     sessionId: string;

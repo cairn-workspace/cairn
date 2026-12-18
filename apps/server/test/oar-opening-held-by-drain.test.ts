@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { localCommitIdentity } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -41,7 +40,6 @@ async function openingWorkerOlderThanTimeout() {
     store,
     teamId: s.team.id,
     secretBox: s.secretBox,
-    commitIdentity: localCommitIdentity('Cairn'),
   };
   const statusOf = () =>
     s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get()?.status;

@@ -47,6 +47,7 @@ import {
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
+import { commitEnv } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { RunnerCredential } from './machine-credential.js';
@@ -1024,6 +1025,7 @@ export async function connectOarMachineRunner(
       readonly localPath?: string | undefined;
       readonly landingMode: 'branch' | 'main';
       readonly prompt: string;
+      readonly taskTitle?: string | undefined;
       readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
     } | null = null;
     const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
@@ -1042,6 +1044,7 @@ export async function connectOarMachineRunner(
         landingMode: landing.landingMode,
         sessionId: event.sessionId,
         prompt: landing.prompt,
+        ...(landing.taskTitle !== undefined ? { taskTitle: landing.taskTitle } : {}),
         commitIdentity: landing.commitIdentity,
         workspaces,
         ...(activeShip !== undefined ? { ship: activeShip } : {}),
@@ -1112,6 +1115,7 @@ export async function connectOarMachineRunner(
             ...(isLocal ? { localPath: workspace.localPath } : {}),
             landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
             prompt: event.prompt,
+            ...(event.taskTitle !== undefined ? { taskTitle: event.taskTitle } : {}),
             commitIdentity: event.commitIdentity,
           };
           if (
@@ -1150,6 +1154,9 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
+            ...(event.commitIdentity !== undefined
+              ? { env: { ...eventWithoutWorkspace.env, ...commitEnv(event.commitIdentity) } }
+              : {}),
           };
         } catch (error) {
           const detail = messageOf(error);

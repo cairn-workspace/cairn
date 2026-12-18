@@ -24,7 +24,7 @@ export interface OarWorkerDispatchDeps {
   convHub?: ConversationStreamHub | undefined;
   readTodo?: ((todoId: string) => TodoRecord | null) | undefined;
   logger?: Pick<Logger, 'warn'>;
-  commitIdentity?: GitIdentity | undefined;
+  githubAppIdentity?: GitIdentity | null | undefined;
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
   releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
   /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */

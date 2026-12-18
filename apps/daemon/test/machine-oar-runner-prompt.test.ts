@@ -215,4 +215,24 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
     const prompt = captured.appendSystemPrompt ?? '';
     expect(prompt.startsWith('[Workspace]')).toBe(true);
   });
+
+  test('a commit the worker makes itself carries the dispatched identity even with no git config in its HOME', async () => {
+    const captured = await runWorkspaceDispatchWithPrompt();
+    const home = testTempDir('oar-runner-bare-home-');
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, 'config'),
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      ...captured.env,
+    };
+    const cwd = captured.cwd ?? '';
+    writeFileSync(join(cwd, 'worker.txt'), 'by the worker\n');
+    await runGit(['add', 'worker.txt'], { cwd, env });
+    await runGit(['commit', '-m', 'feat: worker change'], { cwd, env });
+
+    const who = await runGit(['log', '-1', '--format=%an <%ae> | %cn <%ce>'], { cwd });
+    expect(who.stdout.trim()).toBe('Owner <cairn@localhost> | Owner <cairn@localhost>');
+  });
 });

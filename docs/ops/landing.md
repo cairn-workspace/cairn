@@ -12,6 +12,10 @@
 
 A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
 
+## Cairn task commits
+
+`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. The refusal names each commit and the `git rebase --exec "git commit --amend --reset-author -m ..."` fix.
+
 ## Verdicts bind to their base
 
 A preflight verdict belongs to the base it ran on, as in GitHub merge queue and bors, where a result is only for the candidate merged onto the base it was staged on. Nothing refuses mid-run because `origin/main` moved. Staleness is handled once, at landing: `push-queue` rebases onto current `origin/main`; if `scripts/ops/**` changed between the tested base and main it continues with the rebased `push-queue.mjs` and adds `ops-landing-tests` to the whole-repo gates run on the rebased head before any reuse.

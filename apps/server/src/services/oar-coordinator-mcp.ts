@@ -19,7 +19,6 @@ import {
   imPlatformOfTranscriptRow,
   isChiefConversationId,
   latestGitReceipt,
-  localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   parseAttachmentTokenLines,
   type RouteOverride,
@@ -1160,8 +1159,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     store: deps.store,
     teamId: deps.teamId,
     secretBox: deps.secretBox,
-    commitIdentity:
-      deps.githubAppIdentity ?? localCommitIdentity(deps.user?.displayName ?? 'Cairn'),
+    githubAppIdentity: deps.githubAppIdentity,
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),

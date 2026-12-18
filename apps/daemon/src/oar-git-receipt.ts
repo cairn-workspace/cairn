@@ -13,6 +13,7 @@ import {
   type StreamAppendRequest,
   type StreamRecordInput,
   type TaskShip,
+  taskCommitSubject,
 } from '@cairn/shared';
 import { machineGitEnv } from '@cairn/shared/git';
 import {
@@ -31,12 +32,16 @@ import type { WorkspaceManager } from './workspace.js';
 const META_TIMEOUT_MS = 30_000;
 const PUSH_TIMEOUT_MS = 480_000;
 
-function firstPromptLine(prompt: string, sessionId: string): string {
-  const line = prompt
-    .split(/\r\n|\r|\n/)
-    .map((part) => part.trim())
-    .find((part) => part !== '');
-  return line ?? `Cairn task ${sessionId}`;
+function receiptSubject(input: {
+  taskTitle?: string | undefined;
+  prompt: string;
+  sessionId: string;
+}): string {
+  return taskCommitSubject({
+    title: input.taskTitle,
+    prompt: input.prompt,
+    sessionId: input.sessionId,
+  });
 }
 
 function errorDetail(error: unknown): string {
@@ -444,6 +449,7 @@ async function buildWorkspaceGitReceipt(input: {
   landingMode?: ProjectLandingMode | undefined;
   sessionId: string;
   prompt: string;
+  taskTitle?: string | undefined;
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
   ship?: ActiveWorkspaceShipContext | undefined;
@@ -477,11 +483,7 @@ async function buildWorkspaceGitReceipt(input: {
   }
   let commitError: string | null = null;
   try {
-    await input.workspaces.commitAll(
-      input.cwd,
-      firstPromptLine(input.prompt, input.sessionId),
-      identity,
-    );
+    await input.workspaces.commitAll(input.cwd, receiptSubject(input), identity);
   } catch (error) {
     commitError = errorDetail(error);
   }
@@ -602,7 +604,7 @@ async function buildWorkspaceGitReceipt(input: {
           localPath: input.localPath,
           baseSha,
           headSha,
-          message: firstPromptLine(input.prompt, input.sessionId),
+          message: receiptSubject(input),
           identity,
         });
         if (!('commit' in built)) {
@@ -800,7 +802,7 @@ async function buildWorkspaceGitReceipt(input: {
           defaultBranch: input.baseBranch,
           judgedBase,
           judgedHead: headSha,
-          message: firstPromptLine(input.prompt, input.sessionId),
+          message: receiptSubject(input),
           identity,
         });
         if (merged.outcome === 'merged') {
@@ -857,6 +859,7 @@ export async function workspaceGitReceipt(input: {
   landingMode?: ProjectLandingMode | undefined;
   sessionId: string;
   prompt: string;
+  taskTitle?: string | undefined;
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
   ship?: ActiveWorkspaceShipContext | undefined;

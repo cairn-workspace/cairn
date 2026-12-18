@@ -19,8 +19,8 @@ function git(cwd, args) {
 }
 
 function initGitIdentity(cwd) {
-  git(cwd, ['config', 'user.email', 'test@cairn.local']);
-  git(cwd, ['config', 'user.name', 'Cairn Test']);
+  git(cwd, ['config', 'user.email', '157263579+xiechimon@users.noreply.github.com']);
+  git(cwd, ['config', 'user.name', 'xiechimon']);
 }
 
 function makeTempDir(prefix) {
@@ -258,6 +258,62 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  for (const { label, author, subject, reason } of [
+    {
+      label: 'a machine-local author',
+      author: 'xmon <cairn@localhost>',
+      subject: 'fix(web): stop ghost hover cards',
+      reason: /cairn@localhost/,
+    },
+    {
+      label: 'a protocol header subject',
+      author: 'xiechimon <157263579+xiechimon@users.noreply.github.com>',
+      subject: '[Forwarded verbatim from the owner]',
+      reason: /protocol header/,
+    },
+  ]) {
+    it(`refuses to ship a task commit with ${label} and says how to fix it`, () => {
+      const rootDir = makeTempDir('cairn-ship-hygiene-');
+      try {
+        const { bareDir } = createBareOriginWithMain(rootDir);
+        const cloneDir = path.join(rootDir, 'clone');
+        git(rootDir, ['clone', bareDir, cloneDir]);
+        initGitIdentity(cloneDir);
+        git(cloneDir, ['checkout', '-b', 'lane/hygiene']);
+        fs.writeFileSync(path.join(cloneDir, 'feature.txt'), 'hello\n', 'utf8');
+        git(cloneDir, ['add', 'feature.txt']);
+        git(cloneDir, ['commit', '-m', subject, `--author=${author}`]);
+        const stubs = createStubScripts(rootDir);
+
+        const res = spawnSync(
+          process.execPath,
+          [SHIP_SCRIPT, '--slice', 'hygiene', '--worktree', cloneDir],
+          {
+            cwd: cloneDir,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+              CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+              CAIRN_E2E_SCRIPT: stubs.e2eScript,
+              CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+              CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+              CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
+            },
+          },
+        );
+
+        assert.notEqual(res.status, 0);
+        assert.match(res.stderr, /Refusing to ship/);
+        assert.match(res.stderr, reason);
+        assert.match(res.stderr, /--reset-author/);
+        assert.deepEqual(readInvocations(stubs.logFile), []);
+      } finally {
+        fs.rmSync(rootDir, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('refuses to ship when working tree is dirty', () => {
     const rootDir = makeTempDir('cairn-ship-dirty-');

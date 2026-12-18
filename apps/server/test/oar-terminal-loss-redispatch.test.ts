@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { localCommitIdentity } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -74,7 +73,6 @@ async function lostActiveWorker(records: Rec[]) {
       store,
       teamId: s.team.id,
       secretBox: s.secretBox,
-      commitIdentity: localCommitIdentity('Cairn'),
     },
     { machineId, bootId: 'boot-after-lost-terminal', held: [] },
   );

@@ -26,6 +26,7 @@
     "./otel": "./src/otel.ts",
     "./repo-cache": "./src/repo-cache.ts",
     "./commit-identity": "./src/commit-identity.ts",
+    "./commit-subject": "./src/commit-subject.ts",
     "./private-address": "./src/node/private-address.ts",
     "./managed-bin": "./src/node/managed-bin.ts",
     "./parent-watch": "./src/node/parent-watch.ts",

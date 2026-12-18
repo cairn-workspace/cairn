@@ -553,6 +553,7 @@ export const machineOarWorkerEventSchema = z
     commitIdentity: z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
       .optional(),
+    taskTitle: z.string().min(1).max(500).optional(),
     ship: oarWorkerShipSpecSchema.optional(),
     helperPolicy: helperPolicySchema.optional(),
     disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),

@@ -1,10 +1,5 @@
 import { join } from 'node:path';
-import {
-  type GitIdentity,
-  localCommitIdentity,
-  type SecretBox,
-  type UserRecord,
-} from '@cairn/shared';
+import type { GitIdentity, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
@@ -46,7 +41,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     store: oarStreamStoreOf(ctx),
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
-    commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(user?.displayName ?? 'Cairn'),
+    githubAppIdentity: ctx.githubAppIdentity,
     readTodo: (todoId: string) => getTodo({ db: ctx.db, homeDir: ctx.homeDir }, todoId),
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(hub !== undefined ? { hub } : {}),

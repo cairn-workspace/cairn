@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { refusalMessage, taskCommitViolations } from './commit-hygiene.mjs';
 import { resolveEvidenceDir, runGit } from './integrate-slice.mjs';
 import { formatFailureOutput, stripAnsi } from './ops-output.mjs';
 import { recordShipOutcome } from './ship-outcome.mjs';
@@ -228,6 +229,10 @@ function main() {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const effectiveBaseRef = resolveBaseRef(worktreeDir, baseBranch, localOnly);
     ensureRebasedOntoBase(worktreeDir, effectiveBaseRef);
+    const violations = taskCommitViolations(worktreeDir, effectiveBaseRef);
+    if (violations.length > 0) {
+      fail(refusalMessage(violations));
+    }
 
     const integrateBase =
       localOnly && effectiveBaseRef !== 'FETCH_HEAD' ? effectiveBaseRef : baseBranch;
