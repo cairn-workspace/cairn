@@ -4,6 +4,7 @@ import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { isEndPhase } from '../phase.js';
 import { formatRetryClock, formatRetryWhen } from './retry-copy.js';
+import { quotaWaitWord } from './status-words.js';
 
 export interface QuotaNoticeInfo {
   lane: string;
@@ -27,7 +28,7 @@ export function quotaNoticeInfo(
     if (todo.projectId != null && archivedProjectIds.has(todo.projectId)) continue;
     const lane = quota.label ?? quota.providerId;
     const key = `${lane}|${quota.kind}`;
-    const kindText = quota.kind === 'quota' ? '额度用完' : '已限流';
+    const kindText = quotaWaitWord(quota.kind);
     const probe = formatRetryClock(quota.probeAt);
     const previous = groups.get(key);
     if (previous === undefined) {

@@ -25,6 +25,7 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { composeColumn } from '../overlay/compose-column.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { DrawerHead } from './drawer-head.js';
+import { quotaWaitWord } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
 import { failureCauseCopy } from './thread-copy.js';
@@ -89,7 +90,7 @@ export interface TaskStreamViewProps extends StreamDependencies {
 }
 
 export function headStatusOf(
-  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'ship' | 'mergeConflict'>,
+  todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'ship' | 'mergeConflict' | 'quotaWait'>,
   status: OarStreamBadgeStatus | null,
   changesShipping: boolean,
 ): { tone: StatusTone; label: string } | null {
@@ -118,7 +119,7 @@ export function headStatusOf(
     case 'cancelled':
       return ended('stopped');
     case 'limited':
-      return { tone: 'confirm', label: '额度用完' };
+      return { tone: 'confirm', label: quotaWaitWord(todo.quotaWait?.kind ?? 'quota') };
     default:
       return null;
   }

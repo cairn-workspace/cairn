@@ -2,7 +2,7 @@ import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
 import { taskStatus } from '../phase.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
-import { STATUS_WORDS } from './status-words.js';
+import { quotaWaitWord, STATUS_WORDS } from './status-words.js';
 
 const RUNNING_PHASES: ReadonlySet<TodoRecord['phase']> = new Set([
   'queued',
@@ -142,7 +142,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     const quota = todo.quotaWait.kind === 'quota';
     const armed = todo.quotaWait.userResumeAt != null;
     return {
-      state: quota ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit,
+      state: quotaWaitWord(todo.quotaWait.kind),
       reason: quota
         ? armed
           ? '额度用完，到点将自动继续'

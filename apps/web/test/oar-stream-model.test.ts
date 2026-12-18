@@ -695,6 +695,40 @@ describe('worker header status and context-shaped usage', () => {
     expect(streamBadgeStatusOf({ items: [], connection: 'loading' })).toBeNull();
   });
 
+  it('keeps the turn outcome when the runner then disposes and the runtime exits', () => {
+    const teardown = (outcome: StreamRecord) =>
+      streamBadgeStatusOf({
+        items: [
+          outcome,
+          record('lifecycle', { event: 'dispose_requested', control: 'dispose' }, 3),
+          record('lifecycle', { event: 'exited', code: 0 }, 4),
+        ].map(displayItemOfStreamRecord),
+      });
+    expect(
+      teardown(
+        record(
+          'error',
+          {
+            event: 'turn_ended',
+            outcome: 'failed',
+            failure: 'quota',
+            reason: 'Individual quota reached. Resets in 59m53s.',
+          },
+          2,
+        ),
+      ),
+    ).toBe('limited');
+    expect(
+      teardown(record('error', { event: 'turn_ended', outcome: 'failed', failure: 'unknown' }, 2)),
+    ).toBe('failed');
+    expect(
+      teardown(record('lifecycle', { event: 'turn_aborted', reason: 'owner_abort' }, 2)),
+    ).toBe('cancelled');
+    expect(
+      teardown(record('lifecycle', { event: 'turn_ended', outcome: 'completed' }, 2)),
+    ).toBe('done');
+  });
+
   it('clears a completed badge when a same-epoch warm_idle follow-up resumes execution', () => {
     const turnEnded = (seq: number) =>
       displayItemOfStreamRecord(record('lifecycle', { event: 'turn_ended', outcome: 'completed' }, seq));

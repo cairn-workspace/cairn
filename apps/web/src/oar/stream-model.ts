@@ -1023,6 +1023,13 @@ export function outlivesOutcome(
   return false;
 }
 
+const RUNTIME_TEARDOWN_EVENTS: ReadonlySet<unknown> = new Set(['dispose_requested', 'exited']);
+
+function isRuntimeTeardown(entry: UnknownObject): boolean {
+  const payload = safeGet(entry, 'payload');
+  return isObject(payload) && RUNTIME_TEARDOWN_EVENTS.has(safeGet(payload, 'event'));
+}
+
 export function streamBadgeStatusOf(input: {
   items: readonly OarStreamDisplayItem[];
   connection?: 'loading' | 'live' | 'reconnecting' | 'error' | null;
@@ -1037,6 +1044,8 @@ export function streamBadgeStatusOf(input: {
       resumedAfterOutcome = true;
     }
     const kind = nonEmptyString(safeGet(entry, 'kind'));
+    const settledThisEpoch = found !== null && found !== 'running' && foundEpoch === entry.runEpoch;
+    if (settledThisEpoch && isRuntimeTeardown(entry)) continue;
     if (kind === 'error') {
       found = isUsageLimitPayload(safeGet(entry, 'payload')) ? 'limited' : 'failed';
       foundEpoch = entry.runEpoch;
