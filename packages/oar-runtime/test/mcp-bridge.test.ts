@@ -416,4 +416,55 @@ describe('runStdioMcpBridge', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('settles and closes the runner Unix socket when input is destroyed without end', async () => {
+    const activeSockets = new Set<unknown>();
+    const server = await startUnixMcpServer((msg, socket) => {
+      if (!activeSockets.has(socket)) {
+        activeSockets.add(socket);
+        socket.once('close', () => activeSockets.delete(socket));
+      }
+      if (!('id' in msg)) return;
+      socket.write(
+        serializeMessage({
+          jsonrpc: '2.0',
+          id: msg.id as string | number,
+          result: { ok: true },
+        }),
+      );
+    });
+
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const reader = createLineReader(output);
+    const bridgePromise = runStdioMcpBridge({
+      socketPath: server.socketPath,
+      input,
+      output,
+    });
+
+    try {
+      input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: {} })}\n`);
+      const pong = await reader.nextJson();
+      expect(pong.id).toBe(1);
+      expect(activeSockets.size).toBe(1);
+
+      input.destroy();
+
+      const settled = await Promise.race([
+        bridgePromise.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 300)),
+      ]);
+      expect(settled).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(activeSockets.size).toBe(0);
+    } finally {
+      input.end();
+      await Promise.race([
+        bridgePromise.catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 100)),
+      ]);
+      await server.close();
+    }
+  });
 });
