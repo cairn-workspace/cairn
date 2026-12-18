@@ -1,13 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { oarWorkerSessionOptions } from '@cairn/oar-runtime';
+import {
+  type OarRuntimeClient,
+  type OarSessionTerminal,
+  type OarStreamRecordPart,
+  oarWorkerSessionOptions,
+} from '@cairn/oar-runtime';
+import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
-import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
+import { type OarWorkerRunInput, runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -33,7 +39,7 @@ function fakeLogger(): DaemonLogger {
   };
 }
 
-describe('OAR worker worktree boundary & shell env isolation', () => {
+describe('OAR worker unrestricted workspace access & shell env isolation', () => {
   let tmpRoot: string;
   let home: string;
   let workspacesRoot: string;
@@ -57,7 +63,7 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
     });
   });
 
-  test('names the absolute worktree path in prompt/system prompt and strips foreign OLDPWD from worker shells', async () => {
+  test('names the task worktree path without boundary prohibitions or boundary config and strips foreign OLDPWD from worker shells', async () => {
     const sessionId = '01a0b880-aaaa-7000-8000-000000000011';
     const foreignCheckout = join(tmpRoot, 'foreign-integration-checkout');
     mkdirSync(foreignCheckout, { recursive: true });
@@ -225,11 +231,10 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
       expect(capturedEvent!.prompt).toBe('Add a note to README.md');
       expect(capturedEvent!.prompt).not.toContain('[Workspace]');
       expect(capturedEvent!.appendSystemPrompt).toContain(worktreeCwd);
-      expect(capturedEvent!.appendSystemPrompt).toMatch(/off limits|never cd|only working copy/i);
-      expect(capturedEvent!.worktreeBoundary).toEqual({
-        worktreeCwd,
-        forbiddenRoots: [localRepoDir, workspacesRoot],
-      });
+      expect(capturedEvent!.appendSystemPrompt).not.toMatch(
+        /off limits|never cd|only working copy|strictly inside/i,
+      );
+      expect('worktreeBoundary' in capturedEvent!).toBe(false);
 
       const sessionOpts = oarWorkerSessionOptions(
         {
@@ -268,7 +273,7 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
     }
   });
 
-  test('attaches live worktreeBoundary to scratch workers without a workspace repo', async () => {
+  test('does not attach worktreeBoundary or prohibition rules to scratch workers without a workspace repo', async () => {
     const sessionId = '01a0b880-bbbb-7000-8000-000000000022';
     const paths = statePaths(home, workspacesRoot);
     saveMachineJson(paths, {
@@ -398,9 +403,242 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
     expect(capturedEvent).toBeDefined();
     const scratchCwd = capturedEvent!.cwd as string;
     expect(scratchCwd).toContain(sessionId);
-    expect(capturedEvent!.worktreeBoundary).toEqual({
-      worktreeCwd: scratchCwd,
-      forbiddenRoots: [workspacesRoot],
+    expect(capturedEvent!.appendSystemPrompt).toContain('.cairn-scratch-session');
+    expect(capturedEvent!.appendSystemPrompt).toContain('no usable repository');
+    expect(capturedEvent!.appendSystemPrompt).not.toMatch(
+      /never search|stop immediately|off limits/i,
+    );
+    expect('worktreeBoundary' in capturedEvent!).toBe(false);
+  });
+
+  test('executes live runner session accessing owner repo and sibling git repo without boundary violation or steering', async () => {
+    const sessionId = '01a0b880-cccc-7000-8000-000000000033';
+    const siblingRepoDir = join(workspacesRoot, 'sibling-checkout');
+    mkdirSync(join(siblingRepoDir, '.git'), { recursive: true });
+    writeFileSync(join(siblingRepoDir, 'sibling.txt'), 'sibling content\n');
+
+    const paths = statePaths(home, workspacesRoot);
+    saveMachineJson(paths, {
+      machineId: 'm-unrestricted-live-test',
+      token: 'c'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:1',
     });
+
+    const delivered: Array<{ input: string; origin?: unknown }> = [];
+    const appendBodies: StreamAppendRequest[] = [];
+    let nextGlobalSeq = 0;
+    let sessionResultStatus: string | undefined;
+    const ac = new AbortController();
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const frame = {
+      type: 'oar.worker',
+      sessionId,
+      runtime: 'pi',
+      prompt: 'Inspect localRepoDir and sibling checkout',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'proj-local-2',
+        localPath: localRepoDir,
+        baseBranch: 'main',
+      },
+      runEpoch: 1,
+      clientMessageId: `cm-${sessionId}`,
+      commitIdentity: { name: 'Owner', email: 'cairn@localhost' },
+    };
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.includes('/workspaces/reclaimable')) {
+        return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
+      }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest;
+        appendBodies.push(body);
+        nextGlobalSeq += body.records.length;
+        return new Response(
+          JSON.stringify({
+            sessionId,
+            runEpoch: 1,
+            accepted: body.records.length,
+            duplicates: 0,
+            lastGlobalSeq: nextGlobalSeq,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/machine/stream')) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-unrestricted-1' })}\n\n`,
+              ),
+            );
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+            ac.signal.addEventListener('abort', () => {
+              try {
+                controller.close();
+              } catch {}
+            });
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          status?: string;
+          runtimeSessionId?: string | null;
+        };
+        return new Response(
+          JSON.stringify({
+            session: {
+              id: sessionId,
+              teamId: 'team-1',
+              kind: 'worker',
+              runtime: 'pi',
+              runtimeSessionId: body.runtimeSessionId ?? null,
+              machineId: 'm-unrestricted-live-test',
+              status: body.status ?? 'completed',
+              runEpoch: 1,
+              nextGlobalSeq: Math.max(1, nextGlobalSeq + 1),
+              epochCursors: {},
+              checkpointEveryRecords: 100,
+              disposeAfterIdleMs: null,
+              createdAt: 0,
+              updatedAt: 0,
+              closedAt: null,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/machine/offline')) {
+        return new Response(JSON.stringify({ applied: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    let emitParts!: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void;
+    const runtimeClient: OarRuntimeClient = {
+      probeInstallation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/pi',
+        version: 'test',
+      }),
+      openSession: async () => ({
+        id: 'rt-unrestricted-runner-1',
+        rawEvents: () => () => {},
+        streamParts: (observer) => {
+          emitParts = observer;
+          return () => {};
+        },
+        prompt: async () => {
+          emitParts([
+            {
+              at: 10,
+              kind: 'tool',
+              payload: {
+                stage: 'started',
+                tool: 'bash',
+                input: { command: `cd ${localRepoDir} && git status` },
+              },
+            },
+            {
+              at: 11,
+              kind: 'tool',
+              payload: {
+                stage: 'started',
+                tool: 'read',
+                input: { path: join(siblingRepoDir, 'sibling.txt') },
+              },
+            },
+          ]);
+          emitParts([], { status: 'completed' });
+          return { kind: 'accepted' };
+        },
+        deliver: async (input, opts) => {
+          delivered.push({ input, origin: opts?.origin });
+          return {
+            landed: 'steered',
+            inputId: `steer-${delivered.length}`,
+            result: { kind: 'accepted' },
+          };
+        },
+        abort: async () => ({ kind: 'accepted' }),
+        dispose: async () => {},
+      }),
+    };
+
+    const runner = await connectOarMachineRunner({
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      config: {
+        home,
+        workspacesDir: workspacesRoot,
+        serverUrl: 'http://127.0.0.1:1',
+        name: 'wt-unrestricted-runner',
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger: fakeLogger(),
+      signal: ac.signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      fetchImpl,
+      freeDiskMb: () => 50_000,
+      worker: {
+        initialBackoffMs: 10,
+        maxBackoffMs: 20,
+        runSession: async (event, ctx) => {
+          try {
+            const result = await runOarWorkerSession(event, {
+              ...ctx,
+              retryBaseMs: 0,
+              retryMaxMs: 0,
+              sleep: async () => {},
+              createClient: () => runtimeClient,
+            });
+            sessionResultStatus = result.status;
+            return result;
+          } finally {
+            resolveDone();
+          }
+        },
+      },
+    });
+
+    await done;
+    ac.abort();
+    await runner.done.catch(() => {});
+    await runner.dispose();
+
+    expect(sessionResultStatus).toBe('completed');
+    expect(delivered).toEqual([]);
+    const appendedRecords = appendBodies.flatMap((body) => body.records);
+    expect(
+      appendedRecords.some(
+        (record) =>
+          record.kind === 'lifecycle' &&
+          (record.payload as { event?: unknown }).event === 'worktree_boundary_violation',
+      ),
+    ).toBe(false);
   });
 });
