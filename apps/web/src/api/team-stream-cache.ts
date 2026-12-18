@@ -6,6 +6,7 @@ import {
   projectUpdatedEventSchema,
   type TasksQuery,
   type TodoRecord,
+  todoDeletedEventSchema,
   todoRecordSchema,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
@@ -210,6 +211,28 @@ export function applyTeamStreamEvent(
         type: 'project.updated',
         teamId,
         projectId: data.projectId,
+      });
+      break;
+    }
+    case 'todo.deleted': {
+      const { data } = todoDeletedEventSchema.safeParse(ev);
+      if (data === undefined) break;
+      void invalidateEventQueries(qc, { type: 'todo.deleted', teamId, todoId: data.todoId }, () => {
+        patchQueryData<TodoRecord[]>(qc, ['todos', teamId], (records) =>
+          records?.filter((row) => row.id !== data.todoId),
+        );
+        patchQueryData<TodoRecord[]>(qc, ['todos', teamId, 'archived'], (records) =>
+          records?.filter((row) => row.id !== data.todoId),
+        );
+        patchQueryData<TasksQuery>(qc, ['tasks', teamId], (current) =>
+          current === undefined
+            ? current
+            : {
+                entries: current.entries.filter(
+                  (entry) => !(entry.kind === 'todo' && entry.id === data.todoId),
+                ),
+              },
+        );
       });
       break;
     }

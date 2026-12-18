@@ -35,4 +35,30 @@ describe('todo writes on archived and closed tasks', () => {
     });
     expect(stillArchivedRename.status).toBe(409);
   });
+
+  test('DELETE /api/todos/:id publishes todo.deleted on the team stream', async () => {
+    const s: TestServer = bootServer();
+    servers.push(s);
+    const projectId = await postProject(s.app, 'todos-delete', {
+      localPath: '/tmp/cairn-todos-del',
+    });
+    const created = todoRecordSchema.parse(
+      await (
+        await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'del me', spec: 'x' })
+      ).json(),
+    );
+    const frames: unknown[] = [];
+    const unsub = s.hub.subscribe(s.team.id, {
+      send: async (payload) => {
+        frames.push(payload);
+      },
+    });
+    try {
+      const res = await req(s.app, 'DELETE', `/api/todos/${created.id}`);
+      expect(res.status).toBe(204);
+      expect(frames).toContainEqual({ type: 'todo.deleted', todoId: created.id });
+    } finally {
+      unsub();
+    }
+  });
 });

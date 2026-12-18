@@ -17,6 +17,7 @@ export type StreamQueryEvent =
     }
   | { type: 'machine_presence'; teamId: string; facets?: readonly string[] }
   | { type: 'project.updated'; teamId: string; projectId: string }
+  | { type: 'todo.deleted'; teamId: string; todoId: string }
   | {
       type: 'message';
       teamId: string;
@@ -241,11 +242,21 @@ export function streamEventQueryEffect(
         ? 'cancel'
         : 'ignore';
     case 'project.updated':
-      return id === event.teamId &&
+      return (id === event.teamId &&
         (kind === 'projects' ||
           kind === 'chiefThreads' ||
           kind === 'chief' ||
-          kind === 'chiefThread')
+          kind === 'chiefThread' ||
+          kind === 'todos' ||
+          kind === 'tasks')) ||
+        kind === 'schedules'
+        ? 'cancel'
+        : 'ignore';
+    case 'todo.deleted':
+      return ((kind === 'todos' || kind === 'tasks') && id === event.teamId) ||
+        ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === event.todoId) ||
+        kind === 'schedules' ||
+        kind === 'search'
         ? 'cancel'
         : 'ignore';
     case 'message':

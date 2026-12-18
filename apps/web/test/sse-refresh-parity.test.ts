@@ -174,7 +174,12 @@ const matrix: {
   { event: 'chief updated → team chief and threads', base: ['chiefThreads', 'chief', 'otherChief', 'chiefThread'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'chief.updated' }) },
   { event: 'project updated → team projects and Coordinator threads', base: ['projects', 'chiefThreads', 'chief', 'otherChief', 'chiefThread'],
+    now: ['projects', 'chiefThreads', 'chief', 'otherChief', 'chiefThread', ...lists, 'schedules'],
+    better: 'Also refresh todos, tasks, and schedules affected by project archive or deletion.',
     fire: () => applyTeamStreamEvent(qc, team, { type: 'project.updated', projectId: doc.projectId }) },
+  { event: 'todo deleted → team lists, todo detail, design, schedules and search',
+    base: [...lists, 'detail', 'design', 'schedules', 'search'],
+    fire: () => applyTeamStreamEvent(qc, team, { type: 'todo.deleted', todoId: doc.id }) },
   ...[true, false].map((checked) => ({ event: `computer control ${checked ? 'acquired' : 'released'} → team computers`, base: ['computers'] as const,
     fire: () => {
       let setHeld: ((held: boolean) => void) | undefined;
