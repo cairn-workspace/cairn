@@ -125,6 +125,7 @@ import { testMergeWorkspace } from './workspace-test-merge.js';
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
+const DEFAULT_PRESENCE_TIMEOUT_MS = 20_000;
 const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
 
 export const MERGE_STEP_NOTE =
@@ -173,6 +174,7 @@ export interface OarMachineRunnerOptions {
   readonly fetchCredential?: FetchOarWorkerCredential;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
+  readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
   readonly diskFloorMb?: number;
   readonly freeDiskMb?: () => number | null;
@@ -535,6 +537,7 @@ export async function connectOarMachineRunner(
   const hostKey = host?.hostKey;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
+  const presenceTimeoutMs = options.presenceTimeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;
   const bootId = randomUUID();
   const computerName = probeComputerName();
   type DispatcherRef = {
@@ -582,7 +585,15 @@ export async function connectOarMachineRunner(
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
+  let presenceAbortController: AbortController | undefined;
   let presenceQueuedConnectionId: string | undefined;
+  const abortInFlightPresence = (): void => {
+    const controller = presenceAbortController;
+    presenceAbortController = undefined;
+    controller?.abort();
+  };
+  const presenceRequestSignal = (attemptSignal: AbortSignal): AbortSignal =>
+    AbortSignal.any([options.signal, attemptSignal, AbortSignal.timeout(presenceTimeoutMs)]);
   let serverShutdown = false;
   const workspaces = new WorkspaceManager({ logger: options.logger });
   const activeSessionIds = new Set<string>();
@@ -825,6 +836,8 @@ export async function connectOarMachineRunner(
       return;
     }
     presenceInFlight = true;
+    const attemptController = new AbortController();
+    presenceAbortController = attemptController;
     try {
       const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
         try {
@@ -891,7 +904,7 @@ export async function connectOarMachineRunner(
           ...(held.length > 0 ? { held } : {}),
           ...(pendingSyncHealth !== undefined ? { syncHealth: pendingSyncHealth } : {}),
         },
-        options.signal,
+        presenceRequestSignal(attemptController.signal),
       );
       if (pendingSyncHealth !== undefined && pendingSyncHealthKey !== undefined) {
         lastReportedSyncHealthKey = pendingSyncHealthKey;
@@ -919,7 +932,7 @@ export async function connectOarMachineRunner(
               availability: lastReportedAvailability,
               globalInstructions: discovered.globalInstructions,
             },
-            options.signal,
+            presenceRequestSignal(attemptController.signal),
           );
           const converged = await convergeSkillsAndMcp({
             ...fingerprintOpts,
@@ -974,7 +987,7 @@ export async function connectOarMachineRunner(
                 ...(postConverge ? { globalInstructions: postConverge } : {}),
                 syncHealth: nextSyncHealth,
               },
-              options.signal,
+              presenceRequestSignal(attemptController.signal),
             );
             lastSyncedRevision = followBundle.syncRevision;
             lastReportedSyncHealthKey = nextHealthKey;
@@ -1017,11 +1030,19 @@ export async function connectOarMachineRunner(
         }
       }
     } catch (error) {
-      options.selfUpdate?.updater.recordPresenceResult(false);
-      if (!options.signal.aborted && !serverShutdown) {
+      if (
+        !options.signal.aborted &&
+        !serverShutdown &&
+        !attemptController.signal.aborted &&
+        activeConnectionId === connectionId
+      ) {
+        options.selfUpdate?.updater.recordPresenceResult(false);
         options.logger.machine(`presence heartbeat failed: ${messageOf(error)}`);
       }
     } finally {
+      if (presenceAbortController === attemptController) {
+        presenceAbortController = undefined;
+      }
       presenceInFlight = false;
       const queuedConnectionId = presenceQueuedConnectionId;
       presenceQueuedConnectionId = undefined;
@@ -1381,6 +1402,7 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.wake(line),
     onHello: (connectionId) => {
       activeConnectionId = connectionId;
+      abortInFlightPresence();
       stopPresenceTimer();
       void sendPresence(connectionId);
       presenceTimer = setInterval(() => {
