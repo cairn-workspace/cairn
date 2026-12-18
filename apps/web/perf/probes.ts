@@ -100,6 +100,7 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
     const SELECTOR =
       '[data-message-id], [data-testid="chief-composer-input"], [data-testid="chief-msg"], [data-testid="chief-reply"], [data-testid="chief-streaming-text"], [data-testid="typing-dots"], [data-testid="chief-inline-tasks"], [data-testid="chief-task-started"], [data-testid="home-c"], [data-testid="chief-body"], header';
     const gone = new Map<string, number>();
+    const goneEl = new Map<string, Element>();
     const keyOf = (el: Element) => {
       const id = el.getAttribute('data-message-id');
       const tid = el.getAttribute('data-testid');
@@ -112,13 +113,16 @@ export async function installProbes(page: Page, options: { flicker: boolean }): 
     new MutationObserver((records) => {
       const now = performance.now();
       for (const record of records) {
-        for (const node of record.removedNodes) for (const el of matching(node)) gone.set(keyOf(el), now);
+        for (const node of record.removedNodes) for (const el of matching(node)) {
+            gone.set(keyOf(el), now);
+            goneEl.set(keyOf(el), el);
+          }
         for (const node of record.addedNodes)
           for (const el of matching(node)) {
             const key = keyOf(el);
             const removedAt = gone.get(key);
             if (removedAt !== undefined && now - removedAt <= REMOUNT_WINDOW_MS && el.isConnected) {
-              probe.incidents.push({ kind: 'remount', at: now, key, detail: `${Math.round(now - removedAt)}ms` });
+              probe.incidents.push({ kind: 'remount', at: now, key, detail: `${Math.round(now - removedAt)}ms${goneEl.get(key) === el ? ' same-element' : ''}` });
               gone.delete(key);
             }
           }

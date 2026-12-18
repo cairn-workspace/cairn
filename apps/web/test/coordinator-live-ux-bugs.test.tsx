@@ -171,7 +171,7 @@ describe('coordinator live streaming UX regressions', () => {
     expect(liveTextStore.getVisible('c-term', new Set())).toBe('');
   });
 
-  test('mapChief keeps live streaming row below a sealed interim segment while turn runs, but omits it once final reply lands', () => {
+  test('mapChief keeps live streaming row below a sealed interim segment while turn runs, and drops it with the run once the final reply lands', () => {
     const env: ChiefGetResponse = {
       chief: {
         id: 'chief-1',
@@ -255,6 +255,27 @@ describe('coordinator live streaming UX regressions', () => {
       ],
       activity: null,
     });
-    expect(settledFrame.stream?.map((item) => item.kind)).toEqual(['user', 'robot', 'robot']);
+    expect(settledFrame.stream?.map((item) => item.kind)).toEqual([
+      'user',
+      'robot',
+      'robot',
+      'streaming',
+    ]);
+
+    const endedFrame = mapChief(env, {
+      threads: [{ ...runningThread, activeRun: null, turnRunning: false }],
+      activeThreadId: 'chief-home',
+      messages: [
+        { id: 'u1', role: 'user', content: '排查两个问题', createdAt: 10 },
+        {
+          id: 'chief-msg-u1',
+          role: 'assistant',
+          content: [{ type: 'text', text: '新开任务排查。' }],
+          createdAt: 40,
+        },
+      ],
+      activity: null,
+    });
+    expect(endedFrame.stream?.map((item) => item.kind)).toEqual(['user', 'robot']);
   });
 });

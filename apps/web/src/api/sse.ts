@@ -1,4 +1,5 @@
 import type {
+  ChiefThread,
   ConversationActivityEvent,
   ConversationAgentTodoEvent,
   ConversationMessagesResponse,
@@ -10,6 +11,8 @@ import type {
 import {
   conversationMessageEventSchema,
   isChiefConversationId,
+  isChiefReplyId,
+  isInterimChiefSegmentId,
   notificationDeliverySchema,
   SILENT_NOTIFICATION_TYPES,
   streamHelloEventSchema,
@@ -320,6 +323,14 @@ export interface ConversationStreamHandlers {
   onStep?: (step: ConversationStepEvent['step']) => void;
 }
 
+export function endThreadRun(qc: QueryClient, teamId: string, threadId: string): void {
+  qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (rows) =>
+    rows?.map((row) =>
+      row.id === threadId && row.activeRun != null ? { ...row, activeRun: null } : row,
+    ),
+  );
+}
+
 export function useConversationStream(
   conversationId: string | undefined,
   enabled: boolean,
@@ -475,7 +486,18 @@ function connectConversation(
               deliveredFromId: delivered?.conversationId,
               todoId: [...listeners].find((listener) => listener.todoId !== undefined)?.todoId,
             },
-            legacy ? undefined : () => cacheMessage(qc, targetConversationId, row, delivered),
+            legacy
+              ? undefined
+              : () => {
+                  cacheMessage(qc, targetConversationId, row, delivered);
+                  if (
+                    row.role === 'assistant' &&
+                    isChiefReplyId(row.id) &&
+                    !isInterimChiefSegmentId(row.id)
+                  ) {
+                    endThreadRun(qc, teamId, targetConversationId);
+                  }
+                },
           );
           const clientMessageId = conversationMessageEventSchema.shape.clientMessageId.safeParse(
             ev.clientMessageId,
@@ -497,13 +519,19 @@ function connectConversation(
             activityStore.clear(conversationId);
             agentTodoStore.clear(conversationId);
           }
-          void invalidateEventQueries(qc, {
-            type: 'step',
-            teamId,
-            conversationId,
-            status: step.status,
-            todoId: [...listeners].find((listener) => listener.todoId !== undefined)?.todoId,
-          });
+          const ended =
+            step.status === 'done' || step.status === 'failed' || step.status === 'stopped';
+          void invalidateEventQueries(
+            qc,
+            {
+              type: 'step',
+              teamId,
+              conversationId,
+              status: step.status,
+              todoId: [...listeners].find((listener) => listener.todoId !== undefined)?.todoId,
+            },
+            legacy || !ended ? undefined : () => endThreadRun(qc, teamId, conversationId),
+          );
           for (const { onStep } of listeners) onStep?.(step);
           break;
         }

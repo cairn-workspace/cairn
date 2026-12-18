@@ -35,7 +35,6 @@ import {
   imTranscriptRowId,
   isChiefPromptEcho,
   isChiefStepReplyId,
-  isInterimChiefSegmentId,
   isOwnComputerTool,
   isSilentWakePrompt,
   liveQuickReplies,
@@ -1610,51 +1609,43 @@ export function mapChief(
     if ((opts.liveThinking ?? '').trim() !== '') {
       chiefStream.push({ kind: 'thinking', text: opts.liveThinking ?? '' });
     }
-    const lastContent = chiefStream.findLast((item) => item.kind !== 'task-card');
-    if (
-      lastContent?.kind !== 'robot' ||
-      isInterimChiefSegmentId(lastContent.id) ||
-      trailingTools.length > 0 ||
-      (collected?.pending.length ?? 0) > 0
-    ) {
-      const lastUser = collected?.items.findLastIndex((item) => item.kind === 'user') ?? -1;
-      const turnStartedAt = lastUser >= 0 ? collected?.itemsAt[lastUser] : undefined;
-      const turnQueue = active?.turnQueue ?? null;
-      if (turnQueue != null) {
-        const queued = connectingLine(turnQueue);
-        const waitKind = turnQueue.blocked?.kind;
-        if (waitKind === 'no-computer' || waitKind === 'machine-offline') {
-          chiefStream.push({
-            kind: 'streaming',
-            label: waitKind === 'no-computer' ? '等待可用的电脑' : '排队中：等执行机上线',
-            queueWait: {
-              kind: waitKind,
-              ...(turnQueue.waitingFor != null ? { machine: turnQueue.waitingFor.name } : {}),
-              stepId: turnQueue.stepId,
-              ...(turnQueue.lockReason !== undefined ? { lockReason: turnQueue.lockReason } : {}),
-            },
-          });
-        } else {
-          chiefStream.push({
-            kind: 'streaming',
-            ...(queued.blocked && turnQueue.blocked != null
-              ? { blocked: true as const, blockedKind: turnQueue.blocked.kind }
-              : {}),
-            label: queued.label,
-            ...(queued.vars !== undefined ? { labelVars: queued.vars } : {}),
-          });
-        }
-      } else {
-        const actLabel = opts.activity != null ? activityLabel(opts.activity) : null;
+    const lastUser = collected?.items.findLastIndex((item) => item.kind === 'user') ?? -1;
+    const turnStartedAt = lastUser >= 0 ? collected?.itemsAt[lastUser] : undefined;
+    const turnQueue = active?.turnQueue ?? null;
+    if (turnQueue != null) {
+      const queued = connectingLine(turnQueue);
+      const waitKind = turnQueue.blocked?.kind;
+      if (waitKind === 'no-computer' || waitKind === 'machine-offline') {
         chiefStream.push({
           kind: 'streaming',
-          ...(turnStartedAt !== undefined ? { startedAt: turnStartedAt } : {}),
-          label: actLabel?.label ?? '处理中…',
-          ...(actLabel?.vars !== undefined ? { labelVars: actLabel.vars } : {}),
-          ...(opts.activity != null ? { signalAt: opts.activity.at } : {}),
-          ...(trailingTools.length > 0 ? { tools: trailingTools } : {}),
+          label: waitKind === 'no-computer' ? '等待可用的电脑' : '排队中：等执行机上线',
+          queueWait: {
+            kind: waitKind,
+            ...(turnQueue.waitingFor != null ? { machine: turnQueue.waitingFor.name } : {}),
+            stepId: turnQueue.stepId,
+            ...(turnQueue.lockReason !== undefined ? { lockReason: turnQueue.lockReason } : {}),
+          },
+        });
+      } else {
+        chiefStream.push({
+          kind: 'streaming',
+          ...(queued.blocked && turnQueue.blocked != null
+            ? { blocked: true as const, blockedKind: turnQueue.blocked.kind }
+            : {}),
+          label: queued.label,
+          ...(queued.vars !== undefined ? { labelVars: queued.vars } : {}),
         });
       }
+    } else {
+      const actLabel = opts.activity != null ? activityLabel(opts.activity) : null;
+      chiefStream.push({
+        kind: 'streaming',
+        ...(turnStartedAt !== undefined ? { startedAt: turnStartedAt } : {}),
+        label: actLabel?.label ?? '处理中…',
+        ...(actLabel?.vars !== undefined ? { labelVars: actLabel.vars } : {}),
+        ...(opts.activity != null ? { signalAt: opts.activity.at } : {}),
+        ...(trailingTools.length > 0 ? { tools: trailingTools } : {}),
+      });
     }
   }
   const waitingQueue =
