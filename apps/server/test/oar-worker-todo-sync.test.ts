@@ -2489,4 +2489,58 @@ describe('a finished worker lands in the section that matches what the owner doe
       `![stopped-report.html](attachment:${stoppedAttached.key})`,
     );
   });
+
+  test('stopping a worker without attachments does not create a coordinator greeting or wake', async () => {
+    const s = bootServer({ authToken: 'owner-token-stopped-without-deliverable' });
+    disposables.push(() => s.dispose());
+    insertMachine(s, { name: 'sync-stopped-without-deliverable' });
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const research = ensureResearchProject(s.db, s.team.id);
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const now = Date.now();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: THREAD_ID,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Coordinator',
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const worker = (
+      await store.createSessionIfAbsent({
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        parentChiefThreadId: THREAD_ID,
+      })
+    ).session;
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-stopped-without-deliverable',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Stopped without files',
+        spec: 'No deliverables',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: worker.id,
+      })
+      .run();
+    const settled = settleOarWorkerTodoStopped(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user },
+      { id: worker.id, teamId: s.team.id, kind: 'worker' },
+    );
+    expect(settled?.phase).toBe('stopped');
+    expect(s.db.select().from(chiefMessage).all()).toEqual([]);
+    expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
+  });
 });
