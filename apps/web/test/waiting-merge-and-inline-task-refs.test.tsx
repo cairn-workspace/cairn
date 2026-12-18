@@ -15,7 +15,7 @@ import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { effectiveWorkerStreamStatus } from '../src/oar/stream-model.js';
-import { PHASE_UI } from '../src/phase.js';
+import { taskStatus } from '../src/phase.js';
 
 function renderWithProviders(
   node: React.ReactNode,
@@ -40,7 +40,7 @@ function renderWithProviders(
 
 describe('waiting_merge phase & unified inline task references', () => {
   test('waiting_merge renders 待合并 across phase UI, tasks list, thread copy, and worker stream status', () => {
-    expect(PHASE_UI.waiting_merge.chip).toBe('待合并');
+    expect(taskStatus('waiting_merge').word).toBe('待合并');
     expect(effectiveWorkerStreamStatus('done', 'waiting_merge')).toBe('waiting_merge');
     expect(effectiveWorkerStreamStatus('running', 'waiting_merge')).toBe('running');
 

@@ -1,5 +1,6 @@
 import type { RetryReasonCode } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
+import { taskStatus } from '../phase.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { STATUS_WORDS } from './status-words.js';
 
@@ -148,7 +149,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
             reason: '代码改动已就绪，待合并',
           };
     case 'failed':
-      return { state: STATUS_WORDS.failed, reason: failureCauseCopy(todo), primary: '重试' };
+      return { state: taskStatus('failed').word, reason: failureCauseCopy(todo), primary: '重试' };
     case 'queued':
       return todo.section === 'up_next'
         ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成' }
@@ -157,11 +158,11 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'building':
       return { state: STATUS_WORDS.running, reason: '正在动手' };
     case 'done':
-      return { state: STATUS_WORDS.done, reason: '任务已完成，发送消息即可继续' };
+      return { state: taskStatus('done').word, reason: '任务已完成，发送消息即可继续' };
     case 'stopped':
-      return { state: STATUS_WORDS.stopped, reason: '你停下了它，发送消息即可重新开始' };
+      return { state: taskStatus('stopped').word, reason: '你停下了它，发送消息即可重新开始' };
     case 'closed':
-      return { state: STATUS_WORDS.archived, reason: '任务已归档' };
+      return { state: taskStatus('closed').word, reason: '任务已归档' };
     case 'todo':
       return todo.section === 'working'
         ? { state: STATUS_WORDS.running, reason: '正在启动' }

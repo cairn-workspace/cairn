@@ -2,9 +2,8 @@ import { Clock } from 'lucide-react';
 import { ComposerNotice } from '../components/chat/composer-notice.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { isEndPhase } from '../phase.js';
 import { formatRetryClock, formatRetryWhen } from './retry-copy.js';
-
-const TERMINAL_QUOTA_PHASES = new Set(['done', 'failed', 'stopped', 'closed']);
 
 export interface QuotaNoticeInfo {
   lane: string;
@@ -24,7 +23,7 @@ export function quotaNoticeInfo(
   for (const todo of todos) {
     const quota = todo.quotaWait;
     if (quota == null) continue;
-    if (todo.archivedAt != null || TERMINAL_QUOTA_PHASES.has(todo.phase)) continue;
+    if (todo.archivedAt != null || isEndPhase(todo.phase)) continue;
     if (todo.projectId != null && archivedProjectIds.has(todo.projectId)) continue;
     const lane = quota.label ?? quota.providerId;
     const key = `${lane}|${quota.kind}`;

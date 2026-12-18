@@ -8,6 +8,7 @@ import { ListCard, ListRow } from '../components/list-card.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { listOarSessions } from './api.js';
+import { isSessionEndStatus, type SessionEndStatus, sessionEndWord } from './helper-sessions.js';
 import { oarWorkerSessionPath } from './session-link.js';
 
 export type SessionsListStatus = 'loading' | 'ready' | 'error';
@@ -95,7 +96,7 @@ function resolveCoordinatorThreadId(session: OarSession): string | null {
     : null;
 }
 
-export const OAR_SESSION_STATUS_KEYS: Record<OarSessionStatus, string> = {
+const OAR_SESSION_STATUS_KEYS: Record<Exclude<OarSessionStatus, SessionEndStatus>, string> = {
   opening: '正在连接',
   active: '运行中',
   stopping: '正在停止',
@@ -106,13 +107,10 @@ export const OAR_SESSION_STATUS_KEYS: Record<OarSessionStatus, string> = {
   needs_attention: '需要处理',
   rate_limited: '已限流',
   parked_offline: '离线暂存',
-  completed: '已完成',
-  failed: '失败',
-  interrupted: '已中断',
 };
 
 export function statusLabel(status: OarSessionStatus, t: (key: string) => string): string {
-  return t(OAR_SESSION_STATUS_KEYS[status]);
+  return t(isSessionEndStatus(status) ? sessionEndWord(status) : OAR_SESSION_STATUS_KEYS[status]);
 }
 
 const BACK_LINK_CLS =

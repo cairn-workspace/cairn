@@ -33,7 +33,7 @@ import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyLabel } from '../keymap/keymap.js';
-import { PHASE_STATUS, PHASE_UI } from '../phase.js';
+import { taskStatus } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
 import {
@@ -130,7 +130,7 @@ function TodoRow({
 }) {
   const projectMark = useProjectMark();
   const { t } = useI18n();
-  const { glyph, ink } = PHASE_STATUS[todo.phase];
+  const { glyph, ink, word } = taskStatus(todo.phase);
   return (
     <Button
       variant="ghost"
@@ -145,7 +145,7 @@ function TodoRow({
       onClick={onActivate}
       className={ROW_BASE}
     >
-      <StatusGlyph kind={glyph} label={t(PHASE_UI[todo.phase].chip)} className={ink} />
+      <StatusGlyph kind={glyph} label={t(word)} className={ink} />
       <span className="min-w-0 truncate">{todo.title}</span>
       <span className={ROW_END}>
         {projectName !== undefined && (

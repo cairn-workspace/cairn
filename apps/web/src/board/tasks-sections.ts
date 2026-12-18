@@ -14,6 +14,7 @@ import {
 } from '../chief/orchestration-inflight.js';
 import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
+import { isEndPhase, taskStatus } from '../phase.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
 import { threadCopy } from './thread-copy.js';
 
@@ -178,7 +179,7 @@ export function taskRowCopy(
         todo.missingCommand != null && todo.missingCommand !== ''
           ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
           : (retryPhrase ?? waiting ?? { key: threadCopy(todo).reason });
-      return { ...base, word: '失败', what, where: '点击重试' };
+      return { ...base, word: taskStatus(todo.phase).word, what, where: '点击重试' };
     }
     case 'working': {
       const dead = deadEndBlockers(todo, lookup);
@@ -222,8 +223,7 @@ export function taskRowCopy(
       };
     }
     case 'resolved': {
-      const word =
-        todo.phase === 'closed' ? '已归档' : todo.phase === 'stopped' ? '已停止' : '已完成';
+      const word = taskStatus(todo.phase).word;
       if (pr?.state === 'merged')
         return {
           ...base,
@@ -276,11 +276,11 @@ export function unfinishableLead(todo: TaskEntry['todo']): {
   if (isWaitingToRetry(todo)) {
     return { glyph: 'queued', why: '自动重试中' };
   }
-  if (todo.phase === 'failed') return { glyph: 'failed', why: null };
-  if (todo.phase === 'stopped') return { glyph: 'failed', why: null };
-  if (todo.phase === 'closed') return { glyph: 'closed', why: '已归档' };
-  if (todo.phase === 'done') return { glyph: 'done', why: '已完成' };
-  return { glyph: 'todo', why: '已归档' };
+  if (isEndPhase(todo.phase)) {
+    const { glyph, word } = taskStatus(todo.phase);
+    return { glyph, why: todo.phase === 'failed' || todo.phase === 'stopped' ? null : word };
+  }
+  return { glyph: 'todo', why: taskStatus('closed').word };
 }
 
 export function glyphOf(entry: TaskEntry): GlyphKind {
@@ -288,9 +288,8 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
     case 'needs_input':
       return 'half';
     case 'failed':
-      return isWaitingToRetry(entry.todo) ? 'queued' : 'failed';
     case 'resolved':
-      return entry.todo.phase === 'closed' || entry.todo.phase === 'stopped' ? 'closed' : 'done';
+      return isWaitingToRetry(entry.todo) ? 'queued' : taskStatus(entry.todo.phase).glyph;
     case 'up_next':
       return 'todo';
     case 'working':

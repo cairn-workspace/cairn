@@ -21,11 +21,10 @@ import type { OarWorkerChipStatus } from '../oar/stream-model.js';
 import { useOarSessionStatus } from '../oar/use-session-status.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
-import { PHASE_UI } from '../phase.js';
+import { isEndPhase, taskStatus } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { useTraceNav } from '../runs/trace-nav.js';
 import { DrawerHead } from './drawer-head.js';
-import { STATUS_WORDS } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
 import { failureCauseCopy } from './thread-copy.js';
@@ -86,24 +85,30 @@ export interface TaskStreamViewProps extends StreamDependencies {
   onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
-function statusChipOf(
+function headStatusOf(
+  phase: TodoRecord['phase'],
   status: OarWorkerChipStatus | null,
   shipping: boolean,
 ): { tone: StatusTone; label: string } | null {
   if (shipping) {
     return { tone: 'running', label: '合并中' };
   }
+  const ended = (end: TodoRecord['phase']) => {
+    const { tone, word } = taskStatus(end);
+    return { tone, label: word };
+  };
+  if (isEndPhase(phase) && status !== 'running') return ended(phase);
   switch (status) {
     case 'running':
       return { tone: 'running', label: '运行中' };
     case 'waiting_merge':
-      return { tone: 'confirm', label: '待合并' };
+      return ended('waiting_merge');
     case 'done':
-      return { tone: 'done', label: '已完成' };
+      return ended('done');
     case 'failed':
-      return { tone: 'failed', label: '失败' };
+      return ended('failed');
     case 'cancelled':
-      return { tone: 'idle', label: STATUS_WORDS.stopped };
+      return ended('stopped');
     case 'limited':
       return { tone: 'confirm', label: '额度用完' };
     case 'waiting_runner':
@@ -127,24 +132,6 @@ function HeadStatus({ tone, label, status }: { tone: StatusTone; label: string; 
   );
 }
 
-function phaseStatusTone(phase: TodoRecord['phase']): StatusTone {
-  switch (phase) {
-    case 'planning':
-    case 'building':
-      return 'running';
-    case 'confirm':
-    case 'needs_input':
-    case 'waiting_merge':
-      return 'confirm';
-    case 'failed':
-      return 'failed';
-    case 'done':
-      return 'done';
-    default:
-      return 'idle';
-  }
-}
-
 function TaskRunEnded({ todo, runId }: { todo: TodoRecord; runId: string }) {
   const { t } = useI18n();
   const trace = useTraceNav();
@@ -152,7 +139,7 @@ function TaskRunEnded({ todo, runId }: { todo: TodoRecord; runId: string }) {
     <EmptyState
       testId="task-stream-ended"
       className="py-8"
-      title={todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(PHASE_UI[todo.phase].chip)}
+      title={todo.phase === 'failed' ? t(failureCauseCopy(todo)) : t(taskStatus(todo.phase).word)}
       description={t('没有可看的步骤，点「详情」查看运行记录。')}
       action={{
         label: t('详情'),
@@ -171,7 +158,7 @@ function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
       testId="task-stream-waiting"
       className="py-8"
       title={todo.title}
-      description={t(PHASE_UI[todo.phase].chip)}
+      description={t(taskStatus(todo.phase).word)}
     />
   );
 }
@@ -216,7 +203,7 @@ export function TaskStreamView({
     running: false,
   });
   const shipping = todo.ship?.state === 'shipping' || changesState.view?.state === 'shipping';
-  const chip = statusChipOf(streamStatus, shipping);
+  const chip = headStatusOf(todo.phase, streamStatus, shipping);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
   const account = useTaskAccount(sessionId, accountSwitch);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
@@ -355,7 +342,7 @@ export function TaskStreamView({
             <HeadStatus tone={chip.tone} label={t(chip.label)} status={streamStatus ?? ''} />
           )
         ) : (
-          <HeadStatus tone={phaseStatusTone(todo.phase)} label={t(PHASE_UI[todo.phase].chip)} />
+          <HeadStatus tone={taskStatus(todo.phase).tone} label={t(taskStatus(todo.phase).word)} />
         )}
         {sessionId !== null && changesState.view !== null && (
           <TaskChangesToggle

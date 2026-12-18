@@ -12,6 +12,7 @@ import { OwnBrowserSetupCard } from '../src/chief/own-browser-setup-card.js';
 import { QuestionCard } from '../src/chief/question-card.js';
 import { QuickReplies } from '../src/chief/quick-replies.js';
 import { SecretRequestCard } from '../src/chief/secret-request-card.js';
+import { taskStatus } from '../src/phase.js';
 import { TakeoverCard } from '../src/chief/takeover-card.js';
 import { TurnFailureCard } from '../src/chief/turn-failure.js';
 import {
@@ -258,7 +259,8 @@ describe('P1-02: running indicator convergence and semantic StatusChip', () => {
 
     const taskStream = readSrc('board/task-stream-view.tsx');
     expect(taskStream).toContain("tone: 'running'");
-    expect(taskStream).toContain('phaseStatusTone(todo.phase)');
+    expect(taskStream).toContain('taskStatus(todo.phase).tone');
+    expect(taskStatus('building').tone).toBe('running');
   });
 });
 

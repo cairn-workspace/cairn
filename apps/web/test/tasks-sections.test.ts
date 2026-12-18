@@ -508,7 +508,7 @@ describe('C10 the all-projects view names a project only where it tells two task
 describe('unfinishableLead and phase contract helpers (s230)', () => {
   test('failed and stopped rows use a non-checkbox status icon without refusal tooltip copy', () => {
     expect(unfinishableLead(todo(1, 'failed'))).toEqual({ glyph: 'failed', why: null });
-    expect(unfinishableLead(todo(1, 'stopped'))).toEqual({ glyph: 'failed', why: null });
+    expect(unfinishableLead(todo(1, 'stopped'))).toEqual({ glyph: 'closed', why: null });
     expect(leftControlOf(todo(1, 'failed'))).toBe('status-icon');
     expect(leftControlOf(todo(1, 'stopped'))).toBe('status-icon');
     expect(canRetryTodo(todo(1, 'failed'))).toBe(true);

@@ -1,3 +1,4 @@
+import { TODO_PHASE_CONTRACT } from '@cairn/shared';
 import { act, cloneElement, createElement, type ReactElement, type ReactNode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OpenTaskContext, useOpenTaskClick } from '../src/board/open-task-context.js';
 import { OpenedTaskDrawer, TaskStreamView } from '../src/board/task-stream-view.js';
 import { TasksPanel } from '../src/board/tasks-panel.js';
+import { taskRowCopy, unfinishableLead } from '../src/board/tasks-sections.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -25,11 +27,13 @@ const captured: {
   view?: 'list' | 'stream';
   streamStatus?: string | null;
   chipLabel?: unknown;
+  chipTone?: string;
 } = {};
 
 vi.mock('../src/components/ui/status-chip.js', () => ({
-  StatusChip: ({ children }: { children: ReactNode }) => {
+  StatusChip: ({ children, tone }: { children: ReactNode; tone: string }) => {
     captured.chipLabel = children;
+    captured.chipTone = tone;
     return createElement('span', null, children);
   },
 }));
@@ -308,6 +312,43 @@ describe('task side panel stream', () => {
     captured.streamStatus = null;
     expect(captured.chipLabel).toBe('已停止');
   });
+
+  const ENDED: ReadonlyArray<readonly [TodoRecord['phase'], string | null]> = (
+    ['done', 'failed', 'stopped', 'closed'] as const
+  ).flatMap((phase) =>
+    (['done', 'failed', 'cancelled', null] as const).map((stream) => [phase, stream] as const),
+  );
+  test.each(ENDED)(
+    'a %s task whose session reports %s shows one end state in its list row and drawer head',
+    async (phase, stream) => {
+      const item = todo({ phase, latestBuildId: 's-end', oarSessionId: 's-end' });
+      const { host } = installPresenceDom();
+      captured.streamStatus = stream;
+      captured.chipLabel = undefined;
+      captured.chipTone = undefined;
+      const root = createRoot(host as HTMLElement);
+      roots.push(root);
+      await act(async () => {
+        root.render(
+          providers(
+            createElement(TaskStreamView, {
+              todo: item,
+              onBack: () => {},
+              onClose: () => {},
+              toolbarSlot: null,
+            }),
+          ) as never,
+        );
+      });
+      captured.streamStatus = null;
+      const section = TODO_PHASE_CONTRACT[phase].section;
+      const row = taskRowCopy({ todo: item, section });
+      const lead = unfinishableLead(item);
+      expect(captured.chipLabel).toBe(row.word);
+      expect(captured.chipTone === 'failed').toBe(lead.glyph === 'failed');
+      expect(lead.glyph === 'failed').toBe(phase === 'failed');
+    },
+  );
 
   test('a chat task mention hands the task to the side panel handler', () => {
     const openTask = vi.fn();

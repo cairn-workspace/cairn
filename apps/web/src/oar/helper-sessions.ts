@@ -1,5 +1,5 @@
 import type { HelperWorkspaceMode, OarSession, OarSessionStatus } from '@cairn/shared';
-import { STATUS_WORDS } from '../board/status-words.js';
+import { type EndPhase, taskStatus } from '../phase.js';
 
 const ACTIVE_HELPER_STATUSES = new Set<OarSessionStatus>([
   'opening',
@@ -14,6 +14,22 @@ const COMPLETED_HELPER_STATUSES = new Set<OarSessionStatus>([
   'interrupted',
   'disposed',
 ]);
+
+export type SessionEndStatus = 'completed' | 'failed' | 'interrupted';
+
+const SESSION_END_PHASE: Record<SessionEndStatus, EndPhase> = {
+  completed: 'done',
+  failed: 'failed',
+  interrupted: 'stopped',
+};
+
+export function isSessionEndStatus(status: OarSessionStatus): status is SessionEndStatus {
+  return status in SESSION_END_PHASE;
+}
+
+export function sessionEndWord(status: SessionEndStatus): string {
+  return taskStatus(SESSION_END_PHASE[status]).word;
+}
 
 export function isActiveHelperStatus(status: OarSessionStatus): boolean {
   return ACTIVE_HELPER_STATUSES.has(status);
@@ -51,6 +67,7 @@ export function helperStatusLabelKey(session: Pick<OarSession, 'status' | 'queue
   if (session.status === 'opening' && session.queuedAt != null) {
     return '排队中';
   }
+  if (isSessionEndStatus(session.status)) return sessionEndWord(session.status);
   switch (session.status) {
     case 'opening':
       return '正在连接';
@@ -66,12 +83,6 @@ export function helperStatusLabelKey(session: Pick<OarSession, 'status' | 'queue
       return '已限流';
     case 'parked_offline':
       return '离线';
-    case 'completed':
-      return '已完成';
-    case 'failed':
-      return '失败';
-    case 'interrupted':
-      return STATUS_WORDS.stopped;
     case 'warm_idle':
       return '已连接';
     case 'disposed':

@@ -11,12 +11,13 @@ import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
+import type { StatusTone } from '../components/ui/status-chip.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { citationLabel } from '../lib/truncate-middle.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
-import { PHASE_UI } from '../phase.js';
+import { type EndPhase, isEndPhase, taskStatus } from '../phase.js';
 import { AttachmentChip } from './attachment-chip.js';
 import {
   WorkspaceFileImage,
@@ -266,38 +267,23 @@ export function linkTaskNumbers(
   return out.filter((seg) => seg.text !== '');
 }
 
-type StatusTone = 'working' | 'wait' | 'quiet' | 'fail';
-
 const TONE_INK: Record<StatusTone, string> = {
-  working: 'text-running',
-  wait: 'text-tint-wait-ink',
-  quiet: 'text-tint-quiet-ink',
-  fail: 'text-tint-fail-ink',
-};
-
-const PHASE_TONE: Record<Phase, StatusTone> = {
-  todo: 'quiet',
-  queued: 'quiet',
-  planning: 'working',
-  building: 'working',
-  confirm: 'wait',
-  needs_input: 'wait',
-  waiting_merge: 'wait',
-  failed: 'fail',
-  done: 'quiet',
-  stopped: 'quiet',
-  closed: 'quiet',
+  running: 'text-running',
+  confirm: 'text-tint-wait-ink',
+  idle: 'text-tint-quiet-ink',
+  done: 'text-tint-quiet-ink',
+  failed: 'text-tint-fail-ink',
 };
 
 export function taskStatusInk(phase: Phase): string {
-  return TONE_INK[PHASE_TONE[phase]];
+  return TONE_INK[taskStatus(phase).tone];
 }
 
 const QUIET_GLYPH = 'text-content-secondary';
 const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
 const RUN_GLYPH = { glyph: 'working', ink: 'text-running' } as const;
 
-const TASK_GLYPH: Record<Phase, { glyph: GlyphKind; ink: string }> = {
+const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, { glyph: GlyphKind; ink: string }> = {
   todo: { glyph: 'todo', ink: QUIET_GLYPH },
   queued: { glyph: 'todo', ink: QUIET_GLYPH },
   planning: RUN_GLYPH,
@@ -305,11 +291,10 @@ const TASK_GLYPH: Record<Phase, { glyph: GlyphKind; ink: string }> = {
   confirm: WAIT_GLYPH,
   needs_input: WAIT_GLYPH,
   waiting_merge: WAIT_GLYPH,
-  failed: { glyph: 'failed', ink: 'text-tint-fail-ink' },
-  done: { glyph: 'done', ink: QUIET_GLYPH },
-  stopped: { glyph: 'closed', ink: QUIET_GLYPH },
-  closed: { glyph: 'closed', ink: QUIET_GLYPH },
 };
+
+const taskGlyphOf = (phase: Phase) =>
+  isEndPhase(phase) ? taskStatus(phase) : IN_FLIGHT_GLYPH[phase];
 
 export function TaskGlyph({
   phase,
@@ -320,7 +305,7 @@ export function TaskGlyph({
   label?: string;
   className?: string;
 }) {
-  const { glyph, ink } = TASK_GLYPH[phase];
+  const { glyph, ink } = taskGlyphOf(phase);
   const sealed = useJustSealed(phase);
   return (
     <StatusGlyph
@@ -399,7 +384,7 @@ export function TaskWord({
         : null);
   const lines = [
     label,
-    displayPhase === undefined ? null : t(PHASE_UI[displayPhase].chip),
+    displayPhase === undefined ? null : t(taskStatus(displayPhase).word),
     execSummary,
     displayPhase === 'failed' && glance?.failureCause !== undefined
       ? t(glance.failureCause)
@@ -429,7 +414,7 @@ export function TaskWord({
         {displayPhase !== undefined && (
           <TaskGlyph
             phase={displayPhase}
-            label={t(PHASE_UI[displayPhase].chip)}
+            label={t(taskStatus(displayPhase).word)}
             className="shrink-0"
           />
         )}
@@ -439,7 +424,7 @@ export function TaskWord({
             data-slot="task-mention-status"
             className={cn('shrink-0 text-caption font-normal', taskStatusInk(displayPhase))}
           >
-            {t(PHASE_UI[displayPhase].chip)}
+            {t(taskStatus(displayPhase).word)}
           </span>
         )}
         {unread && (
