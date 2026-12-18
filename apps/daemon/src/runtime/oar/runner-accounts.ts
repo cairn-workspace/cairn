@@ -775,6 +775,9 @@ export class RunnerAccountsManager {
       'kind' in inst &&
       (inst as { kind?: unknown }).kind === 'available';
 
+    const authBudgetMs =
+      typeof runtime.accountUsage === 'function' ? this.usageProbeTimeoutMs : this.probeTimeoutMs;
+
     const authPromise =
       prefetchedAuth !== undefined
         ? Promise.resolve(prefetchedAuth)
@@ -787,12 +790,12 @@ export class RunnerAccountsManager {
                   (
                     runtime.authStatus as unknown as (
                       installation: unknown,
-                      opts?: { env?: Record<string, string> },
+                      opts?: { env?: Record<string, string>; timeoutMs?: number },
                     ) => Promise<unknown>
-                  )(inst, { env: probeEnv }),
+                  )(inst, { env: probeEnv, timeoutMs: authBudgetMs }),
                 { scopeKey: `account:${meta.id}` },
               ),
-              this.probeTimeoutMs,
+              authBudgetMs,
               null,
             ).then((res) => {
               if (vendor !== 'devin' || res !== null) return res;
