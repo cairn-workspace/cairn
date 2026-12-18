@@ -219,27 +219,39 @@ pub fn classify_update_error(raw_error: &str) -> DesktopUpdateState {
     }
 }
 
-fn probe_bundle_writable(exe_path: &Path) -> bool {
-    let target = bundle_root_or_parent(exe_path);
-    let check_dir = |dir: &Path| -> bool {
-        let probe_path = dir.join(format!(".cairn-update-probe-{}", std::process::id()));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe_path)
-        {
-            Ok(_) => {
-                let _ = std::fs::remove_file(&probe_path);
-                true
-            }
-            Err(_) => false,
-        }
+#[cfg(unix)]
+fn dir_is_writable(dir: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
     };
+    unsafe { libc::access(c_path.as_ptr(), libc::W_OK) == 0 }
+}
+
+#[cfg(not(unix))]
+fn dir_is_writable(dir: &Path) -> bool {
+    let probe_path = dir.join(format!(".cairn-update-probe-{}", std::process::id()));
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe_path)
+    {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe_path);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+pub(crate) fn probe_bundle_writable(exe_path: &Path) -> bool {
+    let target = bundle_root_or_parent(exe_path);
     if target.is_dir() {
-        let parent_ok = target.parent().map(check_dir).unwrap_or(true);
-        check_dir(&target) && parent_ok
+        let parent_ok = target.parent().map(dir_is_writable).unwrap_or(true);
+        dir_is_writable(&target) && parent_ok
     } else {
-        target.parent().map(check_dir).unwrap_or(false)
+        target.parent().map(dir_is_writable).unwrap_or(false)
     }
 }
 
@@ -692,7 +704,8 @@ async fn apply_pending_and_restart(app: &AppHandle) -> Result<(), String> {
     })
     .await;
 
-    app.restart();
+    crate::relaunch::request(app);
+    Ok(())
 }
 
 pub fn install_pending_on_quit(app: &AppHandle) {
@@ -1137,5 +1150,76 @@ mod tests {
         });
         assert!(yielded_before_blocking);
         assert_ne!(blocking_thread, caller_thread);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_bundle_writable_does_not_mutate_bundle_mtime_and_detects_readonly() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "cairn-probe-writable-{}-{nanos}",
+            std::process::id()
+        ));
+        let app_dir = root.join("Cairn.app");
+        let macos_dir = app_dir.join("Contents").join("MacOS");
+        let exe_path = macos_dir.join("cairn-tauri");
+        std::fs::create_dir_all(&macos_dir).expect("create fake bundle");
+        std::fs::write(&exe_path, b"bin").expect("write fake binary");
+
+        let _ = std::process::Command::new("touch")
+            .args(["-t", "202001010000"])
+            .arg(&app_dir)
+            .arg(&root)
+            .status();
+
+        let app_mtime_before = std::fs::metadata(&app_dir)
+            .expect("stat app_dir before")
+            .modified()
+            .expect("mtime before");
+        let parent_mtime_before = std::fs::metadata(&root)
+            .expect("stat parent before")
+            .modified()
+            .expect("parent mtime before");
+
+        assert!(probe_bundle_writable(&exe_path));
+
+        let app_mtime_after = std::fs::metadata(&app_dir)
+            .expect("stat app_dir after")
+            .modified()
+            .expect("mtime after");
+        let parent_mtime_after = std::fs::metadata(&root)
+            .expect("stat parent after")
+            .modified()
+            .expect("parent mtime after");
+        assert_eq!(
+            app_mtime_after, app_mtime_before,
+            "writability check must not modify signed bundle mtime"
+        );
+        assert_eq!(
+            parent_mtime_after, parent_mtime_before,
+            "writability check must not modify Applications parent mtime"
+        );
+
+        let app_entries: Vec<_> = std::fs::read_dir(&app_dir)
+            .expect("read app_dir")
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(app_entries, vec!["Contents".to_string()]);
+
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::set_permissions(&app_dir, std::fs::Permissions::from_mode(0o555))
+                .expect("chmod 0555 app_dir");
+            assert!(!probe_bundle_writable(&exe_path));
+            std::fs::set_permissions(&app_dir, std::fs::Permissions::from_mode(0o755))
+                .expect("restore 0755 app_dir");
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -515,6 +515,12 @@ mod macos {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn is_transient_bundle_path(bundle_path: &Path) -> bool {
+    let path_str = bundle_path.to_string_lossy();
+    path_str.starts_with("/Volumes/") || path_str.contains("/AppTranslocation/")
+}
+
 pub(crate) fn sync_current_bundle_on_startup(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
@@ -523,6 +529,9 @@ pub(crate) fn sync_current_bundle_on_startup(app: &AppHandle) {
             let Some((bundle_path, bundle_id)) = macos::current_bundle_info() else {
                 return;
             };
+            if is_transient_bundle_path(&bundle_path) {
+                return;
+            }
             let current_fp = bundle_icon_fingerprint(&bundle_path, &bundle_id);
             let stored_fp = read_stored_fingerprint(&app_handle);
             if !should_sync_icon_cache(stored_fp.as_deref(), current_fp.as_deref()) {
@@ -545,6 +554,9 @@ pub(crate) fn sync_current_bundle_on_startup(app: &AppHandle) {
 pub(crate) fn sync_bundle_after_update(app: &AppHandle, bundle_path: &Path) {
     #[cfg(target_os = "macos")]
     {
+        if is_transient_bundle_path(bundle_path) {
+            return;
+        }
         let Some(bundle_id) = macos::resolve_bundle_identifier(bundle_path) else {
             return;
         };
@@ -570,8 +582,8 @@ pub(crate) fn sync_bundle_after_update(app: &AppHandle, bundle_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::{
-        bundle_icon_fingerprint, extract_plist_string_value, should_sync_icon_cache,
-        IconCacheSyncReport,
+        bundle_icon_fingerprint, extract_plist_string_value, is_transient_bundle_path,
+        should_sync_icon_cache, IconCacheSyncReport,
     };
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -723,6 +735,22 @@ mod tests {
             ..ok
         }
         .succeeded());
+    }
+
+    #[test]
+    fn transient_dmg_and_translocation_paths_are_excluded_from_ls_registration() {
+        assert!(is_transient_bundle_path(std::path::Path::new(
+            "/Volumes/Cairn/Cairn.app"
+        )));
+        assert!(is_transient_bundle_path(std::path::Path::new(
+            "/private/var/folders/ab/cd/T/AppTranslocation/1234-ABCD/d/Cairn.app"
+        )));
+        assert!(!is_transient_bundle_path(std::path::Path::new(
+            "/Applications/Cairn.app"
+        )));
+        assert!(!is_transient_bundle_path(std::path::Path::new(
+            "/Users/ian/Applications/Cairn.app"
+        )));
     }
 
     #[cfg(target_os = "macos")]

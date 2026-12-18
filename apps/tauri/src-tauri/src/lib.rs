@@ -7,6 +7,7 @@ mod mdns;
 mod menu;
 mod notifications;
 mod presence;
+mod relaunch;
 mod sidecar;
 mod tray;
 mod unlock;
@@ -446,6 +447,8 @@ pub fn run() {
                 updater::install_pending_on_quit(app_handle);
                 sidecar::shutdown_all(app_handle);
                 awake::stop_awake(app_handle);
+                #[cfg(target_os = "macos")]
+                relaunch::on_exit(app_handle);
             }
             _ => {}
         });
