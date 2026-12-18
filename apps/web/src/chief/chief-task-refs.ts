@@ -1,5 +1,6 @@
 import {
   isInfoOutput,
+  isInterimChiefSegmentId,
   RESEARCH_STUCK_SOURCE_KIND,
   type RetryReasonCode,
   type RouteOverride,
@@ -133,6 +134,22 @@ function mentionsTodoInMarkdown(item: RowItem, todoId: string): boolean {
   );
 }
 
+function liveRowAfterSteer(rows: readonly GroupedRow[], from: number): RowItem | undefined {
+  for (let j = from + 1; j < rows.length; j += 1) {
+    const item = rows[j]?.item;
+    if (item === undefined) return undefined;
+    if (isLiveRow(item)) return item;
+    if (
+      item.kind === 'robot' ||
+      item.kind === 'question' ||
+      item.kind === 'error' ||
+      item.kind === 'stopped'
+    )
+      return undefined;
+  }
+  return undefined;
+}
+
 function ownerOf(rows: readonly GroupedRow[], from: number, todoId: string): RowItem | undefined {
   const backward = messageInTurn(rows, from, -1);
   if (backward !== undefined && mentionsTodoInMarkdown(backward, todoId)) return backward;
@@ -140,6 +157,12 @@ function ownerOf(rows: readonly GroupedRow[], from: number, todoId: string): Row
   if (forward !== undefined && isLiveRow(forward)) return forward;
   const nextMessage = rows.slice(from + 1).find(({ item }) => isMessageRow(item))?.item;
   if (nextMessage !== undefined && mentionsTodoInMarkdown(nextMessage, todoId)) return nextMessage;
+  const steeredLive = liveRowAfterSteer(rows, from);
+  if (
+    steeredLive !== undefined &&
+    (backward === undefined || (backward.kind === 'robot' && isInterimChiefSegmentId(backward.id)))
+  )
+    return steeredLive;
   if (backward !== undefined) return backward;
   if (forward !== undefined && !(forward.kind === 'robot' && forward.report !== undefined))
     return forward;

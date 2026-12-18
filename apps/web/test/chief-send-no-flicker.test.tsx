@@ -14,6 +14,7 @@ import { LiveRow } from '../src/components/chat/live-row.js';
 import { animateTypingToReplyMorph } from '../src/components/continuity-motion.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
 import type { ChiefContent, ChiefStreamItem } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { displayItemOfStreamRecord } from '../src/oar/stream-model.js';
@@ -598,6 +599,53 @@ describe('send flow flicker regressions', () => {
       '收到，开始排查。',
     );
     expect(host.querySelectorAll('[data-slot="typing-morph-ghost"]')).toHaveLength(0);
+  });
+
+  test('LiveStreamingContent keeps typing-dots mounted and hides started tasks until the settled robot reply', () => {
+    const { host } = installTestDom();
+    const started = ['todo-1'];
+    const glances = new Map<string, TodoGlance>([
+      ['todo-1', { phase: 'building', seq: 9, title: '统一消息气泡高亮范围' }],
+    ]);
+    const renderRow = (item: ChiefStreamItem) =>
+      wrapProviders(
+        createElement(TodoGlanceContext.Provider, {
+          value: glances,
+          children: createElement(ChiefStreamRow, { item, started }),
+        }),
+      );
+    const root = mountRoot(host, renderRow({ kind: 'streaming', label: '等待模型响应…' }));
+    const initialTyping = host.querySelector('[data-testid="typing-dots"]');
+    expect(initialTyping).not.toBeNull();
+    expect(host.querySelectorAll('[data-slot="message-bubble"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-testid="chief-inline-tasks"]')).toHaveLength(0);
+
+    act(() => {
+      root.render(
+        renderRow({ kind: 'streaming', label: '模型输出中…', text: '已派发任务，由' }),
+      );
+    });
+    expect(host.querySelector('[data-testid="typing-dots"]')).toBe(initialTyping);
+    expect(host.querySelector('[data-testid="chief-streaming-text"]')?.textContent).toContain(
+      '已派发任务，由',
+    );
+    expect(host.querySelectorAll('[data-testid="chief-inline-tasks"]')).toHaveLength(0);
+
+    act(() => {
+      root.render(
+        renderRow({
+          kind: 'robot',
+          id: 'r-settled',
+          markdown: '已派发任务并开始处理。',
+          seconds: '',
+        }),
+      );
+    });
+    expect(host.querySelector('[data-testid="typing-dots"]')).toBeNull();
+    expect(host.querySelector('[data-testid="chief-reply"]')?.textContent).toContain(
+      '已派发任务并开始处理。',
+    );
+    expect(host.querySelectorAll('[data-testid="chief-inline-tasks"]')).toHaveLength(1);
   });
 
   test('LiveRow omits reply-enter when animateEnter={false} and preserves reply-enter after initial mount', () => {

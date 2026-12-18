@@ -31,8 +31,16 @@ test('C23: a whole Coordinator turn never rebuilds or moves what it already show
   const user = home.getByTestId('chief-bubble').first();
   await expect(home.getByTestId('chief-task-started')).toHaveCount(0);
   await expect(home.getByTestId('chief-task-started-said')).toHaveCount(0);
+  await expect(home.getByTestId('chief-inline-tasks')).toHaveCount(0);
+  await expect(home.locator('a[data-slot="task-mention"]')).toHaveCount(0);
+  await expect(home.locator('[data-slot="message-bubble"][data-side="coordinator"]')).toHaveCount(0);
 
-  await emit(page, { type: 'text_delta', text: REPLY });
+  await emit(page, { type: 'text_delta', text: '我开了两个任务：' });
+  await expect(home.getByTestId('chief-streaming-text')).toContainText('我开了两个任务：');
+  await expect(home.getByTestId('chief-inline-tasks')).toHaveCount(0);
+  await expect(home.locator('a[data-slot="task-mention"]')).toHaveCount(0);
+
+  await emit(page, { type: 'text_delta', text: '[#9](todo:todo-1) 和 [#10](todo:todo-2)。' });
   await expect(home.getByTestId('chief-reply')).toHaveCount(0);
 
   const answer: Row = { id: 'answer', role: 'assistant', content: REPLY, createdAt: 40 };

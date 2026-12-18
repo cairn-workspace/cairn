@@ -108,6 +108,75 @@ describe('waiting_merge phase & unified inline task references', () => {
     expect(html).toContain('待合并');
   });
 
+  test('ChiefStreamRow never renders an isolated task chip bubble during streaming before the full reply lands', () => {
+    const glances = new Map<string, TodoGlance>([
+      ['todo-1', { phase: 'building', seq: 9, title: '统一消息气泡高亮范围' }],
+    ]);
+
+    const waitingHtml = renderWithProviders(
+      <ChiefStreamRow item={{ kind: 'streaming', label: '等待模型响应…' }} started={['todo-1']} />,
+      glances,
+    );
+    expect(waitingHtml).toContain('data-testid="typing-dots"');
+    expect(waitingHtml).not.toContain('data-slot="message-bubble"');
+    expect(waitingHtml).not.toContain('data-testid="chief-inline-tasks"');
+    expect(waitingHtml).not.toContain('data-testid="task-mention"');
+
+    const whitespaceHtml = renderWithProviders(
+      <ChiefStreamRow
+        item={{ kind: 'streaming', label: '模型输出中…', text: '\n\n  ' }}
+        started={['todo-1']}
+      />,
+      glances,
+    );
+    expect(whitespaceHtml).toContain('data-testid="typing-dots"');
+    expect(whitespaceHtml).not.toContain('data-slot="message-bubble"');
+    expect(whitespaceHtml).not.toContain('data-testid="chief-inline-tasks"');
+    expect(whitespaceHtml).not.toContain('data-testid="task-mention"');
+
+    const partialHtml = renderWithProviders(
+      <ChiefStreamRow
+        item={{ kind: 'streaming', label: '模型输出中…', text: '已派发任务，由' }}
+        started={['todo-1']}
+      />,
+      glances,
+    );
+    expect(partialHtml).toContain('已派发任务，由');
+    expect(partialHtml).not.toContain('data-testid="chief-inline-tasks"');
+    expect(partialHtml).not.toContain('data-testid="task-mention"');
+
+    const blockedHtml = renderWithProviders(
+      <ChiefStreamRow
+        item={{
+          kind: 'streaming',
+          label: '排队中：执行机离线',
+          blocked: true,
+          blockedKind: 'machine-offline',
+        }}
+        started={['todo-1']}
+      />,
+      glances,
+    );
+    expect(blockedHtml).toContain('data-testid="queue-blocked"');
+    expect(blockedHtml).not.toContain('data-slot="message-bubble"');
+    expect(blockedHtml).not.toContain('data-testid="chief-inline-tasks"');
+
+    const queueWaitHtml = renderWithProviders(
+      <ChiefStreamRow
+        item={{
+          kind: 'streaming',
+          label: '排队中：等执行机上线',
+          queueWait: { kind: 'machine-offline', stepId: 'step-1' },
+        }}
+        started={['todo-1']}
+      />,
+      glances,
+    );
+    expect(queueWaitHtml).toContain('data-testid="typing-dots"');
+    expect(queueWaitHtml).not.toContain('data-slot="message-bubble"');
+    expect(queueWaitHtml).not.toContain('data-testid="chief-inline-tasks"');
+  });
+
   test('TaskChangesPanel renders ready, shipping, shipped (with target), and failed states cleanly', () => {
     const shippedHtml = renderWithProviders(
       <TaskChangesPanel
