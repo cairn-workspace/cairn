@@ -1,15 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
 
@@ -98,39 +90,6 @@ export function runtimeSecretEnvKeys(runtime: Pick<Runtime, 'credentials'>): rea
     out.push(entry.name);
   }
   return out;
-}
-
-function copyIfExists0600(src: string, dst: string): void {
-  if (src === dst || !existsSync(src)) return;
-  try {
-    mkdirSync(dirname(dst), { recursive: true, mode: 0o700 });
-    const stat = lstatSync(src);
-    if (stat.isDirectory()) {
-      cpSync(src, dst, { recursive: true, force: true });
-    } else {
-      copyFileSync(src, dst);
-      try {
-        chmodSync(dst, 0o600);
-      } catch {}
-    }
-  } catch {}
-}
-
-export function copyRuntimeNativeCredentials(
-  runtime: Pick<Runtime, 'credentials'>,
-  sourceEnv: Readonly<Record<string, string | undefined>>,
-  targetEnv: Readonly<Record<string, string | undefined>>,
-  homeDir: string = homedir(),
-): void {
-  for (const store of runtime.credentials?.stores ?? []) {
-    if (store.kind === 'keychain' || store.relativeTo === 'cwd' || !store.directoryEnv) continue;
-    if (targetEnv[store.directoryEnv] === undefined) continue;
-    const src = resolveCredentialStorePath(store, sourceEnv, homeDir);
-    const dst = resolveCredentialStorePath(store, targetEnv, homeDir);
-    if (src !== null && dst !== null) {
-      copyIfExists0600(src, dst);
-    }
-  }
 }
 
 function validEmailString(value: unknown): string | undefined {

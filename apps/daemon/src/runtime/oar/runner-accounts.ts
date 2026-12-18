@@ -1,30 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import {
-  type AvailableInstallation,
-  codexRuntime,
-  type LoginResult,
-  type ProviderLoginInteraction,
-  type Runtime,
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type {
+  AvailableInstallation,
+  LoginResult,
+  ProviderLoginInteraction,
+  Runtime,
 } from '@botiverse/oar';
 import {
   accountDirFor,
   accountEnvFor,
   accountProbeEnvFor,
   claudeRuntime,
-  copyRuntimeNativeCredentials,
   createAntigravityOwnStore,
   ensureDir0700,
   ensureStandardCliPathsInEnv,
@@ -77,6 +64,7 @@ export interface StoredAccountMeta {
   readonly groupHolds?: QuotaGroupHolds;
   readonly lastIdentity?: string;
   readonly lastPlan?: string;
+  readonly system?: true;
 }
 
 export interface StoredVendorState {
@@ -196,6 +184,7 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
     }
     accounts[id] = {
       id,
+      ...(meta.system === true ? { system: true as const } : {}),
       label: typeof meta.label === 'string' && meta.label.trim() !== '' ? meta.label.trim() : id,
       paused: meta.paused === true,
       ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
@@ -271,78 +260,6 @@ function patchedQuotaHolds(
     ...(existing.cooldownUntil !== undefined ? { cooldownUntil: existing.cooldownUntil } : {}),
     ...(Object.keys(groupHolds).length > 0 ? { groupHolds } : {}),
   };
-}
-
-function copyIfExists(src: string, dst: string): void {
-  if (!existsSync(src)) return;
-  try {
-    ensureDir0700(join(dst, '..'));
-    const stat = lstatSync(src);
-    if (stat.isDirectory()) {
-      cpSync(src, dst, { recursive: true, force: true });
-    } else {
-      copyFileSync(src, dst);
-      try {
-        chmodSync(dst, 0o600);
-      } catch {
-        // Best-effort POSIX mode.
-      }
-    }
-  } catch {
-    // Best-effort native credential copy.
-  }
-}
-
-function copyNativeCliCredentials(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-  env: Readonly<Record<string, string | undefined>>,
-): void {
-  const dir = accountDirFor(home, vendor, accountId);
-  ensureDir0700(dir);
-  const userHome = homedir();
-  const xdgConfig =
-    typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim() !== ''
-      ? env.XDG_CONFIG_HOME.trim()
-      : join(userHome, '.config');
-  switch (vendor) {
-    case 'claude': {
-      copyRuntimeNativeCredentials(claudeRuntime, env, { CLAUDE_CONFIG_DIR: dir }, userHome);
-      break;
-    }
-    case 'codex': {
-      copyRuntimeNativeCredentials(codexRuntime, env, { CODEX_HOME: dir }, userHome);
-      break;
-    }
-    case 'devin': {
-      const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(resolveOarHarnessRuntime('devin'), env, targetEnv, userHome);
-      break;
-    }
-    case 'opencode': {
-      const opencodeRt = resolveOarHarnessRuntime('opencode');
-      const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(opencodeRt, env, targetEnv, userHome);
-      const srcAuth = runtimePrimaryStoreFile(opencodeRt, env, userHome);
-      const dstAuth = runtimePrimaryStoreFile(opencodeRt, targetEnv, userHome);
-      if (srcAuth && dstAuth) {
-        copyIfExists(join(dirname(srcAuth), 'opencode.db'), join(dirname(dstAuth), 'opencode.db'));
-      }
-      break;
-    }
-    case 'antigravity':
-      break;
-    case 'codebuddy': {
-      copyRuntimeNativeCredentials(
-        resolveOarHarnessRuntime('codebuddy'),
-        env,
-        { CODEBUDDY_CONFIG_DIR: dir },
-        userHome,
-      );
-      break;
-    }
-  }
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
@@ -598,6 +515,7 @@ export class RunnerAccountsManager {
           : existing.label,
       paused: patch.paused !== undefined ? patch.paused : existing.paused,
       ...holds,
+      ...(existing.system === true ? { system: true as const } : {}),
       ...(existing.lastIdentity !== undefined ? { lastIdentity: existing.lastIdentity } : {}),
       ...(existing.lastPlan !== undefined ? { lastPlan: existing.lastPlan } : {}),
     };
@@ -698,7 +616,7 @@ export class RunnerAccountsManager {
     if (chosenId === null) return null;
     return {
       accountId: chosenId,
-      env: accountEnvFor(this.home, vendor, chosenId),
+      env: this.accountLaunchEnv(vendor, chosenId),
     };
   }
 
@@ -707,8 +625,20 @@ export class RunnerAccountsManager {
     if (launch === null) return undefined;
     return {
       ...baseVendorProbeEnv(vendor, process.env),
-      ...accountProbeEnvFor(this.home, vendor, launch.accountId),
+      ...this.accountProbeEnv(vendor, launch.accountId),
     };
+  }
+
+  private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return this.vendors[vendor].accounts[accountId]?.system === true
+      ? {}
+      : accountEnvFor(this.home, vendor, accountId);
+  }
+
+  private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return this.vendors[vendor].accounts[accountId]?.system === true
+      ? {}
+      : accountProbeEnvFor(this.home, vendor, accountId);
   }
 
   async probeAccount(
@@ -723,7 +653,7 @@ export class RunnerAccountsManager {
     const isCurrentProbe = (): boolean =>
       (this.accountGenerations.get(accountKey) ?? 0) === startGen;
     const runtime = this.runtimes[vendor];
-    const extraEnv = accountProbeEnvFor(this.home, vendor, meta.id);
+    const extraEnv = this.accountProbeEnv(vendor, meta.id);
     const probeEnv: Record<string, string> = {
       ...baseVendorProbeEnv(vendor, process.env),
       ...extraEnv,
@@ -1136,6 +1066,16 @@ export class RunnerAccountsManager {
       }
     };
 
+    if (isFresh) {
+      const adopted = await this.importNativeCliLoginDetailed(vendor, undefined, {
+        ignoreDismissed: true,
+      });
+      if (adopted.imported && adopted.accountId !== undefined) {
+        await emit({ loginId, vendor, state: 'completed', accountId: adopted.accountId });
+        return;
+      }
+    }
+
     if (isFresh && vendor === 'antigravity') createAntigravityOwnStore(this.home, targetAccountId);
     await emit({ loginId, vendor, state: 'starting' });
 
@@ -1176,7 +1116,7 @@ export class RunnerAccountsManager {
       return;
     }
 
-    const extraEnv = accountProbeEnvFor(this.home, vendor, targetAccountId);
+    const extraEnv = this.accountProbeEnv(vendor, targetAccountId);
     const loginEnv: Record<string, string> = {
       ...baseVendorProbeEnv(vendor, process.env),
       ...extraEnv,
@@ -1343,9 +1283,11 @@ export class RunnerAccountsManager {
   private async importNativeCliLoginDetailed(
     vendor: RunnerAccountVendor,
     installation?: unknown,
+    options?: { readonly ignoreDismissed?: boolean },
   ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
     const cur = this.vendors[vendor];
-    if (this.disableHostProbes || cur.systemLoginDismissed === true || cur.order.length > 0) {
+    const dismissed = cur.systemLoginDismissed === true && options?.ignoreDismissed !== true;
+    if (this.disableHostProbes || dismissed || cur.order.length > 0) {
       return { imported: false };
     }
     ensureStandardCliPathsInEnv();
@@ -1436,14 +1378,14 @@ export class RunnerAccountsManager {
 
     const accountId = `acct_${randomBytes(6).toString('hex')}`;
     const label = identity ?? ACCOUNT_VENDOR_NAMES[vendor];
-    copyNativeCliCredentials(this.home, vendor, accountId, probeEnv);
     const latest = this.vendors[vendor];
-    const meta: StoredAccountMeta = { id: accountId, label, paused: false };
+    const meta: StoredAccountMeta = { id: accountId, label, paused: false, system: true };
     this.vendors[vendor] = {
       activeAccountId: latest.activeAccountId ?? accountId,
       order: [...latest.order, accountId],
       accounts: { ...latest.accounts, [accountId]: meta },
       importedSystemLogin: true,
+      systemLoginDismissed: false,
     };
     this.saveState();
     this.onChange?.();

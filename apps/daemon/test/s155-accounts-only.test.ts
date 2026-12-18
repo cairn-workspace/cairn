@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,9 +129,8 @@ describe('s155 accounts-only without system default', () => {
       expect(accounts[0]?.id.startsWith('acct_')).toBe(true);
       expect(accounts[0]?.label).toBe('ian@cairn.dev');
       expect(mgr.activeAccountId('codex')).toBe(accounts[0]?.id);
-      const copiedAuth = join(home, 'accounts', 'codex', accounts[0]!.id, 'auth.json');
-      expect(existsSync(copiedAuth)).toBe(true);
-      expect(readFileSync(copiedAuth, 'utf8')).toContain('tok-native');
+      expect(existsSync(join(home, 'accounts', 'codex', accounts[0]!.id, 'auth.json'))).toBe(false);
+      expect(mgr.resolveLaunchEnv('codex')?.env).toEqual({});
 
       // Deleting the imported account does NOT re-import native CLI login on next check
       mgr.deleteAccount('codex', accounts[0]!.id);
