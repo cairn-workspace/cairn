@@ -1659,6 +1659,12 @@ test('rapidly sweeping and scrolling across task rows never leaves blank shells 
   await expect(rows).toHaveCount(14);
 
   await page.evaluate(() => {
+    interface HoverObserverWindow extends Window {
+      __hoverAnomalies?: Array<Record<string, unknown>>;
+      __stopHoverObserver?: () => void;
+      __stopHoverCheck?: boolean;
+    }
+    const w: HoverObserverWindow = window;
     const anomalies: Array<Record<string, unknown>> = [];
     const inspect = () => {
       const cards = [...document.querySelectorAll<HTMLElement>('[data-task-hover-card]')];
@@ -1694,15 +1700,14 @@ test('rapidly sweeping and scrolling across task rows never leaves blank shells 
     });
     const tick = () => {
       inspect();
-      if (!(window as unknown as { __stopHoverCheck?: boolean }).__stopHoverCheck) {
+      if (!w.__stopHoverCheck) {
         requestAnimationFrame(tick);
       }
     };
     requestAnimationFrame(tick);
-    (window as unknown as { __hoverAnomalies: typeof anomalies; __stopHoverObserver: () => void }).__hoverAnomalies =
-      anomalies;
-    (window as unknown as { __stopHoverObserver: () => void }).__stopHoverObserver = () => {
-      (window as unknown as { __stopHoverCheck?: boolean }).__stopHoverCheck = true;
+    w.__hoverAnomalies = anomalies;
+    w.__stopHoverObserver = () => {
+      w.__stopHoverCheck = true;
       mo.disconnect();
     };
   });
@@ -1735,12 +1740,13 @@ test('rapidly sweeping and scrolling across task rows never leaves blank shells 
   await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
 
   const anomalies = await page.evaluate(() => {
-    const w = window as unknown as {
-      __hoverAnomalies: Array<Record<string, unknown>>;
-      __stopHoverObserver: () => void;
-    };
-    w.__stopHoverObserver();
-    return w.__hoverAnomalies;
+    interface HoverObserverWindow extends Window {
+      __hoverAnomalies?: Array<Record<string, unknown>>;
+      __stopHoverObserver?: () => void;
+    }
+    const w: HoverObserverWindow = window;
+    w.__stopHoverObserver?.();
+    return w.__hoverAnomalies ?? [];
   });
   expect(anomalies).toEqual([]);
 });
