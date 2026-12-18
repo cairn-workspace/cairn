@@ -127,6 +127,7 @@ export interface CoordinatorTurnInput {
   readonly runtime?: CoordinatorHarnessRuntime;
   readonly provider?: string;
   readonly model?: string;
+  readonly effort?: string | null;
   readonly credentialFingerprint?: string;
   readonly cwd?: string;
   readonly suppressTextStream?: boolean;
@@ -218,10 +219,12 @@ interface ManagedThreadSession {
   readonly threadId: string;
   readonly projectId: string | null;
   model: string | undefined;
+  effort: string | undefined;
   readonly cwd: string;
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
-  readonly connectorFingerprint: string;
+  readonly credentialFingerprint: string;
+  toolsFingerprint: string;
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
@@ -239,6 +242,7 @@ interface ManagedThreadSession {
   lastTurnCacheWrite?: number;
   lastTurnCacheWrite1h?: number;
   idleCompactTimer: ReturnType<typeof setTimeout> | null;
+  backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
   pendingSystemPreamble: string | null;
@@ -253,6 +257,7 @@ interface ManagedThreadSession {
     readonly messageId: string | undefined;
     readonly abort: (reason: string) => void;
     readonly sealPreSteerText?: (createdAt: number, steerId: string) => boolean;
+    readonly unsuppressStream?: () => void;
     readonly maxSealedAt?: () => number | null;
     readonly noteMinNextCreatedAt?: (at: number) => void;
     readonly refreshActivity?: () => void;
@@ -580,8 +585,11 @@ export class OarCoordinatorSupervisor {
   private readonly defaultRuntime: CoordinatorHarnessRuntime;
   private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
   private readonly threads = new Map<string, ManagedThreadSession>();
+  private readonly openingSessions = new Map<string, Promise<ManagedThreadSession>>();
+  private readonly refreshingTools = new Map<string, Promise<void>>();
   private readonly pendingDisposals = new Map<string, Promise<void>>();
   private readonly reanchorTracker = new PromptReanchorTracker();
+  private disposingAll = false;
 
   constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
     this.registry = deps.registry ?? createCoordinatorRuntimeRegistry();
@@ -619,6 +627,29 @@ export class OarCoordinatorSupervisor {
       .get()?.id;
   }
 
+  private sessionFingerprints(teamId: string): {
+    readonly credentialFingerprint: string;
+    readonly toolsFingerprint: string;
+  } {
+    const credentialFingerprint = activeServerPiProviders(this.deps.db)
+      .map((s) => `${s.providerId}:${s.credentialFingerprint}`)
+      .sort()
+      .join(',');
+    const toolsFingerprint = [
+      this.deps.connectorBroker !== undefined
+        ? connectorToolDefsForTeam(this.deps.db, teamId)
+            .map((d) => d.name)
+            .sort()
+            .join(',')
+        : '',
+      coordinatorToolNames(this.deps.db, teamId)
+        .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
+        .sort()
+        .join(','),
+    ].join('##');
+    return { credentialFingerprint, toolsFingerprint };
+  }
+
   private async ensureManagedSession(input: {
     readonly teamId: string;
     readonly threadId: string;
@@ -626,46 +657,137 @@ export class OarCoordinatorSupervisor {
     readonly runtime?: CoordinatorHarnessRuntime;
     readonly provider?: string;
     readonly model?: string;
+    readonly effort?: string | null;
     readonly cwd?: string;
-    readonly onRawEvent?: (record: RawEvent) => void;
-    readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
   }): Promise<ManagedThreadSession> {
-    const connectorFingerprint = [
-      this.deps.connectorBroker !== undefined
-        ? connectorToolDefsForTeam(this.deps.db, input.teamId)
-            .map((d) => d.name)
-            .sort()
-            .join(',')
-        : '',
-      coordinatorToolNames(this.deps.db, input.teamId)
-        .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
-        .sort()
-        .join(','),
-      activeServerPiProviders(this.deps.db)
-        .map((s) => `${s.providerId}:${s.credentialFingerprint}`)
-        .sort()
-        .join(','),
-    ].join('##');
-    while (this.pendingDisposals.has(input.threadId)) {
-      await this.pendingDisposals.get(input.threadId);
-    }
     const runtime = input.runtime ?? this.defaultRuntime;
     const wireModel =
       input.model !== undefined
         ? canonicalHarnessWireModel(runtime, input.model, input.provider)
         : undefined;
-    const existing = this.threads.get(input.threadId);
-    if (existing) {
-      if (
-        existing.runtime !== runtime ||
-        (wireModel !== undefined && existing.model !== wireModel) ||
-        existing.connectorFingerprint !== connectorFingerprint
-      ) {
-        await this.disposeThreadSession(input.threadId);
-      } else {
+
+    for (;;) {
+      while (this.pendingDisposals.has(input.threadId)) {
+        await this.pendingDisposals.get(input.threadId);
+      }
+      const inFlightOpen = this.openingSessions.get(input.threadId);
+      if (inFlightOpen !== undefined) {
+        await inFlightOpen.catch(() => undefined);
+        continue;
+      }
+      const inFlightRefresh = this.refreshingTools.get(input.threadId);
+      if (inFlightRefresh !== undefined) {
+        await inFlightRefresh.catch(() => undefined);
+        continue;
+      }
+      const { credentialFingerprint, toolsFingerprint } = this.sessionFingerprints(input.teamId);
+      const existing = this.threads.get(input.threadId);
+      if (existing) {
+        const runtimeOrModelOrCredChanged =
+          existing.runtime !== runtime ||
+          (wireModel !== undefined && existing.model !== wireModel) ||
+          existing.credentialFingerprint !== credentialFingerprint;
+        if (runtimeOrModelOrCredChanged) {
+          await this.disposeThreadSession(input.threadId);
+          continue;
+        }
+        if (input.effort === null) {
+          if (existing.effort !== undefined) {
+            await this.disposeThreadSession(input.threadId);
+            continue;
+          }
+        } else if (input.effort !== undefined && existing.effort !== input.effort) {
+          if (existing.live.setEffort) {
+            let accepted = false;
+            try {
+              const outcome = await existing.live.setEffort(input.effort);
+              accepted = outcome.kind === 'accepted';
+            } catch {
+              accepted = false;
+            }
+            if (this.threads.get(input.threadId) !== existing) {
+              continue;
+            }
+            if (accepted) {
+              existing.effort = input.effort;
+            } else {
+              await this.disposeThreadSession(input.threadId);
+              continue;
+            }
+          } else {
+            await this.disposeThreadSession(input.threadId);
+            continue;
+          }
+        }
+        if (existing.toolsFingerprint !== toolsFingerprint) {
+          const runtimeImpl = this.registry.get(existing.runtime);
+          const supportsLiveToolRefresh = runtimeImpl.mcpToolsListChanged === 'full';
+          if (supportsLiveToolRefresh) {
+            const refreshTask = (async () => {
+              const nextTools = await existing.mcpMount.refreshTools();
+              if (this.threads.get(input.threadId) !== existing) return;
+              const nextSnapshot = [...nextTools.map((t) => t.name)].sort((a, b) =>
+                a.localeCompare(b),
+              );
+              const snapshotFile = toolSnapshotPath(this.deps.streamsDir, existing.sessionId);
+              const previousSnapshot =
+                readToolSnapshot(snapshotFile) ?? existing.currentToolSnapshot;
+              const notice = formatToolsChangedNotice(previousSnapshot, nextSnapshot);
+              existing.toolsFingerprint = toolsFingerprint;
+              existing.currentToolSnapshot = nextSnapshot;
+              existing.pendingToolsChangedNotice = notice;
+            })();
+            this.refreshingTools.set(input.threadId, refreshTask);
+            try {
+              await refreshTask;
+            } finally {
+              if (this.refreshingTools.get(input.threadId) === refreshTask) {
+                this.refreshingTools.delete(input.threadId);
+              }
+            }
+            if (this.threads.get(input.threadId) !== existing) {
+              continue;
+            }
+          } else {
+            await this.disposeThreadSession(input.threadId);
+            continue;
+          }
+        }
         return existing;
       }
+      const openTask = this.openManagedSession({
+        ...input,
+        effort: input.effort ?? undefined,
+        runtime,
+        wireModel,
+        credentialFingerprint,
+        toolsFingerprint,
+      });
+      this.openingSessions.set(input.threadId, openTask);
+      try {
+        return await openTask;
+      } finally {
+        if (this.openingSessions.get(input.threadId) === openTask) {
+          this.openingSessions.delete(input.threadId);
+        }
+      }
     }
+  }
+
+  private async openManagedSession(input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly projectId?: string | null;
+    readonly runtime: CoordinatorHarnessRuntime;
+    readonly provider?: string;
+    readonly model?: string;
+    readonly wireModel: string | undefined;
+    readonly effort?: string;
+    readonly cwd?: string;
+    readonly credentialFingerprint: string;
+    readonly toolsFingerprint: string;
+  }): Promise<ManagedThreadSession> {
+    const { runtime, wireModel, credentialFingerprint, toolsFingerprint } = input;
     const created = await this.deps.store.createSessionIfAbsent({
       teamId: input.teamId,
       kind: 'coordinator',
@@ -766,6 +888,7 @@ export class OarCoordinatorSupervisor {
         lifecycleStore: this.lifecycleStore,
         cwd,
         ...(wireModel !== undefined ? { model: wireModel } : {}),
+        ...(input.effort !== undefined ? { effort: input.effort } : {}),
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: mcpMount.mcpServers,
@@ -780,6 +903,10 @@ export class OarCoordinatorSupervisor {
           for (const fn of threadFailureListeners) fn(evidence);
         },
       });
+      if (this.disposingAll) {
+        await live.dispose().catch(() => {});
+        throw new Error('coordinator supervisor is disposing');
+      }
       const currentToolSnapshot = [...mcpMount.tools.map((t) => t.name)].sort((a, b) =>
         a.localeCompare(b),
       );
@@ -797,16 +924,19 @@ export class OarCoordinatorSupervisor {
         threadId: input.threadId,
         projectId: input.projectId ?? null,
         model: wireModel,
+        effort: input.effort,
         cwd,
         sessionId,
         runtime,
-        connectorFingerprint,
+        credentialFingerprint,
+        toolsFingerprint,
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
         turnOwnerMessageIdsRef,
         turnIdRef,
         idleCompactTimer: null,
+        backgroundCompactTimer: null,
         live,
         pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
         pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
@@ -830,6 +960,7 @@ export class OarCoordinatorSupervisor {
           threadId: input.threadId,
           runtime,
           ...(wireModel !== undefined ? { model: wireModel } : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
           mcpTools: mcpMount.tools.map((t) => t.name),
           appendSystemPromptChars: appendSystemPrompt?.length ?? 0,
           streamFile: join(this.deps.streamsDir, `${sessionId}.jsonl`),
@@ -842,6 +973,26 @@ export class OarCoordinatorSupervisor {
       await mcpMount.close();
       throw error;
     }
+  }
+
+  async prewarmThread(input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly projectId?: string | null;
+    readonly runtime?: CoordinatorHarnessRuntime;
+    readonly provider?: string;
+    readonly model?: string;
+    readonly effort?: string;
+    readonly cwd?: string;
+  }): Promise<void> {
+    if (
+      this.disposingAll ||
+      this.threads.has(input.threadId) ||
+      this.openingSessions.has(input.threadId)
+    ) {
+      return;
+    }
+    await this.ensureManagedSession(input);
   }
 
   /**
@@ -863,8 +1014,12 @@ export class OarCoordinatorSupervisor {
         });
       });
     }
+    const openStartAt = Date.now();
+    const wasWarm = this.threads.has(input.threadId);
     const managed = await this.ensureManagedSession(input);
+    const sessionOpenMs = Math.max(0, Date.now() - openStartAt);
     if (managed.compactDue && managed.inFlight === null && !managed.processingQueue) {
+      this.clearBackgroundCompactionTimer(managed);
       managed.compactDue = false;
       await this.compactThread(input.threadId, 'context_threshold').catch((error: unknown) => {
         this.deps.logger?.warn(
@@ -886,7 +1041,10 @@ export class OarCoordinatorSupervisor {
         });
       });
     }
-    return this.executeTurn(managed, input);
+    return this.executeTurn(managed, input, {
+      coldOpen: !wasWarm,
+      sessionOpenMs,
+    });
   }
 
   /**
@@ -975,8 +1133,11 @@ export class OarCoordinatorSupervisor {
   private async executeTurn(
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
+    timing?: { readonly coldOpen: boolean; readonly sessionOpenMs: number },
   ): Promise<CoordinatorTurnResult> {
     this.clearIdleCompactionTimer(managed);
+    this.clearBackgroundCompactionTimer(managed);
+    let suppressTextStream = input.suppressTextStream === true;
     const promptText = formatTurnPrompt(input);
     const provider = input.provider ?? managed.runtime;
     const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
@@ -1005,7 +1166,7 @@ export class OarCoordinatorSupervisor {
       tool?: string,
       resetLive = false,
     ): void => {
-      if (input.suppressTextStream) return;
+      if (suppressTextStream) return;
       const key = `${phase}:${tool ?? ''}`;
       if (!resetLive && lastActivityKey === key) return;
       lastActivityKey = key;
@@ -1022,7 +1183,7 @@ export class OarCoordinatorSupervisor {
       (!/[\p{L}\p{N}]/u.test(trimmed) ||
         classifyQuietNoop({ text: trimmed, isDirectUserTurn: false }).suppress);
     const sealInterimText = (createdAt: number, idSuffix: string): boolean => {
-      if (input.suppressTextStream) return false;
+      if (suppressTextStream) return false;
       const trimmed = assistantText.trim();
       if (trimmed === '') return false;
       if (shouldSuppressNonUserFragment(trimmed)) {
@@ -1070,6 +1231,8 @@ export class OarCoordinatorSupervisor {
 
     let turnStartAt = Date.now();
     let firstTokenAt: number | undefined;
+    let firstTextAt: number | undefined;
+    let recordedTtft = false;
     let turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const toolOrder: string[] = [];
     const toolCalls = new Map<
@@ -1103,6 +1266,8 @@ export class OarCoordinatorSupervisor {
       terminalError = undefined;
       turnStartAt = Date.now();
       firstTokenAt = undefined;
+      firstTextAt = undefined;
+      recordedTtft = false;
       turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       toolOrder.length = 0;
       toolCalls.clear();
@@ -1115,14 +1280,16 @@ export class OarCoordinatorSupervisor {
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
-            firstTokenAt ??= Date.now();
-            if (sawToolCall && input.suppressTextStream) {
+            const now = Date.now();
+            firstTokenAt ??= now;
+            firstTextAt ??= now;
+            if (sawToolCall && suppressTextStream) {
               assistantText = '';
               sawToolCall = false;
             }
             publishActivity('responding');
             assistantText += event.text;
-            if (!input.suppressTextStream) {
+            if (!suppressTextStream) {
               this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
             }
           } else if (event.kind === 'tool_call_started') {
@@ -1183,11 +1350,14 @@ export class OarCoordinatorSupervisor {
           } else if (event.kind === 'reasoning') {
             firstTokenAt ??= Date.now();
             publishActivity('thinking');
-            if (!input.suppressTextStream && event.content.kind === 'text') {
+            if (!suppressTextStream && event.content.kind === 'text') {
               this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
             }
           } else if (event.kind === 'usage') {
-            const delta = this.recordCoordinatorUsage(managed, input, event.usage);
+            const ttftMs =
+              firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;
+            if (ttftMs !== null) recordedTtft = true;
+            const delta = this.recordCoordinatorUsage(managed, input, event.usage, ttftMs);
             if (delta !== null) {
               turnUsage = {
                 input: turnUsage.input + delta.input,
@@ -1200,9 +1370,7 @@ export class OarCoordinatorSupervisor {
             const trimmedAssistant = assistantText.trim();
             if (
               trimmedAssistant !== '' &&
-              ((input.suppressTextStream === true &&
-                sawToolCall &&
-                /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
+              ((suppressTextStream && sawToolCall && /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
                 (input.kind !== 'user' && !/[\p{L}\p{N}]/u.test(trimmedAssistant)))
             ) {
               assistantText = '';
@@ -1265,6 +1433,13 @@ export class OarCoordinatorSupervisor {
         }
       },
       sealPreSteerText: (createdAt, steerId) => sealInterimText(createdAt, `steer-${steerId}`),
+      unsuppressStream: () => {
+        if (!suppressTextStream) return;
+        suppressTextStream = false;
+        assistantText = '';
+        sawToolCall = false;
+        lastActivityKey = null;
+      },
       maxSealedAt: () => maxSealedAt,
       noteMinNextCreatedAt: (at) => {
         minNextCreatedAt = Math.max(minNextCreatedAt, at);
@@ -1381,6 +1556,42 @@ export class OarCoordinatorSupervisor {
       }
 
       const finalStatus = terminalStatus ?? 'completed';
+      const measuredTtftMs =
+        firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;
+      if (!recordedTtft && measuredTtftMs !== null) {
+        const usageStepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
+        try {
+          this.deps.db
+            .update(chiefTurnUsage)
+            .set({ ttftMs: sql`coalesce(${chiefTurnUsage.ttftMs}, ${measuredTtftMs})` })
+            .where(
+              and(
+                eq(chiefTurnUsage.stepId, usageStepId),
+                eq(chiefTurnUsage.threadId, managed.threadId),
+              ),
+            )
+            .run();
+        } catch {}
+      }
+      this.deps.logger?.info?.(
+        {
+          event: 'oar_coordinator_turn_timing',
+          threadId: managed.threadId,
+          sessionId: managed.sessionId,
+          kind: input.kind,
+          runtime: managed.runtime,
+          ...(managed.model !== undefined ? { model: managed.model } : {}),
+          ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
+          coldOpen: timing?.coldOpen ?? false,
+          sessionOpenMs: timing?.sessionOpenMs ?? 0,
+          ttftMs: measuredTtftMs,
+          firstTextMs: firstTextAt !== undefined ? Math.max(0, firstTextAt - turnStartAt) : null,
+          totalMs: Math.max(0, Date.now() - turnStartAt),
+          toolCount: toolOrder.length,
+          status: finalStatus,
+        },
+        'completed OAR coordinator turn',
+      );
       if (input.messageId !== undefined) {
         try {
           const fullModel = (managed.model ?? managed.runtime).trim();
@@ -1469,11 +1680,14 @@ export class OarCoordinatorSupervisor {
       managed.inFlight = null;
       if (
         managed.queue.length === 0 &&
-        !managed.compactDue &&
         !managed.processingQueue &&
         input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
       ) {
-        this.schedulePreTtlIdleCompaction(managed);
+        if (managed.compactDue) {
+          this.scheduleBackgroundCompaction(managed);
+        } else {
+          this.schedulePreTtlIdleCompaction(managed);
+        }
       }
       void this.drainQueue(managed);
     }
@@ -1484,6 +1698,38 @@ export class OarCoordinatorSupervisor {
       clearTimeout(managed.idleCompactTimer);
       managed.idleCompactTimer = null;
     }
+  }
+
+  private clearBackgroundCompactionTimer(managed: ManagedThreadSession): void {
+    if (managed.backgroundCompactTimer !== null) {
+      clearTimeout(managed.backgroundCompactTimer);
+      managed.backgroundCompactTimer = null;
+    }
+  }
+
+  private scheduleBackgroundCompaction(managed: ManagedThreadSession): void {
+    this.clearBackgroundCompactionTimer(managed);
+    const timer = setTimeout(() => {
+      managed.backgroundCompactTimer = null;
+      if (
+        this.threads.get(managed.threadId) !== managed ||
+        !managed.compactDue ||
+        managed.inFlight !== null ||
+        managed.processingQueue ||
+        managed.queue.length > 0
+      ) {
+        return;
+      }
+      managed.compactDue = false;
+      void this.compactThread(managed.threadId, 'context_threshold').catch((error: unknown) => {
+        this.deps.logger?.warn(
+          { event: 'oar_coordinator_compaction_failed', threadId: managed.threadId, error },
+          'background context-threshold compaction failed; continuing on the current session',
+        );
+      });
+    }, 0);
+    timer.unref?.();
+    managed.backgroundCompactTimer = timer;
   }
 
   private resolveModelCacheTtlMs(managed: ManagedThreadSession): number | null {
@@ -1535,6 +1781,7 @@ export class OarCoordinatorSupervisor {
 
   private async reopenFreshSession(managed: ManagedThreadSession): Promise<void> {
     this.clearIdleCompactionTimer(managed);
+    this.clearBackgroundCompactionTimer(managed);
     await managed.live.dispose().catch((error: unknown) => {
       this.deps.logger?.warn?.(
         { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
@@ -1577,6 +1824,7 @@ export class OarCoordinatorSupervisor {
         lifecycleStore: this.lifecycleStore,
         cwd: managed.cwd,
         ...(managed.model !== undefined ? { model: managed.model } : {}),
+        ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
         ...(managed.env !== undefined ? { env: managed.env } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: managed.mcpMount.mcpServers,
@@ -1614,6 +1862,7 @@ export class OarCoordinatorSupervisor {
         );
       }
       if (outcome.kind === 'completed') {
+        managed.compactDue = false;
         this.noteCompaction(managed, {
           route: 'native',
           trigger: 'context_overflow',
@@ -1667,7 +1916,9 @@ export class OarCoordinatorSupervisor {
     managed.processingQueue = true;
     try {
       const record = await this.compactIdleThread(managed, trigger);
-      this.noteCompaction(managed, record);
+      if (this.threads.get(threadId) === managed) {
+        this.noteCompaction(managed, record);
+      }
       return record;
     } finally {
       managed.processingQueue = false;
@@ -1708,10 +1959,18 @@ export class OarCoordinatorSupervisor {
     trigger: 'context_threshold' | 'idle_pre_ttl',
   ): Promise<CoordinatorCompactionRecord> {
     this.clearIdleCompactionTimer(managed);
+    this.clearBackgroundCompactionTimer(managed);
     const flush = await this.runPreCompactionMemoryFlush(managed);
+    if (this.threads.get(managed.threadId) !== managed) {
+      return { route: 'handoff', trigger, flush };
+    }
     if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
       const outcome = await managed.live.compact();
+      if (this.threads.get(managed.threadId) !== managed) {
+        return { route: 'native', trigger, flush };
+      }
       if (outcome.kind === 'completed') {
+        managed.compactDue = false;
         managed.lastContextTokens = undefined;
         managed.lastTurnCacheRead = 0;
         managed.lastTurnCacheWrite = 0;
@@ -1804,6 +2063,7 @@ export class OarCoordinatorSupervisor {
         if (managed.live.setEffort) {
           const outcome = await managed.live.setEffort(opts.effort);
           if (outcome.kind === 'accepted') {
+            managed.effort = opts.effort;
             hotSwitched = true;
           } else {
             needsColdReopen = true;
@@ -1814,6 +2074,7 @@ export class OarCoordinatorSupervisor {
       }
       if (needsColdReopen) {
         if (wireModel !== undefined) managed.model = wireModel;
+        if (opts.effort !== undefined) managed.effort = opts.effort;
         await this.reopenFreshSession(managed);
         managed.pendingHandoff = true;
         return { ok: true, mode: 'cold_reopen' };
@@ -1857,6 +2118,7 @@ export class OarCoordinatorSupervisor {
     if (this.threads.get(managed.threadId) !== managed) return;
     if (managed.processingQueue || managed.inFlight !== null) return;
     managed.processingQueue = true;
+    let drained = false;
     try {
       while (
         this.threads.get(managed.threadId) === managed &&
@@ -1865,6 +2127,7 @@ export class OarCoordinatorSupervisor {
       ) {
         const next = managed.queue.shift();
         if (!next) break;
+        drained = true;
         try {
           const result = await this.executeTurn(managed, next.input);
           next.resolve(result);
@@ -1874,6 +2137,18 @@ export class OarCoordinatorSupervisor {
       }
     } finally {
       managed.processingQueue = false;
+      if (
+        drained &&
+        this.threads.get(managed.threadId) === managed &&
+        managed.inFlight === null &&
+        managed.queue.length === 0
+      ) {
+        if (managed.compactDue) {
+          this.scheduleBackgroundCompaction(managed);
+        } else {
+          this.schedulePreTtlIdleCompaction(managed);
+        }
+      }
     }
   }
 
@@ -1968,6 +2243,7 @@ export class OarCoordinatorSupervisor {
         if (!stillRunning()) break;
         const ownerIds = row.ownerMessageIds ?? [];
         if (ownerIds.length > 0) {
+          managed.inFlight?.unsuppressStream?.();
           const merged = new Set(managed.turnOwnerMessageIdsRef.current);
           for (const id of ownerIds) merged.add(id);
           managed.turnOwnerMessageIdsRef.current = [...merged];
@@ -2137,7 +2413,9 @@ export class OarCoordinatorSupervisor {
   }
 
   private disposeManagedSession(threadId: string, managed: ManagedThreadSession): Promise<void> {
+    managed.inFlight?.abort('Session disposed');
     this.clearIdleCompactionTimer(managed);
+    this.clearBackgroundCompactionTimer(managed);
     this.reanchorTracker.reset(threadId);
     clearSessionMemoryPrefix(threadId, this.deps.db);
     if (this.threads.get(threadId) === managed) {
@@ -2166,8 +2444,16 @@ export class OarCoordinatorSupervisor {
   }
 
   async disposeAll(): Promise<void> {
-    for (const threadId of [...this.threads.keys()]) {
-      await this.disposeThreadSession(threadId);
+    this.disposingAll = true;
+    try {
+      if (this.openingSessions.size > 0) {
+        await Promise.allSettled([...this.openingSessions.values()]);
+      }
+      for (const threadId of [...this.threads.keys()]) {
+        await this.disposeThreadSession(threadId);
+      }
+    } finally {
+      this.disposingAll = false;
     }
   }
 
@@ -2175,6 +2461,7 @@ export class OarCoordinatorSupervisor {
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
     usagePayload: unknown,
+    ttftMs: number | null = null,
   ): {
     input: number;
     output: number;
@@ -2270,7 +2557,7 @@ export class OarCoordinatorSupervisor {
             cacheRead: deltaCr,
             cacheWrite: deltaCw,
             cacheWrite1h: deltaCw1h,
-            ttftMs: null,
+            ttftMs,
             contextTokens: ctxTokens ?? null,
             contextWindow: ctxWindow,
             compactAt,
@@ -2285,6 +2572,9 @@ export class OarCoordinatorSupervisor {
               cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
               cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
               cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
+              ...(ttftMs !== null
+                ? { ttftMs: sql`coalesce(${chiefTurnUsage.ttftMs}, ${ttftMs})` }
+                : {}),
               createdAt: now,
               ...(ctxTokens !== undefined
                 ? { contextTokens: ctxTokens, contextWindow: ctxWindow, compactAt }

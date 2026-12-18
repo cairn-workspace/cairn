@@ -90,7 +90,7 @@ function sendFromComposer(
   teamId: string,
   body: ChiefSendMessageBody,
 ) {
-  return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' }));
+  return sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' });
 }
 
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
@@ -312,7 +312,7 @@ export function createChiefRoutes(ctx: AppContext) {
         body.projectId == null || replayInMain || channel === null
           ? body
           : { ...body, threadId: channel.id };
-      const { result, replayed } = await sendFromComposer(svc, teamId, target);
+      const { result, replayed } = sendFromComposer(svc, teamId, target);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,
@@ -613,7 +613,7 @@ export function createChiefRoutes(ctx: AppContext) {
           ? (existingProjectChannelThread(svc, thread.teamId, body.projectId)?.id ?? conversationId)
           : conversationId;
       const target = { ...body, threadId: targetThreadId };
-      const { result, replayed } = await sendFromComposer(svc, thread.teamId, target);
+      const { result, replayed } = sendFromComposer(svc, thread.teamId, target);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,

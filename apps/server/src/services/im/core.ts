@@ -94,7 +94,7 @@ const isSupportedPlatform = (platform: string): platform is ImPlatform =>
   (IM_PLATFORMS as readonly string[]).includes(platform);
 
 const IM_DIAGNOSTICS_MAX_EVENTS = 50;
-const IM_STATUS_CARD_DELAY_MS = 15_000;
+const IM_STATUS_CARD_DELAY_MS = 5_000;
 
 function sessionOffset(session: LiveSession): string | number | null {
   return typeof session.offset === 'function' ? session.offset() : null;

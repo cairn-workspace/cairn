@@ -280,7 +280,7 @@ function resolveHarnessWireModel(
   return modelId;
 }
 
-function resolveHarnessEffort(
+export function resolveHarnessEffort(
   runtime: HarnessRuntime,
   thinkingLevel?: string | null,
 ): string | undefined {

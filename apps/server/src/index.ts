@@ -522,6 +522,7 @@ const coordinator = startCoordinator({
   storageDir: coordinatorStoreDir(config.dataDir),
   oarStreamStore: oarStreamStoreOf(ctx),
   stateMachine: providerCredentialStateMachine,
+  prewarmMainThreads: true,
   logger,
 });
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
