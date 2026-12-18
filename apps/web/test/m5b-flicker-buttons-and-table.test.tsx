@@ -1003,6 +1003,88 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
     expect(computersHits).toBe(0);
   });
 
+  test('switching conversation gives the composer fresh state and keeps the stream mounted', async () => {
+    const { host } = installTestDom('/app');
+    const qc = makeClient();
+    const teamId = 'team-1';
+    qc.setQueryData(['projects', teamId], []);
+    qc.setQueryData(['memories', teamId], []);
+    qc.setQueryData(['providers', teamId], { presets: [], providers: [], order: null });
+    qc.setQueryData(['model-routing', teamId], { connections: [] });
+    qc.setQueryData(['machines', teamId], [readyMachine()]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse([])),
+    );
+    const home = (projectId: string | null, surface: ChiefSurface = readySurface()) =>
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: qc,
+          children: createElement(LiveDataContext.Provider, {
+            value: {
+              live: true,
+              teamId,
+              userName: 'Owner',
+              user: { displayName: 'Owner', avatarUrl: null },
+              instanceQuery: undefined,
+            },
+            children: createElement(MemoryRouter, {
+              initialEntries: ['/app'],
+              children: createElement(TooltipProvider, {
+                children: createElement(Routes, {
+                  children: createElement(Route, {
+                    path: '*',
+                    element: createElement(HomeC, {
+                      surface,
+                      todos: [],
+                      now: 1_760_000_000_000,
+                      projectId,
+                      projectName: projectId,
+                      tasks: { entries: [], questions: [] },
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      });
+    const root = mountRoot(host, home(null));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const coordinatorComposer = host.querySelector('[data-testid="chief-composer-input"]');
+    const coordinatorStream = host.querySelector('[data-testid="chief-body"]');
+    expect(coordinatorComposer).not.toBeNull();
+    expect(coordinatorStream).not.toBeNull();
+    const projectSurface = readySurface();
+    projectSurface.chiefData = { ...projectSurface.chiefData, threadId: 'thread-proj-1' };
+    await act(async () => {
+      root.render(home('proj-1', projectSurface));
+      await Promise.resolve();
+    });
+    const projectComposer = host.querySelector('[data-testid="chief-composer-input"]');
+    expect(projectComposer).not.toBeNull();
+    expect(projectComposer).not.toBe(coordinatorComposer);
+    expect(host.querySelector('[data-testid="chief-body"]')).toBe(coordinatorStream);
+
+    const loading = { ...readySurface(), load: 'loading' as const };
+    await act(async () => {
+      root.render(home(null, loading));
+      await Promise.resolve();
+    });
+    const loadingCoordinator = host.querySelector('[data-testid="loading-composer-input"]');
+    expect(loadingCoordinator).not.toBeNull();
+    await act(async () => {
+      root.render(home('proj-1', loading));
+      await Promise.resolve();
+    });
+    const loadingProject = host.querySelector('[data-testid="loading-composer-input"]');
+    expect(loadingProject).not.toBeNull();
+    expect(loadingProject).not.toBe(loadingCoordinator);
+  });
+
   test('HomeC right-drawer tabs preserve visited DOM nodes in stable order with zero panel-tab-swap animations', async () => {
     const { host } = installTestDom('/app');
     const qc = makeClient();

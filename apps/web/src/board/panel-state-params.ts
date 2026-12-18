@@ -38,3 +38,20 @@ export function panelStateParams(
   if (next.pane === 'memory' && next.tab === 'scheduled') params.set(TASKS_TAB_PARAM, 'scheduled');
   return params;
 }
+
+export function traceConversationSearch(
+  current: URLSearchParams,
+  projectId: string | null,
+  surface: 'drawer' | 'dialog',
+): URLSearchParams {
+  const next = new URLSearchParams();
+  const scenario = current.get('scenario');
+  if (scenario !== null) next.set('scenario', scenario);
+  if (projectId !== null) {
+    next.set('project', projectId);
+    next.set('chat', '1');
+  }
+  if (surface === 'dialog') next.set('trace', '1');
+  else next.set(PANE_PARAM, 'trace');
+  return next;
+}

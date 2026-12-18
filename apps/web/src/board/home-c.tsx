@@ -134,7 +134,11 @@ import { DrawerHead } from './drawer-head.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import type { FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
-import { type PanelStateTarget, panelStateParams } from './panel-state-params.js';
+import {
+  type PanelStateTarget,
+  panelStateParams,
+  traceConversationSearch,
+} from './panel-state-params.js';
 
 const ComputersTab = retryableLazy(
   () => import('./machines-panel.js').then((m) => ({ default: m.ComputersTab })),
@@ -720,7 +724,12 @@ export const HomeC = memo(function HomeC({
     () => (archivedOpenedQ.data ?? []).map(toDisplayTodo),
     [archivedOpenedQ.data],
   );
-  const [loadingDraft, setLoadingDraft] = useState('');
+  const [loadingDraft, setLoadingDraft] = useState(() => ({ conversation: convKey, text: '' }));
+  const loadingText = loadingDraft.conversation === convKey ? loadingDraft.text : '';
+  const setLoadingText = useCallback(
+    (text: string) => setLoadingDraft({ conversation: convKey, text }),
+    [convKey],
+  );
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
   const agentBrowser = useAgentBrowser({ enabled: false, poll: false });
@@ -1069,15 +1078,8 @@ export const HomeC = memo(function HomeC({
     () => stream.filter((item) => item.kind === 'error').length,
     [stream],
   );
-  const openConversation = (target: string | null) => {
-    const next = new URLSearchParams();
-    const scenario = searchParams.get('scenario');
-    if (scenario !== null) next.set('scenario', scenario);
-    if (target !== null) {
-      next.set('project', target);
-      next.set('chat', '1');
-    }
-    next.set('trace', '1');
+  const openConversation = (target: string | null, surface: 'drawer' | 'dialog') => {
+    const next = traceConversationSearch(searchParams, target, surface);
     navigate({ pathname: '/app', search: `?${next.toString()}` });
   };
   const coordinatorIcon = useCoordinatorIcon();
@@ -1344,6 +1346,7 @@ export const HomeC = memo(function HomeC({
   const [drawerConvKey, setDrawerConvKey] = useState(convKey);
   if (drawerConvKey !== convKey) {
     setDrawerConvKey(convKey);
+    setArtifactFocus('panel');
     setAdvancedNavMotion(null);
     setAdvancedExtraPage(urlMemoryDetail(searchParams) ? 'memory-detail' : null);
     setIsBrowserWide(false);
@@ -1665,7 +1668,7 @@ export const HomeC = memo(function HomeC({
                   runId={trace.runId}
                   stepId={trace.stepId}
                   onSelect={trace.select}
-                  onOpenConversation={openConversation}
+                  onOpenConversation={(target) => openConversation(target, 'drawer')}
                   compact={!convPanel.maximized}
                 />
               </Suspense>
@@ -2235,12 +2238,15 @@ export const HomeC = memo(function HomeC({
         <ArchivedProjectBar state={archived} className="w-full" />
       </div>
     );
-  const handedOver = load === 'ready' && loadingDraft !== '';
+  const handedOver = load === 'ready' && loadingText !== '';
   useEffect(() => {
     if (!handedOver) return;
-    setPrefill({ text: loadingDraft, key: Date.now(), merge: true });
-    setLoadingDraft('');
-  }, [handedOver, loadingDraft]);
+    setPrefill({ text: loadingText, key: Date.now(), merge: true });
+    setLoadingText('');
+  }, [handedOver, loadingText, setLoadingText]);
+  useEffect(() => {
+    if (prefill !== null) setPrefill(null);
+  }, [prefill]);
   if (channelMissing || load !== 'ready') {
     return scopeQuestions(
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -2274,8 +2280,9 @@ export const HomeC = memo(function HomeC({
                 </div>
                 {archived === null ? (
                   <LoadingComposer
-                    draft={loadingDraft}
-                    onDraftChange={setLoadingDraft}
+                    key={convKey}
+                    draft={loadingText}
+                    onDraftChange={setLoadingText}
                     placeholder={composerPlaceholder}
                   />
                 ) : (
@@ -2336,7 +2343,7 @@ export const HomeC = memo(function HomeC({
                 scope={traceScope}
                 projectId={projectId}
                 nav={trace}
-                onOpenConversation={openConversation}
+                onOpenConversation={(target) => openConversation(target, 'dialog')}
               />
             </Suspense>
           )}

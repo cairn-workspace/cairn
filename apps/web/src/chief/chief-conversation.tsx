@@ -478,6 +478,7 @@ export const ChiefConversation = memo(function ChiefConversation({
     setHighlightedSource(null);
     setPreview(null);
     setDismissedFailure(null);
+    setDismissedWait(null);
     setRetryingFailure(null);
     retryingRef.current = null;
     followSentRef.current = false;
@@ -1241,7 +1242,7 @@ export const ChiefConversation = memo(function ChiefConversation({
           >
             {composerReplacement ?? (
               <ComposerSurface
-                key="thread"
+                key={`thread:${streamKey}`}
                 handleRef={surfaceRef}
                 binding={composerBinding}
                 editable={hasOnSend}
