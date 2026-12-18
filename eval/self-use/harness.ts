@@ -707,10 +707,6 @@ export const TEARDOWN_STEP_MS = 30_000;
 
 export type TeardownStep = readonly [name: string, run: () => unknown];
 
-/**
- * Runs every step in order. A step that outlasts `stepMs` is abandoned with a progress line that
- * names it, so a stuck teardown can never hold the verdict back in silence.
- */
 export async function runTeardownSteps(
   steps: ReadonlyArray<TeardownStep>,
   stepMs = TEARDOWN_STEP_MS,
@@ -996,7 +992,6 @@ export function sessionEvidence(
 
 const PROCESS_START_MS = performance.now();
 
-/** One stderr line per trial phase, so a long run is never silent: `[self-use +12.3s] phase: detail`. */
 export function progress(phase: string, detail = ''): void {
   const seconds = ((performance.now() - PROCESS_START_MS) / 1000).toFixed(1);
   process.stderr.write(`[self-use +${seconds}s] ${phase}${detail === '' ? '' : `: ${detail}`}\n`);
@@ -1004,10 +999,6 @@ export function progress(phase: string, detail = ''): void {
 
 const STREAM_TAIL_BYTES = 256 * 1024;
 
-/**
- * When the session last produced output other than its own lifecycle notes (a `session_stalled`
- * note must not count as the session being alive), read from the tail of its OAR stream file.
- */
 export function lastStreamActivity(
   streamsDir: string,
   sessionId: string,

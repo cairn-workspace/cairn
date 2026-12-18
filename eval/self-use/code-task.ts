@@ -776,7 +776,6 @@ const TERMINAL_OR_IDLE_WORKER = /^(completed|closed|done|succeeded|warm_idle|dis
 const SHIP_TIMEOUT_MS = 3 * 60_000;
 const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 
-/** A worker that has written nothing but lifecycle notes for this long is stuck, not slow. */
 export const WORKER_SILENCE_LIMIT_MS = 5 * 60_000;
 const SETTLE_HEARTBEAT_MS = 30_000;
 
@@ -785,7 +784,6 @@ export interface CodeTaskSettleTarget {
   workers: () => ReadonlyArray<{ id: string; status: string }>;
   hasPendingCoordinatorInput: () => boolean;
   hasInflightWorkerFollowup: () => boolean;
-  /** Milliseconds since the worker last produced output, or null when it has produced none. */
   workerSilentMs: (workerId: string) => number | null;
   report: (line: string) => void;
 }
