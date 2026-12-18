@@ -101,7 +101,7 @@ OwnerSend(m) ==
        /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
                       inboxEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
      ELSE \* Settled state (completed, failed, disposed, parked_offline, rate_limited) + runner online:
-          \* Resume on task's own runner & workspace at serverEpoch + 1!
+          \* Resume on the task's own runner at serverEpoch + 1; the workspace is the live one or is rebuilt from the pushed branch (workspace is not modelled).
        /\ serverEpoch < MaxEpoch
        /\ LET nextEp == serverEpoch + 1 IN
           /\ serverEpoch' = nextEp

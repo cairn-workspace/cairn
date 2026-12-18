@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, gitPrim, runGit } from '../src/git.js';
@@ -93,6 +93,34 @@ describe('a finished task gives its workspace back', () => {
     const again = await ws.prepare(prepareInput(CONV_A));
     expect(again.reused).toBe(false);
     expect(existsSync(join(again.cwd, 'README.md'))).toBe(true);
+  }, 30_000);
+
+  test('a follow-up after release rebuilds the workspace with the pushed work, including files the agent created untracked', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    mkdirSync(join(first.cwd, '.claude', 'prototypes'), { recursive: true });
+    writeFileSync(join(first.cwd, '.claude', 'prototypes', 'a.html'), '<p>proto</p>\n');
+    writeFileSync(join(first.cwd, 'feature.txt'), 'earlier work\n');
+    const committed = await ws.commitAll(first.cwd, 'task work', IDENTITY);
+    expect(committed.committed).toBe(true);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+    });
+    expect(removed).toEqual([CONV_A]);
+    expect(existsSync(first.cwd)).toBe(false);
+    expect(logger.lines.some((l) => l.includes(`released finished workspace ${CONV_A}`))).toBe(
+      true,
+    );
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(false);
+    expect(readFileSync(join(again.cwd, 'feature.txt'), 'utf8')).toBe('earlier work\n');
+    expect(existsSync(join(again.cwd, '.claude', 'prototypes', 'a.html'))).toBe(true);
+    const log = await runGit(['log', '--format=%s', '-1'], { cwd: again.cwd });
+    expect(log.stdout.trim()).toBe('task work');
   }, 30_000);
 
   test('an uncommitted change keeps the workspace and says why', async () => {
