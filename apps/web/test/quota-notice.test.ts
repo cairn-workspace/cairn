@@ -9,7 +9,6 @@ import {
   pruneDismissedQuotaState,
   QuotaNotice,
   quotaNoticeCatalog,
-  quotaNoticeFingerprint,
   quotaNoticeInfo,
   type QuotaNoticeInfo,
   quotaNoticeLaneKey,
@@ -218,16 +217,13 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
     expect(quotaNoticeInfo([archived, done, failed, stopped, closed])).toBeNull();
   });
 
-  test('s276: quotaNoticeFingerprint ignores volatile count and probeAt changes while distinguishing lanes and kinds', () => {
-    const a = quotaNoticeFingerprint([lane({ count: 1, probeAt: LATER })]);
-    const b = quotaNoticeFingerprint([lane({ count: 2, probeAt: LATER })]);
-    const c = quotaNoticeFingerprint([lane({ count: 1, probeAt: SOONER })]);
-    const d = quotaNoticeFingerprint([lane({ lane: 'Claude Pro', count: 1, probeAt: LATER })]);
-    const e = quotaNoticeFingerprint([lane({ kind: 'capacity', kindText: '已限流', probeAt: LATER })]);
-    expect(a).toBe(b);
-    expect(a).toBe(c);
-    expect(a).not.toBe(d);
-    expect(a).not.toBe(e);
+  test('s276: dismissing a quota notice hides count and retry updates but keeps other lanes and kinds visible', () => {
+    const dismissed = dismissQuotaLanes({}, [lane({ taskKeys: ['t1:b1'] })]);
+    expect(visibleQuotaInfos([lane({ count: 2 })], dismissed)).toBeNull();
+    expect(visibleQuotaInfos([lane({ probeAt: SOONER })], dismissed)).toBeNull();
+    const otherLane = lane({ lane: 'Claude Pro' });
+    const otherKind = lane({ kind: 'capacity', kindText: '已限流' });
+    expect(visibleQuotaInfos([otherLane, otherKind], dismissed)).toEqual([otherLane, otherKind]);
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',

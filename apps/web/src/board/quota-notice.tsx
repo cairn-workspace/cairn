@@ -111,10 +111,6 @@ export function quotaNoticeInfo(
   return groups.size === 0 ? null : [...groups.values()];
 }
 
-export function quotaNoticeFingerprint(infos: readonly QuotaNoticeInfo[]): string {
-  return infos.map(quotaNoticeLaneKey).sort().join(';');
-}
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
