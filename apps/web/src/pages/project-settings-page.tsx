@@ -110,7 +110,7 @@ function LocalProjectMachineRow({
     ...machinesQ.data.map((row) => ({
       value: row.id,
       label: row.displayName,
-      icon: <MachineIcon machine={row} className="size-4 flex-none" />,
+      icon: <MachineIcon machine={row} className="size-4.5 flex-none" />,
     })),
   ];
   return (

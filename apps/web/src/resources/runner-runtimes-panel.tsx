@@ -161,7 +161,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
         data-testid="machine-runtimes-toggle"
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="flex min-h-8 w-full items-center justify-between gap-2 rounded-(--radius-control) px-2 py-1 text-left text-ui text-content-secondary hover:bg-(--menu-hover)"
+        className="flex min-h-8 w-full items-center justify-between gap-2 rounded-(--radius-control) px-2 py-1 text-left text-ui text-content-secondary hover:bg-(--menu-hover) max-sm:min-h-11 pointer-coarse:min-h-11"
       >
         <span className="flex items-center gap-1.5">
           {expanded ? (

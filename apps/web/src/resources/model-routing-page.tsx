@@ -1,5 +1,5 @@
-import type { RouteUse, TeamRoutingSettings } from '@cairn/shared';
-import { type ReactNode, useMemo } from 'react';
+import type { TeamRoutingSettings } from '@cairn/shared';
+import { useMemo } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
@@ -7,28 +7,22 @@ import {
   issueRepair,
   type ModelRouting,
   routingTargets,
-  ruleGraphGroups,
   useModelRouting,
 } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { listedVendors } from '../components/accounts/account-vendors.js';
-import { QueryBoundary } from '../components/query-state.js';
-import { RouteUseGlyph } from '../components/route-use-glyph.js';
-import { RoutingGraph } from '../components/settings/routing-graph.js';
 import { SettingsSegmented } from '../components/settings-list.js';
-import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { legacyAccountsSearch, opensLegacyAccounts } from '../settings/settings-redirect.js';
 import { MODEL_ROUTING_HREF } from './hrefs.js';
-import { providerMark } from './provider-editors.js';
 import { ProvidersSection } from './providers-page.js';
 import { ModelRulesSection } from './routing-settings-page.js';
-import { RuleRepairButton, useRuleFix } from './rule-repair.js';
+import { useRuleFix } from './rule-repair.js';
 
 export type ModelRoutingTab = 'providers' | 'routing';
 
@@ -48,8 +42,6 @@ export function resolveModelRoutingTab(
 
 const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
 const EMPTY_LIST: never[] = [];
-
-const GRAPH_LEAD_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
 function RoutingContent() {
   const { t } = useI18n();
@@ -108,56 +100,6 @@ function RoutingContent() {
     [projects],
   );
   const fixer = useRuleFix();
-  const graphTargets = useMemo(
-    () =>
-      activeTab !== 'routing'
-        ? []
-        : targets.map((target) => ({
-            id: target.id,
-            name: target.name,
-            Mark: providerMark(target.record),
-            unavailable: target.unavailable,
-          })),
-    [activeTab, targets],
-  );
-  const groups = useMemo(() => {
-    if (activeTab !== 'routing') return [];
-    const leads = new Map<string, ReactNode>([
-      ...GRAPH_LEAD_USES.map((use) => [use, <RouteUseGlyph key={use} use={use} />] as const),
-      ...projects.map(
-        (project) =>
-          [
-            `project:${project.id}:coordinator`,
-            <ProjectGlyph
-              key={project.id}
-              icon={project.icon}
-              name={project.name}
-              className="size-4"
-            />,
-          ] as const,
-      ),
-    ]);
-    return ruleGraphGroups(settings, targets, options, t, projectChoices).map((group) => ({
-      ...group,
-      nodes: group.nodes.map(({ repair, ...node }) => ({
-        ...node,
-        lead: leads.get(node.id),
-        ...(repair === undefined
-          ? {}
-          : {
-              fix: (
-                <RuleRepairButton
-                  repair={repair}
-                  label={node.name}
-                  size="xs"
-                  fixer={fixer}
-                  testId={`routing-graph-fix-${node.id}`}
-                />
-              ),
-            }),
-      })),
-    }));
-  }, [activeTab, fixer, options, projectChoices, projects, settings, t, targets]);
 
   const switchTab = (next: ModelRoutingTab) => {
     setSearchParams(
@@ -213,25 +155,12 @@ function RoutingContent() {
       ) : (
         <div className="flex min-w-0 flex-col gap-6 pb-16">
           {segmented}
-          <div className="flex min-w-0 flex-col gap-8">
-            <ModelRulesSection
-              repairOf={(issue) => issueRepair(issue, settings, targets, options)}
-              fixer={fixer}
-            />
-            <QueryBoundary
-              query={live ? routingQ : undefined}
-              isEmpty={live && routingQ.data === undefined}
-              loadingLabel={t('正在加载路由图')}
-              errorTitle={t('路由图未能加载')}
-              empty={null}
-            >
-              {groups.length > 0 && (
-                <section data-testid="routing-section" className="min-w-0 overflow-x-auto">
-                  <RoutingGraph groups={groups} targets={graphTargets} />
-                </section>
-              )}
-            </QueryBoundary>
-          </div>
+          <ModelRulesSection
+            targets={targets}
+            providers={providers}
+            repairOf={(issue) => issueRepair(issue, settings, targets, options)}
+            fixer={fixer}
+          />
         </div>
       )}
     </PageShell>

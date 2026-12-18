@@ -1,6 +1,6 @@
 import type { ConversationModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -24,15 +24,15 @@ type MarkMode = false | true | 'compact';
 // The picker opens from a labelled value row (the drawer's 高级 → 模型) or the model's mark alone (a task's head) as a
 // popover beside it, or on a phone as the bottom sheet, from that row or from the composer's + menu.
 type PickerFace =
-  | { sheet: true; row: ModelRow | null; mark: MarkMode }
-  | { sheet: false; row: ModelRow | null; mark: MarkMode };
+  | { sheet: true; row: ModelRow | null; mark: MarkMode; pill?: false }
+  | { sheet: false; row: ModelRow | null; mark: MarkMode; pill?: boolean };
 
 function ModelPicker({
   control,
   model,
   open,
   onOpenChange,
-  face: { sheet, row, mark },
+  face: { sheet, row, mark, pill = false },
 }: {
   control: ModelControl;
   model: ConversationModel;
@@ -184,37 +184,62 @@ function ModelPicker({
     );
   }
   // With no row the trigger is the model's mark, named by its tooltip (C4).
-  const trigger =
-    row === null ? (
-      <IconTooltip
-        label={label}
-        side="bottom"
-        trigger={
-          <PopoverTrigger
-            data-testid="composer-model-chip"
-            render={<Button variant="ghost" size="sm" className={chipBtnClass} />}
-          />
-        }
-      >
-        {chipFace}
-      </IconTooltip>
-    ) : (
-      <PopoverTrigger
-        data-slot="drawer-row"
-        data-testid="composer-model-chip"
-        aria-label={label}
-        className={row.className}
-      >
-        {rowFace(row)}
-      </PopoverTrigger>
-    );
+  const trigger = pill ? (
+    <PopoverTrigger
+      data-testid="composer-model-pill"
+      aria-label={label}
+      className="inline-flex h-6 max-w-44 min-w-0 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-caption font-normal text-content-secondary transition-colors outline-none select-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground"
+    >
+      {outNow && (
+        <span
+          data-testid="composer-model-out"
+          className="size-1.5 flex-none rounded-full bg-(--waiting-ink)"
+        >
+          <span className="sr-only">{outReason(model, t, Date.now())}</span>
+        </span>
+      )}
+      <Mark aria-hidden className="size-3.5 flex-none" />
+      <span className="min-w-0 truncate">{name}</span>
+      {model.fromNextTurn && (
+        <span
+          data-testid="composer-model-next-turn"
+          className="flex-none rounded-(--radius-tile) bg-(--menu-hover) px-1.5 text-caption"
+        >
+          {t('下一轮起')}
+        </span>
+      )}
+      <ChevronDown aria-hidden className="size-3 flex-none opacity-70" />
+    </PopoverTrigger>
+  ) : row === null ? (
+    <IconTooltip
+      label={label}
+      side="bottom"
+      trigger={
+        <PopoverTrigger
+          data-testid="composer-model-chip"
+          render={<Button variant="ghost" size="sm" className={chipBtnClass} />}
+        />
+      }
+    >
+      {chipFace}
+    </IconTooltip>
+  ) : (
+    <PopoverTrigger
+      data-slot="drawer-row"
+      data-testid="composer-model-chip"
+      aria-label={label}
+      className={row.className}
+    >
+      {rowFace(row)}
+    </PopoverTrigger>
+  );
   return (
     <Popover open={open} onOpenChange={change}>
       {trigger}
       <PopoverContent
-        side="bottom"
+        side={pill ? 'top' : 'bottom'}
         align="end"
-        sideOffset={6}
+        sideOffset={pill ? 10 : 6}
         collisionPadding={16}
         data-testid="composer-model-picker"
         aria-label={label}
@@ -239,7 +264,11 @@ export interface ModelRow {
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  { row = null, mark = false }: { row?: ModelRow | null; mark?: MarkMode } = {},
+  {
+    row = null,
+    mark = false,
+    pill = false,
+  }: { row?: ModelRow | null; mark?: MarkMode; pill?: boolean } = {},
 ): { chip: ReactNode; menuRow: ReactNode } {
   const { t } = useI18n();
   const needsCatalog = control !== null && (narrow || row !== null || mark !== false);
@@ -255,7 +284,8 @@ export function useComposerModel(
   );
   if (!narrow)
     return {
-      chip: row === null && mark === false ? null : picker({ sheet: false, row, mark }),
+      chip:
+        row === null && mark === false && !pill ? null : picker({ sheet: false, row, mark, pill }),
       menuRow: null,
     };
   return {

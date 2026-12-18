@@ -283,7 +283,7 @@ export function taskStatusInk(phase: Phase): string {
 
 const QUIET_GLYPH = 'text-content-secondary';
 const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
-const RUN_GLYPH = { glyph: 'working', ink: 'text-running' } as const;
+const RUN_GLYPH = { glyph: 'working', ink: 'text-tint-working-ink' } as const;
 
 const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, { glyph: GlyphKind; ink: string }> = {
   todo: { glyph: 'todo', ink: QUIET_GLYPH },

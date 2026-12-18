@@ -14,6 +14,8 @@ test.describe('Coordinator home composer bar', () => {
     await expect(page.getByRole('menu').getByTestId('composer-model-row')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(bar.getByTestId('composer-model-chip')).toHaveCount(0);
+    await expect(bar.getByTestId('composer-status-pill')).toBeVisible();
+    await expect(bar.getByTestId('composer-model-pill')).toBeVisible();
     await expect(page.getByTestId('panel-model-row').getByTestId('composer-model-chip')).toBeVisible();
   });
 

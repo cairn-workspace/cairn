@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
 
-test('model selector with no rules offers the Coordinator picker, no task row, and no Runner or policy controls', async ({
+test('role routing matrix with no rules shows the Coordinator hint, and no Runner or policy controls', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=01&tab=routing');
@@ -11,34 +11,30 @@ test('model selector with no rules offers the Coordinator picker, no task row, a
     'page',
   );
   await expect(settings.getByTestId('settings-head')).toHaveText('模型');
-  await expect(settings.getByTestId('routing-rule-new-coordinator')).toBeVisible();
+  const coordinator = settings.getByTestId('role-matrix-row-coordinator');
+  await expect(coordinator).toBeVisible();
   await expect(settings.getByTestId('frequent-models')).toBeVisible();
   await expect(settings.getByTestId('frequent-models-empty')).toBeVisible();
-  for (const use of ['session', 'review', 'citation_check']) {
-    await expect(settings.locator(`#route-${use}`)).toHaveCount(0);
-  }
-  await expect(settings.getByTestId('routing-rule-new-coordinator')).toContainText(
-    '先给 Coordinator 选模型',
-  );
+  await expect(settings.locator('#route-citation_check')).toHaveCount(0);
+  await expect(coordinator).toContainText('先给 Coordinator 选模型');
   await expect(settings.getByText('首选执行机')).toHaveCount(0);
   await expect(settings.getByText('工作策略')).toHaveCount(0);
   await expect(settings.getByRole('button', { name: '创建' })).toHaveCount(0);
 });
 
-test('model selector lists the frequently used models in place of the task row, never review or policies', async ({
+test('model selector lists the frequently used models alongside the three-role matrix, never policies', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('routing-rule-session')).toHaveCount(0);
-  await expect(settings.getByTestId('routing-rule-new-session')).toHaveCount(0);
   const rows = settings.getByTestId('frequent-model-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('claude-sonnet-5');
   await expect(rows.nth(0).locator('.frequent-model-level')).toContainText('高');
   await expect(rows.nth(2)).toHaveAttribute('data-unavailable', '');
-  await expect(settings.getByTestId('routing-rule-review')).toHaveCount(0);
-  await expect(settings.getByTestId('routing-rule-new-coordinator')).toBeVisible();
+  await expect(settings.getByTestId('role-matrix-row-coordinator')).toBeVisible();
+  await expect(settings.getByTestId('role-matrix-row-session')).toBeVisible();
+  await expect(settings.getByTestId('role-matrix-row-review')).toBeVisible();
   await expect(settings.locator('[data-testid^="work-policy-"]')).toHaveCount(0);
   await expect(settings.getByText('不可用时，依次使用')).toHaveCount(0);
 });
@@ -58,7 +54,7 @@ test('V6: add actions match their region tier, and a set Coordinator row carries
     'secondary',
   );
   await expect(settings.locator('[data-variant="primary"]')).toHaveCount(0);
-  const coordinator = settings.getByTestId('routing-rule-coordinator');
+  const coordinator = settings.getByTestId('role-matrix-row-coordinator');
   await expect(coordinator).toBeVisible();
   await expect(coordinator).not.toContainText('和你对话');
 });
@@ -69,7 +65,7 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await settings
-    .getByTestId('routing-rule-new-coordinator')
+    .getByTestId('role-matrix-row-coordinator')
     .locator('.routing-rule-model-select')
     .click();
   const coordinatorMenu = page.locator('.routing-rule-model-menu:visible');
@@ -522,13 +518,14 @@ test('navigating to #route-coordinator opens flush at top without clipping Setti
 }) => {
   await page.goto('/app/settings/routing?scenario=model-routing#route-coordinator');
   const settings = page.getByRole('dialog', { name: '设置' });
-  const coordinator = settings.getByTestId('routing-rule-coordinator');
+  const coordinator = settings.getByTestId('role-matrix-row-coordinator');
   await expect(coordinator).toBeVisible();
   await expect(coordinator).toHaveClass(/scroll-mt-4/);
 
   const layout = await settings.getByTestId('settings-body').evaluate((body) => {
     const scroller = body.querySelector('.overflow-y-auto');
-    const card = body.querySelector('.settings-card');
+    const card =
+      body.querySelector('[data-testid="role-routing-matrix"]') ?? body.querySelector('.settings-card');
     if (scroller === null || card === null) return null;
     const scrollerRect = scroller.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
@@ -598,9 +595,9 @@ test('a legacy compaction rule from the API is not rendered as a routing slot', 
   });
   await page.goto('/app/settings/routing?tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('routing-rule-compaction')).toHaveCount(0);
+  await expect(settings.getByTestId('role-matrix-row-compaction')).toHaveCount(0);
   await expect(settings.locator('#route-compaction')).toHaveCount(0);
-  await expect(settings.getByTestId('routing-rule-coordinator')).toBeVisible();
+  await expect(settings.getByTestId('role-matrix-row-coordinator')).toBeVisible();
 });
 
 test('project override rows reset coordinator overrides via PATCH, disable while pending, and hide section when empty', async ({
@@ -802,7 +799,9 @@ test('S6: narrow 390px Model routing wraps cleanly without clipping and empty Fr
   ).toBe(false);
 
   await page.goto('/app/settings/routing?scenario=model-routing&tab=routing');
-  const coordinator = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-coordinator');
+  const coordinator = page
+    .getByRole('dialog', { name: '设置' })
+    .getByTestId('role-matrix-row-coordinator');
   await expect(coordinator).toBeVisible();
   const box = await coordinator.boundingBox();
   expect(box).not.toBeNull();

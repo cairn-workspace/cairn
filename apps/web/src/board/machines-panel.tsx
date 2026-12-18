@@ -668,11 +668,11 @@ function RunnerRow({
         data-online={online}
         data-os-platform={osPlatform}
         className={cn(
-          'grow-light inline-flex size-4 flex-none items-center justify-center',
+          'grow-light inline-flex size-5 flex-none items-center justify-center',
           online ? 'text-foreground' : 'text-content-faint',
         )}
       >
-        <MachineIcon machine={machine} className="size-4" />
+        <MachineIcon machine={machine} className="size-5" />
       </span>
       <span
         className={cn('min-w-0 flex-1 truncate', !online && 'text-content-secondary')}
@@ -680,13 +680,7 @@ function RunnerRow({
       >
         {name}
       </span>
-      {online ? (
-        <span
-          aria-hidden="true"
-          data-testid="runner-online-dot"
-          className="grow-light size-1.5 flex-none rounded-full bg-running"
-        />
-      ) : (
+      {!online && (
         <span className="flex-none text-content-secondary tabular-nums">
           {seen > 0 ? joinMeta([t('离线'), relativeTime(seen, Date.now(), t)]) : t('离线')}
         </span>

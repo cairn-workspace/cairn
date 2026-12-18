@@ -6,5 +6,5 @@ export const modelGroupKey = (option: ModelOption) =>
 
 export const modelGroupName = (option: ModelOption) =>
   option.runtime === 'pi'
-    ? option.providerLabel
+    ? option.providerLabel || (option.provider !== 'pi' ? option.provider : '')
     : (MODEL_SOURCE_RUNTIME_LABELS[option.runtime as ModelSourceRuntime] ?? option.runtime);

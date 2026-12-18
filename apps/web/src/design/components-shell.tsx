@@ -1,15 +1,13 @@
+import type { TeamRoutingSettings } from '@cairn/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { Archive, CalendarClock, FolderGit2, Inbox, LayoutGrid } from 'lucide-react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import { DRAWER_SECTION_LABEL } from '../board/drawer-rows.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { ListCard, ListRow } from '../components/list-card.js';
 import { NoticeBanner } from '../components/notice-banner.js';
-import {
-  RoutingGraph,
-  type RoutingSourceGroup,
-  type RoutingTarget,
-} from '../components/settings/routing-graph.js';
 import { SettingsDangerZone } from '../components/settings-list.js';
 import { PhoneTabBar } from '../components/shell/phone-tab-bar.js';
 import { ArchivedProjectCard, ProjectCard } from '../components/shell/project-card.js';
@@ -20,6 +18,8 @@ import {
 } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
 import { toastSuccess } from '../components/ui/toaster.js';
+import type { ModelOption } from '../fixtures/records.js';
+import { RoleRoutingMatrix } from '../resources/role-routing-matrix.js';
 import { Greeting } from './prototypes/greeting.js';
 import { Section, Specimen } from './specimen.js';
 
@@ -238,43 +238,110 @@ export function CoordinatorStreamSection() {
   );
 }
 
-const ROUTING_GROUPS: RoutingSourceGroup[] = [
+const SPECIMEN_ROUTING_SETTINGS: TeamRoutingSettings = {
+  rules: [
+    {
+      id: 'spec-coord',
+      teamId: 't1',
+      use: 'coordinator',
+      provider: 'anthropic',
+      modelId: 'claude-opus-4-5',
+      thinkingLevel: 'high',
+      machineId: null,
+      requiredCapabilities: null,
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'spec-session',
+      teamId: 't1',
+      use: 'session',
+      provider: 'gone-proxy',
+      modelId: 'glm-5.3',
+      thinkingLevel: null,
+      machineId: null,
+      requiredCapabilities: null,
+      seededFromAgentId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ],
+  policies: [],
+};
+
+const SPECIMEN_ROUTING_OPTIONS: ModelOption[] = [
   {
-    label: 'Coordinator and other agents',
-    nodes: [
-      { id: 'coordinator', name: 'Coordinator', tag: 'Claude Opus 5.5', target: 'claude' },
-      { id: 'session', name: 'New tasks', tag: 'GPT-6.1 Sol', target: 'codex' },
-      { id: 'review', name: 'Review', tag: 'Claude Sonnet 5.5', target: 'claude' },
-    ],
+    runtime: 'claude-code',
+    provider: 'anthropic',
+    providerLabel: 'Claude Code',
+    modelId: 'claude-opus-4-5',
+    modelName: 'Claude Opus 4.5',
+    thinkingLevels: ['low', 'medium', 'high'],
+    thinkingDefault: 'high',
+    coordinatorThinkingLevels: ['low', 'medium', 'high'],
+    coordinatorThinkingDefault: 'high',
   },
   {
-    label: 'Claude Code',
-    nodes: [{ id: 'claude-models', name: 'All Claude models', target: 'claude' }],
+    runtime: 'openai-compat',
+    provider: 'openai',
+    providerLabel: 'OpenAI',
+    modelId: 'gpt-5.2',
+    modelName: 'GPT-5.2',
+    thinkingLevels: ['medium', 'high'],
+    thinkingDefault: 'medium',
   },
 ];
 
-const ROUTING_TARGETS: RoutingTarget[] = [
-  { id: 'claude', name: 'Claude subscription' },
-  { id: 'codex', name: 'ChatGPT' },
-  { id: 'proxy', name: 'domestic-proxy', unavailable: true },
-];
+const SPECIMEN_QUERY_CLIENT = new QueryClient();
 
 export function RoutingSection() {
+  const [settings, setSettings] = useState<TeamRoutingSettings>(SPECIMEN_ROUTING_SETTINGS);
   return (
     <Section
       id="routing"
-      title="Model routing parts"
-      lede="Each use on the left names its model; a curve runs to the provider that serves it. Hovering a node lights its wires. A rule whose provider is unavailable is a dashed rust wire."
+      title="Role routing matrix"
+      lede="Each role picks its default model and thinking level inline. Unavailable models highlight with an amber notice and a one-click replace button."
     >
       <Specimen
         id="routing-nodes"
-        title="Routing graph"
-        stage="canvas"
-        code={`<RoutingGraph groups={[{ label: 'Agents', nodes: [{ id: 'coordinator', name: 'Coordinator', tag: 'Claude Opus 5.5', target: 'claude' }] }]} targets={[{ id: 'claude', name: 'Claude subscription', runtime: 'Claude Code' }]} />`}
+        title="Role routing matrix"
+        stage="sheet"
+        code={`<RoleRoutingMatrix settings={settings} targets={targets} options={options} onSave={save} fixer={fixer} />`}
       >
-        <div className="flex w-full max-w-170 flex-col gap-4">
-          <RoutingGraph groups={ROUTING_GROUPS} targets={ROUTING_TARGETS} />
-        </div>
+        <QueryClientProvider client={SPECIMEN_QUERY_CLIENT}>
+          <MemoryRouter>
+            <div className="flex w-full max-w-170 flex-col gap-4">
+              <RoleRoutingMatrix
+                settings={settings}
+                targets={[]}
+                options={SPECIMEN_ROUTING_OPTIONS}
+                fixer={{ pendingUse: null, apply: () => {} }}
+                onSave={(use, body) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    rules: [
+                      ...prev.rules.filter((r) => r.use !== use),
+                      {
+                        id: `spec-${use}`,
+                        teamId: 't1',
+                        use,
+                        provider: body.provider,
+                        modelId: body.modelId,
+                        thinkingLevel: body.thinkingLevel,
+                        machineId: null,
+                        requiredCapabilities: null,
+                        seededFromAgentId: null,
+                        createdAt: 1,
+                        updatedAt: 2,
+                      },
+                    ],
+                  }))
+                }
+              />
+            </div>
+          </MemoryRouter>
+        </QueryClientProvider>
       </Specimen>
     </Section>
   );

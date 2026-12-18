@@ -83,7 +83,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   await expect(page.locator('[data-slot="task-row-tooltip"]')).toContainText('进行中 · ');
 });
 
-test('completable rows lead with a 14px checkbox while failed rows lead with a non-checkbox status icon and direct retry/archive actions', async ({
+test('completable rows lead with unified status icons at rest that reveal a checkbox on hover while failed rows show retry/archive actions', async ({
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
@@ -92,14 +92,14 @@ test('completable rows lead with a 14px checkbox while failed rows lead with a n
   const leads = await frames.evaluateAll((rows) =>
     rows.map((row) => {
       const frame = row.getBoundingClientRect();
-      const mark = (row.querySelector('[data-slot="checkbox"]') ??
-        row.querySelector('[data-slot="task-row-why"] [data-mark]') ??
-        row.querySelector('[data-slot="task-status-icon"]'))!;
+      const mark = row.querySelector('[data-slot="task-status-icon"]')!;
       const markBox = mark.getBoundingClientRect();
-      const slot = mark.getAttribute('data-slot');
+      const box = row.querySelector('[data-slot="checkbox"]');
       return {
-        kind: slot === 'checkbox' ? 'check' : slot === 'task-status-icon' ? 'status-icon' : 'mark',
-        state: mark.getAttribute('data-mark') ?? mark.getAttribute('data-status-icon'),
+        state: mark.getAttribute('data-status-icon'),
+        markOpacity: getComputedStyle(mark.parentElement ?? mark).opacity,
+        hasCheckbox: box !== null,
+        checkboxOpacity: box ? getComputedStyle(box).opacity : null,
         mark: [
           markBox.left + markBox.width / 2 - frame.left,
           Math.round(markBox.top + markBox.height / 2 - frame.top),
@@ -111,19 +111,30 @@ test('completable rows lead with a 14px checkbox while failed rows lead with a n
       };
     }),
   );
-  expect(leads.map((lead) => [lead.kind, lead.state])).toEqual([
-    ['mark', 'waiting'],
-    ['check', 'waiting'],
-    ['check', 'waiting'],
-    ['status-icon', 'failed'],
-    ['check', 'running'],
-    ['check', 'running'],
-    ['check', 'running'],
+  expect(leads.map((lead) => lead.state)).toEqual([
+    'waiting',
+    'waiting',
+    'waiting',
+    'failed',
+    'running',
+    'running',
+    'running',
   ]);
   for (const lead of leads) {
-    expect(lead.mark).toEqual([19, 16, 14, 14]);
+    expect(lead.markOpacity).toBe('1');
+    expect(lead.mark).toEqual([20, 16, 16, 16]);
+    if (lead.hasCheckbox) expect(lead.checkboxOpacity).toBe('0');
     if (!lead.twoLine) expect(lead.height).toBe(32);
   }
+  const completable = frames.nth(1);
+  await completable.hover();
+  await expect
+    .poll(() =>
+      completable.locator('[data-slot="checkbox"]').evaluate((el) => getComputedStyle(el).opacity),
+    )
+    .toBe('1');
+  await page.mouse.move(1, 1);
+
   const question = frames.filter({ hasText: 'Relay model' });
   await expect(question.locator('[data-slot="checkbox"]')).toHaveCount(0);
   await question.locator('[data-slot="task-row-why"]').hover();

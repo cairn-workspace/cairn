@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Laptop, Plus, Server } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { MachineView } from '../../api/machine-view.js';
@@ -6,6 +6,7 @@ import { hostOfMachine, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { settingsHref } from '../../settings/settings-href.js';
+import { MachineIcon } from '../machine-label.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,14 +20,6 @@ import { HostAccountsMenu, HostRowLabel } from './account-switch-menu.js';
 import { hostNeedsYou } from './account-vendors.js';
 
 const ROW_CLS = 'h-auto min-h-11 cursor-pointer items-center gap-3 py-1.5';
-
-function HostGlyph({ kind }: { kind: MachineView['kind'] }) {
-  return kind === 'local' ? (
-    <Laptop className="size-4 flex-none text-content-secondary" />
-  ) : (
-    <Server className="size-4 flex-none text-content-secondary" />
-  );
-}
 
 /**
  * True when a runner's current account is out of quota or signed out: the switcher wears the ochre dot (L2). The menu
@@ -103,7 +96,7 @@ export function PlaceMenu({
                 ) : (
                   <HostRowLabel host={host} now={now} />
                 );
-              const glyph = <HostGlyph kind={machine.kind} />;
+              const glyph = <MachineIcon machine={machine} className="size-4.5 flex-none" />;
               if (host === null)
                 return (
                   <DropdownMenuItem

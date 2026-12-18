@@ -561,6 +561,7 @@ export function ProviderMoreActionsMenu({
                   size="icon-sm"
                   data-testid="provider-more-actions"
                   aria-label={t('更多操作')}
+                  className="max-sm:size-11 pointer-coarse:size-11"
                 />
               }
             />
@@ -703,7 +704,7 @@ export function ModelChip({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="text-content-secondary"
+                  className="text-content-secondary max-sm:size-11 pointer-coarse:size-11"
                   disabled={running}
                   onClick={(event) => onTest(event.currentTarget)}
                 />
@@ -719,7 +720,7 @@ export function ModelChip({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="text-content-secondary"
+                  className="text-content-secondary max-sm:size-11 pointer-coarse:size-11"
                   disabled={busy}
                   onClick={onRemove}
                 />
@@ -870,24 +871,22 @@ export function TeamProviderEditor({
         />
       </div>
       <div className="@container">
-        <div
-          data-testid="provider-connection"
-          className="grid grid-cols-1 gap-3 @sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"
-        >
-          <Field label={t('协议')}>
+        <div data-testid="provider-connection" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-ui text-content-secondary">{t('协议')}</span>
             <span
               data-testid="provider-protocol"
-              className="flex h-8 min-w-0 items-center truncate text-ui text-foreground"
+              className="min-w-0 truncate text-ui text-foreground"
             >
               {PROTOCOL_LABELS[record.api]}
             </span>
-          </Field>
+          </div>
           <Field label={t('地址')}>
             <CommitInput
               key={`base:${record.baseUrl}`}
               label={t('地址')}
               value={record.baseUrl}
-              className="font-mono sm:w-full"
+              className="w-full font-mono sm:w-full"
               validate={(next) =>
                 isValidProviderBaseUrl(next) ? null : t('请输入有效的 http:// 或 https:// 地址')
               }

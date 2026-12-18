@@ -11,11 +11,7 @@ import {
   useState,
 } from 'react';
 import { fetchChiefContextBreakdown } from '../api/compaction.js';
-import {
-  type ModelControl,
-  useModelCatalog,
-  useThreadModelControl,
-} from '../api/conversation-model.js';
+import { type ModelControl, useThreadModelControl } from '../api/conversation-model.js';
 import { registeredMachines, useChief, useComposerHistory, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
@@ -23,7 +19,6 @@ import { useNarrow } from '../board/use-narrow.js';
 import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
-import { ModelIdentity } from '../components/model-identity.js';
 import { HOME_COMPOSER_CLS } from '../components/sheet.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -45,7 +40,6 @@ import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
 import { envPillLabel } from './env-pill-label.js';
-import { modelNameOf, needsModelSource } from './model-pane-data.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -247,18 +241,13 @@ export const ComposerSurface = memo(function ComposerSurface({
   const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
   const modelControl = facts !== undefined ? facts.model : threadModel;
-  const modelParts = useComposerModel(active ? modelControl : null, narrow);
-  const { options: catalogOptions, ready: catalogReady } = useModelCatalog(false);
+  const modelParts = useComposerModel(
+    active ? modelControl : null,
+    narrow,
+    narrow ? undefined : { pill: true },
+  );
   const machinesQ = useMachines(teamId, live && !narrow && active);
   const onlineMachines = registeredMachines(machinesQ.data ?? []).filter((m) => m.online);
-  const envModel = modelControl?.model;
-  const envModelName =
-    modelControl !== null &&
-    envModel !== null &&
-    envModel !== undefined &&
-    !needsModelSource(modelControl, catalogOptions, catalogReady)
-      ? (modelNameOf(envModel.next, catalogOptions) ?? t('跟随项目默认'))
-      : null;
   const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
@@ -438,30 +427,34 @@ export const ComposerSurface = memo(function ComposerSurface({
             />
           </div>
           {trailing}
-          {!narrow && active && (envModelName !== null || onlineMachines.length > 0) && (
+          {!narrow && active && onlineMachines.length > 0 && (
             <span
               data-testid="composer-env-pill"
               className="hidden min-w-0 max-w-52 flex-none items-center gap-1.5 truncate rounded-full bg-(--hover-1) px-2 py-0.5 text-caption text-content-secondary @[28rem]/composer:inline-flex"
             >
-              {envModelName !== null && (
-                <ModelIdentity
-                  mark
-                  model={envModel?.next ?? { modelId: '' }}
-                  options={catalogOptions}
-                  markClassName="size-3.5"
-                />
-              )}
-              <span className="min-w-0 truncate">{envPillLabel(envModelName, onlineMachines)}</span>
+              <span className="min-w-0 truncate">{envPillLabel(null, onlineMachines)}</span>
             </span>
           )}
-          {!narrow && showMeter && (
-            <ContextMeterRing
-              context={meterContext}
-              running={running}
-              loading={contextLoading}
-              breakdown={breakdown}
-              onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
-            />
+          {!narrow && (modelParts.chip !== null || showMeter) && (
+            <div
+              data-testid="composer-status-pill"
+              className="inline-flex h-7 max-w-full flex-none items-center rounded-full border border-border bg-(--tonal) p-0.5"
+            >
+              {modelParts.chip}
+              {modelParts.chip !== null && showMeter && (
+                <span aria-hidden="true" className="h-3.5 w-px flex-none bg-border" />
+              )}
+              {showMeter && (
+                <ContextMeterRing
+                  inPill
+                  context={meterContext}
+                  running={running}
+                  loading={contextLoading}
+                  breakdown={breakdown}
+                  onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
+                />
+              )}
+            </div>
           )}
           {showStop && (
             <IconTooltip

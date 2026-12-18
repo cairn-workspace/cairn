@@ -1,7 +1,8 @@
-import type { ModelSource, ThinkingLevel, TopModel } from '@cairn/shared';
+import type { ModelSource, ProviderRecord, ThinkingLevel, TopModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { Download, Plus, X } from 'lucide-react';
+import { Download, Plus, TriangleAlert, X } from 'lucide-react';
 import { toModelOptions } from '../api/mappers.js';
+import { suggestAvailableModel } from '../api/model-routing.js';
 import { FilterPicker } from '../components/filter-picker.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { ModelIdentity, SourceMark } from '../components/model-identity.js';
@@ -148,25 +149,65 @@ function optionOf(model: TopModel, options: readonly ModelOption[]): ModelOption
   );
 }
 
+function resolveProviderSubtitle(
+  model: TopModel,
+  option: ModelOption | undefined,
+  options: readonly ModelOption[],
+  providers?: readonly Pick<ProviderRecord, 'providerId' | 'label'>[],
+): string | null {
+  if (option !== undefined) {
+    const label = modelGroupName(option);
+    return label !== '' && label !== 'pi' ? label : null;
+  }
+  const byProvider = providers?.find((p) => p.providerId === model.provider);
+  if (byProvider !== undefined && byProvider.label !== '' && byProvider.label !== 'pi') {
+    return byProvider.label;
+  }
+  if (model.provider === 'pi') {
+    const fallback = options.find((o) => o.runtime === 'pi' && o.modelId === model.modelId);
+    if (fallback !== undefined) {
+      const label = modelGroupName(fallback);
+      if (label !== '' && label !== 'pi') return label;
+    }
+    return null;
+  }
+  return model.provider !== '' ? model.provider : null;
+}
+
 function FrequentModelRow({
   model,
   option,
   reserveThinkingSlot,
+  options,
+  providers,
+  replacement,
   bind,
   onLevel,
+  onReplace,
   onRemove,
 }: {
   model: TopModel;
   option: ModelOption | undefined;
   reserveThinkingSlot: boolean;
+  options: readonly ModelOption[];
+  providers?: readonly Pick<ProviderRecord, 'providerId' | 'label'>[];
+  replacement: ModelOption | null;
   bind?: SortableItemBind;
   onLevel: (level: ThinkingLevel | null) => void;
+  onReplace: () => void;
   onRemove: () => void;
 }) {
   const { t } = useI18n();
   const name = modelNameFor({ ...model, catalogName: option?.modelName ?? null });
   const hasThinking =
     option !== undefined && hasThinkingLevelChoices(option.thinkingLevels, option.thinkingDefault);
+  const providerSubtitle = resolveProviderSubtitle(model, option, options, providers);
+  const unavailable = option === undefined;
+  const statusLine = unavailable
+    ? providerSubtitle !== null
+      ? `${providerSubtitle} · ${t('模型不可用')}`
+      : t('模型不可用')
+    : providerSubtitle;
   return (
     <div
       ref={bind?.rowRef}
@@ -174,16 +215,17 @@ function FrequentModelRow({
       {...bind?.rowListeners}
       data-testid="frequent-model-row"
       data-model-key={`${model.provider}/${model.modelId}`}
-      data-unavailable={option === undefined ? '' : undefined}
+      data-unavailable={unavailable ? '' : undefined}
       data-dragging={bind?.dragging ? 'true' : undefined}
       className={cn(
         SETTINGS_ROW_CLS,
-        'group/row relative flex-nowrap py-2 max-sm:gap-2',
+        'group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 py-2.5 sm:flex sm:flex-row sm:items-center sm:gap-3',
         bind !== undefined && 'pl-2.5',
+        unavailable && 'bg-(--tint-wait-soft)',
         bind?.dragging && 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)',
       )}
     >
-      <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:gap-2">
+      <span className="flex min-w-0 items-center gap-2 sm:flex-1">
         {bind !== undefined && (
           <SortableGripButton
             testId="frequent-model-drag-grip"
@@ -200,17 +242,40 @@ function FrequentModelRow({
           <span
             className={cn(
               'truncate text-ui',
-              option === undefined ? 'text-content-secondary' : 'text-foreground',
+              unavailable ? 'text-content-secondary' : 'text-foreground',
             )}
           >
             {name}
           </span>
-          <span className="truncate text-ui text-content-secondary">
-            {option === undefined ? t('不可用') : modelGroupName(option)}
-          </span>
+          {statusLine !== null && (
+            <span
+              className={cn(
+                'inline-flex min-w-0 items-center gap-1 truncate text-caption',
+                unavailable ? 'text-tint-wait-ink' : 'text-content-secondary',
+              )}
+            >
+              {unavailable && (
+                <TriangleAlert aria-hidden className="size-3.5 flex-none text-(--waiting-ink)" />
+              )}
+              <span className="truncate">{statusLine}</span>
+            </span>
+          )}
         </span>
       </span>
-      <span className="flex flex-none items-center gap-1">
+      <IconTooltip
+        label={t('删除 {model}', { model: name })}
+        trigger={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="flex-none justify-self-end text-content-secondary max-sm:size-11 pointer-coarse:size-11 sm:order-last"
+            onClick={onRemove}
+          />
+        }
+      >
+        <X aria-hidden />
+      </IconTooltip>
+      <span className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 pl-8 empty:hidden sm:col-auto sm:row-auto sm:flex-none sm:pl-0">
         {reserveThinkingSlot && (
           <span
             data-slot="frequent-model-thinking-slot"
@@ -236,19 +301,17 @@ function FrequentModelRow({
             )}
           </span>
         )}
-        <IconTooltip
-          label={t('删除 {model}', { model: name })}
-          trigger={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="flex-none text-content-secondary pointer-coarse:size-11"
-              onClick={onRemove}
-            />
-          }
-        >
-          <X aria-hidden />
-        </IconTooltip>
+        {unavailable && replacement !== null && (
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="frequent-model-replace"
+            className="max-sm:h-11 pointer-coarse:h-11"
+            onClick={onReplace}
+          >
+            {t('一键替换为可用模型')}
+          </Button>
+        )}
       </span>
     </div>
   );
@@ -258,14 +321,29 @@ export function FrequentModelsCard({
   models,
   options,
   importOptions = options,
+  providers,
   onChange,
 }: {
   models: TopModel[];
   options: ModelOption[];
   importOptions?: ModelOption[];
+  providers?: readonly Pick<ProviderRecord, 'providerId' | 'label'>[];
   onChange: (next: TopModel[], meta?: FrequentModelsChangeMeta) => void;
 }) {
   const { t } = useI18n();
+  const replaceAt = (index: number, replacement: ModelOption) => {
+    const nextEntry: TopModel = {
+      provider: replacement.provider,
+      modelId: replacement.modelId,
+      thinkingLevel: null,
+    };
+    const nextKey = frequentKey(nextEntry);
+    const deduped = models.flatMap((m, i) => {
+      if (i === index) return [nextEntry];
+      return frequentKey(m) === nextKey ? [] : [m];
+    });
+    onChange(deduped);
+  };
   const addable = addableModelOptions(models, importOptions);
   const providerGroups = importableProviderGroups(addable);
   const byKey = new Map(models.map((m) => [frequentKey(m), m]));
@@ -376,7 +454,9 @@ export function FrequentModelsCard({
             noun={t('模型')}
             countLabel={(count) => t('{count} 个模型', { count })}
             align="end"
-            trigger={<Button variant="secondary" size="sm" />}
+            trigger={
+              <Button variant="secondary" size="sm" className="max-sm:h-11 pointer-coarse:h-11" />
+            }
             triggerTestId="frequent-models-add"
             triggerContent={
               <>
@@ -401,18 +481,34 @@ export function FrequentModelsCard({
       ) : (
         <SettingsCard>
           {models.length === 1 ? (
-            models.map((model, index) => (
-              <FrequentModelRow
-                key={frequentKey(model)}
-                model={model}
-                option={optionOf(model, options)}
-                reserveThinkingSlot={reserveThinkingSlot}
-                onLevel={(thinkingLevel) =>
-                  onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
-                }
-                onRemove={() => onChange(models.filter((_, i) => i !== index))}
-              />
-            ))
+            models.map((model, index) => {
+              const opt = optionOf(model, options);
+              const replacement =
+                opt === undefined
+                  ? suggestAvailableModel(options, {
+                      provider: model.provider,
+                      modelId: model.modelId,
+                    })
+                  : null;
+              return (
+                <FrequentModelRow
+                  key={frequentKey(model)}
+                  model={model}
+                  option={opt}
+                  reserveThinkingSlot={reserveThinkingSlot}
+                  options={options}
+                  {...(providers !== undefined ? { providers } : {})}
+                  replacement={replacement}
+                  onLevel={(thinkingLevel) =>
+                    onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
+                  }
+                  onReplace={() => {
+                    if (replacement !== null) replaceAt(index, replacement);
+                  }}
+                  onRemove={() => onChange(models.filter((_, i) => i !== index))}
+                />
+              );
+            })
           ) : (
             <SortableList
               items={models}
@@ -428,17 +524,32 @@ export function FrequentModelsCard({
               className="flex flex-col"
               renderItem={(model, bind) => {
                 const key = frequentKey(model);
+                const index = models.findIndex((m) => frequentKey(m) === key);
+                const opt = optionOf(model, options);
+                const replacement =
+                  opt === undefined
+                    ? suggestAvailableModel(options, {
+                        provider: model.provider,
+                        modelId: model.modelId,
+                      })
+                    : null;
                 return (
                   <FrequentModelRow
                     model={model}
-                    option={optionOf(model, options)}
+                    option={opt}
                     reserveThinkingSlot={reserveThinkingSlot}
+                    options={options}
+                    {...(providers !== undefined ? { providers } : {})}
+                    replacement={replacement}
                     bind={bind}
                     onLevel={(thinkingLevel) =>
                       onChange(
                         models.map((m) => (frequentKey(m) === key ? { ...m, thinkingLevel } : m)),
                       )
                     }
+                    onReplace={() => {
+                      if (index >= 0 && replacement !== null) replaceAt(index, replacement);
+                    }}
                     onRemove={() => onChange(models.filter((m) => frequentKey(m) !== key))}
                   />
                 );

@@ -61,6 +61,7 @@ vi.mock('@tanstack/react-query', async (original) => ({
   useMutation: () => ({}),
 }));
 vi.mock('react-router', () => ({
+  Link: () => null,
   useSearchParams: () => [new URLSearchParams({ item: 'provider:prov-relay' }), vi.fn()],
 }));
 vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, teamId: 't1' }) }));

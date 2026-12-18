@@ -322,13 +322,6 @@ export function MachineRowView({
               ·
             </span>
             <span
-              aria-hidden
-              className={cn(
-                'grow-light size-1.5 flex-none rounded-full',
-                online ? 'bg-running' : 'bg-content-faint',
-              )}
-            />
-            <span
               data-testid="machine-item-status"
               className="whitespace-nowrap text-content-secondary"
             >

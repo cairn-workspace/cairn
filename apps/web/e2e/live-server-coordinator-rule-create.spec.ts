@@ -44,20 +44,18 @@ test('a fresh install creates the coordinator rule in the UI and the Coordinator
 
   await page.goto(`${server.base}/app/settings/work-routing#route-coordinator`);
   const settings = page.getByRole('dialog', { name: '设置' });
-  const creator = settings.getByTestId('routing-rule-new-coordinator');
-  await expect(creator).toBeVisible();
-  await expect(settings.getByTestId('routing-rule-new-session')).toHaveCount(0);
+  const coordinatorRow = settings.getByTestId('role-matrix-row-coordinator');
+  await expect(coordinatorRow).toBeVisible();
   await expect(settings.getByTestId('frequent-models-empty')).toBeVisible();
   await expect(settings.getByTestId('routing-coordinator-default')).toContainText(
     '当前默认：e2e-model · e2e relay',
   );
-  await expect(creator.locator('.routing-rule-level-select')).toHaveCount(0);
+  await expect(coordinatorRow.locator('.routing-rule-level-select')).toHaveCount(0);
 
-  await creator.locator('.routing-rule-model-select').click();
+  await coordinatorRow.locator('.routing-rule-model-select').click();
   await page.locator('.routing-rule-model-menu .routing-rule-model-row', { hasText: 'e2e-model' }).click();
 
-  await expect(settings.getByTestId('routing-rule-coordinator')).toBeVisible();
-  await expect(settings.getByTestId('routing-rule-new-coordinator')).toHaveCount(0);
+  await expect(coordinatorRow).toContainText('e2e-model');
   const settingsBody = (await (
     await fetch(`${server.base}/api/teams/${teamId}/routing-settings`)
   ).json()) as { rules: { use: string; provider: string; modelId: string }[] };

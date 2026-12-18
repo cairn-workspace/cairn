@@ -62,7 +62,7 @@ async function open(page: Page, patches: unknown[]) {
   await page.goto('/app/settings/routing?tab=routing');
   return page
     .getByRole('dialog', { name: '设置' })
-    .getByTestId('routing-rule-new-coordinator')
+    .getByTestId('role-matrix-row-coordinator')
     .locator('.routing-rule-model-select');
 }
 

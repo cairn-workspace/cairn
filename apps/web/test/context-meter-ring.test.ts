@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import {
+  CONTEXT_PERCENT_SHOW_THRESHOLD,
   clampContextPercent,
   ContextMeterPanel,
   ContextMeterRing,
@@ -9,6 +10,7 @@ import {
   contextPercentOf,
   formatContextTokens,
   MOCK_CONTEXT_PERCENT,
+  shouldShowContextPercent,
 } from '../src/chief/context-meter-ring.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -92,5 +94,37 @@ describe('ContextMeterRing', () => {
     expect(html).toContain('150K');
     expect(html).not.toContain('data-testid="context-panel-compact-btn"');
     expect(html).not.toContain('压缩上下文');
+  });
+
+  test('1A threshold hides percent below 75% and reveals it at or above 75% or near compaction', () => {
+    expect(CONTEXT_PERCENT_SHOW_THRESHOLD).toBe(75);
+    expect(shouldShowContextPercent({ tokens: 74_000, contextWindow: 100_000 }, false)).toBe(false);
+    expect(shouldShowContextPercent({ tokens: 75_000, contextWindow: 100_000 }, false)).toBe(true);
+    expect(
+      shouldShowContextPercent({ tokens: 40_000, contextWindow: 100_000, compactAt: 42_000 }, false),
+    ).toBe(true);
+    expect(shouldShowContextPercent({ tokens: 90_000, contextWindow: 100_000 }, true)).toBe(false);
+
+    const lowHtml = renderRing({
+      inPill: true,
+      context: { tokens: 12_000, contextWindow: 100_000 },
+    });
+    expect(lowHtml).toContain('data-show-percent="false"');
+    expect(lowHtml).not.toContain('data-testid="composer-context-percent"');
+
+    const highHtml = renderRing({
+      inPill: true,
+      context: { tokens: 78_000, contextWindow: 100_000 },
+    });
+    expect(highHtml).toContain('data-show-percent="true"');
+    expect(highHtml).toContain('data-testid="composer-context-percent"');
+    expect(highHtml).toContain('78%');
+
+    const compactHtml = renderRing({
+      inPill: true,
+      context: { tokens: 40_000, contextWindow: 100_000, compactAt: 42_000 },
+    });
+    expect(compactHtml).toContain('data-show-percent="true"');
+    expect(compactHtml).toContain('40%');
   });
 });

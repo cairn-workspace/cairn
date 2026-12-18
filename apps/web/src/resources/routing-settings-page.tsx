@@ -1,6 +1,7 @@
 import type {
   CoordinatorDefault,
   ProjectModelOverrides,
+  ProviderRecord,
   RouteUse,
   RoutingRuleRecord,
   RuleIssue,
@@ -20,7 +21,7 @@ import {
 } from '../api/frequent-models.js';
 import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
-import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
+import type { RoutingTargetRow, RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -43,11 +44,10 @@ import {
   undoImportedModels,
 } from './frequent-models-card.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
+import { RoleRoutingMatrix } from './role-routing-matrix.js';
 import { RuleIssueNotices } from './rule-issue-notices.js';
 import type { useRuleFix } from './rule-repair.js';
 import { ThinkingLevelSelect } from './thinking-level-select.js';
-
-const AGENT_USES: readonly RouteUse[] = ['coordinator'];
 
 const PROJECT_GLYPHS_SHOWN = 3;
 
@@ -309,9 +309,13 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
 export function ModelRulesSection({
   repairOf,
   fixer,
+  targets = [],
+  providers,
 }: {
   repairOf: (issue: RuleIssue) => RuleRepair;
   fixer: ReturnType<typeof useRuleFix>;
+  targets?: readonly RoutingTargetRow[];
+  providers?: readonly ProviderRecord[];
 }) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -325,6 +329,9 @@ export function ModelRulesSection({
   const frequentQ = useFrequentModels(teamId, live);
   const frequentMutations = useFrequentModelsMutations(teamId);
   const [fixtureFrequent, setFixtureFrequent] = useState(fixture.resources?.topModels ?? []);
+  const [fixtureSettings, setFixtureSettings] = useState<TeamRoutingSettings>(
+    () => fixture.resources?.routingSettings ?? EMPTY_SETTINGS,
+  );
   const frequent = live ? (frequentQ.data?.models ?? []) : fixtureFrequent;
   const latestFrequentRef = useRef(frequent);
   latestFrequentRef.current = frequent;
@@ -378,10 +385,9 @@ export function ModelRulesSection({
         ),
     });
   };
-  const settings = live
-    ? (settingsQ.data ?? EMPTY_SETTINGS)
-    : (fixture.resources?.routingSettings ?? EMPTY_SETTINGS);
+  const settings = live ? (settingsQ.data ?? EMPTY_SETTINGS) : fixtureSettings;
   const machineRows = live ? (machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
+  const providerRows = providers ?? (live ? [] : (fixture.resources?.providers ?? []));
   const sources = live
     ? (modelSourcesQ.data?.sources ?? [])
     : (fixture.resources?.providerSources ?? []);
@@ -406,17 +412,54 @@ export function ModelRulesSection({
     }
     target.scrollIntoView({ block: 'start' });
   }, [loaded, hash, issueCount]);
-  const ruleOf = (use: RouteUse) => settings.rules.find((rule) => rule.use === use) ?? null;
-  const save =
-    (use: RouteUse) =>
-    (body: { provider: string; modelId: string; thinkingLevel: ThinkingLevel | null }) => {
-      if (!live) return;
-      mutations.patchRule.mutate(
-        { use, body },
-        { onError: (error) => toastError(t('保存失败，请重试。'), error) },
-      );
-    };
-  const agentUses = AGENT_USES;
+  const save = (
+    use: RouteUse,
+    body: { provider: string; modelId: string; thinkingLevel: ThinkingLevel | null },
+  ) => {
+    if (!live) {
+      setFixtureSettings((prev) => {
+        const existing = prev.rules.find((r) => r.use === use);
+        const updatedRule: RoutingRuleRecord = existing
+          ? { ...existing, ...body, updatedAt: Date.now() }
+          : {
+              id: `rule-${use}`,
+              teamId: 't1',
+              use,
+              provider: body.provider,
+              modelId: body.modelId,
+              thinkingLevel: body.thinkingLevel,
+              machineId: null,
+              requiredCapabilities: null,
+              seededFromAgentId: null,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+        return {
+          ...prev,
+          rules: existing
+            ? prev.rules.map((r) => (r.use === use ? updatedRule : r))
+            : [...prev.rules, updatedRule],
+          ...(prev.ruleIssues !== undefined
+            ? { ruleIssues: prev.ruleIssues.filter((item) => item.use !== use) }
+            : {}),
+        };
+      });
+      return;
+    }
+    mutations.patchRule.mutate(
+      { use, body },
+      { onError: (error) => toastError(t('保存失败，请重试。'), error) },
+    );
+  };
+  const coordinatorDefaultHint =
+    settings.coordinatorDefault !== undefined ? (
+      <CoordinatorDefaultHint coordinatorDefault={settings.coordinatorDefault} options={options} />
+    ) : (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {t('先给 Coordinator 选模型')}
+        <InfoTip info={t('Coordinator 要有模型才能回答你的消息')} />
+      </span>
+    );
   return (
     <QueryBoundary
       query={live ? settingsQ : undefined}
@@ -436,40 +479,19 @@ export function ModelRulesSection({
           repairOf={repairOf}
           fixer={fixer}
         />
-        <SettingsCard>
-          {agentUses.map((use) => (
-            <RuleRow
-              key={use}
-              use={use}
-              label={t(ROUTE_USE_LABELS[use])}
-              status={
-                use === 'coordinator' && ruleOf(use) === null ? (
-                  settings.coordinatorDefault !== undefined ? (
-                    <CoordinatorDefaultHint
-                      coordinatorDefault={settings.coordinatorDefault}
-                      options={options}
-                    />
-                  ) : (
-                    <>
-                      {t('先给 Coordinator 选模型')}
-                      <InfoTip
-                        className="ml-1.5"
-                        info={t('Coordinator 要有模型才能回答你的消息')}
-                      />
-                    </>
-                  )
-                ) : undefined
-              }
-              rule={ruleOf(use)}
-              options={options}
-              onSave={save(use)}
-            />
-          ))}
-        </SettingsCard>
+        <RoleRoutingMatrix
+          settings={settings}
+          targets={targets}
+          options={options}
+          onSave={save}
+          fixer={fixer}
+          coordinatorDefaultHint={coordinatorDefaultHint}
+        />
         <FrequentModelsCard
           models={frequent}
           options={options}
           importOptions={importOptions}
+          providers={providerRows}
           onChange={saveFrequent}
         />
         <ProjectOverrides options={options} />

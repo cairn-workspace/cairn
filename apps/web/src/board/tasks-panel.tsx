@@ -67,7 +67,7 @@ function TasksSkeleton() {
       </div>
       {[0.6, 0.45, 0.7].map((width) => (
         <div key={width} className="flex h-(--row-h) items-center gap-4 pr-2.5 pl-3">
-          <Skeleton className={cn(SKELETON_BAR, 'size-(--mark-size) rounded-(--radius-mark)')} />
+          <Skeleton className={cn(SKELETON_BAR, 'size-4 rounded-(--radius-mark)')} />
           <Skeleton className={`h-3 ${SKELETON_BAR}`} style={{ width: `${width * 100}%` }} />
         </div>
       ))}
@@ -308,6 +308,7 @@ function PanelTaskRow({
   place,
   moved,
   selected,
+  selectionActive,
   open: expanded,
   onToggle,
   now,
@@ -318,6 +319,7 @@ function PanelTaskRow({
   readOnly = false,
 }: {
   selected: boolean;
+  selectionActive: boolean;
   open: boolean;
   onToggle: () => void;
   entry: TaskEntry;
@@ -427,7 +429,7 @@ function PanelTaskRow({
                 aria-label={t('重试：{title}', { title: entry.todo.title })}
                 disabled={mutations.orchestrateTodo.isPending}
                 onClick={retry}
-                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+                className="size-6 text-content-secondary hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               />
             }
           >
@@ -445,7 +447,7 @@ function PanelTaskRow({
                 aria-label={t('归档：{title}', { title: entry.todo.title })}
                 disabled={archiving}
                 onClick={archive}
-                className="size-6 text-content-secondary hover:text-foreground pointer-coarse:size-9"
+                className="size-6 text-content-secondary hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               />
             }
           >
@@ -474,6 +476,7 @@ function PanelTaskRow({
         showWhat={showWhat}
         {...(place !== undefined ? { place } : {})}
         muted={entry.section === 'resolved'}
+        selectionActive={selectionActive}
         check={
           leftControl === 'checkbox'
             ? {
@@ -678,6 +681,7 @@ export function TasksPanel({
           place={rowPlace(entry)}
           moved={moved.has(entry.todo.id)}
           selected={picked.has(entry.todo.id)}
+          selectionActive={picked.size > 0}
           open={entry.todo.id === returnedTaskId}
           onToggle={() => togglePicked(entry.todo.id)}
           now={now}
@@ -753,7 +757,7 @@ export function TasksPanel({
                           data-testid="failed-archive-all"
                           disabled={archivingFailed}
                           onClick={() => void archiveAllFailed()}
-                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground"
+                          className="h-6 px-2 text-caption font-normal text-content-secondary hover:text-foreground max-sm:h-11 pointer-coarse:h-11"
                         >
                           {t('全部归档')}
                         </Button>

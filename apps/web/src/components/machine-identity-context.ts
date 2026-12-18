@@ -4,6 +4,7 @@ import { createContext } from 'react';
 export interface NamedMachine {
   id?: string | null;
   displayName: string;
+  online?: boolean | null;
   capabilities?: Pick<
     MachineCapabilities,
     'osPlatform' | 'osDistribution' | 'arch' | 'computerName' | 'hostname'

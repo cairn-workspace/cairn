@@ -12,14 +12,15 @@ import {
   SortableGrip,
   stabilizeClosestCollision,
 } from '../src/components/providers/provider-panel.js';
-import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { routingTargets } from '../src/api/model-routing.js';
 import { ModelPicker } from '../src/components/settings/model-picker.js';
-import { RoutingGraph } from '../src/components/settings/routing-graph.js';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { resolveModelRoutingTab } from '../src/resources/model-routing-page.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
+import { RoleRoutingMatrix } from '../src/resources/role-routing-matrix.js';
 import { QuotaSection } from '../src/resources/subscription-quota.js';
 
 vi.mock('../src/fixtures/scenario.js', { spy: true });
@@ -267,7 +268,7 @@ describe('providers UI redesign invariants', () => {
     expect(html).not.toContain('mt-0.5 size-4 flex-none');
   });
 
-  it('gives ModelPicker and RoutingGraph room to avoid double-truncating Coordinator labels', () => {
+  it('gives ModelPicker and RoleRoutingMatrix room to avoid double-truncating Coordinator labels', () => {
     const pickerHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -293,75 +294,120 @@ describe('providers UI redesign invariants', () => {
     expect(pickerHtml).toContain('min-w-0 truncate text-ui text-content-secondary');
     expect(pickerHtml).not.toContain('flex-none truncate');
 
-    const graphHtml = renderToStaticMarkup(
+    const matrixHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
-        children: createElement(
-          TooltipProvider,
-          null,
-          createElement(RoutingGraph, {
-            groups: [
-              {
-                label: 'Coordinator 与任务',
-                nodes: [
+        children: createElement(MemoryRouter, {
+          children: createElement(TooltipProvider, {
+            children: createElement(RoleRoutingMatrix, {
+              settings: {
+                rules: [
                   {
-                    id: 'coordinator',
-                    name: 'Coordinator',
-                    tag: 'Iceman Contributor Free',
-                    target: 'provider:opencode-go-1',
+                    id: 'r-coord',
+                    teamId: 'team-1',
+                    use: 'coordinator',
+                    provider: 'opencode-go-1',
+                    modelId: 'iceman-contributor-free',
+                    thinkingLevel: null,
+                    machineId: null,
+                    requiredCapabilities: null,
+                    seededFromAgentId: null,
+                    createdAt: NOW,
+                    updatedAt: NOW,
                   },
                 ],
+                policies: [],
+                sessionDefault: { reason: 'none', provider: null, modelId: null },
+                ruleIssues: [],
               },
-            ],
-            targets: [
-              {
-                id: 'provider:opencode-go-1',
-                name: 'OpenCode Go',
-              },
-            ],
+              targets: routingTargets({
+                providers: [
+                  {
+                    id: 'opencode-go-1',
+                    providerId: 'opencode-go-1',
+                    label: 'OpenCode Go',
+                    kind: 'custom',
+                    baseUrl: 'https://models.example.test/v1',
+                    api: 'openai-completions',
+                    authHeader: true,
+                    compat: {},
+                    models: [{ id: 'iceman-contributor-free', name: 'Iceman Contributor Free' }],
+                    createdBy: 'owner-test',
+                    createdAt: NOW,
+                    updatedAt: NOW,
+                  },
+                ],
+                routing: undefined,
+              }),
+              options: [
+                {
+                  provider: 'opencode-go-1',
+                  providerLabel: 'OpenCode Go',
+                  runtime: 'openai-compat',
+                  modelId: 'iceman-contributor-free',
+                  modelName: 'Iceman Contributor Free',
+                },
+              ],
+              onSave: () => undefined,
+              fixer: { pendingUse: null, apply: () => undefined },
+            }),
           }),
-        ),
+        }),
       }),
     );
-    expect(graphHtml).toContain('grid-cols-[minmax(0,19rem)_minmax(1.5rem,1fr)_minmax(0,16rem)]');
-    expect(graphHtml).toContain(
-      'min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink',
-    );
-    expect(graphHtml).toContain('overflow-hidden rounded-(--radius-control) bg-group');
-    expect(graphHtml).not.toMatch(/\bborder-border\b|data-slot="separator"/);
+    expect(matrixHtml).toContain('data-testid="role-routing-matrix"');
+    expect(matrixHtml).toContain('data-testid="role-matrix-row-coordinator"');
+    expect(matrixHtml).toContain('data-testid="role-matrix-row-session"');
+    expect(matrixHtml).toContain('data-testid="role-matrix-row-review"');
+    expect(matrixHtml).toContain('Iceman Contributor Free');
+    expect(matrixHtml).toContain('openai-compat');
 
-    const longProjectHtml = renderToStaticMarkup(
+    const unavailableHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
-        children: createElement(
-          TooltipProvider,
-          null,
-          createElement(RoutingGraph, {
-            groups: [
-              {
-                label: '项目单独设置',
-                nodes: [
+        children: createElement(MemoryRouter, {
+          children: createElement(TooltipProvider, {
+            children: createElement(RoleRoutingMatrix, {
+              settings: {
+                rules: [
                   {
-                    id: 'project:p1:coordinator',
-                    name: 'Extremely Long Workspace Project Name · Coordinator',
-                    tag: 'Claude Opus 5.5',
-                    target: 'provider:claude-1',
-                    broken: true,
+                    id: 'r-coord',
+                    teamId: 'team-1',
+                    use: 'coordinator',
+                    provider: 'missing-provider',
+                    modelId: 'missing-model',
+                    thinkingLevel: null,
+                    machineId: null,
+                    requiredCapabilities: null,
+                    seededFromAgentId: null,
+                    createdAt: NOW,
+                    updatedAt: NOW,
                   },
                 ],
+                policies: [],
+                sessionDefault: { reason: 'none', provider: null, modelId: null },
+                ruleIssues: [],
               },
-            ],
-            targets: [
-              {
-                id: 'provider:claude-1',
-                name: 'Claude',
-              },
-            ],
+              targets: [],
+              options: [
+                {
+                  provider: 'opencode-go-1',
+                  providerLabel: 'OpenCode Go',
+                  runtime: 'openai-compat',
+                  modelId: 'iceman-contributor-free',
+                  modelName: 'Iceman Contributor Free',
+                },
+              ],
+              onSave: () => undefined,
+              fixer: { pendingUse: null, apply: () => undefined },
+            }),
           }),
-        ),
+        }),
       }),
     );
-    expect(longProjectHtml).toContain('max-w-44 shrink-0 truncate');
-    expect(longProjectHtml).toContain('不可用');
+    expect(unavailableHtml).toContain('data-testid="role-matrix-alert-coordinator"');
+    expect(unavailableHtml).toContain('data-testid="role-matrix-replace-coordinator"');
+    expect(unavailableHtml).toContain('bg-(--tint-wait-soft)');
+    expect(unavailableHtml).toContain('当前模型不可用');
   });
 });

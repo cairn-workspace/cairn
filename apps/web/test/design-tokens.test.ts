@@ -250,4 +250,73 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
       .map(({ path, name }) => `${path.slice(WEB_ROOT.length + 1)}: ${name}`);
     expect([...new Set(missing)]).toEqual([]);
   });
+
+  test('keeps D2-N1 pure neutral dark charcoal layers without cool blue cast (B - R <= 0)', () => {
+    const shadcn = readFileSync(join(WEB_ROOT, 'src/styles/shadcn.css'), 'utf8');
+    const darkBlock = shadcn.slice(shadcn.indexOf(':root {'), shadcn.indexOf('\n.light {'));
+    const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8')) as {
+      'colors-dark'?: Record<string, string>;
+    };
+
+    const canvas = cssVar(darkBlock, 'canvas')!;
+    const bg = cssVar(darkBlock, 'background')!;
+    const card = cssVar(darkBlock, 'card')!;
+    const popover = cssVar(darkBlock, 'popover')!;
+    const selectFill = cssVar(darkBlock, 'select-fill')!;
+
+    expect(canvas).toBe('#121212');
+    expect(bg).toBe('#191919');
+    expect(card).toBe('#242424');
+    expect(popover).toBe('#2e2e2e');
+    expect(selectFill).toBe('#383838');
+    expect(relativeLuminance(bg)).toBeGreaterThan(relativeLuminance(canvas));
+    expect(relativeLuminance(card)).toBeGreaterThan(relativeLuminance(bg));
+    expect(relativeLuminance(popover)).toBeGreaterThan(relativeLuminance(card));
+    expect(relativeLuminance(selectFill)).toBeGreaterThan(relativeLuminance(popover));
+
+    const darkColors = designDoc['colors-dark'];
+    expect(darkColors?.canvas).toBe(canvas);
+    expect(darkColors?.sheet).toBe(bg);
+    expect(darkColors?.card).toBe(card);
+    expect(darkColors?.popover).toBe(popover);
+
+    const neutralHexKeys = [
+      'canvas',
+      'background',
+      'foreground',
+      'card',
+      'card-foreground',
+      'popover',
+      'popover-foreground',
+      'select-fill',
+      'secondary',
+      'secondary-foreground',
+      'muted',
+      'muted-foreground',
+      'accent',
+      'accent-foreground',
+      'border-strong',
+      'tree-line',
+      'surface-tertiary',
+      'text-secondary',
+      'text-faint',
+      'chart-2',
+      'tint-quiet',
+      'task-chip-fill',
+      'bubble-fill',
+      'bubble-highlight',
+      'reply-bubble-fill',
+      'reply-bubble-highlight',
+      'running-track',
+      'field-hover',
+      'pebble-resolved',
+    ];
+    for (const key of neutralHexKeys) {
+      const hex = cssVar(darkBlock, key);
+      expect(hex, `--${key}`).toMatch(/^#[0-9a-f]{6}$/);
+      const r = Number.parseInt(hex!.slice(1, 3), 16);
+      const b = Number.parseInt(hex!.slice(5, 7), 16);
+      expect(b - r, `--${key} ${hex}`).toBeLessThanOrEqual(0);
+    }
+  });
 });

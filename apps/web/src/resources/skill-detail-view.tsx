@@ -10,19 +10,23 @@ import {
   splitSkillEntry,
 } from '@cairn/shared/skill-frontmatter';
 import { useQueryClient } from '@tanstack/react-query';
-import { Folder } from 'lucide-react';
+import { Folder, MoreHorizontal } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkillDetail, useSkillFile } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { useMediaQuery } from '../board/use-narrow.js';
 import { BackButton } from '../components/back-button.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
+import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
+import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SettingsCard } from '../components/settings-list.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
+import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import {
@@ -193,6 +197,7 @@ export function SkillDetailView({
   const qc = useQueryClient();
   const shell = useContext(EmbeddedShell);
   const setBreadcrumbTail = shell?.setBreadcrumbTail;
+  const narrowSettings = useMediaQuery('(max-width: 767px)');
 
   const [activeFile, setActiveFile] = useState(SKILL_ENTRY_FILE);
   const [editing, setEditing] = useState(false);
@@ -367,6 +372,17 @@ export function SkillDetailView({
     );
   };
 
+  const emptyBodyNode = (
+    <div
+      data-testid="skill-empty-body"
+      className="rounded-(--radius-control) bg-group px-3.5 py-3 text-ui text-content-secondary"
+    >
+      {!isComputer && fields !== null
+        ? t('当前尚未编写正文内容，点击右上角「编辑」补充执行步骤。')
+        : t('此技能暂未包含正文说明。')}
+    </div>
+  );
+
   const renderedBody = (() => {
     if (missingError) {
       return (
@@ -394,13 +410,7 @@ export function SkillDetailView({
     if (!live) {
       return (
         <SettingsCard className="p-4">
-          <div data-testid="skill-detail-doc">
-            <p className="m-0 text-ui text-content-secondary">
-              {skill?.description !== undefined && skill.description !== ''
-                ? skill.description
-                : displayName}
-            </p>
-          </div>
+          <div data-testid="skill-detail-doc">{emptyBodyNode}</div>
         </SettingsCard>
       );
     }
@@ -410,13 +420,7 @@ export function SkillDetailView({
       return (
         <SettingsCard className="p-4">
           <div data-testid="skill-detail-doc">
-            {bodyText !== '' ? (
-              <ChatMarkdown text={split.body} />
-            ) : (
-              <p className="m-0 text-ui text-content-secondary">
-                {split.description ?? fields.description}
-              </p>
-            )}
+            {bodyText !== '' ? <ChatMarkdown text={split.body} /> : emptyBodyNode}
           </div>
         </SettingsCard>
       );
@@ -446,9 +450,11 @@ export function SkillDetailView({
 
   return (
     <div data-testid="skill-detail-view" className="mt-2 flex flex-col gap-4">
-      <BackButton label={t('技能')} onClick={onBack} />
+      {(setBreadcrumbTail === undefined || narrowSettings) && (
+        <BackButton label={t('技能')} onClick={onBack} />
+      )}
 
-      <div className="flex flex-col-reverse gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="m-0 truncate text-title font-title text-foreground">{displayName}</h2>
@@ -480,6 +486,7 @@ export function SkillDetailView({
                 variant="primary"
                 size="sm"
                 data-testid="skill-copy-to-cairn"
+                className="max-sm:h-11 pointer-coarse:h-11"
                 disabled={mutations.importSkill.isPending}
                 onClick={copyToCairn}
               >
@@ -487,29 +494,32 @@ export function SkillDetailView({
               </Button>
             ) : editing ? (
               <>
-                <Button variant="ghost" size="sm" onClick={cancelEdit}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="max-sm:h-11 pointer-coarse:h-11"
+                  onClick={cancelEdit}
+                >
                   {t('取消')}
                 </Button>
-                <Button variant="primary" size="sm" disabled={!submittable} onClick={saveEdit}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="max-sm:h-11 pointer-coarse:h-11"
+                  disabled={!submittable}
+                  onClick={saveEdit}
+                >
                   {t('保存')}
                 </Button>
               </>
             ) : fields !== null ? (
               <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid="skill-detail-delete"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => onRequestDelete({ id: skillId, name: displayName })}
-                >
-                  {t('删除')}
-                </Button>
                 {source?.updateAvailable === true && (
                   <Button
                     variant="secondary"
                     size="sm"
                     data-testid="skill-detail-update"
+                    className="max-sm:h-11 pointer-coarse:h-11"
                     disabled={mutations.refreshSkill.isPending}
                     onClick={requestUpdate}
                   >
@@ -520,10 +530,41 @@ export function SkillDetailView({
                   variant="secondary"
                   size="sm"
                   data-testid="skill-detail-edit"
+                  className="max-sm:h-11 pointer-coarse:h-11"
                   onClick={startEdit}
                 >
                   {t('编辑')}
                 </Button>
+                <DropdownMenu>
+                  <IconTooltip
+                    label={t('更多操作')}
+                    trigger={
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="secondary"
+                            size="icon-sm"
+                            data-testid="skill-detail-more"
+                            aria-label={t('更多操作')}
+                            className="max-sm:size-11 pointer-coarse:size-11"
+                          />
+                        }
+                      />
+                    }
+                  >
+                    <MoreHorizontal aria-hidden className="size-4" />
+                  </IconTooltip>
+                  <KeyedMenuContent align="end">
+                    <KeyedMenuItem
+                      shortcut="D"
+                      variant="destructive"
+                      data-testid="skill-detail-delete"
+                      onClick={() => onRequestDelete({ id: skillId, name: displayName })}
+                    >
+                      {t('删除')}
+                    </KeyedMenuItem>
+                  </KeyedMenuContent>
+                </DropdownMenu>
               </>
             ) : null}
           </div>

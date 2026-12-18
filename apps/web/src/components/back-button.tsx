@@ -18,7 +18,7 @@ export function BackButton({
       size="sm"
       onClick={onClick}
       data-testid={testId}
-      className="gap-1.5 self-start text-content-secondary"
+      className="gap-1.5 self-start text-content-secondary max-sm:h-11 pointer-coarse:h-11"
     >
       <ArrowLeft aria-hidden className="size-4" />
       {label}

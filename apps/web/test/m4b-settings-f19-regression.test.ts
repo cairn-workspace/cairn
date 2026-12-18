@@ -11,13 +11,6 @@ import {
   SegmentedRadio,
   segmentedOptionsSignature,
 } from '../src/components/segmented.js';
-import {
-  type RoutingSourceGroup,
-  type RoutingTarget,
-  type RoutingWire,
-  routingGraphSignature,
-  sameWires,
-} from '../src/components/settings/routing-graph.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import type {
   DesktopHostBridge,
@@ -497,7 +490,7 @@ describe('M4b F19: direct settings href and EmbeddedShell active context', () =>
   });
 });
 
-describe('M4b F19: segmentedOptionsSignature, routingGraphSignature, and sameWires', () => {
+describe('M4b F19: segmentedOptionsSignature', () => {
   test('segmentedOptionsSignature stays equal across cloned arrays and changes on label, disabled, or value edits', () => {
     const base = segmentedOptionsSignature([
       { value: 'providers', label: '服务商 (3)' },
@@ -526,55 +519,6 @@ describe('M4b F19: segmentedOptionsSignature, routingGraphSignature, and sameWir
       { value: 'routing', label: '路由与常用', disabled: false },
     ]);
     expect(changedValue).not.toBe(base);
-  });
-
-  test('routingGraphSignature stays stable for cloned inputs and reacts to topology or state changes', () => {
-    const makeGroups = (broken = false): RoutingSourceGroup[] => [
-      {
-        label: 'Coordinator 与任务',
-        nodes: [
-          {
-            id: 'coordinator',
-            name: 'Coordinator',
-            tag: 'Claude Sonnet 4.6',
-            target: 'provider:p1',
-            broken,
-          },
-        ],
-      },
-    ];
-    const makeTargets = (unavailable = false): RoutingTarget[] => [
-      { id: 'provider:p1', name: 'Anthropic', unavailable },
-    ];
-
-    expect(routingGraphSignature([], [])).toBe('');
-
-    const sig1 = routingGraphSignature(makeGroups(false), makeTargets(false));
-    const sig2 = routingGraphSignature(makeGroups(false), makeTargets(false));
-    expect(sig2).toBe(sig1);
-
-    expect(routingGraphSignature(makeGroups(true), makeTargets(false))).not.toBe(sig1);
-    expect(routingGraphSignature(makeGroups(false), makeTargets(true))).not.toBe(sig1);
-  });
-
-  test('sameWires detects identical wire arrays and rejects geometry, length, or broken changes', () => {
-    const prev: RoutingWire[] = [
-      { from: 'g/a', to: 'provider:p1', d: 'M10 10 C20 10 20 30 30 30', broken: false },
-    ];
-    const identical: RoutingWire[] = [
-      { from: 'g/a', to: 'provider:p1', d: 'M10 10 C20 10 20 30 30 30', broken: false },
-    ];
-    const moved: RoutingWire[] = [
-      { from: 'g/a', to: 'provider:p1', d: 'M10 10 C20 10 20 32 30 32', broken: false },
-    ];
-    const brokenChanged: RoutingWire[] = [
-      { from: 'g/a', to: 'provider:p1', d: 'M10 10 C20 10 20 30 30 30', broken: true },
-    ];
-
-    expect(sameWires(prev, identical)).toBe(true);
-    expect(sameWires(prev, moved)).toBe(false);
-    expect(sameWires(prev, brokenChanged)).toBe(false);
-    expect(sameWires(prev, [])).toBe(false);
   });
 });
 

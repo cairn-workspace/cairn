@@ -21,17 +21,18 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
     expect(value(light, '--sheet-rim')).toBe(
       'inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff, inset 0 6px 3px -4px #ffffff, inset 0 -6px 3px -4px #ffffff',
     );
-    expect(value(dark, '--sheet-drop')).toBe('0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20');
-    expect(value(dark, '--sheet-rim')).toBe(
-      'inset 0 1px 0 #353b44, inset 0 -1px 0 #353b44, inset 1px 0 0 #1d2127, inset -1px 0 0 #1d2127, inset 0 7px 6px -6px rgb(53 59 68 / 0.8), inset 0 -7px 6px -6px rgb(53 59 68 / 0.8)',
-    );
+    expect(value(dark, '--top')).toBe('inset 0 1px 0 rgb(255 255 255 / 0.06)');
+    expect(value(dark, '--sheet-drop')).toBe('0 2px 10px rgb(0 0 0 / 0.32), 0 0 0 1px #141414');
+    expect(value(dark, '--sheet-rim')).toBe('inset 0 1px 0 #303030, inset 0 -1px 0 #262626');
     for (const block of [light, dark]) {
       expect(value(block, '--sheet-edge')).toBe('var(--sheet-drop), var(--sheet-rim)');
     }
     expect(value(light, '--select-edge')).toMatch(/^0 0 0 1px rgb\(0 0 0 \/ 0\.1\), 0 1px 3\.5px /);
-    expect(value(dark, '--select-edge')).toBe('inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d');
+    expect(value(dark, '--select-edge')).toBe(
+      '0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.08)',
+    );
     expect(value(light, '--popover-edge')).toMatch(/^0 0 0 0\.5px rgb\(0 0 0 \/ 0\.34\)/);
-    expect(value(dark, '--popover-edge')).toMatch(/^0 0 0 0\.5px #050607/);
+    expect(value(dark, '--popover-edge')).toMatch(/^0 0 0 0\.5px #050505/);
   });
 
   test('every menu, popover, select, toast and dialog draws the Rex popover edge by its one name; the composer rests at L1', () => {

@@ -1,22 +1,15 @@
 import type { NativeTrayGlyph } from '@cairn/shared';
 import { cn } from 'cn';
-import { useId } from 'react';
 
 export type GlyphKind = NativeTrayGlyph;
 
-const RING = { cx: 7, cy: 7, r: 5.5, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5 };
-
 const PIE: Partial<Record<GlyphKind, string>> = {
-  quarter: 'M7 7V3.2A3.8 3.8 0 0 1 10.8 7Z',
-  half: 'M7 7V3.2A3.8 3.8 0 0 1 7 10.8Z',
-  'three-quarter': 'M7 7V3.2A3.8 3.8 0 1 1 3.2 7Z',
+  quarter: 'M8 8V4.2A3.8 3.8 0 0 1 11.8 8Z',
+  half: 'M8 8V4.2A3.8 3.8 0 0 1 8 11.8Z',
+  'three-quarter': 'M8 8V4.2A3.8 3.8 0 1 1 4.2 8Z',
 };
 
-const CUT: Partial<Record<GlyphKind, string>> = {
-  done: 'M4.4 7.1 6.2 8.9 9.6 5.3',
-  failed: 'M5 5l4 4M9 5 5 9',
-  closed: 'M4.6 9.4 9.4 4.6',
-};
+const DASHED_KINDS = new Set<GlyphKind>(['todo', 'queued', 'ring']);
 
 export function StatusGlyph({
   kind,
@@ -31,89 +24,131 @@ export function StatusGlyph({
   outlined?: boolean;
   draw?: boolean;
 }) {
-  const maskId = useId();
-  const cut = outlined && kind === 'failed' ? undefined : CUT[kind];
   const pie = PIE[kind];
+  const dashed = DASHED_KINDS.has(kind);
   return (
     <svg
-      viewBox="0 0 14 14"
+      viewBox="0 0 16 16"
       data-glyph={kind}
       role={label == null ? undefined : 'img'}
       aria-label={label}
       aria-hidden={label == null ? true : undefined}
       className={cn('size-4 flex-none', className)}
     >
-      {cut != null ? (
+      {dashed ? (
+        <rect
+          x="1.25"
+          y="1.25"
+          width="13.5"
+          height="13.5"
+          rx="4"
+          strokeDasharray="2.5 2"
+          className="i2-badge-dashed"
+        />
+      ) : (
+        <rect
+          x="1"
+          y="1"
+          width="14"
+          height="14"
+          rx="4"
+          className={cn(
+            'i2-badge-plate',
+            outlined && kind === 'failed' && 'fill-transparent',
+            draw && kind === 'done' && 'grow-seal',
+          )}
+        />
+      )}
+      {kind === 'attention' && (
+        <g className="i2-waiting-breathe">
+          <path
+            d="M6.35 6a1.75 1.75 0 0 1 3.35.65c0 1-1.7 1.25-1.7 2.3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="8" cy="11.2" r="0.85" fill="currentColor" />
+        </g>
+      )}
+      {(kind === 'working' || kind === 'progress') && (
         <>
-          <mask id={maskId}>
-            <circle cx="7" cy="7" r="6.25" fill="white" />
-            <path
-              d={cut}
-              fill="none"
-              stroke="black"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              pathLength={draw ? 1 : undefined}
-              className={draw ? 'grow-cut' : undefined}
-            />
-          </mask>
           <circle
-            cx="7"
-            cy="7"
-            r="6.25"
-            fill="currentColor"
-            mask={`url(#${maskId})`}
-            className={draw ? 'grow-seal' : undefined}
+            cx="8"
+            cy="8"
+            r="3.6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.45"
+            opacity="0.24"
+          />
+          <path
+            className="glyph-working i2-running-arc"
+            d={kind === 'progress' ? 'M8 4.4A3.6 3.6 0 1 1 4.4 8' : 'M8 4.4A3.6 3.6 0 0 1 11.6 8'}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.55"
+            strokeLinecap="round"
           />
         </>
-      ) : (
+      )}
+      {(kind === 'todo' || kind === 'ring') && (
+        <circle cx="8" cy="8" r="1.35" fill="currentColor" opacity="0.82" />
+      )}
+      {kind === 'queued' && (
+        <path
+          d="M7.05 5.95 9.35 8l-2.3 2.05"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.84"
+        />
+      )}
+      {kind === 'failed' && (
+        <path
+          d="M5.6 5.6 10.4 10.4M10.4 5.6 5.6 10.4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.55"
+          strokeLinecap="round"
+        />
+      )}
+      {kind === 'done' && (
+        <path
+          d="M5.1 8.2 7.1 10.2 10.9 6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.55"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          pathLength={draw ? 1 : undefined}
+          className={draw ? 'grow-cut' : undefined}
+        />
+      )}
+      {kind === 'closed' && (
+        <path
+          d="M5.6 10.4 10.4 5.6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      )}
+      {pie != null && (
         <>
-          {kind !== 'progress' && (
-            <circle
-              {...RING}
-              strokeDasharray={kind === 'todo' ? '2.2 2' : undefined}
-              opacity={kind === 'working' ? 0.25 : undefined}
-            />
-          )}
-          {kind === 'working' && (
-            <path
-              className="glyph-working origin-center motion-safe:animate-spin"
-              d="M7 1.5A5.5 5.5 0 0 1 12.5 7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          )}
-          {kind === 'progress' && (
-            <circle
-              {...RING}
-              className="origin-center motion-safe:animate-spin"
-              strokeDasharray="25.9 8.7"
-              strokeLinecap="round"
-            />
-          )}
-          {kind === 'attention' && <circle cx="7" cy="7" r="1.7" fill="currentColor" />}
-          {kind === 'queued' && (
-            <path
-              d="M7 4.2V7l1.8 1.2"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-            />
-          )}
-          {pie != null && <path d={pie} fill="currentColor" />}
-          {outlined && kind === 'failed' && (
-            <path
-              d={CUT.failed}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          )}
+          <circle
+            cx="8"
+            cy="8"
+            r="3.8"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            opacity="0.32"
+          />
+          <path d={pie} fill="currentColor" />
         </>
       )}
     </svg>
