@@ -72,10 +72,10 @@ function createMockVendorRuntime(handlers: {
     }),
     authStatus:
       handlers.authStatus ??
-      (async () => ({
-        kind: 'logged_in',
-        source: 'mock',
-      })),
+      (async (_installation, opts) =>
+        opts?.env?.CLAUDE_CONFIG_DIR === undefined && opts?.env?.CODEX_HOME === undefined
+          ? { kind: 'logged_out' as const, source: 'mock' }
+          : { kind: 'logged_in' as const, source: 'mock' }),
     accountUsage: handlers.accountUsage,
     ...(handlers.listModels !== undefined ? { listModels: handlers.listModels } : {}),
     ...(handlers.login !== undefined

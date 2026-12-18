@@ -1,6 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, sep } from 'node:path';
 import type {
   AvailableInstallation,
   LoginResult,
@@ -262,6 +271,39 @@ function patchedQuotaHolds(
   };
 }
 
+function sameIdentity(a: string | undefined, b: string | undefined): boolean {
+  if (a === undefined || b === undefined) return false;
+  const left = a.trim().toLowerCase();
+  return left !== '' && left === b.trim().toLowerCase();
+}
+
+const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function removeAccountDirInsideStore(
+  home: string,
+  vendor: RunnerAccountVendor,
+  accountId: string,
+): boolean {
+  if (!ACCOUNT_ID_PATTERN.test(accountId)) return false;
+  const dir = accountDirFor(home, vendor, accountId);
+  try {
+    lstatSync(dir);
+  } catch {
+    return false;
+  }
+  let realRoot: string;
+  let realDir: string;
+  try {
+    realRoot = realpathSync(join(home, 'accounts', vendor));
+    realDir = realpathSync(dir);
+  } catch {
+    return false;
+  }
+  if (realDir === realRoot || !realDir.startsWith(`${realRoot}${sep}`)) return false;
+  rmSync(realDir, { recursive: true, force: true });
+  return true;
+}
+
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -368,6 +410,7 @@ export class RunnerAccountsManager {
   private readonly now: () => number;
   private readonly onChange?: () => void;
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
+  private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly lastProbedStates = new Map<string, AccountState>();
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
   private readonly accountGenerations = new Map<string, number>();
@@ -577,7 +620,7 @@ export class RunnerAccountsManager {
       accounts: restAccounts,
       systemLoginDismissed: true,
     };
-    rmSync(accountDirFor(this.home, vendor, accountId), { recursive: true, force: true });
+    removeAccountDirInsideStore(this.home, vendor, accountId);
     this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
     this.onChange?.();
@@ -1059,10 +1102,29 @@ export class RunnerAccountsManager {
       return;
     }
 
+    if (!isFresh) {
+      const meta = this.vendors[vendor].accounts[existingId];
+      const host = await this.probeHostLogin(vendor);
+      if (
+        meta !== undefined &&
+        host.loggedIn &&
+        (meta.system === true || sameIdentity(host.identity, meta.lastIdentity ?? meta.label))
+      ) {
+        if (meta.system === true) {
+          this.resetAccountProbeCache(vendor, existingId);
+          this.onChange?.();
+        } else {
+          this.adoptAccountAsSystemLogin(vendor, existingId);
+        }
+        await emit({ loginId, vendor, state: 'completed', accountId: existingId });
+        return;
+      }
+    }
+
     const targetAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;
     const cleanupFreshDir = () => {
       if (isFresh) {
-        rmSync(accountDirFor(this.home, vendor, targetAccountId), { recursive: true, force: true });
+        removeAccountDirInsideStore(this.home, vendor, targetAccountId);
       }
     };
 
@@ -1280,16 +1342,43 @@ export class RunnerAccountsManager {
     return res.imported;
   }
 
-  private async importNativeCliLoginDetailed(
+  private adoptAccountAsSystemLogin(vendor: RunnerAccountVendor, accountId: string): void {
+    const cur = this.vendors[vendor];
+    const meta = cur.accounts[accountId];
+    if (meta === undefined) return;
+    this.vendors[vendor] = {
+      ...cur,
+      accounts: { ...cur.accounts, [accountId]: { ...meta, system: true } },
+      importedSystemLogin: true,
+    };
+    removeAccountDirInsideStore(this.home, vendor, accountId);
+    this.resetAccountProbeCache(vendor, accountId);
+    this.saveState();
+    this.onChange?.();
+  }
+
+  private async migrateCopiesToSystemLogin(
+    vendor: RunnerAccountVendor,
+    installation: unknown,
+  ): Promise<void> {
+    if (this.hostMigrated.has(vendor)) return;
+    this.hostMigrated.add(vendor);
+    const copies = this.listVendorAccounts(vendor).filter((m) => m.system !== true);
+    if (copies.length === 0) return;
+    const host = await this.probeHostLogin(vendor, installation);
+    if (!host.loggedIn) return;
+    for (const meta of copies) {
+      if (sameIdentity(host.identity, meta.lastIdentity ?? meta.label)) {
+        this.adoptAccountAsSystemLogin(vendor, meta.id);
+      }
+    }
+  }
+
+  private async probeHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
-    options?: { readonly ignoreDismissed?: boolean },
-  ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
-    const cur = this.vendors[vendor];
-    const dismissed = cur.systemLoginDismissed === true && options?.ignoreDismissed !== true;
-    if (this.disableHostProbes || dismissed || cur.order.length > 0) {
-      return { imported: false };
-    }
+  ): Promise<{ loggedIn: boolean; identity?: string; authRaw?: unknown }> {
+    if (this.disableHostProbes) return { loggedIn: false };
     ensureStandardCliPathsInEnv();
     const runtime = this.runtimes[vendor];
     const probeEnv: Record<string, string> = baseVendorProbeEnv(vendor, process.env);
@@ -1352,7 +1441,7 @@ export class RunnerAccountsManager {
       (auth as { kind?: unknown }).kind === 'logged_in';
 
     if (!loggedIn) {
-      return { imported: false };
+      return { loggedIn: false };
     }
 
     const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
@@ -1375,6 +1464,22 @@ export class RunnerAccountsManager {
         }
       }
     }
+    return { loggedIn: true, identity, authRaw };
+  }
+
+  private async importNativeCliLoginDetailed(
+    vendor: RunnerAccountVendor,
+    installation?: unknown,
+    options?: { readonly ignoreDismissed?: boolean },
+  ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
+    const cur = this.vendors[vendor];
+    const dismissed = cur.systemLoginDismissed === true && options?.ignoreDismissed !== true;
+    if (this.disableHostProbes || dismissed || cur.order.length > 0) {
+      return { imported: false };
+    }
+    const host = await this.probeHostLogin(vendor, installation);
+    if (!host.loggedIn) return { imported: false };
+    const { identity, authRaw } = host;
 
     const accountId = `acct_${randomBytes(6).toString('hex')}`;
     const label = identity ?? ACCOUNT_VENDOR_NAMES[vendor];
@@ -1407,6 +1512,7 @@ export class RunnerAccountsManager {
                 null,
               )
             : null;
+        await this.migrateCopiesToSystemLogin(vendor, inst);
         const imported = await this.importNativeCliLoginDetailed(vendor, inst);
         const cur = this.vendors[vendor];
         const entries = await Promise.all(
