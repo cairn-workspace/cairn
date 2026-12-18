@@ -531,6 +531,59 @@ export const accountsMultiHarnessDemo: FixtureSet = {
           },
         },
       },
+      {
+        id: 'm-macbook-air',
+        kind: 'remote',
+        displayName: "xmon's MacBook Air",
+        registeredName: "xmon's MacBook Air",
+        hostname: 'xmonsMac-3574.local',
+        online: true,
+        enabledRuntimes: ['pi', 'claude-code', 'codex'],
+        capabilities: {
+          mcpServers: ['cairn'],
+          skills: [],
+          osPlatform: 'darwin',
+          accounts: {
+            claude: {
+              activeAccountId: 'acct-mba-cc-1',
+              accounts: [
+                {
+                  id: 'acct-mba-cc-1',
+                  label: 'xiechimon@outlook.com',
+                  identity: 'xiechimon@outlook.com',
+                  state: 'signed-out',
+                  paused: false,
+                },
+              ],
+            },
+            codex: {
+              activeAccountId: 'acct-mba-cx-1',
+              accounts: [
+                {
+                  id: 'acct-mba-cx-1',
+                  label: 'xmon345@gmail.com',
+                  identity: 'xmon345@gmail.com',
+                  plan: 'ChatGPT Plus',
+                  state: 'signed-in',
+                  paused: false,
+                  usage: {
+                    updatedAt: NOW - 9 * MINUTE,
+                    windows: [
+                      {
+                        name: 'five_hour',
+                        id: 'five_hour',
+                        durationMs: 5 * HOUR,
+                        usedPercent: 31,
+                        resetsAt: new Date(NOW + 2 * HOUR).toISOString(),
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
     ],
     routingSettings: accountsDefault.resources?.routingSettings,
     accounts: {

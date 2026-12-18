@@ -1,8 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { accountsServer, callsTo, MINI, mountAccounts, OMARCHY } from './runner-accounts-fixture';
 
-// Settings › 模型 › 服务商 › 订阅 (ian 12-12, Orca's model): one entry per vendor; its page groups the vendor's
-// accounts by runner, with state, what is left of each usage window, and the current one. A click makes an account
+// Settings › 模型 › 服务商 › 订阅 (ian 12-12, Orca's model): one entry per vendor; its page lists each account once
+// across runners (ian 12-18), with state, what is left of each usage window, and where it is current. A click makes an account
 // current, renames and removals save at once and come back on failure, and the team's switch settings sit under it.
 
 const PAGE = '/app/settings/routing?item=account%3Aclaude';
@@ -236,4 +236,69 @@ test('structured usage window durationMs and model scope localize in Chinese and
   await expect(workRow).toContainText('Fable · 每周');
   await expect(workRow).not.toContainText('codex:primary');
   await expect(workRow).not.toContainText('seven_day_sonnet');
+});
+
+test('an account signed in on two runners is one row; rename and remove reach both runners', async ({ page }) => {
+  const server = accountsServer();
+  const build = server.machines.find((m) => m.id === 'm-build');
+  if (build !== undefined)
+    build.capabilities = {
+      accounts: {
+        codex: {
+          activeAccountId: 'codex-build',
+          accounts: [
+            {
+              id: 'codex-build',
+              label: 'codex@example.com',
+              identity: 'codex@example.com',
+              state: 'signed-out',
+              paused: false,
+            },
+          ],
+        },
+      },
+    };
+  await mountAccounts(page, server);
+  await page.goto('/app/settings/routing?item=account%3Acodex');
+
+  await expect(page.getByTestId('account-row')).toHaveCount(1);
+  await expect(
+    page.getByTestId('provider-list-lead').locator('[data-instance-id="account:codex"]'),
+  ).toContainText('buildbox 需要登录');
+  const shared = row(page, OMARCHY.id, 'codex-main');
+  const line = shared.getByTestId('account-place-line');
+  await expect(line).toHaveAttribute('data-host-id', 'm-build');
+  await expect(line).toContainText('buildbox 需要登录');
+  await expect(line.getByTestId('account-relogin')).toBeVisible();
+  await expect(shared.getByTestId('account-usage-window')).toHaveCount(1);
+
+  await shared.getByTestId('account-more').click();
+  await page.getByTestId('account-rename').click();
+  const input = shared.getByTestId('account-rename-input');
+  await input.fill('主号');
+  await input.press('Enter');
+  await expect(shared.getByTestId('account-pick')).toHaveText('主号');
+  await expect
+    .poll(() =>
+      ['/codex/codex-main', '/codex/codex-build'].map((suffix) =>
+        callsTo(server, 'PATCH', suffix).map((call) => call.body),
+      ),
+    )
+    .toEqual([[{ label: '主号' }], [{ label: '主号' }]]);
+
+  await shared.getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await expect(confirm).toContainText('omarchy、buildbox 上的 Codex 账号会退出登录，登录目录一并删除。');
+  await expect(confirm).toContainText('它是当前账号，移除后 omarchy、buildbox 将没有可用的 Codex 账号。');
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(page.getByTestId('account-row')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      server.calls
+        .filter((call) => call.method === 'DELETE')
+        .map((call) => call.path.split('/machines/')[1])
+        .sort(),
+    )
+    .toEqual(['m-build/accounts/codex/codex-build', 'm-omarchy/accounts/codex/codex-main']);
 });
