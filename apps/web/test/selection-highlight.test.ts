@@ -1,21 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  clearPinnedHighlightRanges,
+  createSelectionHighlightController,
+  type HighlightDriver,
   QUOTE_MARK_HIGHLIGHT,
   SELECTION_HIGHLIGHT_ATTR,
-  selectableRangesFrom,
-  setPinnedHighlightRanges,
-  trackSelectionHighlight,
+  type SelectableComputedStyle,
+  type SelectableDocument,
+  type SelectableElement,
+  type SelectableNode,
+  type SelectableRange,
+  type SelectableSelection,
+  type SelectableText,
+  selectableRangesIn,
 } from '../src/selection-highlight.js';
 
-interface FakeStyle {
-  userSelect: string;
-  webkitUserSelect?: string;
-}
-
-class FakeNode {
+class FakeNode implements SelectableNode {
   nodeType: number;
   parentElement: FakeElement | null = null;
   parentNode: FakeNode | null = null;
@@ -28,7 +29,7 @@ class FakeNode {
   }
 }
 
-class FakeText extends FakeNode {
+class FakeText extends FakeNode implements SelectableText {
   data: string;
 
   constructor(data: string, ownerDocument: FakeDocument) {
@@ -45,17 +46,17 @@ class FakeText extends FakeNode {
   }
 }
 
-class FakeElement extends FakeNode {
+class FakeElement extends FakeNode implements SelectableElement {
   tagName: string;
   attrs = new Map<string, string>();
   classes = new Set<string>();
   children: FakeNode[] = [];
-  style: FakeStyle;
+  style: SelectableComputedStyle;
 
   constructor(
     tagName: string,
     ownerDocument: FakeDocument,
-    style: FakeStyle = { userSelect: 'auto' },
+    style: SelectableComputedStyle = { userSelect: 'auto' },
   ) {
     super(1, ownerDocument);
     this.tagName = tagName.toUpperCase();
@@ -110,8 +111,8 @@ class FakeElement extends FakeNode {
   }
 }
 
-function collectNodes(root: FakeNode): FakeNode[] {
-  const list: FakeNode[] = [root];
+function collectNodes(root: SelectableNode): SelectableNode[] {
+  const list: SelectableNode[] = [root];
   if (root instanceof FakeElement) {
     for (const child of root.children) {
       list.push(...collectNodes(child));
@@ -120,10 +121,10 @@ function collectNodes(root: FakeNode): FakeNode[] {
   return list;
 }
 
-class FakeRange {
-  startContainer: FakeNode;
+class FakeRange implements SelectableRange {
+  startContainer: SelectableNode;
   startOffset: number;
-  endContainer: FakeNode;
+  endContainer: SelectableNode;
   endOffset: number;
   private doc: FakeDocument;
 
@@ -139,34 +140,43 @@ class FakeRange {
     return this.startContainer === this.endContainer && this.startOffset === this.endOffset;
   }
 
-  get commonAncestorContainer(): FakeNode {
-    const ancestors = new Set<FakeNode>();
-    for (let cur: FakeNode | null = this.startContainer; cur !== null; cur = cur.parentNode) {
+  get commonAncestorContainer(): SelectableNode {
+    const ancestors = new Set<SelectableNode>();
+    for (
+      let cur: FakeNode | null =
+        this.startContainer instanceof FakeNode ? this.startContainer : null;
+      cur !== null;
+      cur = cur.parentNode
+    ) {
       ancestors.add(cur);
     }
-    for (let cur: FakeNode | null = this.endContainer; cur !== null; cur = cur.parentNode) {
+    for (
+      let cur: FakeNode | null = this.endContainer instanceof FakeNode ? this.endContainer : null;
+      cur !== null;
+      cur = cur.parentNode
+    ) {
       if (ancestors.has(cur)) return cur;
     }
     return this.doc.documentElement;
   }
 
-  setStart(node: FakeNode, offset: number): void {
+  setStart(node: SelectableNode, offset: number): void {
     this.startContainer = node;
     this.startOffset = offset;
   }
 
-  setEnd(node: FakeNode, offset: number): void {
+  setEnd(node: SelectableNode, offset: number): void {
     this.endContainer = node;
     this.endOffset = offset;
   }
 
-  private positionOrder(node: FakeNode, offset: number): number {
+  private positionOrder(node: SelectableNode, offset: number): number {
     const order = collectNodes(this.doc.documentElement);
     const idx = order.indexOf(node);
     return idx * 10_000 + offset;
   }
 
-  comparePoint(node: FakeNode, offset: number): number {
+  comparePoint(node: SelectableNode, offset: number): number {
     const point = this.positionOrder(node, offset);
     const start = this.positionOrder(this.startContainer, this.startOffset);
     const end = this.positionOrder(this.endContainer, this.endOffset);
@@ -175,7 +185,7 @@ class FakeRange {
     return 0;
   }
 
-  intersectsNode(node: FakeNode): boolean {
+  intersectsNode(node: SelectableNode): boolean {
     const order = collectNodes(this.doc.documentElement);
     const nodes = collectNodes(node);
     const first = order.indexOf(nodes[0] ?? node);
@@ -193,18 +203,11 @@ class FakeRange {
   }
 }
 
-class FakeDocument {
+class FakeDocument implements SelectableDocument<FakeRange> {
   documentElement: FakeElement;
-  defaultView: { getComputedStyle: (el: FakeElement) => FakeStyle };
+  defaultView: { getComputedStyle: (el: FakeElement) => SelectableComputedStyle };
   private listeners = new Map<string, Set<() => void>>();
-  selection: {
-    rangeCount: number;
-    isCollapsed: boolean;
-    anchorNode: FakeNode | null;
-    focusNode: FakeNode | null;
-    ranges: FakeRange[];
-    getRangeAt: (i: number) => FakeRange;
-  } | null = null;
+  selection: SelectableSelection<FakeRange> | null = null;
 
   constructor() {
     this.documentElement = new FakeElement('html', this, { userSelect: 'auto' });
@@ -218,12 +221,12 @@ class FakeDocument {
   }
 
   createTreeWalker(
-    root: FakeNode,
+    root: SelectableNode,
     _whatToShow: number,
-    filter?: { acceptNode: (node: FakeNode) => number },
+    filter?: { acceptNode: (node: SelectableNode) => number },
   ) {
-    const items: FakeNode[] = [];
-    const visit = (node: FakeNode): void => {
+    const items: SelectableNode[] = [];
+    const visit = (node: SelectableNode): void => {
       if (node !== root) {
         const verdict = filter?.acceptNode(node) ?? 1;
         if (verdict === 2) return;
@@ -236,7 +239,7 @@ class FakeDocument {
     visit(root);
     let cursor = 0;
     return {
-      nextNode(): FakeNode | null {
+      nextNode(): SelectableNode | null {
         const item = items[cursor];
         cursor += 1;
         return item ?? null;
@@ -258,47 +261,53 @@ class FakeDocument {
     for (const cb of this.listeners.get('selectionchange') ?? []) cb();
   }
 
-  getSelection() {
+  getSelection(): SelectableSelection<FakeRange> | null {
     return this.selection;
   }
 
-  setFakeSelection(ranges: FakeRange[], anchorNode: FakeNode | null, focusNode: FakeNode | null) {
+  setFakeSelection(
+    ranges: FakeRange[],
+    anchorNode: SelectableNode | null,
+    focusNode: SelectableNode | null,
+  ) {
     this.selection = {
       rangeCount: ranges.length,
       isCollapsed: ranges.length === 0 || (ranges[0]?.collapsed ?? true),
       anchorNode,
       focusNode,
-      ranges,
-      getRangeAt: (i) => ranges[i]!,
+      getRangeAt: (i) => {
+        const item = ranges[i];
+        if (item === undefined) throw new RangeError(`No range at ${i}`);
+        return item;
+      },
     };
     this.dispatchSelectionChange();
   }
 }
 
-class FakeHighlight extends Set<Range> {}
+class FakeHighlight extends Set<FakeRange> {}
 
 describe('selection-highlight engine', () => {
-  const originalCSS = (globalThis as { CSS?: unknown }).CSS;
-  const originalHighlight = (globalThis as { Highlight?: unknown }).Highlight;
-  const originalNodeFilter = (globalThis as { NodeFilter?: unknown }).NodeFilter;
+  let highlights: Map<string, FakeHighlight>;
+  let driver: HighlightDriver<FakeRange>;
 
   beforeEach(() => {
-    const highlights = new Map<string, FakeHighlight>();
-    (globalThis as { CSS?: unknown }).CSS = { highlights };
-    (globalThis as { Highlight?: unknown }).Highlight = FakeHighlight;
-    (globalThis as { NodeFilter?: unknown }).NodeFilter = {
+    highlights = new Map();
+    driver = {
+      highlights,
+      createHighlight: () => new FakeHighlight(),
+    };
+    vi.stubGlobal('NodeFilter', {
       SHOW_ELEMENT: 1,
       SHOW_TEXT: 4,
       FILTER_ACCEPT: 1,
       FILTER_REJECT: 2,
       FILTER_SKIP: 3,
-    };
+    });
   });
 
   afterEach(() => {
-    (globalThis as { CSS?: unknown }).CSS = originalCSS;
-    (globalThis as { Highlight?: unknown }).Highlight = originalHighlight;
-    (globalThis as { NodeFilter?: unknown }).NodeFilter = originalNodeFilter;
+    vi.unstubAllGlobals();
   });
 
   it('returns cloned sub-range on single selectable text node fast path', () => {
@@ -312,7 +321,7 @@ describe('selection-highlight engine', () => {
     range.setStart(text, 6);
     range.setEnd(text, 11);
 
-    const split = selectableRangesFrom(range as unknown as Range);
+    const split = selectableRangesIn(doc, range);
     expect(split).toHaveLength(1);
     expect(split[0]?.toString()).toBe('cairn');
   });
@@ -332,7 +341,7 @@ describe('selection-highlight engine', () => {
     const range = doc.createRange();
     range.setStart(chromeText, 0);
     range.setEnd(chromeText, 7);
-    expect(selectableRangesFrom(range as unknown as Range)).toEqual([]);
+    expect(selectableRangesIn(doc, range)).toEqual([]);
   });
 
   it('splits multi-node ranges across select-none badges and code headers into selectable text runs only', () => {
@@ -364,7 +373,7 @@ describe('selection-highlight engine', () => {
     const range = doc.createRange();
     range.setStart(lead, 0);
     range.setEnd(codeText, 8);
-    const split = selectableRangesFrom(range as unknown as Range);
+    const split = selectableRangesIn(doc, range);
     expect(split.map((r) => r.toString())).toEqual(['由 ', '修复胶囊', ' 完成', 'const ok']);
   });
 
@@ -390,7 +399,7 @@ describe('selection-highlight engine', () => {
       const r = doc.createRange();
       r.setStart(text, 0);
       r.setEnd(text, text.length);
-      expect(selectableRangesFrom(r as unknown as Range)).toEqual([]);
+      expect(selectableRangesIn(doc, r)).toEqual([]);
     }
 
     const detached = new FakeText('detached', doc);
@@ -398,7 +407,7 @@ describe('selection-highlight engine', () => {
     const dr = doc.createRange();
     dr.setStart(detached, 0);
     dr.setEnd(detached, 4);
-    expect(selectableRangesFrom(dr as unknown as Range)).toEqual([]);
+    expect(selectableRangesIn(doc, dr)).toEqual([]);
   });
 
   it('tracks live selection in single cairn-quote highlight while preserving pinned quote ranges', () => {
@@ -409,40 +418,42 @@ describe('selection-highlight engine', () => {
     bubble.append(t1, t2);
     doc.documentElement.append(bubble);
 
-    const stop = trackSelectionHighlight(doc as unknown as Document);
+    const controller = createSelectionHighlightController(doc, driver);
+    const stop = controller.track();
     expect(doc.documentElement.getAttribute(SELECTION_HIGHLIGHT_ATTR)).toBe('');
 
     const pinKey = Symbol('pin');
     const pinnedRange = doc.createRange();
     pinnedRange.setStart(t1, 0);
     pinnedRange.setEnd(t1, 5);
-    setPinnedHighlightRanges(doc as unknown as Document, pinKey, [
-      pinnedRange as unknown as Range,
-    ]);
+    controller.setPinned(pinKey, [pinnedRange]);
 
     const liveRange = doc.createRange();
     liveRange.setStart(t2, 0);
     liveRange.setEnd(t2, 6);
     doc.setFakeSelection([liveRange], t2, t2);
 
-    const highlight = CSS.highlights.get(QUOTE_MARK_HIGHLIGHT) as unknown as FakeHighlight;
+    const highlight = highlights.get(QUOTE_MARK_HIGHLIGHT);
     expect(highlight).toBeDefined();
-    expect([...highlight].map((r) => r.toString())).toEqual(['first', 'second']);
+    expect([...(highlight ?? [])].map((r) => r.toString())).toEqual(['first', 'second']);
 
     doc.setFakeSelection([], null, null);
-    expect([...highlight].map((r) => r.toString())).toEqual(['first']);
+    expect([...(highlight ?? [])].map((r) => r.toString())).toEqual(['first']);
 
-    clearPinnedHighlightRanges(doc as unknown as Document, pinKey);
-    expect(highlight.size).toBe(0);
+    controller.clearPinned(pinKey);
+    expect(highlight?.size).toBe(0);
 
     stop();
     expect(doc.documentElement.getAttribute(SELECTION_HIGHLIGHT_ATTR)).toBeNull();
   });
 
   it('degrades gracefully to no-op when CSS.highlights is unavailable', () => {
-    delete (globalThis as { CSS?: unknown }).CSS;
     const doc = new FakeDocument();
-    const stop = trackSelectionHighlight(doc as unknown as Document);
+    const unavailableDriver: HighlightDriver<FakeRange> = {
+      highlights: null,
+      createHighlight: () => new FakeHighlight(),
+    };
+    const stop = createSelectionHighlightController(doc, unavailableDriver).track();
     expect(doc.documentElement.getAttribute(SELECTION_HIGHLIGHT_ATTR)).toBeNull();
     stop();
   });
@@ -466,12 +477,8 @@ describe('selection consistency CSS and inline chrome contracts', () => {
   });
 
   it('marks inline task status badges, unread dots, and status glyphs select-none', () => {
-    expect(segments).toMatch(
-      /data-slot="task-mention-status"[\s\S]*?select-none/,
-    );
-    expect(segments).toMatch(
-      /data-slot="task-mention-unread"[\s\S]*?select-none/,
-    );
+    expect(segments).toMatch(/data-slot="task-mention-status"[\s\S]*?select-none/);
+    expect(segments).toMatch(/data-slot="task-mention-unread"[\s\S]*?select-none/);
     expect(statusGlyph).toMatch(/data-glyph=\{kind\}[\s\S]*?select-none/);
   });
 });

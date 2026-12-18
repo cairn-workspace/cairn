@@ -5,38 +5,139 @@ const NATIVE_SELECTION_SELECTOR =
   'input, textarea, [contenteditable]:not([contenteditable="false"]), .textLayer, .xterm';
 const SKIP_SUBTREE_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
 
-interface HighlightStore {
-  live: Range[];
-  pinned: Map<symbol, Range[]>;
+export interface SelectableComputedStyle {
+  readonly userSelect: string;
+  readonly webkitUserSelect?: string;
 }
 
-const stores = new WeakMap<Document, HighlightStore>();
+export interface SelectableView {
+  getComputedStyle(el: SelectableElement): SelectableComputedStyle;
+}
 
-function storeOf(doc: Document): HighlightStore {
-  const existing = stores.get(doc);
+export interface SelectableNode {
+  readonly nodeType: number;
+  readonly parentElement: SelectableElement | null;
+  readonly isConnected: boolean;
+  readonly ownerDocument: { readonly defaultView: SelectableView | null } | null;
+}
+
+export interface SelectableText extends SelectableNode {
+  readonly length: number;
+}
+
+export interface SelectableElement extends SelectableNode {
+  readonly tagName: string;
+  matches(selector: string): boolean;
+  closest(selector: string): SelectableElement | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
+export interface SelectableRange {
+  readonly collapsed: boolean;
+  readonly startContainer: SelectableNode;
+  readonly startOffset: number;
+  readonly endContainer: SelectableNode;
+  readonly endOffset: number;
+  readonly commonAncestorContainer: SelectableNode;
+  setStart(node: SelectableNode, offset: number): void;
+  setEnd(node: SelectableNode, offset: number): void;
+  intersectsNode(node: SelectableNode): boolean;
+  comparePoint(node: SelectableNode, offset: number): number;
+}
+
+export interface SelectableSelection<R extends SelectableRange = SelectableRange> {
+  readonly rangeCount: number;
+  readonly isCollapsed: boolean;
+  readonly anchorNode: SelectableNode | null;
+  readonly focusNode: SelectableNode | null;
+  getRangeAt(index: number): R;
+}
+
+export interface SelectableDocument<R extends SelectableRange = SelectableRange> {
+  readonly documentElement: SelectableElement;
+  readonly defaultView: SelectableView | null;
+  createRange(): R;
+  createTreeWalker(
+    root: SelectableNode,
+    whatToShow: number,
+    filter: { acceptNode(node: SelectableNode): number },
+  ): { nextNode(): SelectableNode | null };
+  addEventListener(type: 'selectionchange', listener: () => void): void;
+  removeEventListener(type: 'selectionchange', listener: () => void): void;
+  getSelection(): SelectableSelection<R> | null;
+}
+
+export interface HighlightBag<R extends SelectableRange = SelectableRange> {
+  clear(): void;
+  add(range: R): unknown;
+}
+
+export interface HighlightRegistryLike<R extends SelectableRange = SelectableRange> {
+  get(key: string): HighlightBag<R> | undefined;
+  set(key: string, value: HighlightBag<R>): unknown;
+}
+
+export interface HighlightDriver<R extends SelectableRange> {
+  readonly highlights: HighlightRegistryLike<R> | null;
+  createHighlight(): HighlightBag<R>;
+}
+
+interface HighlightStore<R extends SelectableRange> {
+  live: R[];
+  pinned: Map<symbol, R[]>;
+}
+
+const domStores = new WeakMap<SelectableDocument<Range>, HighlightStore<Range>>();
+
+const domHighlightDriver: HighlightDriver<Range> = {
+  get highlights() {
+    if (typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight === 'undefined') {
+      return null;
+    }
+    return CSS.highlights;
+  },
+  createHighlight() {
+    return new Highlight();
+  },
+};
+
+function domStoreOf(doc: SelectableDocument<Range>): HighlightStore<Range> {
+  const existing = domStores.get(doc);
   if (existing !== undefined) return existing;
-  const created: HighlightStore = { live: [], pinned: new Map() };
-  stores.set(doc, created);
+  const created: HighlightStore<Range> = { live: [], pinned: new Map() };
+  domStores.set(doc, created);
   return created;
 }
 
-function elementOf(node: Node | null): Element | null {
-  if (node === null) return null;
-  return node.nodeType === 1 ? (node as Element) : node.parentElement;
+function isElementNode(node: SelectableNode | null): node is SelectableElement {
+  return node !== null && node.nodeType === 1 && 'tagName' in node;
 }
 
-function isNativeSelectionTarget(node: Node | null): boolean {
+function isTextNode(node: SelectableNode | null): node is SelectableText {
+  return node !== null && node.nodeType === 3 && 'length' in node;
+}
+
+function elementOf(node: SelectableNode | null): SelectableElement | null {
+  if (node === null) return null;
+  return isElementNode(node) ? node : node.parentElement;
+}
+
+function isNativeSelectionTarget(node: SelectableNode | null): boolean {
   const el = elementOf(node);
   return el !== null && el.closest(NATIVE_SELECTION_SELECTOR) !== null;
 }
 
-function isSelectableElement(el: Element | null, cache: Map<Element, boolean>): boolean {
+function isSelectableElement(
+  el: SelectableElement | null,
+  cache: Map<SelectableElement, boolean>,
+): boolean {
   if (el === null) return true;
   const cached = cache.get(el);
   if (cached !== undefined) return cached;
-  const view = el.ownerDocument.defaultView;
+  const view = el.ownerDocument?.defaultView ?? null;
   if (view === null) return true;
-  const style = view.getComputedStyle(el) as CSSStyleDeclaration & { webkitUserSelect?: string };
+  const style = view.getComputedStyle(el);
   const direct = style.userSelect;
   const webkit = style.webkitUserSelect;
   let selectable: boolean;
@@ -51,20 +152,26 @@ function isSelectableElement(el: Element | null, cache: Map<Element, boolean>): 
   return selectable;
 }
 
-function cloneSubRange(doc: Document, text: Text, start: number, end: number): Range {
+function cloneSubRange<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  text: SelectableText,
+  start: number,
+  end: number,
+): R {
   const range = doc.createRange();
   range.setStart(text, start);
   range.setEnd(text, end);
   return range;
 }
 
-export function selectableRangesFrom(range: Range): Range[] {
+function resolveSelectableRanges<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  range: R,
+): R[] {
   if (range.collapsed) return [];
   if (!range.startContainer.isConnected || !range.endContainer.isConnected) return [];
-  const doc = range.startContainer.ownerDocument;
-  if (doc === null) return [];
   const { startContainer, startOffset, endContainer, endOffset } = range;
-  if (startContainer === endContainer && startContainer.nodeType === 3) {
+  if (startContainer === endContainer && isTextNode(startContainer)) {
     if (
       startOffset >= endOffset ||
       isNativeSelectionTarget(startContainer) ||
@@ -72,20 +179,19 @@ export function selectableRangesFrom(range: Range): Range[] {
     ) {
       return [];
     }
-    return [cloneSubRange(doc, startContainer as Text, startOffset, endOffset)];
+    return [cloneSubRange(doc, startContainer, startOffset, endOffset)];
   }
   const root = range.commonAncestorContainer;
   if (root.nodeType === 3) return [];
-  const cache = new Map<Element, boolean>();
-  const out: Range[] = [];
+  const cache = new Map<SelectableElement, boolean>();
+  const out: R[] = [];
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
-      if (node.nodeType === 1) {
-        const el = node as Element;
+      if (isElementNode(node)) {
         if (
-          SKIP_SUBTREE_TAGS.has(el.tagName) ||
-          el.matches(NATIVE_SELECTION_SELECTOR) ||
-          !range.intersectsNode(el)
+          SKIP_SUBTREE_TAGS.has(node.tagName) ||
+          node.matches(NATIVE_SELECTION_SELECTOR) ||
+          !range.intersectsNode(node)
         ) {
           return NodeFilter.FILTER_REJECT;
         }
@@ -95,52 +201,54 @@ export function selectableRangesFrom(range: Range): Range[] {
     },
   });
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    const text = node as Text;
-    if (text.length === 0) continue;
+    if (!isTextNode(node)) continue;
+    if (node.length === 0) continue;
     let start = 0;
-    let end = text.length;
-    if (text === startContainer) {
+    let end = node.length;
+    if (node === startContainer) {
       start = startOffset;
-    } else if (range.comparePoint(text, text.length) < 0) {
+    } else if (range.comparePoint(node, node.length) < 0) {
       continue;
     }
-    if (text === endContainer) {
+    if (node === endContainer) {
       end = endOffset;
-    } else if (range.comparePoint(text, 0) > 0) {
+    } else if (range.comparePoint(node, 0) > 0) {
       break;
     }
     if (start >= end) continue;
-    if (isNativeSelectionTarget(text)) continue;
-    if (!isSelectableElement(text.parentElement, cache)) continue;
-    out.push(cloneSubRange(doc, text, start, end));
+    if (isNativeSelectionTarget(node)) continue;
+    if (!isSelectableElement(node.parentElement, cache)) continue;
+    out.push(cloneSubRange(doc, node, start, end));
   }
   return out;
 }
 
-function supportsCustomHighlights(doc: Document): boolean {
-  return (
-    typeof CSS !== 'undefined' &&
-    'highlights' in CSS &&
-    typeof Highlight !== 'undefined' &&
-    doc.defaultView !== null
-  );
+export function selectableRangesFrom(range: Range): Range[] {
+  const doc = range.startContainer.ownerDocument;
+  if (doc === null) return [];
+  return resolveSelectableRanges(doc, range);
 }
 
-function ensureQuoteHighlight(): Highlight | null {
-  if (typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight === 'undefined') {
-    return null;
+export function selectableRangesIn<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  range: R,
+): R[] {
+  return resolveSelectableRanges(doc, range);
+}
+
+function syncHighlight<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  store: HighlightStore<R>,
+  driver: HighlightDriver<R>,
+): void {
+  if (doc.defaultView === null) return;
+  const registry = driver.highlights;
+  if (registry === null) return;
+  let highlight = registry.get(QUOTE_MARK_HIGHLIGHT);
+  if (highlight === undefined) {
+    highlight = driver.createHighlight();
+    registry.set(QUOTE_MARK_HIGHLIGHT, highlight);
   }
-  const existing = CSS.highlights.get(QUOTE_MARK_HIGHLIGHT);
-  if (existing !== undefined) return existing;
-  const created = new Highlight();
-  CSS.highlights.set(QUOTE_MARK_HIGHLIGHT, created);
-  return created;
-}
-
-function syncHighlight(doc: Document, store: HighlightStore): void {
-  if (!supportsCustomHighlights(doc)) return;
-  const highlight = ensureQuoteHighlight();
-  if (highlight === null) return;
   highlight.clear();
   for (const group of store.pinned.values()) {
     for (const range of group) {
@@ -156,33 +264,15 @@ function syncHighlight(doc: Document, store: HighlightStore): void {
   }
 }
 
-export function setPinnedHighlightRanges(
-  doc: Document,
-  key: symbol,
-  ranges: readonly Range[],
+function updateLiveSelection<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  store: HighlightStore<R>,
+  driver: HighlightDriver<R>,
 ): void {
-  const store = storeOf(doc);
-  const resolved = ranges.flatMap(selectableRangesFrom);
-  if (resolved.length === 0) {
-    store.pinned.delete(key);
-  } else {
-    store.pinned.set(key, resolved);
-  }
-  syncHighlight(doc, store);
-}
-
-export function clearPinnedHighlightRanges(doc: Document, key: symbol): void {
-  const store = storeOf(doc);
-  store.pinned.delete(key);
-  syncHighlight(doc, store);
-}
-
-export function syncLiveSelectionHighlight(doc: Document): void {
-  const store = storeOf(doc);
   const selection = doc.getSelection();
   if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
     store.live = [];
-    syncHighlight(doc, store);
+    syncHighlight(doc, store, driver);
     return;
   }
   if (
@@ -190,28 +280,71 @@ export function syncLiveSelectionHighlight(doc: Document): void {
     isNativeSelectionTarget(selection.focusNode)
   ) {
     store.live = [];
-    syncHighlight(doc, store);
+    syncHighlight(doc, store, driver);
     return;
   }
-  const next: Range[] = [];
+  const next: R[] = [];
   for (let i = 0; i < selection.rangeCount; i += 1) {
-    next.push(...selectableRangesFrom(selection.getRangeAt(i)));
+    next.push(...resolveSelectableRanges(doc, selection.getRangeAt(i)));
   }
   store.live = next;
-  syncHighlight(doc, store);
+  syncHighlight(doc, store, driver);
+}
+
+export function createSelectionHighlightController<R extends SelectableRange>(
+  doc: SelectableDocument<R>,
+  driver: HighlightDriver<R>,
+  store: HighlightStore<R> = { live: [], pinned: new Map() },
+) {
+  return {
+    setPinned(key: symbol, ranges: readonly R[]) {
+      const resolved = ranges.flatMap((range) => resolveSelectableRanges(doc, range));
+      if (resolved.length === 0) {
+        store.pinned.delete(key);
+      } else {
+        store.pinned.set(key, resolved);
+      }
+      syncHighlight(doc, store, driver);
+    },
+    clearPinned(key: symbol) {
+      store.pinned.delete(key);
+      syncHighlight(doc, store, driver);
+    },
+    track() {
+      if (doc.defaultView === null || driver.highlights === null) return () => {};
+      doc.documentElement.setAttribute(SELECTION_HIGHLIGHT_ATTR, '');
+      const onSelectionChange = () => updateLiveSelection(doc, store, driver);
+      doc.addEventListener('selectionchange', onSelectionChange);
+      updateLiveSelection(doc, store, driver);
+      return () => {
+        doc.removeEventListener('selectionchange', onSelectionChange);
+        store.live = [];
+        syncHighlight(doc, store, driver);
+        doc.documentElement.removeAttribute(SELECTION_HIGHLIGHT_ATTR);
+      };
+    },
+  };
+}
+
+export function setPinnedHighlightRanges(
+  doc: Document,
+  key: symbol,
+  ranges: readonly Range[],
+): void {
+  createSelectionHighlightController(doc, domHighlightDriver, domStoreOf(doc)).setPinned(
+    key,
+    ranges,
+  );
+}
+
+export function clearPinnedHighlightRanges(doc: Document, key: symbol): void {
+  createSelectionHighlightController(doc, domHighlightDriver, domStoreOf(doc)).clearPinned(key);
+}
+
+export function syncLiveSelectionHighlight(doc: Document): void {
+  updateLiveSelection(doc, domStoreOf(doc), domHighlightDriver);
 }
 
 export function trackSelectionHighlight(doc: Document = document): () => void {
-  if (!supportsCustomHighlights(doc)) return () => {};
-  doc.documentElement.setAttribute(SELECTION_HIGHLIGHT_ATTR, '');
-  const onSelectionChange = () => syncLiveSelectionHighlight(doc);
-  doc.addEventListener('selectionchange', onSelectionChange);
-  syncLiveSelectionHighlight(doc);
-  return () => {
-    doc.removeEventListener('selectionchange', onSelectionChange);
-    const store = storeOf(doc);
-    store.live = [];
-    syncHighlight(doc, store);
-    doc.documentElement.removeAttribute(SELECTION_HIGHLIGHT_ATTR);
-  };
+  return createSelectionHighlightController(doc, domHighlightDriver, domStoreOf(doc)).track();
 }
