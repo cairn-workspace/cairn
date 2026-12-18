@@ -41,6 +41,9 @@ import {
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS: readonly number[] = [
+  15_000, 60_000, 300_000, 900_000,
+];
 const PROBE_SPAWN_WINDOW_MS = 3_600_000;
 const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
 const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
@@ -69,10 +72,25 @@ export interface OarPresenceCapabilitiesOptions {
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly runtimesProbeTimeoutMs?: number;
+  readonly incompleteProbeRetryDelaysMs?: readonly number[];
   readonly onRuntimesUpdate?: () => void;
   readonly now?: () => number;
   readonly signal?: AbortSignal;
   readonly log?: (line: string) => void;
+}
+
+export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
+  if (value.antigravity?.installed === true && value.antigravity.authenticated === undefined) {
+    return true;
+  }
+  if (value.devin?.installed === true && value.devin.models === undefined) return true;
+  return (value.runtimes ?? []).some(
+    (entry) =>
+      entry.installState === 'failed' ||
+      (entry.installState === 'available' &&
+        (entry.authState === 'unknown' ||
+          (entry.authState === 'logged_in' && entry.models === undefined))),
+  );
 }
 
 export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
@@ -596,6 +614,10 @@ export function createOarPresenceCapabilitiesCollector(
   let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined;
   let runtimesInFlight: Promise<void> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let incompleteRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let incompleteRetryAttempt = 0;
+  const incompleteRetryDelaysMs =
+    options.incompleteProbeRetryDelaysMs ?? DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS;
   const probeSpawnTimestamps: number[] = [];
 
   const recordSpawn = (): void => {
@@ -627,6 +649,7 @@ export function createOarPresenceCapabilitiesCollector(
       'abort',
       () => {
         clearRefreshTimer();
+        if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
         cleanupStaleOverlayDirs();
       },
       { once: true },
@@ -701,6 +724,28 @@ export function createOarPresenceCapabilitiesCollector(
     refreshTimer.unref?.();
   };
 
+  const scheduleIncompleteRetry = async (): Promise<void> => {
+    await runtimesInFlight;
+    if (signal?.aborted || cached === undefined) return;
+    const latest: OarPresenceCapabilities = {
+      ...cached.value,
+      ...(cachedRuntimes !== undefined ? { runtimes: cachedRuntimes } : {}),
+    };
+    if (!presenceProbeIncomplete(latest)) {
+      incompleteRetryAttempt = 0;
+      return;
+    }
+    const delayMs = incompleteRetryDelaysMs[incompleteRetryAttempt];
+    if (delayMs === undefined) return;
+    incompleteRetryAttempt += 1;
+    if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
+    incompleteRetryTimer = setTimeout(() => {
+      incompleteRetryTimer = undefined;
+      if (!signal?.aborted) void startProbe(true);
+    }, delayMs);
+    incompleteRetryTimer.unref?.();
+  };
+
   const nextExpiresAt = (): number =>
     hasFiniteTtl ? now() + cacheTtlMs : Number.POSITIVE_INFINITY;
 
@@ -722,6 +767,7 @@ export function createOarPresenceCapabilitiesCollector(
     inFlight = probe.finally(() => {
       inFlight = undefined;
       scheduleRefresh();
+      void scheduleIncompleteRetry();
     });
     return inFlight;
   };

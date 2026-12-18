@@ -146,6 +146,7 @@ export function listClaudeCodeSources(
   return (machines ?? listActiveTeamMachines(db, teamId)).flatMap((row) => {
     const report = row.claudeCodeReport;
     if (report === null) return [];
+    if (row.capabilities?.runtimes?.some((entry) => entry.runtime === 'claude') === true) return [];
     return [
       {
         runtime: 'claude-code' as const,
@@ -332,7 +333,9 @@ export function listCatalogOarHarnessSources(
       const entry = byId.get(harness.id);
       if (entry === undefined) continue;
       if (entry.installState !== 'available' && (entry.models?.length ?? 0) === 0) continue;
-      const models: ModelSourceModel[] = (entry.models ?? []).map((m) => ({
+      const reportedModels =
+        harness.id === 'claude' ? canonicalClaudeModels(entry.models ?? []) : (entry.models ?? []);
+      const models: ModelSourceModel[] = reportedModels.map((m) => ({
         id: m.id,
         name: m.name !== '' ? m.name : m.id,
         liveness: getModelLiveness(teamId, harness.id, m.id),
