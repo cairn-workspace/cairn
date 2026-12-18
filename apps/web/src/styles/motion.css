@@ -148,23 +148,30 @@
   }
 }
 
+.nav-edge-fade-scope {
+  timeline-scope: --nav-edge-scroll;
+}
+
+.nav-edge-fade-source {
+  scroll-timeline: --nav-edge-scroll y;
+}
+
 .nav-edge-fade {
   --edge-bg: var(--scroll-fade-bg, var(--sidebar-surface));
   --edge-size: var(--scroll-fade-size, 28px);
-  position: sticky;
+  position: absolute;
+  inset-inline: 0;
   z-index: 1;
-  flex: none;
   height: var(--edge-size);
   pointer-events: none;
   opacity: 0;
-  animation-timeline: scroll(nearest y);
+  animation-timeline: --nav-edge-scroll;
   animation-fill-mode: both;
   animation-timing-function: linear;
 }
 
 .nav-edge-fade-top {
   top: 0;
-  margin-bottom: calc(var(--edge-size) * -1);
   background-image: linear-gradient(
     to bottom,
     var(--edge-bg),
@@ -181,7 +188,6 @@
 
 .nav-edge-fade-bottom {
   bottom: 0;
-  margin-top: calc(var(--edge-size) * -1);
   background-image: linear-gradient(
     to top,
     var(--edge-bg),
