@@ -144,6 +144,7 @@ function LightboxBody({
   const press = useRef<{ x: number; y: number } | null>(null);
   const swipe = useRef<SwipeState | null>(null);
   const activeTouches = useRef(new Set<number>());
+  const probeSeqRef = useRef(0);
 
   if (trackedItemKey !== itemKey) {
     setTrackedItemKey(itemKey);
@@ -156,6 +157,7 @@ function LightboxBody({
     setSnapping(false);
     press.current = null;
     swipe.current = null;
+    probeSeqRef.current += 1;
   }
 
   // The controls step aside only while there is a picture to look at.
@@ -198,10 +200,20 @@ function LightboxBody({
     }
   }, [gallery.index, count]);
 
+  useEffect(() => {
+    return () => {
+      probeSeqRef.current += 1;
+    };
+  }, []);
+
   const failed = () => {
+    const seq = ++probeSeqRef.current;
     setReady(false);
     setProblem('checking');
-    void mediaFileProblem(src).then(setProblem);
+    void mediaFileProblem(src).then((nextProblem) => {
+      if (probeSeqRef.current !== seq) return;
+      setProblem(nextProblem);
+    });
   };
   const download = () => downloadFile(downloadHref, downloadName);
   // A press that starts and ends on the bare scrim, not on the media, the name or a control, and does not drag
@@ -369,6 +381,7 @@ function LightboxBody({
       : noticeAction(problem, {
           onDownload: download,
           onRetry: () => {
+            probeSeqRef.current += 1;
             setProblem(null);
             setAttempt((n) => n + 1);
           },
