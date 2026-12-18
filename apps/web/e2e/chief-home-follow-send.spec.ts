@@ -10,8 +10,11 @@ const historyOf = (total: number): Row[] =>
     createdAt: 1_000 + i,
   }));
 
+const newestPages: { lastId: string | undefined; delivered: boolean }[] = [];
+
 async function mockSlowSend(page: Page, total = 250): Promise<Row[]> {
   const history = historyOf(total);
+  newestPages.length = 0;
   let running = false;
   await mockLive(page, { threads: [THREAD], messages: [] }, (path, route, json) => {
     if (path === '/api/teams/t1/chief/threads' && route.request().method() === 'GET')
@@ -43,9 +46,13 @@ async function mockSlowSend(page: Page, total = 250): Promise<Row[]> {
     const before = new URL(route.request().url()).searchParams.get('before');
     const end = before === null ? history.length : history.findIndex((row) => row.id === before);
     const start = Math.max(0, end - 100);
+    const served = { lastId: history[end - 1]?.id, delivered: false };
+    if (before === null) newestPages.push(served);
     return json({
       messages: history.slice(start, end),
       nextCursor: start > 0 ? (history[start]?.id ?? null) : null,
+    }).then(() => {
+      served.delivered = true;
     });
   });
   return history;
@@ -123,6 +130,16 @@ test('messages show their actions on hover, including the newest reply', async (
 
 const gapToBottom = (page: Page) =>
   viewport(page).evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
+const readerTopRow = (page: Page) =>
+  viewport(page).evaluate((body) => {
+    const top = body.getBoundingClientRect().top;
+    const first = [...body.querySelectorAll<HTMLElement>('[data-message-id]')].find(
+      (row) => row.getBoundingClientRect().bottom > top,
+    );
+    return first === undefined
+      ? null
+      : { id: first.dataset.messageId, offset: Math.round(first.getBoundingClientRect().top - top) };
+  });
 const heightSettled = (page: Page) =>
   viewport(page).evaluate(
     (node) =>
@@ -264,12 +281,19 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
   await landReply(page, history, paragraph(0));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
+  const race: Row = {
+    id: `reply-${history.length}`,
+    role: 'assistant',
+    content: paragraph(1),
+    createdAt: 10_000 + history.length,
+  };
+  history.push(race);
   await viewport(page).evaluate(
     (node, [u, message]) => {
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
       window.__es.find((es) => es.url.includes(u))?.emit({ type: 'message', message });
     },
-    [streamUrl, { id: 'reply-race', role: 'assistant', content: paragraph(1), createdAt: 20_000 }] as const,
+    [streamUrl, race] as const,
   );
   await expect(row(page, paragraph(1).trim())).toBeVisible();
   await heightSettled(page);
@@ -280,7 +304,14 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
   await heightSettled(page);
   const parked = await gapToBottom(page);
+  const reading = await readerTopRow(page);
+  const lastId = `reply-${history.length + 2}`;
   for (let n = 2; n < 5; n++) await landReply(page, history, paragraph(n));
+  await expect
+    .poll(() => newestPages.some((served) => served.lastId === lastId && served.delivered))
+    .toBe(true);
+  await heightSettled(page);
+  await expect.poll(() => readerTopRow(page)).toEqual(reading);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
   await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
 });

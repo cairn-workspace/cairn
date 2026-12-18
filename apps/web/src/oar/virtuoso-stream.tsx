@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -202,6 +203,22 @@ const TOP_LOAD_EDGE = 200;
 const DEFAULT_ITEM_HEIGHT = 64;
 const VIRTUALIZE_MIN_ROWS = 21;
 
+interface CommittedStreamLayout {
+  cacheKey: string;
+  keys: readonly (string | number)[];
+  firstItemIndex: number;
+  followOutput: boolean;
+  layoutVersion: number;
+}
+
+interface PendingAnchor {
+  index: string;
+  beforeTop: number;
+  until: number;
+  shifted: boolean;
+  appendOnly: boolean;
+}
+
 interface ListContext {
   listTestId?: string | undefined;
   listClassName?: string | undefined;
@@ -329,17 +346,21 @@ const virtuosoComponents: Components<unknown, ListContext> = {
   Scroller: VirtuosoScroller,
 };
 
-export function computePrependedCount(
+export function computeHeadShift(
   prevKeys: readonly (string | number)[],
   nextKeys: readonly (string | number)[],
 ): number {
-  if (prevKeys.length === 0 || nextKeys.length <= prevKeys.length) return 0;
-  const firstPrev = prevKeys[0];
-  if (firstPrev === undefined) return 0;
-  const shiftedIndex = nextKeys.indexOf(firstPrev);
-  if (shiftedIndex <= 0) return 0;
-  if (prevKeys.length > 1 && nextKeys[shiftedIndex + 1] !== prevKeys[1]) return 0;
-  return shiftedIndex;
+  const prevIndex = new Map(prevKeys.map((key, index) => [key, index]));
+  for (const [at, key] of nextKeys.entries()) {
+    const from = prevIndex.get(key);
+    if (from === undefined) continue;
+    const following = nextKeys[at + 1];
+    if (following !== undefined && from + 1 < prevKeys.length && prevKeys[from + 1] !== following) {
+      return 0;
+    }
+    return at - from;
+  }
+  return 0;
 }
 
 export function resolveInitialTopMostIndex(input: {
@@ -374,36 +395,35 @@ export function VirtuosoStream({
   renderRow,
 }: VirtuosoStreamProps) {
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
-  const firstItemIndexRef = useRef(BASE_FIRST_ITEM_INDEX);
-  const prevCacheKeyRef = useRef(cacheKey);
-  const prevKeysRef = useRef<readonly (string | number)[]>(keys);
+  const committedLayoutRef = useRef<CommittedStreamLayout>({
+    cacheKey,
+    keys,
+    firstItemIndex: BASE_FIRST_ITEM_INDEX,
+    followOutput,
+    layoutVersion: 0,
+  });
+  const readerGesturesRef = useRef(0);
   const pinBottomRef = useRef(initialScroll === 'bottom' && focusIndex === null);
   const settledRef = useRef(false);
-  const prevFollowOutputRef = useRef(followOutput);
   const justPinnedRef = useRef(false);
   const userLeftBottomRef = useRef(false);
   const imperativeScrollToUntilRef = useRef(0);
   const focusIndexRef = useRef(focusIndex);
   focusIndexRef.current = focusIndex;
+  const rowCountRef = useRef(keys.length);
+  rowCountRef.current = keys.length;
   const lastScrollTopRef = useRef<number | null>(null);
   const lastScrollHeightRef = useRef(0);
   const minObservedScrollHeightRef = useRef(0);
   const pendingHeightBounceSnapRef = useRef(false);
   const allowScrollerShrinkRef = useRef(false);
   const lastCommitSyncedHeightRef = useRef<number | null>(null);
-  const keysLayoutVersionRef = useRef(0);
   const snapFrameRef = useRef(0);
   const sawInitialScrollRef = useRef(false);
   const wheelUpGuardRef = useRef(createWheelUpYankGuard());
   const [initialJumpDone, setInitialJumpDone] = useState(false);
   const listElementRef = useRef<HTMLDivElement | null>(null);
-  const pendingAnchorRef = useRef<{
-    index: string;
-    beforeTop: number;
-    until: number;
-    shifted: boolean;
-    appendOnly: boolean;
-  } | null>(null);
+  const pendingAnchorRef = useRef<PendingAnchor | null>(null);
   const virtualizedLatchRef = useRef<{ cacheKey: string; virtualized: boolean | null }>({
     cacheKey,
     virtualized: keys.length > 0 ? keys.length >= VIRTUALIZE_MIN_ROWS : null,
@@ -418,89 +438,103 @@ export function VirtuosoStream({
   }
   const useVirtualized = virtualizedLatchRef.current.virtualized === true;
 
-  const captureVisibleAnchor = (untilMs: number, appendOnly: boolean) => {
-    if (pendingAnchorRef.current !== null && Date.now() <= pendingAnchorRef.current.until) {
-      pendingAnchorRef.current.until = Date.now() + untilMs;
-      if (!appendOnly) pendingAnchorRef.current.appendOnly = false;
-      return;
-    }
-    if (scrollParent === null || listElementRef.current === null) return;
+  const anchorIsLive = () =>
+    pendingAnchorRef.current !== null && Date.now() <= pendingAnchorRef.current.until;
+
+  const measureVisibleAnchor = (): { index: string; beforeTop: number } | null => {
+    if (scrollParent === null || listElementRef.current === null) return null;
     const vpRect = scrollParent.getBoundingClientRect();
-    const vpTop = vpRect.top;
-    const vpBottom = vpRect.bottom;
     const rows = listElementRef.current.querySelectorAll<HTMLElement>('[data-item-index]');
     for (const row of rows) {
       const rect = row.getBoundingClientRect();
-      if (rect.bottom > vpTop + 4 && rect.top <= vpBottom) {
-        const idx = row.getAttribute('data-item-index');
-        if (idx !== null) {
-          pendingAnchorRef.current = {
-            index: idx,
-            beforeTop: rect.top - vpTop,
-            until: Date.now() + untilMs,
-            shifted: false,
-            appendOnly,
-          };
-        }
-        break;
+      if (rect.bottom > vpRect.top + 4 && rect.top <= vpRect.bottom) {
+        const index = row.getAttribute('data-item-index');
+        return index === null ? null : { index, beforeTop: rect.top - vpRect.top };
       }
     }
+    return null;
   };
 
-  if (prevCacheKeyRef.current !== cacheKey) {
-    prevCacheKeyRef.current = cacheKey;
-    firstItemIndexRef.current = BASE_FIRST_ITEM_INDEX;
-    pinBottomRef.current = initialScroll === 'bottom' && focusIndex === null;
-    settledRef.current = false;
-    pendingAnchorRef.current = null;
-    justPinnedRef.current = false;
-    userLeftBottomRef.current = false;
-    imperativeScrollToUntilRef.current = 0;
-    lastScrollTopRef.current = null;
-    lastScrollHeightRef.current = 0;
-    minObservedScrollHeightRef.current = 0;
-    pendingHeightBounceSnapRef.current = false;
-    allowScrollerShrinkRef.current = false;
-    lastCommitSyncedHeightRef.current = null;
-    sawInitialScrollRef.current = false;
-    keysLayoutVersionRef.current += 1;
-  } else if (!areKeysEqual(prevKeysRef.current, keys)) {
-    const prepended = computePrependedCount(prevKeysRef.current, keys);
-    if (prepended > 0) {
-      if (!pinBottomRef.current) {
-        captureVisibleAnchor(1500, false);
+  const committed = committedLayoutRef.current;
+  const cacheChanged = committed.cacheKey !== cacheKey;
+  const keysChanged = !cacheChanged && !areKeysEqual(committed.keys, keys);
+  const headShift = keysChanged ? computeHeadShift(committed.keys, keys) : 0;
+  const droppedUnderFollow = headShift < 0 && pinBottomRef.current;
+  const firstItemIndex =
+    cacheChanged || keys.length === 0
+      ? BASE_FIRST_ITEM_INDEX
+      : Math.max(0, committed.firstItemIndex - (droppedUnderFollow ? 0 : headShift));
+  const layoutVersion = committed.layoutVersion + (cacheChanged || keysChanged ? 1 : 0);
+  const anchorHold =
+    keysChanged && !pinBottomRef.current
+      ? headShift > 0
+        ? { untilMs: 1500, appendOnly: false }
+        : keys.length > 0 && settledRef.current
+          ? { untilMs: 600, appendOnly: true }
+          : null
+      : null;
+  const anchorProposal =
+    anchorHold === null
+      ? null
+      : {
+          ...anchorHold,
+          measured: anchorIsLive() ? null : measureVisibleAnchor(),
+          gestures: readerGesturesRef.current,
+        };
+
+  // Insertion effects run after the commit's DOM writes but before the list's ref callbacks and layout effects, which read these refs.
+  useInsertionEffect(() => {
+    const previous = committedLayoutRef.current;
+    if (previous.cacheKey !== cacheKey) {
+      pinBottomRef.current = initialScroll === 'bottom' && focusIndex === null;
+      settledRef.current = false;
+      pendingAnchorRef.current = null;
+      justPinnedRef.current = false;
+      userLeftBottomRef.current = false;
+      imperativeScrollToUntilRef.current = 0;
+      lastScrollTopRef.current = null;
+      lastScrollHeightRef.current = 0;
+      minObservedScrollHeightRef.current = 0;
+      pendingHeightBounceSnapRef.current = false;
+      allowScrollerShrinkRef.current = false;
+      lastCommitSyncedHeightRef.current = null;
+      sawInitialScrollRef.current = false;
+    } else if (!areKeysEqual(previous.keys, keys)) {
+      if (anchorProposal !== null && anchorProposal.gestures === readerGesturesRef.current) {
+        const live = pendingAnchorRef.current;
+        if (live !== null && Date.now() <= live.until) {
+          live.until = Date.now() + anchorProposal.untilMs;
+          if (!anchorProposal.appendOnly) live.appendOnly = false;
+        } else if (anchorProposal.measured !== null) {
+          pendingAnchorRef.current = {
+            ...anchorProposal.measured,
+            until: Date.now() + anchorProposal.untilMs,
+            shifted: false,
+            appendOnly: anchorProposal.appendOnly,
+          };
+        }
       }
-      firstItemIndexRef.current = Math.max(0, firstItemIndexRef.current - prepended);
-    } else if (keys.length === 0) {
-      firstItemIndexRef.current = BASE_FIRST_ITEM_INDEX;
-    } else if (!pinBottomRef.current && settledRef.current) {
-      captureVisibleAnchor(600, true);
+      allowScrollerShrinkRef.current = keys.length < previous.keys.length;
     }
-    allowScrollerShrinkRef.current = keys.length < prevKeysRef.current.length;
-    keysLayoutVersionRef.current += 1;
-  }
-  prevKeysRef.current = keys;
-
-  if (focusIndex !== null) {
-    pinBottomRef.current = false;
-    justPinnedRef.current = false;
-  } else if (
-    prevFollowOutputRef.current &&
-    !followOutput &&
-    settledRef.current &&
-    snapFrameRef.current === 0
-  ) {
-    pinBottomRef.current = false;
-    justPinnedRef.current = false;
-  } else if (!prevFollowOutputRef.current && followOutput && initialScroll === 'bottom') {
-    pinBottomRef.current = true;
-    justPinnedRef.current = true;
-    userLeftBottomRef.current = false;
-    wheelUpGuardRef.current.clear();
-  }
-  prevFollowOutputRef.current = followOutput;
-
-  const firstItemIndex = firstItemIndexRef.current;
+    if (focusIndex !== null) {
+      pinBottomRef.current = false;
+      justPinnedRef.current = false;
+    } else if (
+      previous.followOutput &&
+      !followOutput &&
+      settledRef.current &&
+      snapFrameRef.current === 0
+    ) {
+      pinBottomRef.current = false;
+      justPinnedRef.current = false;
+    } else if (!previous.followOutput && followOutput && initialScroll === 'bottom') {
+      pinBottomRef.current = true;
+      justPinnedRef.current = true;
+      userLeftBottomRef.current = false;
+      wheelUpGuardRef.current.clear();
+    }
+    committedLayoutRef.current = { cacheKey, keys, firstItemIndex, followOutput, layoutVersion };
+  });
 
   const snapControllerRef = useRef(createBottomSnapController());
   const programmaticScrollRef = useRef(false);
@@ -837,6 +871,7 @@ export function VirtuosoStream({
     const readPinned = () => pinBottomRef.current;
     virtuosoPinnedScrollers.set(scrollParent, readPinned);
     const onWheel = (event: WheelEvent) => {
+      readerGesturesRef.current += 1;
       pendingAnchorRef.current = null;
       lastScrollTopRef.current = scrollParent.scrollTop;
       if (event.deltaY < 0) {
@@ -850,6 +885,7 @@ export function VirtuosoStream({
       }
     };
     const onTouchMove = () => {
+      readerGesturesRef.current += 1;
       pendingAnchorRef.current = null;
       pinBottomRef.current = false;
       userLeftBottomRef.current = true;
@@ -1017,7 +1053,7 @@ export function VirtuosoStream({
     handleRef,
     () => ({
       scrollToIndex: (index, options) => {
-        if (index < 0 || index >= prevKeysRef.current.length) return;
+        if (index < 0 || index >= committedLayoutRef.current.keys.length) return;
         pendingAnchorRef.current = null;
         imperativeScrollToUntilRef.current = Date.now() + 1500;
         userLeftBottomRef.current = false;
@@ -1072,12 +1108,11 @@ export function VirtuosoStream({
         virtualized: useVirtualized,
         initialScroll,
         focusIndex,
-        rowCount: prevKeysRef.current.length,
+        rowCount: rowCountRef.current,
       }),
     [cacheKey, focusIndex, initialScroll, useVirtualized],
   );
 
-  const layoutVersion = keysLayoutVersionRef.current;
   const context = useMemo<ListContext>(
     () => ({
       listTestId,
