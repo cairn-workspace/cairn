@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { mutationFailureReasons } from './mutation-gate.mjs';
 
 function runJsonGate(scriptPath, args, cwd) {
   const res = spawnSync(process.execPath, [scriptPath, ...args, '--json'], {
@@ -127,6 +128,11 @@ export function runS175GatesCli(
     logger.log(
       `[s175-gates] ${summary.ok ? 'PASS' : 'FAIL'} featureInventory=${summary.gates.featureInventory.ok ? 'PASS' : 'FAIL'} sim=${summary.gates.sim.ok ? 'PASS' : 'FAIL'} mutation=${summary.gates.mutation.ok ? 'PASS' : 'FAIL'} (score=${summary.mutationScore ?? 'n/a'}%)`,
     );
+    if (!summary.gates.mutation.ok) {
+      for (const reason of mutationFailureReasons(summary.gates.mutation.result)) {
+        logger.log(`[s175-gates] mutation: ${reason}`);
+      }
+    }
   }
   return summary.ok ? 0 : 1;
 }
