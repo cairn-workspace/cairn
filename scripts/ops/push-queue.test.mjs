@@ -52,6 +52,7 @@ import {
   unownedCommits,
 } from './push-queue.mjs';
 import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
+import { WHOLE_REPO_GATES } from './whole-repo-gates.mjs';
 
 const X = 'a'.repeat(40);
 
@@ -1373,7 +1374,14 @@ function landingRepo(prefix) {
   execFileSync('git', ['clone', '-q', bare, work], { encoding: 'utf8' });
   const git = gitIn(work);
   writeFileSync(join(work, 'base.txt'), 'base\n');
-  git(['add', 'base.txt']);
+  mkdirSync(join(work, 'scripts'));
+  for (const gate of WHOLE_REPO_GATES) {
+    writeFileSync(
+      join(work, gate.command[1]),
+      "import { existsSync } from 'node:fs';\nprocess.exit(existsSync('feat.txt') && existsSync('skew.txt') ? 1 : 0);\n",
+    );
+  }
+  git(['add', 'base.txt', 'scripts']);
   git(['commit', '-qm', 'chore: base']);
   git(['push', '-qu', 'origin', 'main']);
   execFileSync('git', ['clone', '-q', bare, other], { encoding: 'utf8' });
@@ -1483,6 +1491,27 @@ test('a green head behind main is rebased, marked green by reuse on its new sha,
       assert.match(line, new RegExp(`green ${tested.slice(0, 9)}`));
     }
     assert.equal(repo.git(['ls-remote', 'origin', 'refs/heads/land/*']), '');
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a clean rebase that turns a whole-repo gate red is refused before any reuse status is posted', () => {
+  const repo = landingRepo('push-queue-skew-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    repo.landOther('skew.txt', 'skew\n');
+    const before = repo.remote('refs/heads/main');
+    const refused = repo.pushQueue();
+    assert.equal(refused.status, 1, `${refused.stdout}${refused.stderr}`);
+    assert.match(refused.stderr, /type-escape-ratchet is red[\s\S]*preflight\.mjs --wait/);
+    assert.equal(repo.remote('refs/heads/main'), before);
+    assert.equal(readFileSync(repo.statuses, 'utf8'), '');
   } finally {
     releaseTestTempDir(repo.root);
   }

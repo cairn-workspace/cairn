@@ -14,7 +14,7 @@ A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun pref
 
 ## Reuse after a clean rebase
 
-When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
+When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
 
 ## Main guard
 

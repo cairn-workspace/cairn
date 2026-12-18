@@ -1,0 +1,25 @@
+import { spawnSync } from 'node:child_process';
+
+export const WHOLE_REPO_GATES = [
+  { name: 'type-escape-ratchet', command: ['node', 'scripts/type-escape-ratchet.mjs'] },
+  { name: 'file-lines-ratchet', command: ['node', 'scripts/file-lines-ratchet.mjs'] },
+  { name: 'import-cycle-gate', command: ['node', 'scripts/import-cycle-gate.mjs'] },
+  {
+    name: 'unicode-text-matching-gate',
+    command: ['node', 'scripts/unicode-text-matching-gate.mjs'],
+  },
+  { name: 'oar-boundary-gate', command: ['node', 'scripts/oar-boundary-gate.mjs'] },
+  { name: 'migration-main-gate', command: ['node', 'scripts/migration-main-gate.mjs'] },
+];
+
+export function runWholeRepoGates({ cwd, gates = WHOLE_REPO_GATES, spawn = spawnSync }) {
+  for (const gate of gates) {
+    const [file, ...args] = gate.command;
+    const result = spawn(file, args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+    if (result.status !== 0) {
+      const output = `${result.stdout ?? ''}${result.stderr ?? ''}${result.error?.message ?? ''}`;
+      return { ok: false, gate: gate.name, output: output.trim() };
+    }
+  }
+  return { ok: true };
+}

@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { isCleanRebaseOf, ownerOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 import { scanBranch } from './secret-scan.mjs';
 import { refuseIfOpsScriptsStale } from './stale-ops-guard.mjs';
+import { runWholeRepoGates } from './whole-repo-gates.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
 const MAX_REASON_LENGTH = 120;
@@ -453,6 +454,14 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       if (scanned.code !== 0) {
         console.error(`[push-queue] not pushed: ${scanned.message}`);
         process.exit(scanned.code);
+      }
+      const skew = runWholeRepoGates({ cwd: process.cwd() });
+      if (!skew.ok) {
+        console.error(skew.output);
+        console.error(
+          `[push-queue] not pushed: ${skew.gate} is red on ${head.slice(0, 9)} rebased onto origin/main, although each side passed alone. Fix it in the lane and run node scripts/ops/preflight.mjs --wait again.`,
+        );
+        process.exit(1);
       }
       if (!markReusedGreen({ repo, sha: head, testedSha: reuse.sha, run: runQuiet })) {
         console.error(
