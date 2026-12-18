@@ -131,25 +131,29 @@ async function readSseStream(
     }
   };
 
+  const drainLines = (eof: boolean): void => {
+    for (;;) {
+      const match = /\r\n|\r|\n/.exec(buffer);
+      if (!match) break;
+      if (!eof && match[0] === '\r' && match.index + 1 === buffer.length) break;
+      const line = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      processLine(line);
+    }
+  };
+
   try {
     for (;;) {
       if (signal.aborted) break;
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      for (;;) {
-        const match = /\r\n|\r|\n/.exec(buffer);
-        if (!match) break;
-        const line = buffer.slice(0, match.index);
-        buffer = buffer.slice(match.index + match[0].length);
-        processLine(line);
-      }
+      drainLines(false);
     }
-    buffer += decoder.decode();
-    if (buffer.length > 0) {
-      processLine(buffer);
+    if (!signal.aborted) {
+      buffer += decoder.decode();
+      drainLines(true);
     }
-    flush();
   } finally {
     reader.releaseLock();
   }
