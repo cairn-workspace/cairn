@@ -8028,6 +8028,7 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                             "fx",
                             "vibe",
                             "oi",
+                            "acp",
                           ],
                           "type": "string",
                         },
@@ -10238,6 +10239,7 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
                     "fx",
                     "vibe",
                     "oi",
+                    "acp",
                   ],
                   "type": "string",
                 },
@@ -13136,6 +13138,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                                         "fx",
                                         "vibe",
                                         "oi",
+                                        "acp",
                                       ],
                                       "type": "string",
                                     },
@@ -17556,6 +17559,34 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                   "minLength": 1,
                                   "type": "string",
                                 },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 7,
+                                  "type": "array",
+                                },
                               },
                               "required": [
                                 "id",
@@ -17571,8 +17602,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "source": {
+                            "enum": [
+                              "config",
+                              "auto",
+                            ],
+                            "type": "string",
+                          },
                           "status": {
                             "const": "available",
+                            "type": "string",
+                          },
+                          "version": {
+                            "maxLength": 64,
+                            "minLength": 1,
                             "type": "string",
                           },
                         },
@@ -17586,6 +17629,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "authState": {
+                            "enum": [
+                              "not_logged_in",
+                              "keychain_locked",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
                           "error": {
                             "maxLength": 500,
                             "minLength": 1,
@@ -17601,8 +17652,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "source": {
+                            "enum": [
+                              "config",
+                              "auto",
+                            ],
+                            "type": "string",
+                          },
                           "status": {
                             "const": "unavailable",
+                            "type": "string",
+                          },
+                          "version": {
+                            "maxLength": 64,
+                            "minLength": 1,
                             "type": "string",
                           },
                         },

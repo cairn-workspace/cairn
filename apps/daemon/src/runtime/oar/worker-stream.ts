@@ -282,9 +282,16 @@ export class OarWorkerSessionDispatcher {
     try {
       const { payload } = event;
       if (payload.action === 'sideQuestion') {
-        const runtime = resolveOarHarnessRuntime(
-          event.runtime && event.runtime !== 'acp' ? event.runtime : 'claude',
-        );
+        if (event.runtime === 'acp') {
+          await sendResult({
+            requestId: event.requestId,
+            runEpoch: event.runEpoch,
+            ok: false,
+            error: 'runtime acp does not support sideQuestion',
+          });
+          return;
+        }
+        const runtime = resolveOarHarnessRuntime(event.runtime ?? 'claude');
         const installation = runtime.installation ? await runtime.installation() : null;
         if (installation === null || installation.kind !== 'available') {
           await sendResult({

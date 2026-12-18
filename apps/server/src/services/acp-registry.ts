@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  ACP_AUTO_DETECT_PRESETS,
   ACP_PUBLIC_REGISTRY_PRESETS,
   type AcpPublicRegistryPreset,
   type AcpRegistryContractStatus,
@@ -138,6 +139,7 @@ export interface AcpRegistryServiceOptions {
   readonly fetchFn?: typeof fetch;
   readonly platform?: NodeJS.Platform;
   readonly arch?: string;
+  readonly extraPresets?: readonly AcpPublicRegistryPreset[];
 }
 
 export class AcpRegistryService {
@@ -149,6 +151,7 @@ export class AcpRegistryService {
   private readonly fetchFn: typeof fetch | null;
   private readonly platform?: NodeJS.Platform;
   private readonly arch?: string;
+  private readonly extraPresets: readonly AcpPublicRegistryPreset[];
   private memoryCache: {
     readonly etag?: string;
     readonly fetchedAtMs: number;
@@ -174,6 +177,7 @@ export class AcpRegistryService {
     this.fetchFn = opts.fetchFn ?? (isTestEnv ? null : fetch);
     this.platform = opts.platform;
     this.arch = opts.arch;
+    this.extraPresets = opts.extraPresets ?? [];
   }
 
   private readDiskCache(): DiskCachePayload | null {
@@ -225,6 +229,18 @@ export class AcpRegistryService {
     const rawAgents = Array.isArray(document.agents) ? document.agents : [];
     const presets: AcpPublicRegistryPreset[] = [];
     const seen = new Set<string>();
+    for (const preset of this.extraPresets) {
+      if (seen.has(preset.id)) continue;
+      seen.add(preset.id);
+      const m = matrixById.get(preset.id);
+      presets.push({
+        ...preset,
+        installable: true,
+        contractStatus: m?.status ?? ('untested' as const),
+        ...(m?.reason ? { contractReason: m.reason } : {}),
+        ...(m?.checkedAt ? { checkedAt: m.checkedAt } : {}),
+      });
+    }
     for (const raw of rawAgents) {
       const normalized = normalizeRegistryAgent(raw, matrixById, {
         platform: this.platform,
@@ -425,7 +441,7 @@ let sharedRegistryService: AcpRegistryService | null = null;
 
 export function getAcpRegistryService(): AcpRegistryService {
   if (sharedRegistryService === null) {
-    sharedRegistryService = new AcpRegistryService();
+    sharedRegistryService = new AcpRegistryService({ extraPresets: ACP_AUTO_DETECT_PRESETS });
   }
   return sharedRegistryService;
 }

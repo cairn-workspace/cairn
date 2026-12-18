@@ -5,10 +5,12 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  acpAgentIdFromProvider,
   assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
   capabilityMissingLabels,
   classifyRetryFailureWithCode,
+  formatAcpWireModel,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
   type HarnessRuntime,
@@ -27,6 +29,7 @@ import {
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
+  parseAcpWireModel,
   projectMergeConfigSchema,
   RETRY_PARKED_MARK,
   RETRY_STREAK_LIMIT,
@@ -292,6 +295,12 @@ function resolveHarnessWireModel(
     return resolveLiveDevinWireModel(db, teamId, modelId, thinkingLevel, {
       ...(machineId !== undefined ? { machineId } : {}),
     });
+  }
+  if (runtime === 'acp') {
+    const agentId = acpAgentIdFromProvider(providerId) ?? parseAcpWireModel(modelId)?.agentId;
+    if (agentId !== undefined && agentId !== null) {
+      return formatAcpWireModel(agentId, modelId);
+    }
   }
   return modelId;
 }
@@ -665,7 +674,11 @@ function runnerLowDiskMessage(
   return `${machineRowDisplayName(runner)} 磁盘只剩 ${freeGb} GB`;
 }
 
-function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
+function runtimeUnsupportedReason(
+  runner: FullMachineRow,
+  runtime: HarnessRuntime,
+  model?: string | null,
+): string | null {
   const noWorkerTools = workerToolsRefusal(runtime);
   if (noWorkerTools !== null) {
     return `Runtime ${runtime} cannot run Cairn workers: ${noWorkerTools}.`;
@@ -701,18 +714,29 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
   if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
     return `Runner "${machineRowDisplayName(runner)}" does not have antigravity installed.`;
   }
-  if (
-    runtime === 'acp' &&
-    runner.capabilities?.acp !== undefined &&
-    runner.capabilities.acp.agents.length > 0 &&
-    runner.capabilities.acp.agents.every((a) => a.status === 'unavailable')
-  ) {
-    return `Runner "${machineRowDisplayName(runner)}" has no available acp agent.`;
+  if (runtime === 'acp') {
+    const acpAgents = runner.capabilities?.acp?.agents ?? [];
+    const targetAgentId = parseAcpWireModel(model)?.agentId;
+    if (targetAgentId !== undefined) {
+      const matched = acpAgents.find((agent) => agent.id === targetAgentId);
+      if (matched === undefined) {
+        return `Runner "${machineRowDisplayName(runner)}" does not have ACP agent ${targetAgentId}.`;
+      }
+      if (matched.status !== 'available') {
+        return `Runner "${machineRowDisplayName(runner)}" ACP agent ${targetAgentId} is unavailable${matched.error ? `: ${matched.error}` : ''}.`;
+      }
+    } else if (acpAgents.length === 0 || acpAgents.every((agent) => agent.status !== 'available')) {
+      return `Runner "${machineRowDisplayName(runner)}" has no available acp agent.`;
+    }
   }
   return null;
 }
 
-function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): boolean {
+function runnerReportsRuntime(
+  runner: FullMachineRow,
+  runtime: HarnessRuntime,
+  model?: string | null,
+): boolean {
   const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
   if (matrix !== undefined) {
     return (
@@ -738,7 +762,12 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
     return runner.capabilities?.codexLogin?.state === 'ok';
   }
   if (runtime === 'acp') {
-    return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
+    const acpAgents = runner.capabilities?.acp?.agents ?? [];
+    const targetAgentId = parseAcpWireModel(model)?.agentId;
+    if (targetAgentId !== undefined) {
+      return acpAgents.some((agent) => agent.id === targetAgentId && agent.status === 'available');
+    }
+    return acpAgents.some((agent) => agent.status === 'available');
   }
   return false;
 }
@@ -785,7 +814,7 @@ function tryWorkerDispatchRunner(
       throw new HttpError(409, lowDisk, 'runner_disk_low');
     }
     if (runtime !== undefined) {
-      const unsupported = runtimeUnsupportedReason(runner, runtime);
+      const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
       if (unsupported !== null) {
         throw new HttpError(409, unsupported, 'runtime_unsupported');
       }
@@ -845,7 +874,7 @@ function tryWorkerDispatchRunner(
       return false;
     }
     if (runtime !== undefined) {
-      const unsupported = runtimeUnsupportedReason(row, runtime);
+      const unsupported = runtimeUnsupportedReason(row, runtime, options?.model);
       if (unsupported !== null) {
         runtimeReasons.push(unsupported);
         return false;
@@ -930,7 +959,9 @@ function tryWorkerDispatchRunner(
   const preferred =
     runtime !== undefined
       ? (() => {
-          const reporting = eligible.filter((row) => runnerReportsRuntime(row, runtime));
+          const reporting = eligible.filter((row) =>
+            runnerReportsRuntime(row, runtime, options?.model),
+          );
           return reporting.length > 0 ? reporting : eligible;
         })()
       : eligible;
@@ -999,7 +1030,9 @@ export function isRunnerEligibleForDispatch(
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   if (runnerLowDiskMessage(runner) !== null) return false;
   const runtime = options?.runtime;
-  if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
+  if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
+    return false;
+  }
   const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
   if (
     runnerAccountEligibility(runner, runtime, switchesAccounts, undefined, options?.model).kind !==
@@ -3752,7 +3785,7 @@ function resolveFollowupRunner(
     if (existing !== undefined) {
       if (!runtimeChanged) return existing;
       if (
-        runtimeUnsupportedReason(existing, effectiveRuntime) === null &&
+        runtimeUnsupportedReason(existing, effectiveRuntime, effectiveModel) === null &&
         runnerAccountEligibility(
           existing,
           effectiveRuntime,

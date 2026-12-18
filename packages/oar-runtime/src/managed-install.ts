@@ -24,6 +24,7 @@ import {
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
+import { augmentPathEnv } from './acp/platform.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
@@ -162,23 +163,8 @@ export async function stripMacOsQuarantine(
 }
 
 export function ensureStandardCliPathsInEnv(env: NodeJS.ProcessEnv = process.env): string {
-  const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
-  const seen = new Set(current);
-  const extras = [
-    '/home/linuxbrew/.linuxbrew/bin',
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    join(homedir(), '.local', 'bin'),
-  ];
-  for (const dir of extras) {
-    if (!seen.has(dir)) {
-      current.push(dir);
-      seen.add(dir);
-    }
-  }
-  const nextPath = current.join(delimiter);
-  env.PATH = nextPath;
-  return nextPath;
+  return augmentPathEnv(env, process.platform, homedir(), { includeLegacyUnixDirs: true })
+    .pathValue;
 }
 const MAX_VERSION_LEN = 64;
 const MAX_REASON_LEN = 400;

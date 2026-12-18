@@ -1,11 +1,14 @@
 import {
+  acpProviderId,
   type ConversationModelOut,
   classifyRetryFailureWithCode,
   devinWireModelAtEffort,
+  isAcpProviderId,
   isModelStop,
   type ModelRef,
   type ModelSource,
   type PickModelBody,
+  parseAcpWireModel,
   type RetryReasonCode,
   type StepFailureCode,
   stepFailureCodeSchema,
@@ -219,15 +222,27 @@ function stoppedOarSession(
     .get();
   if (row === undefined || row.status !== 'rate_limited') return null;
   const quota = readWaitingQuotaWaits(db, [sessionId]).get(sessionId) ?? null;
-  const runtimeProvider = row.runtime === 'claude' ? 'claude-code' : row.runtime;
+  const parsedAcp =
+    row.runtime === 'acp' ? parseAcpWireModel(quota?.modelId ?? configured?.modelId) : null;
+  const acpAgentProvider =
+    row.runtime === 'acp'
+      ? parsedAcp !== null
+        ? acpProviderId(parsedAcp.agentId)
+        : configured?.provider && isAcpProviderId(configured.provider)
+          ? configured.provider
+          : undefined
+      : undefined;
+  const runtimeProvider =
+    acpAgentProvider ?? (row.runtime === 'claude' ? 'claude-code' : row.runtime);
   const providerId = quota?.providerId ?? configured?.provider ?? runtimeProvider;
+  const rawModelId = quota?.modelId ?? configured?.modelId ?? null;
   return {
     teamId,
     stepIds: [sessionId],
     parked: true,
     out: {
       provider: providerId,
-      modelId: quota?.modelId ?? configured?.modelId ?? null,
+      modelId: parsedAcp?.modelId ?? rawModelId,
       wholeProvider: true,
     },
     reason: quota?.kind === 'capacity' ? 'rate_limit' : 'quota',

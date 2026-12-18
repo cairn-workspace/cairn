@@ -1,4 +1,5 @@
 import {
+  acpProviderId,
   type CoordinatorDefault,
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
@@ -6,6 +7,7 @@ import {
   devinWireModel,
   devinWireModelAtEffort,
   filterAgentTools,
+  isAcpProviderId,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   type PatchRoutingRuleBody,
@@ -376,7 +378,24 @@ export function defaultCoordinatorChoice(
     return { reason: 'antigravity', provider: 'antigravity', modelId: antigravityModel };
   }
   const devinModel = devinDefaultModelId(db, teamId, snapshot);
-  return devinModel === null ? null : { reason: 'devin', provider: 'devin', modelId: devinModel };
+  if (devinModel !== null) {
+    return { reason: 'devin', provider: 'devin', modelId: devinModel };
+  }
+  const acpMachines =
+    snapshot?.machines !== undefined
+      ? snapshot.machines.filter((row) => row.online === true && row.retiredAt === null)
+      : onlineDevinMachines(db, teamId);
+  for (const row of acpMachines) {
+    for (const agent of row.capabilities?.acp?.agents ?? []) {
+      if (agent.status !== 'available') continue;
+      const providerKey = acpProviderId(agent.id);
+      const modelId = agent.models?.[0]?.id ?? 'default';
+      if (eligible(providerKey, modelId)) {
+        return { reason: 'acp', provider: providerKey, modelId };
+      }
+    }
+  }
+  return null;
 }
 
 export function subscriptionModelUsable(
@@ -385,7 +404,7 @@ export function subscriptionModelUsable(
   provider: string,
 ): boolean {
   const runtime = harnessRuntimeForTeamProvider(db, teamId, provider);
-  return runtime !== 'pi' && runtime !== 'acp';
+  return runtime !== 'pi' && (runtime !== 'acp' || isAcpProviderId(provider));
 }
 
 export function defaultCoordinatorRule(

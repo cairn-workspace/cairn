@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { acpAgentIdFromProvider, formatAcpWireModel } from './oar-harnesses.js';
 
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const thinkingLevelSchema = z.enum(THINKING_LEVELS);
@@ -164,6 +165,12 @@ export function canonicalHarnessWireModel(
   }
   if (runtime === 'devin' || providerId === 'devin') {
     return devinWireModelAtEffort('devin', trimmed, null) ?? trimmed;
+  }
+  if (runtime === 'acp') {
+    const agentId = acpAgentIdFromProvider(providerId);
+    if (agentId !== null) {
+      return formatAcpWireModel(agentId, trimmed);
+    }
   }
   return trimmed;
 }

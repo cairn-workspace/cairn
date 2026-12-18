@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { classifyQuietNoop, isHarnessRuntime, redactSecrets } from '@cairn/shared';
+import {
+  canonicalHarnessWireModel,
+  classifyQuietNoop,
+  isHarnessRuntime,
+  redactSecrets,
+} from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
@@ -215,7 +220,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       db,
       streamsDir: options.storageDir,
     });
-  const registry = options.oarRegistry ?? createCoordinatorRuntimeRegistry();
+  const registry =
+    options.oarRegistry ??
+    createCoordinatorRuntimeRegistry({
+      ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+    });
   const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);
   const supervisor =
     options.supervisor ??
@@ -388,16 +397,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         ? harnessRuntimeForTeamProvider(db, teamId, resolvedProvider)
         : undefined;
     const runtime =
-      resolvedRuntime !== undefined &&
-      isHarnessRuntime(resolvedRuntime) &&
-      resolvedRuntime !== 'acp'
+      resolvedRuntime !== undefined && isHarnessRuntime(resolvedRuntime)
         ? resolvedRuntime
         : undefined;
     const formattedModel =
       resolvedProvider !== undefined && resolvedModelId !== undefined
-        ? (runtime ?? 'pi') === 'pi'
-          ? `${resolvedProvider}/${resolvedModelId}`
-          : resolvedModelId
+        ? canonicalHarnessWireModel(runtime ?? 'pi', resolvedModelId, resolvedProvider)
         : undefined;
     const effort = resolveHarnessEffort(runtime ?? 'pi', resolvedThinkingLevel);
     return {

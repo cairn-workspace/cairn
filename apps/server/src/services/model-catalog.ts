@@ -1,5 +1,6 @@
 import type { ChiefUsageModelEntry } from '@cairn/shared';
 import {
+  acpProviderId,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_CLAUDE_CODE_MODELS,
   DEFAULT_DEVIN_MODELS,
@@ -68,6 +69,16 @@ export function loadTeamModelCatalog(
     addModels(devinModels, row.capabilities?.devin?.models ?? []);
     addModels(antigravityModels, row.capabilities?.antigravity?.models ?? []);
     addModels(claudeModels, row.claudeCodeReport?.models ?? []);
+    for (const agent of row.capabilities?.acp?.agents ?? []) {
+      if (agent.status !== 'available') continue;
+      const providerKey = acpProviderId(agent.id);
+      const existing = providers.get(providerKey);
+      const models = existing?.models ?? new Map<string, string>();
+      addModels(models, agent.models ?? []);
+      if (existing === undefined) {
+        providers.set(providerKey, { label: agent.name, models });
+      }
+    }
   }
 
   const migratedDevin = providers.get('devin');
@@ -89,6 +100,7 @@ const RUNTIME_PROVIDER_LABELS: Record<string, string> = {
   'claude-code': 'Claude Code',
   devin: 'Devin',
   antigravity: 'Antigravity',
+  acp: 'ACP',
   pi: 'Cairn',
   gemini: 'Gemini',
 };

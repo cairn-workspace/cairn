@@ -222,7 +222,8 @@ export function createChiefRoutes(ctx: AppContext) {
             target.provider,
           );
           const switchResult = await ctx.oarCoordinatorSupervisor.switchModelOrEffort(tid, {
-            ...(targetRuntime !== 'acp' ? { runtime: targetRuntime } : {}),
+            runtime: targetRuntime,
+            ...(targetRuntime === 'acp' ? { provider: target.provider } : {}),
             model: modelStr,
             ...(body.model?.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
           });

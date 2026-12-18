@@ -1,6 +1,8 @@
 import { hostname } from 'node:os';
 import {
   accountVendorOfHarnessRuntime,
+  acpAgentIdFromProvider,
+  acpProviderId,
   canonicalClaudeModels,
   claudeCodeThinkingDefault,
   claudeCodeThinkingLevels,
@@ -289,6 +291,57 @@ export function listAntigravitySources(
   });
 }
 
+export function listAcpSources(
+  db: Db,
+  teamId: string,
+  machines?: readonly MachineRow[],
+): ModelSourcesEnvelope['sources'] {
+  const byAgent = new Map<
+    string,
+    {
+      agentId: string;
+      name: string;
+      row: MachineRow;
+      models: ModelSourceModel[];
+    }
+  >();
+  for (const row of machines ?? listActiveTeamMachines(db, teamId)) {
+    for (const agent of row.capabilities?.acp?.agents ?? []) {
+      if (agent.status !== 'available') continue;
+      const agentModels: ModelSourceModel[] =
+        agent.models && agent.models.length > 0
+          ? uniqueModels(agent.models).map((model) => ({
+              id: model.id,
+              name: model.name,
+              ...(model.thinkingLevels !== undefined
+                ? { thinkingLevels: [...model.thinkingLevels] }
+                : {}),
+              ...(model.thinkingDefault !== undefined
+                ? { thinkingDefault: model.thinkingDefault }
+                : {}),
+            }))
+          : [{ id: 'default', name: agent.name }];
+      const existing = byAgent.get(agent.id);
+      const replaceExisting =
+        existing === undefined ||
+        (!existing.row.online && row.online) ||
+        (existing.row.online === row.online && agentModels.length > existing.models.length);
+      if (replaceExisting) {
+        byAgent.set(agent.id, { agentId: agent.id, name: agent.name, row, models: agentModels });
+      }
+    }
+  }
+  return [...byAgent.values()].map((entry) => ({
+    runtime: 'acp' as const,
+    installed: true,
+    provider: acpProviderId(entry.agentId),
+    providerLabel: entry.name,
+    hostname: entry.row.name,
+    machineId: entry.row.id,
+    models: entry.models,
+  }));
+}
+
 export function readProviderOrder(db: Db, teamId: string): string[] | null {
   const stored = db
     .select({ order: team.providerOrder })
@@ -447,11 +500,23 @@ export function getModelSources(
   const keysOf = (source: ModelSource): readonly string[] => {
     const key = providerKeys.get(source);
     if (key !== undefined) return [key];
+    if (source.runtime === 'acp' && source.provider !== undefined) return [source.provider];
     return source.runtime === 'devin' ? devinProviderKeys : [];
   };
   const runnable = (source: ModelSource): boolean => {
     if (source.runtime === 'pi') {
       return source.provider === undefined || stepRuntimeFor(source.provider) === 'pi';
+    }
+    if (source.runtime === 'acp') {
+      const agentId = acpAgentIdFromProvider(source.provider);
+      if (agentId === null) return false;
+      return machines.some(
+        (m) =>
+          m.online &&
+          m.capabilities?.acp?.agents.some(
+            (agent) => agent.id === agentId && agent.status === 'available',
+          ) === true,
+      );
     }
     const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
     if (row === undefined) return false;
@@ -477,6 +542,7 @@ export function getModelSources(
     migratedModels: devinMigratedModels,
   });
   const antigravitySources = listAntigravitySources(deps.db, teamId, machines);
+  const acpSources = listAcpSources(deps.db, teamId, machines);
   const emittedKeys = new Set<string>();
   for (const src of [...claudeSources, ...devinSources, ...antigravitySources]) {
     if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
@@ -551,6 +617,7 @@ export function getModelSources(
         ...devinSources,
         ...antigravitySources,
         ...catalogOarSources,
+        ...acpSources,
         ...accountFallbackSources,
       ],
       keysOf,
