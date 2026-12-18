@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
 import type { Db } from '../db/client.js';
+import { databaseIdentity } from '../db/identity.js';
 import { chiefMessage, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { type HistoryScope, previousMarkerAt, requireOwnThread } from './chief-history.js';
@@ -60,7 +61,16 @@ const PATH_CLUE_RE = /\b(?:apps|packages|scripts|docs)\/[A-Za-z0-9_./-]{2,80}(?:
 const TOOLCALL_LINE_RE = /^\[toolcall:[^\n]*\]$/gm;
 const NOOP_RE = /<noop\s*\/>/gi;
 
-const inFlight = new Map<string, Promise<CompactionSummaryResponse>>();
+const inFlightByDb = new WeakMap<Db, Map<string, Promise<CompactionSummaryResponse>>>();
+
+function inFlightFor(db: Db): Map<string, Promise<CompactionSummaryResponse>> {
+  const key = databaseIdentity(db);
+  const existing = inFlightByDb.get(key);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, Promise<CompactionSummaryResponse>>();
+  inFlightByDb.set(key, created);
+  return created;
+}
 
 const modelSummaryPayloadSchema = z.object({
   lead: z.string().max(1000).default(''),
@@ -634,6 +644,7 @@ export async function readCompactionSummary(
     });
   }
 
+  const inFlight = inFlightFor(deps.db);
   const key = `${scope.threadId}:${markerId}`;
   const existing = inFlight.get(key);
   if (existing !== undefined) return existing;
