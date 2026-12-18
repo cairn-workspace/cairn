@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
+import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
@@ -9,6 +9,7 @@ import {
   type ServedMcpTools,
   serveMcpTools,
 } from '@botiverse/oar/mcp';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import type { JSONRPCMessage, ToolAnnotations, Transport } from '@modelcontextprotocol/server';
 import {
   ProtocolError,
@@ -761,30 +762,51 @@ export async function startHttpHostToolsBridge(
 
 const MAX_UNIX_SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;
 const CONFIGURED_SOCKET_PATH_LIMIT_BYTES = 100;
+const WINDOWS_NAMED_PIPE_RE = /^\\\\[.?]\\pipe\\[^\\/\0]+$/i;
 
-export function hostToolsFallbackSocketPath(directory: string, sessionId: string): string {
+export function isWindowsNamedPipePath(socketPath: string): boolean {
+  return WINDOWS_NAMED_PIPE_RE.test(socketPath);
+}
+
+export function hostToolsFallbackSocketPath(
+  directory: string,
+  sessionId: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
   const hash = createHash('sha256')
     .update(directory)
     .update('\0')
     .update(sessionId)
     .digest('hex')
     .slice(0, 16);
+  if (platform === 'win32') {
+    return `\\\\.\\pipe\\cairn-mcp-${hash}`;
+  }
   return join('/tmp', `cairn-mcp-${hash}.sock`);
 }
 
-function resolveHostToolsSocketLocation(
+export function resolveHostToolsSocketLocation(
   directory: string,
   sessionId: string,
+  platform: NodeJS.Platform = process.platform,
 ): {
   readonly socketDir: string | undefined;
   readonly socketPath: string;
 } {
+  if (platform === 'win32') {
+    const basePipe = hostToolsFallbackSocketPath(directory, sessionId, 'win32');
+    const nonce = randomBytes(6).toString('hex');
+    return {
+      socketDir: undefined,
+      socketPath: `${basePipe}-${nonce}`,
+    };
+  }
   const fileName = `s-${randomBytes(6).toString('hex')}.sock`;
   const configuredPath = join(directory, fileName);
   if (Buffer.byteLength(configuredPath) <= CONFIGURED_SOCKET_PATH_LIMIT_BYTES) {
     return { socketDir: directory, socketPath: configuredPath };
   }
-  const socketPath = hostToolsFallbackSocketPath(directory, sessionId);
+  const socketPath = hostToolsFallbackSocketPath(directory, sessionId, platform);
   if (Buffer.byteLength(socketPath) <= MAX_UNIX_SOCKET_PATH_BYTES) {
     // The mandated emergency fallback is a direct `/tmp/cairn-mcp-<hash>.sock` file.
     // Its parent is the shared sticky temp directory, so only the socket itself can be
@@ -845,8 +867,9 @@ export async function startHostToolsBridge(
     options.directory,
     options.sessionId,
   );
+  const isNamedPipe = isWindowsNamedPipePath(socketPath);
   if (socketDir !== undefined) ensurePrivateDir(socketDir);
-  removeStaleSocket(socketPath);
+  if (!isNamedPipe) removeStaleSocket(socketPath);
 
   let currentTools: readonly HostToolDefinition[] = [...options.tools];
   const activeServers = new Set<Server>();
@@ -883,10 +906,12 @@ export async function startHostToolsBridge(
     } else {
       server.close();
     }
-    try {
-      unlinkSync(socketPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (!isNamedPipe) {
+      try {
+        unlinkSync(socketPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }
   };
 
@@ -923,7 +948,7 @@ export async function startHostToolsBridge(
         ? options.signal.reason
         : new Error('host-tools bridge aborted after listen');
     }
-    chmodSync(socketPath, 0o600);
+    if (!isNamedPipe) chmodPosixSync(socketPath, 0o600);
   } catch (error) {
     await cleanupMidOpen().catch(() => {});
     throw error;
@@ -957,7 +982,7 @@ export async function startHostToolsBridge(
  * argv, and the builder refuses a prefix that carries any.
  */
 export function buildHostToolsBridgeMcpServer(options: HostToolsBridgeMcpServerOptions): McpServer {
-  if (!isAbsolute(options.socketPath)) {
+  if (!isAbsolute(options.socketPath) && !isWindowsNamedPipePath(options.socketPath)) {
     throw new Error('the host-tools bridge socket path must be absolute');
   }
   const [server] = buildCredentialFreeMcpServers([

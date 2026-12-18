@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - apps/daemon/**
+      - packages/oar-runtime/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   push:
     branches: [main]
     paths:
       - apps/daemon/**
+      - packages/oar-runtime/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   workflow_dispatch:
@@ -67,3 +69,27 @@ jobs:
       - name: Run Windows skills/mcp sync tests
         shell: pwsh
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/skills-mcp-sync.test.ts
+
+  windows-codebuddy-compat:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run Windows shell-env & CodeBuddy compat tests
+        shell: pwsh
+        run: |
+          pnpm --filter @cairn/shared exec vitest run src/node/shell-env.test.ts
+          pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts
