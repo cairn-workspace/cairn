@@ -224,14 +224,10 @@ async function captureScenario(
     const toggle = page.getByTestId('task-changes-toggle');
     await expect(toggle).toBeVisible();
     await toggle.click();
-    const panel = page.getByTestId('task-changes-panel');
-    await expect(panel).toBeVisible();
-    const state = await panel.getAttribute('data-state');
-    if (state === 'ready' || state === 'failed' || state === 'shipping') {
-      await expect(page.getByTestId('task-ship-button')).toBeVisible();
-    } else {
-      await expect(page.getByTestId('task-ship-button')).toHaveCount(0);
-    }
+    await expect(page.getByTestId('task-changes-panel')).toBeVisible();
+    await expect(page.getByTestId('task-changes-ship-button')).toHaveCount(0);
+    await expect(page.getByTestId('task-ship-button')).toHaveCount(0);
+    await expect(page.getByTestId('task-changes-meta')).toHaveCount(0);
   } else {
     await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
   }
