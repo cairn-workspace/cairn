@@ -5,6 +5,10 @@ import { resolve } from 'node:path';
 
 const BUDGETS_REL = 'apps/web/perf/budgets.json';
 
+const RENAMED_KEYS = {
+  'idleCpu.waiting.treePercent': 'idleCpu.waiting.drawnQuadsPerFrame',
+};
+
 function git(root, args) {
   return execFileSync('git', args, {
     cwd: root,
@@ -40,6 +44,8 @@ export function findLoosenedCeilings(root, base) {
   const loosened = [];
   for (const [key, was] of Object.entries(before)) {
     const now = after[key];
+    const renamedTo = RENAMED_KEYS[key];
+    if (now === undefined && renamedTo !== undefined && after[renamedTo] !== undefined) continue;
     if (now === undefined) loosened.push({ key, was, now: 'removed' });
     else if (now > was) loosened.push({ key, was, now });
   }

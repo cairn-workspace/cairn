@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { type Browser, type BrowserServer, chromium, expect, type Page, test } from '@playwright/test';
 import { type Fixture, isUserMessage, loadFixture, longHistory, openChat, playTimeline } from './harness';
-import { cdp, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
+import { cdp, drawnQuadsPerFrame, heapMb, idleCpu, percentile, treePssMb, typeAndMeasure } from './measure';
 import { installProbes, readProbe } from './probes';
 
 type Numbers = Record<string, number>;
@@ -247,8 +247,13 @@ test('idle CPU while waiting for a reply', async () => {
     await playTimeline(p, setup.chat, fixture.timeline.slice(0, 3).filter((e) => e.ev.type !== 'message'), { skipUntilSend: false });
     await p.waitForTimeout(1500);
     const waiting = await idleCpu(p, session, pid, 6000);
+    const drawn = await drawnQuadsPerFrame(browser, 3000);
     await p.context().close();
-    return { 'idleCpu.waiting.treePercent': waiting.treePercent, 'idleCpu.waiting.mainThreadPercent': waiting.mainThreadPercent };
+    return {
+      'idleCpu.waiting.treePercent': waiting.treePercent,
+      'idleCpu.waiting.mainThreadPercent': waiting.mainThreadPercent,
+      'idleCpu.waiting.drawnQuadsPerFrame': drawn.quadsPerFrame,
+    };
   });
 });
 

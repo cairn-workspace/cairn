@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import type { CDPSession, Page } from '@playwright/test';
+import type { Browser, CDPSession, Page } from '@playwright/test';
 
 declare global {
   interface Window {
@@ -115,3 +115,22 @@ export async function typeAndMeasure(page: Page, selector: string, text: string,
   return page.evaluate(() => window.__keyLat ?? []);
 }
 
+
+interface TraceEvent {
+  name: string;
+}
+
+export async function drawnQuadsPerFrame(browser: Browser, ms: number): Promise<{ frames: number; quadsPerFrame: number }> {
+  const session = await browser.newBrowserCDPSession();
+  const events: TraceEvent[] = [];
+  session.on('Tracing.dataCollected', (chunk) => events.push(...(chunk.value as TraceEvent[])));
+  const complete = new Promise((resolve) => session.once('Tracing.tracingComplete', resolve));
+  await session.send('Tracing.start', { categories: 'viz', transferMode: 'ReportEvents' });
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  await session.send('Tracing.end');
+  await complete;
+  await session.detach();
+  const frames = events.filter((event) => event.name === 'Display::DrawAndSwap').length;
+  const quads = events.filter((event) => event.name === 'SoftwareRenderer::DoDrawQuad').length;
+  return { frames, quadsPerFrame: frames === 0 ? 0 : quads / frames };
+}

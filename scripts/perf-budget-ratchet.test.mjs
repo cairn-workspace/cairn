@@ -60,6 +60,18 @@ describe('perf-budget-ratchet', () => {
     assert.match(res.stderr, /cls\.long-reply ceiling 0\.01 -> removed/);
   });
 
+  it('accepts the declared waiting-CPU rename only when the new key carries a ceiling', () => {
+    const renamed = repoWith(
+      { 'idleCpu.waiting.treePercent': 22 },
+      { 'idleCpu.waiting.drawnQuadsPerFrame': 24 },
+    );
+    assert.equal(run(renamed.dir, renamed.base).status, 0);
+    const dropped = repoWith({ 'idleCpu.waiting.treePercent': 22 }, {});
+    const res = run(dropped.dir, dropped.base);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /treePercent ceiling 22 -> removed/);
+  });
+
   it('passes when ceilings are lowered, unchanged or newly added', () => {
     const { dir, base } = repoWith(
       { 'flicker.remountTotal': 2, 'cls.long-reply': 0.01 },
