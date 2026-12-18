@@ -138,6 +138,8 @@ function ownerOf(rows: readonly GroupedRow[], from: number, todoId: string): Row
   if (backward !== undefined && mentionsTodoInMarkdown(backward, todoId)) return backward;
   const forward = messageInTurn(rows, from, 1);
   if (forward !== undefined && isLiveRow(forward)) return forward;
+  const nextMessage = rows.slice(from + 1).find(({ item }) => isMessageRow(item))?.item;
+  if (nextMessage !== undefined && mentionsTodoInMarkdown(nextMessage, todoId)) return nextMessage;
   if (backward !== undefined) return backward;
   if (forward !== undefined && !(forward.kind === 'robot' && forward.report !== undefined))
     return forward;
