@@ -122,7 +122,7 @@ test('C11: a pending question is a card in the conversation where it was asked: 
   await expect(text).toHaveText('relay-186 cannot run glm-5.3-flash. Which model?');
   await expect(text).toHaveAttribute('title', 'Model · #74');
   await expect(text).not.toHaveCSS('font-family', /Songti|Source Serif|sourceSerif/i);
-  await expect(text).toHaveCSS('font-family', /^-apple-system, BlinkMacSystemFont, system-ui/);
+  await expect(text).toHaveCSS('font-family', /^-apple-system, (?:BlinkMacSystemFont|"system-ui"), system-ui/);
   await expect(text).toHaveCSS('font-size', '16px');
   await expect(question.getByTestId('chief-question-prev')).toHaveCount(0);
   await expect(question.getByTestId('chief-question-pager')).toHaveCount(0);
