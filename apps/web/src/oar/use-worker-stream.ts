@@ -43,7 +43,7 @@ export function unsupportedOperationsOf(
 
 export interface OarWorkerStreamControllerHandle {
   state: OarWorkerStreamState;
-  sendInput: (text: string) => Promise<void>;
+  sendInput: (text: string, options?: { clientMessageId?: string }) => Promise<void>;
   loadOlder: () => Promise<void>;
 }
 
@@ -76,9 +76,11 @@ export function useOarWorkerStreamController({
   }, [capabilities, factory, sessionId]);
 
   const sendInput = useCallback(
-    async (text: string): Promise<void> => {
+    async (text: string, options?: { clientMessageId?: string }): Promise<void> => {
       if (controller === null) throw new Error('OAR worker stream is not connected');
-      await controller.sendInput(text, { clientMessageId: newClientMessageId() });
+      await controller.sendInput(text, {
+        clientMessageId: options?.clientMessageId ?? newClientMessageId(),
+      });
     },
     [controller, newClientMessageId],
   );

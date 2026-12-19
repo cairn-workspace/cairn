@@ -843,13 +843,14 @@ describe('useOarWorkerStreamController', () => {
 });
 
 type Sends = ReturnType<typeof useWorkerSends>;
+type SendInputFn = (text: string, options?: { clientMessageId?: string }) => Promise<void>;
 
 function SendsProbe({
   sendInput,
   recorded,
   onSends,
 }: {
-  sendInput: (text: string) => Promise<void>;
+  sendInput: SendInputFn;
   recorded: readonly ChiefStreamItem[];
   onSends: (sends: Sends) => void;
 }) {
@@ -858,7 +859,7 @@ function SendsProbe({
 }
 
 describe('a follow-up to a worker', () => {
-  async function mount(sendInput: (text: string) => Promise<void>) {
+  async function mount(sendInput: SendInputFn) {
     const { host } = installPresenceDom();
     const root = createRoot(host as HTMLElement);
     roots.push(root);
@@ -885,7 +886,9 @@ describe('a follow-up to a worker', () => {
     const sendInput = vi.fn(() => new Promise<void>((done) => (resolve = done)));
     const probe = await mount(sendInput);
     await act(async () => probe.current()?.send('继续运行'));
-    expect(sendInput).toHaveBeenCalledWith('继续运行');
+    expect(sendInput).toHaveBeenCalledWith('继续运行', {
+      clientMessageId: expect.any(String),
+    });
     expect(probe.current()?.rows).toMatchObject([
       { kind: 'user', text: '继续运行', markdown: '继续运行', delivery: 'sending' },
     ]);
@@ -913,5 +916,100 @@ describe('a follow-up to a worker', () => {
     });
     expect(restored).toBe('重试一次');
     expect(probe.current()?.rows).toEqual([]);
+  });
+
+  test('does not render a duplicate bubble when the server records the echo before HTTP rejection (with or without outboxKey)', async () => {
+    let rejectBeforeAck: (reason?: unknown) => void = () => {};
+    const sendA = vi.fn(
+      (_text: string, _options?: { clientMessageId?: string }) =>
+        new Promise<void>((_, reject) => {
+          rejectBeforeAck = reject;
+        }),
+    );
+    const probeA = await mount(sendA);
+    await act(async () => probeA.current()?.send('第一条无key回显'));
+    await probeA.render([{ kind: 'user', id: 'srv-echo-no-key', text: '第一条无key回显' }]);
+    expect(probeA.current()?.rows).toEqual([]);
+    expect(probeA.current()?.stream).toHaveLength(1);
+
+    await act(async () => {
+      rejectBeforeAck(new Error('HTTP timeout after server recorded'));
+    });
+    await probeA.render([{ kind: 'user', id: 'srv-echo-no-key', text: '第一条无key回显' }]);
+    expect(probeA.current()?.rows).toEqual([]);
+    expect(probeA.current()?.stream).toHaveLength(1);
+
+    let sentClientId: string | undefined;
+    const sendB = vi.fn(async (_text: string, options?: { clientMessageId?: string }) => {
+      sentClientId = options?.clientMessageId;
+      throw new Error('HTTP dropped after server write');
+    });
+    const probeB = await mount(sendB);
+    await act(async () => probeB.current()?.send('断线带key回显'));
+    expect(typeof sentClientId).toBe('string');
+    expect(probeB.current()?.rows).toHaveLength(1);
+    expect(probeB.current()?.rows[0]).toMatchObject({ delivery: 'failed', outboxKey: sentClientId });
+
+    await probeB.render([
+      { kind: 'user', id: 'srv-echo-with-key', text: '断线带key回显', outboxKey: sentClientId },
+    ]);
+    expect(probeB.current()?.rows).toEqual([]);
+    expect(probeB.current()?.stream).toHaveLength(1);
+    expect(probeB.current()?.stream[0]).toMatchObject({
+      id: 'srv-echo-with-key',
+      outboxKey: sentClientId,
+    });
+  });
+
+  test('retry reuses the exact clientMessageId and ignores stale rejection from a superseded attempt', async () => {
+    let rejectAttempt1: (reason?: unknown) => void = () => {};
+    let rejectAttempt2: (reason?: unknown) => void = () => {};
+    let resolveAttempt3: () => void = () => {};
+    let call = 0;
+    const sendInput = vi.fn((_text: string, _options?: { clientMessageId?: string }) => {
+      call += 1;
+      if (call === 1) {
+        return new Promise<void>((_, reject) => {
+          rejectAttempt1 = reject;
+        });
+      }
+      if (call === 2) {
+        return new Promise<void>((_, reject) => {
+          rejectAttempt2 = reject;
+        });
+      }
+      return new Promise<void>((resolve) => {
+        resolveAttempt3 = resolve;
+      });
+    });
+
+    const probe = await mount(sendInput);
+    await act(async () => probe.current()?.send('同key重试'));
+    const firstRow = probe.current()?.rows[0];
+    const firstKey = firstRow?.kind === 'user' ? firstRow.outboxKey : undefined;
+    expect(typeof firstKey).toBe('string');
+
+    await act(async () => {
+      rejectAttempt1(new Error('first fail'));
+    });
+    expect(probe.current()?.rows[0]).toMatchObject({ delivery: 'failed', outboxKey: firstKey });
+
+    await act(async () => {
+      if (firstKey !== undefined) probe.current()?.unsent.retry(firstKey);
+    });
+    expect(sendInput).toHaveBeenNthCalledWith(2, '同key重试', { clientMessageId: firstKey });
+
+    await act(async () => {
+      if (firstKey !== undefined) probe.current()?.unsent.retry(firstKey);
+    });
+    expect(sendInput).toHaveBeenNthCalledWith(3, '同key重试', { clientMessageId: firstKey });
+
+    await act(async () => {
+      rejectAttempt2(new Error('stale rejection from attempt 2'));
+    });
+    expect(probe.current()?.rows[0]).toMatchObject({ delivery: 'sending', outboxKey: firstKey });
+
+    await act(async () => resolveAttempt3());
+    expect(probe.current()?.rows[0]).not.toHaveProperty('delivery');
   });
 });

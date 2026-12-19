@@ -137,6 +137,7 @@ function clientMessageIdOf(payload: unknown): string | undefined {
 }
 interface WorkerSend {
   key: string;
+  attempt: number;
   text: string;
   state: 'sending' | 'sent' | 'failed';
   createdAt: number;
@@ -162,8 +163,9 @@ const tailIdOf = (stream: readonly ChiefStreamItem[]): string | null => {
 const EMPTY_WORKER_SEND_ROWS: ChiefStreamItem[] = [];
 
 export function useWorkerSends(
-  sendInput: (text: string) => Promise<void>,
+  sendInput: (text: string, options?: { clientMessageId?: string }) => Promise<unknown>,
   recorded: readonly ChiefStreamItem[],
+  createClientMessageId: () => string = randomId,
 ): {
   rows: ChiefStreamItem[];
   stream: ChiefStreamItem[];
@@ -175,18 +177,21 @@ export function useWorkerSends(
   sendsRef.current = sends;
   const recordedRef = useRef(recorded);
   recordedRef.current = recorded;
+  const matchedIdsRef = useRef<Map<string, string>>(new Map());
   const settle = useCallback(
-    (key: string, next: WorkerSend['state']) =>
+    (key: string, attempt: number, next: WorkerSend['state']) =>
       setSends((current) =>
-        current.map((entry) => (entry.key === key ? { ...entry, state: next } : entry)),
+        current.map((entry) =>
+          entry.key === key && entry.attempt === attempt ? { ...entry, state: next } : entry,
+        ),
       ),
     [],
   );
   const deliver = useCallback(
     (entry: WorkerSend) => {
-      sendInput(entry.text).then(
-        () => settle(entry.key, 'sent'),
-        () => settle(entry.key, 'failed'),
+      sendInput(entry.text, { clientMessageId: entry.key }).then(
+        () => settle(entry.key, entry.attempt, 'sent'),
+        () => settle(entry.key, entry.attempt, 'failed'),
       );
     },
     [sendInput, settle],
@@ -197,12 +202,24 @@ export function useWorkerSends(
     const claimedIndices = new Set<number>();
     const matchedKeys = new Set<string>();
     for (const entry of sends) {
-      if (entry.state === 'failed') continue;
+      const boundId = matchedIdsRef.current.get(entry.key);
       const idx = merged.findIndex(
         (item, index) =>
-          !claimedIndices.has(index) && item.kind === 'user' && item.outboxKey === entry.key,
+          !claimedIndices.has(index) &&
+          item.kind === 'user' &&
+          (item.outboxKey === entry.key ||
+            (boundId !== undefined && 'id' in item && item.id === boundId)),
       );
       if (idx >= 0) {
+        const current = merged[idx];
+        if (current !== undefined && current.kind === 'user') {
+          if ('id' in current && current.id !== undefined) {
+            matchedIdsRef.current.set(entry.key, current.id);
+          }
+          if (current.outboxKey !== entry.key) {
+            merged[idx] = { ...current, outboxKey: entry.key };
+          }
+        }
         claimedIndices.add(idx);
         matchedKeys.add(entry.key);
       }
@@ -222,6 +239,9 @@ export function useWorkerSends(
         if (!claimedIndices.has(i) && sameTextCount >= threshold) {
           claimedIndices.add(i);
           matchedKeys.add(entry.key);
+          if ('id' in item && item.id !== undefined) {
+            matchedIdsRef.current.set(entry.key, item.id);
+          }
           merged[i] = { ...item, outboxKey: entry.key };
           break;
         }
@@ -248,7 +268,8 @@ export function useWorkerSends(
   const send = useCallback(
     (text: string) => {
       const entry: WorkerSend = {
-        key: randomId(),
+        key: createClientMessageId(),
+        attempt: 1,
         text,
         state: 'sending',
         createdAt: Date.now(),
@@ -258,7 +279,7 @@ export function useWorkerSends(
       setSends((current) => [...current, entry]);
       deliver(entry);
     },
-    [deliver],
+    [createClientMessageId, deliver],
   );
   const unsent = useMemo<UnsentSends>(
     () => ({
@@ -268,6 +289,7 @@ export function useWorkerSends(
         if (entry === undefined) return;
         const retried: WorkerSend = {
           ...entry,
+          attempt: entry.attempt + 1,
           state: 'sending',
           echoesBefore: echoesOf(recordedRef.current, entry.text),
           tailId: tailIdOf(recordedRef.current),
@@ -279,11 +301,12 @@ export function useWorkerSends(
       },
       discard: (key) => {
         const entry = sendsRef.current.find((candidate) => candidate.key === key);
+        matchedIdsRef.current.delete(key);
         setSends((current) => current.filter((candidate) => candidate.key !== key));
         return entry?.text ?? null;
       },
     }),
-    [deliver, settle],
+    [deliver],
   );
   return { rows, stream, send, unsent };
 }
@@ -439,6 +462,7 @@ export function WorkerConversation({
       onStopHelper={onStopHelper}
       endedEmpty={endedEmpty}
       todoGlances={todoGlances}
+      createClientMessageId={createClientMessageId}
     />
   );
 }
@@ -461,6 +485,7 @@ export function WorkerConversationView({
   onStopHelper,
   endedEmpty = null,
   todoGlances,
+  createClientMessageId,
 }: {
   sessionId: string;
   draftScope: string;
@@ -479,6 +504,7 @@ export function WorkerConversationView({
   onStopHelper?: ((helperId: string) => void) | undefined;
   endedEmpty?: ReactNode;
   todoGlances?: ReadonlyMap<string, TodoGlance> | undefined;
+  createClientMessageId?: (() => string) | undefined;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
@@ -504,7 +530,7 @@ export function WorkerConversationView({
     () => workerChiefStream(state.items, badge, switchNotes),
     [state.items, badge, switchNotes],
   );
-  const sends = useWorkerSends(sendInput, recorded);
+  const sends = useWorkerSends(sendInput, recorded, createClientMessageId);
   const stream = useMemo(
     () => (earlierRuns.length === 0 ? sends.stream : [...earlierRuns, ...sends.stream]),
     [earlierRuns, sends.stream],
