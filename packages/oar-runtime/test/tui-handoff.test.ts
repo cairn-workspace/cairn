@@ -303,4 +303,63 @@ describe('Area 5: §11 GUI ⇄ TUI Same-Session Exclusive --resume <id> Handoff'
     expect(launch.startByteOffset).toBe(0);
     expect(coordinator.getLaunchSpec(sid)).toEqual(launch);
   });
+
+  test('rolls back to OAR_ACTIVE when beginHandoffToTui callbacks throw or reject', async () => {
+    const coordinator = new GuiTuiHandoffCoordinator();
+    const sid = 'cairn-sess-rollback';
+
+    await expect(
+      coordinator.beginHandoffToTui(sid, {
+        isTurnActive: () => {
+          throw new Error('status check failed');
+        },
+      }),
+    ).rejects.toThrow('status check failed');
+    expect(coordinator.getState(sid)).toBe('OAR_ACTIVE');
+    expect(coordinator.isComposerLocked(sid)).toBe(false);
+    expect(coordinator.getLaunchSpec(sid)).toBeNull();
+
+    await expect(
+      coordinator.beginHandoffToTui(sid, {
+        isTurnActive: () => true,
+        drainTurn: async () => {
+          throw new Error('drain rejected');
+        },
+      }),
+    ).rejects.toThrow('drain rejected');
+    expect(coordinator.getState(sid)).toBe('OAR_ACTIVE');
+    expect(coordinator.isComposerLocked(sid)).toBe(false);
+    expect(coordinator.getLaunchSpec(sid)).toBeNull();
+
+    await expect(
+      coordinator.beginHandoffToTui(sid, {
+        isTurnActive: () => true,
+        confirmAbort: async () => {
+          throw new Error('confirm rejected');
+        },
+      }),
+    ).rejects.toThrow('confirm rejected');
+    expect(coordinator.getState(sid)).toBe('OAR_ACTIVE');
+    expect(coordinator.isComposerLocked(sid)).toBe(false);
+    expect(coordinator.getLaunchSpec(sid)).toBeNull();
+
+    await expect(
+      coordinator.beginHandoffToTui(sid, {
+        isTurnActive: () => true,
+        confirmAbort: async () => true,
+        abortTurn: async () => {
+          throw new Error('abort rejected');
+        },
+      }),
+    ).rejects.toThrow('abort rejected');
+    expect(coordinator.getState(sid)).toBe('OAR_ACTIVE');
+    expect(coordinator.isComposerLocked(sid)).toBe(false);
+    expect(coordinator.getLaunchSpec(sid)).toBeNull();
+
+    const recovered = await coordinator.beginHandoffToTui(sid, {
+      isTurnActive: () => false,
+    });
+    expect(recovered).toEqual({ ok: true, state: 'HANDOFF_DRAINING' });
+    expect(coordinator.isComposerLocked(sid)).toBe(true);
+  });
 });

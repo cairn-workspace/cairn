@@ -209,20 +209,29 @@ export class GuiTuiHandoffCoordinator {
       launchSpec: null,
     });
 
-    if (opts.isTurnActive()) {
-      await opts.drainTurn?.();
-    }
-    if (opts.isTurnActive()) {
-      const confirmed = (await opts.confirmAbort?.()) ?? false;
-      if (!confirmed) {
-        this.sessions.set(cairnSessionId, {
-          cairnSessionId,
-          state: 'OAR_ACTIVE',
-          launchSpec: null,
-        });
-        return { ok: false, state: 'OAR_ACTIVE', reason: 'aborted_by_user' };
+    try {
+      if (opts.isTurnActive()) {
+        await opts.drainTurn?.();
       }
-      await opts.abortTurn?.();
+      if (opts.isTurnActive()) {
+        const confirmed = (await opts.confirmAbort?.()) ?? false;
+        if (!confirmed) {
+          this.sessions.set(cairnSessionId, {
+            cairnSessionId,
+            state: 'OAR_ACTIVE',
+            launchSpec: null,
+          });
+          return { ok: false, state: 'OAR_ACTIVE', reason: 'aborted_by_user' };
+        }
+        await opts.abortTurn?.();
+      }
+    } catch (err) {
+      this.sessions.set(cairnSessionId, {
+        cairnSessionId,
+        state: 'OAR_ACTIVE',
+        launchSpec: null,
+      });
+      throw err;
     }
 
     return { ok: true, state: 'HANDOFF_DRAINING' };
