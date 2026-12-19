@@ -1441,7 +1441,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'dispatch_task',
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1919,7 +1919,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'steer_task',
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named. Open separate or post-landing deliverables via `dispatch_task` instead.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
       inputSchema: {
         type: 'object',
         properties: {

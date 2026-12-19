@@ -77,4 +77,13 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/verify/i);
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('(todo:');
   });
+
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE prohibits trailing offer questions and duplicate dispatch over steer_task', () => {
+    expect(() => assertCoordinatorStablePrefix(DEFAULT_COORDINATOR_REANCHOR_NOTE)).not.toThrow();
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('steer_task');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('dispatch_task` normally');
+  });
 });
