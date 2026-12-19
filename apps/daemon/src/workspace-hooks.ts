@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import {
@@ -10,8 +11,11 @@ import {
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { childEnv } from './child-env.js';
 import { gitCredentialEnv } from './git.js';
+import { ProcessTree } from './process-tree.js';
 
 export const HOOK_OUTPUT_CHAR_LIMIT = 100_000;
+const HOOK_TREE_ENV = 'CAIRN_HOOK_TREE';
+const EXIT_STDIO_GRACE_MS = 100;
 
 export interface WorkspaceHookNote {
   name: 'setup' | 'resume';
@@ -230,9 +234,11 @@ export async function runWorkspaceHook(
     );
   }
   log(`${name} hook: running`);
+  const hookTreeId = randomUUID();
   const env: NodeJS.ProcessEnv = childEnv({
     ...(credentials !== null ? gitCredentialEnv(credentials) : {}),
     ...input.env,
+    [HOOK_TREE_ENV]: hookTreeId,
   });
   const startedAt = Date.now();
   let kept = '';
@@ -257,30 +263,56 @@ export async function runWorkspaceHook(
   });
   child.stdout?.on('data', collect);
   child.stderr?.on('data', collect);
-  const timer = setTimeout(() => {
-    timedOut = true;
-    if (child.pid === undefined) return;
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      }).on('error', () => child.kill('SIGKILL'));
-      return;
-    }
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {}
-  }, timeoutMs);
+  const destroyStdio = (): void => {
+    child.stdout?.removeListener('data', collect);
+    child.stderr?.removeListener('data', collect);
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+  let exitGraceTimer: ReturnType<typeof setTimeout> | null = null;
   const note = await new Promise<WorkspaceHookNote>((resolve) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      destroyStdio();
+      if (child.pid !== undefined) {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore',
+          }).on('error', () => child.kill('SIGKILL'));
+          finish(null);
+          return;
+        }
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {}
+        const tree = new ProcessTree(child.pid, { env: HOOK_TREE_ENV, value: hookTreeId }, 100);
+        void tree.kill().finally(() => finish(null));
+        return;
+      }
+      finish(null);
+    }, timeoutMs);
     child.on('error', (err: Error) => {
       spawnError = err;
       finish(null);
+    });
+    child.on('exit', (code: number | null) => {
+      if (settled || exitGraceTimer !== null) return;
+      exitGraceTimer = setTimeout(() => {
+        destroyStdio();
+        finish(code);
+      }, EXIT_STDIO_GRACE_MS);
+      exitGraceTimer.unref();
     });
     child.on('close', (code: number | null) => finish(code));
     function finish(code: number | null): void {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (exitGraceTimer !== null) {
+        clearTimeout(exitGraceTimer);
+        exitGraceTimer = null;
+      }
       const ms = Date.now() - startedAt;
       if (spawnError !== null) {
         log(`${name} hook: spawn failed (${spawnError.message})`);
