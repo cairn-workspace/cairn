@@ -658,6 +658,13 @@ export function CustomServerDialog({
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
     !invalidEnvKey;
 
+  const selectTransport = (next: 'http' | 'stdio') => {
+    setTransport(next);
+    if (next === 'stdio') setUseBrowserSignIn(false);
+    if (problem !== null) setProblem(null);
+    if (pasteError !== null) setPasteError(null);
+  };
+
   const handleUrlPaste = async (event: ClipboardEvent<HTMLInputElement>) => {
     const raw = event.clipboardData.getData('text').trim();
     const looksStructured =
@@ -675,7 +682,7 @@ export function CustomServerDialog({
         parsed: { primary },
       } = await mutations.parseMcpPaste.mutateAsync(raw);
       if (primary.kind === 'stdio') {
-        setTransport('stdio');
+        selectTransport('stdio');
         if (primary.command) setCommand(primary.command);
         if (Array.isArray(primary.args)) setArgsText(primary.args.join(' '));
         if (primary.name !== '') setLabel(primary.name);
@@ -780,11 +787,7 @@ export function CustomServerDialog({
           <SegmentedTabs
             value={transport}
             label={t('连接方式')}
-            onChange={(next) => {
-              setTransport(next);
-              if (problem !== null) setProblem(null);
-              if (pasteError !== null) setPasteError(null);
-            }}
+            onChange={selectTransport}
             options={[
               { value: 'http', label: t('远程 HTTP'), testId: 'mcp-transport-http' },
               { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
