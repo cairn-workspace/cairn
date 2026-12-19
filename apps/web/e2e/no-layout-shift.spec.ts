@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { mockLive, THREAD } from './chief-home-mock.js';
+import { mockLive, TASK, THREAD } from './chief-home-mock.js';
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -522,6 +522,69 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
 
 test.describe('C34: no layout shift on transient states (desktop 1440px)', () => {
   registerC34Suite('desktop');
+
+  test('Coordinator reply: a task chip whose status arrives after the reply paints keeps its line still', async ({
+    page,
+  }) => {
+    const done = { ...TASK, phase: 'done' };
+    let releaseTodos!: () => void;
+    const todosHeld = new Promise<void>((resolve) => {
+      releaseTodos = resolve;
+    });
+    await mockLive(
+      page,
+      {
+        threads: [THREAD],
+        todos: [done],
+        messages: [
+          { id: 'm1', role: 'user', content: '拆成任务推进', createdAt: 10 },
+          {
+            id: 'm2',
+            role: 'assistant',
+            content: `已开 [${done.title}](todo:${done.id}) 跟进，完成后在这里回报结果和截图。`,
+            createdAt: 20,
+          },
+        ],
+      },
+      (path, route, json) => {
+        if (path !== '/api/todos') return undefined;
+        const archived = new URL(route.request().url()).searchParams.get('archived') === '1';
+        return todosHeld.then(() => json(archived ? [] : [done]));
+      },
+    );
+    await page.goto('/app');
+    const chip = page.locator('[data-slot="task-mention"]');
+    await expect(chip).toBeVisible();
+    await expect(chip).not.toHaveAttribute('data-phase', 'done');
+    const boxes = () =>
+      page.evaluate(() => {
+        const rect = (el: Element | null | undefined) => {
+          const r = el?.getBoundingClientRect();
+          return r === undefined ? null : [r.x, r.y, r.width, r.height].map(Math.round).join(',');
+        };
+        const chipEl = document.querySelector('[data-slot="task-mention"]');
+        return {
+          chip: rect(chipEl),
+          after: rect(chipEl?.nextElementSibling),
+          reply: rect(document.querySelector('[data-reply-source="m2"]')),
+          user: rect(document.querySelector('[data-message-id="m1"]')),
+        };
+      });
+    const before = await boxes();
+    await page.evaluate(() => {
+      const w = window as unknown as { __chipShift: number };
+      w.__chipShift = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) w.__chipShift += (e as PerformanceEntry & { value: number }).value;
+      }).observe({ type: 'layout-shift', buffered: false });
+    });
+    releaseTodos();
+    await expect(chip).toHaveAttribute('data-phase', 'done');
+    await expect(chip.locator('[data-glyph="done"]')).toBeVisible();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await boxes(), `C34: task chip status arriving moved the reply`).toEqual(before);
+    expect(await page.evaluate(() => (window as unknown as { __chipShift: number }).__chipShift)).toBe(0);
+  });
 });
 
 test.describe('C34: no layout shift on transient states (mobile 390px)', () => {

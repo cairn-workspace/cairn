@@ -422,7 +422,6 @@ interface ChiefStreamRowProps {
   continuesChannel?: boolean;
   started?: readonly string[];
   inlineHtmlKey?: string | undefined;
-  glancesReady?: boolean;
 }
 
 export interface ChiefLiveStreamState {

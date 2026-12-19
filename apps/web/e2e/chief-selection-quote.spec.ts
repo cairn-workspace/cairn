@@ -1,6 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { HISTORY, mockLive, TASK, THREAD } from './chief-home-mock';
-import { decodePng } from './png';
+import { type DecodedPng, paintedFramePng } from './png';
 import { expectDraft } from './plain-field';
 
 const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
@@ -209,10 +209,9 @@ async function textClip(page: Page, sourceId: string) {
 async function changedShare(
   page: Page,
   clip: { x: number; y: number; width: number; height: number },
-  before: Buffer,
+  a: DecodedPng,
 ) {
-  const a = decodePng(before);
-  const b = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const b = await paintedFramePng(page, clip);
   let changed = 0;
   for (let y = 0; y < a.height; y += 1) {
     for (let x = 0; x < a.width; x += 1) {
@@ -235,7 +234,7 @@ for (const theme of ['light', 'dark'] as const) {
       theme === 'light',
     );
     const clip = await textClip(page, 'm6');
-    const before = await page.screenshot({ clip, animations: 'disabled' });
+    const before = await paintedFramePng(page, clip);
 
     await dragSelect(page, 'm6');
     const box = page.getByTestId('selection-quote-box');

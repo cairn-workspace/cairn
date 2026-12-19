@@ -12,7 +12,7 @@ import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
-import { TaskGlyph } from '../components/task-glyph.js';
+import { TaskGlyph, TaskGlyphSlot } from '../components/task-glyph.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { citationLabel } from '../lib/truncate-middle.js';
@@ -92,6 +92,25 @@ export interface TodoGlance {
 }
 
 export const TodoGlanceContext = createContext<ReadonlyMap<string, TodoGlance> | null>(null);
+const TodoGlancesLoadingContext = createContext(false);
+
+export function TodoGlancesProvider({
+  glances,
+  loading,
+  children,
+}: {
+  glances: ReadonlyMap<string, TodoGlance>;
+  loading: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <TodoGlanceContext.Provider value={glances}>
+      <TodoGlancesLoadingContext.Provider value={loading}>
+        {children}
+      </TodoGlancesLoadingContext.Provider>
+    </TodoGlanceContext.Provider>
+  );
+}
 export const ThreadUnreadContext = createContext<ReadonlySet<string> | null>(null);
 
 const TASK_NUMBER_LABEL = /^#\d+$/;
@@ -309,6 +328,7 @@ export function TaskWord({
 }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
+  const glancesLoading = useContext(TodoGlancesLoadingContext);
   const rawPhase = glance?.phase;
   const displayPhase = live && rawPhase === 'done' ? 'building' : rawPhase;
   const startsAfter = useStartsAfter(todoId, displayPhase);
@@ -384,8 +404,10 @@ export function TaskWord({
         />
       }
     >
-      {chipPhase !== undefined && chipWord !== null && (
+      {chipPhase !== undefined && chipWord !== null ? (
         <TaskGlyph phase={chipPhase} label={chipWord} className="shrink-0" />
+      ) : (
+        glancesLoading && <TaskGlyphSlot className="shrink-0" />
       )}
       <span className="min-w-0 truncate">{label}</span>
       {showInlineStatus && (

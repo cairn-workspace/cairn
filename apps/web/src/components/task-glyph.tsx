@@ -15,6 +15,8 @@ const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, GlyphKind> = {
   waiting_merge: 'attention',
 };
 
+const TASK_GLYPH_BOX = 'relative inline-block size-3.5 flex-none select-none';
+
 export function TaskGlyph({
   phase,
   label,
@@ -34,8 +36,18 @@ export function TaskGlyph({
     <StatusGlyph
       kind={glyph}
       {...(label === undefined ? {} : { label })}
-      className={cn('size-3.5 transition-colors duration-(--dur-fast)', ink, className)}
+      className={cn(TASK_GLYPH_BOX, 'transition-colors duration-(--dur-fast)', ink, className)}
       draw={sealed}
+    />
+  );
+}
+
+export function TaskGlyphSlot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="task-glyph-slot"
+      className={cn(TASK_GLYPH_BOX, className)}
     />
   );
 }

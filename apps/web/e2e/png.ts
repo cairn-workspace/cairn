@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import type { Locator, Page } from '@playwright/test';
 
 /**
  * Minimal PNG decoder for screenshot pixel probes (#391). Handles exactly
@@ -130,4 +131,23 @@ export function stripLuma(
     }
   }
   return sum / count;
+}
+
+async function nextPaintedFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
+export async function paintedFramePng(
+  page: Page,
+  clip: { x: number; y: number; width: number; height: number },
+): Promise<DecodedPng> {
+  await nextPaintedFrame(page);
+  return decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+}
+
+export async function paintedElementPng(element: Locator): Promise<DecodedPng> {
+  await nextPaintedFrame(element.page());
+  return decodePng(await element.screenshot({ animations: 'disabled' }));
 }

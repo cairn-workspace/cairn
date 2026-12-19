@@ -62,7 +62,7 @@ import {
   useMessageScrollerScrollable,
 } from '../components/ui/message-scroller.js';
 import { resolveLatestInlineHtml } from '../detail/inline-html-policy.js';
-import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
+import { ThreadUnreadContext, type TodoGlance, TodoGlancesProvider } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -603,7 +603,7 @@ export const ChiefConversation = memo(function ChiefConversation({
       (todosQ.data === undefined ? EMPTY_GLANCES_MAP : buildTodosGlancesMap(todosQ.data));
     return buildGlancesMap(active, archivedQ.data);
   }, [todoGlances, todosQ.data, archivedQ.data]);
-  const glancesReady = !live || todoGlances !== undefined || todosQ.isSuccess || todosQ.isError;
+  const glancesLoading = live && (todosQ.isPending || archivedQ.isPending);
   const unread = useUnreadThreadIds(glances);
   const empty = (chief.stream?.length ?? 0) === 0;
   const heroLayout = empty && !heroCollapsed && !questionPending;
@@ -1223,7 +1223,6 @@ export const ChiefConversation = memo(function ChiefConversation({
               continuesChannel={run?.continuesChannel === true}
               {...(started !== undefined ? { started } : {})}
               inlineHtmlKey={inlineHtmlKey}
-              glancesReady={glancesReady}
             />
           </MediaItemScope>
           {quickAfter !== undefined && entry.item === quickAfter && quickRepliesElement}
@@ -1237,7 +1236,6 @@ export const ChiefConversation = memo(function ChiefConversation({
       latestInlineHtml,
       withdrawOnRow,
       unsentActionsOnRow,
-      glancesReady,
       quickAfter,
       quickRepliesElement,
     ],
@@ -1355,7 +1353,7 @@ export const ChiefConversation = memo(function ChiefConversation({
     </>
   );
   return (
-    <TodoGlanceContext.Provider value={glances}>
+    <TodoGlancesProvider glances={glances} loading={glancesLoading}>
       <CompactionDialogHost threadId={chief.threadId ?? null}>
         <QuestionArrivals>
           {heroLayout ? (
@@ -1475,6 +1473,6 @@ export const ChiefConversation = memo(function ChiefConversation({
           )}
         </QuestionArrivals>
       </CompactionDialogHost>
-    </TodoGlanceContext.Provider>
+    </TodoGlancesProvider>
   );
 });

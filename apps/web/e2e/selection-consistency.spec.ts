@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, sessionRecordsBody, TASK, taskEntry, THREAD } from './chief-home-mock';
-import { type DecodedPng, decodePng } from './png';
+import { type DecodedPng, paintedElementPng, paintedFramePng } from './png';
 
 const TASK_2 = {
   ...TASK,
@@ -249,7 +249,7 @@ for (const theme of ['light', 'dark'] as const) {
       };
     });
 
-    const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const restPng = await paintedFramePng(page, clip);
 
     await page.mouse.move(geometry.startX, geometry.startY);
     await page.mouse.down();
@@ -262,7 +262,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(preReleaseMeta.attr).toBe(true);
     expect(preReleaseMeta.highlightSize).toBeGreaterThan(0);
 
-    const duringDragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const duringDragPng = await paintedFramePng(page, clip);
     expect(countHighlightPixels(restPng, duringDragPng, clip, geometry.bubbleRect)).toBeGreaterThan(
       5_000,
     );
@@ -276,7 +276,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(quoteBox).toBeVisible();
     await expect(page.getByTestId('selection-quote-input')).toBeFocused();
 
-    const afterReleasePng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const afterReleasePng = await paintedFramePng(page, clip);
     for (const statusRect of geometry.statuses) {
       expect(countHighlightPixels(restPng, afterReleasePng, clip, statusRect)).toBe(0);
     }
@@ -326,12 +326,12 @@ test('C40: cross-block drag over code block skips select-none header while highl
     };
   });
 
-  const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const restPng = await paintedFramePng(page, clip);
   await page.mouse.move(cross.startX, cross.startY);
   await page.mouse.down();
   await page.mouse.move(cross.endX, cross.endY, { steps: 10 });
 
-  const duringDragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const duringDragPng = await paintedFramePng(page, clip);
   expect(countHighlightPixels(restPng, duringDragPng, clip, cross.headRect)).toBe(0);
   expect(countHighlightPixels(restPng, duringDragPng, clip, cross.bodyRect)).toBeGreaterThan(500);
   await page.mouse.up();
@@ -349,9 +349,9 @@ test('C40: editable composer and quote textarea retain visible native ::selectio
   const composerBlock = page.getByTestId('chief-composer-block');
   const compBox = await composerBlock.boundingBox();
   if (compBox === null) throw new Error('missing composer box');
-  const compRest = decodePng(await composerBlock.screenshot({ animations: 'disabled' }));
+  const compRest = await paintedElementPng(composerBlock);
   await page.keyboard.press('ControlOrMeta+a');
-  const compSel = decodePng(await composerBlock.screenshot({ animations: 'disabled' }));
+  const compSel = await paintedElementPng(composerBlock);
   expect(
     countHighlightPixels(compRest, compSel, { x: 0, y: 0, width: compBox.width, height: compBox.height }, {
       x: 0,
@@ -375,9 +375,9 @@ test('C40: editable composer and quote textarea retain visible native ::selectio
   await quoteInput.fill('输入框内的选中态');
   const qBox = await quoteBox.boundingBox();
   if (qBox === null) throw new Error('missing quote box');
-  const qRest = decodePng(await quoteBox.screenshot({ animations: 'disabled' }));
+  const qRest = await paintedElementPng(quoteBox);
   await page.keyboard.press('ControlOrMeta+a');
-  const qSel = decodePng(await quoteBox.screenshot({ animations: 'disabled' }));
+  const qSel = await paintedElementPng(quoteBox);
   expect(
     countHighlightPixels(qRest, qSel, { x: 0, y: 0, width: qBox.width, height: qBox.height }, {
       x: 0,
@@ -408,7 +408,7 @@ test('C40: 390px narrow viewport keeps consistent selection highlight without si
     width: 390,
     height: Math.ceil(bBox.height + 16),
   };
-  const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const restPng = await paintedFramePng(page, clip);
   const span = await bubble.evaluate((el) => {
     const p1 = el.querySelector('p');
     if (p1 === null) throw new Error('missing p1');
@@ -437,10 +437,10 @@ test('C40: 390px narrow viewport keeps consistent selection highlight without si
   await page.mouse.move(span.x0, span.y0);
   await page.mouse.down();
   await page.mouse.move(span.x1, span.y1, { steps: 10 });
-  const dragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const dragPng = await paintedFramePng(page, clip);
   await page.mouse.up();
   await expect(page.getByTestId('selection-quote-box')).toBeVisible();
-  const afterPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+  const afterPng = await paintedFramePng(page, clip);
 
   expect(maskIoU(restPng, dragPng, afterPng, clip, bBox)).toBeGreaterThan(0.98);
 });
@@ -548,7 +548,7 @@ for (const theme of ['light', 'dark'] as const) {
       };
     });
 
-    const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const restPng = await paintedFramePng(page, clip);
     await page.mouse.move(geometry.startX, geometry.startY);
     await page.mouse.down();
     await page.mouse.move(geometry.endX, geometry.endY, { steps: 10 });
@@ -556,7 +556,7 @@ for (const theme of ['light', 'dark'] as const) {
     const dragMeta = await page.evaluate(() => CSS.highlights.get('cairn-quote')?.size ?? 0);
     expect(dragMeta).toBeGreaterThan(0);
 
-    const duringDragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const duringDragPng = await paintedFramePng(page, clip);
     expect(countHighlightPixels(restPng, duringDragPng, clip, geometry.bubbleRect)).toBeGreaterThan(
       5_000,
     );
@@ -568,7 +568,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('selection-quote-box')).toBeVisible();
     await expect(page.getByTestId('selection-quote-input')).toBeFocused();
 
-    const afterReleasePng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const afterReleasePng = await paintedFramePng(page, clip);
     expect(
       countHighlightPixels(restPng, afterReleasePng, clip, geometry.bubbleRect),
     ).toBeGreaterThan(5_000);
@@ -590,11 +590,11 @@ for (const theme of ['light', 'dark'] as const) {
       width: Math.ceil(ubBox.width + 8),
       height: Math.ceil(ubBox.height + 8),
     };
-    const ubRest = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    const ubRest = await paintedFramePng(page, ubClip);
     await page.mouse.move(ubBox.x + 12, ubBox.y + ubBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(ubBox.x + ubBox.width - 12, ubBox.y + ubBox.height / 2, { steps: 6 });
-    const ubDrag = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    const ubDrag = await paintedFramePng(page, ubClip);
     expect(countHighlightPixels(ubRest, ubDrag, ubClip, ubBox)).toBeGreaterThan(200);
     await page.mouse.up();
   });
@@ -718,12 +718,12 @@ for (const theme of ['light', 'dark'] as const) {
       };
     });
 
-    const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    const restPng = await paintedFramePng(page, clip);
     await page.mouse.move(geom.x0, geom.y0);
     await page.mouse.down();
     await page.mouse.move(geom.x1, geom.y1, { steps: 12 });
+    const dragPng = await paintedFramePng(page, clip);
     const dragSnap = await readQuoteHighlightSnapshot(page);
-    const dragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
     for (const lr of geom.linkRects) {
       expect(countHighlightPixels(restPng, dragPng, clip, lr)).toBeGreaterThan(200);
     }
@@ -733,8 +733,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.up();
     await expect(page.getByTestId('selection-quote-box')).toBeVisible();
     await expect(page.getByTestId('selection-quote-input')).toBeFocused();
+    const postPng = await paintedFramePng(page, clip);
     const postSnap = await readQuoteHighlightSnapshot(page);
-    const postPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
     for (const lr of geom.linkRects) {
       expect(countHighlightPixels(restPng, postPng, clip, lr)).toBeGreaterThan(200);
     }
@@ -854,16 +854,16 @@ for (const theme of ['light', 'dark'] as const) {
       const b = r.getBoundingClientRect();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-    const uRest = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    const uRest = await paintedFramePng(page, ubClip);
     await page.mouse.move(ubBox.x + 12, ubBox.y + ubBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(ubBox.x + ubBox.width - 12, ubBox.y + ubBox.height / 2, { steps: 8 });
+    const uDrag = await paintedFramePng(page, ubClip);
     const uDragSnap = await readQuoteHighlightSnapshot(page);
-    const uDrag = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
     await page.mouse.up();
     await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    const uPost = await paintedFramePng(page, ubClip);
     const uPostSnap = await readQuoteHighlightSnapshot(page);
-    const uPost = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
     expect(uPostSnap).toEqual(uDragSnap);
     expect(countHighlightPixels(uRest, uDrag, ubClip, uTextRect)).toBeGreaterThan(100);
     expect(countHighlightPixels(uRest, uPost, ubClip, uTextRect)).toBeGreaterThan(100);
@@ -886,9 +886,9 @@ for (const theme of ['light', 'dark'] as const) {
       width: Math.ceil(fBox.width + 8),
       height: Math.ceil(fBox.height + 8),
     };
-    const tRest = decodePng(await page.screenshot({ clip: fClip, animations: 'disabled' }));
+    const tRest = await paintedFramePng(page, fClip);
     await relLink.hover();
-    const tHover = decodePng(await page.screenshot({ clip: fClip, animations: 'disabled' }));
+    const tHover = await paintedFramePng(page, fClip);
     expect(countHighlightPixels(tRest, tHover, fClip, fBox)).toBe(0);
 
     await page.locator('[data-slot="task-row"]').filter({ hasText: '主任务：统一气泡高亮' }).click();
@@ -903,16 +903,16 @@ for (const theme of ['light', 'dark'] as const) {
       width: Math.ceil(wBox.width + 32),
       height: Math.ceil(wBox.height + 32),
     };
-    const wRest = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
+    const wRest = await paintedFramePng(page, wClip);
     await page.mouse.move(wBox.x + 4, wBox.y + 8);
     await page.mouse.down();
     await page.mouse.move(wBox.x + wBox.width - 4, wBox.y + wBox.height - 8, { steps: 10 });
+    const wDrag = await paintedFramePng(page, wClip);
     const wDragSnap = await readQuoteHighlightSnapshot(page);
-    const wDrag = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
     await page.mouse.up();
     await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    const wPost = await paintedFramePng(page, wClip);
     const wPostSnap = await readQuoteHighlightSnapshot(page);
-    const wPost = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
     expect(wPostSnap).toEqual(wDragSnap);
     expect(countHighlightPixels(wRest, wDrag, wClip, wBox)).toBeGreaterThan(2_000);
     expect(maskIoU(wRest, wDrag, wPost, wClip, wBox)).toBeGreaterThan(
