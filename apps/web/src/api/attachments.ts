@@ -1,4 +1,5 @@
 import { ATTACHMENT_MAX_BYTES, isValidFileName, resolveAttachmentMime } from '@cairn/shared';
+import { holdReload } from '../stale-build-reload.js';
 import { fetchWithSession } from './auth.js';
 
 export { isValidFileName };
@@ -81,7 +82,12 @@ interface GrantResponse {
   attachmentId: string;
 }
 
-export async function attachFile(input: AttachFileInput): Promise<AttachResult> {
+export function attachFile(input: AttachFileInput): Promise<AttachResult> {
+  const release = holdReload();
+  return uploadAttachment(input).finally(release);
+}
+
+async function uploadAttachment(input: AttachFileInput): Promise<AttachResult> {
   const file = await maybeCompressImageFile(input.file);
   const { scope } = input;
   if (!isValidFileName(file.name)) {

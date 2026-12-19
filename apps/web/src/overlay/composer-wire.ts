@@ -73,6 +73,7 @@ export interface ComposerWireOptions {
   editable?: boolean;
   draft?: string;
   onDraftChange?: (next: string) => void;
+  draftPersisted?: boolean;
   onSend?: (text: string) => void | Promise<void>;
   onQueue?: (text: string) => void | Promise<void>;
   onStopAndSend?: (text: string) => void | Promise<void>;
@@ -137,6 +138,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     editable = false,
     draft: draftProp,
     onDraftChange,
+    draftPersisted = false,
     onSend,
     onQueue,
     onStopAndSend,
@@ -729,7 +731,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     resetComposition();
   }, [closeInline, resetComposition]);
 
-  useUnsavedDraftGuard(editable && !staticFace && wireDraft.trim() !== '');
+  useUnsavedDraftGuard(editable && !staticFace && !draftPersisted && wireDraft.trim() !== '');
 
   useEffect(() => {
     const onCompositionCancel = (event: Event) => {

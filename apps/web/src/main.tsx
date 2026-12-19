@@ -39,7 +39,7 @@ function scheduleDeferredBoot(): void {
     window.dispatchEvent(new Event('cairn:prepare-reload'));
   };
   void import('./stale-build-reload.js').then(
-    ({ entryScriptOf, reloadOnNewDeploy, reloadOnStaleBuild }) => {
+    ({ entryScriptOf, OPEN_LAYER_SEL, reloadOnNewDeploy, reloadOnStaleBuild }) => {
       reloadOnStaleBuild({
         target: window,
         storage: safeSessionStorage(),
@@ -65,12 +65,18 @@ function scheduleDeferredBoot(): void {
       if (currentEntry !== null) {
         reloadOnNewDeploy({
           target: document,
+          windowTarget: window,
           currentEntry,
           latestEntry: async () => {
             const response = await fetch('/', { cache: 'no-store' });
             return response.ok ? entryScriptOf(await response.text()) : null;
           },
           visible: () => document.visibilityState === 'visible',
+          focused: () => document.hasFocus(),
+          focusInFrame: () => document.activeElement instanceof HTMLIFrameElement,
+          openLayer: () => document.querySelector(OPEN_LAYER_SEL) !== null,
+          storage: safeSessionStorage(),
+          now: Date.now,
           reload: () => window.location.reload(),
           prepareReload,
           every: (run) => {

@@ -528,8 +528,8 @@ export const ChiefConversation = memo(function ChiefConversation({
   const boundDraft = hasOnSend ? liveDraft : (chief.draft ?? '');
   const boundSetDraft = useCallback((value: string) => setLiveDraft(value), [setLiveDraft]);
   const composerBinding = useMemo(
-    () => serverDraftBinding(boundDraft, hasOnSend ? boundSetDraft : undefined),
-    [boundDraft, hasOnSend, boundSetDraft],
+    () => serverDraftBinding(boundDraft, hasOnSend ? boundSetDraft : undefined, live),
+    [boundDraft, hasOnSend, boundSetDraft, live],
   );
   const runFollowedSend = useCallback(
     (sendFn: () => void | Promise<void>, onPromiseResolved?: () => void) => {

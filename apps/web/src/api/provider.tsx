@@ -38,6 +38,7 @@ import { translate } from '../i18n/translate.js';
 import { errorWasSurfaced } from '../lib/mutation-error-report.js';
 import { useClientPresence } from '../pwa/thread-presence.js';
 import { settingsSectionOf } from '../settings/settings-href.js';
+import { holdReloadWhileMutating } from '../stale-build-reload.js';
 import { BOOTSTRAP_QUERY_KEY, hydrateBootstrapCache, isBootstrapPayload } from './bootstrap.js';
 import { ApiError, api } from './client.js';
 import { useConnectionOutage } from './connection-state.js';
@@ -128,9 +129,11 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     const buster = currentBuildBuster();
     const stopGate = refreshQueriesOnGateClose(queryClient);
     const stopPersist = installQueryCachePersistence(queryClient, { buster });
+    const stopHold = holdReloadWhileMutating(queryClient);
     return () => {
       stopGate();
       stopPersist();
+      stopHold();
     };
   }, []);
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;

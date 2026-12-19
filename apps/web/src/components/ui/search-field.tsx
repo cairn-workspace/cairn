@@ -48,6 +48,7 @@ export function SearchField({
   return (
     <div
       data-slot="search-field"
+      data-reload-safe=""
       data-head={head ? '' : undefined}
       onPointerDown={(event) => {
         onPointerDown?.(event);

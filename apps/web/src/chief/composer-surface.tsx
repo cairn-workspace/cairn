@@ -180,6 +180,7 @@ export const ComposerSurface = memo(function ComposerSurface({
     editable,
     draft: binding.draft,
     onDraftChange: binding.setDraft,
+    draftPersisted: binding.persisted === true,
     onSend,
     onAttachment,
     ...(attachBlocked !== undefined ? { attachBlocked } : {}),
@@ -357,6 +358,7 @@ export const ComposerSurface = memo(function ComposerSurface({
       aria-hidden={active ? undefined : true}
       data-slot="home-composer"
       data-narrow={narrow || undefined}
+      data-reload-safe={binding.persisted === true ? '' : undefined}
       className={HOME_COMPOSER_CLS}
     >
       {tab}

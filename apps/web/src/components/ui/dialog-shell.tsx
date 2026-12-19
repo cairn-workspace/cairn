@@ -16,6 +16,7 @@ import { IconTooltip } from '../icon-tooltip.js';
 import { InfoTip } from '../info-tip.js';
 import { Button } from './button.js';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './dialog.js';
+import { DIALOG_LAYER_SEL, FLOATING_LAYER_SEL } from './layer-selectors.js';
 
 const SHELL_EXIT_BRIDGE_CLS =
   '[transition:visibility_0s_linear_var(--dur-overlay)] data-[ending-style]:invisible';
@@ -23,11 +24,6 @@ const SHELL_EXIT_BRIDGE_CLS =
 // The viewport root (⌘K) opens and closes in one frame, as Rex's palette does: no exit to wait for.
 const VIEWPORT_MECHANISM_CLS =
   'fixed inset-0 pointer-events-none [&>*]:pointer-events-auto data-[ending-style]:opacity-0';
-
-const DIALOG_LAYER_SEL = '[data-slot="dialog-content"],[data-slot="alert-dialog-content"]';
-
-const FLOATING_LAYER_SEL =
-  '[data-slot="popover-content"],[data-slot="select-content"],[data-slot="dropdown-menu-content"],[data-slot="context-menu-content"],[data-slot="combobox-content"]';
 
 export const DIALOG_FACE =
   'rounded-(--radius-card) bg-dialog-surface shadow-(--popover-edge) ring-0';
