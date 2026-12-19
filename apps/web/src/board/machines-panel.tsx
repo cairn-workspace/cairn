@@ -1213,7 +1213,7 @@ function ComputersTabContent({
             }}
           />
         )}
-        {renaming && selected.id !== undefined && (
+        {active && renaming && selected.id !== undefined && (
           <RenameMachineDialog
             machineId={selected.id}
             name={name}

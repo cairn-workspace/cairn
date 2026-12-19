@@ -215,6 +215,7 @@ export function TasksScheduleList({
                   ? () => onOpenThread(targetTodoId)
                   : undefined
               }
+              active={active}
             />
           </div>
         )}
@@ -270,7 +271,7 @@ export function TasksScheduleList({
         candidates={free}
         candidatesQuery={candidatesQuery}
         now={now}
-        open={creating}
+        open={active && creating}
         onOpenChange={setCreating}
         onWebhookUrl={setRevealedWebhookUrl}
       />
@@ -278,12 +279,12 @@ export function TasksScheduleList({
         schedule={editing}
         deleted={editingDeleted}
         now={now}
-        open={editOpen && editing !== null}
+        open={active && editOpen && editing !== null}
         onOpenChange={setEditOpen}
         onWebhookUrl={setRevealedWebhookUrl}
       />
       <WebhookUrlRevealDialog
-        webhookUrl={revealedWebhookUrl}
+        webhookUrl={active ? revealedWebhookUrl : null}
         onDone={() => setRevealedWebhookUrl(null)}
       />
     </>

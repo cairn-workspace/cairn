@@ -111,12 +111,14 @@ export function TaskRowMenu({
   onOpen,
   onMarkDone,
   readOnly = false,
+  active = true,
 }: {
   todo: TodoRecord;
   deadEndBlockers?: readonly string[];
   onOpen: () => void;
   onMarkDone?: () => void;
   readOnly?: boolean;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -270,9 +272,11 @@ export function TaskRowMenu({
           )}
         </KeyedMenuContent>
       </DropdownMenu>
-      {dialog === 'rename' && <RenameDialog todo={todo} open onClose={() => setDialog(null)} />}
+      {active && dialog === 'rename' && (
+        <RenameDialog todo={todo} open onClose={() => setDialog(null)} />
+      )}
       <DeleteConfirm
-        open={dialog === 'delete'}
+        open={active && dialog === 'delete'}
         busy={mutations.deleteTodo.isPending}
         title={t('删除任务？')}
         name={todo.title}
