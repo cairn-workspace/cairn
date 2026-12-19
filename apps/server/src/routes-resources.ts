@@ -1000,7 +1000,7 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(400, 'accountId is required');
       }
       return c.json(
-        setMachineVendorActiveAccount(ctx, {
+        await setMachineVendorActiveAccount(ctx, {
           teamId,
           machineId: c.req.param('mid'),
           vendor,
@@ -1020,7 +1020,7 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(400, 'sessionIds must be an array of strings');
       }
       return c.json(
-        moveMachineVendorSessions(ctx, {
+        await moveMachineVendorSessions(ctx, {
           teamId,
           machineId: c.req.param('mid'),
           vendor,

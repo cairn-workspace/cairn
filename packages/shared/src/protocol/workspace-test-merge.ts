@@ -29,6 +29,7 @@ export type WorkspaceTestMergeEvent = z.infer<typeof workspaceTestMergeEventSche
 
 export const workspaceTestMergeResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('clean'), baseSha: sha }),
+  z.strictObject({ status: z.literal('contained'), baseSha: sha }),
   z.strictObject({
     status: z.literal('conflict'),
     baseSha: sha,

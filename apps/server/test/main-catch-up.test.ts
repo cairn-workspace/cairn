@@ -47,6 +47,16 @@ describe('when main moves, a waiting task is only test-merged and marked', () =>
   });
 });
 
+describe('a waiting task whose branch is already in main', () => {
+  test('is settled to done by the next background test', async () => {
+    const t = await board();
+    const from = t.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), nowMs());
+    await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, from);
+    await expect.poll(() => t.task().phase).toBe('done');
+  });
+});
+
 describe('pressing 合并 tests against main at that moment', () => {
   test('a clean branch goes straight to the merge turn', async () => {
     const t = await board();

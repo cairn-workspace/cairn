@@ -54,6 +54,7 @@ export type MergeTarget = {
 
 export type TestMergeResult =
   | { kind: 'clean' }
+  | { kind: 'landed' }
   | { kind: 'conflict'; conflict: MainConflict }
   | { kind: 'unknown' };
 
@@ -170,9 +171,9 @@ export async function testMerge(
   );
   const current = mergeConflictOf(deps.db, target.sessionId);
   if (current?.state === 'handing_back' || current?.state === 'stuck') return { kind: 'unknown' };
-  if (outcome.status === 'clean') {
+  if (outcome.status === 'clean' || outcome.status === 'contained') {
     if (current !== null) writeMergeConflict(deps, target.sessionId, null);
-    return { kind: 'clean' };
+    return outcome.status === 'contained' ? { kind: 'landed' } : { kind: 'clean' };
   }
   if (outcome.status !== 'conflict') return { kind: 'unknown' };
   const conflict: MainConflict = {
@@ -216,7 +217,26 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
   )
     return;
   backgroundTestsOf(deps.db).set(sessionId, nowMs());
-  await testMerge(deps, target);
+  const tested = await testMerge(deps, target);
+  if (tested.kind === 'landed') settleLandedWaitingMergeTodo(deps, sessionId);
+}
+
+export function settleLandedWaitingMergeTodo(deps: PublishDeps, sessionId: string): boolean {
+  const linked = deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, sessionId), eq(todo.phase, 'waiting_merge')))
+    .get();
+  if (linked === undefined || linked.archivedAt !== null || !linked.hasChanges) return false;
+  const at = nowMs();
+  deps.db
+    .update(todo)
+    .set({ phase: 'done', phaseAt: at, lastRunAt: at, v: linked.v + 1 })
+    .where(and(eq(todo.id, linked.id), eq(todo.phase, 'waiting_merge')))
+    .run();
+  const updated = getTodo(deps, linked.id);
+  if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
+  return true;
 }
 
 function waitingWorkerSessions(db: Db, projectId?: string): string[] {

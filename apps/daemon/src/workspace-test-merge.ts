@@ -41,6 +41,11 @@ export async function testMergeWorkspace(
   if (base.code !== 0 || !/^[0-9a-f]{40}$/.test(baseSha)) {
     return { status: 'unavailable', detail: 'base branch did not resolve' };
   }
+  const contained = await runGit(['merge-base', '--is-ancestor', 'HEAD', baseSha], {
+    cwd: root,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
+  if (contained.code === 0) return { status: 'contained', baseSha };
   const merged = await runGit(
     ['merge-tree', '--write-tree', '--name-only', '--no-messages', baseSha, 'HEAD'],
     { cwd: root, timeoutMs: READ_TIMEOUT_MS },

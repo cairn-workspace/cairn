@@ -17,13 +17,14 @@ import {
   withOarSessionAccount,
 } from './automatic-account-switch.js';
 import type { MachinePresenceFacet } from './events.js';
+import { handoffOarSession } from './oar-session-handoff.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   resolveFollowupEpochRestartInTransaction,
   runnerRef,
 } from './oar-worker-dispatch.js';
-import { oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
+import { oarHandoffDepsOf, oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
 export interface RunningVendorSession {
@@ -95,7 +96,7 @@ export function listRunningVendorSessions(
         eq(session.machineId, machineId),
         eq(session.kind, 'worker'),
         eq(session.runtime, vendor as SessionRuntime),
-        inArray(session.status, [...ACTIVE_WORKER_STATUSES]),
+        inArray(session.status, [...ACTIVE_WORKER_STATUSES, 'rate_limited']),
       ),
     )
     .all();
@@ -123,10 +124,10 @@ export async function getMachineAccountsSnapshot(
   return parseStoredCapabilities(row.capabilities)?.accounts ?? {};
 }
 
-export function setMachineVendorActiveAccount(
+export async function setMachineVendorActiveAccount(
   ctx: AppContext,
   input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
-): { ok: true; runningSessions: RunningVendorSession[] } {
+): Promise<{ ok: true; runningSessions: RunningVendorSession[] }> {
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
@@ -170,7 +171,7 @@ export function setMachineVendorActiveAccount(
   if (policy === 'restart' && runningSessions.length > 0) {
     const movableIds = runningSessions.filter((s) => s.movable).map((s) => s.sessionId);
     if (movableIds.length > 0) {
-      moveMachineVendorSessions(ctx, {
+      await moveMachineVendorSessions(ctx, {
         teamId: input.teamId,
         machineId: row.id,
         vendor: input.vendor,
@@ -182,7 +183,7 @@ export function setMachineVendorActiveAccount(
   return { ok: true, runningSessions };
 }
 
-export function moveMachineVendorSessions(
+export async function moveMachineVendorSessions(
   ctx: AppContext,
   input: {
     teamId: string;
@@ -190,7 +191,7 @@ export function moveMachineVendorSessions(
     vendor: AccountVendor;
     sessionIds: readonly string[];
   },
-): { ok: true; moved: string[]; skipped: string[] } {
+): Promise<{ ok: true; moved: string[]; skipped: string[] }> {
   if (isServerHostMachineId(input.machineId)) {
     requireServerHostVendor(input.vendor);
     void ctx.oarCoordinatorSupervisor?.disposeAll();
@@ -218,6 +219,19 @@ export function moveMachineVendorSessions(
         ),
       )
       .get();
+    if (s?.status === 'rate_limited') {
+      const activeAccount = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor]
+        ?.activeAccountId;
+      if (typeof activeAccount === 'string' && activeAccount !== '') {
+        await switchOarSessionAccount(ctx, {
+          teamId: input.teamId,
+          sessionId: s.id,
+          accountId: activeAccount,
+        });
+        moved.push(sessionId);
+        continue;
+      }
+    }
     if (!s || !(ACTIVE_WORKER_STATUSES as readonly string[]).includes(s.status)) {
       skipped.push(sessionId);
       continue;
@@ -356,6 +370,15 @@ export async function switchOarSessionAccount(
       ...(priorMeta ?? {}),
       accountId: targetAccountId,
     });
+    if (row.status === 'rate_limited') {
+      await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId: row.id });
+      const resumed = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
+      return {
+        ok: true as const,
+        restarted: true,
+        session: withOarSessionAccount(dispatchDeps.store, resumed),
+      };
+    }
     return {
       ok: true as const,
       restarted: false,

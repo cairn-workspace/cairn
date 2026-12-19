@@ -1603,7 +1603,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
 
-      const moved = moveMachineVendorSessions(srv.ctx, {
+      const moved = await moveMachineVendorSessions(srv.ctx, {
         teamId: srv.team.id,
         machineId,
         vendor: 'opencode',
@@ -1660,7 +1660,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         if (event.type === 'oar.worker' && event.runEpoch === 3) throw new Error('dropped send');
       });
 
-      const moved = moveMachineVendorSessions(srv.ctx, {
+      const moved = await moveMachineVendorSessions(srv.ctx, {
         teamId: srv.team.id,
         machineId,
         vendor: 'opencode',

@@ -37,6 +37,7 @@ import {
   isCatchUpTurn,
   markMainCatchUpStuck,
   markMainCaughtUp,
+  settleLandedWaitingMergeTodo,
 } from './main-catch-up.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
@@ -51,6 +52,7 @@ import {
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
+import { readWaitingQuotaWaits } from './quota-classifier.js';
 import { advanceMergeQueueOfSession, continueMergeAfterCatchUp, endMerge } from './task-ship.js';
 import { getTodo } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
@@ -169,19 +171,20 @@ export function reconcileLandedWaitingMergeTodos(deps: {
         return receiptOfRecord !== null && gitReceiptHasChanges(receiptOfRecord);
       });
     if (!receiptLandedOnBase(receipt, baseBranchOf(deps.db, row.projectId), hadChanges)) continue;
-    const record = getTodo(deps, row.id);
-    if (record === null || record.phase !== 'waiting_merge') continue;
-    const at = nowMs();
-    deps.db
-      .update(todo)
-      .set({ phase: 'done', phaseAt: at, lastRunAt: at, v: record.v + 1 })
-      .where(eq(todo.id, record.id))
-      .run();
-    const updated = getTodo(deps, record.id);
-    if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
+    if (!settleLandedWaitingMergeTodo(deps, sessionId)) continue;
     settled += 1;
   }
   return settled;
+}
+
+function wakeUnlessQuiet(
+  deps: Pick<OarWorkerTodoSyncDeps, 'quietWakes'> &
+    Parameters<typeof enqueueCoalescedWorkerWake>[0],
+  threadId: string,
+  wake: Parameters<typeof enqueueCoalescedWorkerWake>[2],
+): { stepId?: string } {
+  if (deps.quietWakes === true) return {};
+  return enqueueCoalescedWorkerWake(deps, threadId, wake);
 }
 
 const HEAD_RATIO = 0.75;
@@ -192,6 +195,7 @@ export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   dataDir?: string;
   wakeCoalesceMs?: number;
   dispatchDeps?: OarWorkerDispatchDeps;
+  quietWakes?: boolean;
 }
 
 function endMergeTurn(deps: OarWorkerTodoSyncDeps, sessionId: string): void {
@@ -667,7 +671,8 @@ function directTerminalPhase(
   const updated = getTodo(deps, record.id);
   if (updated === null) return null;
   deps.hub.publishTodoDoc(updated.teamId, updated);
-  if (to === 'done' || to === 'failed') postThreadReport(deps, updated, to);
+  if ((to === 'done' || to === 'failed') && deps.quietWakes !== true)
+    postThreadReport(deps, updated, to);
   if (to !== 'waiting_merge' && to !== 'needs_input')
     removeChiefWatches(deps, updated.teamId, [updated.id]);
   return updated;
@@ -843,6 +848,9 @@ async function syncOarWorkerTodoStatusInner(
     return updated;
   }
 
+  if (status === 'rate_limited' && readWaitingQuotaWaits(deps.db, [sessionRow.id]).size > 0) {
+    return record;
+  }
   if (
     deps.dataDir !== undefined &&
     (status === 'completed' || status === 'failed' || status === 'disposed')
@@ -927,11 +935,14 @@ async function syncOarWorkerTodoStatusInner(
   const parentThreadId = sessionRow.parentChiefThreadId ?? dbSession?.parentChiefThreadId;
   const threadId = wakeThreadOf(deps, currentRecord, parentThreadId);
   const catchingUp = isCatchUpTurn(deps, sessionRow.id, targetEpoch);
-  const deliverables = surfaceWorkerDeliverables(deps, {
-    sessionId: sessionRow.id,
-    record: currentRecord,
-    threadId,
-  });
+  const deliverables =
+    deps.quietWakes === true
+      ? []
+      : surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
   if (status === 'completed') {
     if (
       hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
@@ -1001,7 +1012,7 @@ async function syncOarWorkerTodoStatusInner(
         directTerminalPhase(deps, currentRecord, completedPhase);
       }
     }
-    enqueueCoalescedWorkerWake(deps, threadId, {
+    wakeUnlessQuiet(deps, threadId, {
       todoId: currentRecord.id,
       sessionId: sessionRow.id,
       status: 'completed',
@@ -1103,7 +1114,7 @@ function settleWorkerFailed(
   },
 ): TodoRecord | null {
   const { record, currentRecord, threadId } = input;
-  const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
+  const { stepId: wakeStepId } = wakeUnlessQuiet(deps, threadId, {
     todoId: record.id,
     sessionId: input.sessionId,
     status: 'failed',
@@ -1123,7 +1134,11 @@ function settleWorkerFailed(
         record.id,
         input.phase,
         { lastRunAt: nowMs() },
-        { silentNotification: true, silentSettleThreadId: threadId, adoptedWakeStepId: wakeStepId },
+        {
+          silentNotification: true,
+          silentSettleThreadId: threadId,
+          ...(wakeStepId !== undefined ? { adoptedWakeStepId: wakeStepId } : {}),
+        },
       );
     } else {
       directTerminalPhase(deps, currentRecord, input.phase);

@@ -82,6 +82,7 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import { repairStrandedWorkerTodos } from './stranded-todo-repair.js';
 import { advanceMergeQueues } from './task-ship.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
@@ -159,6 +160,7 @@ export function createScheduler(
   let alertsSweeping = false;
   let effectsSweeping = false;
   let quotaWaitsSweeping = false;
+  let strandedRepairing = false;
   let lastGcAt = 0;
   let lastSweepWallAt: number | null = null;
   let hostWokeAt = Number.NEGATIVE_INFINITY;
@@ -622,6 +624,31 @@ export function createScheduler(
       sweepWaitingTaskTests(oarWorkers, now);
     }
     retireSupersededWorkerSessions(deps);
+    if (oarWorkers !== undefined && !strandedRepairing) {
+      strandedRepairing = true;
+      pending.push(
+        repairStrandedWorkerTodos(
+          {
+            db: deps.db,
+            hub: deps.hub,
+            user: deps.user,
+            ...(deps.machineHub !== undefined ? { machineHub: deps.machineHub } : {}),
+            ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+            store: oarWorkers.store,
+            ...(oarWorkers.dataDir !== undefined ? { dataDir: oarWorkers.dataDir } : {}),
+            dispatchDeps: oarWorkers,
+          },
+          now,
+        )
+          .then(() => undefined)
+          .catch(() => {
+            process.stderr.write('Stranded task repair failed\n');
+          })
+          .finally(() => {
+            strandedRepairing = false;
+          }),
+      );
+    }
     if (!quotaWaitsSweeping) {
       quotaWaitsSweeping = true;
       pending.push(

@@ -76,4 +76,15 @@ describe('testing a task branch against the latest main', () => {
     expect(result).toMatchObject({ status: 'conflict', baseSha, files: ['page.tsx'] });
     expect((await testMergeWorkspace(task, 'main', { kind: 'origin' })).status).toBe('unavailable');
   });
+
+  test('a branch whose commits are already in main is reported as contained', async () => {
+    const { main, task, git } = await fixture();
+    await git(main, ['fetch', task, 'cairn/task-1']);
+    await git(main, ['merge', '--ff-only', 'FETCH_HEAD']);
+    const baseSha = await git(main, ['rev-parse', 'HEAD']);
+    expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
+      status: 'contained',
+      baseSha,
+    });
+  });
 });
