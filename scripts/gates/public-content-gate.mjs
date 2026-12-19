@@ -45,9 +45,11 @@ const rules = [
   ['identifier', identifier],
 ];
 
+const isAllowlisted = (path) => allowlist.some((pattern) => matchesGlob(path, pattern));
+
 export function fileViolations(path, content, additions) {
   if (content.includes('\0')) return [];
-  const fixture = allowlist.some((pattern) => matchesGlob(path, pattern));
+  const fixture = isAllowlisted(path);
   const starts = [0];
   for (
     let offset = content.indexOf('\n');
@@ -112,20 +114,47 @@ function scanSnapshot(commit, parents = []) {
       ? parents.map((parent) => [parent, commit])
       : [['--root', commit]];
   const command = commit ? ['diff-tree', '-r', '--no-commit-id'] : ['diff'];
-  const options = ['--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--text'];
-  const changedByParent = ranges.map(
-    (range) =>
-      new Set(
-        git(...command, ...options, '--name-only', '-z', '--diff-filter=ACMT', ...range)
-          .split('\0')
-          .filter(Boolean),
-      ),
-  );
+  const baseOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--text'];
+  const changedByParent = ranges.map((range) => {
+    const tokens = git(
+      ...command,
+      ...baseOptions,
+      '-M',
+      '--name-status',
+      '-z',
+      '--diff-filter=ACMRT',
+      ...range,
+    )
+      .split('\0')
+      .filter(Boolean);
+    const map = new Map();
+    for (let i = 0; i < tokens.length; ) {
+      const status = tokens[i++];
+      if (status.startsWith('R')) {
+        const oldPath = tokens[i++];
+        const newPath = tokens[i++];
+        map.set(newPath, oldPath);
+      } else if (status.startsWith('C')) {
+        i += 1;
+        const newPath = tokens[i++];
+        map.set(newPath, null);
+      } else {
+        const filePath = tokens[i++];
+        map.set(filePath, null);
+      }
+    }
+    return map;
+  });
   const hits = [];
-  for (const path of changedByParent[0]) {
+  for (const path of changedByParent[0].keys()) {
     if (!changedByParent.every((changed) => changed.has(path))) continue;
-    const additions = ranges.map((range) => {
-      const patch = git(...command, ...options, '-p', '--unified=0', ...range, '--', path);
+    const additions = ranges.map((range, i) => {
+      const oldPath = changedByParent[i].get(path);
+      const diffArgs =
+        oldPath !== null && !(isAllowlisted(oldPath) && !isAllowlisted(path))
+          ? ['-M', '-p', '--unified=0', ...range, '--', oldPath, path]
+          : ['--no-renames', '-p', '--unified=0', ...range, '--', path];
+      const patch = git(...command, ...baseOptions, ...diffArgs);
       const added = new Set();
       let line = 0;
       for (const text of patch.split('\n')) {

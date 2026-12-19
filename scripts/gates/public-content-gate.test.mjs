@@ -417,3 +417,41 @@ test('invalid options and missing base fail closed', (t) => {
   assert.equal(run('--unknown').status, 2);
   assert.equal(run('--base', 'missing-ref').status, 2);
 });
+
+test('pure rename preserves pre-existing lines without hiding added disclosures', (t) => {
+  const { cwd, git, run } = repository(t);
+  writeFileSync(join(cwd, 'old.ts'), 'export const re = /rate limit exceeded/i;\n');
+  git('add', 'old.ts');
+  git('commit', '-qm', 'synthetic pre-existing matcher');
+  const base = git('rev-parse', 'HEAD').trim();
+  mkdirSync(join(cwd, 'nested'));
+  git('mv', 'old.ts', 'nested/new.ts');
+  assert.equal(run('--staged').status, 0);
+  git('commit', '-qm', 'pure rename');
+  assert.equal(run('--base', base).status, 0);
+
+  const afterPureRename = git('rev-parse', 'HEAD').trim();
+  writeFileSync(
+    join(cwd, 'nested/new.ts'),
+    'export const re = /rate limit exceeded/i;\nconst note = "usage: 37\u0025";\n',
+  );
+  git('mv', 'nested/new.ts', 'nested/edited.ts');
+  git('add', 'nested/edited.ts');
+  assert.equal(run('--staged').status, 1);
+  git('commit', '-qm', 'rename with disclosure');
+  assert.equal(run('--base', afterPureRename).status, 1);
+});
+
+test('rename from an allowlisted path to a public path is scanned in full', (t) => {
+  const { cwd, git, run } = repository(t);
+  mkdirSync(join(cwd, 'apps/server/test'), { recursive: true });
+  writeFileSync(join(cwd, 'apps/server/test/fixture.ts'), `export const teamId = '${uuid}';\n`);
+  git('add', 'apps/server/test/fixture.ts');
+  git('commit', '-qm', 'synthetic allowlisted fixture');
+  const base = git('rev-parse', 'HEAD').trim();
+  mkdirSync(join(cwd, 'docs'), { recursive: true });
+  git('mv', 'apps/server/test/fixture.ts', 'docs/leaked.md');
+  assert.equal(run('--staged').status, 1);
+  git('commit', '-qm', 'move fixture into docs');
+  assert.equal(run('--base', base).status, 1);
+});
