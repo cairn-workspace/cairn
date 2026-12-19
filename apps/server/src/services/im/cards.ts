@@ -35,6 +35,7 @@ const PROPOSAL_ENDING_KEYS = {
 export interface ImCardHandlerDeps {
   deps: ChiefDeps & {
     reposDir: string;
+    dataDir?: string;
     oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   };
   imLocale(): Locale;

@@ -42,6 +42,7 @@ import { localeOfTeam } from './user-locale.js';
 export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
+  dataDir?: string;
   hub?: { publish(teamId: string, frame: () => object): void };
   machineHub?: MachineWakePort & ProjectWorkerMachineHub;
   convHub?: ConversationStreamHub;

@@ -52,6 +52,7 @@ export interface LocalApiAppDeps {
   user: UserRecord;
   team: TeamRecord;
   reposDir: string;
+  dataDir?: string;
   attachmentsDir: string;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   logger?: Logger;
@@ -250,6 +251,7 @@ export function createLocalApiApp(
         {
           db: deps.db,
           reposDir: deps.reposDir,
+          ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
           hub: deps.hub,
           user: deps.user,
           ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),

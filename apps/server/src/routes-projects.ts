@@ -292,6 +292,7 @@ export function createProjectRoutes(ctx: AppContext) {
         {
           db: ctx.db,
           reposDir: ctx.reposDir,
+          dataDir: ctx.dataDir,
           hub: ctx.hub,
           machineHub: ctx.machineHub,
           convHub: ctx.convHub,
@@ -387,6 +388,7 @@ export function createProjectRoutes(ctx: AppContext) {
           {
             db: ctx.db,
             reposDir: ctx.reposDir,
+            dataDir: ctx.dataDir,
             hub: ctx.hub,
             user: ctx.user,
             oarWorkers: () => oarWorkerDispatchOf(ctx),

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
 import {
   ACTION_PROPOSAL_TTL_MS,
   type ActionEntry,
@@ -57,7 +58,7 @@ import {
   redispatchMeteredWorker,
 } from './oar-worker-dispatch.js';
 import { isPersonDecider } from './person-decider.js';
-import { deleteProject, type ProjectTx } from './projects.js';
+import { cleanupProjectMemoryDir, deleteProject, type ProjectTx } from './projects.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { deleteTodo } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
@@ -100,6 +101,7 @@ export interface AnswerInput {
 export interface AnswerDeps {
   db: Db;
   reposDir: string;
+  dataDir?: string;
   hub: TeamStreamHub;
   user: UserRecord;
   registry?: readonly ActionEntry[];
@@ -600,6 +602,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     status: ProposalStatus;
     expired: boolean;
     actionId: string | null;
+    deletedProjectId?: string;
     switchedSessionId?: string;
   } = {
     status: 'pending',
@@ -633,6 +636,9 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       }
       if (digest !== null) requireIntactCard(tx, row, digest);
       outcome.actionId = row.actionId;
+      if (row.actionId === 'project.delete' && row.targetId !== null) {
+        outcome.deletedProjectId = row.targetId;
+      }
       if (row.expiresAt <= now) {
         closeProposal(tx, row, 'expired', null, null, now, locale);
         outcome.expired = true;
@@ -692,6 +698,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   );
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
   if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
+    if (outcome.deletedProjectId !== undefined) {
+      cleanupProjectMemoryDir(
+        deps.dataDir ?? dirname(deps.reposDir),
+        input.teamId,
+        outcome.deletedProjectId,
+      );
+    }
     dispatchHostedCleanup(deps.db, deps.reposDir);
   }
   if (outcome.switchedSessionId !== undefined) {

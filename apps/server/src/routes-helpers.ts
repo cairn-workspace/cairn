@@ -181,6 +181,7 @@ export function svcOf(ctx: AppContext) {
     vapidKeys: ctx.vapidKeys,
     convHub: ctx.convHub,
     homeDir: ctx.homeDir,
+    dataDir: ctx.dataDir,
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
     skillsDir: ctx.skillsDir,
