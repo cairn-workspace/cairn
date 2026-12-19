@@ -38,7 +38,7 @@ if [ "$1" = "login" ]; then
   cp "$d/qr-source.png" "$d/qrcode-$$.png"
   echo "QR_IMAGE=$d/qrcode-$$.png"
   echo "请使用豆包移动端扫码并在手机上确认；按 Ctrl+C 可取消"
-  while [ ! -f "$d/scanned" ]; do sleep 0.05; done
+  while [ ! -f "$d/scanned" ]; do [ -d "$d" ] || exit 1; sleep 0.05; done
   touch "$d/signed-in"
   exit 0
 fi
@@ -213,6 +213,7 @@ describe('Doubao as a runner account vendor', () => {
     writeFileSync(join(dir, 'signed-in'), '');
     const inst = await doubaoAccountRuntime.installation();
     if (inst.kind !== 'available') throw new Error('fake doubao not found');
+    expect(inst).toMatchObject({ via: 'executable', command: join(dir, 'bin', 'doubao') });
     expect(await doubaoAccountRuntime.authStatus(inst)).toMatchObject({ kind: 'logged_in' });
 
     expect(await doubaoAccountRuntime.logout(inst, { env: {} })).toEqual({ kind: 'logged_out' });
