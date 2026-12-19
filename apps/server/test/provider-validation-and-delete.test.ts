@@ -70,6 +70,34 @@ describe('provider input validation', () => {
         baseUrl: 'https://relay.example.com/v1',
         api: 'openai-completions',
       },
+      {
+        providerId: 'bad-7',
+        label: 'Bad',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: '', name: '' }],
+      },
+      {
+        providerId: 'bad-8',
+        label: 'Bad',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: '   ', name: '   ' }],
+      },
+      {
+        providerId: 'bad-9',
+        label: 'Bad',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: 'gpt-4o-mini', name: '   ' }],
+      },
+      {
+        providerId: 'bad-10',
+        label: 'Bad',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: '   ', name: 'GPT-4o mini' }],
+      },
     ];
     for (const body of invalidBodies) {
       const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, body);
@@ -81,17 +109,19 @@ describe('provider input validation', () => {
       label: '  Good Relay  ',
       baseUrl: '  https://relay.example.com/v1  ',
       api: 'openai-completions',
-      models: [{ id: 'gpt-4o-mini', name: 'gpt-4o-mini' }],
+      models: [{ id: '  gpt-4o-mini  ', name: '  GPT-4o mini  ' }],
     });
     expect(valid.status).toBe(201);
     const created = (await valid.json()) as {
       providerId: string;
       label: string;
       baseUrl: string;
+      models: Array<{ id: string; name: string }>;
     };
     expect(created.providerId).toBe('good-relay');
     expect(created.label).toBe('Good Relay');
     expect(created.baseUrl).toBe('https://relay.example.com/v1');
+    expect(created.models).toEqual([{ id: 'gpt-4o-mini', name: 'GPT-4o mini' }]);
   });
 
   test('PATCH rejects invalid baseUrl and blank providerId or label', async () => {
@@ -103,6 +133,10 @@ describe('provider input validation', () => {
       { baseUrl: 'https://{tenant}.example.com/v1' },
       { providerId: '   ' },
       { label: '' },
+      { models: [{ id: '', name: 'GPT-4o mini' }] },
+      { models: [{ id: '   ', name: '   ' }] },
+      { models: [{ id: 'gpt-4o-mini', name: '' }] },
+      { models: [{ id: 'gpt-4o-mini', name: '   ' }] },
     ]) {
       const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/providers/${id}`, patch);
       expect(res.status, JSON.stringify(patch)).toBe(400);

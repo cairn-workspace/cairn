@@ -5780,6 +5780,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                     "type": "object",
                   },
                   "id": {
+                    "minLength": 1,
                     "type": "string",
                   },
                   "input": {
@@ -5799,6 +5800,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                     "type": "integer",
                   },
                   "name": {
+                    "minLength": 1,
                     "type": "string",
                   },
                 },
@@ -20828,6 +20830,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
             "type": "object",
           },
           "id": {
+            "minLength": 1,
             "type": "string",
           },
           "input": {
@@ -20847,6 +20850,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
             "type": "integer",
           },
           "name": {
+            "minLength": 1,
             "type": "string",
           },
         },
