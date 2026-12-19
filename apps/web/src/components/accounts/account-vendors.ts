@@ -2,6 +2,7 @@ import {
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
   type AccountVendor,
+  accountIdentityKey,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
@@ -155,14 +156,6 @@ export interface AccountIdentity {
  * The sign-in identity, else an email label, else the runner's account id: runners mint a random id for each login, so
  * only a fixed id (a CLI's own default login) matches across hosts.
  */
-export function accountIdentityKey(
-  account: Pick<MachineAccountEntry, 'id' | 'identity' | 'label'>,
-) {
-  const identity = account.identity?.trim().toLowerCase() ?? '';
-  if (identity !== '') return `who:${identity}`;
-  const label = account.label.trim().toLowerCase();
-  return label.includes('@') ? `who:${label}` : `id:${account.id}`;
-}
 
 const usageAt = (place: AccountPlace) => place.account.usage?.updatedAt ?? -1;
 

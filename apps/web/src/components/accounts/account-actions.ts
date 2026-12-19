@@ -21,7 +21,7 @@ export type AccountDialog =
       reloginAccountId?: string;
     }
   | {
-      kind: 'copy';
+      kind: 'sync';
       vendor: AccountVendor;
       identityKey: string;
     }

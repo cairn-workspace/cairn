@@ -56,7 +56,7 @@ export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
   copilot: 'sign-in',
 };
 
-export const ACCOUNT_COPY_TARGET_STATES = ['copying', 'completed', 'failed'] as const;
+export const ACCOUNT_COPY_TARGET_STATES = ['waiting', 'copying', 'completed', 'failed'] as const;
 export type AccountCopyTargetState = (typeof ACCOUNT_COPY_TARGET_STATES)[number];
 
 export const ACCOUNT_COPY_FAILURES = [
@@ -66,6 +66,36 @@ export const ACCOUNT_COPY_FAILURES = [
   'check-failed',
 ] as const;
 export type AccountCopyFailure = (typeof ACCOUNT_COPY_FAILURES)[number];
+
+export const accountSyncTargetSchema = z.object({
+  hostId: z.string().min(1),
+  state: z.enum(ACCOUNT_COPY_TARGET_STATES),
+  failure: z.enum(ACCOUNT_COPY_FAILURES).optional(),
+});
+export type AccountSyncTarget = z.infer<typeof accountSyncTargetSchema>;
+
+export const accountSyncSchema = z.object({
+  id: z.string().min(1),
+  vendor: accountVendorSchema,
+  identityKey: z.string().min(1),
+  sourceHostId: z.string().min(1),
+  accountId: z.string().min(1),
+  auto: z.boolean(),
+  authorizeUrl: z.string().url().optional(),
+  targets: z.array(accountSyncTargetSchema),
+});
+export type AccountSync = z.infer<typeof accountSyncSchema>;
+
+export function accountIdentityKey(account: {
+  id: string;
+  identity?: string | null;
+  label: string;
+}) {
+  const identity = account.identity?.trim().toLowerCase() ?? '';
+  if (identity !== '') return `who:${identity}`;
+  const label = account.label.trim().toLowerCase();
+  return label.includes('@') ? `who:${label}` : `id:${account.id}`;
+}
 
 /** Each vendor's product name, the same in every language. */
 export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {

@@ -35,8 +35,8 @@ import {
   useAccountDialog,
   useSwitchAccount,
 } from './account-actions.js';
-import { AccountCopyDialog } from './account-copy-dialog.js';
 import { HostLabel } from './account-parts.js';
+import { AccountSyncDialog } from './account-sync-dialog.js';
 import { UrlBox } from './account-url-box.js';
 import { hostShortName, listedVendors, VENDOR_MARKS } from './account-vendors.js';
 
@@ -51,8 +51,8 @@ export function AccountDialogsHost() {
         dialog={dialog}
       />
     );
-  if (dialog.kind === 'copy')
-    return <AccountCopyDialog key={`${dialog.vendor}:${dialog.identityKey}`} dialog={dialog} />;
+  if (dialog.kind === 'sync')
+    return <AccountSyncDialog key={`${dialog.vendor}:${dialog.identityKey}`} dialog={dialog} />;
   return <SwitchPromptDialog key={`${dialog.hostId}:${dialog.next}`} dialog={dialog} />;
 }
 

@@ -1,10 +1,11 @@
 import {
   ACCOUNT_COPY_MODE,
   type AccountCopyFailure,
-  type AccountCopyTargetState,
   type AccountLoginPayload,
   type AccountSwitchRunningSessionsMode,
+  type AccountSync,
   type AccountVendor,
+  accountIdentityKey,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   type MachineRecord,
@@ -72,30 +73,24 @@ const base = (teamId: string, hostId: string, vendor: AccountVendor) =>
 const loginPath = (teamId: string, hostId: string, loginId: string) =>
   `${hostBase(teamId, hostId)}/logins/${encodeURIComponent(loginId)}`;
 
-export interface AccountCopyTarget {
-  hostId: string;
-  state: AccountCopyTargetState;
-  failure?: AccountCopyFailure;
-}
-
-export interface AccountCopyRun {
-  id: string;
-  vendor: AccountVendor;
-  sourceHostId: string;
-  accountId: string;
-  authorizeUrl?: string;
-  targets: AccountCopyTarget[];
-}
-
 interface FixtureOverlayState {
   hostAccounts: Record<string, MachineAccountsCapabilities>;
   globalOrders: Record<string, string[]>;
-  copies: Record<string, AccountCopyRun>;
+  syncs: Record<string, AccountSync>;
+  addedHosts: AccountHost[];
+  seeded?: boolean;
   runningSessions?: AccountSwitchRunningSessionsMode;
   automatic?: boolean;
 }
 
-let fixtureState: FixtureOverlayState = { hostAccounts: {}, globalOrders: {}, copies: {} };
+const EMPTY_FIXTURE_STATE: FixtureOverlayState = {
+  hostAccounts: {},
+  globalOrders: {},
+  syncs: {},
+  addedHosts: [],
+};
+
+let fixtureState: FixtureOverlayState = EMPTY_FIXTURE_STATE;
 let fixtureSourceKey = '';
 const fixtureListeners = new Set<() => void>();
 
@@ -118,7 +113,7 @@ function useFixtureOverlay(): FixtureOverlayState {
 function syncFixtureSeed(sourceKey: string) {
   if (fixtureSourceKey !== sourceKey) {
     fixtureSourceKey = sourceKey;
-    fixtureState = { hostAccounts: {}, globalOrders: {}, copies: {} };
+    fixtureState = EMPTY_FIXTURE_STATE;
   }
 }
 
@@ -127,7 +122,7 @@ function ensureFixtureHostAccounts(
   hostId: string,
 ): MachineAccountsCapabilities | undefined {
   if (fixtureState.hostAccounts[hostId] !== undefined) return fixtureState.hostAccounts[hostId];
-  const baseHost = baseHosts.find((host) => host.id === hostId);
+  const baseHost = [...baseHosts, ...fixtureState.addedHosts].find((host) => host.id === hostId);
   if (baseHost === undefined) return undefined;
   const copy = structuredClone(baseHost.accounts);
   fixtureState = {
@@ -157,27 +152,34 @@ function editFixtureVendor(
 }
 
 const COPY_STEP_MS = 700;
+const NEW_RUNNER_AFTER_MS = 800;
 const FIXTURE_AUTHORIZE_URL =
   'https://claude.ai/oauth/authorize?code=true&client_id=fixture&response_type=code&scope=user%3Ainference';
 
-function setFixtureCopy(run: AccountCopyRun) {
-  fixtureState = { ...fixtureState, copies: { ...fixtureState.copies, [run.id]: run } };
+const holdCopies = () => new URLSearchParams(window.location.search).has('copyHold');
+
+function setFixtureSync(sync: AccountSync) {
+  fixtureState = { ...fixtureState, syncs: { ...fixtureState.syncs, [sync.id]: sync } };
   notifyFixture();
 }
 
 function landFixtureCopy(
   baseHosts: readonly AccountHost[],
-  run: AccountCopyRun,
+  sync: AccountSync,
   targetHostId: string,
 ): void {
-  const source = (fixtureState.hostAccounts[run.sourceHostId] ??
-    baseHosts.find((host) => host.id === run.sourceHostId)?.accounts)?.[run.vendor];
-  const account = source?.accounts.find((row) => row.id === run.accountId);
+  const source = (fixtureState.hostAccounts[sync.sourceHostId] ??
+    baseHosts.find((host) => host.id === sync.sourceHostId)?.accounts)?.[sync.vendor];
+  const account = source?.accounts.find((row) => row.id === sync.accountId);
   if (account === undefined) return;
   const who = account.identity ?? account.label;
-  editFixtureVendor(baseHosts, targetHostId, run.vendor, (slot) => {
+  editFixtureVendor(baseHosts, targetHostId, sync.vendor, (slot) => {
     const existing = slot.accounts.find((row) => (row.identity ?? row.label) === who);
-    const id = existing?.id ?? `acct_copy_${targetHostId}`;
+    const id =
+      existing?.id ??
+      (slot.accounts.some((row) => row.id === sync.accountId)
+        ? `${sync.accountId}_${targetHostId}`
+        : sync.accountId);
     const { usage: _usage, ...rest } = account;
     const copied = { ...rest, id, state: 'signed-in' as const };
     return {
@@ -193,24 +195,34 @@ function landFixtureCopy(
 function runFixtureCopy(
   baseHosts: readonly AccountHost[],
   failures: Readonly<Record<string, AccountCopyFailure>>,
-  run: AccountCopyRun,
+  syncId: string,
   hostIds: readonly string[],
 ): void {
-  setFixtureCopy({
-    ...run,
-    targets: run.targets.map((target) =>
-      hostIds.includes(target.hostId) ? { hostId: target.hostId, state: 'copying' } : target,
-    ),
+  const start = fixtureState.syncs[syncId];
+  if (start === undefined) return;
+  const known = new Set(start.targets.map((target) => target.hostId));
+  setFixtureSync({
+    ...start,
+    targets: [
+      ...start.targets.map((target) =>
+        hostIds.includes(target.hostId)
+          ? { hostId: target.hostId, state: 'copying' as const }
+          : target,
+      ),
+      ...hostIds
+        .filter((hostId) => !known.has(hostId))
+        .map((hostId) => ({ hostId, state: 'copying' as const })),
+    ],
   });
-  if (new URLSearchParams(window.location.search).has('copyHold')) return;
+  if (holdCopies()) return;
   hostIds.forEach((hostId, index) => {
     setTimeout(
       () => {
-        const current = fixtureState.copies[run.id];
+        const current = fixtureState.syncs[syncId];
         if (current === undefined) return;
         const failure = failures[hostId];
         if (failure === undefined) landFixtureCopy(baseHosts, current, hostId);
-        setFixtureCopy({
+        setFixtureSync({
           ...current,
           targets: current.targets.map((target) =>
             target.hostId !== hostId
@@ -226,9 +238,73 @@ function runFixtureCopy(
   });
 }
 
-export function useAccountCopy(copyId: string | null): AccountCopyRun | null {
+const EMPTY_SLOT: MachineVendorAccounts = { activeAccountId: null, accounts: [] };
+
+function registerFixtureRunner(
+  baseHosts: readonly AccountHost[],
+  failures: Readonly<Record<string, AccountCopyFailure>>,
+) {
+  const host: AccountHost = {
+    id: 'm-new-box',
+    name: 'new-box',
+    kind: 'remote',
+    online: true,
+    lastSeenAt: null,
+    capabilities: { mcpServers: [], skills: [], osPlatform: 'linux' },
+    accounts: { claude: EMPTY_SLOT, codex: EMPTY_SLOT, devin: EMPTY_SLOT, opencode: EMPTY_SLOT },
+  };
+  fixtureState = { ...fixtureState, addedHosts: [...fixtureState.addedHosts, host] };
+  notifyFixture();
+  for (const sync of Object.values(fixtureState.syncs)) {
+    if (!sync.auto || host.accounts[sync.vendor] === undefined) continue;
+    if (fixtureHolderOnline(baseHosts, sync))
+      runFixtureCopy([...baseHosts, host], failures, sync.id, [host.id]);
+    else
+      setFixtureSync({
+        ...sync,
+        targets: [...sync.targets, { hostId: host.id, state: 'waiting' }],
+      });
+  }
+}
+
+function fixtureHolderOnline(baseHosts: readonly AccountHost[], sync: AccountSync): boolean {
+  return baseHosts.some((host) => {
+    if (!host.online) return false;
+    const slot = (fixtureState.hostAccounts[host.id] ?? host.accounts)[sync.vendor];
+    return (slot?.accounts ?? []).some(
+      (account) =>
+        account.state === 'signed-in' && accountIdentityKey(account) === sync.identityKey,
+    );
+  });
+}
+
+function seedFixture(fixture: FixtureSet, baseHosts: readonly AccountHost[]) {
+  if (fixtureState.seeded === true) return;
+  const seeded = fixture.resources?.accounts?.syncs ?? [];
+  fixtureState = {
+    ...fixtureState,
+    seeded: true,
+    syncs: Object.fromEntries(seeded.map((sync) => [sync.id, sync])),
+  };
+  if (new URLSearchParams(window.location.search).has('newRunner'))
+    setTimeout(
+      () => registerFixtureRunner(baseHosts, fixture.resources?.accounts?.copyFailures ?? {}),
+      NEW_RUNNER_AFTER_MS,
+    );
+}
+
+export function useAccountSync(syncId: string | null): AccountSync | null {
   const overlay = useFixtureOverlay();
-  return copyId === null ? null : (overlay.copies[copyId] ?? null);
+  return syncId === null ? null : (overlay.syncs[syncId] ?? null);
+}
+
+export function useAccountSyncFor(vendor: AccountVendor, identityKey: string): AccountSync | null {
+  const overlay = useFixtureOverlay();
+  return (
+    Object.values(overlay.syncs).find(
+      (sync) => sync.vendor === vendor && sync.identityKey === identityKey,
+    ) ?? null
+  );
 }
 
 /** An OAR session's record: which host it runs on, and its account. */
@@ -341,13 +417,14 @@ export function useAccountHosts(options?: { includeServer?: boolean }): AccountH
     const baseData = fixtureBaseHosts(fixture);
     const sourceKey = `${fixture.now}:${baseData.hosts.map((h) => h.id).join(',')}`;
     syncFixtureSeed(sourceKey);
-    const hosts = baseData.hosts.map((host) => ({
+    seedFixture(fixture, baseData.hosts);
+    const hosts = [...baseData.hosts, ...overlay.addedHosts].map((host) => ({
       ...host,
       accounts: overlay.hostAccounts[host.id] ?? host.accounts,
     }));
     return {
       hosts,
-      runnerCount: baseData.runnerCount,
+      runnerCount: baseData.runnerCount + overlay.addedHosts.length,
       query: {
         isPending: false,
         isError: false,
@@ -542,7 +619,8 @@ export function useAccountCalls() {
   const { live, teamId } = useLiveData();
   const fixture = useCurrentFixture();
   const team = teamId ?? '';
-  const baseHosts = fixtureBaseHosts(fixture).hosts;
+  const baseHosts = [...fixtureBaseHosts(fixture).hosts, ...fixtureState.addedHosts];
+  const failures = fixture.resources?.accounts?.copyFailures ?? {};
   return {
     setActive: (hostId: string, vendor: AccountVendor, accountId: string) => {
       if (!live) {
@@ -651,49 +729,51 @@ export function useAccountCalls() {
       await client.invalidateQueries({ queryKey: ['oar-session', sessionId] });
       return res;
     },
-    copy: (
-      sourceHostId: string,
+    sync: (
+      source: { hostId: string; accountId: string; identityKey: string },
       vendor: AccountVendor,
-      accountId: string,
       targetHostIds: readonly string[],
-    ): Promise<{ copyId: string }> => {
-      const copyId = `copy_${Date.now().toString(36)}`;
-      const run: AccountCopyRun = {
-        id: copyId,
+      auto: boolean,
+    ): Promise<{ syncId: string }> => {
+      const syncId = `sync_${vendor}_${source.identityKey.replace(/[^a-z0-9]/gi, '_')}`;
+      const sync: AccountSync = {
+        id: syncId,
         vendor,
-        sourceHostId,
-        accountId,
+        identityKey: source.identityKey,
+        sourceHostId: source.hostId,
+        accountId: source.accountId,
+        auto,
         targets: targetHostIds.map((hostId) => ({ hostId, state: 'copying' })),
       };
-      if (ACCOUNT_COPY_MODE[vendor] === 'authorize-once') {
-        setFixtureCopy({ ...run, authorizeUrl: FIXTURE_AUTHORIZE_URL });
-        return Promise.resolve({ copyId });
+      if (ACCOUNT_COPY_MODE[vendor] === 'authorize-once' && targetHostIds.length > 0) {
+        setFixtureSync({ ...sync, authorizeUrl: FIXTURE_AUTHORIZE_URL });
+        return Promise.resolve({ syncId });
       }
-      runFixtureCopy(
-        baseHosts,
-        fixture.resources?.accounts?.copyFailures ?? {},
-        run,
-        targetHostIds,
-      );
-      return Promise.resolve({ copyId });
+      setFixtureSync({ ...sync, targets: [] });
+      runFixtureCopy(baseHosts, failures, syncId, targetHostIds);
+      return Promise.resolve({ syncId });
     },
-    submitCopyCode: (copyId: string, _code: string) => {
-      const run = fixtureState.copies[copyId];
-      if (run !== undefined) {
-        const { authorizeUrl: _url, ...rest } = run;
+    submitSyncCode: (syncId: string, _code: string) => {
+      const sync = fixtureState.syncs[syncId];
+      if (sync !== undefined) {
+        const { authorizeUrl: _url, ...rest } = sync;
+        setFixtureSync(rest);
         runFixtureCopy(
           baseHosts,
-          fixture.resources?.accounts?.copyFailures ?? {},
-          rest,
+          failures,
+          syncId,
           rest.targets.map((target) => target.hostId),
         );
       }
       return Promise.resolve({ ok: true as const });
     },
-    retryCopy: (copyId: string, hostIds: readonly string[]) => {
-      const run = fixtureState.copies[copyId];
-      if (run !== undefined)
-        runFixtureCopy(baseHosts, fixture.resources?.accounts?.copyFailures ?? {}, run, hostIds);
+    retrySync: (syncId: string, hostIds: readonly string[]) => {
+      runFixtureCopy(baseHosts, failures, syncId, hostIds);
+      return Promise.resolve({ ok: true as const });
+    },
+    setSyncAuto: (syncId: string, auto: boolean) => {
+      const sync = fixtureState.syncs[syncId];
+      if (sync !== undefined) setFixtureSync({ ...sync, auto });
       return Promise.resolve({ ok: true as const });
     },
     startLogin: (hostId: string, vendor: AccountVendor, body: StartAccountLoginBody) =>

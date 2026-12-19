@@ -2,20 +2,21 @@ import {
   ACCOUNT_COPY_MODE,
   type AccountCopyFailure,
   type AccountCopyMode,
+  type AccountSync,
+  type AccountSyncTarget,
   type AccountVendor,
   OAR_HARNESS_CATALOG,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { CircleAlert, CircleCheck } from 'lucide-react';
+import { CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import {
-  type AccountCopyRun,
-  type AccountCopyTarget,
   type AccountHost,
   isCoordinatorHost,
   useAccountCalls,
-  useAccountCopy,
   useAccountHosts,
+  useAccountSync,
+  useAccountSyncFor,
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -59,13 +60,16 @@ const FIT_ORDER: Record<Fit, number> = {
 
 const takes = (fit: Fit) => fit === 'ready' || fit === 'stale';
 
+const pending = (target: AccountSyncTarget) =>
+  target.state === 'copying' || target.state === 'waiting';
+
 function cliName(vendor: AccountVendor): string {
   return vendor in OAR_HARNESS_CATALOG
     ? OAR_HARNESS_CATALOG[vendor as keyof typeof OAR_HARNESS_CATALOG].label
     : VENDOR_MARKS[vendor].name;
 }
 
-export function copyCandidates(
+export function syncCandidates(
   identity: AccountIdentity,
   hosts: readonly AccountHost[],
   vendor: AccountVendor,
@@ -82,15 +86,18 @@ export function copyCandidates(
     .sort((a, b) => FIT_ORDER[a.fit] - FIT_ORDER[b.fit]);
 }
 
-export function canOfferCopy(
+export function canOfferSync(
   identity: AccountIdentity,
   hosts: readonly AccountHost[],
   vendor: AccountVendor,
+  sync: AccountSync | null,
 ): boolean {
   const source = identity.lead;
   if (!source.host.online || needsSignIn(source.account) || isCoordinatorHost(source.host))
     return false;
-  return copyCandidates(identity, hosts, vendor).some((row) => row.fit !== 'has');
+  const candidates = syncCandidates(identity, hosts, vendor);
+  if (ACCOUNT_COPY_MODE[vendor] === 'sign-in') return candidates.some((row) => takes(row.fit));
+  return sync?.auto !== true && candidates.length > 0;
 }
 
 function fitWord(fit: Fit, vendor: AccountVendor, t: TFunc): string {
@@ -101,12 +108,23 @@ function fitWord(fit: Fit, vendor: AccountVendor, t: TFunc): string {
   return '';
 }
 
-function failureWord(failure: AccountCopyFailure | undefined, source: string, t: TFunc): string {
+export function syncFailureWord(
+  failure: AccountCopyFailure | undefined,
+  source: string,
+  t: TFunc,
+): string {
   if (failure === 'runner-outdated') return t('这台执行机的 Cairn 版本过旧，更新后请重试');
-  if (failure === 'offline') return t('执行机离线，未能添加');
+  if (failure === 'offline') return t('执行机离线，未能同步');
   if (failure === 'source-signed-out')
     return t('{host} 上的登录已失效，请先重新登录', { host: source });
-  return t('添加后登录检查未通过');
+  return t('同步后登录检查未通过');
+}
+
+export function syncTargetWord(target: AccountSyncTarget, t: TFunc): string {
+  if (target.state === 'copying') return t('正在同步…');
+  if (target.state === 'waiting') return t('等来源执行机上线');
+  if (target.state === 'completed') return t('已登录');
+  return t('未能同步');
 }
 
 function subtitleOf(mode: AccountCopyMode, vendor: string, source: string, t: TFunc): string {
@@ -134,7 +152,7 @@ function TargetRow({
 }) {
   return (
     <div
-      data-testid="account-copy-target"
+      data-testid="account-sync-target"
       data-host-id={host.id}
       className="flex min-w-0 flex-col justify-center gap-0.5 rounded-(--radius-control) px-1 py-1.5 pointer-coarse:min-h-11"
     >
@@ -152,7 +170,7 @@ function TargetRow({
       </span>
       {problem !== undefined && (
         <span
-          data-testid="account-copy-problem"
+          data-testid="account-sync-problem"
           className={cn('min-w-0 text-caption text-destructive', lead !== undefined && 'pl-6')}
         >
           {problem}
@@ -214,7 +232,7 @@ function SignInList({
               <Button
                 variant="secondary"
                 size="sm"
-                data-testid="account-copy-sign-in"
+                data-testid="account-sync-sign-in"
                 className="flex-none pointer-coarse:h-11"
                 onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
               >
@@ -230,55 +248,73 @@ function SignInList({
   );
 }
 
+const OPTION_ROW =
+  'flex min-h-10 min-w-0 items-center gap-2 rounded-(--radius-control) px-1 pointer-coarse:min-h-11';
+
 function PickList({
   vendor,
   candidates,
   hosts,
   picked,
   onPick,
+  auto,
+  onAuto,
 }: {
   vendor: AccountVendor;
   candidates: readonly Candidate[];
   hosts: readonly AccountHost[];
   picked: ReadonlySet<string>;
   onPick: (hostId: string, on: boolean) => void;
+  auto: boolean;
+  onAuto: (on: boolean) => void;
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex min-w-0 flex-col">
-      {candidates.map(({ host, fit }) => {
-        const open = takes(fit);
-        const word = fitWord(fit, vendor, t);
-        return (
-          <label
-            key={host.id}
-            data-testid="account-copy-option"
-            data-host-id={host.id}
-            data-fit={fit}
-            className={cn(
-              'flex min-h-10 min-w-0 items-center gap-2 rounded-(--radius-control) px-1 pointer-coarse:min-h-11',
-              open && 'cursor-pointer hover:bg-(--menu-hover)',
-            )}
-          >
-            <Checkbox
-              checked={fit === 'has' || picked.has(host.id)}
-              disabled={!open}
-              onCheckedChange={(on) => onPick(host.id, on)}
-            />
-            <HostLabel
-              host={host}
-              hosts={hosts}
-              className={cn(
-                'min-w-0 flex-1 text-ui',
-                open || fit === 'has' ? 'text-foreground' : 'text-content-faint',
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col">
+        {candidates.map(({ host, fit }) => {
+          const open = takes(fit);
+          const word = fitWord(fit, vendor, t);
+          return (
+            <label
+              key={host.id}
+              data-testid="account-sync-option"
+              data-host-id={host.id}
+              data-fit={fit}
+              className={cn(OPTION_ROW, open && 'cursor-pointer hover:bg-(--menu-hover)')}
+            >
+              <Checkbox
+                checked={fit === 'has' || picked.has(host.id)}
+                disabled={!open}
+                onCheckedChange={(on) => onPick(host.id, on)}
+              />
+              <HostLabel
+                host={host}
+                hosts={hosts}
+                className={cn(
+                  'min-w-0 flex-1 text-ui',
+                  open || fit === 'has' ? 'text-foreground' : 'text-content-faint',
+                )}
+              />
+              {word !== '' && (
+                <span className="flex-none text-caption text-content-secondary">{word}</span>
               )}
-            />
-            {word !== '' && (
-              <span className="flex-none text-caption text-content-secondary">{word}</span>
-            )}
-          </label>
-        );
-      })}
+            </label>
+          );
+        })}
+      </div>
+      <label
+        data-testid="account-sync-auto"
+        className={cn(
+          OPTION_ROW,
+          'cursor-pointer border-t border-border-subtle pt-1 hover:bg-(--menu-hover)',
+        )}
+      >
+        <Checkbox checked={auto} onCheckedChange={onAuto} />
+        <span className="min-w-0 flex-1 text-ui text-foreground">
+          {t('以后新加的执行机也自动加上')}
+        </span>
+      </label>
     </div>
   );
 }
@@ -296,12 +332,12 @@ function AuthorizeStep({
 }) {
   const { t } = useI18n();
   return (
-    <div data-testid="account-copy-authorize" className="flex min-w-0 flex-col gap-3">
+    <div data-testid="account-sync-authorize" className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-ui text-foreground">{t('在这台设备上打开这个页面并授权。')}</p>
       <UrlBox url={url} />
       <p className="m-0 text-ui text-foreground">{t('授权后页面会显示一段代码，粘贴到这里。')}</p>
       <Input
-        data-testid="account-copy-code"
+        data-testid="account-sync-code"
         aria-label={t('代码')}
         className={cn(FORM_CONTROL_CLS, 'font-mono')}
         placeholder={t('粘贴代码')}
@@ -317,49 +353,50 @@ function AuthorizeStep({
   );
 }
 
-function runTitle(run: AccountCopyRun, hosts: readonly AccountHost[], t: TFunc): string {
-  const copying = run.targets.filter((row) => row.state === 'copying').length;
-  const done = run.targets.filter((row) => row.state === 'completed');
-  const failed = run.targets.filter((row) => row.state === 'failed').length;
-  if (copying > 0) return t('正在添加到 {n} 台执行机', { n: run.targets.length });
+function runTitle(sync: AccountSync, hosts: readonly AccountHost[], t: TFunc): string {
+  const busy = sync.targets.filter(pending).length;
+  const done = sync.targets.filter((row) => row.state === 'completed');
+  const failed = sync.targets.filter((row) => row.state === 'failed').length;
+  if (busy > 0) return t('正在同步到 {n} 台执行机', { n: sync.targets.length });
   if (failed === 0) {
     const only = done.length === 1 ? hosts.find((host) => host.id === done[0]?.hostId) : undefined;
     return only === undefined
-      ? t('已添加到 {n} 台执行机', { n: done.length })
-      : t('已添加到 {host}', { host: hostShortName(only, hosts) });
+      ? t('已同步到 {n} 台执行机', { n: done.length })
+      : t('已同步到 {host}', { host: hostShortName(only, hosts) });
   }
   return done.length === 0
-    ? t('未能添加')
-    : t('已添加到 {n} 台，{m} 台未能添加', { n: done.length, m: failed });
+    ? t('未能同步')
+    : t('已同步到 {n} 台，{m} 台未能同步', { n: done.length, m: failed });
+}
+
+export function SyncTargetIcon({
+  target,
+  className = 'size-4',
+}: {
+  target: AccountSyncTarget;
+  className?: string;
+}) {
+  if (target.state === 'copying') return <RingSpinner aria-hidden className={className} />;
+  if (target.state === 'waiting')
+    return <Clock aria-hidden className={cn(className, 'text-content-secondary')} />;
+  if (target.state === 'completed')
+    return <CircleCheck aria-hidden className={cn(className, 'text-running-text')} />;
+  return <CircleAlert aria-hidden className={cn(className, 'text-destructive')} />;
 }
 
 function RunList({
-  run,
+  sync,
   hosts,
   sourceName,
 }: {
-  run: AccountCopyRun;
+  sync: AccountSync;
   hosts: readonly AccountHost[];
   sourceName: string;
 }) {
   const { t } = useI18n();
-  const icon = (row: AccountCopyTarget) =>
-    row.state === 'copying' ? (
-      <RingSpinner aria-hidden className="size-4" />
-    ) : row.state === 'completed' ? (
-      <CircleCheck aria-hidden className="size-4 text-running-text" />
-    ) : (
-      <CircleAlert aria-hidden className="size-4 text-destructive" />
-    );
-  const word = (row: AccountCopyTarget) =>
-    row.state === 'copying'
-      ? t('正在添加…')
-      : row.state === 'completed'
-        ? t('已登录')
-        : t('未能添加');
   return (
     <div className="flex min-w-0 flex-col" role="status">
-      {run.targets.map((row) => {
+      {sync.targets.map((row) => {
         const host = hosts.find((option) => option.id === row.hostId);
         if (host === undefined) return null;
         return (
@@ -367,12 +404,12 @@ function RunList({
             key={row.hostId}
             host={host}
             hosts={hosts}
-            lead={icon(row)}
+            lead={<SyncTargetIcon target={row} />}
             {...(row.state === 'failed'
-              ? { problem: failureWord(row.failure, sourceName, t) }
+              ? { problem: syncFailureWord(row.failure, sourceName, t) }
               : {})}
           >
-            {word(row)}
+            {syncTargetWord(row, t)}
           </TargetRow>
         );
       })}
@@ -380,10 +417,10 @@ function RunList({
   );
 }
 
-export function AccountCopyDialog({
+export function AccountSyncDialog({
   dialog,
 }: {
-  dialog: Extract<AccountDialog, { kind: 'copy' }>;
+  dialog: Extract<AccountDialog, { kind: 'sync' }>;
 }) {
   const { t } = useI18n();
   const { hosts } = useAccountHosts();
@@ -392,13 +429,15 @@ export function AccountCopyDialog({
   const identity =
     accountIdentities(vendorHosts(hosts, vendor)).find((row) => row.key === dialog.identityKey) ??
     null;
-  const candidates = identity === null ? [] : copyCandidates(identity, hosts, vendor);
+  const existing = useAccountSyncFor(vendor, dialog.identityKey);
+  const candidates = identity === null ? [] : syncCandidates(identity, hosts, vendor);
   const [picked, setPicked] = useState<ReadonlySet<string>>(
     () => new Set(candidates.filter((row) => takes(row.fit)).map((row) => row.host.id)),
   );
-  const [copyId, setCopyId] = useState<string | null>(null);
+  const [auto, setAuto] = useState(true);
+  const [syncId, setSyncId] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  const run = useAccountCopy(copyId);
+  const sync = useAccountSync(syncId);
   if (identity === null) return null;
   const source = identity.lead;
   const sourceName = hostShortName(source.host, hosts);
@@ -408,7 +447,7 @@ export function AccountCopyDialog({
   const shell = (title: string, step: string, footer: ReactNode, body: ReactNode) => (
     <DialogShell title={title} subtitle={subtitle} size="m" onClose={close} footer={footer}>
       <div
-        data-testid="account-copy"
+        data-testid="account-sync"
         data-mode={mode}
         data-step={step}
         className="flex min-w-0 flex-col gap-3"
@@ -421,41 +460,49 @@ export function AccountCopyDialog({
 
   if (mode === 'sign-in')
     return shell(
-      t('添加到其他执行机'),
+      t('同步到所有执行机'),
       'sign-in',
       closeButton(t('关闭')),
       <SignInList vendor={vendor} candidates={candidates} hosts={hosts} />,
     );
 
-  if (run === null) {
-    const count = picked.size;
-    const start = () => {
-      const ids = candidates
-        .filter((row) => takes(row.fit) && picked.has(row.host.id))
-        .map((row) => row.host.id);
-      calls.copy(source.host.id, vendor, source.account.id, ids).then(
-        ({ copyId: id }) => setCopyId(id),
-        (error: unknown) => toastError(t('未能开始添加，请重试。'), error),
-      );
-    };
+  if (sync === null) {
+    const ids = candidates
+      .filter((row) => takes(row.fit) && picked.has(row.host.id))
+      .map((row) => row.host.id);
+    const count = ids.length;
+    const start = () =>
+      calls
+        .sync(
+          { hostId: source.host.id, accountId: source.account.id, identityKey: identity.key },
+          vendor,
+          ids,
+          auto,
+        )
+        .then(
+          ({ syncId: id }) => (count === 0 ? close() : setSyncId(id)),
+          (error: unknown) => toastError(t('未能开始同步，请重试。'), error),
+        );
     const verb =
-      mode === 'authorize-once'
-        ? count <= 1
-          ? t('授权并添加')
-          : t('授权并添加到 {n} 台', { n: count })
-        : count <= 1
-          ? t('添加')
-          : t('添加到 {n} 台执行机', { n: count });
+      count === 0
+        ? t('开启自动同步')
+        : mode === 'authorize-once'
+          ? count === 1
+            ? t('授权并同步')
+            : t('授权并同步到 {n} 台', { n: count })
+          : count === 1
+            ? t('同步')
+            : t('同步到 {n} 台', { n: count });
     return shell(
-      t('添加到其他执行机'),
+      t('同步到所有执行机'),
       'pick',
       <>
         {closeButton(t('取消'))}
         <Button
           variant="primary"
           className={DIALOG_BUTTON}
-          data-testid="account-copy-start"
-          disabled={count === 0}
+          data-testid="account-sync-start"
+          disabled={count === 0 && (!auto || existing?.auto === true)}
           onClick={start}
         >
           {verb}
@@ -474,15 +521,17 @@ export function AccountCopyDialog({
             return next;
           })
         }
+        auto={auto}
+        onAuto={setAuto}
       />,
     );
   }
 
-  if (run.authorizeUrl !== undefined) {
+  if (sync.authorizeUrl !== undefined) {
     const submit = () => {
       if (code.trim() === '') return;
       calls
-        .submitCopyCode(run.id, code.trim())
+        .submitSyncCode(sync.id, code.trim())
         .catch((error: unknown) => toastError(t('代码未能提交，请重试。'), error));
     };
     return shell(
@@ -493,33 +542,33 @@ export function AccountCopyDialog({
         <Button
           variant="primary"
           className={DIALOG_BUTTON}
-          data-testid="account-copy-submit"
+          data-testid="account-sync-submit"
           disabled={code.trim() === ''}
           onClick={submit}
         >
           {t('继续')}
         </Button>
       </>,
-      <AuthorizeStep url={run.authorizeUrl} code={code} onCode={setCode} onSubmit={submit} />,
+      <AuthorizeStep url={sync.authorizeUrl} code={code} onCode={setCode} onSubmit={submit} />,
     );
   }
 
-  const copying = run.targets.some((row) => row.state === 'copying');
-  const failed = run.targets.filter((row) => row.state === 'failed');
+  const busy = sync.targets.some(pending);
+  const failed = sync.targets.filter((row) => row.state === 'failed');
   const retry = () =>
     calls
-      .retryCopy(
-        run.id,
+      .retrySync(
+        sync.id,
         failed.map((row) => row.hostId),
       )
       .catch((error: unknown) => toastError(t('未能重试，请稍后重试。'), error));
-  const footer = copying ? (
+  const footer = busy ? (
     closeButton(t('关闭'))
   ) : failed.length === 0 ? (
     <Button
       variant="primary"
       className={DIALOG_BUTTON}
-      data-testid="account-copy-done"
+      data-testid="account-sync-done"
       onClick={close}
     >
       {t('完成')}
@@ -530,7 +579,7 @@ export function AccountCopyDialog({
       <Button
         variant="primary"
         className={DIALOG_BUTTON}
-        data-testid="account-copy-retry"
+        data-testid="account-sync-retry"
         onClick={retry}
       >
         {failed.length === 1 ? t('重试') : t('重试 {n} 台', { n: failed.length })}
@@ -538,9 +587,9 @@ export function AccountCopyDialog({
     </>
   );
   return shell(
-    runTitle(run, hosts, t),
-    copying ? 'copying' : failed.length > 0 ? 'partial' : 'done',
+    runTitle(sync, hosts, t),
+    busy ? 'copying' : failed.length > 0 ? 'partial' : 'done',
     footer,
-    <RunList run={run} hosts={hosts} sourceName={sourceName} />,
+    <RunList sync={sync} hosts={hosts} sourceName={sourceName} />,
   );
 }

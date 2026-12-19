@@ -1,11 +1,12 @@
-import type {
-  AccountSwitchRunningSessionsMode,
-  AccountVendor,
-  ProviderRecord,
+import {
+  ACCOUNT_COPY_MODE,
+  type AccountSwitchRunningSessionsMode,
+  type AccountVendor,
+  type ProviderRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { MoreHorizontal, Plus, Server } from 'lucide-react';
+import { MoreHorizontal, Plus, RefreshCw, Server } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
@@ -16,6 +17,7 @@ import {
   patchAccountSwitchSettings,
   useAccountCalls,
   useAccountSwitchSettings,
+  useAccountSyncFor,
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
 import { relativeTime } from '../../board/rel-time.js';
@@ -54,8 +56,13 @@ import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js'
 import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import { canOfferCopy } from './account-copy-dialog.js';
 import { HostLabel } from './account-parts.js';
+import {
+  canOfferSync,
+  SyncTargetIcon,
+  syncFailureWord,
+  syncTargetWord,
+} from './account-sync-dialog.js';
 import { accountStateWord, UsageBar, UsageWindows, useResetClock } from './account-usage.js';
 import {
   type AccountIdentity,
@@ -205,42 +212,54 @@ function onHosts(
   return part.length === whole.length ? bare : scoped(hostNames(part, hosts, t));
 }
 
+interface LineAction {
+  label: string;
+  testId: string;
+  onClick: () => void;
+}
+
+function LineLink({ action }: { action: LineAction }) {
+  return (
+    <>
+      <span aria-hidden>·</span>
+      <Button
+        variant="link"
+        size="sm"
+        data-testid={action.testId}
+        className="h-auto flex-none p-0 text-caption text-content-secondary underline underline-offset-3 hover:text-foreground"
+        onClick={action.onClick}
+      >
+        {action.label}
+      </Button>
+    </>
+  );
+}
+
 function PlaceLine({
-  place,
+  host,
   hosts,
   word,
   needsYou = false,
-  onRelogin,
+  lead,
+  action,
 }: {
-  place: AccountPlace;
+  host: AccountHost;
   hosts: readonly AccountHost[];
   word: string;
   needsYou?: boolean;
-  onRelogin?: () => void;
+  lead?: ReactNode;
+  action?: LineAction;
 }) {
-  const { t } = useI18n();
   return (
     <span
       data-testid="account-place-line"
-      data-host-id={place.host.id}
+      data-host-id={host.id}
       className="flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
     >
-      <HostLabel host={place.host} hosts={hosts} />
-      <span className={cn('flex-none whitespace-nowrap', needsYou && NEEDS_YOU_INK)}>{word}</span>
-      {onRelogin !== undefined && (
-        <>
-          <span aria-hidden>·</span>
-          <Button
-            variant="link"
-            size="sm"
-            data-testid="account-relogin"
-            className="h-auto flex-none p-0 text-caption text-content-secondary underline underline-offset-3 hover:text-foreground"
-            onClick={onRelogin}
-          >
-            {t('重新登录')}
-          </Button>
-        </>
-      )}
+      {lead}
+      <HostLabel host={host} hosts={hosts} className="flex-none" />
+      <span className={cn('min-w-0', needsYou && NEEDS_YOU_INK)}>{word}</span>
+      {action !== undefined && <LineLink action={action} />}
     </span>
   );
 }
@@ -277,6 +296,7 @@ function AccountRow({
   const { t } = useI18n();
   const calls = useAccountCalls();
   const { live: liveData } = useLiveData();
+  const sync = useAccountSyncFor(vendor, identity.key);
   const switchAccount = useSwitchAccount();
   const clock = useResetClock();
   const [renaming, setRenaming] = useState(false);
@@ -352,14 +372,47 @@ function AccountRow({
     );
   const note = accountIdentityNote(account);
   const working = online.filter((place) => !needsSignIn(place.account));
+  const syncing = (sync?.targets ?? []).filter((target) => target.state !== 'completed');
+  const syncingHere = new Set(syncing.map((target) => target.hostId));
+  const syncLines = syncing.flatMap((target) => {
+    const host = hosts.find((option) => option.id === target.hostId);
+    if (host === undefined || sync === null) return [];
+    return [
+      <PlaceLine
+        key={`sync:${target.hostId}`}
+        host={host}
+        hosts={hosts}
+        lead={<SyncTargetIcon target={target} className="size-3 flex-none" />}
+        needsYou={target.state === 'failed'}
+        word={
+          target.state === 'failed'
+            ? syncFailureWord(target.failure, hostShortName(lead.host, hosts), t)
+            : syncTargetWord(target, t)
+        }
+        {...(target.state === 'failed'
+          ? {
+              action: {
+                label: t('重试'),
+                testId: 'account-sync-retry-one',
+                onClick: () =>
+                  void calls
+                    .retrySync(sync.id, [target.hostId])
+                    .catch((error: unknown) => toastError(t('未能重试，请稍后重试。'), error)),
+              },
+            }
+          : {})}
+      />,
+    ];
+  });
   const lines = places.flatMap((place) => {
     const key = `${place.host.id}:${place.account.id}`;
+    if (syncingHere.has(place.host.id)) return [];
     if (!place.host.online && !isCoordinatorHost(place.host)) {
       const seen = relativeTime(place.host.lastSeenAt, now, t);
       return [
         <PlaceLine
           key={key}
-          place={place}
+          host={place.host}
           hosts={hosts}
           word={seen === '' ? t('离线') : t('离线 · {seen}', { seen })}
         />,
@@ -369,11 +422,11 @@ function AccountRow({
     return [
       <PlaceLine
         key={key}
-        place={place}
+        host={place.host}
         hosts={hosts}
         needsYou
         word={accountStateWord(place.account, t, (ts) => clock(ts, now), now) ?? ''}
-        onRelogin={relogin(place)}
+        action={{ label: t('重新登录'), testId: 'account-relogin', onClick: relogin(place) }}
       />,
     ];
   });
@@ -393,7 +446,14 @@ function AccountRow({
       calls.patch(place.host.id, vendor, place.account.id, { paused: paused.length === 0 }),
     ).catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
   const reloginTargets = online.filter((place) => needsSignIn(place.account));
-  const offerCopy = !liveData && canOfferCopy(identity, hosts, vendor);
+  const offerSync = !liveData && canOfferSync(identity, hosts, vendor, sync);
+  const autoSync = !liveData && sync?.auto === true && ACCOUNT_COPY_MODE[vendor] !== 'sign-in';
+  const stopAutoSync = () =>
+    sync === null
+      ? undefined
+      : void calls
+          .setSyncAuto(sync.id, false)
+          .catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
   return (
     <div
       ref={bind.rowRef}
@@ -500,20 +560,44 @@ function AccountRow({
             )}
           </div>
         )}
-        {lines.length > 0 && <div className="flex min-w-0 flex-col gap-1">{lines}</div>}
-        {offerCopy && (
-          <span className="flex min-w-0">
-            <Button
-              variant="ghost"
-              size="xs"
-              data-testid="account-copy-open"
-              className="relative -ml-1.5 text-content-secondary hover:text-foreground"
-              onClick={() => openAccountDialog({ kind: 'copy', vendor, identityKey: identity.key })}
-            >
-              <Plus aria-hidden data-icon="inline-start" />
-              {t('添加到其他执行机')}
-            </Button>
+        {lines.length + syncLines.length > 0 && (
+          <div className="flex min-w-0 flex-col gap-1">
+            {lines}
+            {syncLines}
+          </div>
+        )}
+        {autoSync ? (
+          <span
+            data-testid="account-sync-status"
+            className="relative flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
+          >
+            <RefreshCw aria-hidden className="size-3 flex-none" />
+            <span className="min-w-0 truncate">{t('新加的执行机会自动加上')}</span>
+            <LineLink
+              action={{
+                label: t('关闭自动同步'),
+                testId: 'account-sync-stop',
+                onClick: stopAutoSync,
+              }}
+            />
           </span>
+        ) : (
+          offerSync && (
+            <span className="flex min-w-0">
+              <Button
+                variant="ghost"
+                size="xs"
+                data-testid="account-sync-open"
+                className="relative -ml-1.5 text-content-secondary hover:text-foreground"
+                onClick={() =>
+                  openAccountDialog({ kind: 'sync', vendor, identityKey: identity.key })
+                }
+              >
+                <RefreshCw aria-hidden data-icon="inline-start" />
+                {t('同步到所有执行机')}
+              </Button>
+            </span>
+          )
         )}
       </div>
     </div>
