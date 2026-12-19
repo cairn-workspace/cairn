@@ -432,6 +432,7 @@ export interface OpenedTaskDrawerProps extends StreamDependencies {
   todos: readonly TodoRecord[];
   archivedTodos?: readonly TodoRecord[] | undefined;
   openedTaskId: string | null;
+  covered?: boolean;
   onOpenTask: (id: string | null) => void;
   onClose: () => void;
   toolbarSlot: ReactNode;
@@ -447,6 +448,7 @@ export function OpenedTaskDrawer({
   todos,
   archivedTodos,
   openedTaskId,
+  covered = false,
   onOpenTask,
   onClose,
   toolbarSlot,
@@ -466,6 +468,7 @@ export function OpenedTaskDrawer({
     <TaskStreamView
       key={openedTodo.id}
       todo={openedTodo}
+      covered={covered}
       onBack={() => onOpenTask(null)}
       onClose={onClose}
       toolbarSlot={toolbarSlot}

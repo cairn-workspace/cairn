@@ -95,6 +95,7 @@ import { useAgentBrowser } from './browser-pane.js';
 import { DetailsLinks, type MadeCount } from './details-links.js';
 import { DrawerHead } from './drawer-head.js';
 import { DRAWER_TAB } from './drawer-rows.js';
+import { FileCoveredLayer } from './file-covered-layer.js';
 import type { FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { type PanelStateTarget, panelStateParams } from './panel-state-params.js';
@@ -675,7 +676,7 @@ export const HomeC = memo(function HomeC({
         archivedOpenedTodos.find((item) => item.id === openedTaskId) ??
         null);
   const taskDocked = wide && activePane === 'tasks' && urlArtifact === null && openedTodo !== null;
-  const taskUnderFile = wide && paneUnderFile === 'tasks' && openedTodo !== null;
+  const taskUnderFile = paneUnderFile === 'tasks' && openedTodo !== null;
   const [loadingDraft, setLoadingDraft] = useState(() => ({ conversation: convKey, text: '' }));
   const loadingText = loadingDraft.conversation === convKey ? loadingDraft.text : '';
   const setLoadingText = useCallback(
@@ -847,20 +848,19 @@ export const HomeC = memo(function HomeC({
         prev.convKey === convKey ? { convKey, pool: evictKeepAliveArtifact(prev.pool, key) } : prev,
       );
       const updated = sidePanelStore.closeFile(convKey, key, { lifecycle: lifecycleCtx });
-      if (updated.selected === null) {
-        const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
-        navigateToPanelState({ pane: null, file: null }, { replace: true, keepThread });
+      const nextFile =
+        updated.selected === 'artifact'
+          ? (updated.files.find((item) => item.key === updated.file) ??
+            updated.files.at(-1) ??
+            null)
+          : null;
+      if (nextFile === null) {
+        closeFileLayer();
         return;
       }
-      if (updated.selected === 'artifact') {
-        const nextFile =
-          updated.files.find((item) => item.key === updated.file) ?? updated.files.at(-1) ?? null;
-        navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
-        return;
-      }
-      navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
+      setSearchParams(withArtifact(searchParams, nextFile), { replace: true });
     },
-    [activePane, convKey, lifecycleCtx, navigateToPanelState, searchParams],
+    [convKey, lifecycleCtx, closeFileLayer, searchParams, setSearchParams],
   );
   const closeOtherTabs = useCallback(
     (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
@@ -1507,133 +1507,136 @@ export const HomeC = memo(function HomeC({
             </SidePanelTabBar>
           </div>
         )}
-        {sidePanelVisible && !isArtifactPane && (
-          <OpenedTaskDrawer
-            todos={todos}
-            archivedTodos={archivedOpenedTodos}
-            openedTaskId={taskDocked ? null : openedTaskId}
-            onOpenTask={openTaskView}
-            onClose={collapsePanel}
-            toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
-          >
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
+        {sidePanelVisible && (!isArtifactPane || (!wide && taskUnderFile)) && (
+          <FileCoveredLayer covered={isArtifactPane}>
+            <OpenedTaskDrawer
+              covered={isArtifactPane}
+              todos={todos}
+              archivedTodos={archivedOpenedTodos}
+              openedTaskId={taskDocked ? null : openedTaskId}
+              onOpenTask={openTaskView}
+              onClose={collapsePanel}
+              toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+            >
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
                   selected one is the selection capsule; no track, no underline), close at the top right. Below 640px
                   the bottom bar is this row (C13), so the panel draws none. */}
-              {narrow && activePane === 'browser' && (
-                <div
-                  data-testid="browser-pane-mobile-head"
-                  className="flex h-12 flex-none items-center gap-2 border-b border-border px-2"
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    data-testid="browser-pane-back"
-                    className="h-11 flex-none gap-1.5 px-2.5 text-ui font-normal text-foreground"
-                    onClick={collapsePanel}
-                  >
-                    <ArrowLeft aria-hidden className="size-4" />
-                    {t('返回')}
-                  </Button>
-                  <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
-                    {t('Coordinator 的浏览器')}
-                  </span>
-                </div>
-              )}
-              {!narrow && (
-                <DrawerHead
-                  toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
-                  onClose={collapsePanel}
-                >
+                {narrow && activePane === 'browser' && (
                   <div
-                    role="tablist"
-                    aria-label={t('面板分区')}
-                    onKeyDown={(e) => {
-                      const order = ['tasks', 'computer', 'memory'] as const;
-                      const current = order.indexOf(drawerSection);
-                      if (current === -1) return;
-                      let next: number | null = null;
-                      if (e.key === 'ArrowRight') next = (current + 1) % order.length;
-                      else if (e.key === 'ArrowLeft') {
-                        next = (current - 1 + order.length) % order.length;
-                      } else if (e.key === 'Home') next = 0;
-                      else if (e.key === 'End') next = order.length - 1;
-                      if (next === null) return;
-                      const nextSection = order[next];
-                      if (nextSection === undefined) return;
-                      e.preventDefault();
-                      selectDrawerSection(nextSection);
-                      e.currentTarget
-                        .querySelector<HTMLButtonElement>(
-                          `[data-testid="drawer-tab-${nextSection}"]`,
-                        )
-                        ?.focus();
-                    }}
-                    className="flex min-w-0 items-center gap-0.5"
+                    data-testid="browser-pane-mobile-head"
+                    className="flex h-12 flex-none items-center gap-2 border-b border-border px-2"
                   >
-                    {(
-                      [
-                        { value: 'tasks', label: t('详情'), testId: 'drawer-tab-tasks' },
-                        { value: 'computer', label: t('电脑'), testId: 'drawer-tab-computer' },
-                        { value: 'memory', label: t('记忆'), testId: 'drawer-tab-memory' },
-                      ] as const
-                    ).map((item) => {
-                      const selected = drawerSection === item.value;
-                      return (
-                        <button
-                          key={item.value}
-                          type="button"
-                          role="tab"
-                          aria-selected={selected}
-                          tabIndex={selected ? 0 : -1}
-                          data-testid={item.testId}
-                          onPointerEnter={tabPreload[item.value]}
-                          onFocus={tabPreload[item.value]}
-                          onClick={() => selectDrawerSection(item.value)}
-                          className={cn(
-                            DRAWER_TAB,
-                            selected
-                              ? 'bg-(--select-fill) text-foreground shadow-(--select-edge)'
-                              : 'bg-transparent text-content-secondary hover:text-foreground',
-                          )}
-                        >
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </DrawerHead>
-              )}
-
-              <div
-                data-testid="side-panel-scroll"
-                ref={drawerSection === 'tasks' ? detailsList.scrollRef : undefined}
-                onScroll={drawerSection === 'tasks' ? detailsList.onScroll : undefined}
-                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8 [scrollbar-gutter:stable]"
-              >
-                {DRAWER_SECTION_ORDER.map((section) => {
-                  if (!drawerOpenForTabs || !visitedDrawerSections.includes(section)) return null;
-                  const activeSection = drawerSection === section;
-                  return (
-                    <div
-                      key={`${convKey}:${section}`}
-                      data-testid={`drawer-body-${section}`}
-                      hidden={!activeSection}
-                      aria-hidden={!activeSection || undefined}
-                      className={activeSection ? 'flex shrink-0 grow flex-col' : 'hidden'}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="browser-pane-back"
+                      className="h-11 flex-none gap-1.5 px-2.5 text-ui font-normal text-foreground"
+                      onClick={collapsePanel}
                     >
-                      {section === 'computer'
-                        ? computerBodyNode
-                        : section === 'memory'
-                          ? memoryBodyNode
-                          : tasksBodyNode}
+                      <ArrowLeft aria-hidden className="size-4" />
+                      {t('返回')}
+                    </Button>
+                    <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+                      {t('Coordinator 的浏览器')}
+                    </span>
+                  </div>
+                )}
+                {!narrow && (
+                  <DrawerHead
+                    toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+                    onClose={collapsePanel}
+                  >
+                    <div
+                      role="tablist"
+                      aria-label={t('面板分区')}
+                      onKeyDown={(e) => {
+                        const order = ['tasks', 'computer', 'memory'] as const;
+                        const current = order.indexOf(drawerSection);
+                        if (current === -1) return;
+                        let next: number | null = null;
+                        if (e.key === 'ArrowRight') next = (current + 1) % order.length;
+                        else if (e.key === 'ArrowLeft') {
+                          next = (current - 1 + order.length) % order.length;
+                        } else if (e.key === 'Home') next = 0;
+                        else if (e.key === 'End') next = order.length - 1;
+                        if (next === null) return;
+                        const nextSection = order[next];
+                        if (nextSection === undefined) return;
+                        e.preventDefault();
+                        selectDrawerSection(nextSection);
+                        e.currentTarget
+                          .querySelector<HTMLButtonElement>(
+                            `[data-testid="drawer-tab-${nextSection}"]`,
+                          )
+                          ?.focus();
+                      }}
+                      className="flex min-w-0 items-center gap-0.5"
+                    >
+                      {(
+                        [
+                          { value: 'tasks', label: t('详情'), testId: 'drawer-tab-tasks' },
+                          { value: 'computer', label: t('电脑'), testId: 'drawer-tab-computer' },
+                          { value: 'memory', label: t('记忆'), testId: 'drawer-tab-memory' },
+                        ] as const
+                      ).map((item) => {
+                        const selected = drawerSection === item.value;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            tabIndex={selected ? 0 : -1}
+                            data-testid={item.testId}
+                            onPointerEnter={tabPreload[item.value]}
+                            onFocus={tabPreload[item.value]}
+                            onClick={() => selectDrawerSection(item.value)}
+                            className={cn(
+                              DRAWER_TAB,
+                              selected
+                                ? 'bg-(--select-fill) text-foreground shadow-(--select-edge)'
+                                : 'bg-transparent text-content-secondary hover:text-foreground',
+                            )}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </DrawerHead>
+                )}
+
+                <div
+                  data-testid="side-panel-scroll"
+                  ref={drawerSection === 'tasks' ? detailsList.scrollRef : undefined}
+                  onScroll={drawerSection === 'tasks' ? detailsList.onScroll : undefined}
+                  className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8 [scrollbar-gutter:stable]"
+                >
+                  {DRAWER_SECTION_ORDER.map((section) => {
+                    if (!drawerOpenForTabs || !visitedDrawerSections.includes(section)) return null;
+                    const activeSection = drawerSection === section;
+                    return (
+                      <div
+                        key={`${convKey}:${section}`}
+                        data-testid={`drawer-body-${section}`}
+                        hidden={!activeSection}
+                        aria-hidden={!activeSection || undefined}
+                        className={activeSection ? 'flex shrink-0 grow flex-col' : 'hidden'}
+                      >
+                        {section === 'computer'
+                          ? computerBodyNode
+                          : section === 'memory'
+                            ? memoryBodyNode
+                            : tasksBodyNode}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          </OpenedTaskDrawer>
+            </OpenedTaskDrawer>
+          </FileCoveredLayer>
         )}
       </SidePanel>
     </PanelBoundary>
@@ -1664,7 +1667,7 @@ export const HomeC = memo(function HomeC({
     composerRef.current?.focus({ preventScroll: true });
   }, [composerAfterTaskClose, openedTodo, taskFloating]);
   const dockedTaskPanel =
-    (taskDocked || taskUnderFile) && openedTodo !== null ? (
+    (taskDocked || (wide && taskUnderFile)) && openedTodo !== null ? (
       <SubtreeErrorBoundary resetKey={openedTodo.id}>
         <SidePanel
           docked

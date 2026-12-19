@@ -87,6 +87,24 @@ async function settledScrollTop(scroller: Awaited<ReturnType<typeof scrollerOf>>
   return last;
 }
 
+type Scroller = Awaited<ReturnType<typeof scrollerOf>>;
+
+async function wheelToReport(page: Page, stream: Scroller, open: Locator) {
+  const view = await stream.evaluate((el) => {
+    const rect = (el as HTMLElement).getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, top: rect.top, bottom: rect.bottom };
+  });
+  await page.mouse.move(view.x, view.y);
+  await expect(async () => {
+    const top = (await open.count()) === 0 ? null : await open.evaluate((el) => el.getBoundingClientRect().top);
+    if (top === null || top < view.top + 120) await page.mouse.wheel(0, -160);
+    else if (top > view.bottom - 260) await page.mouse.wheel(0, 160);
+    expect(top).not.toBeNull();
+    expect(top ?? 0).toBeGreaterThanOrEqual(view.top + 120);
+    expect(top ?? 0).toBeLessThanOrEqual(view.bottom - 260);
+  }).toPass({ intervals: [100] });
+}
+
 async function openDockedReportTask(page: Page) {
   await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto('/app?pane=tasks');
@@ -96,37 +114,37 @@ async function openDockedReportTask(page: Page) {
   await row.click();
   await expect(docked(page)).toBeVisible();
   const open = docked(page).getByTestId('chat-artifact-html-open');
-  await open.scrollIntoViewIfNeeded();
+  const stream = await scrollerOf(docked(page));
+  await wheelToReport(page, stream, open);
   await expect(
     docked(page).getByTestId('chat-artifact-html').frameLocator('iframe').locator('h1'),
   ).toHaveText('验收报告');
-  await open.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect(open).toBeInViewport({ ratio: 1 });
-  const stream = await scrollerOf(docked(page));
   const streamTop = await settledScrollTop(stream);
   const bottom = await stream.evaluate((el) => (el as HTMLElement).scrollHeight - (el as HTMLElement).clientHeight);
   expect(streamTop).toBeLessThan(bottom - 40);
   const listTop = await list.evaluate((el) => (el as HTMLElement).scrollTop);
   expect(listTop).toBeGreaterThan(0);
-  const widths = await panelWidths(page);
-  return { open, listTop, streamTop, widths };
+  const boxes = await panelBoxes(page);
+  return { open, listTop, streamTop, boxes };
 }
 
-async function panelWidths(page: Page) {
+async function panelBoxes(page: Page) {
   return page.evaluate(() =>
-    ['[data-testid="docked-task-panel"]', 'aside[aria-label="任务"]'].map((selector) =>
-      Math.round(document.querySelector(selector)?.getBoundingClientRect().width ?? 0),
-    ),
+    ['[data-testid="docked-task-panel"]', 'aside[aria-label="任务"]'].map((selector) => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return rect === undefined ? null : [Math.round(rect.x), Math.round(rect.width)];
+    }),
   );
 }
 
 async function expectRestored(
   page: Page,
-  before: { listTop: number; streamTop: number; widths: number[] },
+  before: { listTop: number; streamTop: number; boxes: Awaited<ReturnType<typeof panelBoxes>> },
 ) {
   await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await expect(docked(page)).toBeVisible();
-  await expect.poll(() => panelWidths(page)).toEqual(before.widths);
+  await expect.poll(() => panelBoxes(page)).toEqual(before.boxes);
   await expect(docked(page).getByTestId('task-stream-title')).toHaveText(TASK.title);
   await expect(details(page).getByRole('tab')).toHaveCount(3);
   await expect(page).toHaveURL(/[?&]pane=tasks/);
@@ -180,6 +198,15 @@ test('closing a report opened from the conversation returns the drawer to Detail
   await expect(page).toHaveURL(/[?&]pane=tasks/);
   await expect(open).toBeFocused();
 
+  await open.click();
+  await expect(page.getByTestId('artifact-panel')).toBeVisible();
+  await page.getByTestId('artifact-name').click();
+  await page.getByTestId('artifact-close-file').click();
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
+  await expect(details(page).getByRole('tab')).toHaveCount(3);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
+  await expect(open).toBeFocused();
+
   await page.getByTestId('side-panel-close').click();
   await expect(details(page)).toHaveCount(0);
   await open.click();
@@ -188,4 +215,35 @@ test('closing a report opened from the conversation returns the drawer to Detail
   await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await expect(details(page)).toHaveCount(0);
   await expect(open).toBeFocused();
+});
+
+test('in a narrow window, closing a report opened from a task returns to that task where it was', async ({
+  page,
+}) => {
+  await mockWorkspace(page);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto('/app?pane=tasks');
+  const row = details(page).locator('[data-slot="task-row"]').filter({ hasText: TASK.title });
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+  const task = page.locator('aside').filter({ has: page.getByTestId('task-stream-title') });
+  await expect(task.getByTestId('task-stream-title')).toHaveText(TASK.title);
+  const open = task.getByTestId('chat-artifact-html-open');
+  const stream = await scrollerOf(task);
+  await wheelToReport(page, stream, open);
+  await expect(open).toBeInViewport({ ratio: 1 });
+  const streamTop = await settledScrollTop(stream);
+
+  for (const close of ['×', 'Escape']) {
+    await open.click();
+    await expect(page.getByTestId('artifact-panel')).toBeVisible();
+    await expect(page.frameLocator('[data-testid="design-frame"]').locator('h1')).toHaveText('验收报告');
+    if (close === '×') await page.getByTestId('artifact-close').click();
+    else await page.keyboard.press('Escape');
+    await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
+    await expect(task.getByTestId('task-stream-title')).toBeVisible();
+    await expect(page).toHaveURL(/[?&]task=todo-1/);
+    await expect.poll(() => stream.evaluate((el) => Math.round((el as HTMLElement).scrollTop))).toBe(streamTop);
+    await expect(open).toBeFocused();
+  }
 });
