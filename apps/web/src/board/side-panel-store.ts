@@ -330,6 +330,7 @@ export const sidePanelStore = {
     conversationKey: string,
     target: FileTarget,
     replaces: string | null = null,
+    options?: { maximize?: boolean },
   ): ConversationSidePanelState {
     return updateConversation(conversationKey, (current) => {
       const files = tabsWithFile(current.files, target, replaces);
@@ -340,6 +341,7 @@ export const sidePanelStore = {
           files,
           file: target.key,
           selected: 'artifact',
+          ...(options?.maximize !== undefined ? { maximized: options.maximize } : {}),
         },
       };
     });

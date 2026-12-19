@@ -12,6 +12,7 @@ class El {
   childNodes: Array<El | TextNode> = [];
   attributes = new Map<string, string>();
   listeners = new Map<string, Array<(event: EventLike) => void>>();
+  style: Record<string, string> = {};
   parentNode: El | null = null;
   ownerDocument: Doc | null = null;
   namespaceURI = 'http://www.w3.org/1999/xhtml';
@@ -130,7 +131,7 @@ function installTestDom(): El {
   for (const [name, value] of Object.entries({ document, HTMLElement: El,
     Element: El, Node: class Node {}, Text: TextNode,
     HTMLIFrameElement: class HTMLIFrameElement {}, SVGElement: class SVGElement {},
-    window: globalThis, event: null })) vi.stubGlobal(name, value);
+    window: globalThis, event: undefined })) vi.stubGlobal(name, value);
   return root;
 }
 
@@ -362,5 +363,119 @@ describe('SubtreeErrorBoundary', () => {
       expect(view.text()).toBe('settings ready');
     });
     expect(attempts).toBe(2);
+  });
+
+  it('does not force SSE reconnect when a dynamic module fails while connected, and auto-retries with bounded backoff', async () => {
+    vi.useFakeTimers();
+    try {
+      const retryNowSpy = vi.spyOn(connectionStore, 'retryNow');
+      let fail = true;
+      let attempts = 0;
+      function Child() {
+        attempts += 1;
+        if (fail) {
+          throw new TypeError('Failed to fetch dynamically imported module: /assets/artifact-panel.js');
+        }
+        return h('span', null, 'panel ready');
+      }
+      const view = render(h(SubtreeErrorBoundary, null, h(Child)), 'zh');
+      expect(view.text()).toContain('当前无法连接服务器');
+      expect(retryNowSpy).not.toHaveBeenCalled();
+      const initialAttempts = attempts;
+
+      fail = false;
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(view.text()).toBe('panel ready');
+      expect(attempts).toBeGreaterThan(initialAttempts);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops automatic timer retries after bounded attempts while connected', async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      function AlwaysFails(): never {
+        attempts += 1;
+        throw new TypeError('Failed to fetch dynamically imported module: /assets/artifact-panel.js');
+      }
+      const view = render(h(SubtreeErrorBoundary, null, h(AlwaysFails)), 'zh');
+      expect(view.text()).toContain('当前无法连接服务器');
+      const initialAttempts = attempts;
+      for (let i = 0; i < 6; i += 1) {
+        await vi.advanceTimersByTimeAsync(11_000);
+      }
+      expect(attempts).toBeGreaterThan(initialAttempts);
+      expect(attempts - initialAttempts).toBeLessThanOrEqual(initialAttempts * 3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries a failed network boundary immediately on browser online event even when connected stayed true', () => {
+    const listeners = new Map<string, Array<() => void>>();
+    const host = installTestDom();
+    const fakeWindow = new Proxy(globalThis, {
+      get(target, prop, receiver) {
+        if (prop === 'addEventListener') {
+          return (type: string, fn: () => void) => {
+            const list = listeners.get(type) ?? [];
+            list.push(fn);
+            listeners.set(type, list);
+          };
+        }
+        if (prop === 'removeEventListener') {
+          return (type: string, fn: () => void) => {
+            listeners.set(type, (listeners.get(type) ?? []).filter((item) => item !== fn));
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    vi.stubGlobal('window', fakeWindow);
+    const root = createRoot(host as unknown as HTMLElement);
+    roots.push(root);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let fail = true;
+    function Child() {
+      if (fail) {
+        throw new TypeError('Failed to fetch dynamically imported module: /assets/artifact-panel.js');
+      }
+      return h('span', null, 'recovered on online');
+    }
+    flushSync(() =>
+      root.render(
+        h(I18nProvider, { initialLocale: 'zh', children: h(SubtreeErrorBoundary, null, h(Child)) }),
+      ),
+    );
+    expect(host.textContent).toContain('当前无法连接服务器');
+    fail = false;
+    flushSync(() => {
+      for (const fn of [...(listeners.get('online') ?? [])]) fn();
+    });
+    expect(host.textContent).toBe('recovered on online');
+  });
+
+  it('escalates a rejected retryableLazy inside Suspense to SubtreeErrorBoundary without looping in the same generation', async () => {
+    let attempts = 0;
+    const LazyPanel = retryableLazy(async () => {
+      attempts += 1;
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/artifact-panel.js');
+    });
+    const view = render(
+      h(
+        SubtreeErrorBoundary,
+        null,
+        h(Suspense, { fallback: h('span', null, 'loading') }, h(LazyPanel)),
+      ),
+      'zh',
+    );
+    await vi.waitFor(() => {
+      expect(view.text()).toContain('当前无法连接服务器');
+    });
+    expect(attempts).toBe(1);
   });
 });

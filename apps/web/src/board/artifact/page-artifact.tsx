@@ -1,7 +1,9 @@
 import { type DesignViewport, designPagePath } from '@cairn/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { Code, FileWarning, Globe, Monitor, RotateCw, Smartphone, Tablet } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.js';
+import { onConnectionRestored } from '../../api/connection-state.js';
 import { useDesignPageHtml } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { EmptyState } from '../../components/empty-state.js';
@@ -12,6 +14,7 @@ import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
 import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
+import { findCachedAttachmentText } from '../file-data.js';
 import { deliverableHref } from '../made-files.js';
 import { useArtifactEscape } from './artifact-panel.js';
 import { useArtifactPanelControl } from './artifact-panel-control.js';
@@ -69,6 +72,7 @@ export function PageArtifact({
   fileName: string;
   openedVersionId: string | null;
 }) {
+  const qc = useQueryClient();
   const { t } = useI18n();
   const { live } = useLiveData();
   const versions = useArtifactVersions(scopeKey, fileName, openedVersionId);
@@ -78,9 +82,17 @@ export function PageArtifact({
   const [source, setSource] = useState(false);
   const [reloads, setReloads] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const htmlQ = useDesignPageHtml(shown?.id ?? null);
+  const cachedHtml =
+    shown !== undefined ? findCachedAttachmentText(qc, shown.attachmentId) : undefined;
+  const htmlQ = useDesignPageHtml(shown?.id ?? null, cachedHtml);
   const missing =
     htmlQ.error instanceof ApiError && (htmlQ.error.status === 404 || htmlQ.error.status === 410);
+  useEffect(() => {
+    if (!htmlQ.isError || missing) return;
+    return onConnectionRestored(() => {
+      void htmlQ.refetch();
+    });
+  }, [htmlQ.isError, htmlQ.refetch, missing]);
   const emptyHtml = htmlQ.data !== undefined && htmlQ.data.trim() === '';
   const deckLike = useMemo(() => htmlQ.data !== undefined && isSlideDeck(htmlQ.data), [htmlQ.data]);
   const srcdoc = useMemo(

@@ -216,6 +216,8 @@ describe('inline HTML prototype attachment', () => {
     expect(html).toContain('data-testid="chat-artifact-html-open"');
     expect(html).toContain('data-testid="chat-artifact-html-frame"');
     expect(html).toContain('sm:h-[560px]');
+    expect(html).toContain('aria-label="全屏"');
+    expect(html).not.toContain('aria-label="在面板打开"');
     expect(html).not.toContain('data-cairn-inline-fit');
   });
 

@@ -2446,12 +2446,13 @@ export const useDesignPages = (todoId: string, enabled: boolean) =>
 export const useDesignVersions = (todoId: string, fileName: string | null, enabled: boolean) =>
   useQuery({ ...designVersionsQuery(todoId, fileName), enabled: enabled && fileName !== null });
 
-export const useDesignPageHtml = (versionId: string | null) =>
+export const useDesignPageHtml = (versionId: string | null, fallbackHtml?: string) =>
   useQuery({
     queryKey: ['design-page', versionId],
     enabled: versionId !== null,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    ...(fallbackHtml !== undefined ? { initialData: fallbackHtml } : {}),
     queryFn: async () => {
       const res = await fetchWithSession(
         `/api/design/versions/${encodeURIComponent(versionId ?? '')}/page`,

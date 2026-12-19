@@ -196,4 +196,26 @@ describe('per-conversation side-panel store', () => {
       maximized: true,
     });
   });
+
+  it('sets maximized when openFile requests it and preserves state otherwise', () => {
+    const coord = conversationPanelKey(null);
+    sidePanelStore.openFile(coord, { key: 'a.html', name: 'a.html' }, null, { maximize: true });
+    expect(sidePanelStore.stateOf(coord)).toMatchObject({
+      selected: 'artifact',
+      file: 'a.html',
+      maximized: true,
+    });
+
+    sidePanelStore.openFile(coord, { key: 'b.html', name: 'b.html' }, null);
+    expect(sidePanelStore.stateOf(coord)).toMatchObject({
+      file: 'b.html',
+      maximized: true,
+    });
+
+    sidePanelStore.openFile(coord, { key: 'c.md', name: 'c.md' }, null, { maximize: false });
+    expect(sidePanelStore.stateOf(coord)).toMatchObject({
+      file: 'c.md',
+      maximized: false,
+    });
+  });
 });

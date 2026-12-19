@@ -17,10 +17,15 @@ export interface MediaGallery {
   readonly index: number;
 }
 
+export interface OpenFileOptions {
+  readonly maximize?: boolean;
+}
+
 export type OpenFile = (
   target: FileTarget,
   fromThreadId?: string | null,
   gallery?: MediaGallery,
+  options?: OpenFileOptions,
 ) => void;
 
 export const OpenFileContext = createContext<OpenFile | undefined>(undefined);

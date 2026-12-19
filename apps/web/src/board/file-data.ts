@@ -1,8 +1,14 @@
-import { type UseQueryResult, useQuery } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  type UseQueryResult,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
 import { useLiveData } from '../api/provider.js';
 import {
+  isWorkspaceFileKey,
   readWorkspaceFileText,
   workspaceFileOfKey,
   workspaceFileRawUrl,
@@ -50,6 +56,20 @@ export function fileTextQueryKey(key: string): readonly unknown[] {
   return ['attachment-text', key];
 }
 
+export function findCachedAttachmentText(qc: QueryClient, key: string): string | undefined {
+  if (isInlineArtifactKey(key) || isWorkspaceFileKey(key)) return undefined;
+  const targetId = attachmentIdFromKey(key);
+  if (targetId === '') return undefined;
+  for (const [queryKey, data] of qc.getQueriesData<string>({ queryKey: ['attachment-text'] })) {
+    if (typeof data !== 'string') continue;
+    const entryKey = queryKey[1];
+    if (typeof entryKey !== 'string') continue;
+    if (isInlineArtifactKey(entryKey) || isWorkspaceFileKey(entryKey)) continue;
+    if (attachmentIdFromKey(entryKey) === targetId) return data;
+  }
+  return undefined;
+}
+
 export interface AttachmentFiles {
   kind: FileViewerKind;
   live: boolean;
@@ -72,6 +92,7 @@ export function useAttachmentFiles(
     name,
   }: { size?: boolean; tile?: boolean; fallbackText?: string; name?: string } = {},
 ): AttachmentFiles & { size: number | undefined } {
+  const qc = useQueryClient();
   const { live } = useLiveData();
   const { search } = useLocation();
   const inline = isInlineArtifactKey(key);
@@ -93,6 +114,9 @@ export function useAttachmentFiles(
   const readsText =
     (kind === 'markdown' || kind === 'text' || (kind === 'svg' && !tile)) &&
     (!tile || live || fixtureText !== undefined);
+  const cachedStoredText =
+    live && !inline && workspace === null ? findCachedAttachmentText(qc, key) : undefined;
+  const resolvedFallbackText = fallbackText ?? cachedStoredText;
   const text = useQuery({
     queryKey: [
       ...fileTextQueryKey(key),
@@ -107,9 +131,14 @@ export function useAttachmentFiles(
           ? Promise.resolve(fallbackText)
           : Promise.reject(new Error('inline document unavailable'));
       }
-      return fetchAttachmentText(url, fallbackText);
+      if (cachedStoredText !== undefined) return Promise.resolve(cachedStoredText);
+      return fetchAttachmentText(url, resolvedFallbackText);
     },
-    ...(fallbackText !== undefined ? { placeholderData: fallbackText } : {}),
+    ...(cachedStoredText !== undefined
+      ? { initialData: cachedStoredText }
+      : fallbackText !== undefined
+        ? { placeholderData: fallbackText }
+        : {}),
     enabled: readsText,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,

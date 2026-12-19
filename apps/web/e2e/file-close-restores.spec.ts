@@ -164,20 +164,22 @@ test('closing a report opened from a worker thread returns to that thread and De
 
   await before.open.click();
   await expect(page.getByTestId('artifact-panel')).toBeVisible();
+  await expect(page.getByTestId('artifact-panel')).toHaveAttribute('data-maximized', 'true');
   await expect(page.frameLocator('[data-testid="design-frame"]').locator('h1')).toHaveText('验收报告');
   await page.getByTestId('artifact-full').click();
-  await expect(page.getByTestId('artifact-panel')).toHaveAttribute('data-maximized', 'true');
+  await expect(page.getByTestId('artifact-panel')).not.toHaveAttribute('data-maximized', 'true');
   await page.getByTestId('artifact-close').click();
   await expectRestored(page, before);
 
   await before.open.click();
   await expect(page.getByTestId('artifact-panel')).toBeVisible();
+  await expect(page.getByTestId('artifact-panel')).toHaveAttribute('data-maximized', 'true');
   await page.keyboard.press('Escape');
   await expectRestored(page, before);
 
   await before.open.click();
   await expect(page.getByTestId('artifact-panel')).toBeVisible();
-  await expect(page.getByTestId('artifact-panel')).not.toHaveAttribute('data-maximized', 'true');
+  await expect(page.getByTestId('artifact-panel')).toHaveAttribute('data-maximized', 'true');
 });
 
 test('closing a report opened from the conversation returns the drawer to Details when Details was open, and leaves it closed when it was closed', async ({

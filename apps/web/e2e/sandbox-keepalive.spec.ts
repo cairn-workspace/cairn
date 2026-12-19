@@ -137,15 +137,21 @@ test('latest single HTML stays inline (capped 560px) across follow-up chat while
   await expect(panelFrame.locator('#boot-count')).toHaveText('1');
   await expect(panelFrame.locator('#click-count')).toHaveText('3');
 
+  await page.getByTestId('artifact-close').click();
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await openButtons.nth(0).click();
   await expect(panelFrame.locator('h2')).toHaveText('旧版方案报告');
   await expect(panelFrame.locator('#boot-count')).toHaveText('1');
 
+  await page.getByTestId('artifact-close').click();
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await openButtons.nth(1).click();
   await expect(panelFrame.locator('h2')).toHaveText('最新版看板原型');
   await expect(panelFrame.locator('#boot-count')).toHaveText('1');
   await expect(panelFrame.locator('#click-count')).toHaveText('3');
 
+  await page.getByTestId('artifact-close').click();
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await page.getByTestId('drawer-toggle').click();
   await expect(page.getByTestId('drawer-tab-tasks')).toBeVisible();
   await openButtons.nth(1).click();
