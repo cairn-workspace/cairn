@@ -232,3 +232,17 @@ describe('Doubao account vendor and phone-scan login', () => {
     );
   });
 });
+
+describe('machine capabilities account slots', () => {
+  it('keeps every account vendor a runner reports through the capabilities parse', async () => {
+    const { machineAccountsCapabilitiesSchema } = await import(
+      '../src/records/machine-capabilities.js'
+    );
+    const reported = Object.fromEntries(
+      ACCOUNT_VENDORS.map((vendor) => [vendor, { activeAccountId: null, accounts: [] }]),
+    );
+    expect(Object.keys(machineAccountsCapabilitiesSchema.parse(reported)).sort()).toEqual(
+      [...ACCOUNT_VENDORS].sort(),
+    );
+  });
+});

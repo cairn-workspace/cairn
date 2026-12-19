@@ -563,8 +563,10 @@ export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
   'doubao',
 ] as const satisfies readonly AccountVendor[];
 
+export type OarHarnessAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
+
 export type OarRunnerAccountVendor =
-  | Extract<AccountVendor, OarManagedHarnessRuntime>
+  | OarHarnessAccountVendor
   | (typeof OAR_RUNNER_ONLY_ACCOUNT_VENDORS)[number];
 
 export function isRunnerOnlyAccountVendor(vendor: AccountVendor): boolean {
@@ -576,6 +578,10 @@ export const OAR_RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = Obj
     (vendor): vendor is OarRunnerAccountVendor =>
       isHarnessRuntime(vendor) || isRunnerOnlyAccountVendor(vendor),
   ),
+);
+
+export const OAR_HARNESS_ACCOUNT_VENDORS: readonly OarHarnessAccountVendor[] = Object.freeze(
+  ACCOUNT_VENDORS.filter((vendor): vendor is OarHarnessAccountVendor => isHarnessRuntime(vendor)),
 );
 
 export const OAR_SERVER_ONLY_ACCOUNT_VENDORS: readonly AccountVendor[] = Object.freeze(

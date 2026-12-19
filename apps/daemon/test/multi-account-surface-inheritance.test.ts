@@ -2,11 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { accountDirFor, OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
-import {
-  isRunnerOnlyAccountVendor,
-  OAR_RUNNER_ACCOUNT_VENDORS,
-  type OarRunnerAccountVendor,
-} from '@cairn/shared';
+import { OAR_HARNESS_ACCOUNT_VENDORS, type OarHarnessAccountVendor } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import { convergeSkillsAndMcp } from '../src/skills-mcp-sync.js';
@@ -43,7 +39,7 @@ interface EffectiveVendorSurface {
 }
 
 function resolveEffectiveSurface(
-  vendor: OarRunnerAccountVendor,
+  vendor: OarHarnessAccountVendor,
   env: Readonly<Record<string, string | undefined>>,
   fakeHostHome: string,
 ): EffectiveVendorSurface {
@@ -126,7 +122,7 @@ function resolveEffectiveSurface(
 }
 
 function seedAccountCredentialAndSettings(
-  vendor: OarRunnerAccountVendor,
+  vendor: OarHarnessAccountVendor,
   acctDir: string,
   secretMarker: string,
 ): { readonly filePath: string; readonly verifyPreserved: () => void } {
@@ -228,7 +224,7 @@ function seedAccountCredentialAndSettings(
 }
 
 function readIsolatedAccountCredentialTarget(
-  vendor: OarRunnerAccountVendor,
+  vendor: OarHarnessAccountVendor,
   acctDir: string,
 ): string | null {
   switch (vendor) {
@@ -260,7 +256,7 @@ function readIsolatedAccountCredentialTarget(
 }
 
 function readHostCredentialTarget(
-  vendor: OarRunnerAccountVendor,
+  vendor: OarHarnessAccountVendor,
   fakeHostHome: string,
 ): string | null {
   switch (vendor) {
@@ -296,12 +292,8 @@ function readHostCredentialTarget(
   }
 }
 
-const ISOLATED_ACCOUNT_VENDORS = OAR_RUNNER_ACCOUNT_VENDORS.filter(
-  (vendor) => !isRunnerOnlyAccountVendor(vendor),
-);
-
 describe('multi-account surface inheritance across all runner account vendors', () => {
-  for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
+  for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
     test(`${vendor}: isolates credentials while inheriting skills, global instructions, MCP, live MCP updates, shared history, and safe deletion`, async () => {
       const fakeHostHome = createFakeHostHome();
       const runnerHome = join(fakeHostHome, '.cairn');
@@ -466,7 +458,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       hostHome: fakeHostHome,
       disableHostProbes: true,
     });
-    for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
+    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
       mgr.ensureAccount(vendor, 'acct_early', 'Early');
     }
 
@@ -501,7 +493,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       },
     });
 
-    for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
+    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
       const launch = mgr.resolveLaunchEnv(vendor, 'acct_early');
       const surface = resolveEffectiveSurface(
         vendor,

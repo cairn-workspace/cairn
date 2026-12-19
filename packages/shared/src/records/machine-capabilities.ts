@@ -424,16 +424,10 @@ export const machineVendorAccountsSchema = z.object({
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 
-export const machineAccountsCapabilitiesSchema = z.object({
-  claude: machineVendorAccountsSchema.optional(),
-  codex: machineVendorAccountsSchema.optional(),
-  devin: machineVendorAccountsSchema.optional(),
-  opencode: machineVendorAccountsSchema.optional(),
-  antigravity: machineVendorAccountsSchema.optional(),
-  codebuddy: machineVendorAccountsSchema.optional(),
-  xai: machineVendorAccountsSchema.optional(),
-  copilot: machineVendorAccountsSchema.optional(),
-});
+const vendorAccountSlots = Object.fromEntries(
+  ACCOUNT_VENDORS.map((vendor) => [vendor, machineVendorAccountsSchema.optional()]),
+) as { [V in AccountVendor]: z.ZodOptional<typeof machineVendorAccountsSchema> };
+export const machineAccountsCapabilitiesSchema = z.object(vendorAccountSlots);
 export type MachineAccountsCapabilities = z.infer<typeof machineAccountsCapabilitiesSchema>;
 
 export const ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES = ['ask', 'restart', 'keep'] as const;

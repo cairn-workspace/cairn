@@ -77,6 +77,7 @@ const NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readon
   codebuddy: ['CODEBUDDY_API_KEY', 'CODEBUDDY_AUTH_TOKEN'],
   xai: ['XAI_API_KEY'],
   copilot: ['GITHUB_TOKEN', 'GH_TOKEN', 'COPILOT_GITHUB_TOKEN'],
+  doubao: [],
 };
 
 const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readonly string[]>> = {
@@ -88,6 +89,7 @@ const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, reado
   codebuddy: ['CODEBUDDY_CONFIG_DIR'],
   xai: [],
   copilot: [],
+  doubao: [],
 };
 
 const NON_SUBSCRIPTION_PLAN_RE = /^(?:api[_-]?key|metered|payg)$/i;
