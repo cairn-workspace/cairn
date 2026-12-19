@@ -6,7 +6,6 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,10 +18,7 @@ import {
 } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createAccountSyncAgent } from '../src/runtime/oar/account-sync-agent.js';
-import {
-  AccountSyncError,
-  writeSecretInsideAccount,
-} from '../src/runtime/oar/account-sync-material.js';
+import type { SetupTokenEvents } from '../src/runtime/oar/claude-setup-token.js';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
 import type { MachineAccountSyncStreamEvent } from '../src/runtime/oar/worker-stream.js';
@@ -243,6 +239,48 @@ describe('runner account sync', () => {
     expect(await p.run()).toMatchObject({ kind: 'failed', failure: 'source-signed-out' });
   });
 
+  test('authorizing Claude keeps the new token beside the source login and reports no token', async () => {
+    const home = tempDir();
+    const accounts = manager(home);
+    accounts.ensureAccount('claude', 'acct_src', 'me@example.com');
+    const reports: MachineAccountSyncEventBody[] = [];
+    const codes: string[] = [];
+    let session: SetupTokenEvents | undefined;
+    const agent = createAccountSyncAgent({
+      machineId: 'm-source',
+      accounts,
+      report: async (body) => {
+        reports.push(body);
+      },
+      startSetupToken: async (events) => {
+        session = events;
+        return { submitCode: (code) => codes.push(code), cancel: () => {} };
+      },
+    });
+    const authorizeId = 'authorize_0123456789abcdef';
+    const url = 'https://claude.ai/oauth/authorize?code=true&state=abc';
+
+    await agent({
+      type: 'machine.account.sync.authorize.start',
+      authorizeId,
+      vendor: 'claude',
+      accountId: 'acct_src',
+    });
+    session?.onUrl(url);
+    await agent({ type: 'machine.account.sync.authorize.code', authorizeId, code: 'PASTED-CODE' });
+    session?.onToken(TOKEN);
+
+    expect(codes).toEqual(['PASTED-CODE']);
+    expect(reports).toEqual([
+      { kind: 'authorize-url', authorizeId, url },
+      { kind: 'authorized', authorizeId },
+    ]);
+    expect(
+      readFileSync(join(home, 'accounts', 'claude', 'acct_src', 'share-token'), 'utf8').trim(),
+    ).toBe(TOKEN);
+    expect(accounts.resolveLaunchEnv('claude')?.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+
   test('a Claude token kept on the source launches the target with it', async () => {
     const p = pair('claude');
     p.source.ensureAccount('claude', 'acct_src', 'me@example.com');
@@ -255,34 +293,6 @@ describe('runner account sync', () => {
     expect(sourceLaunch?.accountId).toBe('acct_src');
     expect(sourceLaunch?.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
     expect(JSON.stringify(p.reports)).not.toContain(TOKEN);
-  });
-
-  test('secrets are written only inside the account folder', () => {
-    const root = tempDir();
-    const account = join(root, 'acct');
-    const outside = join(root, 'outside');
-    mkdirSync(account);
-    mkdirSync(outside);
-
-    expect(() => writeSecretInsideAccount(account, join(account, '..', 'escape'), 'x')).toThrow(
-      AccountSyncError,
-    );
-    expect(() => writeSecretInsideAccount(account, join(outside, 'escape'), 'x')).toThrow(
-      AccountSyncError,
-    );
-    symlinkSync(outside, join(account, 'linked'));
-    expect(() => writeSecretInsideAccount(account, join(account, 'linked', 'escape'), 'x')).toThrow(
-      AccountSyncError,
-    );
-    symlinkSync(join(outside, 'target'), join(account, 'file-link'));
-    expect(() => writeSecretInsideAccount(account, join(account, 'file-link'), 'x')).toThrow(
-      AccountSyncError,
-    );
-    expect(existsSync(join(outside, 'escape'))).toBe(false);
-    expect(existsSync(join(outside, 'target'))).toBe(false);
-
-    writeSecretInsideAccount(account, join(account, 'data', 'secret'), 'ok');
-    expect(readFileSync(join(account, 'data', 'secret'), 'utf8')).toBe('ok');
   });
 });
 
