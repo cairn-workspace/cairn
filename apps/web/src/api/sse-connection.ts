@@ -41,11 +41,13 @@ export interface StreamSourceSink {
   open: () => void;
   message: (data: string, lastEventId: string) => void;
   error: (closeCode?: number) => void;
+  reconnecting?: (failed?: boolean) => void;
 }
 
 export interface StreamSource {
   readonly readyState: number;
   close: () => void;
+  reconnectNow?: () => void;
 }
 
 export type StreamTransport = (url: string, sink: StreamSourceSink) => StreamSource;
@@ -79,20 +81,38 @@ export function fastReconnectSseTransport(
   onCursorExpired?: () => void | Promise<void>,
 ): StreamSource {
   let state = 0;
+  let sawError = false;
   const handle = openFastReconnectSse({
     url,
     credentials: 'include',
     onOpen: () => {
       state = 1;
+      sawError = false;
       sink.open();
     },
     onEvent: (frame) => {
       sink.message(frame.data, frame.id ?? '');
     },
     onStateChange: (next) => {
-      if (next === 'open') state = 1;
-      else if (next === 'closed') state = 2;
-      else state = 0;
+      if (next === 'open') {
+        state = 1;
+        return;
+      }
+      if (next === 'closed') {
+        state = 2;
+        return;
+      }
+      const wasOpen = state === 1;
+      state = 0;
+      if (next === 'reconnecting') {
+        if (sawError) {
+          sawError = false;
+        } else {
+          sink.reconnecting?.(false);
+        }
+      } else if (wasOpen) {
+        sink.reconnecting?.(false);
+      }
     },
     onCursorExpired: async () => {
       await onCursorExpired?.();
@@ -100,6 +120,12 @@ export function fastReconnectSseTransport(
       sink.error();
     },
     onError: () => {
+      if (sink.reconnecting) {
+        sawError = true;
+        state = 0;
+        sink.reconnecting(true);
+        return;
+      }
       state = 2;
       sink.error();
     },
@@ -111,6 +137,9 @@ export function fastReconnectSseTransport(
     close: () => {
       state = 2;
       handle.close();
+    },
+    reconnectNow: () => {
+      handle.reconnectNow();
     },
   };
 }
@@ -228,7 +257,11 @@ export function connect(
       Date.now() - lastFrameAt > SSE_ALIVE_MS
     ) {
       retryDelay = SSE_RETRY_BASE_MS;
-      replaceCurrent?.();
+      if (typeof path === 'string' && es.reconnectNow) {
+        es.reconnectNow();
+      } else {
+        replaceCurrent?.();
+      }
     }
   };
 
@@ -377,6 +410,21 @@ export function connect(
         const planned = closeCode === STREAM_RESTART_CLOSE_CODE;
         if (planned) retryDelay = Math.min(retryDelay, SSE_PLANNED_RETRY_MS);
         replace(typeof path === 'function', true, planned);
+      },
+      reconnecting(failed = false) {
+        if (es !== source) return;
+        recovery?.abort();
+        recovery = undefined;
+        clearTimeout(watchdog);
+        clearTimeout(bizTimer);
+        established = false;
+        acknowledged = false;
+        lastFrameId = 0;
+        options?.onConnectionChange?.(false);
+        guards.onTransportLost?.();
+        if (failed) guards.onAttemptFailed?.();
+        needsRecovery = true;
+        if (everEstablished) setReconnecting(true);
       },
       message(data, lastEventId) {
         if (es !== source || source.readyState !== 1) return;

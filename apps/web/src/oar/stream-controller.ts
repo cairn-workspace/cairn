@@ -261,6 +261,10 @@ function observeTargetStatus(
             if (opened) onStatus('reconnecting');
             sink.error(closeCode);
           },
+          reconnecting: (failed) => {
+            if (opened) onStatus('reconnecting');
+            sink.reconnecting?.(failed);
+          },
         });
       },
     };

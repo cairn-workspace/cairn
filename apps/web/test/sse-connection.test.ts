@@ -718,3 +718,186 @@ describe('stream ticket reply and WebSocket transport', () => {
     dispose();
   });
 });
+
+describe("fastReconnectSseTransport cursor preservation and backoff", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("preserves Last-Event-ID and afterSeq cursor and backs off on stream error and HTTP 503 for string paths", async () => {
+    const encoder = new TextEncoder();
+    const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const seen: Record<string, unknown>[] = [];
+    const onTransportLost = vi.fn();
+    const onAttemptFailed = vi.fn();
+    const onReconnecting = vi.fn();
+    let attempt = 0;
+
+    const fetchMock: typeof fetch = vi.fn(async (input, init) => {
+      attempt += 1;
+      const url = typeof input === "string" ? input : input.toString();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      requests.push({ url, headers });
+
+      if (attempt === 1) {
+        let step = 0;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (step === 0) {
+              step += 1;
+              controller.enqueue(
+                encoder.encode(`id: 42\ndata: ${JSON.stringify({ type: "hello" })}\n\n`),
+              );
+              return;
+            }
+            controller.error(new TypeError("terminated"));
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+
+      if (attempt === 2) {
+        return new Response("service unavailable", { status: 503 });
+      }
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`id: 43\ndata: ${JSON.stringify({ type: "delta", n: 2 })}\n\n`),
+          );
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const dispose = connect(
+      "/api/oar/sessions/s1/events",
+      (ev, attachment) => {
+        if (ev.type === "hello") attachment.establish();
+        seen.push(ev);
+      },
+      {
+        inFlight: () => false,
+        reconcile: vi.fn(),
+        onTransportLost,
+        onAttemptFailed,
+        onReconnecting,
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([{ type: "hello" }]);
+    expect(requests).toHaveLength(1);
+    expect(onTransportLost).toHaveBeenCalledTimes(1);
+    expect(onAttemptFailed).toHaveBeenCalledTimes(1);
+    expect(onReconnecting).toHaveBeenLastCalledWith(true);
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(requests).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.url).toBe("/api/oar/sessions/s1/events?afterSeq=42");
+    expect(requests[1]?.headers["Last-Event-ID"]).toBe("42");
+    expect(onAttemptFailed).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(requests).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.url).toBe("/api/oar/sessions/s1/events?afterSeq=42");
+    expect(requests[2]?.headers["Last-Event-ID"]).toBe("42");
+    expect(seen).toEqual([{ type: "hello" }, { type: "delta", n: 2 }]);
+
+    dispose();
+  });
+
+  it("resets lastFrameId and fires onTransportLost on normal EOF reconnect", async () => {
+    const encoder = new TextEncoder();
+    const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const seen: Record<string, unknown>[] = [];
+    const onTransportLost = vi.fn();
+    const onReconnecting = vi.fn();
+    let attempt = 0;
+
+    const fetchMock: typeof fetch = vi.fn(async (input, init) => {
+      attempt += 1;
+      const url = typeof input === "string" ? input : input.toString();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      requests.push({ url, headers });
+
+      if (attempt === 1) {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(`id: 42\ndata: ${JSON.stringify({ type: "hello" })}\n\n`),
+            );
+            controller.close();
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `id: 1\ndata: ${JSON.stringify({ type: "hello" })}\n\nid: 2\ndata: ${JSON.stringify({ type: "delta", n: 2 })}\n\n`,
+            ),
+          );
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const dispose = connect(
+      "/api/oar/sessions/s1/events",
+      (ev, attachment) => {
+        if (ev.type === "hello") attachment.establish();
+        seen.push(ev);
+      },
+      {
+        inFlight: () => false,
+        reconcile: vi.fn(),
+        onTransportLost,
+        onReconnecting,
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requests).toHaveLength(1);
+    expect(onTransportLost).toHaveBeenCalledTimes(1);
+    expect(onReconnecting).toHaveBeenLastCalledWith(true);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.url).toBe("/api/oar/sessions/s1/events?afterSeq=42");
+    expect(requests[1]?.headers["Last-Event-ID"]).toBe("42");
+    expect(seen).toEqual([{ type: "hello" }, { type: "hello" }, { type: "delta", n: 2 }]);
+
+    dispose();
+  });
+});
