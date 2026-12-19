@@ -720,7 +720,11 @@ function runnerProviderQuotaCooldownUntil(
   if (heldGroup === 'free' && modelGroup !== 'free') return undefined;
   if (heldGroup !== null && modelGroup !== null && heldGroup !== modelGroup) return undefined;
   const heldAccountId = row.detail?.accountId ?? null;
-  if (heldAccountId !== null && selectedAccountId !== undefined && heldAccountId !== selectedAccountId) {
+  if (
+    heldAccountId !== null &&
+    selectedAccountId !== undefined &&
+    heldAccountId !== selectedAccountId
+  ) {
     return undefined;
   }
   return until;
@@ -2355,7 +2359,10 @@ export function resumeParkedOarWorkersForMachine(
     ) {
       continue;
     }
-    if (workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId: runner.id }) === 'unreachable') {
+    if (
+      workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId: runner.id }) ===
+      'unreachable'
+    ) {
       continue;
     }
     const prompt = meta.prompt;
@@ -4338,6 +4345,7 @@ export async function drainOarSessionFollowups(
       });
       return;
     }
+    if (machineId === null) continue;
     if (isLiveOarInputStatus(row.status)) {
       const shipFollowup = pendingShipForFollowup(deps, sessionId, followup.clientMessageId);
       if (

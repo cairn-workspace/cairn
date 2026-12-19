@@ -464,7 +464,13 @@ export function enrollMachine(
           ...(input.cliVersion !== undefined ? { latestCliVersion: input.cliVersion } : {}),
           ...(input.claudeCode !== undefined ? { claudeCodeReport: input.claudeCode } : {}),
           ...(capabilities !== undefined
-            ? { capabilities: mergeReportedCapabilities(existing.capabilities, capabilities, nowMs()) }
+            ? {
+                capabilities: mergeReportedCapabilities(
+                  existing.capabilities,
+                  capabilities,
+                  nowMs(),
+                ),
+              }
             : {}),
         })
         .where(eq(machine.id, existing.id))

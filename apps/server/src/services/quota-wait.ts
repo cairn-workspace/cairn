@@ -391,7 +391,10 @@ async function releaseOne(
         outcome.retryAt !== null && outcome.retryAt > now
           ? outcome.retryAt
           : now +
-            Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.min(current.quota.attempts, 5), QUOTA_PROBE_MAX_MS);
+            Math.min(
+              QUOTA_PROBE_BASE_MS * 2 ** Math.min(current.quota.attempts, 5),
+              QUOTA_PROBE_MAX_MS,
+            );
       settleControl(deps, {
         ...current,
         quota: {

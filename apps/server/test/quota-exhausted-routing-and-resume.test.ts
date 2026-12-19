@@ -414,7 +414,6 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
       kind: 'worker',
       runtime: 'antigravity',
       machineId: twDev.id,
-      projectId,
     });
     store.writeSessionMetadata(created.id, {
       prompt: 'stuck task',
@@ -479,7 +478,6 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
       kind: 'worker',
       runtime: 'antigravity',
       machineId: twDev.id,
-      projectId,
     });
     store.writeSessionMetadata(created.id, {
       prompt: 'move to mac-mini',
@@ -593,11 +591,7 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
     expect(twDev.workerEvents()).toHaveLength(0);
     expect(macMini.workerEvents()).toHaveLength(1);
     expect(
-      s.db
-        .select()
-        .from(sessionTable)
-        .where(eq(sessionTable.id, dispatched.workerSessionId))
-        .get(),
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, dispatched.workerSessionId)).get(),
     ).toMatchObject({ machineId: macMini.id, status: 'opening' });
   });
 
@@ -638,7 +632,6 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
       kind: 'worker',
       runtime: 'antigravity',
       machineId: twDev.id,
-      projectId,
     });
     s.db
       .update(sessionTable)
@@ -709,7 +702,6 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
       teamId: s.team.id,
       kind: 'worker',
       runtime: 'antigravity',
-      projectId,
     });
     s.db
       .update(sessionTable)
@@ -762,7 +754,6 @@ describe('exhausted-quota runner routing and rate_limited auto-resume', () => {
       kind: 'worker',
       runtime: 'antigravity',
       machineId: twDev.id,
-      projectId,
     });
     s.db
       .update(sessionTable)

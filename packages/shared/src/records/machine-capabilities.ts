@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { everyQuotaGroupHeld } from '../account-quota-scope.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
@@ -650,6 +649,17 @@ function mergeGroupHolds(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+function everyModelFamilyQuotaGroupHeld(
+  entry: Pick<MachineAccountEntry, 'limitedUntil' | 'groupHolds'>,
+  now: number,
+): boolean {
+  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return true;
+  return (
+    (entry.groupHolds?.gemini?.limitedUntil ?? 0) > now &&
+    (entry.groupHolds?.['3p']?.limitedUntil ?? 0) > now
+  );
+}
+
 function mergeReportedAccountEntry(
   previous: MachineAccountEntry | undefined,
   reported: MachineAccountEntry,
@@ -677,7 +687,7 @@ function mergeReportedAccountEntry(
     ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
     ...(groupHolds !== undefined ? { groupHolds } : {}),
   };
-  if (merged.state === 'signed-in' && everyQuotaGroupHeld(merged, now)) {
+  if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
     return { ...merged, state: 'limited' };
   }
   return merged;
