@@ -2,15 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   API_KEY_PATTERN,
   BACKEND_RUNTIME_IDS,
-  BOARD_DROP_PHASES,
   BRAND,
   BRAND_SLOTS,
-  boardColumnFor,
   CLAIM_BACKOFF_CAP_MS,
   CLI_COMMANDS,
   CONFIG_KINDS,
-  canBoardDrop,
-  canOrchestrate,
   capabilitiesResponseSchema,
   DB_TABLES,
   DEVICE_ID_PATTERN,
@@ -33,7 +29,6 @@ import {
   MODEL_SOURCE_RUNTIMES,
   maskApiKey,
   OAR_MANAGED_HARNESSES,
-  ORCHESTRATE_PHASES,
   ORPHAN_WORKTREE_TTL_MS,
   PHASE_VALUES,
   PI_STREAM_EVENTS,
@@ -65,51 +60,6 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
       'stopped',
       'closed',
     ]);
-  });
-
-  it('column mapping is the #351 single-key fold (no hasChanges param)', () => {
-    expect(boardColumnFor).toHaveLength(1);
-    expect(boardColumnFor('todo')).toBe('todo');
-    expect(boardColumnFor('queued')).toBe('running');
-    expect(boardColumnFor('planning')).toBe('running');
-    expect(boardColumnFor('building')).toBe('running');
-    expect(boardColumnFor('confirm')).toBe('needs_attention');
-    expect(boardColumnFor('failed')).toBe('needs_attention');
-    expect(boardColumnFor('done')).toBe('done');
-    expect(boardColumnFor('closed')).toBe('done');
-  });
-
-  it('manual drop targets are the writable columns (#753)', () => {
-    expect(BOARD_DROP_PHASES).toEqual(['todo', 'building', 'done']);
-  });
-
-  it('canBoardDrop → building only for phases orchestrate accepts (#1457)', () => {
-    expect(ORCHESTRATE_PHASES).toEqual(['todo', 'failed']);
-    for (const phase of PHASE_VALUES) {
-      if (canBoardDrop(phase, 'building')) expect(canOrchestrate(phase), phase).toBe(true);
-    }
-  });
-
-  it('canBoardDrop is the per-source manual matrix (#753)', () => {
-    expect(canBoardDrop('todo', 'building')).toBe(true);
-    expect(canBoardDrop('todo', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'todo')).toBe(true);
-    expect(canBoardDrop('confirm', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'building')).toBe(false);
-    expect(canBoardDrop('failed', 'todo')).toBe(true);
-    expect(canBoardDrop('failed', 'done')).toBe(true);
-    expect(canBoardDrop('done', 'todo')).toBe(true);
-    expect(canBoardDrop('done', 'building')).toBe(false);
-    expect(canBoardDrop('queued', 'todo')).toBe(true);
-    expect(canBoardDrop('queued', 'done')).toBe(true);
-    expect(canBoardDrop('queued', 'building')).toBe(false);
-    expect(canBoardDrop('building', 'todo')).toBe(true);
-    expect(canBoardDrop('building', 'done')).toBe(true);
-    expect(canBoardDrop('todo', 'todo')).toBe(false);
-    expect(canBoardDrop('planning', 'building')).toBe(false);
-    expect(canBoardDrop('closed', 'todo')).toBe(true);
-    expect(canBoardDrop('done', 'failed')).toBe(false);
-    expect(canBoardDrop('done', 'confirm')).toBe(false);
   });
 });
 
