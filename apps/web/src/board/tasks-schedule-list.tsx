@@ -1,5 +1,6 @@
 import { withCreatedSchedules, withoutClosed } from '@fixtures/deletions.js';
 import { resolveScenario } from '@fixtures/scenario.js';
+import { cn } from 'cn';
 import { ChevronRight, Clock, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -7,6 +8,7 @@ import { useSchedules } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { Button } from '../components/ui/button.js';
+import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   scheduleCadence,
@@ -37,6 +39,20 @@ function byNextRun(a: ScheduleRecord, b: ScheduleRecord): number {
 }
 
 const ROW_ICON = 'flex size-7 flex-none items-center justify-center';
+const SKELETON_BAR = 'animate-none rounded-(--radius-tile) bg-border';
+
+function SchedulesSkeleton() {
+  return (
+    <div data-testid="schedules-skeleton" aria-hidden="true" className="flex flex-col gap-0.5">
+      {[0.6, 0.45, 0.7].map((width) => (
+        <div key={width} className="flex h-(--row-h) items-center gap-4 pr-2.5 pl-3">
+          <Skeleton className={cn(SKELETON_BAR, 'size-4 rounded-(--radius-mark)')} />
+          <Skeleton className={`h-3 ${SKELETON_BAR}`} style={{ width: `${width * 100}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function TasksScheduleList({
   projectId,
@@ -212,6 +228,7 @@ export function TasksScheduleList({
         isEmpty={rows.length === 0}
         active={active}
         loadingLabel={t('正在加载定时')}
+        skeleton={<SchedulesSkeleton />}
         errorTitle={t('定时未能加载')}
         empty={<TasksEmpty title={t('暂无定时任务')} action={newSchedule(true)} />}
       >
