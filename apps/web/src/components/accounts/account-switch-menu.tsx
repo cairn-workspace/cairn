@@ -23,6 +23,7 @@ import {
 } from './account-row.js';
 import { leftPercent } from './account-usage.js';
 import {
+  accountIdentities,
   accountName,
   activeAccountOf,
   headlineWindow,
@@ -141,15 +142,18 @@ export function AccountSwitchGroup({
           <AccountEmptyLine />
         </DropdownMenuItem>
       ) : (
-        slot.accounts.map((account) => (
-          <SwitchItem
-            key={account.id}
-            host={host}
-            vendor={vendor}
-            account={account}
-            active={account.id === slot.activeAccountId}
-          />
-        ))
+        accountIdentities([{ host, slot }]).map(({ key, lead, places }) => {
+          const active = places.find((place) => place.account.id === slot.activeAccountId);
+          return (
+            <SwitchItem
+              key={key}
+              host={host}
+              vendor={vendor}
+              account={(active ?? lead).account}
+              active={active !== undefined}
+            />
+          );
+        })
       )}
     </DropdownMenuGroup>
   );

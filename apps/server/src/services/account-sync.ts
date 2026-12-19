@@ -404,13 +404,13 @@ export function startAccountSync(
     .filter((id) => id !== source.id)
     .map((id) => requireRunner(deps.db, teamId, id));
   const copyTo = chosen.filter(
-    (row) => accountSyncFit(row.capabilities?.accounts, body.vendor, identityKey) !== 'has',
+    (row) => accountSyncFit(row.capabilities, body.vendor, identityKey) !== 'has',
   );
   const chosenIds = new Set(chosen.map((row) => row.id));
   const leftOut = teamRunners(deps.db, teamId)
     .filter((row) => row.id !== source.id && !chosenIds.has(row.id) && reachable(deps, row))
     .filter((row) => {
-      const fit = accountSyncFit(row.capabilities?.accounts, body.vendor, identityKey);
+      const fit = accountSyncFit(row.capabilities, body.vendor, identityKey);
       return fit === 'ready' || fit === 'stale';
     })
     .map((row) => row.id);
@@ -625,7 +625,7 @@ export function reconcileAccountSyncsForRunner(deps: AccountSyncDeps, machineId:
   for (const sync of syncs) {
     const mode = ACCOUNT_COPY_MODE[sync.vendor];
     if (mode === 'sign-in') continue;
-    const fit = accountSyncFit(runner.capabilities?.accounts, sync.vendor, sync.identityKey);
+    const fit = accountSyncFit(runner.capabilities, sync.vendor, sync.identityKey);
     const here = sync.targets.find((target) => target.hostId === runner.id);
     if (here !== undefined && here.state !== 'completed' && fit === 'has') {
       if (!inFlight(book, sync.id, runner.id)) {

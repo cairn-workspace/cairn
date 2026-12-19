@@ -76,7 +76,11 @@ export function syncCandidates(
   return hosts
     .filter((host) => !isCoordinatorHost(host))
     .map((host): Candidate => {
-      const fit = accountSyncFit(host.accounts, vendor, identity.key);
+      const fit = accountSyncFit(
+        { accounts: host.accounts, runtimes: host.capabilities?.runtimes },
+        vendor,
+        identity.key,
+      );
       if (fit === 'has' || fit === 'not-installed') return { host, fit };
       return { host, fit: host.online ? fit : 'offline' };
     })
@@ -92,9 +96,9 @@ export function canOfferSync(
   const source = identity.lead;
   if (!source.host.online || accountNeedsSignIn(source.account) || isCoordinatorHost(source.host))
     return false;
-  const candidates = syncCandidates(identity, hosts, vendor);
-  if (ACCOUNT_COPY_MODE[vendor] === 'sign-in') return candidates.some((row) => takes(row.fit));
-  return sync?.auto !== true && candidates.length > 0;
+  const addsRunner = syncCandidates(identity, hosts, vendor).some((row) => takes(row.fit));
+  if (ACCOUNT_COPY_MODE[vendor] === 'sign-in') return addsRunner;
+  return sync?.auto !== true && addsRunner;
 }
 
 function fitWord(fit: Fit, vendor: AccountVendor, t: TFunc): string {
