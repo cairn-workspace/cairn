@@ -25,23 +25,59 @@ export function pickBaseline(runs, { redSha, isAncestor }) {
   );
 }
 
-export function fixedSince(runs, { redSha, isAncestor }) {
-  return runs.some(
-    (run) =>
-      run.head_sha !== redSha && run.conclusion === 'success' && isAncestor(redSha, run.head_sha),
-  );
+export function descendantRuns(runs, { redSha, isAncestor }) {
+  return [...runs]
+    .filter(
+      (run) =>
+        run.head_sha !== redSha &&
+        ['success', 'failure'].includes(run.conclusion) &&
+        isAncestor(redSha, run.head_sha),
+    )
+    .sort((a, b) => b.id - a.id);
 }
 
-export function guardDecision({ attempt, failed, baselineFailed, suspects, fixed = false }) {
+export function passedJobNames(jobs) {
+  return [...new Set(jobs.filter((job) => job.conclusion === 'success').map((job) => job.name))];
+}
+
+export function guardDecision({ attempt, failed, baselineFailed, suspects, passedLater = [] }) {
   if (failed.length === 0) return { action: 'none' };
   if (attempt < 2) return { action: 'rerun' };
-  if (fixed) return { action: 'fixed' };
-  const failing = failed;
+  const cleared = new Set(passedLater);
+  const open = failed.filter((name) => !cleared.has(name));
+  if (open.length === 0) return { action: 'fixed' };
   const known = new Set(baselineFailed);
-  const jobs = failing.filter((name) => !known.has(name));
+  const jobs = open.filter((name) => !known.has(name));
   if (jobs.length === 0) return { action: 'inherited' };
-  const owned = suspects;
-  return { action: 'fix-forward', jobs, suspects: owned };
+  return { action: 'fix-forward', jobs, suspects };
+}
+
+export function deriveOwner({ body, pulls = [], authorName = '', authorEmail = '' }) {
+  const trailer = ownerOf(body);
+  if (trailer) return { label: trailer.label };
+  const pull = pulls.find((candidate) => candidate.head?.ref);
+  if (pull) {
+    const login = pull.user?.login;
+    return {
+      label: `PR #${pull.number} (branch ${pull.head.ref}${login ? `, by @${login}` : ''})`,
+      mention: login,
+    };
+  }
+  if (authorName || authorEmail)
+    return { label: `commit author ${authorName} <${authorEmail}>`.replace(' <>', '') };
+  return null;
+}
+
+export function ownerNote(suspects) {
+  const unowned = suspects.filter((commit) => !commit.owner);
+  const owned = [...new Set(suspects.filter((commit) => commit.owner).map((c) => c.owner.label))];
+  const parts = [];
+  if (owned.length > 0) parts.push(`Owner: ${owned.join(', ')}.`);
+  if (unowned.length > 0)
+    parts.push(
+      `NO OWNER COULD BE DERIVED for ${unowned.map((commit) => commit.sha.slice(0, 9)).join(', ')} (no Lane trailer, no PR, no author): someone must claim the fix by hand.`,
+    );
+  return parts.join(' ');
 }
 
 function ghJson(args) {
@@ -94,22 +130,30 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const suspects = git([
     'log',
     '--no-merges',
-    '--format=%H%x1f%s%x1f%B%x1e',
+    '--format=%H%x1f%an%x1f%ae%x1f%B%x1e',
     baseline ? `${baseline.head_sha}..${redSha}` : `${redSha}~1..${redSha}`,
   ])
     .split('\x1e')
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map((entry) => {
-      const [sha, subject, body] = entry.split('\x1f');
-      return { sha, subject, body };
+      const [sha, authorName, authorEmail, body] = entry.split('\x1f');
+      return { sha, subject: body.split('\n')[0], body, authorName, authorEmail };
     });
+  const passedLater = new Set();
+  if (attempt >= 2) {
+    for (const run of descendantRuns(mainRuns, { redSha, isAncestor })) {
+      for (const name of passedJobNames(jobsOf(repo, run.id, run.run_attempt ?? 1)))
+        passedLater.add(name);
+      if (failed.every((name) => passedLater.has(name))) break;
+    }
+  }
   const decision = guardDecision({
     attempt,
     failed,
     baselineFailed,
     suspects,
-    fixed: fixedSince(mainRuns, { redSha, isAncestor }),
+    passedLater: [...passedLater],
   });
   console.log(`[main-guard] ${redSha.slice(0, 9)} attempt ${attempt}: ${decision.action}`);
 
@@ -127,17 +171,29 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   // reverts were retired because they cannot back out structural change (the
   // revert's own preflight fails on the same gates) and the owner fixes
   // forward instead; the rerun above already filtered flaky failures.
-  const owners = [
-    ...new Set(
-      decision.suspects.map((commit) => ownerOf(commit.body)?.label ?? 'no owner trailer'),
-    ),
-  ].join(', ');
+  for (const commit of decision.suspects) {
+    let pulls = [];
+    try {
+      pulls = ghJson([`repos/${repo}/commits/${commit.sha}/pulls`]);
+    } catch {
+      pulls = [];
+    }
+    commit.owner = deriveOwner({ ...commit, pulls });
+  }
+  const note = ownerNote(decision.suspects);
+  const mentions = [
+    ...new Set(decision.suspects.map((commit) => commit.owner?.mention).filter(Boolean)),
+  ]
+    .map((login) => `@${login}`)
+    .join(' ');
   for (const commit of decision.suspects)
     comment(
       repo,
       commit.sha,
-      `main went red in ${decision.jobs.join(', ')} after this commit (${runUrl}); those jobs passed on the run before it. main-guard no longer reverts: fix forward on main. Owner: ${owners}.`,
+      `main went red in ${decision.jobs.join(', ')} after this commit (${runUrl}); no later main run has passed those jobs. main-guard no longer reverts: fix forward on main. ${note}${mentions ? ` ${mentions}` : ''}`,
     );
-  console.log(`[main-guard] fix-forward: named ${owners} on the suspect commits`);
+  if (decision.suspects.some((commit) => !commit.owner))
+    console.log(`::error::main-guard fix-forward without an owner: ${note}`);
+  console.log(`[main-guard] fix-forward: ${note}`);
   process.exit(1);
 }

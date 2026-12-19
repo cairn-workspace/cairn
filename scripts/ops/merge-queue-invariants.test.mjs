@@ -74,6 +74,9 @@ test('safety invariant: main-guard reruns once, then names the owner for fix-for
   assert.match(script, /rerun-failed-jobs/);
   assert.match(script, /fix-forward/);
   assert.doesNotMatch(script, /buildRevert/);
+  assert.match(script, /passedLater/);
+  assert.doesNotMatch(script, /fixedSince/);
+  assert.match(script, /NO OWNER COULD BE DERIVED/);
   assert.doesNotMatch(guard, /push-queue/);
   assert.doesNotMatch(script, /refs\/heads\/main/);
 });

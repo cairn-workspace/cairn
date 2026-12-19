@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { failedJobNames, fixedSince, guardDecision, pickBaseline } from './main-guard.mjs';
+import {
+  deriveOwner,
+  descendantRuns,
+  failedJobNames,
+  guardDecision,
+  ownerNote,
+  passedJobNames,
+  pickBaseline,
+} from './main-guard.mjs';
 
 const commit = (sha, lane) => ({
   sha: sha.repeat(40).slice(0, 40),
@@ -50,13 +58,13 @@ test('the baseline is the newest finished main run before the red sha, and only 
     { id: 4, head_sha: 'red', conclusion: 'failure' },
   ];
   assert.equal(pickBaseline(runs, { redSha: 'red', isAncestor }).head_sha, 'r1');
-  assert.equal(fixedSince(runs, { redSha: 'red', isAncestor }), false);
-  assert.equal(
-    fixedSince([...runs, { id: 5, head_sha: 'r4', conclusion: 'success' }], {
+  assert.deepEqual(descendantRuns(runs, { redSha: 'red', isAncestor }), []);
+  assert.deepEqual(
+    descendantRuns([...runs, { id: 5, head_sha: 'r4', conclusion: 'success' }], {
       redSha: 'red',
       isAncestor,
-    }),
-    true,
+    }).map((run) => run.head_sha),
+    ['r4'],
   );
   assert.deepEqual(
     failedJobNames([
@@ -67,4 +75,86 @@ test('the baseline is the newest finished main run before the red sha, and only 
     ]),
     ['desktop-smoke', 'journeys'],
   );
+});
+
+test('a later run that never executed the failed job leaves the breakage open', () => {
+  const laterRun = [
+    { name: 'browser-tests (e2e, 1, 1)', conclusion: 'success' },
+    { name: 'check', conclusion: 'success' },
+  ];
+  const decision = guardDecision({
+    attempt: 2,
+    failed: ['browser-tests (perf)'],
+    baselineFailed: [],
+    suspects: [commit('a', 'm-1/lane')],
+    passedLater: passedJobNames(laterRun),
+  });
+  assert.equal(decision.action, 'fix-forward');
+  assert.deepEqual(decision.jobs, ['browser-tests (perf)']);
+});
+
+test('a later run that skipped or failed the job does not clear it', () => {
+  const laterRun = [
+    { name: 'browser-tests (perf)', conclusion: 'skipped' },
+    { name: 'vitest-light (5)', conclusion: 'failure' },
+  ];
+  assert.deepEqual(passedJobNames(laterRun), []);
+});
+
+test('a later run that executed the failed job and passed clears it', () => {
+  const laterRun = [
+    { name: 'browser-tests (perf)', conclusion: 'success' },
+    { name: 'browser-tests (e2e, 3, 8)', conclusion: 'success' },
+  ];
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['browser-tests (perf)'],
+      baselineFailed: [],
+      suspects: [commit('a', 'm-1/lane')],
+      passedLater: passedJobNames(laterRun),
+    }),
+    { action: 'fixed' },
+  );
+});
+
+test('only the jobs no later run passed stay open for fix-forward', () => {
+  const suspects = [commit('a', 'm-1/lane')];
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['browser-tests (perf)', 'browser-tests (e2e, 3, 4)'],
+      baselineFailed: [],
+      suspects,
+      passedLater: ['browser-tests (perf)'],
+    }),
+    { action: 'fix-forward', jobs: ['browser-tests (e2e, 3, 4)'], suspects },
+  );
+});
+
+test('the owner comes from the lane trailer, then the PR head branch, then the author', () => {
+  const pulls = [{ number: 5701, head: { ref: 'qa-fix/5698' }, user: { login: 'xiechimon' } }];
+  const author = { authorName: 'Xmon Dai', authorEmail: 'xiechimon@qq.com' };
+  assert.match(
+    deriveOwner({ body: 'fix: x\n\nLane: m-1/lane\n', pulls, ...author }).label,
+    /lane m-1\/lane/,
+  );
+  const fromPr = deriveOwner({ body: 'fix: x (#5701)', pulls, ...author });
+  assert.match(fromPr.label, /PR #5701/);
+  assert.match(fromPr.label, /qa-fix\/5698/);
+  assert.equal(fromPr.mention, 'xiechimon');
+  const fromAuthor = deriveOwner({ body: 'fix: x', pulls: [], ...author });
+  assert.match(fromAuthor.label, /Xmon Dai/);
+  assert.match(fromAuthor.label, /xiechimon@qq\.com/);
+});
+
+test('a commit with no derivable owner is announced loudly, never as a plain owner label', () => {
+  assert.equal(deriveOwner({ body: 'fix: x', pulls: [], authorName: '', authorEmail: '' }), null);
+  const note = ownerNote([
+    { sha: 'a'.repeat(40), subject: 's', owner: null },
+    { sha: 'b'.repeat(40), subject: 's', owner: { label: 'lane m-1/lane' } },
+  ]);
+  assert.match(note, /NO OWNER COULD BE DERIVED/);
+  assert.match(note, /aaaaaaaaa/);
+  assert.match(note, /lane m-1\/lane/);
 });

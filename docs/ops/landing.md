@@ -30,7 +30,9 @@ When a lane is rebased but every commit keeps the same patch-id, subject and aut
 
 ## Main guard
 
-`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run, already fixed by a later green SHA, or consists only of prior guard reverts, it stops. Otherwise it attempts one revert commit for the newly failing range, preflights it and lands it through `push-queue`. Conflicting reverts are reported on the implicated commits rather than forced.
+`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run, already fixed (a later main run on a descendant SHA ran the same failed job by name and it passed; a green run that never ran that job clears nothing), or consists only of prior guard reverts, it stops. Otherwise it attempts one revert commit for the newly failing range, preflights it and lands it through `push-queue`. Conflicting reverts are reported on the implicated commits rather than forced.
+
+Every fix-forward comment names an owner derived from the breaking commit: Lane/Amp trailer, else the PR head branch and author (`commits/<sha>/pulls`), else the commit author. When none exists the comment and the job log say `NO OWNER COULD BE DERIVED` and the job annotates an error.
 
 ## Releases
 
