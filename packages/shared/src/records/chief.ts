@@ -279,11 +279,6 @@ export const chiefStopBodySchema = z.object({
 });
 export type ChiefStopBody = z.infer<typeof chiefStopBodySchema>;
 
-export const chiefRewindBodySchema = z.object({
-  messageId: z.string().min(1),
-});
-export type ChiefRewindBody = z.infer<typeof chiefRewindBodySchema>;
-
 export const CHIEF_WAKE_KINDS = ['settle', 'failed'] as const;
 export type ChiefWakeKind = (typeof CHIEF_WAKE_KINDS)[number];
 

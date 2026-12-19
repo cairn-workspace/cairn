@@ -145,13 +145,6 @@ describe('hub buffer: clear points (#740 failure mode 2)', () => {
     } as TranscriptRow);
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual([]);
   });
-
-  test('clearConversationBuffer (rewind channel): explicit clear then zero catch-up', () => {
-    const hub = new ConversationStreamHub();
-    hub.publishTextDelta('c1', '残段');
-    hub.clearConversationBuffer('c1');
-    expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual([]);
-  });
 });
 
 describe('hub thinking buffer (#1308): closing a body segment must not wipe the just-written thinking snapshot', () => {
@@ -321,13 +314,6 @@ describe('hub activity phase (#905)', () => {
     hub.publishStep('c1', stepRow('c1', 'claimed'));
     const conn = subscribeFresh(hub, 'c1');
     expect(activityFrames(conn)).toHaveLength(1);
-  });
-
-  test('A2: clearConversationBuffer (rewind channel) also clears activity', () => {
-    const hub = new ConversationStreamHub();
-    hub.publishActivity('c1', act('thinking', 100));
-    hub.clearConversationBuffer('c1');
-    expect(activityFrames(subscribeFresh(hub, 'c1'))).toHaveLength(0);
   });
 
   test('A4: cross-session isolation -- A phase does not enter B catch-up or live stream', () => {

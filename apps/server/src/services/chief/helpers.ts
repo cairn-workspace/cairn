@@ -201,40 +201,39 @@ export function latestThreadTurnError(db: Db, threadId: string): ThreadTurnError
     .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`)
     .limit(1)
     .get();
-  const candidates: Array<{ stepId: string; ownerMessageIds: string[] }> = [];
   if (latestInput !== undefined) {
     if (latestInput.state === 'pending') return null;
-    candidates.push({
-      stepId: latestInput.stepId,
-      ownerMessageIds: latestInput.ownerMessageIds ?? [],
-    });
+    const found = turnErrorRecordOf(db, latestInput.stepId);
+    if (found !== null) {
+      return {
+        stepId: latestInput.stepId,
+        createdAt: found.createdAt,
+        ownerMessageIds: latestInput.ownerMessageIds ?? [],
+        error: found.error,
+      };
+    }
   }
-  candidates.push({ stepId: threadId, ownerMessageIds: [] });
-
-  for (const candidate of candidates) {
-    const found = turnErrorRecordOf(db, candidate.stepId);
-    if (found === null) continue;
-    const newerAssistant = db
-      .select({ id: chiefMessage.id })
-      .from(chiefMessage)
-      .where(
-        and(
-          eq(chiefMessage.threadId, threadId),
-          eq(chiefMessage.role, 'assistant'),
-          sql`${chiefMessage.createdAt} > ${found.createdAt}`,
-        ),
-      )
-      .limit(1)
-      .get();
-    if (newerAssistant !== undefined) return null;
-    return {
-      stepId: candidate.stepId,
-      createdAt: found.createdAt,
-      ownerMessageIds: candidate.ownerMessageIds,
-      error: found.error,
-    };
-  }
-  return null;
+  const legacy = turnErrorRecordOf(db, threadId);
+  if (legacy === null) return null;
+  const newerAssistant = db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'assistant'),
+        sql`${chiefMessage.createdAt} > ${legacy.createdAt}`,
+      ),
+    )
+    .limit(1)
+    .get();
+  if (newerAssistant !== undefined) return null;
+  return {
+    stepId: threadId,
+    createdAt: legacy.createdAt,
+    ownerMessageIds: [],
+    error: legacy.error,
+  };
 }
 
 export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): string | null {

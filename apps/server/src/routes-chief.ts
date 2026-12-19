@@ -4,7 +4,6 @@ import {
   type ChiefSendMessageBody,
   canonicalHarnessWireModel,
   chiefChannelOpenBodySchema,
-  chiefRewindBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
   conversationModelBodySchema,
@@ -39,7 +38,7 @@ import {
   getChiefThread,
   listChiefThreads,
   openProjectChannel,
-  rewindChiefThread,
+  retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
 import { chiefThreadEnvelope } from './services/chief-envelope.js';
@@ -345,14 +344,9 @@ export function createChiefRoutes(ctx: AppContext) {
         ),
       );
     })
-    .post('/api/teams/:id/chief/threads/:tid/rewind', zodJson(chiefRewindBodySchema), async (c) => {
+    .post('/api/teams/:id/chief/threads/:tid/retry', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const threadId = c.req.param('tid');
-      const body = c.req.valid('json');
-      if (ctx.oarCoordinatorSupervisor?.hasSession(threadId)) {
-        await ctx.oarCoordinatorSupervisor.prepareRewind(teamId, threadId);
-      }
-      return c.json(rewindChiefThread(svc, teamId, threadId, body));
+      return c.json(retryFailedChiefTurns(svc, teamId, c.req.param('tid')));
     })
     .delete('/api/teams/:id/chief/threads/:tid/messages/:mid', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

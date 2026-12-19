@@ -158,6 +158,28 @@ function formatWakePrompt(directNote: string, blocks: readonly WakeBlock[]): str
   return `${header}${rendered.join(FOLD_DELIMITER)}`;
 }
 
+function foldableWatchWake(content: string): ReturnType<typeof parseExistingWatchWake> {
+  return content.includes('ownership-handoff') ? null : parseExistingWatchWake(content);
+}
+
+export function isWatchWake(content: string): boolean {
+  return foldableWatchWake(content) !== null;
+}
+
+export function foldWatchWakes(contents: readonly string[]): string | null {
+  let directNote = '';
+  let blocks: WakeBlock[] = [];
+  for (const content of contents) {
+    const parsed = foldableWatchWake(content);
+    if (parsed === null) return null;
+    if (parsed.directNote !== '') directNote = parsed.directNote;
+    for (const block of parsed.blocks) {
+      blocks = [...blocks.filter((b) => b.provenance !== block.provenance), block];
+    }
+  }
+  return blocks.length === 0 ? null : formatWakePrompt(directNote, blocks);
+}
+
 function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: string): boolean {
   const watchedTodoIds: string[] = [];
   for (const chiefRow of db.select({ watches: chief.watches }).from(chief).all()) {
@@ -264,9 +286,8 @@ export function enqueueCoalescedWorkerWake(
       ) {
         continue;
       }
-      const parsed = parseExistingWatchWake(candidate.content);
+      const parsed = foldableWatchWake(candidate.content);
       if (parsed === null) continue;
-      if (candidate.content.includes('ownership-handoff')) continue;
       const isScheduled =
         tx
           .select({ id: schedule.id })

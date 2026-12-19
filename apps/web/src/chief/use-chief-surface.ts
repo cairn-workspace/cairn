@@ -93,7 +93,7 @@ export interface ChiefSurface {
     projectId: string | null,
     designCommentIds?: readonly string[],
   ) => void | Promise<void>;
-  onRewind?: (messageId: string) => void | Promise<unknown>;
+  onRetryTurn?: () => void | Promise<unknown>;
   onAnswerQuestion?: (input: {
     requestId: string;
     answers: AskUserAnswer[];
@@ -111,7 +111,7 @@ export interface ChiefDeepLink {
   onConsumed: () => void;
 }
 
-export type ChiefActionErrorKind = 'answer' | 'cancel' | 'rewind';
+export type ChiefActionErrorKind = 'answer' | 'cancel' | 'retry';
 
 export type ChiefActionErrorResolution =
   | { kind: 'not-ready'; title: string; hint: string; inline: string }
@@ -156,7 +156,7 @@ export function chiefActionErrorCopy(
       };
     }
   }
-  if (action === 'rewind' && /in flight|回合中/i.test(message)) {
+  if (action === 'retry' && /in flight|回合中/i.test(message)) {
     return {
       kind: 'specific',
       title: 'Coordinator 正在运行，请停止后再重试。',
@@ -872,17 +872,17 @@ export function useChiefSurface(
     t,
   };
 
-  const onRewind = useMemo(
+  const onRetryTurn = useMemo(
     () =>
       live
-        ? (messageId: string) => {
+        ? () => {
             const cur = actionsRef.current;
             if (cur.activeThread === null) return;
-            return cur.mutations.chiefRewind.mutateAsync(
-              { threadId: cur.activeThread.id, messageId },
+            return cur.mutations.chiefRetryTurn.mutateAsync(
+              { threadId: cur.activeThread.id },
               {
                 onError: (e) =>
-                  void cur.reportChiefActionError(e, 'rewind', '重试失败，请稍后重试。'),
+                  void cur.reportChiefActionError(e, 'retry', '重试失败，请稍后重试。'),
               },
             );
           }
@@ -1067,7 +1067,7 @@ export function useChiefSurface(
       ...(chiefChannel !== undefined ? { channel: chiefChannel } : {}),
       onBackToCoordinator,
       onSend,
-      onRewind,
+      onRetryTurn,
       onAnswerQuestion,
       onCancelQuestion,
       onWithdraw,
@@ -1086,7 +1086,7 @@ export function useChiefSurface(
       chiefChannel,
       onBackToCoordinator,
       onSend,
-      onRewind,
+      onRetryTurn,
       onAnswerQuestion,
       onCancelQuestion,
       onWithdraw,

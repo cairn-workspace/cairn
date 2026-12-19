@@ -394,21 +394,6 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     });
   }
 
-  test('a rewind past a parked question is refused until it is answered or cancelled', async () => {
-    const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1);
-    await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
-    finishTurn(asker);
-    const rewind = await req(
-      H.s.app,
-      'POST',
-      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
-      { messageId: asker },
-    );
-    expect(rewind.status).toBe(409);
-    expect(((await rewind.json()) as { error: string }).error).toContain('waiting for an answer');
-    expect(questionRow().content.status).toBe('pending');
-  });
-
   async function seedParkedQuestionsAndApproval() {
     const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, [
       { header: 'branches', question: 'Which branches should I delete?', options: [] },

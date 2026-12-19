@@ -2,13 +2,13 @@ import { classifyRetryFailureWithCode, stepFailureCodeSchema } from '@cairn/shar
 import { and, eq, gte, isNull, like } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../db/schema.js';
 import { latestThreadTurnError } from './chief/helpers.js';
+import { TURN_ERROR_ID_PREFIX } from './chief/retry.js';
 import { chiefOutageBeforeTurn } from './chief/status.js';
 import type { ChiefDeps } from './chief-store.js';
 import { rerunProviderFailedChiefTurn } from './model-pick.js';
 import { QUOTA_PROBE_BASE_MS } from './quota-wait.js';
 
 const RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000;
-const TURN_ERROR_ID_PREFIX = 'chief-err-';
 
 function quotaFailureResetAt(error: { message: string; failureCode?: unknown }): {
   quota: boolean;

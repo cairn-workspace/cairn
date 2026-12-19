@@ -11,7 +11,11 @@ import {
   project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { listChiefThreads, rewindChiefThread, submitChiefMessage } from '../src/services/chief.js';
+import {
+  listChiefThreads,
+  retryFailedChiefTurns,
+  submitChiefMessage,
+} from '../src/services/chief.js';
 import { memoryDocumentVersion } from '../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
 import {
@@ -119,9 +123,7 @@ test('ordinary thread verbs cannot touch the memory side thread', () => {
       clientMessageId: 'c1',
     }),
   ).toThrow(`chief thread ${tid}`);
-  expect(() => rewindChiefThread(deps(), H.teamId, tid, { messageId: 'm' })).toThrow(
-    `chief thread ${tid}`,
-  );
+  expect(() => retryFailedChiefTurns(deps(), H.teamId, tid)).toThrow(`chief thread ${tid}`);
 });
 
 test('committed tool calls write receipts; duplicate call ids replay without rewriting', () => {

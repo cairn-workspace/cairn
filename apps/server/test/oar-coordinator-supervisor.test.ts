@@ -986,7 +986,7 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBe(true);
   });
 
-  test('routes-chief.ts controls (stop, rewind) drive OarCoordinatorSupervisor', async () => {
+  test('the routes-chief.ts stop control drives OarCoordinatorSupervisor', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -1071,19 +1071,6 @@ describe('OAR Coordinator Supervisor', () => {
     expect(await stopRes.json()).toEqual({ delegated: true });
     releaseTurn();
     expect((await inFlightPromise).status).toBe('aborted');
-
-    // Rewind via POST /rewind route
-    const rewindRes = await s.app.request(
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/rewind`,
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ messageId: msgAnchorId }),
-      },
-    );
-    expect(rewindRes.status).toBe(200);
-    const rewindBody = (await rewindRes.json()) as { deletedCount: number };
-    expect(rewindBody.deletedCount).toBe(0);
   });
 
   test('latches 4-state provider-state-machine to credential_terminal on Coordinator 403 TOS_VIOLATION', async () => {

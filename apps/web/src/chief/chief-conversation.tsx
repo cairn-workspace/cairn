@@ -362,7 +362,7 @@ export interface ChiefConversationProps {
   onSettings?: () => void;
   onSend?: (text: string) => void | Promise<void>;
   onBlockedSend?: (() => void) | undefined;
-  onRewind?: (messageId: string) => void | Promise<unknown>;
+  onRetryTurn?: () => void | Promise<unknown>;
   onWithdraw?: (messageId: string) => Promise<void>;
   unsent?: UnsentSends | undefined;
   onStop?: (messageId?: string) => void;
@@ -400,7 +400,7 @@ export const ChiefConversation = memo(function ChiefConversation({
   onSettings,
   onSend,
   onBlockedSend,
-  onRewind,
+  onRetryTurn,
   onWithdraw,
   unsent,
   onStop,
@@ -846,10 +846,9 @@ export const ChiefConversation = memo(function ChiefConversation({
     [canStop],
   );
   const clearReplyQuotes = useCallback(() => setReplyQuotes([]), []);
-  const lastUserId = latestUser?.item.kind === 'user' ? (latestUser.item.id ?? null) : null;
-  const retryLastUser = useMemo(
+  const retryFailedTurn = useMemo(
     () =>
-      onRewind == null || lastUserId === null
+      onRetryTurn == null
         ? undefined
         : () => {
             followSentRef.current = true;
@@ -861,9 +860,9 @@ export const ChiefConversation = memo(function ChiefConversation({
               const targetMax = Math.max(0, vp.scrollHeight - vp.clientHeight);
               if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
             }
-            return onRewind(lastUserId);
+            return onRetryTurn();
           },
-    [onRewind, lastUserId, reader, scrollToEnd],
+    [onRetryTurn, reader, scrollToEnd],
   );
   const [dismissedFailure, setDismissedFailure] = useState<string | null>(null);
   const retryingRef = useRef<string | null>(null);
@@ -889,20 +888,19 @@ export const ChiefConversation = memo(function ChiefConversation({
     if (latestUser != null && latestUser.i > latestError.i) return null;
     const key = String(latestError.item.id ?? latestError.i);
     if (key === dismissedFailure) return null;
-    const retry = latestUser == null ? undefined : retryLastUser;
     return {
       key,
       id: latestError.item.id ?? null,
       error: latestError.item.error ?? { message: latestError.item.text },
       retry:
-        retry === undefined
+        retryFailedTurn === undefined
           ? undefined
           : () => {
-              startRetry(key, retry);
+              startRetry(key, retryFailedTurn);
             },
       retrying: retryingFailure === key,
     };
-  }, [latestError, latestUser, dismissedFailure, retryLastUser, retryingFailure, startRetry]);
+  }, [latestError, latestUser, dismissedFailure, retryFailedTurn, retryingFailure, startRetry]);
   useEffect(() => {
     if (retryingFailure !== null && failure?.key !== retryingFailure) clearRetry(retryingFailure);
   }, [failure?.key, retryingFailure, clearRetry]);

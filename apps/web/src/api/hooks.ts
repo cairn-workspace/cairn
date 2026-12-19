@@ -1755,13 +1755,12 @@ export function useApiMutations(teamId: string | undefined) {
         );
       },
     }),
-    chiefRewind: useMutation({
-      meta: { action: '回到这条消息' },
-      mutationFn: (input: { threadId: string; messageId: string }) =>
+    chiefRetryTurn: useMutation({
+      meta: { action: '重试' },
+      mutationFn: (input: { threadId: string }) =>
         unwrapRpc(
-          rpcClient.api.teams[':id'].chief.threads[':tid'].rewind.$post({
+          rpcClient.api.teams[':id'].chief.threads[':tid'].retry.$post({
             param: { id: teamId ?? '', tid: input.threadId },
-            json: { messageId: input.messageId },
           }),
         ),
       onSuccess: (_data, input) => {

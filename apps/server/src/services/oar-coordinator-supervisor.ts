@@ -2562,23 +2562,6 @@ export class OarCoordinatorSupervisor {
     return managed.live.forkSession(options);
   }
 
-  /**
-   * Rewind check/teardown: refuses while a turn is in flight, disposes any live
-   * OAR session so the next turn resumes cleanly without stale in-memory context.
-   */
-  async prepareRewind(teamId: string, threadId: string): Promise<void> {
-    const thread = this.deps.db
-      .select()
-      .from(chiefThread)
-      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
-      .get();
-    if (!thread) throw notFound(`chief thread ${threadId}`);
-    if (this.hasActiveTurn(threadId)) {
-      throw new HttpError(409, 'chief thread turn in flight (回合中不 rewind)');
-    }
-    await this.disposeThreadSession(threadId);
-  }
-
   async disposeThreadSession(threadId: string): Promise<void> {
     this.reanchorTracker.reset(threadId);
     clearSessionMemoryPrefix(threadId, this.deps.db);

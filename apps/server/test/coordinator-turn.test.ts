@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
@@ -11,7 +12,11 @@ import {
   team,
   coordinatorInput as turnTable,
 } from '../src/db/schema.js';
-import { answerChiefQuestion, rewindChiefThread, sendChiefMessage } from '../src/services/chief.js';
+import {
+  answerChiefQuestion,
+  retryFailedChiefTurns,
+  sendChiefMessage,
+} from '../src/services/chief.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
@@ -132,10 +137,20 @@ describe('step.ownerMessageIds and static attribution', () => {
     expect(owners(second)).toEqual([second]);
   });
 
-  test('T4 a rewind re-runs the anchor message and cites it', () => {
+  test('T4 a retry re-runs the failed turn and still cites its owner message', () => {
     const anchor = send('修登录页');
     finish(anchor);
-    rewindChiefThread(deps(), H.teamId, H.threadId, { messageId: anchor });
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: `chief-err-${anchor}`,
+        threadId: H.threadId,
+        role: 'system',
+        content: JSON.stringify({ kind: CHIEF_TURN_ERROR_KIND, message: 'Request timed out.' }),
+        createdAt: Date.now(),
+      })
+      .run();
+    retryFailedChiefTurns(deps(), H.teamId, H.threadId);
     const rerun = steps().find((row) => row.stepId !== anchor)!;
     expect(owners(rerun.stepId)).toEqual([anchor]);
   });

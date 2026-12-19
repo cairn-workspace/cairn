@@ -1,8 +1,4 @@
-export {
-  existingProjectChannelThread,
-  openProjectChannel,
-  rewindChiefThread,
-} from './chief/channels.js';
+export { existingProjectChannelThread, openProjectChannel } from './chief/channels.js';
 export {
   coordinatorRecordOf,
   extractText,
@@ -25,6 +21,7 @@ export {
   submitChiefMessage,
 } from './chief/messages.js';
 export { wakeFacts } from './chief/prompts.js';
+export { retryFailedChiefTurns } from './chief/retry.js';
 export {
   chiefThreadView,
   getChiefEnvelope,

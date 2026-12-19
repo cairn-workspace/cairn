@@ -2820,7 +2820,6 @@ export const EN: Record<string, string> = {
   选择文件夹: 'Choose the folder',
   发送消息: 'Send the message',
   打开项目频道: 'Open the project channel',
-  回到这条消息: 'Rewind to this message',
   撤回消息: 'Withdraw the message',
   停止回复: 'Stop the reply',
   取消问题: 'Cancel the question',

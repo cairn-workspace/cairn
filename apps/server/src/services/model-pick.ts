@@ -10,19 +10,18 @@ import {
   type StepFailureCode,
   stepFailureCodeSchema,
   type TopModel,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   UNAVAILABLE_FAVORITES_MAX,
   type UsableFavorite,
 } from '@cairn/shared';
-import { and, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefMessage, provider, session } from '../db/schema.js';
+import { build, provider, session } from '../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../lib/errors.js';
 import {
   type ChiefDeps,
   getChiefThread,
   latestThreadTurnError,
-  rewindChiefThread,
+  retryFailedChiefTurns,
 } from './chief.js';
 import { saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
@@ -110,7 +109,6 @@ interface StoppedTurn {
   out: UnavailableModel;
   reason: ConversationModelOut['reason'];
   resumesAt: number | null;
-  ownerMessageId: string | null;
 }
 
 function stopReason(code: RetryReasonCode | null): ConversationModelOut['reason'] {
@@ -164,26 +162,6 @@ function resolveErrorProviderId(
   return fallback;
 }
 
-function latestUserMessageBefore(db: Db, threadId: string, createdAt: number): string | null {
-  return (
-    db
-      .select({ id: chiefMessage.id })
-      .from(chiefMessage)
-      .where(
-        and(
-          eq(chiefMessage.threadId, threadId),
-          eq(chiefMessage.role, 'user'),
-          or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
-          notLike(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`),
-          sql`${chiefMessage.createdAt} <= ${createdAt}`,
-        ),
-      )
-      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-      .limit(1)
-      .get()?.id ?? null
-  );
-}
-
 function usableFavorites(db: Db, stopped: StoppedTurn, limit?: number): UsableFavorite[] {
   return usableFavoriteModels(
     readTopModels(db, stopped.teamId).models ?? [],
@@ -232,7 +210,6 @@ function stoppedOarSession(
     },
     reason: quota?.kind === 'capacity' ? 'rate_limit' : 'quota',
     resumesAt: quota?.probeAt ?? null,
-    ownerMessageId: null,
   };
 }
 
@@ -280,9 +257,6 @@ function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): S
     }
   }
   const classified = classifyRetryFailureWithCode(latestError.error.message, typedFailureCode);
-  const ownerMessageId =
-    latestError.ownerMessageIds.at(-1) ??
-    latestUserMessageBefore(deps.db, threadId, latestError.createdAt);
   return {
     teamId,
     stepIds: [latestError.stepId],
@@ -294,7 +268,6 @@ function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): S
     },
     reason: stopReason(failureCode),
     resumesAt: classified.resetAt,
-    ownerMessageId,
   };
 }
 
@@ -352,17 +325,13 @@ export function rerunProviderFailedChiefTurn(
   if (thread === undefined || thread.teamId !== teamId || thread.activeRun !== null) return;
   const latestError = latestThreadTurnError(deps.db, threadId);
   if (latestError === null) return;
-  const ownerMessageId =
-    latestError.ownerMessageIds.at(-1) ??
-    latestUserMessageBefore(deps.db, threadId, latestError.createdAt);
-  if (ownerMessageId === null) return;
   const parsedCode = stepFailureCodeSchema.safeParse(latestError.error.failureCode);
   const reason = classifyRetryFailureWithCode(
     latestError.error.message,
     parsedCode.success ? parsedCode.data : null,
   ).reasonCode;
   if (reason !== 'network' && !isModelStop(reason)) return;
-  rewindChiefThread(deps, teamId, threadId, { messageId: ownerMessageId });
+  retryFailedChiefTurns(deps, teamId, threadId);
 }
 
 export function pickChiefTurnModel(
@@ -383,9 +352,6 @@ export function pickChiefTurnModel(
     deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
     return { mode: 'released' };
   }
-  if (stopped.ownerMessageId === null) {
-    throw new HttpError(409, 'This turn has no message of yours to rerun', 'conflict');
-  }
-  rewindChiefThread(deps, teamId, threadId, { messageId: stopped.ownerMessageId }, picked);
+  retryFailedChiefTurns(deps, teamId, threadId);
   return { mode: 'rerun' };
 }

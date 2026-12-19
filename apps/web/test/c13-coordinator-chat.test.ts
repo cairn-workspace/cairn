@@ -212,7 +212,7 @@ describe('C13: specific error copy for expired approval, missing model, and atta
 
     const noModel = chiefActionErrorCopy(
       new ApiError(409, 'coordinator routing rule has no model configured', COORDINATOR_NOT_READY),
-      'rewind',
+      'retry',
     );
     expect(noModel?.kind).toBe('not-ready');
   });

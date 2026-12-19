@@ -1,9 +1,6 @@
-import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { agentMemory, chiefMessage, memoryEdit, project } from '../src/db/schema.js';
-import { nowMs } from '../src/lib/ids.js';
-import { rewindChiefThread } from '../src/services/chief.js';
+import { agentMemory, memoryEdit, project } from '../src/db/schema.js';
 import { memoryDocumentVersion } from '../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
 import {
@@ -16,53 +13,6 @@ import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js'
 registerChiefHarness();
 
 const owner = () => ({ agentId: AGENT_ID, teamId: H.teamId, projectId: null as string | null });
-
-test('rewindChiefThread deletes subsequent chief-err-* and chief-fallback-* rows', () => {
-  const now = nowMs();
-  H.s.db
-    .insert(chiefMessage)
-    .values([
-      { id: 'msg-1', threadId: H.threadId, role: 'user', content: 'first', createdAt: now },
-      {
-        id: 'chief-err-step-1',
-        threadId: H.threadId,
-        role: 'system',
-        content: JSON.stringify({ kind: CHIEF_TURN_ERROR_KIND, message: 'Timed out' }),
-        createdAt: now + 10,
-      },
-      {
-        id: 'chief-fallback-step-1-1',
-        threadId: H.threadId,
-        role: 'system',
-        content: JSON.stringify({
-          kind: 'chief_model_fallback',
-          from: 'model-a',
-          to: 'model-b',
-          stepId: 'step-1',
-          announced: true,
-        }),
-        createdAt: now + 20,
-      },
-      {
-        id: 'asst-1',
-        threadId: H.threadId,
-        role: 'assistant',
-        content: 'old reply',
-        createdAt: now + 30,
-      },
-    ])
-    .run();
-
-  const res = rewindChiefThread(toolDeps(), H.teamId, H.threadId, { messageId: 'msg-1' });
-  expect(res.deletedCount).toBe(3);
-  const remaining = H.s.db
-    .select({ id: chiefMessage.id })
-    .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, H.threadId))
-    .all()
-    .map((row) => row.id);
-  expect(remaining).toEqual(['msg-1']);
-});
 
 test('stopMemoryEdit signals coordinator immediately and blocks post-stop memory writeback', () => {
   executeMemoryDocumentTool(H.s.db, owner(), 'save_memory', {

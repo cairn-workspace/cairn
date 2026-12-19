@@ -20,16 +20,16 @@ async function open(
   page: Page,
   messages: unknown[],
   sent: string[] = [],
-  rewound: string[] = [],
+  retried: string[] = [],
 ) {
   await mockLive(page, { threads: [THREAD], messages }, (path, route, json) => {
     if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
       sent.push((route.request().postDataJSON() as { content: string }).content);
       return json({ thread: THREAD }, 201);
     }
-    if (path === `/api/teams/t1/chief/threads/${THREAD.id}/rewind`) {
-      rewound.push((route.request().postDataJSON() as { messageId: string }).messageId);
-      return json({ deletedCount: 1, thread: THREAD });
+    if (path === `/api/teams/t1/chief/threads/${THREAD.id}/retry`) {
+      retried.push(THREAD.id);
+      return json({ retried: 1, thread: THREAD });
     }
     return undefined;
   });
@@ -113,7 +113,7 @@ test('the card carries the latest failure alone; older failures stay expandable 
   page,
 }) => {
   const sent: string[] = [];
-  const rewound: string[] = [];
+  const retried: string[] = [];
   await open(
     page,
     [
@@ -123,7 +123,7 @@ test('the card carries the latest failure alone; older failures stay expandable 
       failure('m4', 13, TIMEOUT),
     ],
     sent,
-    rewound,
+    retried,
   );
   const stream = page.getByTestId('chief-stream');
   const markers = page.getByTestId('chief-turn-error');
@@ -148,7 +148,7 @@ test('the card carries the latest failure alone; older failures stay expandable 
   await card.getByRole('button', { name: '详情', exact: true }).click();
   await expect(card.getByTestId('chief-turn-error-raw')).toContainText('Request timed out.');
   await card.getByTestId('chief-turn-retry').click();
-  await expect.poll(() => rewound).toEqual(['m3']);
+  await expect.poll(() => retried).toEqual([THREAD.id]);
   expect(sent).toEqual([]);
 });
 
@@ -164,13 +164,13 @@ test('pressing Retry shows its pending state and the new working row before the 
     ],
   };
   await mockLive(page, state, (path, route, json) => {
-    if (path === `/api/teams/t1/chief/threads/${THREAD.id}/rewind`) {
+    if (path === `/api/teams/t1/chief/threads/${THREAD.id}/retry`) {
       return (async () => {
         await new Promise<void>((resolve) => {
           answer = resolve;
         });
         state.messages = state.messages.slice(0, 1);
-        json({ deletedCount: 1, thread: THREAD });
+        json({ retried: 1, thread: THREAD });
       })();
     }
     return undefined;
@@ -843,7 +843,7 @@ test('an MCP server startup failure renders the dedicated mcp-startup card in zh
   page,
 }) => {
   const sent: string[] = [];
-  const rewound: string[] = [];
+  const retried: string[] = [];
   const raw =
     'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.';
   await open(
@@ -853,7 +853,7 @@ test('an MCP server startup failure renders the dedicated mcp-startup card in zh
       failure('m2', 11, { message: raw, provider: 'Antigravity', model: 'Gemini 4 Carbon' }),
     ],
     sent,
-    rewound,
+    retried,
   );
   const card = page.getByTestId('chief-turn-error-card');
   await expect(card).toHaveAttribute('data-kind', 'mcp-startup');
@@ -865,7 +865,7 @@ test('an MCP server startup failure renders the dedicated mcp-startup card in zh
     'MCP server startup failed.',
   );
   await card.getByTestId('chief-turn-retry').click();
-  await expect.poll(() => rewound).toEqual(['m1']);
+  await expect.poll(() => retried).toEqual([THREAD.id]);
   expect(sent).toEqual([]);
 
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));

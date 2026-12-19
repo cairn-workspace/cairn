@@ -391,7 +391,7 @@ export class ConversationStreamHub {
     this.publish(conversationId, { type: 'step', step });
   }
 
-  clearConversationBuffer(conversationId: string): void {
+  private clearConversationBuffer(conversationId: string): void {
     this.textBuffers.delete(conversationId);
     this.thinkingBuffers.delete(conversationId);
     this.lastActivity.delete(conversationId);

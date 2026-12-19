@@ -1845,7 +1845,7 @@ export const HomeC = memo(function HomeC({
                 chief={chiefConversationData}
                 onSend={resolvedOnSend}
                 onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
-                onRewind={archived === null ? surface.onRewind : undefined}
+                onRetryTurn={archived === null ? surface.onRetryTurn : undefined}
                 onWithdraw={archived === null ? surface.onWithdraw : undefined}
                 unsent={archived === null ? surface.unsent : undefined}
                 onStop={archived === null ? surface.onStop : undefined}

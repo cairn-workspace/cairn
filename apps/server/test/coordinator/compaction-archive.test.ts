@@ -3,7 +3,6 @@ import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefMessage, todo } from '../../src/db/schema.js';
 import { HttpError } from '../../src/lib/errors.js';
-import { rewindChiefThread } from '../../src/services/chief.js';
 import { readHistory, searchHistory } from '../../src/services/chief-history.js';
 import {
   compactionMarkerOf,
@@ -11,7 +10,7 @@ import {
   saveCompactionSummary,
 } from '../../src/services/compaction-state.js';
 import { readCompactionSummary } from '../../src/services/compaction-summary.js';
-import { H, registerChiefHarness, toolDeps } from '../chief-harness.js';
+import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();
 
@@ -246,31 +245,6 @@ test('a multi-row boundary entry is excluded as a whole', async () => {
   );
   expect(res.empty).toBe(true);
   expect(res.summary).toBeNull();
-});
-
-test('a rewind removes the divider it rewinds past', async () => {
-  H.s.db
-    .insert(chiefMessage)
-    .values([
-      {
-        id: 'anchor',
-        threadId: H.threadId,
-        role: 'user' as const,
-        content: 'anchor',
-        createdAt: BASE,
-      },
-      markerRow('divider-4', BASE + 10),
-    ])
-    .run();
-  rewindChiefThread(toolDeps(), H.teamId, H.threadId, { messageId: 'anchor' });
-  expect(markers().map((row) => row.id)).not.toContain('divider-4');
-  await expect(
-    readCompactionSummary(
-      { db: H.s.db },
-      { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
-      'divider-4',
-    ),
-  ).rejects.toThrow(HttpError);
 });
 
 test('toolcall dispatch JSON is stripped and linked todos receive live phases', async () => {
