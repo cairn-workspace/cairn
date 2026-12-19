@@ -67,6 +67,8 @@ Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist sol
 - conversation history directories are shared across accounts on the same runner wherever the runtime stores resumable per-session files, so mid-task account switches can resume in place;
 - removing an account unlinks its symlinks and deletes its private credentials without touching canonical or shared targets.
 
+A synced account (`account-sync-agent.ts`) shares one credential across runners: a copied Devin or OpenCode login is the same credential on every runner, and synced Claude runners launch with the one setup-token the authorizing runner keeps in `share-token`, apart from that runner's own login. Removing a synced account from one runner deletes only that runner's copy and never signs out or revokes the shared credential; `apps/daemon/test/account-sync.test.ts` (removing a synced account from one runner) holds this for every vendor `ACCOUNT_COPY_MODE` copies, with fake vendors whose logout revokes what it finds stored.
+
 ## Agent runtimes
 
 Cairn has two agent roles with different runtime needs.

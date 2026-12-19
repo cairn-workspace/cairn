@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,8 +11,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AvailableInstallation } from '@botiverse/oar';
-import type { MachineAccountSyncEventBody } from '@cairn/shared';
+import type { AvailableInstallation, LogoutResult } from '@botiverse/oar';
+import {
+  ACCOUNT_COPY_MODE,
+  type AccountVendor,
+  type MachineAccountSyncEventBody,
+} from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createAccountSyncAgent } from '../src/runtime/oar/account-sync-agent.js';
 import {
@@ -91,73 +96,88 @@ interface Pair {
   run(opts?: { tamper?: boolean; sealFor?: string }): Promise<MachineAccountSyncEventBody>;
 }
 
-function pair(vendor: 'devin' | 'claude'): Pair {
+type SyncVendor = 'devin' | 'claude' | 'opencode';
+
+function pair(vendor: SyncVendor): Pair {
   const sourceHome = tempDir();
   const targetHome = tempDir();
   const source = manager(sourceHome);
   const target = manager(targetHome);
   const reports: MachineAccountSyncEventBody[] = [];
-  const transferId = 'transfer_0123456789abcdef';
   return {
     source,
     sourceHome,
     target,
     targetHome,
     reports,
-    async run(opts = {}) {
-      const toTarget: MachineAccountSyncEventBody[] = [];
-      const toSource: MachineAccountSyncEventBody[] = [];
-      const targetAgent = createAccountSyncAgent({
-        machineId: 'm-target',
-        accounts: target,
-        report: async (body) => {
-          reports.push(body);
-          toTarget.push(body);
-        },
-      });
-      const sourceAgent = createAccountSyncAgent({
-        machineId: 'm-source',
-        accounts: source,
-        report: async (body) => {
-          reports.push(body);
-          toSource.push(body);
-        },
-      });
-      const event = <T extends MachineAccountSyncStreamEvent['type']>(
-        e: Extract<MachineAccountSyncStreamEvent, { type: T }>,
-      ) => e;
-      await targetAgent(event({ type: 'machine.account.sync.prepare', transferId, vendor }));
-      const key = toTarget.at(-1);
-      if (key?.kind !== 'key')
-        return key ?? { kind: 'failed', transferId, failure: 'check-failed' };
-      await sourceAgent(
-        event({
-          type: 'machine.account.sync.export',
-          transferId,
-          vendor,
-          accountId: 'acct_src',
-          targetMachineId: opts.sealFor ?? 'm-target',
-          targetKey: key.publicKey,
-        }),
-      );
-      const sealed = toSource.at(-1);
-      if (sealed?.kind !== 'sealed')
-        return sealed ?? { kind: 'failed', transferId, failure: 'check-failed' };
-      const ct = opts.tamper
-        ? `${sealed.sealed.ct.slice(0, 10)}${sealed.sealed.ct[10] === 'A' ? 'B' : 'A'}${sealed.sealed.ct.slice(11)}`
-        : sealed.sealed.ct;
-      await targetAgent(
-        event({
-          type: 'machine.account.sync.import',
-          transferId,
-          vendor,
-          accountId: 'acct_dst',
-          sealed: { ...sealed.sealed, ct },
-        }),
-      );
-      return toTarget.at(-1) ?? { kind: 'failed', transferId, failure: 'check-failed' };
-    },
+    run: (opts = {}) =>
+      transfer({ source, target, vendor, reports, targetMachineId: 'm-target', ...opts }),
   };
+}
+
+async function transfer(opts: {
+  source: RunnerAccountsManager;
+  target: RunnerAccountsManager;
+  vendor: SyncVendor;
+  reports: MachineAccountSyncEventBody[];
+  targetMachineId: string;
+  sourceAccountId?: string;
+  targetAccountId?: string;
+  tamper?: boolean;
+  sealFor?: string;
+}): Promise<MachineAccountSyncEventBody> {
+  const { source, target, vendor, reports } = opts;
+  const transferId = 'transfer_0123456789abcdef';
+  const toTarget: MachineAccountSyncEventBody[] = [];
+  const toSource: MachineAccountSyncEventBody[] = [];
+  const targetAgent = createAccountSyncAgent({
+    machineId: opts.targetMachineId,
+    accounts: target,
+    report: async (body) => {
+      reports.push(body);
+      toTarget.push(body);
+    },
+  });
+  const sourceAgent = createAccountSyncAgent({
+    machineId: 'm-source',
+    accounts: source,
+    report: async (body) => {
+      reports.push(body);
+      toSource.push(body);
+    },
+  });
+  const event = <T extends MachineAccountSyncStreamEvent['type']>(
+    e: Extract<MachineAccountSyncStreamEvent, { type: T }>,
+  ) => e;
+  await targetAgent(event({ type: 'machine.account.sync.prepare', transferId, vendor }));
+  const key = toTarget.at(-1);
+  if (key?.kind !== 'key') return key ?? { kind: 'failed', transferId, failure: 'check-failed' };
+  await sourceAgent(
+    event({
+      type: 'machine.account.sync.export',
+      transferId,
+      vendor,
+      accountId: opts.sourceAccountId ?? 'acct_src',
+      targetMachineId: opts.sealFor ?? opts.targetMachineId,
+      targetKey: key.publicKey,
+    }),
+  );
+  const sealed = toSource.at(-1);
+  if (sealed?.kind !== 'sealed')
+    return sealed ?? { kind: 'failed', transferId, failure: 'check-failed' };
+  const ct = opts.tamper
+    ? `${sealed.sealed.ct.slice(0, 10)}${sealed.sealed.ct[10] === 'A' ? 'B' : 'A'}${sealed.sealed.ct.slice(11)}`
+    : sealed.sealed.ct;
+  await targetAgent(
+    event({
+      type: 'machine.account.sync.import',
+      transferId,
+      vendor,
+      accountId: opts.targetAccountId ?? 'acct_dst',
+      sealed: { ...sealed.sealed, ct },
+    }),
+  );
+  return toTarget.at(-1) ?? { kind: 'failed', transferId, failure: 'check-failed' };
 }
 
 async function seedDevin(mgr: RunnerAccountsManager, home: string) {
@@ -264,4 +284,168 @@ describe('runner account sync', () => {
     writeSecretInsideAccount(account, join(account, 'data', 'secret'), 'ok');
     expect(readFileSync(join(account, 'data', 'secret'), 'utf8')).toBe('ok');
   });
+});
+
+const SHARED_CREDENTIAL: Record<SyncVendor, string> = {
+  claude: TOKEN,
+  devin: 'windsurf_api_key = "shared-devin-key"\n',
+  opencode: '[{"provider":"opencode-go","key":"shared-opencode-key"}]',
+};
+
+const COPIED_VENDORS = (Object.keys(ACCOUNT_COPY_MODE) as AccountVendor[]).filter(
+  (vendor) => ACCOUNT_COPY_MODE[vendor] !== 'sign-in',
+);
+
+function storedCredentialPath(vendor: SyncVendor, env: Record<string, string | null> = {}) {
+  if (vendor === 'claude') return join(env.CLAUDE_CONFIG_DIR ?? '/nowhere', '.credentials.json');
+  if (vendor === 'devin') return join(env.XDG_DATA_HOME ?? '/nowhere', 'devin', 'credentials.toml');
+  return join(env.XDG_DATA_HOME ?? '/nowhere', 'opencode', 'fake-auth.json');
+}
+
+function revokingVendors(home: string) {
+  const revoked = new Set<string>();
+  const stored = (vendor: SyncVendor, env?: Record<string, string | null>) => {
+    const file = storedCredentialPath(vendor, env);
+    return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
+  };
+  const signedIn = (vendor: SyncVendor, env?: Record<string, string | null>) =>
+    [stored(vendor, env), vendor === 'claude' ? env?.CLAUDE_CODE_OAUTH_TOKEN : undefined].some(
+      (credential) =>
+        typeof credential === 'string' && credential !== '' && !revoked.has(credential),
+    );
+  const logout =
+    (vendor: SyncVendor) =>
+    async (
+      _inst: AvailableInstallation,
+      opts?: { env?: Record<string, string | null> },
+    ): Promise<LogoutResult> => {
+      const credential = stored(vendor, opts?.env);
+      if (credential !== undefined) {
+        revoked.add(credential);
+        rmSync(storedCredentialPath(vendor, opts?.env), { force: true });
+      }
+      return signedIn(vendor, opts?.env)
+        ? { kind: 'failed', reason: 'still_logged_in' }
+        : { kind: 'logged_out' };
+    };
+  const cli = join(home, 'opencode');
+  writeFileSync(
+    cli,
+    [
+      '#!/bin/sh',
+      'f="$XDG_DATA_HOME/opencode/fake-auth.json"',
+      'if [ "$1 $2" = "auth export" ]; then if [ -f "$f" ]; then cat "$f"; else echo "[]"; fi; exit 0; fi',
+      'if [ "$1 $2" = "auth import" ]; then mkdir -p "$(dirname "$f")"; cat > "$f"; exit 0; fi',
+      'exit 1',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(cli, 0o755);
+  const vendorRuntime = (vendor: SyncVendor, command: string) =>
+    Object.assign(
+      runtime({
+        installation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command,
+          version: '2.4.1',
+        }),
+        authStatus: async (_inst, opts) =>
+          signedIn(vendor, opts?.env)
+            ? { kind: 'logged_in', source: 'cli', account: { email: 'me@example.com' } }
+            : { kind: 'logged_out', source: 'cli' },
+      }),
+      { logout: logout(vendor) },
+    );
+  const runner = (name: string) => {
+    const runnerHome = join(home, name);
+    mkdirSync(runnerHome);
+    return new RunnerAccountsManager({
+      home: runnerHome,
+      runtimes: {
+        claude: vendorRuntime('claude', '/bin/false'),
+        codex: runtime(),
+        devin: vendorRuntime('devin', '/bin/false'),
+        opencode: vendorRuntime('opencode', cli),
+        antigravity: runtime(),
+        codebuddy: runtime(),
+      },
+      probeOpencodeAuth: async (_inst, env) =>
+        signedIn('opencode', env)
+          ? { kind: 'logged_in', account: { displayName: 'OpenCode Go' } }
+          : { kind: 'logged_out' },
+    });
+  };
+  return { revoked, runner, home };
+}
+
+function signInWhereItStarted(
+  mgr: RunnerAccountsManager,
+  runnerHome: string,
+  vendor: SyncVendor,
+): void {
+  mgr.ensureAccount(vendor, 'acct_src', 'me@example.com');
+  const dir = join(runnerHome, 'accounts', vendor, 'acct_src');
+  const env: Record<string, string> =
+    vendor === 'claude' ? { CLAUDE_CONFIG_DIR: dir } : { XDG_DATA_HOME: join(dir, 'data') };
+  const file = storedCredentialPath(vendor, env);
+  mkdirSync(join(file, '..'), { recursive: true });
+  if (vendor === 'claude') {
+    writeFileSync(file, 'own-login-where-it-started');
+    mgr.keepClaudeShareToken('acct_src', SHARED_CREDENTIAL.claude);
+  } else {
+    writeFileSync(file, SHARED_CREDENTIAL[vendor]);
+  }
+}
+
+const signedInIds = async (mgr: RunnerAccountsManager, vendor: SyncVendor) =>
+  ((await mgr.snapshot())[vendor]?.accounts ?? [])
+    .filter((row) => row.state === 'signed-in')
+    .map((row) => row.id);
+
+describe('removing a synced account from one runner', () => {
+  test('covers every vendor Cairn copies between runners', () => {
+    expect(COPIED_VENDORS.sort()).toEqual(Object.keys(SHARED_CREDENTIAL).sort());
+  });
+
+  test.each(
+    (Object.keys(SHARED_CREDENTIAL) as SyncVendor[]).flatMap((vendor) => [
+      { vendor, mini: 'signed in there' as const },
+      { vendor, mini: 'got a copy' as const },
+    ]),
+  )(
+    '$vendor removed from the Mac mini that $mini: tw-dev and the MacBook keep working',
+    async ({ vendor, mini }) => {
+      const world = revokingVendors(tempDir());
+      const runners = {
+        mini: world.runner('mini'),
+        twdev: world.runner('twdev'),
+        macbook: world.runner('macbook'),
+      };
+      const origin = mini === 'signed in there' ? 'mini' : 'macbook';
+      signInWhereItStarted(runners[origin], join(world.home, origin), vendor);
+      for (const name of Object.keys(runners) as (keyof typeof runners)[]) {
+        if (name === origin) continue;
+        expect(
+          await transfer({
+            source: runners[origin],
+            target: runners[name],
+            vendor,
+            reports: [],
+            targetMachineId: `m-${name}`,
+          }),
+        ).toMatchObject({ kind: 'imported' });
+      }
+      for (const mgr of Object.values(runners))
+        expect(await signedInIds(mgr, vendor)).toHaveLength(1);
+
+      const [onMini] = await signedInIds(runners.mini, vendor);
+      await runners.mini.deleteAccount(vendor, onMini ?? '');
+
+      expect(await signedInIds(runners.mini, vendor)).toEqual([]);
+      expect(await signedInIds(runners.twdev, vendor)).toHaveLength(1);
+      expect(await signedInIds(runners.macbook, vendor)).toHaveLength(1);
+      expect(world.revoked.has(SHARED_CREDENTIAL[vendor].trim())).toBe(false);
+    },
+  );
 });
