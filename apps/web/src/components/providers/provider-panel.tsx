@@ -495,7 +495,7 @@ function SortableRows({
 const LIST_CAPTION_CLS = 'm-0 px-3 pt-0.5 pb-1 text-caption font-medium text-content-secondary';
 
 export const PROVIDER_PANE_WIDTH_DEFAULT = 264;
-export const PROVIDER_PANE_WIDTH_MIN = 204;
+export const PROVIDER_PANE_WIDTH_MIN = 168;
 export const PROVIDER_PANE_WIDTH_MAX = 360;
 const PROVIDER_PANE_WIDTH_STEP = 16;
 const PROVIDER_PANE_WIDTH_STORAGE_KEY = 'cairn:provider-list-width';
@@ -504,7 +504,7 @@ export function providerPaneMaxWidth(containerWidth?: number): number {
   if (containerWidth === undefined || containerWidth <= 0) return PROVIDER_PANE_WIDTH_MAX;
   return Math.max(
     PROVIDER_PANE_WIDTH_MIN,
-    Math.min(PROVIDER_PANE_WIDTH_MAX, Math.floor(containerWidth * 0.45)),
+    Math.min(PROVIDER_PANE_WIDTH_MAX, Math.floor(containerWidth * 0.35)),
   );
 }
 
@@ -682,19 +682,18 @@ export function ProviderPanel({
   children: ReactNode;
 }) {
   const narrow = useMediaQuery('(max-width: 767px)');
-  const splitRef = useRef<HTMLDivElement>(null);
+  const [split, setSplit] = useState<HTMLDivElement | null>(null);
   const [paneWidth, setPaneWidth] = useState<number>(() => readStoredPaneWidth());
   const [containerWidth, setContainerWidth] = useState<number | undefined>(undefined);
 
   useLayoutEffect(() => {
-    const node = splitRef.current;
-    if (node === null || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setContainerWidth(node.clientWidth);
+    if (split === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setContainerWidth(split.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(node);
+    observer.observe(split);
     return () => observer.disconnect();
-  }, [fixedLayout, narrow]);
+  }, [split]);
 
   const maxWidth = providerPaneMaxWidth(containerWidth);
   const effectiveWidth = clampProviderPaneWidth(paneWidth, containerWidth);
@@ -765,7 +764,7 @@ export function ProviderPanel({
   if (fixedLayout && !narrow) {
     return (
       <SettingsPanel header={header} className="h-full min-h-0 flex-1">
-        <div ref={splitRef} className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div ref={setSplit} className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
           <div
             data-testid="provider-list"
             style={{ width: `${effectiveWidth}px` }}

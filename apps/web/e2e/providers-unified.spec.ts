@@ -180,8 +180,7 @@ for (const width of [1440, 800] as const) {
         (await detail(page).getByTestId('account-usage-label').allTextContents()).filter((label) => RAW_ID.test(label)),
         `${id}: no raw window id`,
       ).toEqual([]);
-      if (width === 1440)
-        expect(await clippedLabels(detail(page)), `${id}: quota windows named whole`).toEqual([]);
+      expect(await clippedLabels(detail(page)), `${id}: quota windows named whole`).toEqual([]);
       for (const row of await rows.all()) {
         const [grip, name] = await Promise.all([
           row.getByTestId('account-drag-grip').boundingBox(),
@@ -210,8 +209,7 @@ for (const width of [1440, 800] as const) {
         ),
         `${host} menu: no raw window id`,
       ).toEqual([]);
-      if (width === 1440)
-        expect(await clippedLabels(page.getByRole('menu').last()), `${host} menu: quota windows named whole`).toEqual([]);
+      expect(await clippedLabels(page.getByRole('menu').last()), `${host} menu: quota windows named whole`).toEqual([]);
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
     }

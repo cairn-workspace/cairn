@@ -110,8 +110,8 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(clampProviderPaneWidth(100)).toBe(PROVIDER_PANE_WIDTH_MIN);
     expect(clampProviderPaneWidth(999)).toBe(PROVIDER_PANE_WIDTH_MAX);
     expect(clampProviderPaneWidth(PROVIDER_PANE_WIDTH_DEFAULT)).toBe(PROVIDER_PANE_WIDTH_DEFAULT);
-    expect(providerPaneMaxWidth(600)).toBe(270);
-    expect(clampProviderPaneWidth(320, 600)).toBe(270);
+    expect(providerPaneMaxWidth(600)).toBe(210);
+    expect(clampProviderPaneWidth(320, 600)).toBe(210);
   });
 
   it('renders fixed split layout with left scroll, resize handle, rows that drag by themselves, and editor scroll', () => {
