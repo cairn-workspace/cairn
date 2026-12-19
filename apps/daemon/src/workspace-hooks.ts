@@ -257,21 +257,25 @@ export async function runWorkspaceHook(
   });
   child.stdout?.on('data', collect);
   child.stderr?.on('data', collect);
-  const timer = setTimeout(() => {
-    timedOut = true;
-    if (child.pid === undefined) return;
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      }).on('error', () => child.kill('SIGKILL'));
-      return;
-    }
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {}
-  }, timeoutMs);
   const note = await new Promise<WorkspaceHookNote>((resolve) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (child.pid !== undefined) {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore',
+          }).on('error', () => child.kill('SIGKILL'));
+        } else {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch {}
+        }
+      }
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish(null);
+    }, timeoutMs);
     child.on('error', (err: Error) => {
       spawnError = err;
       finish(null);
@@ -281,13 +285,15 @@ export async function runWorkspaceHook(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      child.stdout?.removeListener('data', collect);
+      child.stderr?.removeListener('data', collect);
       const ms = Date.now() - startedAt;
       if (spawnError !== null) {
         log(`${name} hook: spawn failed (${spawnError.message})`);
         resolve(hookNote(name, 'failed', null, kept, total, ms));
         return;
       }
-      if (timedOut && (code === null || process.platform === 'win32')) {
+      if (timedOut) {
         resolve(hookNote(name, 'timeout', null, kept, total, ms));
         return;
       }
