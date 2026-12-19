@@ -538,7 +538,7 @@ export function SettingsDialog({
       }))}
       onPick={(pick) => {
         safeSetItem(SETTINGS_SECTION_STORAGE_KEY, pick.section);
-        navigate(hrefFor(pick.section), { replace: true });
+        navigate(sectionRootHref(pick.section), { replace: true });
         setMatchLabel(pick.row);
       }}
     />
