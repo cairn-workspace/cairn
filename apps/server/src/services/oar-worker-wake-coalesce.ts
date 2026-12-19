@@ -166,6 +166,17 @@ export function isWatchWake(content: string): boolean {
   return foldableWatchWake(content) !== null;
 }
 
+export function withoutWatchBlocks(content: string, covered: ReadonlySet<string>): string | null {
+  const parsed = foldableWatchWake(content);
+  if (parsed === null) return null;
+  const remaining = parsed.blocks.filter((block) => !covered.has(block.provenance));
+  return remaining.length === 0 ? null : formatWakePrompt(parsed.directNote, remaining);
+}
+
+export function watchWakeProvenances(content: string): string[] {
+  return foldableWatchWake(content)?.blocks.map((block) => block.provenance) ?? [];
+}
+
 export function foldWatchWakes(contents: readonly string[]): string | null {
   let directNote = '';
   let blocks: WakeBlock[] = [];

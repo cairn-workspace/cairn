@@ -28,6 +28,7 @@ import {
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../runtime-otel.js';
+import { requeueMissedWorkerWakes } from './chief/retry.js';
 import { finishChiefTurn, notifyChiefTurn, promoteSilentResultReply } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { stepScopeProject } from './chief-rows.js';
@@ -362,6 +363,7 @@ export function finishCoordinatorTurn(
     .get();
   void threadRow;
   const switchedProvider = false;
+  if (outcome.status === 'success') requeueMissedWorkerWakes(db, stepRow.buildId, stepRow.id);
   finishChiefTurn(
     deps,
     stepRow.buildId,

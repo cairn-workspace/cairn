@@ -7,7 +7,12 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { ChiefDeps } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
-import { foldWatchWakes, isWatchWake } from '../oar-worker-wake-coalesce.js';
+import {
+  foldWatchWakes,
+  isWatchWake,
+  watchWakeProvenances,
+  withoutWatchBlocks,
+} from '../oar-worker-wake-coalesce.js';
 import { getChiefThread, requireUnarchivedProject, requireWritableThread } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 
@@ -15,6 +20,7 @@ export const TURN_ERROR_ID_PREFIX = 'chief-err-';
 
 interface FailedTurn {
   readonly stepId: string;
+  readonly initialContent: string;
   readonly content: string;
   readonly ownerMessageIds: readonly string[];
   readonly projectId: string | null;
@@ -42,7 +48,11 @@ function turnText(db: Db, stepId: string, initial: string): string {
   return [initial, ...steers.map((steer) => steer.content)].join('\n\n');
 }
 
-export function failedTurnsSinceLastRun(db: Db, threadId: string): FailedTurn[] {
+export function failedTurnsSinceLastRun(
+  db: Db,
+  threadId: string,
+  opts: { endedStepId?: string } = {},
+): FailedTurn[] {
   const inputs = db
     .select()
     .from(coordinatorInput)
@@ -54,7 +64,11 @@ export function failedTurnsSinceLastRun(db: Db, threadId: string): FailedTurn[] 
   for (const input of inputs) {
     if (seen.has(input.stepId)) continue;
     seen.add(input.stepId);
-    if (input.state === 'pending') return [];
+    if (input.stepId === opts.endedStepId) continue;
+    if (input.state === 'pending') {
+      if (opts.endedStepId !== undefined) continue;
+      return [];
+    }
     const error = db
       .select({ projectId: chiefMessage.projectId })
       .from(chiefMessage)
@@ -71,6 +85,7 @@ export function failedTurnsSinceLastRun(db: Db, threadId: string): FailedTurn[] 
     }
     failed.unshift({
       stepId: input.stepId,
+      initialContent: input.content,
       content: turnText(db, input.stepId, input.content),
       ownerMessageIds: input.ownerMessageIds,
       projectId: error.projectId,
@@ -126,6 +141,71 @@ function carryTurnOrigin(db: Db, fromStepIds: readonly string[], stepId: string)
     .run();
 }
 
+function queueTurns(db: Db, threadId: string, turns: readonly RequeuedTurn[], now: number): void {
+  turns.forEach((turn, index) => {
+    const stepId = newRecordId();
+    db.insert(coordinatorInput)
+      .values({
+        id: stepId,
+        threadId,
+        stepId,
+        kind: 'initial',
+        ownerMessageIds: [...turn.ownerMessageIds],
+        content: turn.content,
+        conversationId: null,
+        state: 'pending',
+        attempt: 1,
+        entryId: null,
+        successorStepId: null,
+        createdAt: now + index,
+      })
+      .run();
+    carryTurnOrigin(db, turn.fromStepIds, stepId);
+    if (turn.ownerMessageIds.length > 0) {
+      db.update(chiefMessage)
+        .set({ delivery: null })
+        .where(inArray(chiefMessage.id, [...turn.ownerMessageIds]))
+        .run();
+    }
+  });
+}
+
+function deleteTurnErrors(db: Db, threadId: string, failed: readonly FailedTurn[]): void {
+  db.delete(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        inArray(
+          chiefMessage.id,
+          failed.map((turn) => `${TURN_ERROR_ID_PREFIX}${turn.stepId}`),
+        ),
+      ),
+    )
+    .run();
+}
+
+export function requeueMissedWorkerWakes(db: Db, threadId: string, endedStepId: string): number {
+  const missed = failedTurnsSinceLastRun(db, threadId, { endedStepId }).filter((turn) =>
+    isWatchWake(turn.initialContent),
+  );
+  if (missed.length === 0) return 0;
+  const ended = db
+    .select({ content: coordinatorInput.content })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, endedStepId), eq(coordinatorInput.kind, 'initial')))
+    .get();
+  const covered = new Set(watchWakeProvenances(ended?.content ?? ''));
+  const unseen = missed.flatMap((turn) => {
+    const content = withoutWatchBlocks(turn.initialContent, covered);
+    return content === null ? [] : [{ ...turn, content, ownerMessageIds: [] as readonly string[] }];
+  });
+  const requeued = unseen.length === 0 ? [] : requeuedTurns(unseen);
+  const now = nowMs();
+  queueTurns(db, threadId, requeued, now);
+  deleteTurnErrors(db, threadId, missed);
+  return requeued.length;
+}
+
 export function retryFailedChiefTurns(
   deps: ChiefDeps,
   teamId: string,
@@ -148,40 +228,8 @@ export function retryFailedChiefTurns(
       if (turn.projectId !== null) requireUnarchivedProject(tx, turn.projectId);
     }
     const now = nowMs();
-    requeuedTurns(failed).forEach((turn, index) => {
-      const stepId = newRecordId();
-      tx.insert(coordinatorInput)
-        .values({
-          id: stepId,
-          threadId,
-          stepId,
-          kind: 'initial',
-          ownerMessageIds: [...turn.ownerMessageIds],
-          content: turn.content,
-          conversationId: null,
-          state: 'pending',
-          attempt: 1,
-          entryId: null,
-          successorStepId: null,
-          createdAt: now + index,
-        })
-        .run();
-      carryTurnOrigin(tx, turn.fromStepIds, stepId);
-      if (turn.ownerMessageIds.length > 0) {
-        tx.update(chiefMessage)
-          .set({ delivery: null })
-          .where(inArray(chiefMessage.id, [...turn.ownerMessageIds]))
-          .run();
-      }
-    });
-    tx.delete(chiefMessage)
-      .where(
-        inArray(
-          chiefMessage.id,
-          failed.map((turn) => `${TURN_ERROR_ID_PREFIX}${turn.stepId}`),
-        ),
-      )
-      .run();
+    queueTurns(tx, threadId, requeuedTurns(failed), now);
+    deleteTurnErrors(tx, threadId, failed);
     tx.update(chiefThread)
       .set({ activeRun: { phase: 'chief' } satisfies ActiveRun, updatedAt: now })
       .where(eq(chiefThread.id, threadId))
