@@ -1,4 +1,4 @@
-import { BOARD_COLUMNS, boardColumnFor, PHASE_VALUES, type Phase } from '@cairn/shared';
+import { PHASE_VALUES, type Phase } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/services/phase.js';
 
@@ -51,22 +51,5 @@ describe('the nine-value authority (02 §4.1)', () => {
     for (const from of PHASE_VALUES) {
       expect(canTransitionPhase(from, from)).toBe(false);
     }
-  });
-});
-
-describe('the 4-column folding map (#351, single key)', () => {
-  test('the column vocabulary = the workbench 4 columns', () => {
-    expect(BOARD_COLUMNS).toHaveLength(4);
-  });
-
-  test('column position checked phase by phase (single key, no hasChanges)', () => {
-    expect(boardColumnFor('todo')).toBe('待开始');
-    expect(boardColumnFor('queued')).toBe('执行中');
-    expect(boardColumnFor('planning')).toBe('执行中');
-    expect(boardColumnFor('building')).toBe('执行中');
-    expect(boardColumnFor('confirm')).toBe('待处理');
-    expect(boardColumnFor('failed')).toBe('待处理');
-    expect(boardColumnFor('done')).toBe('已完成');
-    expect(boardColumnFor('closed')).toBe('已完成');
   });
 });

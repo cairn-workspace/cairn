@@ -150,7 +150,7 @@ test('a waiting task says so in its project row and the count lives in the tab t
   );
   await expect(rows(page).filter({ hasText: 'dogfood-sandbox' })).toHaveAttribute(
     'aria-description',
-    '1 件进行中',
+    '1 个运行中',
   );
   await expect(sidebar(page).getByTestId('attention-badge')).toHaveCount(0);
   await expect(sidebar(page)).not.toContainText('Review the relay');

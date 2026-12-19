@@ -2000,7 +2000,6 @@ export const EN: Record<string, string> = {
   取消选择: 'Clear selection',
   '{n} 个任务已标记完成。': 'Marked complete: {n}',
   '{n} 个任务未能标记完成，请重试。': 'Could not complete {n} of them. Try again.',
-  '{n} 件进行中': '{n} in progress',
   对话: 'Chat',
   对话和面板分区: 'Chat and panel sections',
   有新动态: 'New activity',

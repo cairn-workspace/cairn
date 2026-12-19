@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { useModelCatalog } from '../api/conversation-model.js';
 import { OpenFileContext } from '../board/file-pane.js';
 import { useOpenTaskClick } from '../board/open-task-context.js';
+import { STATUS_WORDS } from '../board/status-words.js';
 import { useThreadHref } from '../board/thread-link.js';
 import { taskExecutionDisplay } from '../chief/task-execution-display.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
@@ -327,8 +328,8 @@ export function TaskWord({
           merge === undefined
             ? taskStatus(chipPhase).word
             : merge.state === 'merging'
-              ? '合并中'
-              : '排队合并',
+              ? STATUS_WORDS.merging
+              : STATUS_WORDS.mergeQueued,
         );
   const waitNotice =
     startsAfter ??

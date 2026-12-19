@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   API_KEY_PATTERN,
   BACKEND_RUNTIME_IDS,
-  BOARD_COLUMNS,
   BOARD_DROP_PHASES,
   BRAND,
   BRAND_SLOTS,
@@ -68,20 +67,16 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
     ]);
   });
 
-  it('board columns are the four #351 workbench columns', () => {
-    expect(BOARD_COLUMNS).toEqual(['待开始', '执行中', '待处理', '已完成']);
-  });
-
   it('column mapping is the #351 single-key fold (no hasChanges param)', () => {
     expect(boardColumnFor).toHaveLength(1);
-    expect(boardColumnFor('todo')).toBe('待开始');
-    expect(boardColumnFor('queued')).toBe('执行中');
-    expect(boardColumnFor('planning')).toBe('执行中');
-    expect(boardColumnFor('building')).toBe('执行中');
-    expect(boardColumnFor('confirm')).toBe('待处理');
-    expect(boardColumnFor('failed')).toBe('待处理');
-    expect(boardColumnFor('done')).toBe('已完成');
-    expect(boardColumnFor('closed')).toBe('已完成');
+    expect(boardColumnFor('todo')).toBe('todo');
+    expect(boardColumnFor('queued')).toBe('running');
+    expect(boardColumnFor('planning')).toBe('running');
+    expect(boardColumnFor('building')).toBe('running');
+    expect(boardColumnFor('confirm')).toBe('needs_attention');
+    expect(boardColumnFor('failed')).toBe('needs_attention');
+    expect(boardColumnFor('done')).toBe('done');
+    expect(boardColumnFor('closed')).toBe('done');
   });
 
   it('manual drop targets are the writable columns (#753)', () => {

@@ -2,9 +2,16 @@ import type { QuotaWait, ThreadReportContent } from '@cairn/shared';
 
 export const STATUS_WORDS = {
   needsYou: '待你决定',
+  needsAnswer: '待回答',
+  needsAttention: '待处理',
+  confirm: '确认',
   waitingMerge: '待合并',
+  merging: '合并中',
+  mergeQueued: '排队合并',
+  planning: '规划中',
   running: '运行中',
   queued: '排队中',
+  waitingMachine: '等待执行机上线',
   waitingChecks: '等待检查',
   waitingQuota: '额度用完',
   waitingRateLimit: '已限流',

@@ -2,7 +2,7 @@
 
 `apps/web` is the shared user interface for browser/PWA and the desktop shell. It is a React SPA backed by the server API and realtime invalidation; it is not a separate product with its own business state.
 
-Before editing `src/`: read `apps/web/DESIGN.md` (tokens, component table, process rows `P2`/`P3`/`P7`) and run `node scripts/design-rules-for.mjs <paths>` for the rows that apply. Copy uses the `CONTEXT.md` words; `test/design-vocabulary-rules.test.ts` fails on its Avoid terms.
+Before editing `src/`: read `apps/web/DESIGN.md` (tokens, component table, process rows `P2`/`P3`/`P7`) and run `node scripts/design-rules-for.mjs <paths>` for the rows that apply. Copy uses the `CONTEXT.md` words; `test/design-vocabulary-rules.test.ts` fails on its Avoid terms. A task's state word is a `STATUS_WORDS` value (`src/board/status-words.ts`, type `StatusWord`) read from the task's live phase; `test/task-running-word.test.tsx` fails on any other word on a chip, hover card, task head or task row.
 
 ## Loading model
 

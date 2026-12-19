@@ -17,6 +17,7 @@ import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
+import { STATUS_WORDS, type StatusWord } from './status-words.js';
 import { mergeConflictPhrase, mergeQueuePhrase, oneLine, threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
@@ -70,7 +71,7 @@ export interface Phrase {
 }
 
 export interface TaskRowCopy {
-  word: string;
+  word: StatusWord;
   what: Phrase;
   where: string | null;
   waiting: boolean;
@@ -137,7 +138,7 @@ export function taskRowCopy(
         if (conflict !== null)
           return {
             ...base,
-            word: '待合并',
+            word: STATUS_WORDS.waitingMerge,
             what: conflict,
             where:
               todo.mergeConflict?.state === 'stuck' ? '到任务里回答' : '到任务里查看改动并合并',
@@ -158,7 +159,7 @@ export function taskRowCopy(
               : { key: '代码改动已就绪，待合并' };
         return {
           ...base,
-          word: '待合并',
+          word: STATUS_WORDS.waitingMerge,
           what,
           where: '到任务里查看改动并合并',
         };
@@ -166,7 +167,7 @@ export function taskRowCopy(
       if (todo.phase === 'confirm' || todo.phase === 'needs_input' || todo.owner === 'owner')
         return {
           ...base,
-          word: '待回答',
+          word: STATUS_WORDS.needsAnswer,
           what: { key: threadCopy(todo).reason },
           where: entry.question !== undefined ? '在对话里回答' : '到任务里回答',
         };
@@ -181,7 +182,7 @@ export function taskRowCopy(
             (todo.phase === 'failed' && todo.missingCommand != null && todo.missingCommand !== ''
               ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
               : { key: threadCopy(todo).reason }));
-      return { ...base, word: '待处理', what, where: '到任务里处理' };
+      return { ...base, word: STATUS_WORDS.needsAttention, what, where: '到任务里处理' };
     }
     case 'failed': {
       const what: Phrase =
@@ -235,7 +236,7 @@ export function taskRowCopy(
         ...base,
         waiting: base.waiting || dead.length > 0,
         running,
-        word: todo.phase === 'queued' ? taskStatus('queued').word : '进行中',
+        word: todo.phase === 'todo' ? STATUS_WORDS.running : taskStatus(todo.phase).word,
         what,
         where: null,
       };
@@ -254,7 +255,7 @@ export function taskRowCopy(
     case 'up_next':
       return {
         ...base,
-        word: '待开始',
+        word: STATUS_WORDS.waiting,
         what: (todo.waitingOn == null ? null : (retryPhrase ?? waiting)) ??
           waitsForPhrase(todo, lookup) ?? { key: '尚未开始' },
         where: null,
@@ -322,14 +323,19 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
 }
 
 export interface QuestionRowCopy {
-  word: string;
+  word: StatusWord;
   what: Phrase;
   where: string;
   waiting: boolean;
 }
 
 export function questionRowCopy(): QuestionRowCopy {
-  return { word: '待回答', what: { key: '问你一个问题' }, where: '在对话里回答', waiting: true };
+  return {
+    word: STATUS_WORDS.needsAnswer,
+    what: { key: '问你一个问题' },
+    where: '在对话里回答',
+    waiting: true,
+  };
 }
 
 function clusterSection(sectionEntries: readonly TaskEntry[]): TaskEntry[] {

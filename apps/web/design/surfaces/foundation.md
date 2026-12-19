@@ -103,7 +103,7 @@ Keyboard-first self-hosted engineering workbench in the manner of a native Mac a
 
 ## Icons & Brand mark
 
-- Lucide: stroke 1.75 pinned on svg.lucide in app.css; three steps — 16px inline (size-4), 20px standard/nav (size-5, MENU_ITEM_CLS), 22px coarse (size-5.5). Status glyphs share one StatusGlyph circular family; board columns use dashed circle (待开始), pulse (执行中), exclamation (待处理), check (已完成).
+- Lucide: stroke 1.75 pinned on svg.lucide in app.css; three steps — 16px inline (size-4), 20px standard/nav (size-5, MENU_ITEM_CLS), 22px coarse (size-5.5). Status glyphs share one StatusGlyph circular family.
 - Cairn mark: two rounded strokes, in currentColor. Use BrandGlyph for UI and its small optical weight for compact sizes. Run `node scripts/brand/generate-logo.mjs` for SVGs, menu bar templates, the React glyph and Icon Composer layers. On macOS, run `node scripts/brand/export-app-icon.mjs` for the Dock, PWA and touch icons. The two startup screens use the strokes separately so each traces its full length. User/project tiles use SeededAvatar (lib/avatar-tint.ts).
 
 ## Dark

@@ -25,7 +25,7 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { composeColumn } from '../overlay/compose-column.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import { DrawerHead } from './drawer-head.js';
-import { quotaWaitWord } from './status-words.js';
+import { quotaWaitWord, STATUS_WORDS, type StatusWord } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
 import { type TaskShipView, taskShipView } from './task-ship.js';
 import { failureCauseCopy } from './thread-copy.js';
@@ -96,14 +96,14 @@ export function headStatusOf(
   todo: Pick<TodoRecord, 'phase' | 'waitingOn' | 'ship' | 'mergeConflict' | 'quotaWait'>,
   status: OarStreamBadgeStatus | null,
   changesShipping: boolean,
-): { tone: StatusTone; label: string } | null {
+): { tone: StatusTone; label: StatusWord } | null {
   const { phase } = todo;
   const catchingUp = todo.mergeConflict?.state === 'handing_back';
   if ((todo.ship?.state === 'shipping' && !catchingUp) || changesShipping) {
-    return { tone: 'running', label: '合并中' };
+    return { tone: 'running', label: STATUS_WORDS.merging };
   }
   if (todo.ship?.state === 'queued' && todo.waitingOn?.on !== 'machine') {
-    return { tone: 'idle', label: '排队合并' };
+    return { tone: 'idle', label: STATUS_WORDS.mergeQueued };
   }
   const phaseStatus = (of: TodoRecord['phase']) => {
     const { tone, word } = taskStatus(of);
@@ -111,7 +111,7 @@ export function headStatusOf(
   };
   if (isEndPhase(phase) && status !== 'running') return phaseStatus(phase);
   if (todo.waitingOn?.on === 'machine' && (status === 'running' || status === null)) {
-    return { tone: 'idle', label: '等待执行机上线' };
+    return { tone: 'idle', label: STATUS_WORDS.waitingMachine };
   }
   if (phase === 'queued' && status === null) return phaseStatus('queued');
   switch (status) {

@@ -85,10 +85,8 @@ function formatSummaryMarkdown(
       const live = task.todoId !== null ? glances?.get(task.todoId) : undefined;
       const title = live?.title ?? task.title;
       const phase = live?.phase ?? task.phase;
-      const statusText = phase !== null ? t(taskStatus(phase).word) : task.statusLabel;
-      lines.push(
-        `- ${statusText ? `[${statusText}] ` : ''}${title}${task.note ? `：${task.note}` : ''}`,
-      );
+      const statusText = phase !== null ? `[${t(taskStatus(phase).word)}] ` : '';
+      lines.push(`- ${statusText}${title}${task.note ? `：${task.note}` : ''}`);
     }
     for (const item of summary.pending) lines.push(`- [${t('待你确认')}] ${item}`);
   }
@@ -170,7 +168,6 @@ function TaskSummaryRow({
   const title = live?.title ?? task.title;
   const phase = live?.phase ?? task.phase;
   const statusInfo = phase !== null ? taskStatus(phase) : null;
-  const statusWord = statusInfo !== null ? t(statusInfo.word) : task.statusLabel;
 
   const content = (
     <>
@@ -182,14 +179,9 @@ function TaskSummaryRow({
       <span className="min-w-0 flex-1 text-left text-ui leading-5 text-foreground [overflow-wrap:anywhere] max-sm:line-clamp-2">
         {title}
       </span>
-      {statusWord !== null && statusWord !== '' && (
-        <span
-          className={cn(
-            'flex-none text-caption font-medium',
-            statusInfo !== null ? statusInfo.ink : 'text-content-secondary',
-          )}
-        >
-          {statusWord}
+      {statusInfo !== null && (
+        <span className={cn('flex-none text-caption font-medium', statusInfo.ink)}>
+          {t(statusInfo.word)}
         </span>
       )}
       {task.todoId !== null && onOpenTask !== null && (

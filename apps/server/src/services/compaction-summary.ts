@@ -80,7 +80,6 @@ const modelSummaryPayloadSchema = z.object({
       z.object({
         todoId: z.string().nullable().optional(),
         title: z.string().min(1).max(300),
-        statusLabel: z.string().max(60).optional(),
         note: z.string().max(500).optional(),
       }),
     )
@@ -539,7 +538,6 @@ function enrichSummaryTasks(
       todoId: live ? live.id : (task.todoId ?? null),
       title: live?.title ?? task.title,
       phase: live?.phase ?? null,
-      statusLabel: task.statusLabel ?? null,
       note: task.note ?? null,
     };
   });

@@ -54,7 +54,7 @@ test.describe('at phone width', () => {
       aside.locator('[data-slot="sidebar-project-row"]').filter({ hasText: name });
     await expect(row('cairn')).toHaveAttribute('aria-description', '待回答 · 在问你一个问题');
     await expect(row('cairn').locator('span[title]')).toHaveText('cairn');
-    await expect(row('Credential relay')).toHaveAttribute('aria-description', '2 件进行中');
+    await expect(row('Credential relay')).toHaveAttribute('aria-description', '2 个运行中');
     await expect(row('Credential relay').locator('span[title]')).toHaveText('Credential relay');
   });
 });

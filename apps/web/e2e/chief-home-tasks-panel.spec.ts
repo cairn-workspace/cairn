@@ -73,7 +73,9 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   ).toHaveAccessibleDescription(/待回答 · 在问你一个问题 →/);
   const working = panel(page).locator('[data-section="working"] [data-slot="task-row"]');
   await expect(working.locator('[data-slot="task-row-what"]')).toHaveCount(0);
-  await expect(working.first()).toHaveAccessibleDescription(/^进行中 · /);
+  await expect(working.filter({ hasText: 'Push for finished threads' })).toHaveAccessibleDescription(
+    /^运行中 · /,
+  );
   await expect(working.first()).not.toHaveAccessibleDescription(/→/);
   await expect(panel(page).locator('[data-slot="task-row-running"]')).toHaveCount(0);
   for (const row of await working.all()) {
@@ -775,7 +777,7 @@ test('one mark holds the left edge: the checkbox when the row has one, its edge 
   const running = frame('Push for finished threads');
   await expect(running.getByRole('checkbox')).not.toHaveCSS('border-top-color', accent);
   await expect(running.locator('[data-slot="task-mark"]')).toHaveCount(0);
-  await expect(running).toContainText('进行中');
+  await expect(running).toContainText('运行中');
   const failed = frame('Rerun the relay probe');
   await expect(failed.getByRole('checkbox')).toHaveCount(0);
   await expect(failed.locator('[data-slot="task-status-icon"][data-status-icon="failed"]')).toHaveCount(1);

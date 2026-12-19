@@ -415,13 +415,13 @@ function PanelTaskRow({
       entry.todo.phase === 'building' ||
       entry.todo.phase === 'queued')
       ? {
-          statusLabel: t('待回答'),
+          statusLabel: t(copy.word),
           statusTone: 'confirm',
           statusGlyph: <TaskGlyph phase="needs_input" className="size-3.5 shrink-0" />,
         }
       : entry.todo.phase === 'todo' && entry.section === 'working'
         ? {
-            statusLabel: t('运行中'),
+            statusLabel: t(copy.word),
             statusTone: 'running',
             statusGlyph: <TaskGlyph phase="building" className="size-3.5 shrink-0" />,
           }

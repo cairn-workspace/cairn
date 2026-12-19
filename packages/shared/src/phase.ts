@@ -162,37 +162,25 @@ export const ORCHESTRATE_PHASES = ['todo', 'failed'] as const;
 export const canOrchestrate = (phase: Phase): boolean =>
   (ORCHESTRATE_PHASES as readonly Phase[]).includes(phase);
 
-export const BOARD_COLUMN_TODO = UI_SHARED['board.column.todo'].zh;
-export const BOARD_COLUMN_RUNNING = UI_SHARED['board.column.running'].zh;
-export const BOARD_COLUMN_NEEDS_ATTENTION = UI_SHARED['board.column.needs_attention'].zh;
-export const BOARD_COLUMN_DONE = UI_SHARED['board.column.done'].zh;
-
-export const BOARD_COLUMNS = [
-  BOARD_COLUMN_TODO,
-  BOARD_COLUMN_RUNNING,
-  BOARD_COLUMN_NEEDS_ATTENTION,
-  BOARD_COLUMN_DONE,
-] as const;
-
-export type BoardColumn = (typeof BOARD_COLUMNS)[number];
+export type BoardColumn = 'todo' | 'running' | 'needs_attention' | 'done';
 
 export function boardColumnFor(phase: Phase): BoardColumn | null {
   switch (phase) {
     case 'todo':
-      return BOARD_COLUMN_TODO;
+      return 'todo';
     case 'queued':
     case 'planning':
     case 'building':
-      return BOARD_COLUMN_RUNNING;
+      return 'running';
     case 'confirm':
     case 'needs_input':
     case 'waiting_merge':
     case 'failed':
-      return BOARD_COLUMN_NEEDS_ATTENTION;
+      return 'needs_attention';
     case 'done':
     case 'stopped':
     case 'closed':
-      return BOARD_COLUMN_DONE;
+      return 'done';
   }
 }
 
@@ -211,9 +199,9 @@ export function canBoardDrop(from: Phase, to: Phase): boolean {
   if (src == null) return false;
   switch (to) {
     case 'todo':
-      return src !== BOARD_COLUMN_TODO;
+      return src !== 'todo';
     case 'building':
-      return src === BOARD_COLUMN_TODO && canOrchestrate(from);
+      return src === 'todo' && canOrchestrate(from);
     case 'done':
       return true;
     default:

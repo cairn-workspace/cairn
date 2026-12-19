@@ -124,11 +124,6 @@ export const UI_SHARED = {
   'phase.stopped.semantics': { zh: '你在它交付前停下了', en: 'You stopped it before delivery' },
   'phase.closed.semantics': { zh: '未完成即搁置', en: 'Shelved before it was finished' },
 
-  'board.column.todo': { zh: '待开始', en: 'To start' },
-  'board.column.running': { zh: '执行中', en: 'Running' },
-  'board.column.needs_attention': { zh: '待处理', en: 'Needs attention' },
-  'board.column.done': { zh: '已完成', en: 'Done' },
-
   'chief.rebind_confirm': {
     zh: '更换 Coordinator 的 Agent？Coordinator 的记忆保存在其运行所用的 Agent 上。切换至 <agent> 后，记忆将变为 <agent> 的记忆，当前记忆不会迁移。',
     en: "Switch the Coordinator's agent? The Coordinator's memory lives on the agent it runs on. After switching to <agent>, the memory becomes <agent>'s memory; current memory is not migrated.",

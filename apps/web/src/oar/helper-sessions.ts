@@ -1,4 +1,5 @@
 import type { HelperWorkspaceMode, OarSession, OarSessionStatus } from '@cairn/shared';
+import { STATUS_WORDS } from '../board/status-words.js';
 import { type EndPhase, taskStatus } from '../phase.js';
 
 const ACTIVE_HELPER_STATUSES = new Set<OarSessionStatus>([
@@ -65,14 +66,14 @@ export function helperWorkspaceModeLabelKey(
 
 export function helperStatusLabelKey(session: Pick<OarSession, 'status' | 'queuedAt'>): string {
   if (session.status === 'opening' && session.queuedAt != null) {
-    return '排队中';
+    return STATUS_WORDS.queued;
   }
   if (isSessionEndStatus(session.status)) return sessionEndWord(session.status);
   switch (session.status) {
     case 'opening':
       return '正在连接';
     case 'active':
-      return '运行中';
+      return STATUS_WORDS.running;
     case 'stopping':
       return '正在停止';
     case 'waiting_question':

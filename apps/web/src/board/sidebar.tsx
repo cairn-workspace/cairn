@@ -806,7 +806,7 @@ export function BoardSidebar({
     const status = statuses.get(id);
     if (status === undefined) return waiting.has(id) ? waitingLabel : null;
     return status.kind === 'working'
-      ? t('{n} 件进行中', { n: status.count })
+      ? t('{n} 个运行中', { n: status.count })
       : `${t(status.word)} · ${t(status.what.key, status.what.params)}`;
   };
   const actionsRef = useRef(actions);

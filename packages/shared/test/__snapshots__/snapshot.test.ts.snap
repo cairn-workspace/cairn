@@ -14355,14 +14355,8 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > merge-gate blocke
 ]
 `;
 
-exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + board columns + semantics (02 §4.1) 1`] = `
+exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + semantics (02 §4.1) 1`] = `
 {
-  "BOARD_COLUMNS": [
-    "待开始",
-    "执行中",
-    "待处理",
-    "已完成",
-  ],
   "PHASE_SEMANTICS": {
     "building": "在改",
     "closed": "未完成即搁置",

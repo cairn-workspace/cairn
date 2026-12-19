@@ -111,7 +111,6 @@ export const CONTEXT_RESET_ROW_KIND = 'context-reset';
 export const compactionSummaryTaskRefSchema = z.object({
   todoId: z.string().nullable().optional(),
   title: z.string().min(1).max(300),
-  statusLabel: z.string().max(60).optional(),
   note: z.string().max(500).optional(),
 });
 export type CompactionSummaryTaskRef = z.infer<typeof compactionSummaryTaskRefSchema>;
@@ -151,7 +150,6 @@ export const compactionSummaryLiveTaskSchema = z.object({
   todoId: z.string().nullable(),
   title: z.string(),
   phase: phaseSchema.nullable(),
-  statusLabel: z.string().nullable(),
   note: z.string().nullable(),
 });
 export type CompactionSummaryLiveTask = z.infer<typeof compactionSummaryLiveTaskSchema>;

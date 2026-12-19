@@ -12,6 +12,7 @@ import {
 } from '@cairn/shared';
 import type { MachineView } from '../api/machine-view.js';
 import { formatTokens } from '../api/mappers.js';
+import { STATUS_WORDS } from '../board/status-words.js';
 import { glyphOf, isWaiting, type TaskEntry, type TasksView } from '../board/tasks-sections.js';
 import { threadHref } from '../board/thread-copy.js';
 import type { GlyphKind } from '../components/status-glyph.js';
@@ -147,7 +148,7 @@ function queuedRow(thread: MachineQueuedThread): TrayRow {
       ? thread.retryAt === null
         ? { key: '等额度' }
         : { key: '等额度 · {at}', vars: { at: clockTime(thread.retryAt) } }
-      : { key: '排队中' };
+      : { key: STATUS_WORDS.queued };
   return {
     key: thread.threadId,
     title: thread.title,

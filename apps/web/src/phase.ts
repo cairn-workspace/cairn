@@ -1,4 +1,4 @@
-import { STATUS_WORDS } from './board/status-words.js';
+import { STATUS_WORDS, type StatusWord } from './board/status-words.js';
 import type { GlyphKind } from './components/status-glyph.js';
 import { type StatusTone, statusToneInk } from './components/ui/status-chip.js';
 import type { Phase } from './fixtures/records.js';
@@ -16,19 +16,19 @@ export const isEndPhase = (phase: Phase): phase is EndPhase => END_PHASES.has(ph
 export const ACCENT_INK = 'text-(--accent-text)';
 
 export interface TaskStatus {
-  word: string;
+  word: StatusWord;
   tone: StatusTone;
   glyph: GlyphKind;
   ink: string;
 }
 
 const TASK_STATUS: Record<Phase, Omit<TaskStatus, 'ink'>> = {
-  todo: { word: '待开始', tone: 'idle', glyph: 'todo' },
+  todo: { word: STATUS_WORDS.waiting, tone: 'idle', glyph: 'todo' },
   queued: { word: STATUS_WORDS.queued, tone: 'idle', glyph: 'queued' },
-  planning: { word: '规划中', tone: 'running', glyph: 'quarter' },
-  confirm: { word: '确认', tone: 'confirm', glyph: 'half' },
+  planning: { word: STATUS_WORDS.planning, tone: 'running', glyph: 'quarter' },
+  confirm: { word: STATUS_WORDS.confirm, tone: 'confirm', glyph: 'half' },
   building: { word: STATUS_WORDS.running, tone: 'running', glyph: 'three-quarter' },
-  needs_input: { word: '待回答', tone: 'confirm', glyph: 'half' },
+  needs_input: { word: STATUS_WORDS.needsAnswer, tone: 'confirm', glyph: 'half' },
   waiting_merge: { word: STATUS_WORDS.waitingMerge, tone: 'confirm', glyph: 'half' },
   done: { word: STATUS_WORDS.done, tone: 'done', glyph: 'done' },
   failed: { word: STATUS_WORDS.failed, tone: 'failed', glyph: 'failed' },

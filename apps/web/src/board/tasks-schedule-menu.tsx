@@ -18,6 +18,7 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { scheduleTitle, scheduleViewState, toWireSchedule } from '../schedules/schedule-model.js';
+import { STATUS_WORDS } from './status-words.js';
 
 export function scheduleRunBlockedBy(
   schedule: ScheduleRecord,
@@ -26,17 +27,18 @@ export function scheduleRunBlockedBy(
 ): string | undefined {
   const state = scheduleViewState(toWireSchedule(schedule));
   const enabled = schedule.enabled ?? true;
-  const running =
-    schedule.todo !== null && ['queued', 'planning', 'building'].includes(schedule.todo.phase);
-  const queued = enabled && schedule.nextRunAt != null && schedule.nextRunAt <= now;
+  const phase = schedule.todo?.phase;
+  const running = phase === 'planning' || phase === 'building';
+  const queued =
+    phase === 'queued' || (enabled && schedule.nextRunAt != null && schedule.nextRunAt <= now);
   return state === 'finished'
     ? t('已结束')
     : !enabled
       ? t('已暂停')
       : running
-        ? t('正在运行')
+        ? t(STATUS_WORDS.running)
         : queued
-          ? t('排队中')
+          ? t(STATUS_WORDS.queued)
           : undefined;
 }
 

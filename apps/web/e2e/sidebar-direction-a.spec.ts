@@ -167,7 +167,7 @@ test('rail rows show their name and status in a tooltip on hover and on keyboard
   const cairn = row(page, 'cairn');
 
   await cairn.hover();
-  await expect(tooltip(page)).toHaveText('cairn · 1 件进行中');
+  await expect(tooltip(page)).toHaveText('cairn · 1 个运行中');
   await page.mouse.move(900, 600);
   await expect(tooltip(page)).toHaveCount(0);
 
@@ -175,7 +175,7 @@ test('rail rows show their name and status in a tooltip on hover and on keyboard
   await coordinator.focus();
   await page.keyboard.press('Tab');
   await expect(cairn).toBeFocused();
-  await expect(tooltip(page)).toHaveText('cairn · 1 件进行中');
+  await expect(tooltip(page)).toHaveText('cairn · 1 个运行中');
   await page.keyboard.press('Shift+Tab');
   await expect(coordinator).toBeFocused();
   await expect(tooltip(page)).toHaveText('Coordinator · 1 件等你');

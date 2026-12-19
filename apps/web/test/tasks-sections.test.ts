@@ -563,7 +563,7 @@ describe('starting tasks with active orchestration promote from up_next to worki
       ['todo-deferred', 'up_next'],
     ]);
     expect(taskRowCopy(view.entries[0]!)).toMatchObject({
-      word: '进行中',
+      word: '运行中',
       what: { key: '正在启动' },
       waiting: false,
       running: false,
