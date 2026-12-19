@@ -26,6 +26,7 @@ import {
   type McpConnectorDeps,
   toConnectorRecord,
 } from './mcp-servers.js';
+import { assertProjectWritable } from './project-writable.js';
 
 export interface ComposioConnectorDeps {
   composio: ComposioDeps;
@@ -136,6 +137,9 @@ export async function connectComposioApp(
   if (existing !== undefined && existing.authKind !== 'composio') {
     throw conflict(`connector slug "${slug}" already exists`);
   }
+  if (existing !== undefined && existing.projectId !== null) {
+    assertProjectWritable(deps.mcp.db, teamId, existing.projectId);
+  }
 
   let row: ConnectorRow;
   if (existing !== undefined) {
@@ -227,6 +231,7 @@ export async function completeComposioApp(
 ): Promise<McpConnectorRecord> {
   requireKey(deps, teamId);
   let row = composioRow(deps, teamId, id);
+  if (row.projectId !== null) assertProjectWritable(deps.mcp.db, teamId, row.projectId);
   if (row.status === 'revoked') return toConnectorRecord(deps.mcp, row);
   const accountId =
     row.composioAccount ?? (await findActiveComposioAccount(deps.composio, teamId, row.slug));
@@ -304,6 +309,7 @@ export async function removeComposioApp(
   id: string,
 ): Promise<boolean> {
   const row = composioRow(deps, teamId, id);
+  if (row.projectId !== null) assertProjectWritable(deps.mcp.db, teamId, row.projectId);
   if (row.composioAccount !== null && readComposioKey(deps.composio, teamId) !== null) {
     await revokeComposioAccount(deps.composio, teamId, row.composioAccount);
   }
