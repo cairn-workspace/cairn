@@ -117,7 +117,7 @@ export function ComposerAttachmentTile({
       data-slot="attachment-tile"
       title={hasTrigger ? undefined : name}
       className={cn(
-        'group/tile relative flex-none rounded-(--radius-tile) bg-background',
+        'group/tile relative flex-none rounded-(--radius-tile) bg-background select-none',
         compact ? 'size-16 aspect-square' : 'size-30.5',
         uploading && 'animate-pulse bg-(--surface-tertiary) motion-reduce:animate-none',
         interactive && !uploading && 'hover:bg-(--surface-tertiary)',

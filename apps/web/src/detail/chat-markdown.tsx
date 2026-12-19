@@ -991,8 +991,9 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
   );
 }
 
-const REPLY_TEXT_CLS =
-  'w-fit max-w-full rounded-(--radius-tile) text-pretty [overflow-wrap:anywhere] data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
+const REPLY_TEXT_CLS = 'w-fit max-w-full text-pretty [overflow-wrap:anywhere]';
+const BARE_REPLY_HIGHLIGHT_CLS =
+  'rounded-(--radius-tile) data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
 
 const isFullWidthBlock = (group: ChatBubbleGroup, inlineHtmlKey: string | null | undefined) =>
   group.blocks.length === 1 &&
@@ -1004,7 +1005,11 @@ const isFullWidthBlock = (group: ChatBubbleGroup, inlineHtmlKey: string | null |
       group.blocks[0].key === inlineHtmlKey &&
       isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
 
-type ReplySurface = (children: ReactNode, run: BubbleRun | undefined) => ReactNode;
+type ReplySurface = (
+  children: ReactNode,
+  run: BubbleRun | undefined,
+  highlighted?: boolean,
+) => ReactNode;
 
 function ReplyGroup({
   group,
@@ -1021,9 +1026,28 @@ function ReplyGroup({
   run: BubbleRun | undefined;
   trailing?: ReactNode;
 }) {
+  const fullWidth = !group.bubble && isFullWidthBlock(group, inlineHtmlKey);
+  if (surface !== undefined && group.bubble) {
+    const content = (
+      <div className={REPLY_TEXT_CLS} data-slot="reply-bubble" data-testid="chief-reply-bubble">
+        <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
+        {trailing}
+      </div>
+    );
+    return (
+      <div
+        className="relative w-fit max-w-full"
+        data-slot="reply-block"
+        data-bubble="true"
+        data-full-width={fullWidth ? 'true' : undefined}
+      >
+        {surface(content, run, highlighted)}
+      </div>
+    );
+  }
   const content = group.bubble ? (
     <div
-      className={REPLY_TEXT_CLS}
+      className={cn(REPLY_TEXT_CLS, BARE_REPLY_HIGHLIGHT_CLS)}
       data-slot="reply-bubble"
       data-testid="chief-reply-bubble"
       {...(highlighted ? { 'data-reply-highlight': '' } : {})}
@@ -1034,21 +1058,6 @@ function ReplyGroup({
   ) : (
     <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
   );
-  const fullWidth = !group.bubble && isFullWidthBlock(group, inlineHtmlKey);
-  if (surface !== undefined && group.bubble)
-    return (
-      <div
-        className={cn(
-          'relative max-w-full',
-          group.bubble ? 'w-fit' : fullWidth ? 'w-full' : 'w-fit',
-        )}
-        data-slot="reply-block"
-        data-bubble={group.bubble ? 'true' : 'false'}
-        data-full-width={fullWidth ? 'true' : undefined}
-      >
-        {surface(content, run)}
-      </div>
-    );
   return (
     <div
       className={cn('relative max-w-full', group.bubble ? 'w-fit' : fullWidth ? 'w-full' : 'w-fit')}

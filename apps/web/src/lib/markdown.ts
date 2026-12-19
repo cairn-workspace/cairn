@@ -756,3 +756,133 @@ export function streamingBubbleGroups(text: string): ChatBubbleGroup[] {
   if (streamingParses.length > STREAMING_PARSES_KEPT) streamingParses.shift();
   return parse.groups;
 }
+
+const QUOTE_TASK_NUMBER_LABEL = /^#\d+$/;
+const QUOTE_TASK_NUMBER_RE = /#(\d+)/g;
+const QUOTE_TITLE_WRAP: Record<string, string> = { '「': '」', '“': '”', '"': '"', '《': '》' };
+
+export type TodoTitleLookup = ReadonlyMap<string, { seq?: number; title?: string }>;
+
+function normalizeQuoteText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function expandTaskSeqText(text: string, todoTitles?: TodoTitleLookup | null): string {
+  if (todoTitles == null || todoTitles.size === 0 || !text.includes('#')) return text;
+  const bySeq = new Map<number, string>();
+  for (const entry of todoTitles.values()) {
+    if (entry.seq !== undefined && entry.title !== undefined && entry.title !== '') {
+      bySeq.set(entry.seq, entry.title);
+    }
+  }
+  if (bySeq.size === 0) return text;
+  let out = '';
+  let cursor = 0;
+  for (const match of text.matchAll(QUOTE_TASK_NUMBER_RE)) {
+    const at = match.index;
+    if (at < cursor) continue;
+    const title = bySeq.get(Number(match[1]));
+    if (title === undefined) continue;
+    let end = at + match[0].length;
+    const tail = text.slice(end);
+    const lead = /^\s*/.exec(tail)?.[0].length ?? 0;
+    const open = tail[lead] ?? '';
+    const close = QUOTE_TITLE_WRAP[open];
+    const start = close === undefined ? lead : lead + 1;
+    if (tail.startsWith(title, start)) {
+      const titleEnd = start + title.length;
+      if (close === undefined) end += titleEnd;
+      else if (tail[titleEnd] === close) end += titleEnd + 1;
+    }
+    out += `${text.slice(cursor, at)}${title}`;
+    cursor = end;
+  }
+  return cursor === 0 ? text : `${out}${text.slice(cursor)}`;
+}
+
+function segmentsPlainText(
+  segments: readonly DocSegment[],
+  todoTitles?: TodoTitleLookup | null,
+): string {
+  let out = '';
+  for (const seg of segments) {
+    if (seg.style === 'break') {
+      out += ' ';
+      continue;
+    }
+    if (seg.style === 'mention' && seg.mentionKind === 'todo' && seg.mentionId != null) {
+      const resolved =
+        seg.text === '' || QUOTE_TASK_NUMBER_LABEL.test(seg.text)
+          ? (todoTitles?.get(seg.mentionId)?.title ?? seg.text)
+          : seg.text;
+      out += resolved;
+      continue;
+    }
+    out += expandTaskSeqText(seg.text, todoTitles);
+  }
+  return out;
+}
+
+function blocksPlainText(
+  blocks: readonly ChatBlock[],
+  todoTitles?: TodoTitleLookup | null,
+): string {
+  const parts: string[] = [];
+  for (const block of blocks) {
+    switch (block.kind) {
+      case 'para':
+      case 'head':
+        parts.push(segmentsPlainText(block.segments, todoTitles));
+        break;
+      case 'list':
+        for (const item of block.items) parts.push(blocksPlainText(item.blocks, todoTitles));
+        break;
+      case 'quote':
+        parts.push(blocksPlainText(block.blocks, todoTitles));
+        break;
+      case 'tasks':
+        for (const item of block.items) {
+          parts.push(segmentsPlainText(item.segments, todoTitles));
+          if (item.note !== undefined) parts.push(item.note);
+          if (item.blocks.length > 0) parts.push(blocksPlainText(item.blocks, todoTitles));
+        }
+        break;
+      case 'table':
+        for (const row of [block.header, ...block.rows]) {
+          for (const cell of row) parts.push(segmentsPlainText(cell, todoTitles));
+        }
+        break;
+      case 'code':
+        parts.push(block.text);
+        break;
+      default:
+        break;
+    }
+  }
+  return parts.join(' ');
+}
+
+export function chatBubbleGroupText(
+  group: ChatBubbleGroup,
+  todoTitles?: TodoTitleLookup | null,
+): string {
+  return normalizeQuoteText(blocksPlainText(group.blocks, todoTitles));
+}
+
+export function chatBubbleGroupMatchesQuote(
+  group: ChatBubbleGroup,
+  quote: string,
+  todoTitles?: TodoTitleLookup | null,
+): boolean {
+  const normQuote = normalizeQuoteText(quote);
+  if (normQuote === '') return false;
+  if (group.source.includes(quote) || quote.includes(group.source)) return true;
+  const plain = chatBubbleGroupText(group, todoTitles);
+  if (plain === '') return false;
+  if (plain.includes(normQuote) || normQuote.includes(plain)) return true;
+  for (const rawLine of quote.split(/\r?\n+/)) {
+    const line = normalizeQuoteText(rawLine);
+    if (line.length >= 2 && plain.includes(line)) return true;
+  }
+  return false;
+}

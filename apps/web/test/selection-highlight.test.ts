@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chatBubbleGroups, chatBubbleGroupMatchesQuote } from '../src/lib/markdown.js';
 import {
   createSelectionHighlightController,
   type HighlightDriver,
@@ -617,5 +618,121 @@ describe('selection consistency CSS and inline chrome contracts', () => {
     expect(segments).toMatch(/data-slot="task-mention-status"[\s\S]*?select-none/);
     expect(segments).toMatch(/data-slot="task-mention-unread"[\s\S]*?select-none/);
     expect(statusGlyph).toMatch(/data-glyph=\{kind\}[\s\S]*?select-none/);
+  });
+
+  it('opts inline workspace file links into text selection while keeping other buttons select-none', () => {
+    const fileLink = readFileSync(
+      resolve(import.meta.dirname, '../src/detail/workspace-file-link.tsx'),
+      'utf8',
+    );
+    expect(appCss).toContain('[data-inline-file-link],');
+    expect(appCss).toContain('[data-inline-file-link] :is(pre, code)');
+    expect(appCss).toContain('button:not([data-inline-file-link])');
+    expect(appCss).toContain('[role="button"]:not([data-inline-file-link])');
+    expect(fileLink).toContain('nativeButton={false}');
+    expect(fileLink).toContain('data-inline-file-link');
+    expect(fileLink).toContain('select-text');
+  });
+
+  it('marks attachment tiles and working typing pills explicitly select-none', () => {
+    const tile = readFileSync(
+      resolve(import.meta.dirname, '../src/components/composer-attachment-tile.tsx'),
+      'utf8',
+    );
+    const liveRow = readFileSync(
+      resolve(import.meta.dirname, '../src/components/chat/live-row.tsx'),
+      'utf8',
+    );
+    expect(tile).toMatch(/data-slot="attachment-tile"[\s\S]*?select-none/);
+    expect(liveRow).toMatch(/TYPING_PILL\s*=\s*['"][^'"]*select-none/);
+  });
+
+  it('forwards staged reply highlight onto the outer MessageBubble surface instead of an inner outline box', () => {
+    const chatMarkdown = readFileSync(
+      resolve(import.meta.dirname, '../src/detail/chat-markdown.tsx'),
+      'utf8',
+    );
+    const messageRows = readFileSync(
+      resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx'),
+      'utf8',
+    );
+    expect(chatMarkdown).toContain('surface(content, run, highlighted)');
+    expect(chatMarkdown).toContain('BARE_REPLY_HIGHLIGHT_CLS');
+    expect(messageRows).toMatch(
+      /STATIC_COORDINATOR_SURFACE\s*=\s*\([^)]*highlighted\s*=\s*false/,
+    );
+    expect(messageRows).toMatch(
+      /ENTERING_COORDINATOR_SURFACE\s*=\s*\([^)]*highlighted\s*=\s*false/,
+    );
+    expect(messageRows).toContain('chatBubbleGroupMatchesQuote(group, quoted, glances)');
+  });
+
+  it('pins quote highlights via useQuoteMarks before focusing the quote textarea', () => {
+    const selectionReply = readFileSync(
+      resolve(import.meta.dirname, '../src/chief/selection-reply.tsx'),
+      'utf8',
+    );
+    const refCallbackBlock = /const focusInput = useCallback\([\s\S]*?\}, \[\]\);/.exec(
+      selectionReply,
+    )?.[0];
+    expect(refCallbackBlock).toBeDefined();
+    expect(refCallbackBlock).not.toContain('.focus(');
+    const quoteMarksIndex = selectionReply.indexOf('useQuoteMarks(marked);');
+    const focusIndex = selectionReply.indexOf('inputRef.current?.focus(');
+    expect(quoteMarksIndex).toBeGreaterThan(-1);
+    expect(focusIndex).toBeGreaterThan(quoteMarksIndex);
+  });
+});
+
+describe('chatBubbleGroupMatchesQuote', () => {
+  it('matches plain prose and formatted Markdown quotes against rendered text', () => {
+    const todos = new Map<string, { seq?: number; title?: string }>([
+      ['todo-1', { seq: 11, title: '统一消息气泡高亮范围' }],
+    ]);
+    const groups = chatBubbleGroups(
+      [
+        '已排查 `apps/web/src/selection-highlight.ts` 并转给 [统一消息气泡高亮范围](todo:todo-1) 推进。',
+        '',
+        '第二段包含 [Amp](https://ampcode.com/manual) 文档与 #11 进度。',
+        '',
+        '```ts',
+        'const ok = true;',
+        '```',
+      ].join('\n'),
+    );
+    const proseGroup = groups[0]!;
+    expect(chatBubbleGroupMatchesQuote(proseGroup, '已排查')).toBe(true);
+    expect(
+      chatBubbleGroupMatchesQuote(
+        proseGroup,
+        '已排查 apps/web/src/selection-highlight.ts 并转给 统一消息气泡高亮范围 推进。',
+        todos,
+      ),
+    ).toBe(true);
+    expect(chatBubbleGroupMatchesQuote(proseGroup, 'Amp 文档与 统一消息气泡高亮范围 进度。', todos)).toBe(
+      true,
+    );
+    expect(
+      chatBubbleGroupMatchesQuote(
+        proseGroup,
+        '已排查 apps/web/src/selection-highlight.ts\nconst unrelated = false;',
+        todos,
+      ),
+    ).toBe(true);
+    expect(chatBubbleGroupMatchesQuote(proseGroup, '完全无关的句子', todos)).toBe(false);
+    expect(chatBubbleGroupMatchesQuote(proseGroup, '   ', todos)).toBe(false);
+  });
+
+  it('expands bare #seq mentions with resolved titles and avoids matching unrelated groups', () => {
+    const todos = new Map<string, { seq?: number; title?: string }>([
+      ['todo-9', { seq: 9, title: '修复悬停树分支染蓝' }],
+    ]);
+    const groups = chatBubbleGroups(
+      ['已同步到 #9 处理。', '', '```ts', 'export const unrelated = 1;', '```'].join('\n'),
+    );
+    const prose = groups[0]!;
+    const code = groups[1]!;
+    expect(chatBubbleGroupMatchesQuote(prose, '已同步到 修复悬停树分支染蓝 处理。', todos)).toBe(true);
+    expect(chatBubbleGroupMatchesQuote(code, '已同步到 修复悬停树分支染蓝 处理。', todos)).toBe(false);
   });
 });

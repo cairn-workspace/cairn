@@ -107,13 +107,14 @@ export function SelectionReply({
   const [target, setTarget] = useState<Target | null>(null);
   const [boxOpen, setBoxOpen] = useState(false);
   const [text, setText] = useState('');
+  const [inputEl, setInputEl] = useState<HTMLTextAreaElement | null>(null);
   const textRef = useRef(text);
   textRef.current = text;
   const floatRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const focusInput = useCallback((el: HTMLTextAreaElement | null) => {
     inputRef.current = el;
-    el?.focus({ preventScroll: true });
+    setInputEl(el);
   }, []);
 
   const dismiss = useCallback(() => {
@@ -178,9 +179,14 @@ export function SelectionReply({
   useKeyCommand('selection.reply', openBox, offered);
   useKeyCommand('selection.dismiss', dismiss, offered);
 
+  const marked = useMemo(() => (target === null ? [] : [target.range]), [target]);
+  useQuoteMarks(marked);
+
   useLayoutEffect(() => {
-    if (boxOpen && target !== null) inputRef.current?.focus({ preventScroll: true });
-  }, [boxOpen, target]);
+    if (boxOpen && target !== null && inputEl !== null) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [boxOpen, target, inputEl]);
 
   useLayoutEffect(() => {
     if (target === null) return;
@@ -203,9 +209,6 @@ export function SelectionReply({
       window.removeEventListener('scroll', onMove, { capture: true });
     };
   }, [target, dismiss]);
-
-  const marked = useMemo(() => (target === null ? [] : [target.range]), [target]);
-  useQuoteMarks(marked);
 
   const virtualAnchor = useMemo(
     () =>
