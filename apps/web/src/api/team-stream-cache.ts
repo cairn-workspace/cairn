@@ -11,7 +11,12 @@ import {
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateEventQueries, patchQueryData } from './invalidate.js';
-import { hasPendingTodoPatch, holdTodoPatch, withPendingTodoPatch } from './todo-freshness.js';
+import {
+  hasPendingTodoPatch,
+  holdTodoPatch,
+  recordServerTodo,
+  withPendingTodoPatch,
+} from './todo-freshness.js';
 
 export const ACCOUNT_LOGIN_KEY = 'account-login';
 
@@ -65,6 +70,7 @@ function patchTaskEntries(data: TasksQuery | undefined, doc: TodoRecord): TasksQ
 }
 
 export function applyTodoDoc(qc: QueryClient, teamId: string, doc: TodoRecord): void {
+  recordServerTodo(doc);
   const visible = withPendingTodoPatch(doc);
   patchQueryData<TodoRecord>(qc, ['todo', doc.id], (current) =>
     current !== undefined && current.v > doc.v ? current : visible,
@@ -137,12 +143,26 @@ export async function optimisticTodo(
   };
   updateCaches(withPendingTodoPatch);
   return {
-    settle: release,
+    settle: () => {
+      const serverDoc = release();
+      if (serverDoc !== undefined && (cachedBefore === undefined || serverDoc.v > cachedBefore.v)) {
+        applyTodoDoc(qc, teamId, serverDoc);
+      }
+    },
     rollback: () => {
-      release();
+      const serverDoc = release();
+      if (serverDoc !== undefined && (cachedBefore === undefined || serverDoc.v > cachedBefore.v)) {
+        applyTodoDoc(qc, teamId, serverDoc);
+        return;
+      }
+      let sawNewerCacheVersion = false;
       updateCaches((row, before) => {
         const previous = before?.id === id ? before : cachedBefore;
         if (previous === undefined) return row;
+        if (row.v > previous.v) {
+          sawNewerCacheVersion = true;
+          return row;
+        }
         const fields = (Object.keys(patch) as (keyof TodoRecord)[]).filter((key) =>
           Object.is(row[key], patch[key]),
         );
@@ -151,6 +171,11 @@ export async function optimisticTodo(
           ...Object.fromEntries(fields.map((key) => [key, previous[key]])),
         });
       });
+      if (sawNewerCacheVersion) {
+        void Promise.all(
+          [detailKey, boardKey, tasksKey].map((queryKey) => qc.invalidateQueries({ queryKey })),
+        );
+      }
     },
   };
 }
