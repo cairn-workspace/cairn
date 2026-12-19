@@ -12,6 +12,7 @@ describe('viewport dialog dismissal', () => {
     expect(shell).toContain("document.addEventListener('click',dismissOutside)");
     expect(shell).toContain("document.addEventListener('keydown',dismissEscape)");
     expect(shell).toContain("if(event.key!=='Escape'||!ownsTopLayer())return;");
+    expect(shell).toContain('event.preventDefault();event.stopPropagation();');
     expect(shell).toContain('if(!ownsTopLayer()||!outsideOwnLayer(event))return;');
   });
 
