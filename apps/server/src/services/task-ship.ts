@@ -323,7 +323,10 @@ export async function startOarSessionShip(
 
   const shipId = `ship_${newRecordId()}`;
   const { shipSpec, targetBranch, projectId } = shipPlanOf(deps, sessionId, shipId);
-  const at = nowMs();
+  const at = mergeQueueEntries(deps.db, deps.teamId, projectId).reduce(
+    (latest, entry) => Math.max(latest, entry.ship.at + 1),
+    nowMs(),
+  );
   deps.db
     .update(session)
     .set({

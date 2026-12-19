@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
@@ -304,5 +304,26 @@ describe('a merge that ends before its turn settles still lets the next task go'
       /not bound to a project task/,
     );
     expect(t.sessionRow('note')?.ship ?? null).toBeNull();
+  });
+});
+
+describe('tasks pressed in the same millisecond', () => {
+  test('wait in the order they were pressed and each reads its own place', async () => {
+    const t = await twoWaiting();
+    await t.seedTask('chip', 3);
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    await t.answerTestMerge(CLEAN_A, from, 'box');
+    await expect.poll(() => t.frameAt(2, 'box')?.clientMessageId).toMatch(/^ship-/);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10_000 });
+    expect((await t.pressMerge('chip')).status).toBe(202);
+    expect((await t.pressMerge('note')).status).toBe(202);
+    vi.useRealTimers();
+    expect(t.task('chip').ship).toMatchObject({ state: 'queued', ahead: 1 });
+    expect(t.task('note').ship).toMatchObject({ state: 'queued', ahead: 2 });
+    const landed = t.sent.length;
+    await t.finishShip(2, 'box');
+    await t.answerTestMerge(CLEAN_A, landed, 'chip');
+    expect(t.testMergeRequest(landed, 'note')).toBeUndefined();
   });
 });
