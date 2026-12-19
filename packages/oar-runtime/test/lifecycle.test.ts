@@ -277,4 +277,20 @@ describe('OAR session lifecycle', () => {
       process.off('unhandledRejection', onUnhandled);
     }
   });
+
+  test('skips constructor cleanupDescendants when initialCleanupPending is false (#5828)', async () => {
+    const cleanup = vi.fn();
+    const { handle } = createHandle('native-clean');
+    const restored = new OarWorkerLifecycle({
+      sessionId: 'session-clean',
+      handle,
+      initialState: 'disposed',
+      initialEpoch: 1,
+      initialCleanupPending: false,
+      cleanupDescendants: cleanup,
+    });
+    expect(restored.snapshot().cleanupPending).toBe(false);
+    await restored.drain();
+    expect(cleanup).not.toHaveBeenCalled();
+  });
 });
