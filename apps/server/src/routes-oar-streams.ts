@@ -149,6 +149,7 @@ import {
   quotaResetsAtOf,
 } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
+import { publishLinkedTodo } from './services/runner-offline.js';
 import {
   recordScheduledSessionFailure,
   settleScheduledSessionCompletion,
@@ -692,6 +693,22 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     try {
       const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
+      if (
+        row.kind === 'worker' &&
+        row.status === 'parked_offline' &&
+        current?.status === 'active'
+      ) {
+        publishLinkedTodo(ctx, sessionId);
+        ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+        try {
+          await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), sessionId);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId },
+            'OAR follow-up drain after unpark append failed',
+          );
+        }
+      }
       const recordsToProcess =
         current !== undefined &&
         current.status !== 'stopping' &&

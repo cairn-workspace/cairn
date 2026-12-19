@@ -2366,6 +2366,7 @@ export interface PresenceReconcileResult {
     fromStatus: string;
     status: 'completed' | 'interrupted';
   }>;
+  unparked: string[];
   actions: Array<
     | {
         type: 'close';
@@ -2496,6 +2497,25 @@ export function reconcileOarWorkerPresence(
           .update(session)
           .set({ updatedAt: now })
           .where(and(eq(session.id, row.id), eq(session.status, 'opening')))
+          .run();
+      }
+      if (row.status === 'parked_offline') {
+        const restoredStatus =
+          heldInfo.phase === 'opening'
+            ? 'opening'
+            : heldInfo.phase === 'warm_idle'
+              ? 'warm_idle'
+              : 'active';
+        deps.db
+          .update(session)
+          .set({ status: restoredStatus, updatedAt: now })
+          .where(
+            and(
+              eq(session.id, row.id),
+              eq(session.runEpoch, row.runEpoch),
+              eq(session.status, 'parked_offline'),
+            ),
+          )
           .run();
       }
       if (row.status === 'stopping') {
@@ -2730,7 +2750,16 @@ export function reconcileOarWorkerPresence(
         ]
       : [];
   });
-  return { actions, interrupted };
+  const unparked = rows.flatMap((row) => {
+    if (statusBefore.get(row.id) !== 'parked_offline') return [];
+    const current = deps.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, row.id))
+      .get();
+    return current !== undefined && current.status !== 'parked_offline' ? [row.id] : [];
+  });
+  return { actions, interrupted, unparked };
 }
 
 /**

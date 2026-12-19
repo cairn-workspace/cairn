@@ -94,6 +94,8 @@ A failed Coordinator turn is retried in place, whoever retries it (the owner's é
 
 A Coordinator turn stays single-owner across its full live window, from session cold-open before the first prompt through any `InterruptBatch` abort-and-replacement steer on runtimes without native steer: `hasActiveTurn` covers both cold-open preparation and in-flight execution so user messages arriving mid-open promote to `steer` instead of queueing behind a claimed turn, transitional interrupt aborts never terminate the turn early or leave an unowned runtime prompt running, and the worker adapter mirrors the same transitional interrupt guard (`coordinator-cold-open-and-interrupt-steer.test.ts`).
 
+A `parked_offline` worker stays waiting on a machine only while no runner holds or can run its current epoch: reconnecting with the epoch still in `held` (`reconcileOarWorkerPresence`) or appending live runner frames (`appendInternalSync` in `apps/server/src/services/oar-stream-store.ts`) restores the session's live status in place without bumping `runEpoch`, in-window `POST /api/machine/presence` wakes unassigned `parked_offline` workers (`resumeParkedOarWorkersForMachine`) alongside `GET /api/machine/stream`, and every unpark transition publishes the linked task (`publishLinkedTodo`) so `waitingOn` clears immediately (`parked-offline-online-recovery.test.ts`).
+
 ## Task orchestration
 
 The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.

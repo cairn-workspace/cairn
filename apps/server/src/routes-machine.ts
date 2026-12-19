@@ -30,7 +30,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
-import { machine, type machine as machineTable, mcpConnector } from './db/schema.js';
+import { machine, type machine as machineTable, mcpConnector, session } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
 import { peerHostOf } from './lib/peer-host.js';
@@ -100,6 +100,7 @@ import {
 } from './services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
 import { acceptRunnerAccountChange } from './services/runner-account-changes.js';
+import { publishLinkedTodo } from './services/runner-offline.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import {
@@ -114,6 +115,35 @@ import {
   acceptWorkspaceFileRawStream,
 } from './services/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from './services/workspace-test-merge.js';
+
+function resumeAndPublishQueuedWorkers(ctx: AppContext, teamId: string, machineId: string): void {
+  const queuedIds = ctx.db
+    .select({ id: session.id })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+        eq(session.status, 'parked_offline'),
+        isNull(session.machineId),
+      ),
+    )
+    .all()
+    .map((entry) => entry.id);
+  const resumed = resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), machineId);
+  if (resumed <= 0) return;
+  for (const sessionId of queuedIds) {
+    const current = ctx.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .get();
+    if (current !== undefined && current.status !== 'parked_offline') {
+      publishLinkedTodo(ctx, sessionId);
+    }
+  }
+  ctx.hub.publish(teamId, () => ({ type: 'session.updated' }));
+}
 
 function resolvePresenceTargetVersion(
   latestRelease: string | null,
@@ -406,7 +436,23 @@ export function createMachineRoutes(ctx: AppContext) {
                   ...(body.bootId !== undefined ? { bootId: body.bootId } : {}),
                   ...(body.held !== undefined ? { held: body.held } : {}),
                 })
-              : { actions: [] as const, interrupted: [] as const };
+              : { actions: [] as const, interrupted: [] as const, unparked: [] as const };
+          if (reconcile.unparked.length > 0) {
+            for (const unparkedId of reconcile.unparked) {
+              publishLinkedTodo(ctx, unparkedId);
+            }
+            ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+          }
+          if (admission === 'online') {
+            try {
+              resumeAndPublishQueuedWorkers(ctx, row.teamId, row.id);
+            } catch (error) {
+              ctx.logger?.warn(
+                { err: error, machineId: row.id },
+                'failed to resume parked OAR workers on presence',
+              );
+            }
+          }
           for (const lost of reconcile.interrupted) {
             try {
               await syncOarWorkerTodoStatus(
@@ -618,7 +664,7 @@ export function createMachineRoutes(ctx: AppContext) {
           .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
           .catch(() => {});
         try {
-          resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), row.id);
+          resumeAndPublishQueuedWorkers(ctx, row.teamId, row.id);
         } catch (error) {
           ctx.logger?.warn(
             { err: error, machineId: row.id },

@@ -1032,7 +1032,10 @@ export class OarStreamStore implements RecordStream {
         .set({
           nextGlobalSeq: position.maxGlobalSeq + 1,
           epochCursors: { ...position.cursors },
-          status: !serverOwned && row.status === 'opening' ? 'active' : row.status,
+          status:
+            !serverOwned && (row.status === 'opening' || row.status === 'parked_offline')
+              ? 'active'
+              : row.status,
           updatedAt: this.now(),
         })
         .where(eq(session.id, input.sessionId))

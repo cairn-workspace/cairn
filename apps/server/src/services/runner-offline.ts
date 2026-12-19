@@ -10,7 +10,7 @@ import { type build, chiefMessage, machine, session, todo } from '../db/schema.j
 import { nowMs } from '../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
 import { machineRowDisplayName } from './machine-display.js';
-import { getTodo } from './todo-read.js';
+import { getTodo, type TodoDeps } from './todo-read.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 
@@ -92,7 +92,7 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
 
 const OAR_WAITING_HOLD_STATUSES = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
-function publishLinkedTodo(deps: ChiefDeps, sessionId: string): void {
+export function publishLinkedTodo(deps: TodoDeps, sessionId: string): void {
   const linked = deps.db
     .select({ id: todo.id })
     .from(todo)
