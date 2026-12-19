@@ -82,6 +82,8 @@ Code tasks normally use isolated runner workspaces/worktrees. Completion may pro
 
 Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue/preflight contracts rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
 
+A project merges one task at a time per target branch. The line is `session.ship` (`queued`/`shipping`) of each task's current run (`latestBuildId`), ordered in `merge-queue.ts`; `task-ship.ts` starts and ends merges. A merge that can no longer progress ends there and the next task starts: every server-side stop, archive, dispose or retire of the session calls `endMergeOfStoppedSession`; a ship or catch-up prompt that cannot be relayed ends it (`endMergeIfNotRelayed`); the catch-up turn is the epoch its catch-up follow-up landed in (`isCatchUpTurn`). `merge-queue.test.ts` locks this.
+
 ## Follow-up and retries
 
 Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers. A follow-up whose epoch fails before doing any work is reopened at most `RETRY_STREAK_LIMIT` times for the same cause (a deterministic cause: once); the session then stays `failed` with the cause until the owner sends new input (a Coordinator steer does not reset the budget). The Coordinator gets one `[wake:failed]`, when the follow-up stops; a failure that will be retried wakes nothing (`resumeRelayedFollowupsOnTerminalStatus`, `failedEpochRetryOwed`).

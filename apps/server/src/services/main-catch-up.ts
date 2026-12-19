@@ -5,7 +5,14 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, project, type SessionMergeConflict, session, todo } from '../db/schema.js';
+import {
+  chiefMessage,
+  oarSessionFollowup,
+  project,
+  type SessionMergeConflict,
+  session,
+  todo,
+} from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
@@ -114,6 +121,32 @@ function writeMergeConflict(
     .run();
   const record = getTodo(deps, linked.id);
   if (record !== null) deps.hub?.publishTodoDoc(record.teamId, record);
+}
+
+export function isCatchUpTurn(
+  deps: { db: Db; store: OarStreamStore },
+  sessionId: string,
+  runEpoch: number | undefined,
+): boolean {
+  const conflict = mergeConflictOf(deps.db, sessionId);
+  const shipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
+  if (conflict?.state !== 'handing_back' || shipId === undefined || runEpoch === undefined) {
+    return false;
+  }
+  const catchUp = deps.db
+    .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        eq(
+          oarSessionFollowup.clientMessageId,
+          mainCatchUpClientMessageId(conflict.baseSha, shipId),
+        ),
+      ),
+    )
+    .get();
+  return catchUp?.state !== 'queued_offline' && catchUp?.targetEpoch === runEpoch;
 }
 
 export function mergeConflictOf(db: Db, sessionId: string): SessionMergeConflict | null {

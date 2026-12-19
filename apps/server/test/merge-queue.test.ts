@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { advanceMergeQueues } from '../src/services/task-ship.js';
-import { board, CLEAN_A, CONFLICT_A } from './task-merge-harness.js';
+import { board, CLEAN_A, CONFLICT_A, type Sent } from './task-merge-harness.js';
 
 const MAIN_AFTER_BOX = 'c'.repeat(40);
 
@@ -166,5 +166,139 @@ describe('conflict test of a queued task', () => {
     await t.finishShip(2, 'box');
     await t.answerTestMerge(CONFLICT_A, landed, 'note');
     await expect.poll(() => t.task('note').mergeConflict).toEqual({ state: 'handing_back' });
+  });
+});
+
+describe('a merge that ends before its turn settles still lets the next task go', () => {
+  test('stopping a merge before its runner starts the turn', async () => {
+    const t = await twoWaiting();
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    await t.answerTestMerge(CLEAN_A, from, 'box');
+    await expect.poll(() => t.frameAt(2, 'box')?.clientMessageId).toMatch(/^ship-/);
+    expect((await t.pressMerge('note')).status).toBe(202);
+    const stopped = t.sent.length;
+    expect((await t.pressStop('box')).status).toBe(200);
+    expect(t.task('box').ship).toMatchObject({ state: 'failed' });
+    await t.answerTestMerge(CLEAN_A, stopped, 'note');
+    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+  });
+
+  test('archiving a task while it catches up with main', async () => {
+    const t = await twoWaiting();
+    await t.catchUpThenAnswer();
+    expect((await t.pressMerge('note')).status).toBe(202);
+    await t.postStatus(2, 'active', 'box');
+    const archiving = t.sent.length;
+    const archived = await t.srv.app.request('/api/todos/todo_box/archive', { method: 'POST' });
+    expect(archived.status).toBe(200);
+    await t.postStatus(2, 'disposed', 'box');
+    expect(t.sessionRow('box')?.ship).toBeNull();
+    await t.answerTestMerge(CLEAN_A, archiving, 'note');
+    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+  });
+
+  test('archiving a task that is still warm while its merge is being tested', async () => {
+    const t = await twoWaiting();
+    await t.postStatus(1, 'warm_idle', 'box');
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    await expect.poll(() => t.testMergeRequest(from, 'box') !== undefined).toBe(true);
+    expect((await t.pressMerge('note')).status).toBe(202);
+    const archived = await t.srv.app.request('/api/todos/todo_box/archive', { method: 'POST' });
+    expect(archived.status).toBe(200);
+    await t.answerTestMerge(CONFLICT_A, from, 'box');
+    await t.answerTestMerge(CLEAN_A, from, 'note');
+    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+    expect(t.sessionRow('box')?.mergeConflict?.state).not.toBe('handing_back');
+    const promptsToBox = t.sent
+      .slice(from)
+      .filter(
+        (e) =>
+          e.sessionId === 'sess_box' && (e.type === 'oar.worker' || e.type === 'oar.worker.input'),
+      );
+    expect(promptsToBox).toEqual([]);
+  });
+
+  test('a task that finished a follow-up moments ago catches up with main and merges', async () => {
+    const t = await twoWaiting();
+    const followup = await t.srv.app.request('/api/oar/sessions/sess_box/input', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Make the count box blue.', clientMessageId: 'cm-box-blue' }),
+    });
+    expect(followup.status).toBe(200);
+    await expect.poll(() => t.frameAt(2, 'box') !== undefined).toBe(true);
+    await t.postStatus(2, 'active', 'box');
+    await t.appendAsRunner(2, [
+      { kind: 'assistant', payload: { text: 'Made the count box blue.' } },
+    ]);
+    await t.postStatus(2, 'completed', 'box');
+    await t.postStatus(2, 'warm_idle', 'box');
+    expect(t.task('box').phase).toBe('waiting_merge');
+
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    await t.answerTestMerge(CONFLICT_A, from, 'box');
+    const catchUpInput = () =>
+      t.sent
+        .slice(from)
+        .find(
+          (e) =>
+            e.type === 'oar.worker.input' &&
+            e.sessionId === 'sess_box' &&
+            String(e.clientMessageId).startsWith('main-catch-up-'),
+        );
+    await expect.poll(() => catchUpInput() !== undefined).toBe(true);
+    const { text, clientMessageId } = catchUpInput() as Sent & {
+      text: string;
+      clientMessageId: string;
+    };
+    await t.postStatus(2, 'active', 'box');
+    await t.appendAsRunner(2, [
+      { kind: 'user', payload: { text, clientMessageId } },
+      {
+        kind: 'lifecycle',
+        payload: {
+          event: 'input_delivery',
+          clientMessageId,
+          outcome: 'landed',
+        },
+      },
+      { kind: 'assistant', payload: { text: 'Merged main in; the box sits in the new header.' } },
+    ]);
+    const caughtUp = t.sent.length;
+    await t.postStatus(2, 'completed', 'box');
+    await t.answerTestMerge(CLEAN_A, caughtUp, 'box');
+    await expect.poll(() => t.frameAt(3, 'box')?.clientMessageId).toMatch(/^ship-/);
+  });
+
+  test('a catch-up that cannot be handed back', async () => {
+    const t = await twoWaiting();
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    await expect.poll(() => t.testMergeRequest(from, 'box') !== undefined).toBe(true);
+    t.srv.db.update(project).set({ archivedAt: nowMs() }).where(eq(project.id, 'proj_board')).run();
+    await t.answerTestMerge(CONFLICT_A, from, 'box');
+    await expect.poll(() => t.sessionRow('box')?.ship ?? null).toBeNull();
+    t.srv.db.update(project).set({ archivedAt: null }).where(eq(project.id, 'proj_board')).run();
+    const pressed = t.sent.length;
+    expect((await t.pressMerge('note')).status).toBe(202);
+    await t.answerTestMerge(CLEAN_A, pressed, 'note');
+    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+  });
+
+  test('the Coordinator shipping a run that a newer run of its task replaced', async () => {
+    const t = await twoWaiting();
+    t.srv.db
+      .update(todo)
+      .set({ latestBuildId: 'sess_note_rework' })
+      .where(eq(todo.id, 'todo_note'))
+      .run();
+    const { startOarSessionShip } = await import('../src/services/task-ship.js');
+    await expect(startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note')).rejects.toThrow(
+      /not bound to a project task/,
+    );
+    expect(t.sessionRow('note')?.ship ?? null).toBeNull();
   });
 });

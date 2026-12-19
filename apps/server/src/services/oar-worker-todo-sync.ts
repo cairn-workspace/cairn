@@ -32,7 +32,12 @@ import {
   upsertChiefMessage,
 } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
-import { clearMainCatchUp, markMainCatchUpStuck, markMainCaughtUp } from './main-catch-up.js';
+import {
+  clearMainCatchUp,
+  isCatchUpTurn,
+  markMainCatchUpStuck,
+  markMainCaughtUp,
+} from './main-catch-up.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
@@ -876,7 +881,6 @@ async function syncOarWorkerTodoStatusInner(
     .select({
       runEpoch: session.runEpoch,
       ship: session.ship,
-      mergeConflict: session.mergeConflict,
       parentChiefThreadId: session.parentChiefThreadId,
     })
     .from(session)
@@ -922,7 +926,7 @@ async function syncOarWorkerTodoStatusInner(
   const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
   const parentThreadId = sessionRow.parentChiefThreadId ?? dbSession?.parentChiefThreadId;
   const threadId = wakeThreadOf(deps, currentRecord, parentThreadId);
-  const catchingUp = dbSession?.mergeConflict?.state === 'handing_back' && ownerFollowup === null;
+  const catchingUp = isCatchUpTurn(deps, sessionRow.id, targetEpoch);
   const deliverables = surfaceWorkerDeliverables(deps, {
     sessionId: sessionRow.id,
     record: currentRecord,

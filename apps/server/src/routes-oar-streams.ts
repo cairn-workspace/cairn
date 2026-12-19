@@ -159,7 +159,7 @@ import { recordSkillUses, runReflexionCycle } from './services/skill-lifecycle.j
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
 import {
   advanceMergeQueueOfSession,
-  endMergeStoppedByOwner,
+  endMergeOfStoppedSession,
   settleOarSessionShipIfPending,
   startOarSessionShip,
 } from './services/task-ship.js';
@@ -1415,14 +1415,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), stopped.id);
-      settleOarSessionShipIfPending({
-        db: ctx.db,
-        store: oarStreamStoreOf(ctx),
-        hub: ctx.hub,
-        sessionId: stopped.id,
-        runEpoch: body.runEpoch,
-        terminalStatus: 'disposed',
-      });
       if (stopped.kind === 'worker') {
         settleOarWorkerTodoStopped(
           {
@@ -2319,12 +2311,7 @@ export async function stopOarSessionByOwner(
         kind: 'worker',
       });
     } catch {}
-    endMergeStoppedByOwner(
-      { db: ctx.db, store: oarStreamStoreOf(ctx), hub: ctx.hub },
-      sessionId,
-      row.runEpoch,
-    );
-    advanceMergeQueueOfSession(oarWorkerDispatchOf(ctx), sessionId);
+    endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };

@@ -251,6 +251,31 @@ export async function board(
     });
     expect(res.status).toBe(200);
   };
+  const nextOarSeq = (sessionId: string, runEpoch: number) =>
+    store
+      .readAll(sessionId)
+      .filter((record) => record.runEpoch === runEpoch)
+      .reduce((next, record) => Math.max(next, record.oarSeq + 1), 0);
+  const appendAsRunner = async (
+    runEpoch: number,
+    records: Array<{ kind: string; payload: Record<string, unknown> }>,
+    key = 'box',
+  ) => {
+    const res = await srv.app.request(`/api/machine/oar/sessions/sess_${key}/append`, {
+      method: 'POST',
+      headers: authOf(key),
+      body: JSON.stringify({
+        sessionId: `sess_${key}`,
+        runEpoch,
+        records: records.map((record, index) => ({
+          ...record,
+          oarSeq: nextOarSeq(`sess_${key}`, runEpoch) + index,
+          at: nowMs(),
+        })),
+      }),
+    });
+    expect(res.status).toBe(200);
+  };
   const frameAt = (runEpoch: number, key = 'box') =>
     sent.find(
       (e) => e.type === 'oar.worker' && e.sessionId === `sess_${key}` && e.runEpoch === runEpoch,
@@ -356,6 +381,7 @@ export async function board(
     pressMerge,
     pressStop,
     postStatus,
+    appendAsRunner,
     frameAt,
     finishTurn,
     finishShip,

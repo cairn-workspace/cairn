@@ -1805,7 +1805,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
         const stopped = stopOarWorker(
-          { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+          {
+            db: deps.db,
+            machineHub: deps.machineHub,
+            convHub: deps.convHub,
+            oarWorkers: () => dispatchDeps,
+          },
           row,
           reason,
         );
@@ -1990,10 +1995,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             continue;
           }
           const updated = setTodoArchived(baseArchiveDeps, row.id, true);
-          stopActiveStepsForArchive({ ...baseArchiveDeps, machineHub: deps.machineHub }, row.id, {
-            actor: 'coordinator',
-            reason: 'archived by Coordinator',
-          });
+          stopActiveStepsForArchive(
+            { ...baseArchiveDeps, machineHub: deps.machineHub, oarWorkers: () => dispatchDeps },
+            row.id,
+            {
+              actor: 'coordinator',
+              reason: 'archived by Coordinator',
+            },
+          );
           if (replacement !== undefined && replacement.id !== row.id) {
             deps.db
               .update(todo)

@@ -28,6 +28,7 @@ import {
 import { cancelQuotaWaitControl } from './quota-classifier.js';
 import { automaticRetryOwed } from './retry-policy.js';
 import { supersededSessionCondition } from './superseded-session.js';
+import { endMergeOfStoppedSession } from './task-ship.js';
 import { setTodoPhase } from './todos.js';
 
 export { hasLeftExecution, landReservedPhase, releaseUnissuedMergeAdmission, settleAfterStopPhase };
@@ -47,8 +48,15 @@ type WorkerSessionStopRow = Pick<
   'id' | 'machineId' | 'status' | 'runEpoch'
 >;
 
+type StopWorkerDeps = Pick<BuildDeps, 'db' | 'convHub' | 'oarWorkers'> & OarSessionControlDeps;
+
+function endMergeOfStopped(deps: StopWorkerDeps, sessionId: string): void {
+  const dispatch = deps.oarWorkers?.();
+  if (dispatch !== undefined) endMergeOfStoppedSession(dispatch, sessionId);
+}
+
 export function stopOarWorker(
-  deps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps,
+  deps: StopWorkerDeps,
   sessionRow: WorkerSessionStopRow,
   reason: string,
   options: { timeoutMs?: number } = {},
@@ -71,6 +79,7 @@ export function stopOarWorker(
     .run();
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
+  endMergeOfStopped(deps, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;
@@ -87,7 +96,7 @@ export function stopOarWorker(
 }
 
 function disposeOarWorker(
-  deps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps,
+  deps: StopWorkerDeps,
   sessionRow: WorkerSessionStopRow,
   reason: string,
 ): { delivered: boolean; status: OarSessionStatus } {
@@ -103,6 +112,7 @@ function disposeOarWorker(
     .run();
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
+  endMergeOfStopped(deps, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
   return { delivered, status: 'disposed' };
 }
@@ -117,7 +127,7 @@ const TURN_RUNNING_STATUSES: ReadonlySet<string> = new Set<OarSessionStatus>([
 export const SUPERSEDED_SESSION_REASON = 'A newer run of this task replaced this session';
 
 export function retireSupersededWorkerSessions(
-  deps: Pick<BuildDeps, 'db' | 'hub' | 'convHub'> & OarSessionControlDeps,
+  deps: Pick<BuildDeps, 'db' | 'hub' | 'convHub' | 'oarWorkers'> & OarSessionControlDeps,
 ): string[] {
   const superseded = deps.db
     .select({
@@ -160,7 +170,10 @@ function stoppableWorkerSessionForTodo(
   return linked !== undefined && !isEndedOarSessionStatus(linked.status) ? linked : undefined;
 }
 
-type StopArchiveDeps = Pick<BuildDeps, 'db' | 'hub' | 'convHub' | 'user' | 'commitEffects'> &
+type StopArchiveDeps = Pick<
+  BuildDeps,
+  'db' | 'hub' | 'convHub' | 'user' | 'commitEffects' | 'oarWorkers'
+> &
   OarSessionControlDeps;
 
 function stopLiveOarSession(
