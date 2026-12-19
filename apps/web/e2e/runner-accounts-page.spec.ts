@@ -288,6 +288,7 @@ test('an account signed in on two runners is one row; rename and remove reach bo
     .toEqual([[{ label: '主号' }], [{ label: '主号' }]]);
 
   await shared.getByTestId('account-more').click();
+  await page.getByTestId('account-remove-from').hover();
   await page.getByTestId('account-remove').click();
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
   await expect(confirm).toContainText('omarchy、buildbox 上的 Codex 账号会退出登录，登录目录一并删除。');

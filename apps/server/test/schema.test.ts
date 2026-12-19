@@ -47,6 +47,7 @@ const SCHEMA_TABLES = [
   ...DB_TABLES,
   'tool_result',
   'runner_bootstrap_job',
+  'account_sync',
   'automation_run',
   'memory_fts_meta',
   'oar_session_followup',
