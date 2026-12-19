@@ -3,6 +3,11 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import {
+  evaluateWorkerArtifactCheck,
+  listSessionDeliverables,
+  requestTextOfTodo,
+} from '../worker-artifact-check.js';
+import {
   baseBranchOf,
   type DeliveryFact,
   deliveryFact,
@@ -49,20 +54,26 @@ function headlineWorker(phase: string): string {
   return `Worker 已结束，任务当前状态是 ${phase}，不是 done，不能说完成。`;
 }
 
-function closingInstruction(phase: string, landed: boolean): string {
+function closingInstruction(phase: string, landed: boolean, artifactWarn: boolean): string {
+  const warnPrefix = artifactWarn
+    ? '⚠️ 上方产物自检已检出产物类型不符或误附风险：严禁当作正常完工一笔带过；若错误产物已展示在对话中，请先用自然人话明确提醒用户（实际附了什么、与任务要什么不符、是否已补交或需重出，不要暴露 DEBUGTRACE 或内部编号），并视需要调用 steer_task 补交正确产物。'
+    : '';
   if (phase === 'done' && landed) {
+    if (artifactWarn) {
+      return `${warnPrefix}本次合并/发货已成功完成，说明完产物问题后用 1 句简短确认合并结果（例如：「已合并到 main（d11074f）。」或附上 PR 链接）。`;
+    }
     return '本次合并/发货已成功完成：只用 1 句干脆简短的确认回复用户（例如：「已合并到 main（d11074f）。」或附上 PR 链接），严禁把功能改动摘要再重复写一遍。';
   }
   if (phase === 'waiting_merge') {
-    return '请先替用户把关：若该任务理应有实测凭证或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话），并在结尾用一句自然的短问句主动询问用户接下来如何处理（例如：「需要我现在合并到 main、提个 PR，还是继续调整？」），不要声称已合并或已上线。';
+    return `${warnPrefix}请先替用户把关（核对上方产物自检、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若只是缺实测凭证或遗留临时测试文件（如 summary.json），直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话），并在结尾用一句自然的短问句主动询问用户接下来如何处理（例如：「需要我现在合并到 main、提个 PR，还是继续调整？」），不要声称已合并或已上线。`;
   }
   if (phase === 'done') {
-    return '请先替用户把关：若该任务理应有交付文件或实测凭证（如做幻灯片/表格/文档、改界面、跑代码），但 Worker 空口交差、预览明显有误或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验、修正或清理，暂不向用户报完工，也不要在用户聊天里暴露内部清理细节；确认靠谱后，在当前聊天框用 1–3 句精炼人话向用户汇总结果与关键取舍（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话；交付状态不确定就说不确定，不要声称已合并或已上线）。';
+    return `${warnPrefix}请先替用户把关（核对上方产物自检、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若该任务理应有交付文件或实测凭证（如做幻灯片/表格/文档、改界面、跑代码），但 Worker 空口交差、预览明显有误或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验、修正或清理，暂不向用户报完工，也不要在用户聊天里暴露内部清理细节；确认靠谱后，在当前聊天框用 1–3 句精炼人话向用户汇总结果与关键取舍（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话；交付状态不确定就说不确定，不要声称已合并或已上线）。`;
   }
   if (phase === 'needs_input') {
-    return '该 Worker 在等用户回答或拍板。不要替用户做决定、不要说任务已完成；用 1–2 句人话把它要用户确认的选项或问题原样说清（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名），引导用户拍板或到任务里回答。';
+    return `${warnPrefix}该 Worker 在等用户回答或拍板。不要替用户做决定、不要说任务已完成；用 1–2 句人话把它要用户确认的选项或问题原样说清（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名），引导用户拍板或到任务里回答。`;
   }
-  return `该任务没有完成，当前状态是 ${phase}：照上面的交付事实告诉用户它停在哪、要不要他决定，不要说已完成、已合并或已上线。`;
+  return `${warnPrefix}该任务没有完成，当前状态是 ${phase}：照上面的交付事实告诉用户它停在哪、要不要他决定，不要说已完成、已合并或已上线。`;
 }
 
 function currentDelivery(
@@ -99,8 +110,26 @@ export function renderWakeState(db: Db, content: string): string {
     if (row === undefined) return '（任务记录已不存在）';
     if (kind === 'headline-chief') return headlineChief(row.phase);
     if (kind === 'headline-worker') return headlineWorker(row.phase);
-    const delivery = currentDelivery(db, row, dataOf(raw));
-    if (kind === 'closing') return closingInstruction(row.phase, delivery.landed);
+    const data = dataOf(raw);
+    const delivery = currentDelivery(db, row, data);
+    if (kind === 'closing') {
+      const sessionId = row.latestBuildId ?? data.sessionId ?? null;
+      const deliverables = listSessionDeliverables(db, {
+        teamId: row.teamId,
+        sessionId,
+        todoId: row.id,
+      });
+      const artifactWarn =
+        deliverables.length > 0 &&
+        evaluateWorkerArtifactCheck({
+          title: row.title,
+          requestText: requestTextOfTodo(row),
+          spec: row.spec,
+          deliverables,
+          hasChanges: row.hasChanges,
+        }).status === 'warn';
+      return closingInstruction(row.phase, delivery.landed, artifactWarn);
+    }
     return `${delivery.text}${delivery.suffix}`;
   });
 }

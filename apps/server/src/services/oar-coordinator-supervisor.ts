@@ -113,6 +113,10 @@ import { scanLocalSkills } from './skills.js';
 import { buildCoordinatorShipPromptSection } from './task-ship.js';
 import { upsertTokenUsageWithCost } from './token-usage-cost.js';
 import { formatTopModelsPromptSection } from './top-models.js';
+import {
+  WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
+  WORKER_ARTIFACT_CHECK_HEADER,
+} from './worker-artifact-check.js';
 
 function coordinatorAccountsExhaustedMessage(pool: {
   readonly kind: 'exhausted';
@@ -398,8 +402,12 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
   switch (input.kind) {
     case 'user':
       return input.prompt;
-    case 'worker_completion':
-      return `[worker_completion]\n${input.prompt}\n(If you silently steered the worker and have nothing to report to the user yet, reply with exact \`<noop/>\`.)`;
+    case 'worker_completion': {
+      const checkReminder = input.prompt.includes(WORKER_ARTIFACT_CHECK_HEADER)
+        ? ''
+        : `\n${WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER}`;
+      return `[worker_completion]\n${input.prompt}${checkReminder}\n(If you silently steered the worker and have nothing to report to the user yet, reply with exact \`<noop/>\`.)`;
+    }
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;
     case 'automation_wake':
