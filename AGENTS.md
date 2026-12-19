@@ -9,13 +9,12 @@
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
 | `apps/tauri/` | Tauri 2 desktop shell and native integration only | — |
 | `packages/shared/` | Cross-package types and utilities | — |
-| `workers/` | Small edge workers used by the product | — |
 | `integration/` | Cross-process integration tests | — |
 | `eval/` | Real-model evaluation harnesses, not product runtime | `eval/README.md` |
 | `scripts/` | Local dev and CI helpers | — |
 | `scripts/ops/` | Production deploy, backup, landing machinery | `docs/ops/landing.md` |
 | `ops/` | Host-side production services (app-token mint) | `ops/app-token-mint/README.md` |
-| `deploy/` | Deployment artifacts (Docker Compose VPS stack) | `docs/deploy/self-hosted-vps.md` |
+| `infra/` | Deployment, launchd, and edge worker configs (`compose/`, `launchd/`, `workers/`) | `docs/deploy/self-hosted-vps.md` |
 | `site/` | Public website | — |
 | `docs/` | User, deploy, ops and security documentation | `docs/README.md` |
 
@@ -26,7 +25,7 @@ Cairn is a personal agent desktop environment: one always-on control plane coord
 - Presentation: `apps/web`, `apps/tauri` — rendering, interaction, notifications.
 - Control plane: `apps/server` — Coordinator, tasks, schedules, memory, channels, machine registry, stored state, API and realtime fan-out. It is the only coordination point; runners connect outward to it and never coordinate directly with one another.
 - Execution plane: `apps/daemon` — workspace preparation, runtime processes, git operations, computer/browser tools, upload of results.
-- Shared contracts: `packages/*`, `workers/*`.
+- Shared contracts: `packages/*`, `infra/workers/*`.
 
 Main flow: the owner talks to the Coordinator; the Coordinator answers directly or creates a task; the server dispatches the task to an online runner; the runner prepares an isolated workspace, runs the selected agent runtime, streams progress back and finishes with a result; the server records state and drives review/merge or follow-up work. Production landing uses the explicit preflight, push queue, main guard and production checks; agents do not improvise a separate release path.
 

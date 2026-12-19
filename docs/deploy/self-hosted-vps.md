@@ -11,11 +11,11 @@ Run the single-tenant Cairn server behind Caddy automatic HTTPS on any Linux VPS
 
 ## 1. Configure environment
 
-Clone the repository onto the VPS and create `deploy/compose/.env` from the example file:
+Clone the repository onto the VPS and create `infra/compose/.env` from the example file:
 
 ```sh
 git clone https://github.com/xiechimon/cairn.git ~/cairn
-cd ~/cairn/deploy/compose
+cd ~/cairn/infra/compose
 cp .env.example .env
 ```
 
@@ -31,7 +31,7 @@ Restrict `.env` permissions so other users on the host cannot read the token:
 chmod 600 .env
 ```
 
-Minimal required values in `deploy/compose/.env` (also set `CAIRN_PASSWORD` to an initial browser sign-in password of at least 8 characters):
+Minimal required values in `infra/compose/.env` (also set `CAIRN_PASSWORD` to an initial browser sign-in password of at least 8 characters):
 
 ```sh
 CAIRN_DOMAIN=cairn.example.com
@@ -43,7 +43,7 @@ Keep `CAIRN_TOKEN` in a password manager as well; Docker Compose passes it into 
 
 ## 2. Build and start Cairn + Caddy
 
-From `deploy/compose`:
+From `infra/compose`:
 
 ```sh
 docker compose up -d --build
@@ -60,7 +60,7 @@ Wait until Caddy acquires the certificate and `https://$CAIRN_DOMAIN/app` loads 
 
 ## 3. Sign in from your browser and enroll a Runner
 
-Open `https://<your-domain>/app` in your browser and sign in with the `CAIRN_PASSWORD` you set in `deploy/compose/.env`. If you left `CAIRN_PASSWORD` unset or want to generate a new random sign-in password inside the running container, run:
+Open `https://<your-domain>/app` in your browser and sign in with the `CAIRN_PASSWORD` you set in `infra/compose/.env`. If you left `CAIRN_PASSWORD` unset or want to generate a new random sign-in password inside the running container, run:
 
 ```sh
 docker compose exec cairn cairn password
@@ -89,7 +89,7 @@ The command prints an authorization link and an 8-character approval code (`XXXX
 All server state lives in the named Docker volume `cairn-data` mounted at `/data`:
 
 - **Whole-account portable archive**: export an atomic `.tar.gz` archive anytime from **Settings -> Account -> Data and backups** (`POST /api/server/backup/export`). You can import that same archive on another self-hosted host or Cairn Cloud instance without losing repos or encrypted credentials.
-- **Continuous SQLite WAL replication (optional)**: set `CAIRN_LITESTREAM_BUCKET`, `LITESTREAM_ACCESS_KEY_ID`, and `LITESTREAM_SECRET_ACCESS_KEY` (plus `CAIRN_LITESTREAM_ENDPOINT`, `CAIRN_LITESTREAM_PATH`, and `CAIRN_LITESTREAM_REGION` for R2/Tigris/MinIO) in `deploy/compose/.env` and restart with `docker compose up -d`. The compose template sets `stop_grace_period: 30s` so `SIGTERM` drains HTTP/SSE sockets and flushes the final WAL frame. Because `secretbox.key` sits alongside `server.db` under `/data/server`, also back up `cairn-data` or keep a whole-account export.
+- **Continuous SQLite WAL replication (optional)**: set `CAIRN_LITESTREAM_BUCKET`, `LITESTREAM_ACCESS_KEY_ID`, and `LITESTREAM_SECRET_ACCESS_KEY` (plus `CAIRN_LITESTREAM_ENDPOINT`, `CAIRN_LITESTREAM_PATH`, and `CAIRN_LITESTREAM_REGION` for R2/Tigris/MinIO) in `infra/compose/.env` and restart with `docker compose up -d`. The compose template sets `stop_grace_period: 30s` so `SIGTERM` drains HTTP/SSE sockets and flushes the final WAL frame. Because `secretbox.key` sits alongside `server.db` under `/data/server`, also back up `cairn-data` or keep a whole-account export.
 
 ## 5. Upgrade cleanly
 
@@ -98,7 +98,7 @@ From the repository checkout on the VPS, the `cairn` directory you cloned in ste
 ```sh
 cd ~/cairn
 git pull --ff-only
-cd deploy/compose
+cd infra/compose
 docker compose up -d --build
 docker compose ps
 ```
@@ -113,9 +113,9 @@ Before upgrading, export a whole-account archive (step 4) and take a snapshot of
 
 ## Troubleshooting
 
-- **`cairn` container exits immediately with code 1**: `CAIRN_REQUIRE_TOKEN=1` requires non-empty `CAIRN_TOKEN` in `deploy/compose/.env` (the container never generates a default token on a non-loopback server). Check `docker compose logs cairn`.
+- **`cairn` container exits immediately with code 1**: `CAIRN_REQUIRE_TOKEN=1` requires non-empty `CAIRN_TOKEN` in `infra/compose/.env` (the container never generates a default token on a non-loopback server). Check `docker compose logs cairn`.
 - **HTTPS handshake or ACME challenge fails**: verify DNS resolves `CAIRN_DOMAIN` to the VPS and host/cloud firewall allows inbound TCP `80` and `443`.
-- **Sign-in returns 403 behind your own reverse proxy or a nonstandard port**: the Compose template sets the allowed browser origin to `https://<CAIRN_DOMAIN>`. If your proxy exposes a different origin, keep `CAIRN_DOMAIN` as the hostname Caddy serves and create `deploy/compose/compose.override.yaml` next to `docker-compose.yml`:
+- **Sign-in returns 403 behind your own reverse proxy or a nonstandard port**: the Compose template sets the allowed browser origin to `https://<CAIRN_DOMAIN>`. If your proxy exposes a different origin, keep `CAIRN_DOMAIN` as the hostname Caddy serves and create `infra/compose/compose.override.yaml` next to `docker-compose.yml`:
 
   ```yaml
   services:
@@ -124,6 +124,6 @@ Before upgrading, export a whole-account archive (step 4) and take a snapshot of
         CAIRN_WEB_ORIGIN: https://cairn.example.com:8443
   ```
 
-  Replace the example with the exact origin in your browser (scheme, hostname, and non-default port, without `/app`). If you already use a Compose override file, add the setting to that file instead. Run `docker compose up -d` from `deploy/compose` to recreate Cairn with the new setting.
+  Replace the example with the exact origin in your browser (scheme, hostname, and non-default port, without `/app`). If you already use a Compose override file, add the setting to that file instead. Run `docker compose up -d` from `infra/compose` to recreate Cairn with the new setting.
 
-- **Real-time task logs stall behind custom proxies**: `deploy/compose/Caddyfile` configures `flush_interval -1` for SSE responses. Keep unbuffered streaming enabled if you place another reverse proxy or CDN in front of Caddy.
+- **Real-time task logs stall behind custom proxies**: `infra/compose/Caddyfile` configures `flush_interval -1` for SSE responses. Keep unbuffered streaming enabled if you place another reverse proxy or CDN in front of Caddy.

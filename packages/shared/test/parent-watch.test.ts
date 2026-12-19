@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from 'vitest';
-import { parentPidFromEnv, pidAlive, watchParentProcess } from './parent-watch.js';
+import { parentPidFromEnv, pidAlive, watchParentProcess } from '../src/node/parent-watch.js';
 
 const ENV_KEY = 'CAIRN_PARENT_PID';
 

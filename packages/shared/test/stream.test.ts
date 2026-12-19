@@ -9,7 +9,7 @@ import {
   streamViewCheckpointSchema,
   streamWriteCheckpointRequestSchema,
   streamWsClientMessageSchema,
-} from './stream.js';
+} from '../src/records/stream.js';
 
 describe('OAR stream contracts', () => {
   test('wire contracts cover session creation, checkpoint writes, HTTP routes, and WS client messages', () => {

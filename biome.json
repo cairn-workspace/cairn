@@ -49,9 +49,6 @@
       "integration/package.json",
       "vitest.config.ts",
       "parity/*.mjs",
-      "workers/signal-relay/src/**",
-      "workers/signal-relay/*.ts",
-      "workers/signal-relay/*.mjs",
       "scripts/**",
       "package.json",
       "pnpm-workspace.yaml"

@@ -1,12 +1,17 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  acpConfigPath,
+  createAcpOarClient,
+  createHomeAcpRuntime,
+  removeAcpAgent,
+  upsertAcpAgent,
+} from '@cairn/oar-runtime/acp';
 import type { MachineOarWorkerControlResultBody, StreamAppendRequest } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from '../src/runtime/acp/config.js';
-import { createAcpOarClient, createHomeAcpRuntime } from '../src/runtime/acp/oar-client.js';
 import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
 import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';

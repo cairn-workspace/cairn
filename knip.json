@@ -106,26 +106,6 @@
     "apps/daemon/src/process-tree.ts": [
       "files"
     ],
-    "apps/daemon/src/runtime/acp/adapter.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/acp/catalog.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/acp/config.ts": [
-      "exports",
-      "files"
-    ],
-    "apps/daemon/src/runtime/acp/index.ts": [
-      "exports",
-      "files"
-    ],
-    "apps/daemon/src/runtime/acp/process.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/acp/translate.ts": [
-      "files"
-    ],
     "apps/daemon/src/runtime/oar/worker-adapter.ts": [
       "exports"
     ],
@@ -154,9 +134,6 @@
       "exports"
     ],
     "apps/server/src/lib/github-feedback.ts": [
-      "files"
-    ],
-    "apps/server/src/lib/github-rest.ts": [
       "files"
     ],
     "apps/server/src/lib/github-token.ts": [
@@ -282,9 +259,6 @@
     "apps/server/src/services/memory-files.ts": [
       "exports"
     ],
-    "apps/server/src/services/merge-announcement.ts": [
-      "files"
-    ],
     "apps/server/src/services/model-fallback.ts": [
       "exports"
     ],
@@ -339,9 +313,6 @@
     "apps/server/src/services/todos.ts": [
       "exports"
     ],
-    "apps/server/src/services/tool-images.ts": [
-      "files"
-    ],
     "apps/server/src/services/turn-provenance.ts": [
       "exports"
     ],
@@ -351,14 +322,8 @@
     "apps/web/src/board/artifact/artifact-panel.tsx": [
       "exports"
     ],
-    "apps/web/src/board/reply-delivery.ts": [
-      "files"
-    ],
     "apps/web/src/board/screen-control.ts": [
       "exports"
-    ],
-    "apps/web/src/chief/chief-task-refs.test.ts": [
-      "files"
     ],
     "apps/web/src/components/chat/live-row.tsx": [
       "exports"

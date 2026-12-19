@@ -17,6 +17,7 @@ import {
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
+import { type AcpAgentCatalogEntry, acpPresenceReport } from '@cairn/oar-runtime/acp';
 import {
   type AcpReport,
   type AntigravityReport,
@@ -28,8 +29,6 @@ import {
   type ThinkingLevel,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import type { AcpAgentCatalogEntry } from '../acp/catalog.js';
-import { acpPresenceReport } from '../acp/oar-client.js';
 import {
   type AgySessionlessInventorySnapshot,
   type AuthStatusSummary,

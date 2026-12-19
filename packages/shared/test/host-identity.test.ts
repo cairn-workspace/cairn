@@ -9,7 +9,7 @@ import {
   readHardwareId,
   standardLegacyRunnerHomes,
   usableHardwareId,
-} from './host-identity.js';
+} from '../src/node/host-identity.js';
 
 const IOREG_OUT = `
 +-o IOPlatformExpertDevice  <class IOPlatformExpertDevice>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -121,5 +121,65 @@ test('s82: pruned daemon oar shims and dead shared modules are absent from disk 
       false,
       `${retired} should be removed from knip.json`,
     );
+  }
+});
+
+function collectMisplacedTests(dir, results = []) {
+  if (!existsSync(dir)) return results;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) collectMisplacedTests(full, results);
+    else if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) results.push(full);
+  }
+  return results;
+}
+
+test('no test or spec files live under apps/*/src or packages/*/src', () => {
+  const misplaced = [];
+  for (const group of ['apps', 'packages']) {
+    const groupDir = join(root, group);
+    for (const pkg of readdirSync(groupDir, { withFileTypes: true })) {
+      if (!pkg.isDirectory()) continue;
+      for (const found of collectMisplacedTests(join(groupDir, pkg.name, 'src'))) {
+        misplaced.push(found.slice(root.length + 1));
+      }
+    }
+  }
+  assert.deepEqual(misplaced, []);
+});
+
+test('scheme C wave 1 removes dead shims, stale biome rules, and consolidates infra roots', () => {
+  const knip = readJson('knip.json');
+  for (const removed of [
+    'apps/daemon/src/runtime/acp/adapter.ts',
+    'apps/daemon/src/runtime/acp/catalog.ts',
+    'apps/daemon/src/runtime/acp/config.ts',
+    'apps/daemon/src/runtime/acp/index.ts',
+    'apps/daemon/src/runtime/acp/oar-client.ts',
+    'apps/daemon/src/runtime/acp/process.ts',
+    'apps/daemon/src/runtime/acp/translate.ts',
+    'apps/server/src/lib/github-rest.ts',
+    'apps/server/src/services/tool-images.ts',
+    'apps/server/src/services/merge-announcement.ts',
+    'apps/web/src/board/reply-delivery.ts',
+    'apps/web/src/chief/chief-task-refs.test.ts',
+    'scripts/fixtures/fixtures/fake-tray-helper.mjs',
+  ]) {
+    assert.equal(existsSync(join(root, removed)), false, `${removed} should be deleted`);
+    assert.equal(
+      removed in knip.ignoreIssues,
+      false,
+      `${removed} should be removed from knip.json`,
+    );
+  }
+
+  const biome = readFileSync(join(root, 'biome.json'), 'utf8');
+  assert.doesNotMatch(biome, /workers\/signal-relay/);
+
+  for (const oldRoot of ['deploy', 'workers', 'apps/daemon/launchd']) {
+    assert.equal(existsSync(join(root, oldRoot)), false, `${oldRoot} should be consolidated`);
+  }
+  for (const newRoot of ['infra/compose', 'infra/workers/feedback-relay', 'infra/launchd']) {
+    assert.equal(existsSync(join(root, newRoot)), true, `${newRoot} should exist`);
   }
 });

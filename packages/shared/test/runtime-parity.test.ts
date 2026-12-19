@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { MODEL_SOURCE_RUNTIMES } from './records/model-source.js';
-import { PROVIDER_PRESET_IDS } from './records/provider.js';
-import { PROVIDER_PRESET_GROUP, SUBSCRIPTION_PRESET_IDS } from './records/provider-presets.js';
+import { MODEL_SOURCE_RUNTIMES } from '../src/records/model-source.js';
+import { PROVIDER_PRESET_IDS } from '../src/records/provider.js';
+import { PROVIDER_PRESET_GROUP, SUBSCRIPTION_PRESET_IDS } from '../src/records/provider-presets.js';
 import {
   missingPresetGroups,
   PARITY_STATES,
@@ -11,7 +11,7 @@ import {
   REQUIRED_PARITY_IDS,
   RUNTIME_PARITY,
   RUNTIME_PARITY_COLUMNS,
-} from './runtime-parity.js';
+} from '../src/runtime-parity.js';
 
 describe('runtime parity table', () => {
   test('every runtime and subscription preset declares every column', () => {
