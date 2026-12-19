@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 const listeners = new Set<() => void>();
 let openNow = false;
@@ -20,4 +20,12 @@ export function useDrawerOpen(): boolean {
     () => openNow,
     () => false,
   );
+}
+
+export function useNarrowDrawerOpen(narrow: boolean): boolean {
+  const open = useDrawerOpen();
+  useEffect(() => {
+    if (!narrow && open) setDrawerOpen(false);
+  }, [narrow, open]);
+  return open && narrow;
 }

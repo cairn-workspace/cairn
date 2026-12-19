@@ -45,7 +45,7 @@ const SearchPanel = retryableLazy(
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
-import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
+import { setDrawerOpen, useNarrowDrawerOpen } from './narrow-drawer.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import {
   BoardSidebar,
@@ -186,7 +186,7 @@ export const AppSidebar = memo(function AppSidebar({
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
   const narrow = useNarrow();
-  const drawerOpen = useDrawerOpen() && narrow;
+  const drawerOpen = useNarrowDrawerOpen(narrow);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   useDrawerSwipeClose(drawerOpen);
