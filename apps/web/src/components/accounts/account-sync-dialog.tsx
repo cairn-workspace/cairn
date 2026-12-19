@@ -321,11 +321,13 @@ function PickList({
 
 function AuthorizeStep({
   url,
+  vendor,
   code,
   onCode,
   onSubmit,
 }: {
   url: string;
+  vendor: AccountVendor;
   code: string;
   onCode: (code: string) => void;
   onSubmit: () => void;
@@ -334,7 +336,7 @@ function AuthorizeStep({
   return (
     <div data-testid="account-sync-authorize" className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-ui text-foreground">{t('在这台设备上打开这个页面并授权。')}</p>
-      <UrlBox url={url} />
+      <UrlBox url={url} vendor={vendor} />
       <p className="m-0 text-ui text-foreground">{t('授权后页面会显示一段代码，粘贴到这里。')}</p>
       <Input
         data-testid="account-sync-code"
@@ -591,7 +593,13 @@ export function AccountSyncDialog({
           {t('继续')}
         </Button>
       </>,
-      <AuthorizeStep url={url} code={code} onCode={setCode} onSubmit={submit} />,
+      <AuthorizeStep
+        url={url}
+        vendor={sync.vendor}
+        code={code}
+        onCode={setCode}
+        onSubmit={submit}
+      />,
     );
   }
 

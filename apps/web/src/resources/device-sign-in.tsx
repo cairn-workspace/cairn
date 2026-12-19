@@ -5,6 +5,7 @@ import { FormActions } from '../components/form-layout.js';
 import { SignInView, useCodeCopy } from '../components/sign-in-view.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { openExternalUrl } from '../lib/open-external.js';
 
 export type DeviceSignInKind = 'codex' | 'xai';
 
@@ -166,7 +167,7 @@ export function useDeviceSignIn({
                 onClick: () => {
                   if (device === null) return;
                   clipboard.copy(false);
-                  window.open(device.verificationUri, '_blank', 'noopener,noreferrer');
+                  openExternalUrl(device.verificationUri);
                 },
               }
         }

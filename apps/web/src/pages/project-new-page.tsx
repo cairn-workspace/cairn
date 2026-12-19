@@ -52,6 +52,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { safeExternalHref } from '../lib/open-external.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { deriveGithubConnectionState } from '../resources/github-repo-picker-state.js';
 import { DirBrowser } from './dir-browser.js';
@@ -501,7 +502,7 @@ export function ProjectNewPage() {
                                   {t('只显示已授权给 Cairn 的仓库')}
                                   {' · '}
                                   <a
-                                    href={grantReposUrl}
+                                    href={safeExternalHref(grantReposUrl)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-foreground underline underline-offset-2"

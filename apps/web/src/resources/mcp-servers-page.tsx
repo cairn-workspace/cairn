@@ -33,6 +33,7 @@ import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { openExternalUrl } from '../lib/open-external.js';
 import { PageShell } from '../pages/shell.js';
 import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
 import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
@@ -367,7 +368,7 @@ export function McpServersPage() {
       {
         onSuccess: (result) => {
           if (result.status === 'redirect') {
-            window.open(result.authorizationUrl, '_blank', 'noopener,noreferrer');
+            openExternalUrl(result.authorizationUrl);
           } else {
             toast.success(t('已接入 {name}', { name: item.name }));
           }

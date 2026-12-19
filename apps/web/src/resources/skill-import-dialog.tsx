@@ -24,6 +24,7 @@ import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { safeExternalHref } from '../lib/open-external.js';
 import { GithubConnectionDeviceDialog } from '../pages/github-connection-device-dialog.js';
 import { deriveGithubConnectionState } from './github-repo-picker-state.js';
 
@@ -563,7 +564,7 @@ export function SkillImportDialog({
                               {t('只显示已授权给 Cairn 的仓库')}
                               {' · '}
                               <a
-                                href={grantReposUrl}
+                                href={safeExternalHref(grantReposUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-foreground underline underline-offset-2"

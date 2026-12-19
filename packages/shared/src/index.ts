@@ -36,6 +36,7 @@ export * from './desktop-local-credentials.js';
 export * from './desktop-shell.js';
 export * from './devin-local.js';
 export * from './devin-subscription.js';
+export * from './external-url.js';
 export * from './genai-conventions.js';
 export * from './git-ops.js';
 export * from './harness-desired-state.js';

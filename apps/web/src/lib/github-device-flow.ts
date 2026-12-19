@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import type { TFunc } from '../i18n/translate.js';
+import { openExternalUrl } from './open-external.js';
 
 export type GithubDeviceEndReason = 'expired' | 'denied' | 'failed' | 'conflict' | 'start';
 
 export function openGithubWindow(url: string): void {
-  window.open(url, '_blank', 'noopener,noreferrer');
+  openExternalUrl(url);
 }
 
 export function githubDeviceEndedCopy(

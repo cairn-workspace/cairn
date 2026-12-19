@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from './external-url.js';
 import { epochMs, recordId } from './records/common.js';
 
 export const REMOTE_DESCRIPTOR_VERSION = 1;
@@ -146,7 +147,7 @@ export type TailscaleAccessState = z.infer<typeof tailscaleAccessStateSchema>;
 export const tailscaleAccessSchema = z.object({
   state: tailscaleAccessStateSchema,
   url: z.string().url().nullable(),
-  consentUrl: z.string().url().nullable(),
+  consentUrl: httpsUrlSchema.nullable(),
 });
 export type TailscaleAccess = z.infer<typeof tailscaleAccessSchema>;
 
@@ -217,7 +218,7 @@ export const runnerBootstrapJobSchema = z.object({
   step: runnerBootstrapStepSchema,
   errorKind: runnerBootstrapErrorKindSchema.nullable(),
   message: z.string().max(500).nullable(),
-  consentUrl: z.string().url().nullable(),
+  consentUrl: httpsUrlSchema.nullable(),
   installPath: z.string().max(512).nullable(),
   version: z.string().max(64).nullable(),
   service: z.string().max(32).nullable(),

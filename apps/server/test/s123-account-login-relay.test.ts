@@ -149,14 +149,14 @@ describe('s123 unified account login relay', () => {
             loginId,
             vendor: 'claude',
             state: 'open-url',
-            url: 'https://example.test/authorize?code_challenge=abc',
+            url: 'https://claude.ai/oauth/authorize?code_challenge=abc',
             userCode: 'ABCD-1234',
           });
           await post({
             loginId,
             vendor: 'claude',
             state: 'enter-code',
-            url: 'https://example.test/authorize?code_challenge=abc',
+            url: 'https://claude.ai/oauth/authorize?code_challenge=abc',
             userCode: 'ABCD-1234',
           });
         })();
@@ -198,7 +198,7 @@ describe('s123 unified account login relay', () => {
       vendor: 'claude',
       loginId,
       state: 'enter-code',
-      url: 'https://example.test/authorize?code_challenge=abc',
+      url: 'https://claude.ai/oauth/authorize?code_challenge=abc',
       userCode: 'ABCD-1234',
     });
 
@@ -236,6 +236,41 @@ describe('s123 unified account login relay', () => {
     ]);
 
     expect(logs.join('\n')).not.toContain(pastedCode);
+  });
+
+  test('a runner cannot hand the owner a non-https or off-vendor sign-in URL', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const vpsId = insertMachine(s, { name: 'tw-dev' });
+    const posted: Response[] = [];
+    const runner = attachRunnerStream(s, vpsId, (ev, post) => {
+      if (ev.type !== 'machine.account.login.start') return;
+      const loginId = ev.loginId as string;
+      void (async () => {
+        for (const url of [
+          'javascript:alert(document.cookie)',
+          'data:text/html,<script>alert(1)</script>',
+          'https://claude.ai.evil.example/oauth/authorize',
+        ]) {
+          posted.push(await post({ loginId, vendor: 'claude', state: 'open-url', url }));
+        }
+      })();
+    });
+    disposables.push(runner.release);
+
+    const startRes = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${vpsId}/accounts/claude/login`,
+      { method: 'POST', headers: ownerHeaders(), body: JSON.stringify({}) },
+    );
+    const { loginId } = (await startRes.json()) as { loginId: string };
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(posted.map((r) => r.status)).toEqual([400, 400, 400]);
+    const got = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${vpsId}/accounts/logins/${loginId}`,
+      { headers: ownerHeaders() },
+    );
+    expect(((await got.json()) as { url?: string }).url).toBeUndefined();
   });
 
   test('cancel relays to runner and transitions state to cancelled', async () => {

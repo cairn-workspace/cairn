@@ -22,6 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
+import { safeExternalHref } from '../lib/open-external.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import { shipOarSession } from '../oar/api.js';
 import { shipDetailLine, type TaskShipView } from './task-ship.js';
@@ -514,7 +515,7 @@ export function TaskChangesPanel({ sessionId, view, diffFixture, onClose }: Task
               </p>
             ) : null}
             <a
-              href={view.prUrl}
+              href={safeExternalHref(view.prUrl)}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-medium text-(--chat-link) hover:underline"

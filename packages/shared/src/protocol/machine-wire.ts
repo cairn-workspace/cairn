@@ -4,6 +4,7 @@ import { agentTodoReportSchema } from '../agent-todo.js';
 import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
+import { addVendorLoginUrlIssue, vendorLoginUrlSchema } from '../external-url.js';
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
@@ -854,15 +855,17 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 
-export const machineAccountLoginEventBodySchema = z.object({
-  loginId: z.string().min(1).max(64),
-  vendor: accountVendorSchema,
-  state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
-  url: z.string().min(1).max(4096).optional(),
-  userCode: z.string().min(1).max(256).optional(),
-  accountId: z.string().min(1).max(64).optional(),
-  error: z.string().max(1000).optional(),
-});
+export const machineAccountLoginEventBodySchema = z
+  .object({
+    loginId: z.string().min(1).max(64),
+    vendor: accountVendorSchema,
+    state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
+    url: z.string().min(1).max(4096).optional(),
+    userCode: z.string().min(1).max(256).optional(),
+    accountId: z.string().min(1).max(64).optional(),
+    error: z.string().max(1000).optional(),
+  })
+  .superRefine(addVendorLoginUrlIssue);
 export type MachineAccountLoginEventBody = z.infer<typeof machineAccountLoginEventBodySchema>;
 
 export const startAccountLoginBodySchema = z.object({
@@ -880,7 +883,7 @@ export const machineAntigravityLoginEventBodySchema = z.discriminatedUnion('stat
   z.object({
     loginId: antigravityLoginIdSchema,
     status: z.literal('awaiting_code'),
-    authUrl: z.string().min(1).max(4096),
+    authUrl: vendorLoginUrlSchema('antigravity'),
   }),
   z.object({
     loginId: antigravityLoginIdSchema,
@@ -916,7 +919,7 @@ export const antigravityMachineLoginStartResponseSchema = z.discriminatedUnion('
   z.object({
     loginId: antigravityLoginIdSchema,
     status: z.literal('awaiting_code'),
-    authUrl: z.string().min(1).max(4096),
+    authUrl: vendorLoginUrlSchema('antigravity'),
   }),
   z.object({
     loginId: antigravityLoginIdSchema,

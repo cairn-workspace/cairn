@@ -34,6 +34,7 @@ import {
 } from '../components/ui/select.js';
 import { toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
+import { openExternalUrl } from '../lib/open-external.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
 
@@ -1695,7 +1696,7 @@ export function McpSignInDialog({
                 data-testid="mcp-relay-open"
                 onClick={() => {
                   onLeave();
-                  window.open(signIn.authorizationUrl, '_blank', 'noopener,noreferrer');
+                  openExternalUrl(signIn.authorizationUrl);
                 }}
               >
                 {t('前往登录')}

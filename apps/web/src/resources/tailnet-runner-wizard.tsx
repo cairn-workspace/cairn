@@ -22,6 +22,7 @@ import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { safeExternalHref } from '../lib/open-external.js';
 
 const ACTIVE_STATUSES = new Set(['installing', 'enrolling', 'starting']);
 const ROW_CLS =
@@ -428,7 +429,9 @@ function BootstrapProgress({
                   <Button
                     variant="secondary"
                     size="sm"
-                    render={<a href={job.consentUrl} target="_blank" rel="noreferrer" />}
+                    render={
+                      <a href={safeExternalHref(job.consentUrl)} target="_blank" rel="noreferrer" />
+                    }
                   >
                     <ExternalLink aria-hidden className="size-4" strokeWidth={1.75} />
                     {t('打开确认页')}

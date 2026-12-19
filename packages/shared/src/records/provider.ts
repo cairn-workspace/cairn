@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 import { epochMs, recordId } from './common.js';
 
 export const providerApiSchema = z.enum([
@@ -257,14 +258,14 @@ export const OAUTH_FAMILIES: readonly OAuthFamily[] = [
 ];
 
 export const oauthAuthorizeResponseSchema = z.object({
-  authorizationUrl: z.string(),
+  authorizationUrl: httpsUrlSchema,
 });
 export type OAuthAuthorizeResponse = z.infer<typeof oauthAuthorizeResponseSchema>;
 
 export const xaiDeviceStartResponseSchema = z.object({
   state: z.string(),
   userCode: z.string(),
-  verificationUri: z.string().url(),
+  verificationUri: httpsUrlSchema,
   intervalSeconds: z.number().positive(),
   expiresInSeconds: z.number().positive(),
 });

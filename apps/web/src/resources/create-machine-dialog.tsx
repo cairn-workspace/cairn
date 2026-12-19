@@ -20,6 +20,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
+import { safeExternalHref } from '../lib/open-external.js';
 import { hostAddresses } from '../lib/pairing-origin.js';
 import { deduplicateLanHosts, useLanDiscovery } from './lan-discovery.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
@@ -227,7 +228,7 @@ function TailscaleStatus({
           {access.consentUrl !== null && (
             <a
               className={INLINE_ACTION_CLS}
-              href={access.consentUrl}
+              href={safeExternalHref(access.consentUrl)}
               target="_blank"
               rel="noreferrer"
             >

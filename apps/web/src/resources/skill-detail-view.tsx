@@ -38,6 +38,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { safeExternalHref } from '../lib/open-external.js';
 import { EmbeddedShell } from '../pages/shell.js';
 import { GithubMark } from './mcp-connector-icon.js';
 import { FORM_TEXTAREA_CLS } from './parts.js';
@@ -84,7 +85,7 @@ function SkillSourceLine({ source }: { source: SkillSourceStatus }) {
     <span className={cls}>{parts}</span>
   ) : (
     <a
-      href={source.url}
+      href={safeExternalHref(source.url)}
       target="_blank"
       rel="noreferrer"
       translate="no"

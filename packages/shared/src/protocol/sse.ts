@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentTodoSchema } from '../agent-todo.js';
+import { addVendorLoginUrlIssue } from '../external-url.js';
 import { buildRecordSchema } from '../records/build.js';
 import { recordId } from '../records/common.js';
 import { accountVendorSchema } from '../records/machine-capabilities.js';
@@ -174,7 +175,7 @@ export const accountLoginStateSchema = z.enum([
 ]);
 export type AccountLoginState = z.infer<typeof accountLoginStateSchema>;
 
-export const accountLoginPayloadSchema = z.object({
+const accountLoginPayloadShape = z.object({
   machineId: recordId,
   vendor: accountVendorSchema,
   loginId: z.string().min(1).max(64),
@@ -184,11 +185,13 @@ export const accountLoginPayloadSchema = z.object({
   accountId: z.string().min(1).max(64).optional(),
   error: z.string().max(1000).optional(),
 });
+export const accountLoginPayloadSchema =
+  accountLoginPayloadShape.superRefine(addVendorLoginUrlIssue);
 export type AccountLoginPayload = z.infer<typeof accountLoginPayloadSchema>;
 
-export const accountLoginEventSchema = accountLoginPayloadSchema.extend({
-  type: z.literal('account_login'),
-});
+export const accountLoginEventSchema = accountLoginPayloadShape
+  .extend({ type: z.literal('account_login') })
+  .superRefine(addVendorLoginUrlIssue);
 export type AccountLoginEvent = z.infer<typeof accountLoginEventSchema>;
 
 export const accountSwitchEventSchema = z.object({

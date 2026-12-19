@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 
 export const githubRepoSummarySchema = z.object({
   id: z.number(),
@@ -32,7 +33,7 @@ export type GithubConnectionStatus = z.infer<typeof githubConnectionStatusSchema
 export const githubConnectionDeviceStartSchema = z.object({
   attemptId: z.string(),
   userCode: z.string(),
-  verificationUri: z.string(),
+  verificationUri: httpsUrlSchema,
   intervalSeconds: z.number().int().positive(),
   expiresInSeconds: z.number().int().positive(),
 });

@@ -1,13 +1,16 @@
+import type { AccountVendor } from '@cairn/shared';
 import { Copy, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { copyTextWithFeedback } from '../../lib/clipboard.js';
+import { openExternalUrl, safeExternalHref } from '../../lib/open-external.js';
 import { Button } from '../ui/button.js';
 import { toastError } from '../ui/toaster.js';
 
-export function UrlBox({ url }: { url: string }) {
+export function UrlBox({ url, vendor }: { url: string; vendor: AccountVendor }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  if (safeExternalHref(url, vendor) === undefined) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-(--radius-control) bg-muted py-1.5 pr-1.5 pl-3">
       <code
@@ -40,7 +43,7 @@ export function UrlBox({ url }: { url: string }) {
           size="sm"
           data-testid="account-login-open"
           className="pointer-coarse:h-11"
-          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+          onClick={() => openExternalUrl(url, vendor)}
         >
           <ExternalLink aria-hidden data-icon="inline-start" />
           {t('打开')}

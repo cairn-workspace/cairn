@@ -9,6 +9,7 @@ import { DIALOG_BUTTON, DialogShell } from '../../components/ui/dialog-shell.js'
 import { Input } from '../../components/ui/input.js';
 import { toast } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
+import { openExternalUrl } from '../../lib/open-external.js';
 
 export interface ComposioTargetApp {
   slug: string;
@@ -68,7 +69,7 @@ export function ComposioKeyDialog({
         });
         onConnected?.(result);
         if (result.status === 'redirect') {
-          window.open(result.authorizationUrl, '_blank', 'noopener,noreferrer');
+          openExternalUrl(result.authorizationUrl);
         } else {
           toast.success(t('已接入 {name}', { name: targetApp.name }));
         }

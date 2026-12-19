@@ -471,7 +471,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
           <p className="m-0 text-ui text-foreground">
             {t('在这台设备上打开这个页面并登录。账号保存在 {host} 上。', { host: hostName })}
           </p>
-          {login?.url !== undefined && <UrlBox url={login.url} />}
+          {login?.url !== undefined && <UrlBox url={login.url} vendor={vendor} />}
           {login?.userCode !== undefined && (
             <div className="flex min-w-0 flex-col gap-1.5">
               <p className="m-0 text-ui text-foreground">{t('在那个页面输入这个代码：')}</p>
@@ -485,7 +485,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
     case 'enter-code':
       body = (
         <div className="flex min-w-0 flex-col gap-3">
-          {login?.url !== undefined && <UrlBox url={login.url} />}
+          {login?.url !== undefined && <UrlBox url={login.url} vendor={vendor} />}
           <p className="m-0 text-ui text-foreground">
             {t('登录后页面会显示一段代码，粘贴到这里。')}
           </p>
