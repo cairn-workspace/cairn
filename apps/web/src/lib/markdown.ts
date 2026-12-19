@@ -58,6 +58,7 @@ export interface ChatBubbleGroup {
 const BARE_URL_START = /^(?:(?:ftp|https?):\/\/|www\.)/;
 const NON_URL_CHAR = /[^\p{L}\p{N}\p{M}\x21-\x7e]/u;
 const ASCII_THEN_NON_ASCII = /[A-Za-z0-9]\P{ASCII}/u;
+const STARTS_WITH_NON_ASCII = /^\P{ASCII}/u;
 
 function bareUrlEnd(src: string): number | null {
   const start = BARE_URL_START.exec(src)?.[0].length;
@@ -65,9 +66,19 @@ function bareUrlEnd(src: string): number | null {
   const rest = src.slice(start);
   const stop = rest.search(NON_URL_CHAR);
   const end = stop === -1 ? rest.length : stop;
-  const hostEnd = rest.slice(0, end).search(/[/?#]/);
-  const mixedHost = ASCII_THEN_NON_ASCII.exec(rest.slice(0, hostEnd === -1 ? end : hostEnd));
-  return start + (mixedHost === null ? end : mixedHost.index + 1);
+  const candidate = rest.slice(0, end);
+  let limit = end;
+  const mixed = ASCII_THEN_NON_ASCII.exec(candidate);
+  if (mixed !== null) limit = Math.min(limit, mixed.index + 1);
+  const hostEnd = candidate.search(/[/?#]/);
+  if (
+    hostEnd !== -1 &&
+    candidate[hostEnd] === '/' &&
+    STARTS_WITH_NON_ASCII.test(candidate.slice(hostEnd + 1))
+  ) {
+    limit = Math.min(limit, hostEnd + 1);
+  }
+  return start + limit;
 }
 
 const cjkBoundedUrls: MarkedExtension = {
