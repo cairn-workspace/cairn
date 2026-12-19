@@ -204,7 +204,6 @@ describe('oar follow-up resume lifecycle', () => {
     'disposed',
     'parked_offline',
     'rate_limited',
-    'aborted',
     'interrupted',
   ] as const)(
     'resumes settled state %s on the task own runner & workspace and wakes Coordinator with follow-up result',
@@ -221,7 +220,7 @@ describe('oar follow-up resume lifecycle', () => {
       const { todoId } = seedProjectTodo(s, sessionId, machineId, settledStatus);
       s.db
         .update(sessionTable)
-        .set({ status: settledStatus as never, runEpoch: 1, closedAt: Date.now() })
+        .set({ status: settledStatus, runEpoch: 1, closedAt: Date.now() })
         .where(eq(sessionTable.id, sessionId))
         .run();
 

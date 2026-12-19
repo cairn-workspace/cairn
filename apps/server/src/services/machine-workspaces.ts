@@ -20,12 +20,7 @@ function isSettledTodoPhase(phase: string): boolean {
   return phase === 'done' || phase === 'stopped' || phase === 'closed';
 }
 
-const TERMINAL_OAR_SESSION_STATUSES = new Set<string>([
-  'completed',
-  'failed',
-  'aborted',
-  'disposed',
-]);
+const TERMINAL_OAR_SESSION_STATUSES = new Set<string>(['completed', 'failed', 'disposed']);
 
 export interface ReclaimableWorkspacesInput {
   machineId: string;

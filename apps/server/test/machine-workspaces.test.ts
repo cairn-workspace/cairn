@@ -1,3 +1,4 @@
+import type { OarSessionStatus } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine, project, session, todo } from '../src/db/schema.js';
@@ -70,7 +71,7 @@ function seedTodo(
 
 function seedWorker(
   s: TestServer,
-  input: { id: string; machineId: string; status: string; runEpoch?: number },
+  input: { id: string; machineId: string; status: OarSessionStatus; runEpoch?: number },
 ): void {
   const now = Date.now();
   s.db
@@ -81,7 +82,7 @@ function seedWorker(
       kind: 'worker',
       runtime: 'pi',
       machineId: input.machineId,
-      status: input.status as never,
+      status: input.status,
       runEpoch: input.runEpoch ?? 1,
       nextGlobalSeq: 1,
       epochCursors: {},
@@ -180,7 +181,7 @@ describe('listReclaimableMachineWorkspaces', () => {
     seedWorker(s, { id: 's-m1-done', machineId: 'm1', status: 'completed' });
     seedWorker(s, { id: 's-m2-done', machineId: 'm2', status: 'completed' });
     seedWorker(s, { id: 's-unlinked-active', machineId: 'm1', status: 'active' });
-    seedWorker(s, { id: 's-unlinked-queued', machineId: 'm1', status: 'queued' });
+    seedWorker(s, { id: 's-unlinked-queued', machineId: 'm1', status: 'opening' });
 
     expect(
       listReclaimableMachineWorkspaces(s.db, {
