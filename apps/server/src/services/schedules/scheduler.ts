@@ -1,5 +1,6 @@
 import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
 import {
   build,
   chief,
@@ -90,6 +91,62 @@ import {
 } from './schedules.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
+
+function scheduleArmedWhere(id: string, expectedNextRunAt: number | null) {
+  return and(
+    eq(schedule.id, id),
+    eq(schedule.enabled, true),
+    expectedNextRunAt === null
+      ? isNull(schedule.nextRunAt)
+      : eq(schedule.nextRunAt, expectedNextRunAt),
+  );
+}
+
+function isScheduleStillArmed(db: Db, id: string, expectedNextRunAt: number | null): boolean {
+  return (
+    db
+      .select({ id: schedule.id })
+      .from(schedule)
+      .where(scheduleArmedWhere(id, expectedNextRunAt))
+      .get() !== undefined
+  );
+}
+
+function recordDispatchedScheduleRun(
+  db: Db,
+  rowId: string,
+  expectedNextRunAt: number | null,
+  values: {
+    readonly lastRunAt: number;
+    readonly lastRunStepId: string;
+    readonly nextRunAt: number | null;
+  },
+): void {
+  const updated = db
+    .update(schedule)
+    .set({
+      lastRunAt: values.lastRunAt,
+      lastRunStatus: 'started',
+      lastRunError: null,
+      retryNotBefore: null,
+      lastRunStepId: values.lastRunStepId,
+      nextRunAt: values.nextRunAt,
+    })
+    .where(scheduleArmedWhere(rowId, expectedNextRunAt))
+    .run();
+  if (updated.changes === 0) {
+    db.update(schedule)
+      .set({
+        lastRunAt: values.lastRunAt,
+        lastRunStatus: 'started',
+        lastRunError: null,
+        retryNotBefore: null,
+        lastRunStepId: values.lastRunStepId,
+      })
+      .where(eq(schedule.id, rowId))
+      .run();
+  }
+}
 
 export function applyMisfireCoalescing(
   deps: ScheduleDeps,
@@ -278,7 +335,7 @@ export function createScheduler(
         deps.db
           .update(schedule)
           .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
-          .where(eq(schedule.id, row.id))
+          .where(scheduleArmedWhere(row.id, row.nextRunAt))
           .run();
       }
       if (admission.infrastructureError !== undefined) {
@@ -312,6 +369,16 @@ export function createScheduler(
           now,
         );
       }
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    if (!isScheduleStillArmed(deps.db, row.id, row.nextRunAt)) {
+      markAutomationRunWakeFailed(
+        deps.db,
+        admission.run.id,
+        'schedule paused or updated before dispatch',
+        now,
+      );
       notifyScheduleClock(deps.db);
       return;
     }
@@ -410,18 +477,11 @@ export function createScheduler(
         }),
       );
       if (!sent) throw new HttpError(409, 'Runner is offline.');
-      deps.db
-        .update(schedule)
-        .set({
-          lastRunAt: now,
-          lastRunStatus: 'started',
-          lastRunError: null,
-          retryNotBefore: null,
-          lastRunStepId: worker.id,
-          nextRunAt: wake.next,
-        })
-        .where(eq(schedule.id, row.id))
-        .run();
+      recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
+        lastRunAt: now,
+        lastRunStepId: worker.id,
+        nextRunAt: wake.next,
+      });
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
       const targetMachineId = todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
@@ -445,18 +505,11 @@ export function createScheduler(
           })
           .where(eq(todo.id, todoRow.id))
           .run();
-        deps.db
-          .update(schedule)
-          .set({
-            lastRunAt: now,
-            lastRunStatus: 'started',
-            lastRunError: null,
-            retryNotBefore: null,
-            lastRunStepId: dispatched.workerSessionId,
-            nextRunAt: wake.next,
-          })
-          .where(eq(schedule.id, row.id))
-          .run();
+        recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
+          lastRunAt: now,
+          lastRunStepId: dispatched.workerSessionId,
+          nextRunAt: wake.next,
+        });
         if (freshAtConfirm && buildId !== null) {
           deps.db
             .update(build)
@@ -484,7 +537,7 @@ export function createScheduler(
       deps.db
         .update(schedule)
         .set({ enabled: false, nextRunAt: null })
-        .where(eq(schedule.id, row.id))
+        .where(scheduleArmedWhere(row.id, wake.next))
         .run();
     }
     notifyScheduleClock(deps.db);
