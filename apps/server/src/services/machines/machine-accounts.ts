@@ -10,7 +10,7 @@ import {
   parseStoredCapabilities,
   runnerProtocolOf,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -325,16 +325,18 @@ export async function moveMachineVendorSessions(
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
     const committed = ctx.db.transaction(
       () => {
-        ctx.db
+        const claimed = ctx.db
           .update(session)
-          .set({
-            status: 'opening',
-            runEpoch: nextEpoch,
-            closedAt: null,
-            updatedAt: nowMs(),
-          })
-          .where(eq(session.id, s.id))
+          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
+          .where(
+            and(
+              eq(session.id, s.id),
+              eq(session.runEpoch, s.runEpoch),
+              notInArray(session.status, ['disposed', 'stopping']),
+            ),
+          )
           .run();
+        if (claimed.changes !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
           sessionId: s.id,
           fromEpoch: s.runEpoch,
@@ -358,6 +360,10 @@ export async function moveMachineVendorSessions(
       },
       { behavior: 'immediate' },
     );
+    if (committed === null) {
+      skipped.push(sessionId);
+      continue;
+    }
     emitFollowupEpochRestartUserEcho(dispatchDeps, {
       sessionId: s.id,
       runEpoch: s.runEpoch,
@@ -480,16 +486,18 @@ export async function switchOarSessionAccount(
   const runner = runnerRef(ctx.db, row.machineId);
   const committed = ctx.db.transaction(
     () => {
-      ctx.db
+      const claimed = ctx.db
         .update(session)
-        .set({
-          status: 'opening',
-          runEpoch: nextEpoch,
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(eq(session.id, row.id))
+        .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
+        .where(
+          and(
+            eq(session.id, row.id),
+            eq(session.runEpoch, row.runEpoch),
+            notInArray(session.status, ['disposed', 'stopping']),
+          ),
+        )
         .run();
+      if (claimed.changes !== 1) return null;
       const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,
@@ -511,6 +519,8 @@ export async function switchOarSessionAccount(
     },
     { behavior: 'immediate' },
   );
+  if (committed === null)
+    throw new HttpError(409, 'OAR session state changed concurrently; account switch aborted.');
   emitFollowupEpochRestartUserEcho(dispatchDeps, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
