@@ -1,7 +1,10 @@
 const DEFAULT_COALESCE_WINDOW_MS = 200;
+const DEFAULT_MAX_IN_FLIGHT_MS = 30_000;
 
 interface ProbeEntry {
+  generation: number;
   inFlight?: Promise<unknown>;
+  inFlightStartedAtMs?: number;
   result?: unknown;
   resolvedAtMs?: number;
 }
@@ -12,6 +15,7 @@ export interface SingleFlightProbeOptions {
   readonly scopeKey?: string;
   readonly forceRefresh?: boolean;
   readonly coalesceWindowMs?: number;
+  readonly maxInFlightMs?: number;
 }
 
 export function singleFlightRuntimeProbe<T>(
@@ -28,13 +32,28 @@ export function singleFlightRuntimeProbe<T>(
   }
   let entry = map.get(key);
   if (!entry) {
-    entry = {};
+    entry = { generation: 0 };
     map.set(key, entry);
   }
 
+  const nowMs = Date.now();
+  const maxInFlightMs = options.maxInFlightMs ?? DEFAULT_MAX_IN_FLIGHT_MS;
+  const inFlightTimedOut =
+    entry.inFlight !== undefined &&
+    entry.inFlightStartedAtMs !== undefined &&
+    maxInFlightMs > 0 &&
+    nowMs - entry.inFlightStartedAtMs >= maxInFlightMs;
+
   if (options.forceRefresh) {
+    entry.generation += 1;
+    entry.inFlight = undefined;
+    entry.inFlightStartedAtMs = undefined;
     entry.result = undefined;
     entry.resolvedAtMs = undefined;
+  } else if (inFlightTimedOut) {
+    entry.generation += 1;
+    entry.inFlight = undefined;
+    entry.inFlightStartedAtMs = undefined;
   }
 
   if (entry.inFlight !== undefined) {
@@ -42,7 +61,6 @@ export function singleFlightRuntimeProbe<T>(
   }
 
   const coalesceMs = options.coalesceWindowMs ?? DEFAULT_COALESCE_WINDOW_MS;
-  const nowMs = Date.now();
   if (
     !options.forceRefresh &&
     entry.resolvedAtMs !== undefined &&
@@ -51,6 +69,8 @@ export function singleFlightRuntimeProbe<T>(
     return Promise.resolve(entry.result as T);
   }
 
+  entry.generation += 1;
+  const generation = entry.generation;
   let rawPromise: Promise<T>;
   try {
     rawPromise = Promise.resolve(run());
@@ -59,16 +79,23 @@ export function singleFlightRuntimeProbe<T>(
   }
   const promise = rawPromise.then(
     (value) => {
-      entry.result = value;
-      entry.resolvedAtMs = Date.now();
-      entry.inFlight = undefined;
+      if (entry.generation === generation) {
+        entry.result = value;
+        entry.resolvedAtMs = Date.now();
+        entry.inFlight = undefined;
+        entry.inFlightStartedAtMs = undefined;
+      }
       return value;
     },
     (err) => {
-      entry.inFlight = undefined;
+      if (entry.generation === generation) {
+        entry.inFlight = undefined;
+        entry.inFlightStartedAtMs = undefined;
+      }
       throw err;
     },
   );
   entry.inFlight = promise;
+  entry.inFlightStartedAtMs = nowMs;
   return promise;
 }
