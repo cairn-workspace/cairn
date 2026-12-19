@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>验收报告 · 修复已合入 main 的任务仍滞留在待合并状态的 bug</title>
+<style>
+  :root { color-scheme: light; --ink:#1a1d24; --muted:#5b6472; --line:#e2e6ec; --ok:#0a7d4f; --bad:#b3261e; --bg:#f6f8fb; --card:#fff; --accent:#2f5fd0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  h2 { font-size:18px; margin:30px 0 12px; padding-left:10px; border-left:3px solid var(--accent); }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:12px 0; box-shadow:0 1px 2px rgba(20,30,50,.04); }
+  table { width:100%; border-collapse:collapse; margin:8px 0; }
+  th,td { border:1px solid var(--line); padding:9px 11px; text-align:left; vertical-align:top; }
+  th { background:#f0f3f8; font-weight:600; white-space:nowrap; }
+  code,pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; }
+  pre { background:#0f1420; color:#d7e2f2; padding:14px 16px; border-radius:8px; overflow:auto; margin:8px 0; white-space:pre-wrap; word-break:break-word; }
+  .ok { color:var(--ok); font-weight:600; }
+  .bad { color:var(--bad); font-weight:600; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.g { background:#e3f6ec; color:var(--ok); }
+  .pill.r { background:#fde9e7; color:var(--bad); }
+  .pill.n { background:#eef1f6; color:var(--muted); }
+  ul { margin:8px 0; padding-left:22px; }
+  li { margin:5px 0; }
+  .meta { font-size:13px; color:var(--muted); }
+  .sha { font-family:ui-monospace,monospace; background:#eef1f6; padding:1px 6px; border-radius:5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>验收报告：修复已合入 main 的任务仍滞留在「待合并」状态的 bug</h1>
+  <p class="sub">从最新 main 的干净工作树重新落地 · 任务分支 <code>cairn/task-fBOmjfumgu1elO1b_I6hA</code> · 2026-12-19</p>
+
+  <div class="card">
+    <span class="pill g">已合入 main</span>
+    <span class="pill n">生产环境未核验 · 不声称已上线</span>
+    <p style="margin:12px 0 0">合入 SHA：<span class="sha">3ad4ad072612366ab645eda25ed239b331ff2eba</span>（已实测为 <code>origin/main</code> 顶点，提交标题 <em>fix(server): settle waiting_merge tasks whose branch already landed on main</em>）。</p>
+  </div>
+
+  <h2>一、根因</h2>
+  <div class="card">
+    <p>在任务对话内直接完成的合并（自定义 ship 指令、<code>landingMode=main</code> 自动落地、或手动合并）不会经过 Cairn 的 ship 回合，因此 <code>session.ship</code> 一直为空。结算逻辑 <code>hasUnmergedRepoChanges()</code> 在「没有 ship 记录」时直接返回「仍有未合并改动」，完全不看 git receipt 本身已经证明提交落到主干这一事实（<code>ahead=0</code> 且 <code>headSha</code> 非空，或 <code>detail=merged into &lt;base&gt;</code>）。</p>
+    <p>结果：任务被判进 <code>waiting_merge</code>，而后再无后续 ship 回合来结算它，于是永久卡在待合并，并反复向用户弹出确认卡。启动时也没有一次性修复已卡住存量的机制。</p>
+    <p class="meta">实测：git 的 <code>countAhead()</code> 统计的是 <code>origin/&lt;base&gt;..HEAD</code>，所以 <code>ahead=0</code> 确实等价于「提交已在主干」。旧修复 <code>f72dee75b</code> 与此前三个同补丁提交均未进入 main（三个 patch-id 相同），因此本次从最新 main 重新落地。</p>
+  </div>
+
+  <h2>二、改前 / 改后行为对照</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>场景</th><th>改前</th><th>改后</th></tr></thead>
+      <tbody>
+        <tr><td>任务对话内直接合并到 main（无 ship 记录）</td><td><span class="bad">永久停留在 waiting_merge</span>，反复弹确认卡</td><td>receipt 自身证明已落地 → 结算为 <span class="ok">done</span>，不再弹卡</td></tr>
+        <tr><td>ship-cairn-task 落地形态（工作分支、ahead=0、pushed=false、no_changes）</td><td><span class="bad">误判为未合并</span></td><td>ahead=0 + 真实 headSha + 确有改动 → 识别为已落地</td></tr>
+        <tr><td>存量已卡住的 waiting_merge 任务</td><td>需人工逐条处理</td><td>启动时一次性幂等修复；无匹配的 receipt 则不动</td></tr>
+        <tr><td>零输出会话（HEAD 恰好 ahead=0）</td><td>—</td><td>无历史改动证据 → <span class="ok">不误判为落地</span></td></tr>
+        <tr><td>任务分支仍未合并 / 显式失败 ship</td><td>待合并</td><td>保持待合并或失败，<span class="ok">不被覆盖</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>三、修改内容</h2>
+  <div class="card">
+    <ul>
+      <li><code>oar-worker-todo-sync.ts</code>：新增 <code>receiptLandedOnBase()</code>，从 git receipt 读取落地事实；<code>hasUnmergedRepoChanges()</code> 在无 ship 记录时回退到该判断；新增 <code>reconcileLandedWaitingMergeTodos()</code> 做存量修复。</li>
+      <li><code>index.ts</code>：启动时调用一次存量修复，幂等且吞掉异常，不影响请求处理。</li>
+      <li><code>oar-worker-todo-sync.test.ts</code>：4 条回归测试覆盖无 ship 记录结算、后续 receipt 结算、存量修复、真实 ship-cairn-task 形态。</li>
+    </ul>
+  </div>
+
+  <h2>四、测试结果（改前红 / 改后绿）</h2>
+  <div class="card">
+    <p><span class="pill r">RED</span> red-on-parent：把测试打到父源码上，4 条全部失败（<code>receiptLandedOnBase is not a function</code> / <code>reconcileLandedWaitingMergeTodos is not a function</code>）。</p>
+    <pre>$ node scripts/red-on-parent.mjs -- pnpm vitest run test/oar-worker-todo-sync.test.ts -t '...'
+Test Files 1 failed    Tests 4 failed | 46 skipped
+red-on-parent: RED (command failed on parent source: exit 1; test catches the bug)</pre>
+    <p><span class="pill g">GREEN</span> 修复后：4 条新测试全部通过；整个测试文件 50/50 通过。</p>
+    <pre>$ pnpm vitest run test/oar-worker-todo-sync.test.ts
+✓ test/oar-worker-todo-sync.test.ts (50 tests) 6673ms
+Test Files 1 passed    Tests 50 passed (50)</pre>
+    <p>其他门禁：<code>pnpm typecheck</code> 通过；<code>pnpm exec biome check</code> 通过；<code>node scripts/comment-source-gate.mjs</code> 通过（0 条未豁免注释）；唯一合入门禁 <code>node scripts/ops/ship-cairn-task.mjs</code> 返回 <code>integrated=true, landed_on=main</code>。</p>
+  </div>
+
+  <h2>五、运行自查</h2>
+  <div class="card">
+    <p>本次会话无既有 Langfuse 轨迹可查，按项目规则采用「自行 debug」路径完成自查：</p>
+    <ul>
+      <li>用 red-on-parent 证明测试在父源码上确实失败（红），修复后通过（绿），排除了「测试没真正打到 bug」的假阳性。</li>
+      <li>完整测试文件 50/50 通过、TypeScript 类型检查通过、biome 格式检查通过、注释门禁通过，未发现报错或警告。</li>
+      <li>核对 <code>countAhead()</code> 的真实语义（<code>origin/&lt;base&gt;..HEAD</code>），确认 <code>ahead=0</code> 判据成立；核对 receipt 的 <code>detail=merged into &lt;base&gt;</code> 确由 daemon 在落地时写出。</li>
+      <li>核对合入结果：SHA <span class="sha">3ad4ad07…</span> 确为 <code>origin/main</code> 顶点，工作树干净，无未提交改动。</li>
+    </ul>
+  </div>
+
+  <h2>六、线上状态</h2>
+  <div class="card">
+    <p><span class="pill n">未核验</span> 生产健康探测显示 prod 仍停在 <span class="sha">2ef6514573425fa0109d29ba31c06133de90db81</span>，尚未部署本次提交。<strong>本轮不声称已上线</strong>；部署后需按用户方式在运行中的产品里确认待合并确认卡不再出现。</p>
+  </div>
+</div>
+</body>
+</html>
