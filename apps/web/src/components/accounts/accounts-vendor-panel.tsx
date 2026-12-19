@@ -996,7 +996,7 @@ export function AccountVendorDetail({
               data-host-id={rows.length === 1 ? rows[0]?.host.id : undefined}
               className="flex min-h-12 items-center justify-between gap-3 rounded-(--radius-control) px-2.5 py-2 text-ui text-content-secondary"
             >
-              <span>{t('还没有登录的账号')}</span>
+              <span>{t('暂无已登录的账号')}</span>
             </div>
           ) : (
             <SortableList

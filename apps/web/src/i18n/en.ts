@@ -3183,7 +3183,7 @@ export const EN: Record<string, string> = {
     'Signed in on the Coordinator and {n#1 runner|# runners}',
   已登录的执行机都离线: 'Every signed-in runner is offline',
   未知账号: 'Unknown account',
-  还没有登录的账号: 'No signed-in account yet',
+  暂无已登录的账号: 'No signed-in account',
   '{name} 的更多操作': 'More actions for {name}',
   '{n} 个空闲任务已转到 {next}。': '{n#1 idle task moved|# idle tasks moved} to {next}.',
   '{time} 恢复后继续': 'continues when quota returns at {time}',
