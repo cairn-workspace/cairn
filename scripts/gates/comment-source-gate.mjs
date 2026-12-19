@@ -146,14 +146,35 @@ export function addedLinesFromDiff(diff) {
   return lines;
 }
 
+function sourceExtension(path) {
+  const lower = path.toLowerCase();
+  for (const suffix of ['.d.ts', '.d.mts', '.d.cts']) {
+    if (lower.endsWith(suffix)) return suffix;
+  }
+  return extname(path);
+}
+
 function changedSourceFiles(root, base) {
-  const output = git(root, ['diff', '--name-only', '-z', '--diff-filter=ACMR', base]);
-  return output
-    .split('\0')
-    .filter(Boolean)
-    .filter((path) => SOURCE_EXTENSIONS.has(extname(path)))
-    .filter((path) => !path.split('/').some((segment) => EXCLUDED_DIRS.has(segment)))
-    .filter((path) => existsSync(resolve(root, path)));
+  const output = git(root, ['diff', '-M', '--name-status', '-z', '--diff-filter=ACMR', base]);
+  const parts = output.split('\0').filter(Boolean);
+  const files = [];
+  for (let index = 0; index < parts.length; ) {
+    const status = parts[index];
+    index += 1;
+    let oldPath = null;
+    if (status.startsWith('R') || status.startsWith('C')) {
+      oldPath = parts[index] ?? null;
+      index += 1;
+    }
+    const path = parts[index];
+    index += 1;
+    if (!path) continue;
+    if (!SOURCE_EXTENSIONS.has(extname(path))) continue;
+    if (path.split('/').some((segment) => EXCLUDED_DIRS.has(segment))) continue;
+    if (!existsSync(resolve(root, path))) continue;
+    files.push({ oldPath, path });
+  }
+  return files;
 }
 
 function exceptionPaths(root, base) {
@@ -176,24 +197,19 @@ function exceptionPaths(root, base) {
 export function findCommentViolations(root, base, readFile = readFileSync) {
   const violations = [];
   let scannedFiles = 0;
-  for (const path of changedSourceFiles(root, base)) {
+  for (const { oldPath, path } of changedSourceFiles(root, base)) {
     scannedFiles += 1;
     const fullPath = resolve(root, path);
-    const diff = git(root, [
-      'diff',
-      '--no-ext-diff',
-      '--no-textconv',
-      '--unified=0',
-      base,
-      '--',
-      path,
-    ]);
+    const diffArgs = ['diff', '-M', '--no-ext-diff', '--no-textconv', '--unified=0', base, '--'];
+    if (oldPath) diffArgs.push(oldPath);
+    diffArgs.push(path);
+    const diff = git(root, diffArgs);
     const added = addedLinesFromDiff(diff);
     if (added.size === 0) continue;
     const text = readFile(fullPath, 'utf8');
     const starts = lineStarts(text);
     const lines = new Set();
-    for (const range of commentRanges(text, extname(path))) {
+    for (const range of commentRanges(text, sourceExtension(path))) {
       const first = lineForPosition(starts, range.start);
       const last = lineForPosition(starts, Math.max(range.start, range.end - 1));
       for (let line = first; line <= last; line += 1) {

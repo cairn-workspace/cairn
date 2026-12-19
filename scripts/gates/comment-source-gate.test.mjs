@@ -247,4 +247,60 @@ describe('comment-source-gate', () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /apps\/demo\/style\.css:2/);
   });
+
+  it('ignores pre-existing comments in renamed files while catching new comments', () => {
+    const repo = createRepo();
+    writeRepoFile(
+      repo,
+      'scripts/old.mjs',
+      '/* pre-existing constraint */\nexport const one = 1;\nexport const two = 2;\nexport const three = 3;\n',
+    );
+    commitAll(repo, 'baseline');
+    const base = git(repo, ['rev-parse', 'HEAD']);
+    mkdirSync(join(repo, 'scripts/sub'), { recursive: true });
+    git(repo, ['mv', 'scripts/old.mjs', 'scripts/sub/new.mjs']);
+    commitAll(repo, 'rename without adding comments');
+    const cleanRename = runGate(repo, base);
+    assert.equal(
+      cleanRename.status,
+      0,
+      `stdout=${cleanRename.stdout}\nstderr=${cleanRename.stderr}`,
+    );
+
+    writeRepoFile(
+      repo,
+      'scripts/sub/new.mjs',
+      '/* pre-existing constraint */\nexport const one = 1;\nexport const two = 2;\nexport const three = 3;\n// newly added\n',
+    );
+    commitAll(repo, 'add comment in renamed file');
+    const withNewComment = runGate(repo, base);
+    assert.equal(
+      withNewComment.status,
+      1,
+      `stdout=${withNewComment.stdout}\nstderr=${withNewComment.stderr}`,
+    );
+    assert.match(withNewComment.stderr, /scripts\/sub\/new\.mjs:5/);
+  });
+
+  it('parses declaration files without failing and still catches added comments', () => {
+    const { repo, base } = fixture();
+    writeRepoFile(repo, 'scripts/types.d.mts', 'export const value: string;\n');
+    commitAll(repo, 'add declaration file');
+    const cleanDecl = runGate(repo, base);
+    assert.equal(cleanDecl.status, 0, `stdout=${cleanDecl.stdout}\nstderr=${cleanDecl.stderr}`);
+
+    writeRepoFile(
+      repo,
+      'scripts/types.d.mts',
+      'export const value: string;\n// added explanation\n',
+    );
+    commitAll(repo, 'add declaration comment');
+    const commentDecl = runGate(repo, base);
+    assert.equal(
+      commentDecl.status,
+      1,
+      `stdout=${commentDecl.stdout}\nstderr=${commentDecl.stderr}`,
+    );
+    assert.match(commentDecl.stderr, /scripts\/types\.d\.mts:2/);
+  });
 });
