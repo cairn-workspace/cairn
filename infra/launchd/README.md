@@ -8,7 +8,7 @@ reboot. This job closes that gap.
 ## Install
 
 ```sh
-apps/daemon/launchd/install.sh
+infra/launchd/install.sh
 ```
 
 Renders the plist into `~/Library/LaunchAgents/com.xiechimon.cairn-daemon.plist`,
@@ -44,7 +44,7 @@ launchctl list com.xiechimon.cairn-daemon   # state; second column is exit code
 tail -f ~/.cairn/launchd-daemon.out.log    # wrapper + daemon stdout
 tail -f ~/.cairn/daemon.log                # daemon structured log
 launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon  # restart
-apps/daemon/launchd/install.sh --uninstall  # bootout + remove plist
+infra/launchd/install.sh --uninstall  # bootout + remove plist
 ```
 
 Never load this with sudo: a system-domain copy would need a reboot to take
@@ -53,7 +53,7 @@ effect and must not exist — `install.sh` refuses root.
 ## Test jobs (never disturb the real daemon)
 
 ```sh
-apps/daemon/launchd/install.sh --label com.xiechimon.cairn-daemon.test \
+infra/launchd/install.sh --label com.xiechimon.cairn-daemon.test \
   --repo <scratch-checkout> --home /tmp/cairn-launchd-test --server http://127.0.0.1:9
 ```
 

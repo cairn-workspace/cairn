@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { testTempDir } from './test-temp-dir.js';
 
-const SCRIPT = join(import.meta.dirname, '..', 'launchd', 'cairn-daemon-run.sh');
+const SCRIPT = join(
+  import.meta.dirname,
+  '..',
+  '..',
+  '..',
+  'infra',
+  'launchd',
+  'cairn-daemon-run.sh',
+);
 const sleepers: number[] = [];
 
 afterEach(() => {

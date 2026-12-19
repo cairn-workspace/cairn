@@ -87,7 +87,7 @@ Coordinator-facing behavior should be implemented as explicit server services/to
 
 Workers execute tasks in `apps/daemon`. The daemon prepares a workspace, constructs the runtime environment, starts the selected agent runtime, relays input/output, watches completion, and handles stop/steer/resume behavior. The runner is responsible for process-tree cleanup and for preserving enough session identity to resume or inspect a run.
 
-The current worker implementation uses the OAR runtime seam in `apps/daemon/src/runtime/oar/`; the ACP implementation lives in `packages/oar-runtime/src/acp/` (re-exported via `apps/daemon/src/runtime/acp/`) and is wired into presence probing, worker execution, and coordinator sessions. Extend the seam instead of adding another one-off runtime path; the migration context lives in `docs/oar-vnext.md`.
+The current worker implementation uses the OAR runtime seam in `apps/daemon/src/runtime/oar/`; the ACP implementation lives in `packages/oar-runtime/src/acp/` and is wired into presence probing, worker execution, and coordinator sessions. Extend the seam instead of adding another one-off runtime path; the migration context lives in `docs/oar-vnext.md`.
 
 ## Runtime adapter contract
 

@@ -9,6 +9,7 @@ import {
   loadRepoInstructionBackfillPrompt,
   type OarStreamRecordPart,
 } from '@cairn/oar-runtime';
+import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from '@cairn/oar-runtime/acp';
 import {
   archOf,
   type BoundGitCredentials,
@@ -80,7 +81,6 @@ import {
 } from './oar-git-receipt.js';
 import { cleanupPiAgentDir, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { PtySessionManager } from './pty/pty-session-manager.js';
-import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from './runtime/acp/config.js';
 import { createAccountSyncAgent } from './runtime/oar/account-sync-agent.js';
 import { startClaudeSetupToken } from './runtime/oar/claude-setup-token.js';
 import {

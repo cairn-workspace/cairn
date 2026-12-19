@@ -180,9 +180,8 @@ const REPO_ROOT_PREFIXES = [
   'docs/',
   'integration/',
   'eval/',
-  'workers/',
+  'infra/',
   'ops/',
-  'deploy/',
   'site/',
 ];
 const GLOB_PATTERN_CHARS = /[*?[\]{}]/;

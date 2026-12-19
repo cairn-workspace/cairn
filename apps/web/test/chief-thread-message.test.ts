@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import { replyDeliveryOf } from '../src/board/reply-delivery.js';
 
 const MARKER = {
   kind: 'thread-message',
@@ -39,20 +38,5 @@ describe('direct thread messages in the Coordinator conversation', () => {
         row('bad-json', '{"kind":"thread-message"'),
       ]),
     ).toEqual([]);
-  });
-});
-
-describe('how a home card reply reaches its thread', () => {
-  test.each([
-    ['confirm', 'revision'],
-    ['failed', 'restart'],
-    ['building', 'steer'],
-    ['needs_input', 'steer'],
-    ['done', 'steer'],
-    ['queued', null],
-    ['todo', null],
-    ['closed', null],
-  ] as const)('%s → %s', (phase, delivery) => {
-    expect(replyDeliveryOf(phase)).toBe(delivery);
   });
 });

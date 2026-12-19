@@ -18,6 +18,7 @@ import {
   ensureStandardCliPathsInEnv,
   probeAllManagedRuntimes,
 } from '@cairn/oar-runtime';
+import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
@@ -79,7 +80,6 @@ import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-r
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
-import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
 import {
   buildHelperHostTools,
   HelperCrewManager,

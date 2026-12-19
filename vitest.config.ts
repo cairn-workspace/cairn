@@ -69,7 +69,7 @@ const ALL_PROJECTS: TestProjectConfiguration[] = [
   ...serverProjects(),
   'apps/web',
   'apps/daemon',
-  'workers/*',
+  'infra/workers/*',
   'integration',
   'eval',
 ];

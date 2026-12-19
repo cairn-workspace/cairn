@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { COORDINATOR_COMPACT_AT, compactAtForModel, WORKER_COMPACT_AT } from './agent-backend.js';
-import { agentTurnPolicyFor } from './agent-turn.js';
+import {
+  COORDINATOR_COMPACT_AT,
+  compactAtForModel,
+  WORKER_COMPACT_AT,
+} from '../src/agent-backend.js';
+import { agentTurnPolicyFor } from '../src/agent-turn.js';
 
 describe('compactAtForModel', () => {
   it('scales compaction threshold uniformly by model context window without per-model Haiku hardcoding', () => {
