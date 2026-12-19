@@ -15,6 +15,8 @@ import {
   isReservedSecretEnvName,
   normalizeSecretOrigin,
   replaceSecretValueGroup,
+  SECRET_DESCRIPTION_MAX_CHARS,
+  SECRET_NAME_MAX_CHARS,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
 } from '@cairn/shared';
@@ -213,6 +215,15 @@ export function createSecret(
   },
 ): SecretRecord {
   const kind = input.kind ?? 'secret';
+  if (input.name.length > SECRET_NAME_MAX_CHARS) {
+    throw new HttpError(400, `name must be at most ${SECRET_NAME_MAX_CHARS} characters`);
+  }
+  if (input.description != null && input.description.length > SECRET_DESCRIPTION_MAX_CHARS) {
+    throw new HttpError(
+      400,
+      `description must be at most ${SECRET_DESCRIPTION_MAX_CHARS} characters`,
+    );
+  }
   assertNotReservedEnvName(input.name);
   const policy = policyColumns(input.delivery ?? 'plaintext', input.http);
   assertStorable(kind, policy.delivery, input.value);
@@ -265,8 +276,17 @@ export function updateSecret(
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
   if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
+  if (patch.name !== undefined && patch.name.length > SECRET_NAME_MAX_CHARS) {
+    throw new HttpError(400, `name must be at most ${SECRET_NAME_MAX_CHARS} characters`);
+  }
   if (patch.name !== undefined && !SECRET_NAME_PATTERN.test(patch.name)) {
     throw new HttpError(400, SECRET_NAME_RULE);
+  }
+  if (patch.description != null && patch.description.length > SECRET_DESCRIPTION_MAX_CHARS) {
+    throw new HttpError(
+      400,
+      `description must be at most ${SECRET_DESCRIPTION_MAX_CHARS} characters`,
+    );
   }
   if (patch.name !== undefined) {
     assertNotReservedEnvName(patch.name);

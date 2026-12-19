@@ -9946,9 +9946,14 @@ exports[`body/envelope schema snapshots > setSecretBody > setSecretBody.json 1`]
       "type": "string",
     },
     "description": {
-      "type": [
-        "string",
-        "null",
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
       ],
     },
     "http": {
@@ -9979,6 +9984,7 @@ exports[`body/envelope schema snapshots > setSecretBody > setSecretBody.json 1`]
       "type": "string",
     },
     "name": {
+      "maxLength": 128,
       "pattern": "^[A-Z_][A-Z0-9_]*$",
       "type": "string",
     },
