@@ -6,6 +6,7 @@ import {
   chief,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   designVersion,
   machine,
   oarSessionFollowup,
@@ -17,6 +18,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { renderWakeState } from '../src/services/chief/wake-state.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -618,6 +620,7 @@ describe('OAR worker host-tool routes', () => {
       '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
       'hex',
     ).toString('base64');
+    const published = vi.spyOn(s.convHub, 'publishMessage');
     const imgRes = await s.app.request('/api/machine/oar/attachments', {
       method: 'POST',
       headers: headers(token),
@@ -649,7 +652,6 @@ describe('OAR worker host-tool routes', () => {
     expect(htmlRes.status).toBe(200);
     const proto = (await htmlRes.json()) as { id: string; token: string };
 
-    const published = vi.spyOn(s.convHub, 'publishMessage');
     const pending = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
       headers: headers(token),
@@ -1023,5 +1025,71 @@ describe('OAR worker host-tool routes', () => {
     expect(surfaced?.content).toBe(
       `![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:${uploaded.key})`,
     );
+  });
+
+  test('a file the worker attaches shows in the owner conversation at once, and the completion wake still names it as already shown', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-attach-now' });
+    const token = machineToken(s, machineId);
+    const projectId = createProject(s, 'attach-now-proj');
+    const threadId = createChannelThread(s, projectId);
+    const sessionId = insertWorker(s, { machineId, parentChiefThreadId: threadId });
+    seedLinkedTodo(s, sessionId, projectId);
+    const published = vi.spyOn(s.convHub, 'publishMessage');
+
+    const uploadRes = await s.app.request('/api/machine/oar/attachments', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-report-now',
+        fileName: 'acceptance-report.html',
+        contentBase64: Buffer.from(
+          '<!doctype html><html><body>报告</body></html>',
+          'utf8',
+        ).toString('base64'),
+      }),
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { id: string; key: string };
+
+    const shownWhileRunning = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${uploaded.id}`))
+      .get();
+    expect(shownWhileRunning?.threadId).toBe(threadId);
+    expect(shownWhileRunning?.content).toBe(
+      `![acceptance-report.html](attachment:${uploaded.key})`,
+    );
+    expect(published).toHaveBeenCalledWith(
+      threadId,
+      expect.objectContaining({ id: `worker-attach-${uploaded.id}` }),
+    );
+
+    const completedRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+    expect(completedRes.status).toBe(200);
+
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all()
+        .filter((row) => String(row.content).includes(uploaded.key)),
+    ).toHaveLength(1);
+    const wakes = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all()
+      .map((row) => renderWakeState(s.db, row.content));
+    expect(wakes.at(-1)).toContain('已自动内嵌展示在主对话流中');
+    expect(wakes.at(-1)).toContain('acceptance-report.html');
   });
 });

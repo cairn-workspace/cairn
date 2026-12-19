@@ -472,7 +472,24 @@ export function surfaceWorkerSessionAttachments(
     latestCreatedAt = Math.max(latestCreatedAt ?? 0, stored.createdAt);
     deps.convHub?.publishMessage(threadId, stored);
   }
-  return { deliverables: freshRows, latestCreatedAt };
+  return { deliverables: rows, latestCreatedAt };
+}
+
+function announceDeliverables(
+  store: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>,
+  sessionId: string,
+  deliverables: readonly SurfacedDeliverable[],
+): SurfacedDeliverable[] {
+  if (deliverables.length === 0) return [];
+  const metadata = store.readSessionMetadata(sessionId);
+  const announced = new Set(metadata?.announcedAttachmentIds ?? []);
+  const fresh = deliverables.filter((item) => !announced.has(item.id));
+  if (fresh.length === 0) return fresh;
+  store.writeSessionMetadata(sessionId, {
+    ...(metadata ?? {}),
+    announcedAttachmentIds: [...announced, ...fresh.map((item) => item.id)],
+  });
+  return fresh;
 }
 
 export function surfaceWorkerDeliverables(
@@ -935,7 +952,7 @@ async function syncOarWorkerTodoStatusInner(
   const parentThreadId = sessionRow.parentChiefThreadId ?? dbSession?.parentChiefThreadId;
   const threadId = wakeThreadOf(deps, currentRecord, parentThreadId);
   const catchingUp = isCatchUpTurn(deps, sessionRow.id, targetEpoch);
-  const deliverables =
+  const surfaced =
     deps.quietWakes === true
       ? []
       : surfaceWorkerDeliverables(deps, {
@@ -943,6 +960,7 @@ async function syncOarWorkerTodoStatusInner(
           record: currentRecord,
           threadId,
         });
+  const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
   if (status === 'completed') {
     if (
       hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
@@ -993,7 +1011,7 @@ async function syncOarWorkerTodoStatusInner(
         failure: wholeHandBackFailure(handBack),
         gitReceipt,
         ownerFollowup,
-        deliverables,
+        deliverables: announce(),
         phase: 'failed',
       });
     }
@@ -1019,7 +1037,7 @@ async function syncOarWorkerTodoStatusInner(
       body: completedWakePrompt(
         currentRecord,
         result,
-        deliverables,
+        announce(),
         sessionRow.id,
         gitReceipt,
         ownerFollowup,
@@ -1073,7 +1091,7 @@ async function syncOarWorkerTodoStatusInner(
     failure,
     gitReceipt,
     ownerFollowup,
-    deliverables,
+    deliverables: announce(),
     phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
   });
 }

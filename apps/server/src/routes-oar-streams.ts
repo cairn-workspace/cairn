@@ -131,7 +131,6 @@ import {
   oarWorkerDispatchOf,
 } from './services/oar-worker-dispatch-context.js';
 import {
-  grantThreadCoordinatorAttachments,
   parkOarWorkerTodoForQuestion,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
@@ -1345,25 +1344,40 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         contentBase64: body.contentBase64,
       },
     );
-    const store = oarStreamStoreOf(ctx);
-    grantWorkerAttachments({ db: ctx.db, store, teamId: runner.teamId }, bound.id, {
-      attachmentIds: [attached.id],
-    });
-    const todoRecord = linkedTodo ? getTodo({ db: ctx.db, user: ctx.user }, linkedTodo.id) : null;
-    const targetThreadId =
-      todoRecord !== null
-        ? wakeThreadOf(oarControlPlaneDepsOf(ctx), todoRecord, bound.parentChiefThreadId)
-        : (body.threadId ??
-          resolveOarTargetThread(oarControlPlaneDepsOf(ctx), {
-            teamId: runner.teamId,
-            sessionId: bound.id,
-            parentChiefThreadId: bound.parentChiefThreadId,
-          }).id);
-    grantThreadCoordinatorAttachments(
-      { db: ctx.db, store, teamId: runner.teamId },
-      targetThreadId,
-      [attached.id],
+    const controlDeps = oarControlPlaneDepsOf(ctx);
+    grantWorkerAttachments(
+      { db: ctx.db, store: controlDeps.store, teamId: runner.teamId },
+      bound.id,
+      { attachmentIds: [attached.id] },
     );
+    const todoRecord = linkedTodo ? getTodo({ db: ctx.db, user: ctx.user }, linkedTodo.id) : null;
+    const target =
+      todoRecord !== null
+        ? {
+            id: wakeThreadOf(controlDeps, todoRecord, bound.parentChiefThreadId),
+            projectId: todoRecord.projectId,
+          }
+        : body.threadId !== undefined
+          ? {
+              id: body.threadId,
+              projectId:
+                ctx.db
+                  .select({ projectId: chiefThread.projectId })
+                  .from(chiefThread)
+                  .where(eq(chiefThread.id, body.threadId))
+                  .get()?.projectId ?? null,
+            }
+          : resolveOarTargetThread(controlDeps, {
+              teamId: runner.teamId,
+              sessionId: bound.id,
+              parentChiefThreadId: bound.parentChiefThreadId,
+            });
+    surfaceWorkerSessionAttachments(controlDeps, {
+      sessionIds: [bound.id],
+      teamId: runner.teamId,
+      projectId: target.projectId ?? null,
+      threadId: target.id,
+    });
     return c.json(attached);
   });
 

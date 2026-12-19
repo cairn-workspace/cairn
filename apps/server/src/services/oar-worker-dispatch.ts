@@ -1191,6 +1191,9 @@ function recordDispatchMetadata(
       ...(existing?.grantedAttachmentIds !== undefined
         ? { grantedAttachmentIds: existing.grantedAttachmentIds }
         : {}),
+      ...(existing?.announcedAttachmentIds !== undefined
+        ? { announcedAttachmentIds: existing.announcedAttachmentIds }
+        : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
       ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),

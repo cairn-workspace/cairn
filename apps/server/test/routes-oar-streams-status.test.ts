@@ -404,6 +404,12 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     onTestFinished(() => s.dispose());
     const { mToken, threadId, sessionId } = setupWorker(s, 'attach-and-answer');
+    const convEvents: Array<Record<string, unknown>> = [];
+    s.ctx.convHub?.subscribe(threadId, {
+      async send(event) {
+        convEvents.push(event as Record<string, unknown>);
+      },
+    });
 
     const imgRes = await s.app.request('/api/machine/oar/attachments', {
       method: 'POST',
@@ -428,13 +434,6 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
       .set({ createdAt: futureTs })
       .where(eq(attachmentTable.id, img.id))
       .run();
-
-    const convEvents: Array<Record<string, unknown>> = [];
-    s.ctx.convHub?.subscribe(threadId, {
-      async send(event) {
-        convEvents.push(event as Record<string, unknown>);
-      },
-    });
 
     const pending = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
