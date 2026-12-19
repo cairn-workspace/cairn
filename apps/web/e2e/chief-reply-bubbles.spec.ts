@@ -295,6 +295,8 @@ test('C46: at 1440px a six-column table of short labels wraps them at spaces and
   await expectFits(tables.nth(0), 'the six-column table');
   const build = tables.nth(1);
   await expectFits(build, 'the build table');
+  await expect(build).not.toHaveAttribute('tabindex');
+  await expect(build).not.toHaveAttribute('role');
 
   await page.goto('/app?scenario=chief-table-matrix');
   const matrix = page.getByTestId('home-c').getByTestId('md-table');

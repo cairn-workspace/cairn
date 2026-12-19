@@ -86,3 +86,12 @@ test('a code block wider than the reply is a labelled stop the keyboard reaches 
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
 });
+
+test('a code block that fits the reply is no scroll stop: no tabindex', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(ROUTE);
+  const block = page.getByTestId('home-c').getByTestId('md-code-block').first();
+  const scroller = block.getByTestId('md-code').locator('..');
+  await expect(scroller).toBeVisible();
+  await expect(scroller).not.toHaveAttribute('tabindex');
+});

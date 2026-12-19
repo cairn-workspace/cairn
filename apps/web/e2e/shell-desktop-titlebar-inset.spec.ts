@@ -108,4 +108,62 @@ test.describe('mac-desktop titlebar inset', () => {
       expect(covered).toEqual([]);
     });
   });
+
+  test.describe('fullscreen desktop shell', () => {
+    test.use({ userAgent: DESKTOP_UA });
+
+    test('wide 1280x800: fullscreen hides traffic lights and removes the sidebar inset dynamically', async ({ page }) => {
+      await page.addInitScript(() => {
+        let fullScreen = true;
+        const listeners = new Set<(next: boolean) => void>();
+        (
+          window as Window & {
+            __setMockFullScreen?: (next: boolean) => void;
+            cairnDesktop?: Record<string, unknown>;
+          }
+        ).__setMockFullScreen = (next: boolean) => {
+          fullScreen = next;
+          for (const listener of listeners) listener(next);
+        };
+        (
+          window as Window & {
+            cairnDesktop?: Record<string, unknown>;
+          }
+        ).cairnDesktop = {
+          shell: {
+            isFullScreen: async () => fullScreen,
+            onFullScreenChange: (listener: (next: boolean) => void) => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+          },
+        };
+      });
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/app?scenario=providers-fleet');
+
+      await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
+      const teamRowPadding = await page
+        .getByTestId('team-row')
+        .evaluate((el) => getComputedStyle(el).paddingLeft);
+      expect(Number.parseFloat(teamRowPadding)).toBeLessThanOrEqual(16);
+      await expect(page.locator('.sidebar-team-name')).toBeVisible();
+
+      await page.evaluate(() => {
+        (window as Window & { __setMockFullScreen?: (next: boolean) => void }).__setMockFullScreen?.(
+          false,
+        );
+      });
+      await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen', '');
+      await expectClearsTrafficLights(page, page.getByTestId('sidebar-place-switcher'), 'Exited fullscreen sidebar top row');
+
+      await page.evaluate(() => {
+        (window as Window & { __setMockFullScreen?: (next: boolean) => void }).__setMockFullScreen?.(
+          true,
+        );
+      });
+      await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
+    });
+  });
 });
