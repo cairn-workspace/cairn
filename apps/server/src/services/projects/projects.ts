@@ -50,6 +50,7 @@ import { githubConnectionInstallUrl } from '../integrations/github-connection-de
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { pairedDeviceExists } from '../machines/paired-devices.js';
 import { moveProjectMemoriesToTeam } from '../memory/memory.js';
+import { retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import type { OAuthClientConfig } from '../providers/oauth.js';
@@ -567,7 +568,14 @@ export function deleteProject(
     tx.delete(memoryEdit).where(eq(memoryEdit.projectId, id)).run();
     tx.delete(memoryFtsMeta).where(eq(memoryFtsMeta.projectId, id)).run();
     retireTodoDeliverables(deps.db, todoIds);
+    const threadIds = tx
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(eq(chiefThread.projectId, id))
+      .all()
+      .map((r) => r.id);
     retireTodoPushState(tx, row.teamId, todoIds);
+    retireEntityNotifications(tx, row.teamId, [...todoIds, ...threadIds]);
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
     if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();

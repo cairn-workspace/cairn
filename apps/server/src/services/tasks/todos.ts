@@ -44,7 +44,7 @@ import {
 } from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { assertCorrectionDone } from '../memory/correction.js';
-import { notifyTodo } from '../notifications/notifications.js';
+import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
 import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
@@ -638,6 +638,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     db.delete(schedule).where(eq(schedule.todoId, id)).run();
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
+    retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
   });
   deps.hub.publish(existing.teamId, () => ({ type: 'todo.deleted', todoId: id }));
