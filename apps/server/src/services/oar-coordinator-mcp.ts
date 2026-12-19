@@ -122,7 +122,7 @@ import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-t
 import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from './task-ship.js';
 import { getTodo, getTodoRow } from './todo-read.js';
-import { createAutonomousTodo, setTodoArchived } from './todos.js';
+import { createAutonomousTodo, setTodoArchived, setTodoPhase } from './todos.js';
 import { listLiveModelCatalog, resolveTopModelRef, validateLiveModelRef } from './top-models.js';
 import { turnProvenance } from './turn-provenance.js';
 
@@ -2251,6 +2251,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             maxItems: 50,
           },
           supersededBy: { type: 'string' },
+          close: {
+            type: 'boolean',
+            description: 'Also transition the task phase to closed while archiving.',
+          },
         },
         required: ['todoIds'],
         additionalProperties: false,
@@ -2258,6 +2262,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: async (args) => {
         const uniqueIds = normalizeTodoRefs(args, 'archive_todos');
         const supersededByRef = str(args, 'supersededBy');
+        const closePhase = bool(args, 'close') === true;
         const replacement = supersededByRef
           ? resolveTeamTodoRow(deps.db, deps.teamId, supersededByRef)
           : undefined;
@@ -2281,7 +2286,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             missing.push(ref);
             continue;
           }
-          const updated = setTodoArchived(baseArchiveDeps, row.id, true);
+          const updated =
+            closePhase && row.phase !== 'closed'
+              ? setTodoPhase(baseArchiveDeps, row.id, 'closed')
+              : setTodoArchived(baseArchiveDeps, row.id, true);
           stopActiveStepsForArchive(
             { ...baseArchiveDeps, machineHub: deps.machineHub, oarWorkers: () => dispatchDeps },
             row.id,

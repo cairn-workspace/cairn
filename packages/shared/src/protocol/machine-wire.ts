@@ -603,10 +603,20 @@ export const machineOarWorkerCredentialRequestSchema = z.object({
   sessionId: z.string().min(1).max(256),
   runEpoch: z.number().int().positive(),
   requestId: z.string().min(1).max(256),
+  forceGitRefresh: z.boolean().optional(),
 });
 export type MachineOarWorkerCredentialRequest = z.infer<
   typeof machineOarWorkerCredentialRequestSchema
 >;
+
+export const machineOarGitCredentialSchema = z.object({
+  kind: z.enum(['app', 'unattributed']).optional(),
+  username: z.string().min(1).max(256),
+  password: z.string().min(1).max(4096),
+  url: z.string().min(1).max(2048),
+  expiresAt: z.number().int().positive().optional(),
+});
+export type MachineOarGitCredential = z.infer<typeof machineOarGitCredentialSchema>;
 
 export const machineOarWorkerCredentialPiAgentSchema = z.object({
   allowedProviderIds: z.array(z.string()),
@@ -630,6 +640,7 @@ export const machineOarWorkerCredentialResponseSchema = z
     env: z.record(z.string(), z.string()),
     piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
     stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
+    git: machineOarGitCredentialSchema.optional(),
   })
   .superRefine((val, ctx) => {
     const badKey = findForbiddenServerPathEnvKey(val.env);

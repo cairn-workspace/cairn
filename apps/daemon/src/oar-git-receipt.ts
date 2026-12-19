@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type BoundGitCredentials,
   type CommitIdentity,
   GIT_RECEIPT_MAX_FILES,
   type GitReceipt,
@@ -15,7 +16,13 @@ import {
   type TaskShip,
   taskCommitSubject,
 } from '@cairn/shared';
-import { isPushRejectedNoFastForward, machineGitEnv } from '@cairn/shared/git';
+import {
+  gitCredentialEnv,
+  isGitAuthFailure,
+  isPushRejectedNoFastForward,
+  machineGitEnv,
+  withGitCredentialFallback,
+} from '@cairn/shared/git';
 import {
   commitEnv,
   gitFailureMessage,
@@ -56,46 +63,97 @@ function missingRepository(message: string): boolean {
   );
 }
 
-async function pushBranchNoForce(cwd: string, branch: string): Promise<void> {
+async function pushBranchNoForce(
+  cwd: string,
+  branch: string,
+  credentials: BoundGitCredentials | null = null,
+  refreshCredentials?: () => Promise<BoundGitCredentials>,
+): Promise<void> {
   const ref = `refs/heads/${branch}`;
   const local = await gitPrim.resolveRef(cwd, ref);
-  await withGitNetRetries(async () => {
-    const result = await runGit(['push', '--no-force', 'origin', `${ref}:${ref}`], {
-      cwd,
-      env: machineGitEnv(),
-      timeoutMs: PUSH_TIMEOUT_MS,
-    });
-    if (result.code === 0) {
-      if (local !== null) await gitPrim.recordPublishedTip(cwd, branch, local);
-      return;
-    }
-    const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
-    if (local !== null && isTaskOwnedBranch(branch) && isPushRejectedNoFastForward(output)) {
-      const lease = await gitPrim.readPublishedTip(cwd, branch);
-      if (lease !== null && lease !== local) {
-        const leased = await runGit(
-          [
-            'push',
-            `--force-with-lease=${ref}:${lease}`,
-            '--end-of-options',
-            'origin',
-            `${ref}:${ref}`,
-          ],
-          {
-            cwd,
-            env: machineGitEnv(),
-            timeoutMs: PUSH_TIMEOUT_MS,
-          },
-        );
-        if (leased.code === 0) {
-          await gitPrim.recordPublishedTip(cwd, branch, local);
+  await withGitCredentialFallback(
+    (cred) =>
+      withGitNetRetries(async () => {
+        const env = cred ? gitCredentialEnv(cred) : machineGitEnv();
+        const result = await runGit(['push', '--no-force', 'origin', `${ref}:${ref}`], {
+          cwd,
+          env,
+          timeoutMs: PUSH_TIMEOUT_MS,
+        });
+        if (result.code === 0) {
+          if (local !== null) await gitPrim.recordPublishedTip(cwd, branch, local);
           return;
         }
-        throw new Error(gitFailureMessage('push', leased, PUSH_TIMEOUT_MS));
-      }
-    }
-    throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
+        const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
+        if (local !== null && isTaskOwnedBranch(branch) && isPushRejectedNoFastForward(output)) {
+          const lease = await gitPrim.readPublishedTip(cwd, branch);
+          if (lease !== null && lease !== local) {
+            const leased = await runGit(
+              [
+                'push',
+                `--force-with-lease=${ref}:${lease}`,
+                '--end-of-options',
+                'origin',
+                `${ref}:${ref}`,
+              ],
+              {
+                cwd,
+                env,
+                timeoutMs: PUSH_TIMEOUT_MS,
+              },
+            );
+            if (leased.code === 0) {
+              await gitPrim.recordPublishedTip(cwd, branch, local);
+              return;
+            }
+            throw new Error(gitFailureMessage('push', leased, PUSH_TIMEOUT_MS));
+          }
+        }
+        throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
+      }),
+    credentials,
+    {
+      what: 'push',
+      allowMachineFallback: false,
+      ...(refreshCredentials !== undefined ? { refresh: refreshCredentials } : {}),
+    },
+  );
+}
+
+async function runRemoteGit(
+  args: readonly string[],
+  opts: {
+    cwd: string;
+    what: string;
+    credentials?: BoundGitCredentials | null | undefined;
+    refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
+    timeoutMs: number;
+  },
+) {
+  let result = await runGit([...args], {
+    cwd: opts.cwd,
+    env: opts.credentials ? gitCredentialEnv(opts.credentials) : machineGitEnv(),
+    timeoutMs: opts.timeoutMs,
   });
+  if (
+    result.code !== 0 &&
+    opts.credentials !== undefined &&
+    opts.credentials !== null &&
+    opts.refreshCredentials !== undefined
+  ) {
+    const message = gitFailureMessage(opts.what, result, opts.timeoutMs);
+    if (isGitAuthFailure(message)) {
+      try {
+        const fresh = await opts.refreshCredentials();
+        result = await runGit([...args], {
+          cwd: opts.cwd,
+          env: gitCredentialEnv(fresh),
+          timeoutMs: opts.timeoutMs,
+        });
+      } catch {}
+    }
+  }
+  return result;
 }
 
 async function changedFiles(cwd: string, baseBranch: string): Promise<string[]> {
@@ -235,10 +293,16 @@ export async function customShipDetail(cwd: string, startedAt: number): Promise<
   return formatCustomShipDetail(await readCustomShipOutcome(cwd, startedAt));
 }
 
-export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, string>> {
-  const result = await runGit(['ls-remote', '--heads', 'origin'], {
+export async function listRemoteHeadRefs(
+  cwd: string,
+  credentials?: BoundGitCredentials | null,
+  refreshCredentials?: () => Promise<BoundGitCredentials>,
+): Promise<Map<string, string>> {
+  const result = await runRemoteGit(['ls-remote', '--heads', 'origin'], {
     cwd,
-    env: machineGitEnv(),
+    what: 'ls-remote',
+    credentials,
+    refreshCredentials,
     timeoutMs: META_TIMEOUT_MS,
   });
   const map = new Map<string, string>();
@@ -297,12 +361,19 @@ async function hasLocalCommit(cwd: string, sha: string): Promise<boolean> {
   return res.code === 0;
 }
 
-async function fetchRemoteBranchTip(cwd: string, branchName: string): Promise<string | null> {
-  const fetched = await runGit(
+async function fetchRemoteBranchTip(
+  cwd: string,
+  branchName: string,
+  credentials?: BoundGitCredentials | null,
+  refreshCredentials?: () => Promise<BoundGitCredentials>,
+): Promise<string | null> {
+  const fetched = await runRemoteGit(
     ['fetch', '--no-tags', '--quiet', '--end-of-options', 'origin', `refs/heads/${branchName}`],
     {
       cwd,
-      env: machineGitEnv(),
+      what: 'fetch',
+      credentials,
+      refreshCredentials,
       timeoutMs: META_TIMEOUT_MS,
     },
   );
@@ -313,6 +384,8 @@ async function fetchRemoteBranchTip(cwd: string, branchName: string): Promise<st
 async function prefetchRemoteBranches(
   cwd: string,
   candidates: readonly { branchName: string; sha: string }[],
+  credentials?: BoundGitCredentials | null,
+  refreshCredentials?: () => Promise<BoundGitCredentials>,
 ): Promise<void> {
   const missingRefs: string[] = [];
   for (const candidate of candidates) {
@@ -321,11 +394,16 @@ async function prefetchRemoteBranches(
     }
   }
   if (missingRefs.length === 0) return;
-  await runGit(['fetch', '--no-tags', '--quiet', '--end-of-options', 'origin', ...missingRefs], {
-    cwd,
-    env: machineGitEnv(),
-    timeoutMs: META_TIMEOUT_MS,
-  });
+  await runRemoteGit(
+    ['fetch', '--no-tags', '--quiet', '--end-of-options', 'origin', ...missingRefs],
+    {
+      cwd,
+      what: 'fetch',
+      credentials,
+      refreshCredentials,
+      timeoutMs: META_TIMEOUT_MS,
+    },
+  );
 }
 
 async function resolveLandedTipForBranch(
@@ -336,6 +414,8 @@ async function resolveLandedTipForBranch(
     beforeSha: string | undefined;
     afterSha: string | undefined;
     allowUnmovedExactMatch: boolean;
+    credentials?: BoundGitCredentials | null | undefined;
+    refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
   },
 ): Promise<string | null> {
   const { branchName, headSha, beforeSha, afterSha, allowUnmovedExactMatch } = input;
@@ -346,7 +426,12 @@ async function resolveLandedTipForBranch(
   if (afterSha === beforeSha) return null;
   let candidateTip = afterSha;
   if (!(await hasLocalCommit(cwd, afterSha))) {
-    const fetchedTip = await fetchRemoteBranchTip(cwd, branchName);
+    const fetchedTip = await fetchRemoteBranchTip(
+      cwd,
+      branchName,
+      input.credentials,
+      input.refreshCredentials,
+    );
     if (fetchedTip === null) return null;
     candidateTip = (await hasLocalCommit(cwd, afterSha)) ? afterSha : fetchedTip;
   }
@@ -366,6 +451,8 @@ async function resolveRemoteShipLanding(input: {
   beforeRefs: ReadonlyMap<string, string>;
   afterRefs: ReadonlyMap<string, string>;
   customOutcome: CustomShipOutcome | null;
+  credentials?: BoundGitCredentials | null | undefined;
+  refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
 }): Promise<{ branch: string; headSha: string } | null> {
   const {
     cwd,
@@ -385,6 +472,8 @@ async function resolveRemoteShipLanding(input: {
     beforeSha: beforeRefs.get(targetBranch),
     afterSha: afterRefs.get(targetBranch),
     allowUnmovedExactMatch: true,
+    credentials: input.credentials,
+    refreshCredentials: input.refreshCredentials,
   });
   if (targetTip !== null) {
     return { branch: targetBranch, headSha: targetTip };
@@ -413,6 +502,8 @@ async function resolveRemoteShipLanding(input: {
     await prefetchRemoteBranches(
       cwd,
       bounded.map((candidate) => ({ branchName: candidate.branchName, sha: candidate.afterSha })),
+      input.credentials,
+      input.refreshCredentials,
     );
     for (const candidate of bounded) {
       const landedTip = await resolveLandedTipForBranch(cwd, {
@@ -421,6 +512,8 @@ async function resolveRemoteShipLanding(input: {
         beforeSha: candidate.beforeSha,
         afterSha: candidate.afterSha,
         allowUnmovedExactMatch: false,
+        credentials: input.credentials,
+        refreshCredentials: input.refreshCredentials,
       });
       if (landedTip !== null) {
         return { branch: candidate.branchName, headSha: landedTip };
@@ -520,6 +613,8 @@ async function buildWorkspaceGitReceipt(input: {
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
   ship?: ActiveWorkspaceShipContext | undefined;
+  credentials?: BoundGitCredentials | null | undefined;
+  refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
 }): Promise<GitReceipt> {
   const identity = input.commitIdentity ?? localCommitIdentity('Cairn');
   if (
@@ -640,11 +735,16 @@ async function buildWorkspaceGitReceipt(input: {
       }
       const { files } = await readFiles();
       const stagingRef = `refs/cairn/ship-objects/${input.ship.spec.shipId}`;
-      const staged = await runGit(['push', '--no-force', 'origin', `${headSha}:${stagingRef}`], {
-        cwd: input.cwd,
-        env: machineGitEnv(),
-        timeoutMs: PUSH_TIMEOUT_MS,
-      });
+      const staged = await runRemoteGit(
+        ['push', '--no-force', 'origin', `${headSha}:${stagingRef}`],
+        {
+          cwd: input.cwd,
+          what: 'push',
+          credentials: input.credentials,
+          refreshCredentials: input.refreshCredentials,
+          timeoutMs: PUSH_TIMEOUT_MS,
+        },
+      );
       if (staged.code !== 0) {
         return receiptOf({
           branch: input.branch,
@@ -742,7 +842,11 @@ async function buildWorkspaceGitReceipt(input: {
     const customOutcome = input.ship.spec.customInstruction
       ? await settleCustomShipOutcome(input.cwd, input.ship.startedAt)
       : null;
-    const afterRefs = await listRemoteHeadRefs(input.cwd);
+    const afterRefs = await listRemoteHeadRefs(
+      input.cwd,
+      input.credentials,
+      input.refreshCredentials,
+    );
     const landed = await resolveRemoteShipLanding({
       cwd: input.cwd,
       taskBranch: input.branch,
@@ -752,6 +856,8 @@ async function buildWorkspaceGitReceipt(input: {
       beforeRefs: input.ship.beforeRefs,
       afterRefs,
       customOutcome,
+      credentials: input.credentials,
+      refreshCredentials: input.refreshCredentials,
     });
     if (landed !== null) {
       return receiptOf({
@@ -775,12 +881,21 @@ async function buildWorkspaceGitReceipt(input: {
     let taskPushError: string | null = null;
     if (headSha !== null && afterRefs.get(input.branch) !== headSha) {
       try {
-        await pushBranchNoForce(input.cwd, input.branch);
+        await pushBranchNoForce(
+          input.cwd,
+          input.branch,
+          input.credentials ?? null,
+          input.refreshCredentials,
+        );
       } catch (error) {
         taskPushError = errorDetail(error);
       }
     }
-    const finalRefs = await listRemoteHeadRefs(input.cwd);
+    const finalRefs = await listRemoteHeadRefs(
+      input.cwd,
+      input.credentials,
+      input.refreshCredentials,
+    );
     const remoteTaskSha = finalRefs.get(input.branch) ?? null;
     const finalHeadSha = headSha ?? remoteTaskSha;
     const taskPushed = remoteTaskSha !== null;
@@ -815,7 +930,12 @@ async function buildWorkspaceGitReceipt(input: {
   // outcome of the push is decided here and never revisited by receipt validation.
   let pushError: string | null = null;
   try {
-    await pushBranchNoForce(input.cwd, input.branch);
+    await pushBranchNoForce(
+      input.cwd,
+      input.branch,
+      input.credentials ?? null,
+      input.refreshCredentials,
+    );
   } catch (error) {
     pushError = errorDetail(error);
   }
@@ -930,6 +1050,8 @@ export async function workspaceGitReceipt(input: {
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
   ship?: ActiveWorkspaceShipContext | undefined;
+  credentials?: BoundGitCredentials | null | undefined;
+  refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
 }): Promise<GitReceipt> {
   try {
     return await buildWorkspaceGitReceipt(input);

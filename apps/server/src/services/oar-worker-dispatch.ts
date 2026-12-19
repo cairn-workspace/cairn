@@ -30,6 +30,7 @@ import {
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
   parseAcpWireModel,
+  parseGithubRepoInput,
   projectMergeConfigSchema,
   RETRY_PARKED_MARK,
   RETRY_STREAK_LIMIT,
@@ -74,7 +75,7 @@ import {
   missingCapabilityItems,
   workerToolsRefusal,
 } from './dispatch-eligibility.js';
-import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
+import { githubCloneUrl, projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { machineRowDisplayName } from './machine-display.js';
 import { leaveMergeQueue } from './merge-queue.js';
@@ -1557,8 +1558,10 @@ export function workspaceOnRunner(
     .get()?.localMachineId;
   if (input.runnerId === null || holder === null || holder === undefined) return placement;
   if (holder === input.runnerId) return placement;
-  const cloneUrl = readLocalCheckoutOriginUrl(workspace.localPath);
-  if (cloneUrl === null) return 'unreachable';
+  const rawOriginUrl = readLocalCheckoutOriginUrl(workspace.localPath);
+  if (rawOriginUrl === null) return 'unreachable';
+  const parsedGithub = parseGithubRepoInput(rawOriginUrl);
+  const cloneUrl = parsedGithub !== null ? githubCloneUrl(parsedGithub) : rawOriginUrl;
   return {
     kind: 'repo-worktree',
     workspace: {

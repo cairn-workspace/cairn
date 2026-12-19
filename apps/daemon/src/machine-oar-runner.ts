@@ -11,6 +11,7 @@ import {
 } from '@cairn/oar-runtime';
 import {
   archOf,
+  type BoundGitCredentials,
   type DesiredHarnessVersions,
   gitReceiptStreamPayload,
   type HarnessRuntime,
@@ -64,6 +65,11 @@ import { RunnerCredential } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
 import {
+  formatOarGithubPrepareError,
+  type OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from './oar-git-credential.js';
+import {
   type ActiveWorkspaceShipContext,
   appendAtNextOarSeq,
   isWorktreeClean,
@@ -72,7 +78,7 @@ import {
   repoMissingGitReceipt,
   workspaceGitReceipt,
 } from './oar-git-receipt.js';
-import { cleanupPiAgentDir } from './oar-runtime-env.js';
+import { cleanupPiAgentDir, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { PtySessionManager } from './pty/pty-session-manager.js';
 import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from './runtime/acp/config.js';
 import { createAccountSyncAgent } from './runtime/oar/account-sync-agent.js';
@@ -161,6 +167,7 @@ export interface OarMachineRunnerOptions {
   readonly desktop?: DesktopController;
   readonly bindDesktopStateChange?: (onChange: () => void) => void;
   readonly accounts?: RunnerAccountsManager;
+  readonly fetchCredential?: FetchOarWorkerCredential;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly skillsSyncHomeDir?: string;
@@ -1027,8 +1034,12 @@ export async function connectOarMachineRunner(
     sessionId: string,
     cwd: string,
     spec: OarWorkerShipSpec,
+    credentials?: BoundGitCredentials | null,
+    refreshCredentials?: () => Promise<BoundGitCredentials>,
   ): Promise<void> => {
-    const beforeRefs = await listRemoteHeadRefs(cwd).catch(() => new Map<string, string>());
+    const beforeRefs = await listRemoteHeadRefs(cwd, credentials, refreshCredentials).catch(
+      () => new Map<string, string>(),
+    );
     activeShipsBySession.set(sessionId, { spec, beforeRefs, startedAt: Date.now() });
   };
   const disposedWorkerResult = {
@@ -1088,6 +1099,7 @@ export async function connectOarMachineRunner(
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
     }
     let boundWorkspace: string | undefined;
+    let sessionGitCred: OarSessionGitCredential | null = null;
 
     let repoLanding: {
       readonly cwd: string;
@@ -1107,6 +1119,7 @@ export async function connectOarMachineRunner(
       }
       const activeShip = activeShipsBySession.get(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
+      const activeCred = sessionGitCred;
       const receipt = await workspaceGitReceipt({
         cwd: landing.cwd,
         branch: landing.branch,
@@ -1119,6 +1132,12 @@ export async function connectOarMachineRunner(
         ...(landing.taskTitle !== undefined ? { taskTitle: landing.taskTitle } : {}),
         commitIdentity: landing.commitIdentity,
         workspaces,
+        ...(activeCred !== null
+          ? {
+              credentials: activeCred.current(),
+              refreshCredentials: () => activeCred.refresh(),
+            }
+          : {}),
         ...(activeShip !== undefined ? { ship: activeShip } : {}),
       });
       return {
@@ -1165,14 +1184,27 @@ export async function connectOarMachineRunner(
       if (workspace !== undefined) {
         try {
           const isLocal = workspace.repoKind === 'local';
+          const fetchSessionCredential: FetchOarWorkerCredential =
+            options.fetchCredential ??
+            ((req) => authenticated.client.fetchOarWorkerCredential(req, options.signal));
+          const openedGitCred = await openOarSessionGitCredential({
+            home: options.paths.home,
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            fetchCredential: fetchSessionCredential,
+            log: (line) => options.logger.machine(line),
+          });
+          sessionGitCred = openedGitCred;
+          const refreshGitCred = openedGitCred !== null ? () => openedGitCred.refresh() : undefined;
           const prepared = await workspaces.prepare({
             projectId: workspace.projectId,
             conversationId: event.sessionId,
             cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
             repoKind: workspace.repoKind,
             workspacesRoot: options.paths.workspacesDir,
-            credentials: null,
-            ...(isLocal ? {} : { machineCredentialFallback: true }),
+            credentials: openedGitCred?.current() ?? null,
+            ...(refreshGitCred !== undefined ? { refresh: refreshGitCred } : {}),
+            ...(isLocal ? {} : { machineCredentialFallback: openedGitCred === null }),
             baseBranch: workspace.baseBranch ?? null,
             branch: `cairn/task-${event.sessionId}`,
           });
@@ -1218,7 +1250,13 @@ export async function connectOarMachineRunner(
           revokeShipTurn(options.paths.home, event.sessionId);
           if (event.ship !== undefined) {
             grantShipTurn(options.paths.home, event.sessionId);
-            await registerActiveShip(event.sessionId, prepared.cwd, event.ship);
+            await registerActiveShip(
+              event.sessionId,
+              prepared.cwd,
+              event.ship,
+              sessionGitCred?.current() ?? null,
+              refreshGitCred,
+            );
             if (runnerDisposeStarted) {
               return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
             }
@@ -1239,6 +1277,14 @@ export async function connectOarMachineRunner(
           ].filter((section): section is string => section !== null && section !== '');
           const nextAppendSystemPrompt = appendSections.join('\n\n');
           boundWorkspace = workspaceFiles.bind(prepared.cwd) ?? undefined;
+          const baseParentEnv = { ...process.env, ...eventWithoutWorkspace.env };
+          const guardEnv = baseBranchGuardEnv({
+            home: options.paths.home,
+            sessionId: event.sessionId,
+            parentEnv: baseParentEnv,
+          });
+          const gitEnv =
+            sessionGitCred !== null ? sessionGitCred.env({ ...baseParentEnv, ...guardEnv }) : {};
           resolvedEvent = {
             ...eventWithoutWorkspace,
             cwd: prepared.cwd,
@@ -1248,15 +1294,17 @@ export async function connectOarMachineRunner(
               ...eventWithoutWorkspace.env,
               ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
               ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
-              ...baseBranchGuardEnv({
-                home: options.paths.home,
-                sessionId: event.sessionId,
-                parentEnv: { ...process.env, ...eventWithoutWorkspace.env },
-              }),
+              ...guardEnv,
+              ...gitEnv,
             },
           };
         } catch (error) {
-          const detail = messageOf(error);
+          const detail = formatOarGithubPrepareError(
+            workspace.repoKind,
+            workspace.repoKind === 'local' ? workspace.localPath : workspace.cloneUrl,
+            sessionGitCred?.current() ?? null,
+            messageOf(error),
+          );
           const reason = `workspace prepare failed: ${detail}`;
           options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
           // No runtime ever started, but a re-delivered epoch may already hold records: the receipt
@@ -1295,6 +1343,7 @@ export async function connectOarMachineRunner(
       }
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
+      sessionGitCred?.dispose();
       activeSessionIds.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
       revokeShipTurn(options.paths.home, event.sessionId);

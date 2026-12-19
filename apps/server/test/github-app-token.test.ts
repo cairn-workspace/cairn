@@ -627,7 +627,7 @@ test('a runner mint request narrows the token to its repository and permissions'
   const token = await appTokenOrNull(deps, repo, false, 300_000, 'runner');
   expect(token).not.toBeNull();
   const permissions = encodeURIComponent(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read',
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write',
   );
   expect(urls).toEqual([`/token?repository=alpha&owner=octo&permissions=${permissions}`]);
 });
@@ -652,7 +652,7 @@ test('a server write mint request never asks to write commit statuses', async ()
   const token = await appTokenOrNull(deps, repo, false, 300_000, 'server-write');
   expect(token).not.toBeNull();
   const permissions = encodeURIComponent(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read',
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write',
   );
   expect(urls).toEqual([`/token?repository=alpha&owner=octo&permissions=${permissions}`]);
 });
@@ -869,7 +869,7 @@ test('a failed forced refresh never lets the older in-flight exchange refill the
 
 const requestedGrants = () =>
   Object.fromEntries(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read'
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write'
       .split(',')
       .map((entry) => entry.split(':') as [string, string]),
   );

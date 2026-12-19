@@ -14,6 +14,8 @@ import {
   type MachineModelTurnBody,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerControlResultBody,
+  type MachineOarWorkerCredentialRequest,
+  type MachineOarWorkerCredentialResponse,
   type MachineOfflineBody,
   type MachineOfflineResponse,
   type MachinePresenceBody,
@@ -32,6 +34,7 @@ import {
   machineEnrollPollResponseSchema,
   machineEnrollResponseSchema,
   machineEnrollStartResponseSchema,
+  machineOarWorkerCredentialResponseSchema,
   machineOfflineResponseSchema,
   machinePresenceResponseSchema,
   machineRecordSchema,
@@ -175,6 +178,10 @@ export interface MachineApi {
     body: MachineOarSessionStatusBody,
     signal?: AbortSignal,
   ): Promise<StreamCreateSessionResponse>;
+  fetchOarWorkerCredential?(
+    body: MachineOarWorkerCredentialRequest,
+    signal?: AbortSignal,
+  ): Promise<MachineOarWorkerCredentialResponse>;
   machineToolResult(
     requestId: string,
     body: MachineToolResultBody,
@@ -649,6 +656,17 @@ export class MachineClient implements MachineApi {
         parse: (raw) => streamCreateSessionResponseSchema.parse(raw),
       },
     );
+  }
+
+  async fetchOarWorkerCredential(
+    body: MachineOarWorkerCredentialRequest,
+    signal?: AbortSignal,
+  ): Promise<MachineOarWorkerCredentialResponse> {
+    return this.request('POST', '/api/machine/oar/credential', {
+      body,
+      ...(signal ? { signal } : {}),
+      parse: (raw) => machineOarWorkerCredentialResponseSchema.parse(raw),
+    });
   }
 
   private reportUnknownStreamEvent(raw: unknown): void {

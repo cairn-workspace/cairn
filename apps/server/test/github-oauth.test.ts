@@ -67,7 +67,7 @@ describe('POST /api/teams/:id/github/oauth/authorize (connection family issuance
     }
   });
 
-  test('2. happy: authorization URL carries all four params (scope = read:user repo) + state registered', async () => {
+  test('2. happy: authorization URL carries all four params (scope = read:user repo workflow) + state registered', async () => {
     const { s } = boot();
     try {
       const { res, url, state } = await authorizeConnection(s);
@@ -76,7 +76,7 @@ describe('POST /api/teams/:id/github/oauth/authorize (connection family issuance
       expect(url.origin + url.pathname).toBe('https://github.com/login/oauth/authorize');
       expect(url.searchParams.get('client_id')).toBe(CLIENT.clientId);
       expect(url.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/api/oauth/callback`);
-      expect(url.searchParams.get('scope')).toBe('read:user repo');
+      expect(url.searchParams.get('scope')).toBe('read:user repo workflow');
       expect(state).toBeTruthy();
       expect(s.oauthStates.has(state as string)).toBe(true);
     } finally {

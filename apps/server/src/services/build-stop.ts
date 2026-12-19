@@ -471,6 +471,21 @@ export function stopActiveStepsAfterExit(
   prepareStopFor(deps, todoId, 'exit', by);
 }
 
+function teardownTodoFollowupsAndMerge(
+  deps: Pick<StopArchiveDeps, 'db' | 'oarWorkers'>,
+  todoRow: Pick<TodoRow, 'id' | 'latestBuildId'>,
+): void {
+  const sessionIds = deps.db
+    .select({ id: todoRun.runId })
+    .from(todoRun)
+    .where(eq(todoRun.todoId, todoRow.id))
+    .all()
+    .map((run) => run.id);
+  if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
+  cancelPendingOarSessionFollowups(deps.db, sessionIds);
+  if (todoRow.latestBuildId !== null) endMergeOfStopped(deps, todoRow.latestBuildId);
+}
+
 export function stopActiveStepsForArchive(
   deps: StopArchiveDeps,
   todoId: string,
@@ -479,15 +494,7 @@ export function stopActiveStepsForArchive(
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!todoRow) return;
   stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true });
-  const sessionIds = deps.db
-    .select({ id: todoRun.runId })
-    .from(todoRun)
-    .where(eq(todoRun.todoId, todoId))
-    .all()
-    .map((run) => run.id);
-  if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
-  cancelPendingOarSessionFollowups(deps.db, sessionIds);
-  if (todoRow.latestBuildId !== null) endMergeOfStopped(deps, todoRow.latestBuildId);
+  teardownTodoFollowupsAndMerge(deps, todoRow);
 }
 
 function prepareStopFor(
@@ -499,8 +506,10 @@ function prepareStopFor(
   const { db } = deps;
   const todoRow = db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!todoRow) throw new NotFoundError(`todo ${todoId}`);
-  if (todoRow.latestBuildId == null) return { state: 'ready' };
-  if (after === 'exit') settleAfterStopPhase(deps, todoRow.latestBuildId);
+  if (todoRow.latestBuildId !== null && after === 'exit') {
+    settleAfterStopPhase(deps, todoRow.latestBuildId);
+  }
   stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: false });
+  teardownTodoFollowupsAndMerge(deps, todoRow);
   return { state: 'ready' };
 }

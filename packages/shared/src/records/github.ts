@@ -19,7 +19,7 @@ export type GithubReposResponse = z.infer<typeof githubReposResponseSchema>;
 export const GITHUB_CONNECTION_OAUTH = {
   authorizeUrl: 'https://github.com/login/oauth/authorize',
   tokenUrl: 'https://github.com/login/oauth/access_token',
-  scope: 'read:user repo',
+  scope: 'read:user repo workflow',
 } as const;
 
 export const githubConnectionStatusSchema = z.object({

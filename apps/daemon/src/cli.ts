@@ -719,6 +719,10 @@ export function foregroundRunnerOptions(
       onDesktopChangeImpl = onChange;
     },
     accounts,
+    fetchCredential: async (request) =>
+      machineOarWorkerCredentialResponseSchema.parse(
+        await credentialTransport.post('/api/machine/oar/credential', request),
+      ),
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,

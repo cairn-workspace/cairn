@@ -89,6 +89,7 @@ import {
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
 } from './services/oar-control-plane-hooks.js';
+import { resolveOarSessionGitCredential } from './services/oar-git-credential.js';
 import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
 import {
   handoffOarSession,
@@ -1160,6 +1161,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       runner.teamId,
       runner.id,
     );
+    const git = await resolveOarSessionGitCredential(ctx, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      runEpoch: bound.runEpoch,
+      sessionProjectId: bound.projectId,
+      metadataProjectId: metadata?.projectId,
+      metadataWorkspace: metadata?.workspace,
+      origin: new URL(c.req.url).origin,
+      forceGitRefresh: body.forceGitRefresh,
+    });
     if (bound.runtime === 'pi') {
       const linkedTodo =
         metadata?.projectId !== undefined && metadata?.model !== undefined
@@ -1189,6 +1200,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             auth: piAgent.auth,
           },
           ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+          ...(git !== undefined ? { git } : {}),
         }),
       );
     }
@@ -1196,6 +1208,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       machineOarWorkerCredentialResponseSchema.parse({
         env: {},
         ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+        ...(git !== undefined ? { git } : {}),
       }),
     );
   });

@@ -461,7 +461,12 @@ export function updateAutonomousTodo(
     notifyPhaseEntry(deps, record, row.phase, patch.phase);
   }
   if (sets.phase === 'done') settleSplitOnDone(deps, id);
-  if (sets.phase === 'closed') pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+  if (sets.phase === 'closed') {
+    pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    if (row.latestBuildId !== null) {
+      cancelQuotaWaitControl(deps.db, row.latestBuildId, sets.phaseAt ?? nowMs());
+    }
+  }
   return record;
 }
 

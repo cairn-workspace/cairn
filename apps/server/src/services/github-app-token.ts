@@ -47,6 +47,7 @@ const WRITE_TOKEN_PERMISSIONS = {
   metadata: 'read',
   pull_requests: 'write',
   statuses: 'read',
+  workflows: 'write',
 } as const;
 
 const SERVER_READ_PERMISSIONS = {
