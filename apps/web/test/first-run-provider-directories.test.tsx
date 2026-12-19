@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { addableVendors } from '../src/components/accounts/account-vendors.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { CreateProviderDialog } from '../src/resources/create-provider-dialog.js';
@@ -24,10 +25,11 @@ function renderDirectories(
           directories: opts?.directories ?? true,
           oauthSignIn: true,
           onClose: () => undefined,
-          onPickAccount: () => undefined,
-          ...(opts?.accountStatus !== undefined
-            ? { accountStatus: opts.accountStatus as never }
-            : {}),
+          accounts: {
+            vendors: addableVendors([]),
+            status: opts?.accountStatus ?? (() => ''),
+            onPick: () => undefined,
+          },
         }),
       ),
     }),

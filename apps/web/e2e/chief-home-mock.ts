@@ -1,5 +1,6 @@
 import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '@cairn/shared';
 import type { Page, Route } from '@playwright/test';
+import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
 import { installConversationStreams } from './tab-stream-fakes.js';
 
 declare global {
@@ -82,7 +83,12 @@ export const PROJECT = {
   localPath: null,
 };
 
-export const READY_MACHINE = { id: 'm-ready', name: 'omarchy', online: true };
+export const READY_MACHINE = {
+  id: 'm-ready',
+  name: 'omarchy',
+  online: true,
+  capabilities: { accounts: signedInRunnerAccounts('m-ready') },
+};
 export const teamProvider = (providerId: string, label: string) => ({
   id: `p-${providerId}`,
   providerId,

@@ -8,13 +8,11 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { ModelBrowser, useBrowserNav } from '../components/model-browser.js';
 import { ModelIdentity } from '../components/model-identity.js';
-import { DOUBAO_PROVIDER } from '../components/model-select-core.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
 import { FOCUS_RING_INSET } from '../lib/focus-ring.js';
-import { ThinkingLevelSelect } from '../resources/thinking-level-select.js';
 import { settingsHref } from '../settings/settings-href.js';
 import {
   chosenRef,
@@ -56,7 +54,6 @@ function ModelPicker({
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
   const nav = useBrowserNav();
-  const selected = optionOf(model.choice, options);
   const name = modelNameOf(model.next, options) ?? t('跟随项目默认');
   const current = optionOf(model.next, options);
   const modelMark = (className: string) => (
@@ -97,32 +94,10 @@ function ModelPicker({
           testId: 'model-follow',
         }}
         onPick={(option) => {
-          if (option !== selected || option.provider !== DOUBAO_PROVIDER) {
-            control.choose(chosenRef(option, favorites));
-          }
+          control.choose(chosenRef(option, favorites));
           change(false);
         }}
       />
-      {selected?.provider === DOUBAO_PROVIDER && (
-        <div className="flex min-w-0 flex-none items-center gap-2 border-t border-border px-3 py-1 text-ui">
-          <ModelIdentity model={selected} options={options} className="min-w-0 flex-1" />
-          <ThinkingLevelSelect
-            label={t('{model} 的思考强度', { model: selected.modelName })}
-            className="w-auto"
-            levels={selected.thinkingLevels}
-            resolvesTo={selected.thinkingDefault}
-            value={model.choice?.thinkingLevel ?? null}
-            onChange={(thinkingLevel) => {
-              control.choose({
-                provider: selected.provider,
-                modelId: selected.modelId,
-                thinkingLevel,
-              });
-              change(false);
-            }}
-          />
-        </div>
-      )}
       <PaneFooter onLeave={() => change(false)} />
     </>
   );

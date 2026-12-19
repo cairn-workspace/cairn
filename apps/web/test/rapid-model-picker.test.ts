@@ -104,11 +104,11 @@ vi.mock('../src/components/providers/provider-panel.js', async (importOriginal) 
     children,
   ],
 }));
-const quotaCalls = vi.hoisted(() => ({ sections: [] as { id: string; kind: string }[] }));
-vi.mock('../src/resources/subscription-quota.js', () => ({
-  QuotaSection: (props: { id: string; kind: string }) => {
-    quotaCalls.sections.push({ id: props.id, kind: props.kind });
-    return null;
+const quotaCalls = vi.hoisted(() => ({ asked: [] as { kind: string; id: string }[] }));
+vi.mock('../src/api/subscription-quota.js', () => ({
+  useSubscriptionQuota: (_teamId: string, kind: string, id: string) => {
+    quotaCalls.asked.push({ kind, id });
+    return { data: undefined };
   },
 }));
 vi.mock('../src/components/ui/input.js', () => ({
@@ -300,6 +300,7 @@ async function mount(children: ReactNode) {
   for (const [name, value] of Object.entries({
     document, window: globalThis, HTMLElement: ElementNode, Element: ElementNode,
     HTMLIFrameElement: class HTMLIFrameElement {}, PointerEvent: TestEvent, IS_REACT_ACT_ENVIRONMENT: true,
+    matchMedia: () => ({ matches: true }),
   })) vi.stubGlobal(name, value);
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -1352,11 +1353,11 @@ it('returns focus without scrolling to the actual picker opener', async () => {
 });
 
 describe('provider usage reading', () => {
-  it('gives the opened provider its own usage section', async () => {
-    quotaCalls.sections.length = 0;
+  it('asks for the opened provider\'s own quota', async () => {
+    quotaCalls.asked.length = 0;
     await mount(h(TeamProviderEditor, {
       record: customProvider, deadModels: new Set<string>(), actions: { patch: vi.fn() },
     }));
-    expect(quotaCalls.sections).toContainEqual({ id: 'custom-api', kind: 'custom-api' });
+    expect(quotaCalls.asked).toContainEqual({ kind: customProvider.providerId, id: customProvider.id });
   });
 });

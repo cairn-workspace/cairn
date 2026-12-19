@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { parseSubscriptionQuota } from '../src/api/subscription-quota.js';
-import { quotaSourceLabel } from '../src/resources/subscription-quota.js';
 
 const t = (source: string) => source;
 
@@ -58,19 +57,5 @@ describe('subscription quota wire', () => {
     ]) {
       expect(() => parseSubscriptionQuota(body)).toThrow('Invalid subscription quota response');
     }
-  });
-});
-
-describe('quota source label', () => {
-  test('vendor windows are the subscription allowance', () => {
-    expect(quotaSourceLabel([window], [], t)).toBe('订阅额度');
-  });
-
-  test('a vendor balance is an account balance', () => {
-    expect(quotaSourceLabel([], [{ currency: 'USD', total: 12 }], t)).toBe('账户余额');
-  });
-
-  test('missing windows and balances yields null so no fallback section renders', () => {
-    expect(quotaSourceLabel([], [], t)).toBeNull();
   });
 });

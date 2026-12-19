@@ -3,7 +3,7 @@ import type { ModelOption } from '../fixtures/records.js';
 import { type ListedProvider, listedKeyOf } from '../resources/listed-providers.js';
 import { matchesQuery, type PickOption } from './filter-picker.js';
 import { modelNameFor } from './model-name.js';
-import { DOUBAO_PROVIDER, modelKey } from './model-select-core.js';
+import { modelKey } from './model-select-core.js';
 import type { ProviderMark } from './providers/provider-panel.js';
 
 export interface BrowserRow {
@@ -95,10 +95,8 @@ export function browserProviders({
     const pins = rows
       .filter((row) => pinRank.has(row.key))
       .sort((a, b) => (pinRank.get(a.key) ?? 0) - (pinRank.get(b.key) ?? 0));
-    const rest = rows.filter((row) => !pinRank.has(row.key));
-    const fold = pins.length > 0 && key !== DOUBAO_PROVIDER;
-    const shown = fold ? pins : [...pins, ...rest];
-    const folded = fold ? rest : [];
+    const shown = pins.length > 0 ? pins : rows;
+    const folded = pins.length > 0 ? rows.filter((row) => !pinRank.has(row.key)) : [];
     return {
       key,
       label: name,

@@ -2,19 +2,15 @@ import type { ProviderRecord } from '@cairn/shared';
 import { KeyRound, Layers, Monitor, Server, User } from 'lucide-react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
-import type { MachineWithProviders } from '../api/claude-accounts.js';
-import { MachineProvidersCard } from '../components/accounts/account-parts.js';
 import { ClaudeMark } from '../components/brand-marks.js';
 import { EmptyState } from '../components/empty-state.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SettingsNav } from '../components/settings/settings-nav.js';
 import { SettingsSearch } from '../components/settings/settings-search.js';
-import { PROVIDER_MACHINES } from '../fixtures/accounts.js';
 import { r7 } from '../fixtures/core.js';
 import { useI18n } from '../i18n/provider.js';
-import { OnlineStatus } from '../resources/parts.js';
-import { TeamProviderEditor } from '../resources/provider-editors.js';
+import { ProviderDetail } from '../resources/provider-detail.js';
 import { Section, Specimen } from './specimen.js';
 
 const NOW = r7(13, 14);
@@ -88,10 +84,13 @@ function ProviderPanelSpecimen() {
       onSelect={setSelected}
       header={<h2 className="m-0 text-body font-semibold text-foreground">Providers</h2>}
     >
-      <TeamProviderEditor
-        record={SPECIMEN_PROVIDER}
-        deadModels={new Set(['claude-opus-4-5'])}
-        actions={{}}
+      <ProviderDetail
+        source={{
+          kind: 'key',
+          record: SPECIMEN_PROVIDER,
+          deadModels: new Set(['claude-opus-4-5']),
+          actions: {},
+        }}
       />
     </ProviderPanel>
   );
@@ -145,19 +144,18 @@ function SettingsNavSpecimen() {
 
 export function AccountsSection() {
   const { t } = useI18n();
-  const machine: MachineWithProviders | undefined = PROVIDER_MACHINES[0];
   return (
     <Section
       id="accounts"
       title="Accounts"
-      lede="The Providers list beside the selected provider's editor, the settings nav, a live list's loading states and the runtimes one machine reports."
+      lede="The Providers list beside the selected provider's editor, the settings nav, a live list's loading states."
     >
       <Specimen
         id="provider-panel"
         title="Provider panel"
         note="Providers page: list of instances with a distinct glyph for each status beside the selected one's editor; model rows show name, id, retired, remove"
         stage="sheet"
-        code={`<ProviderPanel items={items} selectedId={id} onSelect={select} header={title}>{editor}</ProviderPanel>`}
+        code={`<ProviderPanel items={items} selectedId={id} onSelect={select} header={title}><ProviderDetail source={source} /></ProviderPanel>`}
       >
         <div className="w-full">
           <ProviderPanelSpecimen />
@@ -201,19 +199,6 @@ export function AccountsSection() {
             </QueryBoundary>
           ))}
         </div>
-      </Specimen>
-      <Specimen
-        id="providers-on-one-machine"
-        title="Providers on one machine"
-        note="shown on the machine detail page: signed in, signed out with its login command, unknown"
-        stage="sheet"
-        code={`<MachineProvidersCard machine={machine} online={<OnlineStatus on />} />`}
-      >
-        {machine !== undefined && (
-          <div className="w-full">
-            <MachineProvidersCard machine={machine} online={<OnlineStatus on={machine.online} />} />
-          </div>
-        )}
       </Specimen>
     </Section>
   );

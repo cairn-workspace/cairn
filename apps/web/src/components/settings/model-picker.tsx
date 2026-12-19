@@ -6,9 +6,9 @@ import { useI18n } from '../../i18n/provider.js';
 import { PICKER_TRIGGER_CLS, PICKER_TRIGGER_GHOST_CLS } from '../filter-picker.js';
 import { ModelBrowser } from '../model-browser.js';
 import { staleRowState } from '../model-browser-data.js';
-import { ModelIdentity, modelFamilyOf, SubscriptionMark } from '../model-identity.js';
+import { ModelIdentity } from '../model-identity.js';
 import { ModelPickerPopup } from '../model-picker-popup.js';
-import { DOUBAO_PROVIDER, modelGroupName } from '../model-select-core.js';
+import { modelGroupName } from '../model-select-core.js';
 
 export type RuleModel = Pick<RoutingRuleRecord, 'provider' | 'modelId'>;
 
@@ -87,11 +87,6 @@ export function ModelPicker({
         {picked === undefined ? (
           <span className="min-w-0 truncate text-content-secondary">
             {unavailableModelNote(rule?.provider, t('不可用'))}
-          </span>
-        ) : picked.provider === DOUBAO_PROVIDER && modelFamilyOf(picked) !== 'doubao' ? (
-          <span className="inline-flex min-w-0 items-center gap-1 text-ui text-content-secondary">
-            <SubscriptionMark model={picked} />
-            <span className="truncate">{modelGroupName(picked)}</span>
           </span>
         ) : (
           <span className="min-w-0 truncate text-ui text-content-secondary">

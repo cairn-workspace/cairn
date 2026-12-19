@@ -24,7 +24,6 @@ import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { FORM_CONTROL_CLS } from '../form-layout.js';
-import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../ui/dialog-shell.js';
@@ -33,13 +32,12 @@ import { RingSpinner } from '../ui/ring-spinner.js';
 import { toastError } from '../ui/toaster.js';
 import { type AccountDialog, openAccountDialog } from './account-actions.js';
 import { HostLabel, Waiting } from './account-parts.js';
+import { AccountTitle } from './account-row.js';
 import { UrlBox } from './account-url-box.js';
 import {
   type AccountIdentity,
   accountIdentities,
-  accountName,
   hostShortName,
-  planBadgeLabel,
   VENDOR_MARKS,
   vendorHosts,
 } from './account-vendors.js';
@@ -177,25 +175,6 @@ function TargetRow({
         </span>
       )}
     </div>
-  );
-}
-
-function AccountHead({ identity, vendor }: { identity: AccountIdentity; vendor: AccountVendor }) {
-  const { t } = useI18n();
-  const { Mark } = VENDOR_MARKS[vendor];
-  const plan = planBadgeLabel(identity.lead.account.plan);
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Mark width={16} height={16} className="flex-none" />
-      <span className="min-w-0 truncate text-ui font-medium text-foreground">
-        {accountName(identity.lead.account, t)}
-      </span>
-      {plan !== '' && (
-        <Badge variant="outline" className="flex-none font-normal text-content-secondary">
-          {plan}
-        </Badge>
-      )}
-    </span>
   );
 }
 
@@ -470,7 +449,7 @@ export function AccountSyncDialog({
         data-step={step}
         className="flex min-w-0 flex-col gap-3"
       >
-        <AccountHead identity={identity} vendor={vendor} />
+        <AccountTitle vendor={vendor} account={identity.lead.account} />
         {body}
       </div>
     </DialogShell>

@@ -8,7 +8,6 @@ import {
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
-import { DOUBAO_PROVIDER } from '../components/model-select-core.js';
 import type {
   ScheduleRecord as DisplaySchedule,
   MachineRow,
@@ -172,8 +171,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
       const hasOwnThinking = (m.thinkingLevels?.length ?? 0) > 0;
       const position = positions.get(key) ?? options.length;
       const prior = options[position];
-      if (prior && (provider !== DOUBAO_PROVIDER || ownThinking.has(key) || !hasOwnThinking))
-        continue;
+      if (prior && (ownThinking.has(key) || !hasOwnThinking)) continue;
       positions.set(key, position);
       if (hasOwnThinking) ownThinking.add(key);
       const lv = livenessByKey.get(key);

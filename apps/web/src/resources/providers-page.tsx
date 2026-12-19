@@ -1,5 +1,5 @@
 import {
-  distinctAccountName,
+  type AccountVendor,
   type ModelSource,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -9,9 +9,9 @@ import {
   type TeamProviderTestResult,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Plug, Plus } from 'lucide-react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   type ProvidersEnvelope,
   useApiMutations,
@@ -25,30 +25,23 @@ import { useLiveData } from '../api/provider.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { useResetClock } from '../components/accounts/account-usage.js';
-import {
-  AccountVendorDetail,
-  accountVendorItem,
-} from '../components/accounts/accounts-vendor-panel.js';
-import { ModelIdentity } from '../components/model-identity.js';
+import { accountVendorItem } from '../components/accounts/accounts-vendor-panel.js';
+import { EmptyState } from '../components/empty-state.js';
+import { vendorOfOption } from '../components/model-select-core.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
-import {
-  ProviderEditorHead,
-  type ProviderItem,
-  ProviderPanel,
-} from '../components/providers/provider-panel.js';
+import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
-import { SettingsCard } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import type { ModelOption } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import type { AddProviderView } from './add-provider-flow.js';
-import { COORDINATOR_ROUTING_HREF } from './hrefs.js';
-import { listedProviders, subscriptionKey, type TeamListing } from './listed-providers.js';
+import { listedProviders, type TeamListing } from './listed-providers.js';
 import {
   applyListResponse,
   initialProviderRefresh,
@@ -58,14 +51,13 @@ import {
   type ProviderRowChecks,
   recordProviderResult,
 } from './provider-check-state.js';
+import { ProviderDetail, type ProviderDetailSource } from './provider-detail.js';
 import {
   FAILURE_SENTENCE,
   type ProviderEditActions,
-  providerKind,
-  TeamProviderEditor,
+  providerStatusParts,
 } from './provider-editors.js';
 import { providerRowStatus, teamProviderStatusView } from './subscription-detail.js';
-import { thinkingLevelLabel } from './thinking-level-select.js';
 
 const loadAddProviderFlow = () =>
   import('./add-provider-flow.js').then((m) => ({ default: m.AddProviderFlow }));
@@ -78,7 +70,7 @@ const preloadAddProviderFlow = () => {
 
 interface Entry {
   item: ProviderItem;
-  editor: ReactNode;
+  source: ProviderDetailSource;
 }
 
 const NO_DEAD_MODELS: ReadonlySet<string> = new Set();
@@ -94,6 +86,15 @@ function deadModelIds(sources: readonly ModelSource[]): ReadonlyMap<string, Read
     }
   }
   return dead;
+}
+
+function vendorModels(options: readonly ModelOption[], vendor: AccountVendor): ModelOption[] {
+  const seen = new Set<string>();
+  return options.filter((option) => {
+    if (vendorOfOption(option) !== vendor || seen.has(option.modelId)) return false;
+    seen.add(option.modelId);
+    return true;
+  });
 }
 
 function teamEntries(
@@ -118,21 +119,18 @@ function teamEntries(
       item: {
         id: key,
         name,
-        secondary:
-          providerKind(record) === 'API key'
-            ? t('按量计费')
-            : distinctAccountName(record.label, record.accountName),
+        secondary: providerStatusParts(record)
+          .map((part) => t(part))
+          .join(' · '),
         Mark,
         ...status,
       },
-      editor: (
-        <TeamProviderEditor
-          key={record.id}
-          record={record}
-          deadModels={deadModels}
-          actions={actionsFor(record)}
-        />
-      ),
+      source: {
+        kind: 'key',
+        record,
+        deadModels,
+        actions: actionsFor(record),
+      },
     };
   });
 }
@@ -434,12 +432,22 @@ export function ProvidersSection() {
   };
   const accountHosts = useAccountHosts();
   const resetClock = useResetClock();
-  const listed = listedProviders({
-    hosts: accountHosts.hosts,
-    providers,
-    order,
-    acpSources: sources,
-  });
+  const listed = listedProviders({ hosts: accountHosts.hosts, providers, order });
+  const [addedVendor, setAddedVendor] = useState<AccountVendor | null>(null);
+  const addedListed =
+    addedVendor !== null && listed.vendors.some((listing) => listing.vendor === addedVendor);
+  useEffect(() => {
+    if (!addedListed || addedVendor === null) return;
+    setAddedVendor(null);
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.set('item', `account:${addedVendor}`);
+        return params;
+      },
+      { replace: true },
+    );
+  }, [addedListed, addedVendor, setSearchParams]);
   const entries = teamEntries(
     listed.teams,
     deadModelIds(sources),
@@ -448,68 +456,20 @@ export function ProvidersSection() {
     actionsFor,
     t,
   );
-  const vendorEntries = listed.subscriptions.map((listing): Entry => {
-    if (listing.kind === 'acp') {
-      const { name, Mark, provider } = listing;
-      const models = toModelOptions(sources.filter((s) => s.provider === provider));
-      const count = t('{count} 个模型', { count: models.length });
-      return {
-        item: {
-          id: subscriptionKey(listing),
-          name,
-          Mark,
-          secondary: count,
-          statusLabel: t('可用'),
-          statusGlyph: 'ok',
-          tone: 'ok',
-        },
-        editor: (
-          <div className="flex min-w-0 flex-col gap-4">
-            <ProviderEditorHead
-              Mark={Mark}
-              name={name}
-              kind={[t('订阅'), count]}
-              aside={
-                <Link className="text-ui text-link hover:underline" to={COORDINATOR_ROUTING_HREF}>
-                  {t('路由与常用')}
-                </Link>
-              }
-            />
-            <SettingsCard>
-              {models.map((model) => (
-                <div
-                  key={model.modelId}
-                  data-testid="subscription-model"
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 text-ui"
-                >
-                  <ModelIdentity model={{ ...model, catalogName: model.modelName }} />
-                  {model.thinkingLevels?.length ? (
-                    <span className="text-caption text-content-secondary">
-                      {t('思考强度')} ·{' '}
-                      {model.thinkingLevels
-                        .map((level) => thinkingLevelLabel(level, undefined, t))
-                        .join(' / ')}
-                    </span>
-                  ) : null}
-                </div>
-              ))}
-            </SettingsCard>
-          </div>
-        ),
-      };
-    }
-    return {
+  const options = toModelOptions(sources);
+  const vendorEntries = listed.vendors.map(
+    (listing): Entry => ({
       item: accountVendorItem(listing, accountHosts, t, (ts) => resetClock(ts, now)),
-      editor: (
-        <AccountVendorDetail
-          vendor={listing.vendor}
-          accountHosts={accountHosts}
-          providers={providers}
-          onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
-        />
-      ),
-    };
-  });
+      source: {
+        kind: 'subscription',
+        vendor: listing.vendor,
+        accountHosts,
+        providers,
+        models: vendorModels(options, listing.vendor),
+        onOpenProvider: (providerId) => setParams({ item: `provider:${providerId}` }),
+      },
+    }),
+  );
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const reorderProviders = (nextProviderIds: string[]) => {
     const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;
@@ -525,7 +485,7 @@ export function ProvidersSection() {
   const itemParam = searchParams.get('item');
   const selected =
     [...(accountsSettled ? vendorEntries : []), ...entries].find((e) => e.item.id === itemParam) ??
-    (accountsSettled ? vendorEntries[0] : entries[0]);
+    (accountsSettled ? (vendorEntries[0] ?? entries[0]) : entries[0]);
 
   return (
     <>
@@ -544,7 +504,6 @@ export function ProvidersSection() {
         )}
         <ProviderPanel
           fixedLayout
-          editorBleed={selected?.item.id.startsWith('account:') === true}
           items={entries.map((e) => e.item)}
           {...(accountsSettled
             ? {
@@ -553,7 +512,10 @@ export function ProvidersSection() {
               }
             : {})}
           selectedId={selected?.item.id ?? null}
-          onSelect={(id) => setParams({ item: id })}
+          onSelect={(id) => {
+            setAddedVendor(null);
+            setParams({ item: id });
+          }}
           onReorder={reorderProviders}
           onReorderLead={reorderVendors}
           footer={
@@ -576,14 +538,24 @@ export function ProvidersSection() {
               isEmpty
               loadingLabel={t('正在加载服务商')}
               errorTitle={t('服务商未能加载')}
-              // Once accounts load, the subscription vendors are always listed, so this slot only ever loads or fails.
-              empty={null}
+              empty={
+                <EmptyState
+                  testId="providers-empty"
+                  icon={Plug}
+                  title={t('暂无服务商')}
+                  action={{
+                    label: t('添加服务商'),
+                    onClick: () => updateAddView('picker'),
+                    testId: 'routing-add-provider',
+                  }}
+                />
+              }
             >
               {null}
             </QueryBoundary>
           }
         >
-          {selected?.editor}
+          {selected !== undefined && <ProviderDetail source={selected.source} />}
         </ProviderPanel>
       </div>
       <AccountDialogsHost />
@@ -597,6 +569,7 @@ export function ProvidersSection() {
             {...(live ? { found: foundImport } : {})}
             connectError={connectError}
             onConnectError={setConnectError}
+            onAccountVendor={setAddedVendor}
           />
         </Suspense>
       )}

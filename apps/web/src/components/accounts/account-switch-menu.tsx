@@ -1,9 +1,9 @@
 import { type AccountVendor, accountNeedsSignIn, type MachineAccountEntry } from '@cairn/shared';
 import { cn } from 'cn';
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Fragment } from 'react';
 import { useNavigate } from 'react-router';
-import { type AccountHost, useAccountSwitchSettings } from '../../api/runner-accounts.js';
+import type { AccountHost } from '../../api/runner-accounts.js';
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -15,9 +15,9 @@ import {
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import { accountStateWord, leftPercent, UsageWindows, useResetClock } from './account-usage.js';
+import { AccountEmptyLine, AccountLine, AccountVendorLabel } from './account-row.js';
+import { leftPercent } from './account-usage.js';
 import {
-  accountDetail,
   accountName,
   activeAccountOf,
   headlineWindow,
@@ -33,7 +33,7 @@ export const accountsHref = (vendor: AccountVendor) =>
 
 /** The vendors a host has accounts for, in the page's order. */
 export function hostVendors(host: AccountHost): AccountVendor[] {
-  return listedVendors([host]).filter((vendor) => host.accounts[vendor] !== undefined);
+  return listedVendors([host]);
 }
 
 /** The second line of a host's row: offline and when, or its two most pressing facts (limit, sign-in, least left). */
@@ -90,13 +90,7 @@ function SwitchItem({
   account: MachineAccountEntry;
   active: boolean;
 }) {
-  const { t } = useI18n();
   const switchAccount = useSwitchAccount();
-  const automatic = useAccountSwitchSettings().automatic === true;
-  const clock = useResetClock();
-  const now = Date.now();
-  const word = accountStateWord(account, t, (ts) => clock(ts, now), now, 'short');
-  const disabled = pickBlocked(host, account);
   return (
     <DropdownMenuItem
       data-testid="account-switch-item"
@@ -104,44 +98,11 @@ function SwitchItem({
       data-vendor={vendor}
       aria-checked={active}
       role="menuitemradio"
-      disabled={disabled}
+      disabled={pickBlocked(host, account)}
       onClick={() => switchAccount(host, vendor, account.id)}
-      className="h-auto min-h-8 flex-wrap gap-x-2 gap-y-1 py-1.5"
+      className="h-auto min-h-8 py-1.5"
     >
-      <span className="flex size-4 flex-none items-center justify-center">
-        {active && <Check aria-hidden className="size-4" />}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        {(() => {
-          const primary = accountName(account, t);
-          const subtitle = accountDetail(account);
-          return (
-            <>
-              <span className="truncate" title={primary}>
-                {primary}
-              </span>
-              {subtitle !== '' && (
-                <span className="truncate text-caption text-content-secondary" title={subtitle}>
-                  {subtitle}
-                </span>
-              )}
-            </>
-          );
-        })()}
-      </span>
-      {(word !== null || (automatic && account.paused)) && (
-        <span
-          data-testid="account-switch-state"
-          className="flex-none text-caption text-content-secondary"
-        >
-          {word ?? t('已暂停')}
-        </span>
-      )}
-      {word === null && (
-        <span className="basis-full pl-6">
-          <UsageWindows vendor={vendor} account={account} />
-        </span>
-      )}
+      <AccountLine vendor={vendor} account={account} current={active} />
     </DropdownMenuItem>
   );
 }
@@ -159,23 +120,19 @@ export function AccountSwitchGroup({
   const { t } = useI18n();
   const slot = host.accounts[vendor];
   if (slot === undefined) return null;
-  const { Mark, name } = VENDOR_MARKS[vendor];
   return (
     <DropdownMenuGroup data-testid="account-switch-group" data-vendor={vendor}>
-      <DropdownMenuLabel className="flex items-center gap-1.5">
-        <Mark aria-hidden className="size-3.5" />
-        <span className="min-w-0 flex-1">{name}</span>
-        {leftCaption && <span className="font-normal">{t('剩余')}</span>}
+      <DropdownMenuLabel>
+        <AccountVendorLabel vendor={vendor} {...(leftCaption ? { caption: t('剩余') } : {})} />
       </DropdownMenuLabel>
       {slot.accounts.length === 0 ? (
         <DropdownMenuItem
           data-testid="account-switch-empty"
           disabled={!host.online}
           onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
-          className="h-auto min-h-8 gap-2 py-1.5 text-content-secondary"
+          className="h-auto min-h-8 py-1.5"
         >
-          <span className="size-4 flex-none" />
-          <span className="truncate">{t('未登录')}</span>
+          <AccountEmptyLine />
         </DropdownMenuItem>
       ) : (
         slot.accounts.map((account) => (

@@ -19,11 +19,7 @@ import {
 } from '@cairn/shared/provider-preset-meta';
 import { ArrowLeft, ChevronRight, CreditCard, KeyRound, Server } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import {
-  providerMatchesVendor,
-  SUBSCRIPTION_VENDORS,
-  VENDOR_MARKS,
-} from '../components/accounts/account-vendors.js';
+import { providerMatchesVendor, VENDOR_MARKS } from '../components/accounts/account-vendors.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -193,12 +189,10 @@ const PRESET_ROWS = PROVIDER_PRESET_IDS.map((id) => ({
   .filter((row) => !row.oauth || WIRED_OAUTH_IDS.has(row.id))
   .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
-const SUBSCRIPTION_PRESET_ROWS = PRESET_ROWS.filter((row) => row.group === 'subscription');
-
-const ACCOUNT_SUBSCRIPTION_VENDORS: readonly AccountVendor[] = SUBSCRIPTION_VENDORS.filter(
-  (vendor) =>
-    !SUBSCRIPTION_PRESET_ROWS.some((row) => providerMatchesVendor(row.id, row.label, vendor)),
-);
+const hasOwnPresetRow = (vendor: AccountVendor, shown: readonly (typeof PRESET_ROWS)[number][]) =>
+  shown.some(
+    (row) => row.group === 'subscription' && providerMatchesVendor(row.id, row.label, vendor),
+  );
 
 function FoundMark({ providerId, label }: { providerId: string; label: string }) {
   const Mark = presetMarkOf(providerId);
@@ -234,7 +228,6 @@ interface CreateProviderDialogProps {
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
-  accountStatus?: (vendor: AccountVendor) => string;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -252,8 +245,11 @@ interface CreateProviderDialogProps {
   connectError?: string | null;
   onXaiSignIn?: () => void;
   onCodexSignIn?: () => void;
-  /** Signs a subscription account in on a runner (the accounts login dialog). */
-  onPickAccount?: (vendor: AccountVendor) => void;
+  accounts?: {
+    vendors: readonly AccountVendor[];
+    status: (vendor: AccountVendor) => string;
+    onPick: (vendor: AccountVendor) => void;
+  };
   signIn?: SignInParts | null;
   probeModels?: (body: ProbeProviderModelsRequest) => Promise<ProbeProviderModelsResult>;
 }
@@ -269,7 +265,6 @@ export function CreateProviderDialog({
   testId,
   lead,
   found,
-  accountStatus,
   onClose,
   pending,
   onCreate,
@@ -279,7 +274,7 @@ export function CreateProviderDialog({
   connectError,
   onXaiSignIn,
   onCodexSignIn,
-  onPickAccount,
+  accounts,
   signIn = null,
   probeModels,
 }: CreateProviderDialogProps) {
@@ -342,34 +337,37 @@ export function CreateProviderDialog({
   const q = query.trim().toLowerCase();
   const shownLabel = (row: (typeof PRESET_ROWS)[number]) =>
     row.group === 'subscription' ? t(row.label) : row.label;
-  const accountTiles =
-    onPickAccount === undefined
-      ? []
-      : ACCOUNT_SUBSCRIPTION_VENDORS.map((vendor) => {
-          const { name, Mark } = VENDOR_MARKS[vendor];
-          return {
-            vendor,
-            name,
-            tileLabel: t('{vendor} 订阅', { vendor: name }),
-            Mark,
-          };
-        }).filter(
-          ({ vendor, name, tileLabel }) =>
-            q === '' ||
-            tileLabel.toLowerCase().includes(q) ||
-            name.toLowerCase().includes(q) ||
-            vendor.includes(q),
-        );
+  const offeredRows = PRESET_ROWS.filter(
+    (row) => oauthSignIn || row.id === PROVIDER_CODEX_PRESET.id || !row.oauth,
+  );
+  const tileVendors =
+    accounts?.vendors.filter((vendor) => !hasOwnPresetRow(vendor, offeredRows)) ?? [];
+  const accountTiles = tileVendors
+    .map((vendor) => {
+      const { name, Mark } = VENDOR_MARKS[vendor];
+      return {
+        vendor,
+        name,
+        tileLabel: t('{vendor} 订阅', { vendor: name }),
+        Mark,
+      };
+    })
+    .filter(
+      ({ vendor, name, tileLabel }) =>
+        q === '' ||
+        tileLabel.toLowerCase().includes(q) ||
+        name.toLowerCase().includes(q) ||
+        vendor.includes(q),
+    );
   const foundRows = (found?.rows ?? []).filter(
     (row) => q === '' || row.label.toLowerCase().includes(q) || row.providerId.includes(q),
   );
-  const rows = PRESET_ROWS.filter(
+  const rows = offeredRows.filter(
     (row) =>
-      (oauthSignIn || row.id === PROVIDER_CODEX_PRESET.id || !row.oauth) &&
-      (q === '' ||
-        shownLabel(row).toLowerCase().includes(q) ||
-        row.label.toLowerCase().includes(q) ||
-        row.id.includes(q)),
+      q === '' ||
+      shownLabel(row).toLowerCase().includes(q) ||
+      row.label.toLowerCase().includes(q) ||
+      row.id.includes(q),
   );
   const renderPresetRow = (row: (typeof PRESET_ROWS)[number]) => (
     <Button
@@ -594,9 +592,7 @@ export function CreateProviderDialog({
         }}
       />
     ) : undefined;
-  const anySubscriptionSignedIn =
-    accountStatus !== undefined &&
-    ACCOUNT_SUBSCRIPTION_VENDORS.some((vendor) => accountStatus(vendor) !== '');
+  const anySubscriptionSignedIn = tileVendors.some((vendor) => accounts?.status(vendor) !== '');
   const subscriptionDirRows = rows.filter(
     (row) => pickerSectionForGroup(row.group) === 'subscription',
   );
@@ -633,14 +629,14 @@ export function CreateProviderDialog({
     </fieldset>
   );
   const renderAccountTileRow = ({ vendor, tileLabel, Mark }: (typeof accountTiles)[number]) => {
-    const status = accountStatus?.(vendor) ?? '';
+    const status = accounts?.status(vendor) ?? '';
     return (
       <Button
         key={vendor}
         variant="ghost"
         data-preset-id={`${vendor}-subscription`}
         className={PICKER_ROW_CLS}
-        onClick={() => onPickAccount?.(vendor)}
+        onClick={() => accounts?.onPick(vendor)}
       >
         <span aria-hidden className={PICKER_TILE_CLS}>
           <Mark width={16} height={16} />

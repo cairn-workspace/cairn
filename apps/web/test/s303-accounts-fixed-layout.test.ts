@@ -7,7 +7,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
-import { listedVendors, providerMatchesVendor } from '../src/components/accounts/account-vendors.js';
+import {
+  listedVendors,
+  providerMatchesVendor,
+  signInVendors,
+} from '../src/components/accounts/account-vendors.js';
 import { AccountVendorDetail } from '../src/components/accounts/accounts-vendor-panel.js';
 import {
   clampProviderPaneWidth,
@@ -93,7 +97,8 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(getOarHarnessDescriptor('cursor').credentialStorage).toBe('vault_hotswap');
     expect(getOarHarnessDescriptor('vibe').credentialStorage).toBe('directory_isolated');
     expect(getOarHarnessDescriptor('bub').credentialStorage).toBe('api_key_pool');
-    expect(listedVendors(sampleHosts())).toContain('codebuddy');
+    expect(listedVendors(sampleHosts())).toEqual(['antigravity']);
+    expect(signInVendors(sampleHosts())).toEqual(['antigravity']);
     expect(providerMatchesVendor('gemini', 'Google AI Studio', 'antigravity')).toBe(true);
     expect(providerMatchesVendor('anthropic-ultra', 'Anthropic API Key', 'claude')).toBe(true);
     expect(providerMatchesVendor('openai', 'OpenAI', 'codex')).toBe(true);
@@ -162,7 +167,6 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(html).toContain('data-testid="provider-pane-resize"');
     expect(html).toContain('aria-orientation="vertical"');
     expect(html).toContain('data-testid="provider-drag-grip"');
-    expect(html).toContain('data-testid="provider-editor-scroll"');
     expect(html).not.toContain('opacity-0');
     expect(html).not.toContain('shadow-(--e1)');
   });
@@ -183,6 +187,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                 vendor: 'antigravity',
                 accountHosts: { hosts: sampleHosts(), runnerCount: 1 },
                 providers: [sampleProvider()],
+                models: [],
                 onOpenProvider: () => undefined,
               }),
             ),
@@ -191,7 +196,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
       }),
     );
 
-    expect(html).toContain('data-testid="account-vendor-scroll"');
+    expect(html).toContain('data-testid="provider-detail-scroll"');
     expect(html).toContain('data-testid="account-row"');
     expect(html).toContain('data-testid="account-plan"');
     expect(html).toContain('Gemini · 5 小时');

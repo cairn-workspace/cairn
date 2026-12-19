@@ -12,6 +12,7 @@ import {
   toConfiguredImportOptions,
   undoImportedModels,
 } from '../src/resources/frequent-models-card.js';
+import type { AccountHost } from '../src/api/runner-accounts.js';
 import { listedProviders } from '../src/resources/listed-providers.js';
 
 const SOURCES: ModelSource[] = [
@@ -112,7 +113,24 @@ const RELAY_A: ProviderRecord = {
   updatedAt: 1,
 };
 
-const { vendors, teams } = listedProviders({ hosts: [], providers: [RELAY_A], order: null });
+const DEVIN_RUNNER: AccountHost = {
+  id: 'm-runner',
+  name: 'runner',
+  kind: 'local',
+  online: true,
+  lastSeenAt: 0,
+  accounts: {
+    devin: {
+      activeAccountId: 'devin-1',
+      accounts: [{ id: 'devin-1', label: 'owner@example.com', state: 'signed-in', paused: false }],
+    },
+  },
+};
+const { vendors, teams } = listedProviders({
+  hosts: [DEVIN_RUNNER],
+  providers: [RELAY_A],
+  order: null,
+});
 const LISTED = [...vendors, ...teams];
 
 const providersOf = (addable: readonly ModelOption[]) =>

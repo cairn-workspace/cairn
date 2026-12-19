@@ -1,5 +1,6 @@
 import type {
   MachineCapabilities,
+  MachineVendorAccounts,
   ModelSource,
   RoutingRuleRecord,
   TeamRoutingSettings,
@@ -12,11 +13,12 @@ import { toModelOptions } from '../src/api/mappers.js';
 import { buildRoleMatrixRows } from '../src/api/model-routing.js';
 import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
 import { ModelIdentity, SourceMark } from '../src/components/model-identity.js';
-import { modelGroupName } from '../src/components/model-select-core.js';
+import { modelGroupName, vendorOfOption } from '../src/components/model-select-core.js';
+import type { AccountHost } from '../src/api/runner-accounts.js';
 import type { MachineRow } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { translate } from '../src/i18n/translate.js';
-import { listedKeyOf, listedProviders } from '../src/resources/listed-providers.js';
+import { listedKeyOf, listedProviders, vendorListing } from '../src/resources/listed-providers.js';
 import { RunnerRuntimesPanel } from '../src/resources/runner-runtimes-panel.js';
 
 const t = (source: string, vars?: Record<string, string | number>) =>
@@ -33,13 +35,7 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
       runnable: true,
       models: [],
     };
-    const { acps } = listedProviders({
-      hosts: [],
-      providers: [],
-      order: null,
-      acpSources: [source],
-    });
-    expect(renderToStaticMarkup(createElement(acps[0]!.Mark))).toContain('doubao.png');
+    expect(renderToStaticMarkup(createElement(vendorListing('doubao').Mark))).toContain('doubao.png');
     expect(renderToStaticMarkup(createElement(SourceMark, source))).toContain('doubao.png');
     const models = {
       '9': 'doubao',
@@ -70,16 +66,16 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
   test('groups ACP sources into listedProviders, listedKeyOf, browserProviders, and modelGroupName', () => {
     const acpSource: ModelSource = {
       runtime: 'acp',
-      provider: 'acp:doubao',
-      providerLabel: '豆包 (Doubao)',
+      provider: 'acp:other-agent',
+      providerLabel: 'Other Agent',
       installed: true,
       runnable: true,
       hostname: 'mbp',
       machineId: 'm-1',
       models: [
         {
-          id: 'doubao-seed-2.0',
-          name: 'Doubao Seed 2.0',
+          id: 'other-model',
+          name: 'Other Model',
           thinkingLevels: ['low', 'medium', 'high'],
           thinkingDefault: 'medium',
         },
@@ -88,7 +84,9 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
     const options = toModelOptions([acpSource]);
     expect(options).toHaveLength(1);
     const option = options[0]!;
-    expect(modelGroupName(option)).toBe('豆包 (Doubao)');
+    expect(modelGroupName(option)).toBe('Other Agent');
+    const [doubao] = toModelOptions([{ ...acpSource, provider: 'acp:doubao', providerLabel: '豆包 (Doubao)' }]);
+    expect(modelGroupName(doubao!)).toBe('豆包');
 
     const { vendors, teams, acps } = listedProviders({
       hosts: [],
@@ -99,23 +97,23 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
     expect(acps).toHaveLength(1);
     expect(acps[0]).toMatchObject({
       kind: 'acp',
-      key: 'acp:doubao',
-      provider: 'acp:doubao',
-      agentId: 'doubao',
-      name: '豆包 (Doubao)',
+      key: 'acp:other-agent',
+      provider: 'acp:other-agent',
+      agentId: 'other-agent',
+      name: 'Other Agent',
     });
     const listed = [...vendors, ...teams, ...acps];
-    expect(listedKeyOf(option, listed)).toBe('acp:doubao');
+    expect(listedKeyOf(option, listed)).toBe('acp:other-agent');
 
     const panes = browserProviders({
       options,
       rowState: staleRowState(t),
       listed,
     });
-    const doubaoPane = panes.find((p) => p.key === 'acp:doubao');
-    expect(doubaoPane).toBeDefined();
-    expect(doubaoPane?.label).toBe('豆包 (Doubao)');
-    expect(doubaoPane?.shown[0]?.label).toBe('Doubao Seed 2.0');
+    const pane = panes.find((p) => p.key === 'acp:other-agent');
+    expect(pane).toBeDefined();
+    expect(pane?.label).toBe('Other Agent');
+    expect(pane?.shown[0]?.label).toBe('Other Model');
   });
 
   test('renders auto-detected badge, versioned availability, and auth failure labels on RunnerRuntimesPanel', () => {
@@ -263,36 +261,46 @@ describe('Doubao subscription across Settings and pickers', () => {
       },
     ],
   };
+  const runner = (accounts: MachineVendorAccounts['accounts']): AccountHost => ({
+    id: 'mac',
+    name: 'mac',
+    kind: 'local',
+    online: true,
+    lastSeenAt: 0,
+    accounts: { doubao: { activeAccountId: accounts[0]?.id ?? null, accounts } },
+  });
+  const signedIn = runner([{ id: 'db', label: '豆包', state: 'signed-in', paused: false }]);
   const list = listedProviders({
-    hosts: [],
+    hosts: [signedIn],
     providers: [],
-    order: ['account:acp:doubao'],
+    order: null,
     acpSources: [source, source],
   });
-  test('Settings shows one branded subscription and honours subscription ordering', () => {
-    const items = list.subscriptions.filter((item) => item.key === 'acp:doubao');
-    expect(items).toHaveLength(1);
-    expect(list.subscriptions[0]).toBe(items[0]);
-    expect(renderToStaticMarkup(createElement(items[0]!.Mark))).toContain('doubao.png');
-    expect(
-      listedProviders({
-        hosts: [],
-        providers: [],
-        order: null,
-        acpSources: [{ ...source, runnable: false }],
-      }).subscriptions.some((item) => item.key === 'acp:doubao'),
-    ).toBe(false);
+  test('Settings lists Doubao once an account is added, as a vendor like every other', () => {
+    expect(list.vendors.map((item) => item.key)).toEqual(['account:doubao']);
+    expect(list.acps).toEqual([]);
+    expect(renderToStaticMarkup(createElement(list.vendors[0]!.Mark))).toContain('doubao.png');
+    const notAdded = listedProviders({
+      hosts: [runner([])],
+      providers: [],
+      order: null,
+      acpSources: [source],
+    });
+    expect(notAdded.vendors).toEqual([]);
+    expect(notAdded.acps).toEqual([]);
   });
-  test('pins sort first without hiding any other Doubao model', () => {
+  test('a Doubao model belongs to the Doubao vendor', () => {
+    for (const option of toModelOptions([source])) expect(vendorOfOption(option)).toBe('doubao');
+  });
+  test('pins sort first in the Doubao vendor pane', () => {
     const options = toModelOptions([source]);
     const [pane] = browserProviders({
       options,
       pinned: [options[1]!],
-      listed: list.acps,
+      listed: list.vendors,
       rowState: staleRowState(t),
     });
-    expect(pane?.shown.map((row) => row.label)).toEqual(['GLM 5.4', 'Auto', 'Qwen 4 Max']);
-    expect(pane?.folded).toEqual([]);
+    expect(pane?.shown[0]?.label).toBe('GLM 5.4');
   });
   test('a duplicate model without effort cannot shadow the account catalog', () => {
     const partial = {

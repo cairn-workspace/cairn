@@ -22,7 +22,6 @@ import {
   PiMark,
 } from './brand-marks.js';
 import { type ModelRef, modelNameFor, parsedModelRef } from './model-name.js';
-import { DOUBAO_PROVIDER } from './model-select-core.js';
 import { runtimeBrandMarkFor } from './runtime-brand-icon.js';
 
 export type MarkComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -180,11 +179,6 @@ export function SourceMark({
     (provider == null ? undefined : presetMarkOf(provider)) ??
     engineMarkFor(isAcpProviderId(provider) ? provider : runtime);
   return <Mark aria-hidden="true" className={cn('size-4 flex-none', className)} />;
-}
-
-export function SubscriptionMark({ model }: { model: ModelRef }) {
-  if (model.provider !== DOUBAO_PROVIDER || modelFamilyOf(model) === 'doubao') return null;
-  return <SourceMark provider={model.provider} className="size-3.5" />;
 }
 
 export function ModelIdentity({

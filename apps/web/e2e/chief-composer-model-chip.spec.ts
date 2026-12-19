@@ -222,65 +222,83 @@ test('the picker shows each model name and the project default in full beside it
   expect(clipped).toEqual([]);
 });
 
-test('Doubao picks retain the subscription mark and allow changing conversation effort', async ({
-  page,
-}) => {
+const doubaoSources = (provider: string, modelId: string) => ({
+  sources: [
+    {
+      provider,
+      providerLabel: '豆包',
+      runtime: 'acp',
+      installed: true,
+      runnable: true,
+      hostname: 'mac',
+      models: [{ id: modelId, name: 'GLM 5.4', thinkingLevels: ['low', 'high', 'max'], thinkingDefault: 'high' }],
+    },
+  ],
+});
+
+const NO_MODEL_CHOICE = { choice: null, next: null, projectDefault: null, fromNextTurn: false, out: null };
+const chiefWith = (conversationModel: unknown) => ({
+  chief: { id: 'chief-u1-t1', userId: 'u1', teamId: 't1', agent: { agentId: 'agent-1' }, lastTurnAt: null, createdAt: 0, tz: null },
+  agentActor: AGENT,
+  context: null,
+  watches: [],
+  wakes: [],
+  conversationModel,
+});
+
+const doubaoMachine = (accounts: unknown[]) => ({
+  id: 'm-mac',
+  name: 'mac',
+  online: true,
+  capabilities: {
+    accounts: { doubao: { activeAccountId: accounts.length === 0 ? null : 'db-1', accounts } },
+  },
+});
+
+test('Doubao models sit under the Doubao subscription like any vendor, with no row of their own', async ({ page }) => {
   const provider = 'acp:doubao';
-  const choice = { provider, modelId: 'person-glm-5-4', thinkingLevel: 'high' };
-  const model = { choice, next: choice, projectDefault: choice, fromNextTurn: false, out: null };
-  await mockLive(page, { threads: [THREAD], messages: [] }, (path, route, json) => {
-    if (path === '/api/teams/t1/model-sources')
-      return json({
-        sources: [
-          {
-            provider,
-            providerLabel: '豆包 (Doubao)',
-            runtime: 'acp',
-            installed: true,
-            runnable: true,
-            hostname: 'mac',
-            models: [
-              {
-                id: choice.modelId,
-                name: 'GLM 5.4',
-                thinkingLevels: ['low', 'high', 'max'],
-                thinkingDefault: 'high',
-              },
-            ],
-          },
-        ],
-      });
-    if (path === '/api/teams/t1/chief')
-      return json({
-        chief: {
-          id: 'chief-u1-t1',
-          userId: 'u1',
-          teamId: 't1',
-          agent: { agentId: 'agent-1' },
-          lastTurnAt: null,
-          createdAt: 0,
-          tz: null,
-        },
-        agentActor: AGENT,
-        context: null,
-        watches: [],
-        wakes: [],
-        conversationModel: model,
-      });
-    if (path.endsWith('/model') && route.request().method() === 'PUT') {
-      const pick = route.request().postDataJSON().model;
-      return json({ ...model, choice: pick });
-    }
+  const modelId = 'person-glm-5-4';
+  const model = NO_MODEL_CHOICE;
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [doubaoMachine([{ id: 'db-1', label: '豆包', state: 'signed-in', paused: false }])],
+    },
+    (path, route, json) => {
+      if (path === '/api/teams/t1/model-sources') return json(doubaoSources(provider, modelId));
+      if (path === '/api/teams/t1/chief') return json(chiefWith(model));
+      if (path.endsWith('/model') && route.request().method() === 'PUT')
+        return json({ ...model, choice: route.request().postDataJSON().model });
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  await modelPill(page).click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(picker.locator(`[data-provider-key="${provider}"]`)).toHaveCount(0);
+  const doubao = providerRow(picker, 'account:doubao');
+  await expect(doubao).toHaveText(/^豆包/);
+  await expect(doubao.locator('image[href="/doubao.png"]')).toBeVisible();
+  await doubao.click();
+  await expect(picker.getByTestId('model-option')).toHaveText(['GLM 5.4']);
+  await expect(picker.getByLabel('GLM 5.4 的思考强度')).toHaveCount(0);
+  const saved = page.waitForRequest((req) => req.method() === 'PUT' && req.url().endsWith('/model'));
+  await picker.getByTestId('model-option').click();
+  expect((await saved).postDataJSON().model).toEqual({ provider, modelId, thinkingLevel: null });
+});
+
+test('the picker leaves Doubao out until an account is signed in on some runner', async ({ page }) => {
+  await mockLive(page, { threads: [THREAD], messages: [], machines: [doubaoMachine([])] }, (path, _route, json) => {
+    if (path === '/api/teams/t1/model-sources') return json(doubaoSources('acp:doubao', 'person-glm-5-4'));
+    if (path === '/api/teams/t1/chief') return json(chiefWith(NO_MODEL_CHOICE));
     return undefined;
   });
   await page.goto('/app');
   await modelPill(page).click();
   const picker = page.getByTestId('composer-model-picker');
-  await expect(providerRow(picker, provider).locator('image[href="/doubao.png"]')).toBeVisible();
-  await picker.getByLabel('GLM 5.4 的思考强度').click();
-  const saved = page.waitForRequest(
-    (req) => req.method() === 'PUT' && req.url().endsWith('/model'),
-  );
-  await page.getByRole('option', { name: '最大', exact: true }).click();
-  expect((await saved).postDataJSON().model).toEqual({ ...choice, thinkingLevel: 'max' });
+  await expect(picker.getByTestId('model-follow')).toBeVisible();
+  await expect(providerRow(picker, 'account:doubao')).toHaveCount(0);
+  await expect(picker.locator('[data-provider-key="acp:doubao"]')).toHaveCount(0);
 });

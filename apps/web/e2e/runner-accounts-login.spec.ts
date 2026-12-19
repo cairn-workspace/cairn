@@ -60,8 +60,13 @@ test('URL and device code, then a new account that becomes current only when ask
   await stepLogin(page, server, 'L1', { state: 'completed', accountId: 'acc-new' });
   await emitTeam(page, { type: 'machine_presence', machineId: OMARCHY.id, online: true });
   await expect(step(page)).toHaveAttribute('data-step', 'completed');
-  await expect(dialog(page).getByTestId('account-login-completed')).toContainText('已添加 新工作号');
-  await expect(dialog(page).getByTestId('account-login-completed')).toContainText('new@example.com · Max · omarchy');
+  const completed = dialog(page).getByTestId('account-login-completed');
+  await expect(completed).toContainText('已添加 新工作号');
+  await expect(completed).toContainText('omarchy');
+  const added = completed.getByTestId('account-line');
+  await expect(added.getByTestId('account-name')).toHaveText('新工作号');
+  await expect(added.getByTestId('account-plan')).toHaveText('Max');
+  await expect(added).toContainText('new@example.com');
   expect(callsTo(server, 'PUT', '/claude/active')).toHaveLength(0);
 
   await dialog(page).getByTestId('account-login-activate').click();

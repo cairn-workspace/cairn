@@ -36,17 +36,17 @@ async function open(page: Page, opts: { old?: boolean; quotaResponse?: unknown; 
 function select(page: Page, id: string) {
   return page.locator(`[data-instance-id="provider:${id}"]`).getByRole('button').first().click();
 }
-const quota = (page: Page) => page.getByTestId('subscription-quota');
+const quota = (page: Page) => page.getByTestId('provider-key-quota');
 const editor = (page: Page) => page.getByTestId('provider-editor');
 
 test('ChatGPT recorded response', async ({ page }) => {
   await open(page);
   await select(page, 'chatgpt');
-  await expect(quota(page)).toContainText('订阅额度');
+  await expect(quota(page).getByTestId('account-usage-window')).toHaveCount(1);
+  await expect(quota(page)).toContainText('每周');
+  await expect(quota(page)).toContainText('剩 61%');
   await expect(quota(page)).not.toContainText('近 24 小时');
   await expect(quota(page)).not.toContainText('5 次运行');
-  await expect(quota(page).getByRole('progressbar')).toHaveCount(1);
-  await expect(quota(page).getByTestId('subscription-quota-reset')).toHaveCount(1);
 });
 
 for (const [kind, quotaResponse] of [
@@ -56,7 +56,6 @@ for (const [kind, quotaResponse] of [
   test(`${kind} snapshot hides the quota section instead of showing Cairn fallback`, async ({ page }) => {
     await open(page, { quotaResponse });
     await select(page, 'chatgpt');
-    await expect(editor(page)).not.toContainText('订阅额度');
     await expect(quota(page)).toHaveCount(0);
     await expect(editor(page)).not.toContainText(/Cairn 记录|近 24 小时|8 次运行|3 次限流/);
   });
@@ -66,7 +65,7 @@ test('live detail hides the quota section when its reset arrives', async ({ page
   await page.clock.install({ time: new Date(now) });
   await open(page);
   await select(page, 'chatgpt');
-  await expect(quota(page).getByRole('progressbar')).toHaveCount(1);
+  await expect(quota(page).getByTestId('account-usage-window')).toHaveCount(1);
   await page.clock.fastForward(hour + 1000);
   await expect(quota(page)).toHaveCount(0);
   await expect(editor(page)).not.toContainText('Cairn 记录');

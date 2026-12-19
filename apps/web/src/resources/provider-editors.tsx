@@ -1,6 +1,8 @@
 import {
+  currentQuotaWindows,
   distinctAccountName,
   isValidProviderBaseUrl,
+  type MachineAccountUsageWindow,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -8,25 +10,29 @@ import {
   type ProviderFailure,
   type ProviderRecord,
   type ProviderTestResult,
+  SUBSCRIPTION_PRESET_IDS,
+  type SubscriptionQuotaBalance,
+  type SubscriptionQuotaWindow,
   type UpstreamModelsResult,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Download, MoreHorizontal, Play, X } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { Download, MoreHorizontal, Play } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useLiveData } from '../api/provider.js';
 import { keepNewerProvider } from '../api/provider-freshness.js';
+import { useSubscriptionQuota } from '../api/subscription-quota.js';
 import { relativeTime } from '../board/rel-time.js';
+import { UsageWindowGrid } from '../components/accounts/account-usage.js';
 import { FORM_CONTROL_CLS, FormActions, FormField } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
-import { ModelIdentity } from '../components/model-identity.js';
 import { withCodeSpans } from '../components/notice-banner.js';
+import { ProviderDetailFrame } from '../components/providers/provider-detail-frame.js';
 import {
-  ProviderEditorHead,
   type ProviderTone,
   SignInAgainButton,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
-import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import {
@@ -45,6 +51,7 @@ import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { providerMark } from './listed-providers.js';
 import {
   dropModelCheck,
+  failureOf,
   type ModelCheck,
   type ModelChecks,
   recordModelResult,
@@ -52,7 +59,7 @@ import {
   selectVisibleChecks,
   startModelChecks,
 } from './provider-check-state.js';
-import { QuotaSection } from './subscription-quota.js';
+import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { UpstreamModelPicker } from './upstream-model-picker.js';
 
 const PROTOCOL_LABELS: Record<ProviderApi, string> = {
@@ -61,17 +68,125 @@ const PROTOCOL_LABELS: Record<ProviderApi, string> = {
   'openai-responses': 'OpenAI Responses',
 };
 
-const SUBSCRIPTION_PRESET_IDS: readonly string[] = [PROVIDER_CODEX_PRESET.id];
+const SIGN_IN_SUBSCRIPTION_IDS: readonly string[] = [PROVIDER_CODEX_PRESET.id];
 
 const isOAuthPreset = (providerId: string) =>
   (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(providerId);
 
-export function providerKind(record: ProviderRecord): string {
-  if (SUBSCRIPTION_PRESET_IDS.includes(record.providerId)) return '订阅';
-  if (isOAuthPreset(record.providerId)) return 'OAuth';
-  if ((PROVIDER_PRESET_IDS as readonly string[]).includes(record.providerId)) return 'API key';
-  return '自定义端点';
+export function providerStatusParts(record: ProviderRecord): string[] {
+  const account = distinctAccountName(record.label, record.accountName);
+  const kind = isOAuthPreset(record.providerId)
+    ? ['订阅']
+    : (SUBSCRIPTION_PRESET_IDS as readonly string[]).includes(record.providerId)
+      ? ['订阅', 'API key']
+      : (PROVIDER_PRESET_IDS as readonly string[]).includes(record.providerId)
+        ? ['API key']
+        : ['自定义端点'];
+  return account === null ? kind : [account, ...kind];
 }
+
+const readableWindowName = (name: string) => {
+  const words = name
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function quotaUsageWindows(
+  windows: readonly SubscriptionQuotaWindow[],
+): MachineAccountUsageWindow[] {
+  return windows.map((window) => ({
+    id: window.name,
+    name: readableWindowName(window.name),
+    usedPercent: Math.round(window.utilization * 100),
+    ...(window.resetsAt === null ? {} : { resetsAt: new Date(window.resetsAt).toISOString() }),
+  }));
+}
+
+function KeyQuota({ record }: { record: ProviderRecord }) {
+  const { live, teamId } = useLiveData();
+  return live && teamId !== undefined ? <LiveKeyQuota teamId={teamId} record={record} /> : null;
+}
+
+function LiveKeyQuota({ teamId, record }: { teamId: string; record: ProviderRecord }) {
+  const query = useSubscriptionQuota(teamId, record.providerId, record.id, record.updatedAt);
+  return (
+    <KeyQuotaReading windows={query.data?.windows ?? NO_WINDOWS} balances={query.data?.balances} />
+  );
+}
+
+const NO_WINDOWS: readonly SubscriptionQuotaWindow[] = [];
+const DAY_MS = 86_400_000;
+const LONGEST_TIMEOUT_MS = 2_147_483_647;
+
+function useOpenQuotaWindows(windows: readonly SubscriptionQuotaWindow[]) {
+  const [at, setAt] = useState(() => Date.now());
+  const open = currentQuotaWindows(windows, at);
+  const next = Math.min(...open.map((window) => window.resetsAt ?? window.observedAt + DAY_MS));
+  useEffect(() => {
+    if (next === Infinity) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wake = () => {
+      const left = next - Date.now();
+      if (left <= 0) setAt(Date.now());
+      else timer = setTimeout(wake, Math.min(LONGEST_TIMEOUT_MS, left));
+    };
+    wake();
+    return () => clearTimeout(timer);
+  }, [next]);
+  return open;
+}
+
+export function KeyQuotaReading({
+  windows,
+  balances = [],
+}: {
+  windows: readonly SubscriptionQuotaWindow[];
+  balances?: readonly SubscriptionQuotaBalance[] | undefined;
+}) {
+  const { t } = useI18n();
+  const open = useOpenQuotaWindows(windows);
+  if (open.length > 0)
+    return (
+      <span data-testid="provider-key-quota" className="relative ml-auto flex max-w-full flex-none">
+        <UsageWindowGrid
+          windows={quotaUsageWindows(open)}
+          updatedAt={Math.max(...open.map((window) => window.observedAt))}
+        />
+      </span>
+    );
+  if (balances.length === 0) return null;
+  return (
+    <span
+      data-testid="provider-key-balance"
+      className="ml-auto flex-none text-caption text-content-secondary tabular-nums"
+    >
+      {balances.map((balance) => `${t('余额')} ${formatBalance(balance)}`).join(' · ')}
+    </span>
+  );
+}
+
+function formatBalance(balance: SubscriptionQuotaBalance): string {
+  try {
+    return new Intl.NumberFormat('zh-CN', {
+      style: 'currency',
+      currency: balance.currency,
+      maximumFractionDigits: 2,
+    }).format(balance.total);
+  } catch {
+    return `${balance.total.toFixed(2)} ${balance.currency}`;
+  }
+}
+
+const hostOf = (baseUrl: string) => {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return baseUrl;
+  }
+};
 
 export function CommitInput({
   label,
@@ -184,14 +299,6 @@ export const FAILURE_SENTENCE: Record<ProviderFailure, string> = {
 const TEST_CONCURRENCY = 3;
 
 const UNFINISHED_SENTENCE = '测试未能完成，请重试';
-
-export function failureOf(check: ModelCheck | undefined): ProviderFailure | 'unavailable' | null {
-  if (check?.phase === 'unavailable') return 'unavailable';
-  if (check?.phase === 'done' && check.result.status === 'failed') {
-    return check.result.failure ?? 'upstream';
-  }
-  return null;
-}
 
 export interface CheckFact {
   label: string;
@@ -628,107 +735,6 @@ export function ProviderMoreActionsMenu({
   );
 }
 
-export function ModelChip({
-  id,
-  label = id,
-  dead,
-  check,
-  busy,
-  badge,
-  meta,
-  testId = 'provider-model',
-  onTest,
-  onRemove,
-}: {
-  id: string;
-  label?: string;
-  dead: boolean;
-  badge?: ReactNode;
-  meta?: ReactNode;
-  testId?: string;
-  check: ModelCheck | undefined;
-  busy: boolean;
-  onTest?: (anchor: Element) => void;
-  onRemove?: () => void;
-}) {
-  const { t } = useI18n();
-  const failure = failureOf(check);
-  const running = check?.phase === 'running';
-  return (
-    <div
-      data-testid={testId}
-      data-model-id={id}
-      data-liveness={dead ? 'dead' : 'alive'}
-      data-check={
-        check === undefined ? 'none' : running ? check.phase : failure === null ? 'ok' : 'failed'
-      }
-      className="flex min-h-10 w-full min-w-0 items-center gap-2 px-0 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
-    >
-      <ModelIdentity mark model={{ modelId: id }} />
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        {label === id ? (
-          <code
-            className={cn(
-              'min-w-0 truncate font-mono text-caption text-foreground',
-              dead && 'text-content-secondary line-through',
-            )}
-          >
-            {id}
-          </code>
-        ) : (
-          <span
-            className={cn(
-              'min-w-0 truncate [overflow-wrap:anywhere]',
-              dead && 'text-content-secondary line-through',
-            )}
-          >
-            {label}
-          </span>
-        )}
-        {badge}
-      </span>
-      {meta}
-      {dead && <span className="flex-none text-ui text-content-secondary">{t('已下架')}</span>}
-      {(onTest !== undefined || onRemove !== undefined) && (
-        <span className="ml-auto inline-flex flex-none items-center gap-0.5">
-          {onTest !== undefined && (
-            <IconTooltip
-              label={t('测试 {name}', { name: id })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-content-secondary max-sm:size-11 pointer-coarse:size-11"
-                  disabled={running}
-                  onClick={(event) => onTest(event.currentTarget)}
-                />
-              }
-            >
-              <Play aria-hidden />
-            </IconTooltip>
-          )}
-          {onRemove !== undefined && (
-            <IconTooltip
-              label={t('移除 {name}', { name: id })}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-content-secondary max-sm:size-11 pointer-coarse:size-11"
-                  disabled={busy}
-                  onClick={onRemove}
-                />
-              }
-            >
-              <X aria-hidden />
-            </IconTooltip>
-          )}
-        </span>
-      )}
-    </div>
-  );
-}
-
 function modelsEndpoint(record: ProviderRecord): string {
   if (record.providerId === PROVIDER_CODEX_PRESET.id)
     return `GET ${PROVIDER_CODEX_PRESET.modelsUrl}`;
@@ -747,6 +753,7 @@ export function TeamProviderEditor({
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [picker, setPicker] = useState<{ opener?: HTMLButtonElement } | null>(null);
   const [models, setModels] = useState(record.models);
   const [savedModels, setSavedModels] = useState(record.models);
@@ -828,134 +835,134 @@ export function TeamProviderEditor({
           t('{n} 个', { n: ids.length }),
           ...(retired === 0 ? [] : [`${t('已下架')} · ${t('{n} 个模型', { n: retired })}`]),
         ].join(' · ');
-  const accountMeta = distinctAccountName(record.label, record.accountName);
+  const status = providerStatusParts(record).map((part) => t(part));
   return (
-    <>
-      <div className="flex min-w-0 flex-col">
-        <ProviderEditorHead
-          Mark={providerMark(record)}
-          name={record.label}
-          kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))]}
-          {...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) })}
-          aside={
-            <span className="flex items-center gap-2">
-              {actions.onSignInAgain !== undefined && (
-                <SignInAgainButton
-                  onClick={actions.onSignInAgain}
-                  pending={actions.signingInAgain === true}
-                  testId="provider-sign-in-again"
-                />
-              )}
-              <ProviderMoreActionsMenu
-                onReplaceCredential={
-                  oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
-                }
-                credentialAriaLabel={t('新的 API key')}
-                onRemove={() => setConfirming(true)}
+    <ProviderDetailFrame
+      kind="key"
+      head={{
+        Mark: providerMark(record),
+        name: record.label,
+        status,
+        ...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) }),
+        aside: (
+          <span className="flex items-center gap-2">
+            {actions.onSignInAgain !== undefined && (
+              <SignInAgainButton
+                onClick={actions.onSignInAgain}
+                pending={actions.signingInAgain === true}
+                testId="provider-sign-in-again"
               />
-            </span>
-          }
-        />
-        <QuotaSection
-          id={record.id}
-          kind={record.providerId}
-          now={Date.now()}
-          revision={record.updatedAt}
-          spacingClassName="pt-6"
-        />
-      </div>
-      <div className="@container">
-        <div data-testid="provider-connection" className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-ui text-content-secondary">{t('协议')}</span>
-            <span
-              data-testid="provider-protocol"
-              className="min-w-0 truncate text-ui text-foreground"
-            >
-              {PROTOCOL_LABELS[record.api]}
-            </span>
-          </div>
-          <Field label={t('地址')}>
-            <CommitInput
-              key={`base:${record.baseUrl}`}
-              label={t('地址')}
-              value={record.baseUrl}
-              className="w-full font-mono sm:w-full"
-              validate={(next) =>
-                isValidProviderBaseUrl(next) ? null : t('请输入有效的 http:// 或 https:// 地址')
+            )}
+            <ProviderMoreActionsMenu
+              onReplaceCredential={
+                oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
               }
-              onCommit={(baseUrl) => fire({ baseUrl })}
+              credentialAriaLabel={t('新的 API key')}
+              onRemove={() => setConfirming(true)}
             />
-          </Field>
-        </div>
-      </div>
-      <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('模型')}</h3>
-          {summary !== null && (
-            <span data-testid="provider-models-summary" className="text-ui text-content-secondary">
-              {summary}
-            </span>
-          )}
-          <span className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-            {actions.listUpstream !== undefined && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={(event) => setPicker({ opener: event.currentTarget })}
-              >
-                <Download aria-hidden />
-                {t('从上游选择')}
-              </Button>
-            )}
-            {test !== undefined && (
-              <Button
-                variant="secondary"
-                size="sm"
-                ref={testAllRef}
-                data-testid="provider-test-all"
-                className="min-w-24"
-                disabled={running > 0 || ids.length === 0}
-                onClick={() => void tests.run(ids, testAllRef.current)}
-              >
-                <Play aria-hidden />
-                {t('全部测试')}
-              </Button>
-            )}
           </span>
-        </div>
-        {ids.length === 0 ? (
-          <p className="m-0 py-1 text-ui text-content-secondary">
-            {t('尚未选择模型。从上游获取模型清单后勾选。')}
-          </p>
-        ) : (
-          <div>
-            {models.map((model) => (
-              <ModelChip
-                key={model.id}
-                id={model.id}
-                dead={deadModels.has(model.id)}
-                check={checks[model.id]}
-                busy={savingModels}
-                {...(test === undefined
-                  ? {}
-                  : { onTest: (anchor: Element) => void tests.run([model.id], anchor) })}
-                {...(actions.patch === undefined ? {} : { onRemove: () => removeModel(model.id) })}
-              />
-            ))}
+        ),
+      }}
+      connection={{
+        title: t('账号'),
+        body: (
+          <div data-testid="provider-key-row" className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
+            <div className="grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
+              <span />
+              <span className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <span className="min-w-0 truncate text-ui font-medium text-foreground">
+                  {distinctAccountName(record.label, record.accountName) ??
+                    (oauth ? t('已登录') : 'API key')}
+                </span>
+                <KeyQuota record={record} />
+              </span>
+            </div>
+            <ProviderConnectionDisclosure
+              summary={`${PROTOCOL_LABELS[record.api]} · ${hostOf(record.baseUrl)}`}
+              open={connectionOpen}
+              onOpenChange={setConnectionOpen}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-ui text-content-secondary">{t('协议')}</span>
+                <span
+                  data-testid="provider-protocol"
+                  className="min-w-0 truncate text-ui text-foreground"
+                >
+                  {PROTOCOL_LABELS[record.api]}
+                </span>
+              </div>
+              <Field label={t('地址')}>
+                <CommitInput
+                  key={`base:${record.baseUrl}`}
+                  label={t('地址')}
+                  value={record.baseUrl}
+                  className="w-full font-mono sm:w-full"
+                  validate={(next) =>
+                    isValidProviderBaseUrl(next) ? null : t('请输入有效的 http:// 或 https:// 地址')
+                  }
+                  onCommit={(baseUrl) => fire({ baseUrl })}
+                />
+              </Field>
+            </ProviderConnectionDisclosure>
           </div>
-        )}
-        <ModelTestReport
-          report={tests.report}
-          checks={checks}
-          failureSentence={FAILURE_SENTENCE}
-          onClose={tests.close}
-        />
-      </section>
+        ),
+      }}
+      models={{
+        rows: models.map((model) => ({
+          id: model.id,
+          dead: deadModels.has(model.id),
+          check: checks[model.id],
+          busy: savingModels,
+          ...(test === undefined
+            ? {}
+            : { onTest: (anchor: Element) => void tests.run([model.id], anchor) }),
+          ...(actions.patch === undefined ? {} : { onRemove: () => removeModel(model.id) }),
+        })),
+        summary,
+        empty: t('尚未选择模型。从上游获取模型清单后勾选。'),
+        actions:
+          actions.listUpstream === undefined && test === undefined ? undefined : (
+            <>
+              {actions.listUpstream !== undefined && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={(event) => setPicker({ opener: event.currentTarget })}
+                >
+                  <Download aria-hidden />
+                  {t('从上游选择')}
+                </Button>
+              )}
+              {test !== undefined && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  ref={testAllRef}
+                  data-testid="provider-test-all"
+                  className="min-w-24"
+                  disabled={running > 0 || ids.length === 0}
+                  onClick={() => void tests.run(ids, testAllRef.current)}
+                >
+                  <Play aria-hidden />
+                  {t('全部测试')}
+                </Button>
+              )}
+            </>
+          ),
+        after: (
+          <ModelTestReport
+            report={tests.report}
+            checks={checks}
+            failureSentence={FAILURE_SENTENCE}
+            onClose={tests.close}
+          />
+        ),
+      }}
+    >
       {actions.listUpstream !== undefined && picker !== null && (
         <UpstreamModelPicker
           endpoint={modelsEndpoint(record)}
-          subscription={SUBSCRIPTION_PRESET_IDS.includes(record.providerId)}
+          subscription={SIGN_IN_SUBSCRIPTION_IDS.includes(record.providerId)}
           selected={ids}
           load={actions.listUpstream}
           {...(picker.opener === undefined ? {} : { opener: picker.opener })}
@@ -1008,6 +1015,6 @@ export function TeamProviderEditor({
           void Promise.resolve(actions.remove?.()).finally(() => setConfirming(false));
         }}
       />
-    </>
+    </ProviderDetailFrame>
   );
 }

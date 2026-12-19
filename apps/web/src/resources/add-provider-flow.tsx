@@ -4,6 +4,7 @@ import { useApiMutations, useCapabilities } from '../api/hooks.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { openAccountDialog } from '../components/accounts/account-actions.js';
 import {
+  addableVendors,
   signedInRows,
   vendorHosts,
   vendorSignInStatus,
@@ -29,6 +30,7 @@ export function AddProviderFlow({
   testId,
   lead,
   found,
+  onAccountVendor,
 }: {
   teamId: string | undefined;
   live: boolean;
@@ -41,6 +43,7 @@ export function AddProviderFlow({
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
+  onAccountVendor?: (vendor: AccountVendor) => void;
 }) {
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
@@ -84,7 +87,15 @@ export function AddProviderFlow({
       testId={testId}
       lead={lead}
       found={found}
-      accountStatus={accountStatus}
+      accounts={{
+        vendors: addableVendors(accountHosts.hosts),
+        status: accountStatus,
+        onPick: (vendor) => {
+          onViewChange('closed');
+          onAccountVendor?.(vendor);
+          openAccountDialog({ kind: 'login', vendor });
+        },
+      }}
       onClose={() => {
         onViewChange('closed');
         onConnectError(null);
@@ -92,10 +103,6 @@ export function AddProviderFlow({
       }}
       onXaiSignIn={live ? () => setPicked('xai') : undefined}
       onCodexSignIn={live ? () => setPicked('codex') : undefined}
-      onPickAccount={(vendor) => {
-        onViewChange('closed');
-        openAccountDialog({ kind: 'login', vendor });
-      }}
       signIn={signIn}
       pending={mutations.createProvider.isPending}
       probeModels={live ? (body) => mutations.probeProviderModels.mutateAsync(body) : undefined}

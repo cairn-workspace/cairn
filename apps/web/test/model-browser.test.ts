@@ -95,8 +95,6 @@ describe('the one model picker', () => {
       'Devin',
       'OpenCode',
       'Antigravity',
-      'xAI',
-      'GitHub Copilot',
       'CodeBuddy',
       'anthropic-ultra',
       'OpenCode Go',

@@ -15,6 +15,7 @@ import {
   TEAM_ID,
 } from './core.js';
 import type { FixtureSet, MachineRow, ResourcesContent } from './records.js';
+import { signedInRunnerAccounts } from './runner-accounts.js';
 
 const PROVIDER_SOURCE_PI: ModelSource = {
   runtime: 'pi',
@@ -109,6 +110,7 @@ export const RESOURCES: ResourcesContent = {
       online: true,
       enabledRuntimes: ['pi'],
       runningSteps: 0,
+      capabilities: { mcpServers: [], skills: [], accounts: signedInRunnerAccounts(MACHINE_ID) },
     },
     {
       id: MACHINE_REMOTE_ID,

@@ -123,7 +123,7 @@ it.each([false, true].flatMap((metadata) =>
     const html = renderProviderPage(client, 'zh', `provider:${record.id}`);
     expect(html.match(/data-instance-id="provider:/g)).toHaveLength(1);
     expect(html).toContain('data-instance-id="provider:provider-a"');
-    expect(html).toContain('aria-label="Engineering provider 按量计费 未检查"');
+    expect(html).toContain('aria-label="Engineering provider API key 未检查"');
     expect(html).not.toContain('data-testid="provider-subtitle"');
     expect(html).toContain('data-testid="provider-editor"');
     expect(html).toContain('data-model-id="current"');
@@ -144,7 +144,12 @@ it('a failed providers fetch beside loaded subscription accounts still says so, 
     user: { displayName: 'Test user', avatarUrl: null }, instanceQuery: undefined,
   });
   client.setQueryData(['machines', teamId], []);
-  client.setQueryData(['server-accounts', teamId], null);
+  client.setQueryData(['server-accounts', teamId], {
+    claude: {
+      activeAccountId: 'claude-1',
+      accounts: [{ id: 'claude-1', label: 'owner@example.com', state: 'signed-in', paused: false }],
+    },
+  });
   client.setQueryData(['model-sources', teamId], { sources: [] });
   const error = new Error('Providers request failed');
   try {
@@ -183,10 +188,10 @@ it.each(['anthropic', 'custom-endpoint'])(
       if (status === 'empty') {
         const glyph = row.match(/data-testid="provider-status-mark"[^>]*aria-label="([^"]*)"/)?.[1];
         expect(glyph).toBe('未检查 · 需要处理');
-        expect(label).toBe(`${record.label} ${providerId === 'anthropic' ? '按量计费 ' : ''}${glyph}`);
+        expect(label).toBe(`${record.label} ${kind} ${glyph}`);
       } else expect(label).toContain(status === 'healthy' ? '未检查' : '已下架');
       if (status === 'retired') expect(label).toContain('1 个模型');
-      for (const field of [record.label, kind, '协议', 'Anthropic Messages', '地址', record.baseUrl, '从上游选择', '全部测试', 'provider-more-actions']) expect(detail).toContain(field);
+      for (const field of [record.label, kind, '连接设置', 'Anthropic Messages · models.example.test', '从上游选择', '全部测试', 'provider-more-actions']) expect(detail).toContain(field);
       if (status !== 'empty') expect(detail).toContain('model-id');
       if (status === 'retired') expect(detail).toMatch(/data-testid="provider-models-summary"[^>]*>1 个 · 已下架 · 1 个模型<\/span>/);
     }

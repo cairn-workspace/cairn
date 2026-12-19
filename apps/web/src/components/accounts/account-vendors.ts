@@ -13,7 +13,7 @@ import {
 import { type AccountHost, isCoordinatorHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
-import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
+import { AntigravityMark, ClaudeMark, DevinMark, DoubaoMark, OpenAIMark } from '../brand-marks.js';
 import { machineOsIdentity } from '../machine-label.js';
 import type { ProviderMark } from '../providers/provider-panel.js';
 import { runtimeBrandMarkFor } from '../runtime-brand-icon.js';
@@ -30,6 +30,7 @@ const MARKS: Record<AccountVendor, ProviderMark> = {
   codebuddy: runtimeBrandMarkFor('codebuddy') ?? OpenAIMark,
   xai: createColoredLobeMark('xai'),
   copilot: createColoredLobeMark('github-copilot'),
+  doubao: DoubaoMark,
 };
 
 export const VENDOR_MARKS = Object.fromEntries(
@@ -39,14 +40,24 @@ export const VENDOR_MARKS = Object.fromEntries(
   ]),
 ) as Record<AccountVendor, { name: string; Mark: ProviderMark }>;
 
-/** The vendors to list: the five subscriptions always, then any server-only vendor a host reports. */
+const VENDOR_ORDER: readonly AccountVendor[] = [...SUBSCRIPTION_VENDORS, ...SERVER_ONLY_VENDORS];
+
 export function listedVendors(hosts: readonly AccountHost[]): AccountVendor[] {
-  return [
-    ...SUBSCRIPTION_VENDORS,
-    ...SERVER_ONLY_VENDORS.filter((vendor) =>
+  return VENDOR_ORDER.filter((vendor) =>
+    hosts.some((host) => (host.accounts[vendor]?.accounts.length ?? 0) > 0),
+  );
+}
+
+export function addableVendors(hosts: readonly AccountHost[]): AccountVendor[] {
+  return VENDOR_ORDER.filter(
+    (vendor) =>
+      SUBSCRIPTION_VENDORS.includes(vendor) ||
       hosts.some((host) => host.accounts[vendor] !== undefined),
-    ),
-  ];
+  );
+}
+
+export function signInVendors(hosts: readonly AccountHost[]): AccountVendor[] {
+  return VENDOR_ORDER.filter((vendor) => hosts.some((host) => host.accounts[vendor] !== undefined));
 }
 
 const VENDOR_LABEL_PREFIXES: readonly string[] = [
@@ -71,26 +82,6 @@ export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'ident
 
 export function accountName(account: Pick<MachineAccountEntry, 'label' | 'identity'>, t: TFunc) {
   return accountKnown(account) ? accountLabel(account) : t('未知账号');
-}
-
-export function accountDetail(
-  account: Pick<MachineAccountEntry, 'label' | 'identity' | 'plan'> & { readonly id?: string },
-): string {
-  const primary = accountLabel(account).trim().toLowerCase();
-  const identity = account.identity?.trim() ?? '';
-  const plan = account.plan?.trim() ?? '';
-  const parts: string[] = [];
-  if (identity !== '' && identity.toLowerCase() !== primary) {
-    parts.push(identity);
-  }
-  if (
-    plan !== '' &&
-    plan.toLowerCase() !== primary &&
-    plan.toLowerCase() !== identity.toLowerCase()
-  ) {
-    parts.push(plan);
-  }
-  return parts.join(' · ');
 }
 
 export function accountIdentityNote(account: Pick<MachineAccountEntry, 'label' | 'identity'>) {
@@ -418,5 +409,7 @@ export function providerMatchesVendor(
       return id === 'xai' || id.includes('grok');
     case 'copilot':
       return id.includes('copilot');
+    case 'doubao':
+      return id.includes('doubao');
   }
 }

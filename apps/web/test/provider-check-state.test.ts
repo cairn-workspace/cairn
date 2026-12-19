@@ -3,17 +3,18 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProviderPanel } from '../src/components/providers/provider-panel.js';
+import { ModelChip, ProviderDetailFrame } from '../src/components/providers/provider-detail-frame.js';
 import { Button } from '../src/components/ui/button.js';
 import {
   CommitInput,
   Field,
-  ModelChip,
   ModelTestReport,
   ProviderMoreActionsMenu,
   TeamProviderEditor,
   useModelTests,
 } from '../src/resources/provider-editors.js';
 import { DialogShell } from '../src/components/ui/dialog-shell.js';
+import { ProviderDetail } from '../src/resources/provider-detail.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 import { UpstreamModelPicker } from '../src/resources/upstream-model-picker.js';
 
@@ -139,15 +140,37 @@ function render<T>(slots: unknown[], component: () => T): T {
   throw new Error('Component did not settle after render-phase updates');
 }
 
+const elementsIn = (value: unknown): ReactNode[] =>
+  isValidElement(value)
+    ? [value]
+    : Array.isArray(value)
+      ? value.flatMap(elementsIn)
+      : [];
+
 function propsOf<P>(tree: ReactNode, type: unknown): P[] {
   return Children.toArray(tree).flatMap((node): P[] => {
-    if (!isValidElement<{ children?: ReactNode; aside?: ReactNode }>(node)) return [];
+    if (!isValidElement<Record<string, unknown>>(node)) return [];
+    const nested = Object.values(node.props).flatMap((value) =>
+      typeof value === 'object' && value !== null && !isValidElement(value) && !Array.isArray(value)
+        ? Object.values(value).flatMap(elementsIn)
+        : elementsIn(value),
+    );
+    const frameRows =
+      node.type === ProviderDetailFrame && type === ModelChip
+        ? ((node.props as ComponentProps<typeof ProviderDetailFrame>).models.rows as P[])
+        : [];
     return [
       ...(node.type === type ? [node.props as P] : []),
-      ...(isValidElement(node.props.aside) ? propsOf<P>(node.props.aside, type) : []),
-      ...propsOf<P>(node.props.children, type),
+      ...frameRows,
+      ...nested.flatMap((child) => propsOf<P>(child, type)),
     ];
   });
+}
+
+function keyDetail(tree: ReactNode) {
+  const source = propsOf<ComponentProps<typeof ProviderDetail>>(tree, ProviderDetail)[0]!.source;
+  if (source.kind !== 'key') throw new Error('The selected provider is not an API-key provider');
+  return source;
 }
 
 function pageHarness() {
@@ -155,8 +178,8 @@ function pageHarness() {
   const page = () => render(slots, ProvidersSection);
   return {
     tree: page,
-    actions: () => propsOf<ComponentProps<typeof TeamProviderEditor>>(page(), TeamProviderEditor)[0]!.actions,
-    editor: () => propsOf<ComponentProps<typeof TeamProviderEditor>>(page(), TeamProviderEditor)[0]!,
+    actions: () => keyDetail(page()).actions,
+    editor: (): ComponentProps<typeof TeamProviderEditor> => keyDetail(page()),
     row: () => propsOf<ComponentProps<typeof ProviderPanel>>(page(), ProviderPanel)[0]!.items[0]!,
     rows: () => propsOf<ComponentProps<typeof ProviderPanel>>(page(), ProviderPanel)[0]!.items,
     checks: () => slots.find((slot) => typeof slot === 'object' && slot !== null && RECORD.id in slot),
@@ -1028,9 +1051,9 @@ it('C1: retirement stays scoped to the provider whose catalog marked the model d
     },
   ];
   const page = pageHarness();
-  const editors = propsOf<ComponentProps<typeof TeamProviderEditor>>(page.tree(), TeamProviderEditor);
-  expect(editors).toHaveLength(1);
-  expect(editors[0]!.deadModels.has('shared-model')).toBe(true);
+  const details = propsOf<ComponentProps<typeof ProviderDetail>>(page.tree(), ProviderDetail);
+  expect(details).toHaveLength(1);
+  expect(keyDetail(page.tree()).deadModels.has('shared-model')).toBe(true);
   const rows = page.rows();
   expect(rows[0]!.statusLabel).toContain('已下架');
   expect(rows[0]!.tone).toBe('warn');

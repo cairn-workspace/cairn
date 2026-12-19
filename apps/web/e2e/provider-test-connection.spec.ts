@@ -132,7 +132,17 @@ test('test all pops its result up from the button, never reflows the editor, and
   });
   await page.goto(PAGE);
   const modelsSection = editor(page).getByTestId('provider-models');
+  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const protocolField = editor(page).getByTestId('provider-protocol');
+  await expect(protocolField).toBeVisible();
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.timeline instanceof DocumentTimeline)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const top = async () =>
     ((await modelsSection.boundingBox())?.y ?? Number.NaN) -
     ((await protocolField.boundingBox())?.y ?? Number.NaN);
@@ -220,6 +230,7 @@ test('editing the address drops results, including a test still running', async 
   await expect(row.getByRole('button').first()).toHaveAccessibleName(/未检查/);
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');
+  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const address = editor(page).getByLabel('地址', { exact: true });
   await address.fill('https://new-gateway.example.invalid/v1');
   await address.press('Tab');

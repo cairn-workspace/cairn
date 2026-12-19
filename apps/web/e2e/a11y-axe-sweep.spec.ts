@@ -69,10 +69,10 @@ for (const theme of ['light', 'dark'] as const) {
       return undefined;
     });
     await page.goto('/app/settings/routing?item=provider:chatgpt');
-    const remaining = page.getByTestId('subscription-quota-remaining');
+    const remaining = page.getByTestId('provider-key-quota').getByTestId('account-usage-left');
     await expect(remaining).toHaveText(`剩 ${percent}`);
     expect(
-      await findLowContrast(page, '[data-testid="subscription-quota-remaining"]'),
+      await findLowContrast(page, '[data-testid="provider-key-quota"] [data-testid="account-usage-left"]'),
       `A3: ${theme} ${percent} detail text meets WCAG 1.4.3`,
     ).toEqual([]);
   });
@@ -101,7 +101,7 @@ for (const theme of ['light', 'dark'] as const) {
     const selected = page.locator('[data-instance-id][aria-current="true"]');
     await expect(selected).toHaveAttribute('data-instance-id', 'provider:prov-anthropic');
     await expect(selected.getByTestId('provider-subtitle')).toHaveCount(0);
-    await expect(selected.getByTestId('provider-secondary')).toHaveText('按量计费');
+    await expect(selected.getByTestId('provider-secondary')).toHaveText('API key');
     expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="provider-secondary"]')).toEqual([]);
   });
 }

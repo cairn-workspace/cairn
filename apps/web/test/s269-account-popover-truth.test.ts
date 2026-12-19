@@ -9,11 +9,11 @@ import { AccountSwitchGroup } from '../src/components/accounts/account-switch-me
 import { DropdownMenu } from '../src/components/ui/dropdown-menu.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
-const VENDORS: Array<{ vendor: AccountVendor; genericLabel: string; email: string; plan: string }> = [
-  { vendor: 'antigravity', genericLabel: 'Antigravity', email: 'agy@example.com', plan: 'Google AI Pro' },
-  { vendor: 'claude', genericLabel: 'Claude', email: 'claude@example.com', plan: 'Max 5x' },
-  { vendor: 'codex', genericLabel: 'Codex', email: 'codex@example.com', plan: 'Plus' },
-  { vendor: 'devin', genericLabel: 'Devin 订阅', email: 'devin@example.com', plan: 'Teams' },
+const VENDORS: Array<{ vendor: AccountVendor; genericLabel: string; email: string; plan: string; badge: string }> = [
+  { vendor: 'antigravity', genericLabel: 'Antigravity', email: 'agy@example.com', plan: 'Google AI Pro', badge: 'Pro' },
+  { vendor: 'claude', genericLabel: 'Claude', email: 'claude@example.com', plan: 'Max 5x', badge: 'Max 5x' },
+  { vendor: 'codex', genericLabel: 'Codex', email: 'codex@example.com', plan: 'Plus', badge: 'Plus' },
+  { vendor: 'devin', genericLabel: 'Devin 订阅', email: 'devin@example.com', plan: 'Teams', badge: 'Teams' },
 ];
 
 function renderGroup(vendor: AccountVendor, entry: MachineAccountEntry, locale: 'zh' | 'en' = 'zh'): string {
@@ -59,7 +59,7 @@ describe('AccountSwitchGroup truth across all subscription vendors', () => {
         paused: false,
       });
       expect(zhHtml).toContain(v.email);
-      expect(zhHtml).toContain(v.plan);
+      expect(zhHtml).toMatch(new RegExp(`data-testid="account-plan"[^>]*>${v.badge}<`));
       if (v.vendor === 'devin') expect(zhHtml).not.toContain('未获取配额');
       else expect(zhHtml).toContain('未获取配额');
       expect(zhHtml).not.toContain('剩 0%');
@@ -95,7 +95,7 @@ describe('AccountSwitchGroup truth across all subscription vendors', () => {
         },
       });
       expect(html).toContain(v.email);
-      expect(html).toContain(v.plan);
+      expect(html).toMatch(new RegExp(`data-testid="account-plan"[^>]*>${v.badge}<`));
       expect(html).toContain('剩 70%');
       expect(html).not.toContain('未获取配额');
     });

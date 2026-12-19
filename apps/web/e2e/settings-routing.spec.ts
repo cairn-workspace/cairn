@@ -1,6 +1,6 @@
 import { expect, type Locator, test } from '@playwright/test';
+import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
 import { mockLive, teamProvider } from './chief-home-mock';
-
 
 const providerNamed = (menu: Locator, provider: string) =>
   menu.getByTestId('model-provider').filter({ has: menu.page().getByText(provider, { exact: true }) });
@@ -12,6 +12,14 @@ async function modelRow(menu: Locator, provider: string, model: string) {
     await fold.click();
   return menu.getByTestId('model-option').filter({ hasText: model });
 }
+
+
+const EXEC_MAC = {
+  id: 'm1',
+  name: 'exec-mac',
+  online: true,
+  capabilities: { accounts: signedInRunnerAccounts('m1') },
+};
 
 test('role routing matrix with no rules shows the Coordinator hint, and no Runner or policy controls', async ({
   page,
@@ -280,7 +288,7 @@ test('a stored Devin model shows available and the picker offers the Devin group
       puts.push(body.models);
       return json({ models: body.models });
     }
-    if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/machines') return json([EXEC_MAC]);
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
@@ -897,7 +905,7 @@ test('import by provider lists the Settings providers, counts only addable model
       models = body.models;
       return json({ models, updatedAt: puts.length + 1 });
     }
-    if (path === '/api/teams/t1/machines') return json([]);
+    if (path === '/api/teams/t1/machines') return json([EXEC_MAC]);
     if (path === '/api/teams/t1/providers')
       return json({
         presets: [],
@@ -1104,14 +1112,24 @@ test('a long Doubao catalog scrolls inside the model browser with search and pro
 }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   const models = Array.from({ length: 21 }, (_, i) => ({ id: String(i), name: `Doubao ${i}` }));
-  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+  const mac = {
+    id: 'm-mac',
+    name: 'mac',
+    online: true,
+    capabilities: {
+      accounts: {
+        doubao: { activeAccountId: 'db-1', accounts: [{ id: 'db-1', label: '豆包', state: 'signed-in', paused: false }] },
+      },
+    },
+  };
+  await mockLive(page, { threads: [], messages: [], machines: [mac] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources')
       return json({
         sources: [
           {
             runtime: 'acp',
             provider: 'acp:doubao',
-            providerLabel: '豆包 (Doubao)',
+            providerLabel: '豆包',
             installed: true,
             runnable: true,
             hostname: 'mac',
@@ -1124,7 +1142,7 @@ test('a long Doubao catalog scrolls inside the model browser with search and pro
   await page.goto('/app/settings/routing?tab=routing');
   await page.locator('.routing-rule-model-select').click();
   const menu = page.getByTestId('model-browser');
-  const provider = providerNamed(menu, '豆包 (Doubao)');
+  const provider = providerNamed(menu, '豆包');
   await provider.click();
   const rows = menu.getByTestId('model-option');
   await expect(rows).toHaveCount(models.length);

@@ -31,7 +31,6 @@ import {
   Clock3,
   GripVertical,
   OctagonX,
-  Pencil,
   TriangleAlert,
 } from 'lucide-react';
 import type {
@@ -44,14 +43,12 @@ import type {
   Ref,
   SVGProps,
 } from 'react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
-import { isImeComposing } from '../../lib/ime.js';
 import { safeLocalStorage, safeSetItem } from '../../safe-storage.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
-import { Input } from '../ui/input.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
 import { Separator } from '../ui/separator.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
@@ -752,7 +749,6 @@ export function ProviderPanel({
   footer,
   empty,
   fixedLayout = false,
-  editorBleed = false,
   children,
 }: {
   items: ProviderItem[];
@@ -767,7 +763,6 @@ export function ProviderPanel({
   footer?: ReactNode;
   empty?: ReactNode;
   fixedLayout?: boolean;
-  editorBleed?: boolean;
   children: ReactNode;
 }) {
   const narrow = useMediaQuery('(max-width: 767px)');
@@ -795,7 +790,7 @@ export function ProviderPanel({
     }
   }, []);
 
-  if (items.length === 0 && lead === undefined)
+  if (items.length === 0 && (lead?.items.length ?? 0) === 0)
     return (
       <div data-testid="provider-editor" className="flex min-w-0 flex-col py-8">
         {empty}
@@ -804,7 +799,7 @@ export function ProviderPanel({
 
   const listInner = (
     <>
-      {lead !== undefined && (
+      {lead !== undefined && lead.items.length > 0 && (
         <>
           <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
           <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
@@ -826,7 +821,9 @@ export function ProviderPanel({
               />
             )}
           </div>
-          {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-3')}>{caption}</p>}
+          {caption !== undefined && items.length > 0 && (
+            <p className={cn(LIST_CAPTION_CLS, 'pt-3')}>{caption}</p>
+          )}
         </>
       )}
       {onReorder === undefined ? (
@@ -880,16 +877,7 @@ export function ProviderPanel({
             data-testid="provider-editor"
             className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&_[data-variant=destructive]]:text-foreground"
           >
-            {editorBleed ? (
-              children
-            ) : (
-              <div
-                data-testid="provider-editor-scroll"
-                className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4"
-              >
-                {children}
-              </div>
-            )}
+            {children}
           </div>
         </div>
       </SettingsPanel>
@@ -906,120 +894,12 @@ export function ProviderPanel({
         <Separator />
         <div
           data-testid="provider-editor"
-          className={cn(
-            'flex min-w-0 flex-col [&_[data-variant=destructive]]:text-foreground',
-            editorBleed ? 'p-0' : 'gap-5 p-4',
-          )}
+          className="flex min-w-0 flex-col [&_[data-variant=destructive]]:text-foreground"
         >
           {children}
         </div>
       </div>
     </SettingsPanel>
-  );
-}
-
-function RenameTitle({ name, onRename }: { name: string; onRename: (next: string) => unknown }) {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState<string | null>(null);
-  if (draft !== null) {
-    const commit = () => {
-      const next = draft.trim();
-      if (next === '' || next === name) {
-        setDraft(null);
-        return;
-      }
-      Promise.resolve(onRename(next)).then(
-        () => setDraft(null),
-        () => {},
-      );
-    };
-    return (
-      <Input
-        autoFocus
-        aria-label={t('名称')}
-        data-testid="provider-rename-input"
-        value={draft}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (isImeComposing(event)) return;
-          if (event.key === 'Enter') commit();
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            setDraft(null);
-          }
-        }}
-        className="-ml-1.5 h-7 rounded-(--radius-control) px-1.5 text-body font-medium md:text-body"
-      />
-    );
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            data-testid="provider-rename"
-            onClick={() => setDraft(name)}
-            className="group/rename -ml-1.5 h-7 max-w-full justify-start gap-1 px-1.5 text-body font-medium text-foreground"
-          />
-        }
-      >
-        <span className="truncate">{name}</span>
-        <Pencil
-          aria-hidden
-          className="hidden size-4 flex-none text-content-secondary group-hover/rename:block group-focus-visible/rename:block"
-        />
-      </TooltipTrigger>
-      <TooltipContent sideOffset={6}>{t('点击改名')}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-export function ProviderEditorHead({
-  Mark,
-  name,
-  kind,
-  version,
-  aside,
-  onRename,
-}: {
-  Mark: ProviderMark;
-  name: string;
-  /** The parts of the line under the name, joined by ` · `; a line wraps only after a dot, never inside a part. */
-  kind: readonly string[];
-  version?: string | null;
-  aside?: ReactNode;
-  onRename?: (next: string) => unknown;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <ProviderMarkTile Mark={Mark} />
-      {/* Narrower than 8rem, the version and actions wrap to a second row so the name and its line keep their words. */}
-      <div className="flex min-w-32 flex-1 basis-0 flex-col items-start">
-        {onRename === undefined ? (
-          <h2 className="m-0 max-w-full truncate text-body font-medium text-foreground">{name}</h2>
-        ) : (
-          <h2 className="m-0 flex max-w-full min-w-0 self-stretch">
-            <RenameTitle key={name} name={name} onRename={onRename} />
-          </h2>
-        )}
-        <span className="max-w-full wrap-anywhere text-ui text-content-secondary tabular-nums">
-          {kind.map((part, index) => (
-            <Fragment key={part}>
-              {index > 0 && ' '}
-              <span className="inline-block max-w-full">
-                {part}
-                {index < kind.length - 1 && ' ·'}
-              </span>
-            </Fragment>
-          ))}
-        </span>
-      </div>
-      {version != null && <code className="text-ui text-content-secondary">v{version}</code>}
-      {aside != null && <div className="ml-auto flex-none">{aside}</div>}
-    </div>
   );
 }
 

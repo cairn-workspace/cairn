@@ -86,7 +86,6 @@ describe('one renderer draws every model', () => {
       'EngineMark',
       'ModelIdentity',
       'SourceMark',
-      'SubscriptionMark',
       'engineMarkFor',
       'engineRuntimeOf',
       'modelFamilyOf',

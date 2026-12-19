@@ -90,6 +90,7 @@ function detail(vendor: 'claude' | 'devin'): string {
             createElement(AccountVendorDetail, {
               vendor,
               accountHosts: { hosts: hosts(), runnerCount: 3 },
+              models: [],
             }),
           ),
         }),
@@ -111,8 +112,10 @@ describe('subscription accounts read plainly', () => {
     expect(html).toContain('data-slot="machine-os-icon"');
   });
 
-  it('marks 当前使用 only where a machine has more than one account to choose from', () => {
-    expect(text(detail('claude'))).not.toContain('当前使用');
+  it('marks the current account with a check instead of a 当前使用 word', () => {
+    const html = detail('claude');
+    expect(text(html)).not.toContain('当前使用');
+    expect(html).toMatch(/data-testid="account-current"[^>]*aria-label="当前使用"/);
   });
 
   it('says where the vendor is signed in, counting only online runners with a usable login', () => {

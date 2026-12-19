@@ -1,4 +1,4 @@
-import type { ProviderRecord, ProviderTestResult } from '@cairn/shared';
+import type { ProviderFailure, ProviderRecord, ProviderTestResult } from '@cairn/shared';
 
 type Fingerprint = ProviderRecord['configurationFingerprint'];
 type CheckResult = ProviderTestResult & { configurationFingerprint?: string };
@@ -135,4 +135,12 @@ export function dropModelCheck(checks: ModelChecks, model: string): ModelChecks 
 
 export function selectVisibleChecks(checks: ModelChecks, fingerprint: Fingerprint): ChecksByModel {
   return checks.get(fingerprint) ?? NO_MODEL_CHECKS;
+}
+
+export function failureOf(check: ModelCheck | undefined): ProviderFailure | 'unavailable' | null {
+  if (check?.phase === 'unavailable') return 'unavailable';
+  if (check?.phase === 'done' && check.result.status === 'failed') {
+    return check.result.failure ?? 'upstream';
+  }
+  return null;
 }

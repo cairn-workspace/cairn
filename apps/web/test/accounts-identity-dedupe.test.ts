@@ -91,6 +91,7 @@ function render(vendor: AccountVendor, hosts: AccountHost[]): string {
             createElement(AccountVendorDetail, {
               vendor,
               accountHosts: { hosts, runnerCount: hosts.length },
+              models: [],
             }),
           ),
         }),
@@ -100,7 +101,7 @@ function render(vendor: AccountVendor, hosts: AccountHost[]): string {
 }
 
 const rows = (html: string) =>
-  (html.split('data-testid="account-vendor-footer"')[0] ?? '')
+  (html.split('data-testid="provider-models"')[0] ?? '')
     .split('data-testid="account-row"')
     .slice(1);
 const decode = (html: string) =>
@@ -115,6 +116,8 @@ const all = (html: string | undefined, testId: string) =>
   );
 const count = (html: string | undefined, testId: string) =>
   (html ?? '').split(`data-testid="${testId}"`).length - 1;
+const currentLabel = (html: string | undefined) =>
+  decode(/<[^>]*data-testid="account-current"[^>]*>/.exec(html ?? '')?.[0].match(/aria-label="([^"]*)"/)?.[1] ?? '');
 const hostIds = (html: string | undefined) =>
   [...(html ?? '').matchAll(/data-testid="account-host" data-host-id="([^"]+)"/g)].map(
     (match) => match[1],
@@ -125,7 +128,7 @@ describe('a subscription account signed in on several runners', () => {
     const root = render('codex', ownerHosts());
     expect(rows(root)).toHaveLength(1);
     const row = rows(root)[0];
-    expect(all(row, 'account-pick')).toEqual(['xmon345@gmail.com']);
+    expect(all(row, 'account-name')).toEqual(['xmon345@gmail.com']);
     expect(count(row, 'account-usage-window')).toBe(2);
     expect(all(row, 'account-tag')).toEqual([]);
     expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);
@@ -152,7 +155,7 @@ describe('a subscription account signed in on several runners', () => {
     expect(count(row, 'account-usage-window')).toBe(1);
   });
 
-  test('当前使用 marks the account picked on the runner that has more than one to choose from', () => {
+  test('the check names the runners an account is current on when it is not current everywhere', () => {
     const hosts = ownerHosts();
     const mba = hosts[1]?.accounts.codex;
     if (mba !== undefined) {
@@ -169,8 +172,10 @@ describe('a subscription account signed in on several runners', () => {
     expect(rows(root)).toHaveLength(2);
     const shared = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
     expect(all(shared, 'account-tag')).toEqual([]);
+    expect(currentLabel(shared)).toBe('tw-dev 当前使用');
     const other = rows(root).find((row) => text(row).includes('other@example.com'));
-    expect(all(other, 'account-tag')).toEqual(['当前使用']);
+    expect(all(other, 'account-tag')).toEqual([]);
+    expect(currentLabel(other)).toBe('当前使用');
     expect(hostIds(other)).toEqual(['m-mba']);
   });
 });

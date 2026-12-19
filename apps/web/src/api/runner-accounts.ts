@@ -18,6 +18,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { FixtureSet } from '../fixtures/records.js';
+import { RESOURCES } from '../fixtures/resources.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
@@ -343,7 +344,7 @@ function fixtureBaseHosts(fixture: FixtureSet): {
   hosts: AccountHost[];
   runnerCount: number;
 } {
-  const rawMachines = fixture.resources?.machines ?? [];
+  const rawMachines = fixture.resources?.machines ?? RESOURCES.machines;
   const serverAccounts = fixture.resources?.accounts?.serverAccounts;
   const machineHosts = rawMachines.flatMap((m, idx) => {
     const accounts = m.capabilities?.accounts;

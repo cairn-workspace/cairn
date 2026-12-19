@@ -2,6 +2,7 @@ import {
   type AccountVendor,
   accountVendorReportsQuota,
   type MachineAccountEntry,
+  type MachineAccountUsageWindow,
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { relativeTime } from '../../board/rel-time.js';
@@ -71,13 +72,11 @@ export function UsageLeft({ usedPercent, className }: { usedPercent: number; cla
   );
 }
 
-/** The word for an account that cannot report usage now, or null when it can; `short` drops 恢复 for a menu row. */
 export function accountStateWord(
   account: MachineAccountEntry,
   t: TFunc,
   clock: (ts: number) => string,
   now: number,
-  length: 'long' | 'short' = 'long',
 ): string | null {
   switch (account.state) {
     case 'signed-out':
@@ -86,9 +85,7 @@ export function accountStateWord(
       return t('已过期');
     case 'limited':
       if (account.limitedUntil === undefined || account.limitedUntil <= now) return t('额度用完');
-      return length === 'short'
-        ? t('额度用完 · {time}', { time: clock(account.limitedUntil) })
-        : t('额度用完 · {time} 恢复', { time: clock(account.limitedUntil) });
+      return t('额度用完 · {time} 恢复', { time: clock(account.limitedUntil) });
     case 'unknown':
       return t('未检查');
     default:
@@ -121,8 +118,6 @@ export function UsageWindows({
   account: MachineAccountEntry;
 }) {
   const { t } = useI18n();
-  const clock = useResetClock();
-  const now = Date.now();
   const windows = orderedUsageWindows(account);
   if (windows.length === 0) {
     return account.state === 'signed-in' && accountVendorReportsQuota(vendor) ? (
@@ -131,8 +126,21 @@ export function UsageWindows({
       </span>
     ) : null;
   }
+  return <UsageWindowGrid windows={windows} updatedAt={account.usage?.updatedAt ?? null} />;
+}
+
+export function UsageWindowGrid({
+  windows,
+  updatedAt,
+}: {
+  windows: readonly MachineAccountUsageWindow[];
+  updatedAt: number | null;
+}) {
+  const { t } = useI18n();
+  const clock = useResetClock();
+  const now = Date.now();
   return (
-    <span className="grid max-w-full grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
+    <span className="grid max-w-full grid-cols-[minmax(0,auto)_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
       {windows.map((window) => {
         const resets = resetsAtMs(window.resetsAt);
         const label = windowLabel(window, t);
@@ -146,18 +154,23 @@ export function UsageWindows({
                 used: Math.round(window.usedPercent),
               }),
               resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
-              account.usage === undefined
+              updatedAt === null
                 ? null
-                : t('更新于 {time}', { time: relativeTime(account.usage.updatedAt, now, t) }),
+                : t('更新于 {time}', { time: relativeTime(updatedAt, now, t) }),
             ]
               .filter(Boolean)
               .join(' · ')}
             className="col-span-4 grid grid-cols-subgrid items-center"
           >
-            <span className="text-right whitespace-nowrap">{label}</span>
+            <span data-testid="account-usage-label" className="min-w-0 truncate text-right">
+              {label}
+            </span>
             <UsageBar usedPercent={window.usedPercent} />
             <UsageLeft usedPercent={window.usedPercent} className="text-right tabular-nums" />
-            <span className="min-w-7 whitespace-nowrap tabular-nums">
+            <span
+              data-testid="account-usage-reset"
+              className="min-w-7 whitespace-nowrap tabular-nums"
+            >
               {resets === null ? '' : clock(resets, now)}
             </span>
           </span>

@@ -30,7 +30,7 @@ import {
   writeCachedHostStatus,
   writeCachedMacosUnlockStatus,
 } from '../src/resources/desktop-host-cache.js';
-import { QuotaSection } from '../src/resources/subscription-quota.js';
+import { KeyQuotaReading } from '../src/resources/provider-editors.js';
 import { RemoteAccessPage } from '../src/routes/remote-access-page.js';
 import {
   defaultSettingsHref,
@@ -917,7 +917,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
     });
   }
 
-  test('QuotaSection rolls over >24.85d billing_period windows, self-rearms on early timer wakeup, and avoids timer churn across parent re-renders', async () => {
+  test('a key quota rolls over >24.85d billing_period windows, self-rearms on early timer wakeup, and avoids timer churn across parent re-renders', async () => {
     vi.useFakeTimers({ now: 0 });
     const { host } = installLayoutDom();
     const root = mountLayoutRoot(host);
@@ -926,10 +926,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
     act(() => {
       root.render(
         wrapQuotaTree(
-          createElement(QuotaSection, {
-            id: 'sub-monthly',
-            kind: 'claude',
-            now: 0,
+          createElement(KeyQuotaReading, {
             windows: [
               {
                 name: 'billing_period',
@@ -942,17 +939,17 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
         ),
       );
     });
-    expect(findLayoutTestId(host, 'subscription-quota')).toBeDefined();
+    expect(findLayoutTestId(host, 'provider-key-quota')).toBeDefined();
 
     await act(async () => {
       vi.advanceTimersByTime(2_147_483_647);
     });
-    expect(findLayoutTestId(host, 'subscription-quota')).toBeDefined();
+    expect(findLayoutTestId(host, 'provider-key-quota')).toBeDefined();
 
     await act(async () => {
       vi.advanceTimersByTime(thirtyDaysMs - 2_147_483_647);
     });
-    expect(findLayoutTestId(host, 'subscription-quota')).toBeUndefined();
+    expect(findLayoutTestId(host, 'provider-key-quota')).toBeUndefined();
 
     await act(async () => {
       root.unmount();
@@ -965,10 +962,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
     act(() => {
       earlyRoot.render(
         wrapQuotaTree(
-          createElement(QuotaSection, {
-            id: 'sub-early',
-            kind: 'claude',
-            now: 0,
+          createElement(KeyQuotaReading, {
             windows: [
               {
                 name: 'five_hour',
@@ -981,20 +975,20 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
         ),
       );
     });
-    expect(findLayoutTestId(earlyDom.host, 'subscription-quota')).toBeDefined();
+    expect(findLayoutTestId(earlyDom.host, 'provider-key-quota')).toBeDefined();
 
     vi.setSystemTime(-2);
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(Date.now()).toBe(9_998);
-    expect(findLayoutTestId(earlyDom.host, 'subscription-quota')).toBeDefined();
+    expect(findLayoutTestId(earlyDom.host, 'provider-key-quota')).toBeDefined();
 
     await act(async () => {
       vi.advanceTimersByTime(2);
     });
     expect(Date.now()).toBe(10_000);
-    expect(findLayoutTestId(earlyDom.host, 'subscription-quota')).toBeUndefined();
+    expect(findLayoutTestId(earlyDom.host, 'provider-key-quota')).toBeUndefined();
 
     await act(async () => {
       earlyRoot.unmount();
@@ -1017,10 +1011,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
     act(() => {
       churnRoot.render(
         wrapQuotaTree(
-          createElement(QuotaSection, {
-            id: 'sub-churn',
-            kind: 'claude',
-            now: 0,
+          createElement(KeyQuotaReading, {
             windows: stableWindows,
           }),
         ),
@@ -1036,10 +1027,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
       act(() => {
         churnRoot.render(
           wrapQuotaTree(
-            createElement(QuotaSection, {
-              id: 'sub-churn',
-              kind: 'claude',
-              now: nextNow,
+            createElement(KeyQuotaReading, {
               windows: stableWindows,
             }),
           ),
@@ -1054,7 +1042,7 @@ describe('M4b F19 Round 2: useQuotaTime self-rearming, SegmentedRadio shrink cle
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(findLayoutTestId(churnDom.host, 'subscription-quota')).toBeUndefined();
+    expect(findLayoutTestId(churnDom.host, 'provider-key-quota')).toBeUndefined();
   });
 
   test('SegmentedRadio pure shrink 3->2 trims option refs in layout effect without render-time mutation', () => {

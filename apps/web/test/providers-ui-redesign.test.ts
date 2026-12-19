@@ -21,7 +21,7 @@ import { type TFunc, translate } from '../src/i18n/translate.js';
 import { resolveModelRoutingTab } from '../src/resources/model-routing-page.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 import { RoleRoutingMatrix } from '../src/resources/role-routing-matrix.js';
-import { QuotaSection } from '../src/resources/subscription-quota.js';
+import { KeyQuotaReading } from '../src/resources/provider-editors.js';
 
 vi.mock('../src/fixtures/scenario.js', { spy: true });
 afterEach(() => vi.restoreAllMocks());
@@ -223,19 +223,17 @@ describe('providers UI redesign invariants', () => {
     expect(rowHtml).not.toContain('flex-col items-end');
   });
 
-  it('shows QuotaSection readings without Cairn 记录 / 近 24 小时', () => {
+  it('shows a key quota as the vendor reports it, without Cairn 记录 / 近 24 小时', () => {
+    vi.setSystemTime(NOW);
     const withWindow = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
-        children: createElement(QuotaSection, {
-          id: 'claude-1',
-          kind: 'claude',
-          now: NOW,
+        children: createElement(KeyQuotaReading, {
           windows: [{ name: 'five_hour', utilization: 0.4, resetsAt: NOW + 3_600_000, observedAt: NOW }],
         }),
       }),
     );
-    expect(withWindow).toContain('订阅额度');
+    expect(withWindow).toContain('剩 60%');
     expect(withWindow).not.toContain('Cairn 记录');
     expect(withWindow).not.toContain('近 24 小时');
   });

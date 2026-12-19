@@ -32,19 +32,19 @@ async function enterPreset(page: Page, id: string) {
   return dialog;
 }
 
-test('topbar `新建` opens the picker: 42 rows (4 runner subscriptions, 38 presets), search, `自定义端点` entry, no dead submit', async ({
+test('topbar `新建` opens the picker: 43 rows (5 runner subscriptions, 38 presets), search, `自定义端点` entry, no dead submit', async ({
   page,
 }) => {
   const dialog = await openPicker(page);
   await expect(dialog).toHaveAccessibleName('添加服务商');
   await expect(dialog.getByLabel('搜索服务商…')).toBeVisible();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(42);
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
   await expect(dialog.getByRole('button', { name: '自定义端点' })).toHaveText('自定义端点');
   await expect(dialog.locator('[data-preset-id]').first()).toContainText('Claude 订阅');
   await expect(dialog.getByRole('button', { name: '添加' })).toHaveCount(0);
 });
 
-test('search filters by display name and id, case-insensitive; empty query restores 42', async ({
+test('search filters by display name and id, case-insensitive; empty query restores 43', async ({
   page,
 }) => {
   const dialog = await openPicker(page);
@@ -59,7 +59,7 @@ test('search filters by display name and id, case-insensitive; empty query resto
   await search.fill('no-such-provider');
   await expect(dialog.locator('[data-preset-id]')).toHaveCount(0);
   await search.fill('');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(42);
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
 });
 
 test('categories put every plan under 订阅, render 3 groups, and say what each group is in a tooltip', async ({
@@ -126,7 +126,7 @@ test('the back arrow sits in the dialog header, left of the title, and walks bac
   await expect(back).toBeVisible();
   await expect(dialog.getByRole('button', { name: '返回' })).toHaveCount(1);
   await back.click();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(42);
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
   await expect(dialog.locator('#dlg-provider-apikey')).toHaveCount(0);
 });
 
@@ -221,7 +221,7 @@ test('`自定义端点` keeps the connection settings (collapsed) and the model 
   await expect(dialog.getByRole('button', { name: '添加', exact: true })).toBeDisabled();
 
   await dialog.getByRole('button', { name: '返回' }).click();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(42);
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
   await expect(dialog.locator('#dlg-provider-id')).toHaveCount(0);
 });
 
@@ -278,7 +278,7 @@ test('fixture submit closes the dialog (accept law) and reopens a clean picker',
   await expect(page.getByRole('dialog', { name: '添加服务商' })).toBeHidden();
 
   const again = await openPicker(page);
-  await expect(again.locator('[data-preset-id]')).toHaveCount(42);
+  await expect(again.locator('[data-preset-id]')).toHaveCount(43);
   await expect(again.getByLabel('搜索服务商…')).toHaveValue('');
   await again.getByRole('button', { name: '自定义端点' }).click();
   await expect(again.locator('#dlg-provider-label')).toHaveValue('');

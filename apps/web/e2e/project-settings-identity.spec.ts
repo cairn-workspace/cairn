@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
 
 const TEAM_ID = 'team-1';
 const LOCAL_PROJECT_ID = 'proj-ident-local';
@@ -267,6 +268,11 @@ test('settings: the project Coordinator picker lists models of every runtime the
         presets: [],
         providers: [{ id: 'p-anthropic', providerId: 'anthropic', label: 'Anthropic', models: [] }],
       },
+    }),
+  );
+  await page.route('{http,https}://*/api/teams/team-1/machines', (route) =>
+    route.fulfill({
+      json: [{ id: 'm1', name: 'exec-mac', online: true, capabilities: { accounts: signedInRunnerAccounts('m1') } }],
     }),
   );
   await page.goto(`/app/project/${LOCAL_PROJECT_ID}/settings`);

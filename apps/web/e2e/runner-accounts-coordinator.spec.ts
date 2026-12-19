@@ -38,7 +38,7 @@ function coordinatorServer() {
   });
 }
 
-test('the Coordinator is an account host only where needed, and empty vendors avoid phantom Coordinator machine headers', async ({ page }) => {
+test('the Coordinator is an account host only where needed, and vendors with no account stay out of the list', async ({ page }) => {
   const server = coordinatorServer();
   await mountAccounts(page, server);
   await page.goto('/app/settings/routing?item=account%3Acodex');
@@ -49,17 +49,9 @@ test('the Coordinator is an account host only where needed, and empty vendors av
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
   await expect(entry(page, 'codex')).toContainText('已在 1 台执行机上登录');
-  await expect(entry(page, 'xai')).toContainText('xAI');
-  await expect(entry(page, 'xai')).toContainText('未登录');
-  await expect(entry(page, 'xai')).not.toContainText('Coordinator');
-  await expect(entry(page, 'copilot')).toContainText('未登录');
-  await expect(entry(page, 'copilot')).not.toContainText('Coordinator');
+  await expect(entry(page, 'xai')).toHaveCount(0);
+  await expect(entry(page, 'copilot')).toHaveCount(0);
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
-
-  await page.goto('/app/settings/routing?item=account%3Axai');
-  await expect(page.getByTestId('account-host-title')).toHaveCount(0);
-  await expect(page.getByTestId('account-host-empty')).toContainText('暂无已登录的账号');
-  await expect(page.getByTestId('account-add')).toBeVisible();
 
   await page.goto('/app');
   await expect(page.getByTestId('sidebar-place-switcher')).toBeVisible();
@@ -72,9 +64,10 @@ test('the Coordinator is an account host only where needed, and empty vendors av
 test('an account added on the Coordinator signs in through the relay and becomes its current account', async ({ page }) => {
   const server = coordinatorServer();
   await mountAccounts(page, server);
-  await page.goto('/app/settings/routing?item=account%3Axai');
+  await page.goto('/app/settings/routing?item=account%3Acodex');
 
-  await page.getByTestId('account-add').click();
+  await page.getByTestId('routing-add-provider').click();
+  await page.locator('[data-preset-id="xai-subscription"]').click();
   const add = dialog(page, '添加 xAI 账号');
   await expect(step(page)).toHaveAttribute('data-step', 'form');
   // One place can hold an xAI account, so the form names it instead of offering a one-row choice.
@@ -115,7 +108,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
   await expect(confirm).toContainText('它是当前账号，移除后 Coordinator 将没有可用的 xAI 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
-  await expect(page.getByTestId('account-host-empty')).toContainText('暂无已登录的账号');
+  await expect(entry(page, 'xai')).toHaveCount(0);
 });
 
 for (const theme of ['light', 'dark'] as const) {

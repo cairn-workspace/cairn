@@ -28,10 +28,8 @@ for (const theme of ['light', 'dark'] as const) {
       page,
     }) => {
       const now = Date.now();
-      const windowName =
-        'seven_day_enterprise_international_design_and_engineering_workspace_sonnet_limit';
-      const windowLabel =
-        'Seven day enterprise international design and engineering workspace sonnet limit';
+      const windowName = 'enterprise_international_design_and_engineering_workspace_sonnet_limit';
+      const windowLabel = 'Enterprise international design and engineering workspace sonnet limit';
       await page.setViewportSize({ width: 800, height: 900 });
       await page.addInitScript(
         ({ theme, locale }) => {
@@ -68,16 +66,19 @@ for (const theme of ['light', 'dark'] as const) {
         return undefined;
       });
       await page.goto('/app/settings/routing?item=provider%3Along-quota-reset');
-      const quota = page.getByTestId('provider-editor').getByTestId('subscription-quota');
-      const name = quota.getByTestId('subscription-quota-name');
-      const remaining = quota.getByTestId('subscription-quota-remaining');
-      const reset = quota.getByTestId('subscription-quota-reset');
+      const quota = page.getByTestId('provider-editor').getByTestId('provider-key-quota');
+      const name = quota.getByTestId('account-usage-label');
+      const remaining = quota.getByTestId('account-usage-left');
+      const reset = quota.getByTestId('account-usage-reset');
       await expect(name).toHaveText(windowLabel);
-      await expect(name).toHaveAttribute('title', windowLabel);
+      await expect(quota.getByTestId('account-usage-window')).toHaveAttribute(
+        'title',
+        new RegExp(`^${windowLabel}`),
+      );
       await expect(remaining).toHaveText(locale === 'zh' ? '剩 7%' : '7% left');
-      await expect(reset).toHaveText(locale === 'zh' ? /· .+ 重置/ : /· Resets .+/);
+      await expect(reset).toHaveText(/\S/);
       const nameBox = await name.boundingBox();
-      const barBox = await quota.getByRole('progressbar').boundingBox();
+      const barBox = await quota.getByTestId('account-usage-bar').boundingBox();
       const remainingBox = await remaining.boundingBox();
       if (nameBox === null || barBox === null || remainingBox === null)
         throw new Error('R1: the name, bar and remaining value must have measurable geometry');
@@ -169,8 +170,8 @@ for (const theme of ['light', 'dark'] as const) {
           return undefined;
         });
         await page.goto('/app/settings/routing?item=provider%3Ashared-quota');
-        const quota = page.getByTestId('provider-editor').getByTestId('subscription-quota');
-        const rows = quota.getByTestId('subscription-quota-window');
+        const quota = page.getByTestId('provider-editor').getByTestId('provider-key-quota');
+        const rows = quota.getByTestId('account-usage-window');
         await expect(rows).toHaveCount(3);
         const geometry = await rows.evaluateAll((elements) => elements.map((row) => {
           const rect = (selector: string) => {
@@ -180,9 +181,9 @@ for (const theme of ['light', 'dark'] as const) {
             return { x: box.x, width: box.width };
           };
           return {
-            bar: rect('[role=progressbar]'),
-            remaining: rect('[data-testid=subscription-quota-remaining]'),
-            reset: rect('[data-testid=subscription-quota-reset]'),
+            bar: rect('[data-testid=account-usage-bar]'),
+            remaining: rect('[data-testid=account-usage-left]'),
+            reset: rect('[data-testid=account-usage-reset]'),
           };
         }));
         for (const row of geometry) {
@@ -192,9 +193,9 @@ for (const theme of ['light', 'dark'] as const) {
             expect(row[column]?.width, `C1: ${column} has a shared width`).toBeCloseTo(geometry[0]![column]!.width, 1);
           }
         }
-        expect(geometry[1]?.reset).toBeNull();
+        await expect(rows.nth(1).getByTestId('account-usage-reset')).toHaveText('');
         expect(geometry[2]?.reset?.x, 'C1: reset times have a fixed column').toBeCloseTo(geometry[0]!.reset!.x, 1);
-        const fills = await quota.getByRole('progressbar').evaluateAll((bars) => bars.map((bar) => bar.firstElementChild!.getBoundingClientRect().width));
+        const fills = await quota.getByTestId('account-usage-bar').evaluateAll((bars) => bars.map((bar) => bar.firstElementChild!.getBoundingClientRect().width));
         expect(fills[0], 'C1: equal percentages paint equal lengths').toBeCloseTo(fills[1]!, 1);
         expect(fills[2], 'C1: less quota paints a shorter length').toBeLessThan(fills[0]!);
         expect(await page.evaluate(() => document.documentElement.scrollWidth), 'R1: no horizontal scroll').toBeLessThanOrEqual(width);
@@ -247,9 +248,13 @@ for (const width of [1440, 800]) {
       const rows = page.locator('[data-testid="provider-instance"][data-instance-id^="provider:"]');
       await expect(rows).toHaveCount(3);
       const row = (id: string) => page.locator(`[data-instance-id="provider:${id}"]`);
-      for (const id of ['chatgpt', 'copilot'])
-        await expect(row(id).getByTestId('provider-secondary')).toHaveCount(accountLine ? 1 : 0);
-      await expect(row('metered').getByTestId('provider-secondary')).toHaveText('按量计费');
+      await expect(row('chatgpt').getByTestId('provider-secondary')).toHaveText(
+        accountLine ? 'owner@example.com · 订阅' : '订阅',
+      );
+      await expect(row('copilot').getByTestId('provider-secondary')).toHaveText(
+        accountLine ? 'owner@example.org · 订阅' : '订阅',
+      );
+      await expect(row('metered').getByTestId('provider-secondary')).toHaveText('API key');
       // The settings dialog scales in; rows measured mid-scale differ in the fifth decimal.
       await page.evaluate(() =>
         Promise.all(

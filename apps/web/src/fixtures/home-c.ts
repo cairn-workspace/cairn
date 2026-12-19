@@ -5,6 +5,7 @@ import { chiefDefault } from './chief.js';
 import { at, PROJECT_ID, PROJECT_NAME, probeTodo, r7 } from './core.js';
 import { detailBuilding, detailConfirm, detailReview } from './detail.js';
 import type { ChiefContent, FixtureSet, TodoRecord } from './records.js';
+import { signedInRunnerAccounts } from './runner-accounts.js';
 import { scheduleOnce } from './schedules.js';
 
 export const HOME_C_CRED = 'home-c-cred';
@@ -184,6 +185,11 @@ export const homeC: FixtureSet = {
         online: true,
         chiefHost: true,
         runningSteps: 2,
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: signedInRunnerAccounts('home-c-mac'),
+        },
       },
       {
         id: 'home-c-omarchy',

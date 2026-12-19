@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { type AccountHost, COORDINATOR_HOST_ID } from '../src/api/runner-accounts.js';
 import {
-  accountDetail,
   headlineWindow,
   vendorHosts,
   visibleUsageWindows,
@@ -81,33 +80,6 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
     expect(windowLabel(visible[2]!, enT)).toBe('Claude / GPT · Weekly');
   });
 
-  test('accountDetail deduplicates identity matching label case-insensitively and preserves plan', () => {
-    expect(
-      accountDetail({
-        id: 'a1',
-        label: 'xmon345@gmail.com',
-        identity: 'Xmon345@gmail.com',
-        plan: 'plus',
-      }),
-    ).toBe('plus');
-    expect(
-      accountDetail({
-        id: 'a2',
-        label: 'Codex',
-        identity: 'xmon345@gmail.com',
-        plan: 'plus',
-      }),
-    ).toBe('plus');
-    expect(
-      accountDetail({
-        id: 'a3',
-        label: 'Work Account',
-        identity: 'xmon345@gmail.com',
-        plan: 'plus',
-      }),
-    ).toBe('xmon345@gmail.com · plus');
-  });
-
   test('vendorHosts omits empty phantom Coordinator row when runner hosts exist and omits fake server header', () => {
     const hosts: AccountHost[] = [
       {
@@ -160,6 +132,7 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
             children: createElement(AccountVendorDetail, {
               vendor: 'xai',
               accountHosts: { hosts, runnerCount: 1 },
+              models: [],
             }),
           }),
         }),

@@ -89,7 +89,7 @@ test('rename saves at once; removing the current account moves to the next manag
   const input = row(page, OMARCHY.id, 'work').getByTestId('account-rename-input');
   await input.fill('公司');
   await input.press('Enter');
-  await expect(row(page, OMARCHY.id, 'work').getByTestId('account-pick')).toHaveText('公司');
+  await expect(row(page, OMARCHY.id, 'work').getByTestId('account-name')).toHaveText('公司');
   expect(callsTo(server, 'PATCH', '/claude/work').map((call) => call.body)).toEqual([{ label: '公司' }]);
 
   await row(page, OMARCHY.id, 'personal').getByTestId('account-more').click();
@@ -214,18 +214,30 @@ test('a team record without the automatic setting shows no toggle', async ({ pag
   await expect(page.getByTestId('account-switch-automatic-toggle')).toHaveCount(0);
 });
 
-test('with no runner the page says to add one', async ({ page }) => {
+async function addSubscription(page: Page, tile: string) {
+  await page.getByTestId('routing-add-provider').click();
+  await page.locator(`[data-preset-id="${tile}-subscription"]`).click();
+  return page.getByTestId('account-login');
+}
+
+test('with no runner, adding a subscription says there is none yet', async ({ page }) => {
   await mountAccounts(page, accountsServer({ machines: [] }));
-  await page.goto(PAGE);
-  const empty = page.getByTestId('account-vendor-empty');
-  await expect(empty).toContainText('暂无执行机');
-  await expect(empty.getByRole('button', { name: '添加执行机' })).toBeVisible();
+  await page.goto('/app/settings/routing');
+  await expect(page.getByTestId('provider-list-lead').locator('[data-instance-id]')).toHaveCount(0);
+  const login = await addSubscription(page, 'claude');
+  await expect(login).toContainText('暂无执行机');
+  await expect(page.getByTestId('account-login-start')).toBeDisabled();
 });
 
-test('a vendor no runner has says it is not installed yet', async ({ page }) => {
+test('a vendor no runner has is not listed, and adding it says it is not installed yet', async ({ page }) => {
   await mountAccounts(page, accountsServer());
-  await page.goto('/app/settings/routing?item=account%3Adevin');
-  await expect(page.getByTestId('account-vendor-empty')).toContainText('尚未在执行机上安装 Devin');
+  await page.goto(PAGE);
+  await expect(
+    page.getByTestId('provider-list-lead').locator('[data-instance-id="account:devin"]'),
+  ).toHaveCount(0);
+  const login = await addSubscription(page, 'devin');
+  await expect(login).toContainText('尚未在执行机上安装 Devin');
+  await expect(page.getByTestId('account-login-start')).toBeDisabled();
 });
 
 test('at 800 px the accounts page fits the width with every row readable', async ({ page }) => {
@@ -313,7 +325,7 @@ test('an account signed in on two runners is one row; rename and remove reach bo
   const input = shared.getByTestId('account-rename-input');
   await input.fill('主号');
   await input.press('Enter');
-  await expect(shared.getByTestId('account-pick')).toHaveText('主号');
+  await expect(shared.getByTestId('account-name')).toHaveText('主号');
   await expect
     .poll(() =>
       ['/codex/codex-main', '/codex/codex-build'].map((suffix) =>
@@ -329,7 +341,8 @@ test('an account signed in on two runners is one row; rename and remove reach bo
   await expect(confirm).toContainText('omarchy、buildbox 上的 Codex 会退出登录。');
   await expect(confirm).toContainText('它是当前账号，移除后 omarchy、buildbox 将没有可用的 Codex 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
-  await expect(page.getByTestId('account-row')).toHaveCount(0);
+  await expect(confirm).toBeHidden();
+  await expect(page.locator('[data-instance-id="account:codex"]')).toHaveCount(0);
   await expect
     .poll(() =>
       server.calls

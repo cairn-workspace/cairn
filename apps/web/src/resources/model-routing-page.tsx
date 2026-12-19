@@ -12,6 +12,7 @@ import {
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
+import { listedVendors } from '../components/accounts/account-vendors.js';
 import { SettingsSegmented } from '../components/settings-list.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -19,7 +20,6 @@ import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { legacyAccountsSearch, opensLegacyAccounts } from '../settings/settings-redirect.js';
 import { MODEL_ROUTING_HREF } from './hrefs.js';
-import { listedProviders } from './listed-providers.js';
 import { ProvidersSection } from './providers-page.js';
 import { ModelRulesSection } from './routing-settings-page.js';
 import { useRuleFix } from './rule-repair.js';
@@ -77,10 +77,7 @@ function RoutingContent() {
   const rawSources = live
     ? (sourcesQ.data?.sources ?? EMPTY_LIST)
     : (fixture.resources?.providerSources ?? EMPTY_LIST);
-  const providerCount =
-    providers.length +
-    listedProviders({ hosts: accountHosts, providers, order: null, acpSources: rawSources })
-      .subscriptions.length;
+  const providerCount = providers.length + listedVendors(accountHosts).length;
   const options = useMemo(() => toModelOptions(rawSources), [rawSources]);
   const fixer = useRuleFix();
 

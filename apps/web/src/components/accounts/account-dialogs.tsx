@@ -12,6 +12,7 @@ import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   type AccountRunningSession,
+  isCoordinatorHost,
   patchAccountSwitchSettings,
   useAccountCalls,
   useAccountHosts,
@@ -35,9 +36,10 @@ import {
   useSwitchAccount,
 } from './account-actions.js';
 import { HostLabel, Waiting } from './account-parts.js';
+import { AccountLine } from './account-row.js';
 import { AccountSyncDialog } from './account-sync-dialog.js';
 import { UrlBox } from './account-url-box.js';
-import { hostShortName, listedVendors, VENDOR_MARKS } from './account-vendors.js';
+import { hostShortName, signInVendors, VENDOR_MARKS } from './account-vendors.js';
 
 /** Renders whichever account dialog is open. Mounted once at the app root and once inside Settings, whichever is on top. */
 export function AccountDialogsHost() {
@@ -217,6 +219,7 @@ type LoginStep =
   | 'form'
   | 'starting'
   | 'open-url'
+  | 'scan'
   | 'enter-code'
   | 'finishing'
   | 'completed'
@@ -248,9 +251,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   const calls = useAccountCalls();
   const switchAccount = useSwitchAccount();
   const relogin = dialog.reloginAccountId;
-  const vendors = listedVendors(hosts).filter((vendor) =>
-    hosts.some((host) => host.accounts[vendor] !== undefined),
-  );
+  const vendors = signInVendors(hosts);
   const [vendor, setVendor] = useState<AccountVendor>(dialog.vendor ?? vendors[0] ?? 'claude');
   const candidates = hosts.filter((host) => host.accounts[vendor] !== undefined);
   const holdsSignIn = (option: AccountHost) =>
@@ -310,7 +311,11 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   };
   const live =
     target !== null &&
-    (step === 'starting' || step === 'open-url' || step === 'enter-code' || step === 'finishing');
+    (step === 'starting' ||
+      step === 'open-url' ||
+      step === 'scan' ||
+      step === 'enter-code' ||
+      step === 'finishing');
   const dismiss = () => {
     if (live && target !== null)
       calls
@@ -374,15 +379,19 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
             label={t('保存在')}
             htmlFor="account-login-host"
             help={
-              signedInHere
-                ? t('{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。', {
-                    host: hostName,
-                    vendor: vendorName,
-                  })
-                : undefined
+              candidates.length === 0
+                ? hosts.some((option) => !isCoordinatorHost(option))
+                  ? t('尚未在执行机上安装 {vendor}', { vendor: vendorName })
+                  : t('暂无执行机')
+                : signedInHere
+                  ? t('{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。', {
+                      host: hostName,
+                      vendor: vendorName,
+                    })
+                  : undefined
             }
           >
-            {relogin !== undefined || candidates.length === 1 ? (
+            {candidates.length === 0 ? null : relogin !== undefined || candidates.length === 1 ? (
               host === null ? null : (
                 <HostLabel host={host} hosts={hosts} className="text-ui text-foreground" />
               )
@@ -482,6 +491,27 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
         </div>
       );
       break;
+    case 'scan':
+      body = (
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="m-0 text-ui text-foreground">
+            {t('用{vendor}手机 App 扫这个二维码，并在手机上确认。账号保存在 {host} 上。', {
+              vendor: vendorName,
+              host: hostName,
+            })}
+          </p>
+          {login?.qr !== undefined && (
+            <img
+              data-testid="account-login-qr"
+              src={`data:image/png;base64,${login.qr}`}
+              alt={t('{vendor} 登录二维码', { vendor: vendorName })}
+              className="size-56 max-w-full self-center rounded-(--radius-control) bg-(--qr-light) p-2 [image-rendering:pixelated]"
+            />
+          )}
+          <Waiting text={t('等待你在手机上确认…')} />
+        </div>
+      );
+      break;
     case 'enter-code':
       body = (
         <div className="flex min-w-0 flex-col gap-3">
@@ -524,7 +554,6 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
       const account = slot?.accounts.find((row) => row.id === login?.accountId);
       const name =
         account?.label ?? (label.trim() === '' ? (login?.accountId ?? '') : label.trim());
-      const detail = [account?.identity, account?.plan, hostName].filter(Boolean).join(' · ');
       body = (
         <Outcome
           testId="account-login-completed"
@@ -532,8 +561,18 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
           title={
             relogin !== undefined ? t('已重新登录 {name}', { name }) : t('已添加 {name}', { name })
           }
-          detail={detail}
-        />
+          detail={hostName}
+        >
+          {account !== undefined && (
+            <span className="pt-2">
+              <AccountLine
+                vendor={vendor}
+                account={account}
+                current={slot?.activeAccountId === account.id}
+              />
+            </span>
+          )}
+        </Outcome>
       );
       const accountId = login?.accountId;
       footer = (

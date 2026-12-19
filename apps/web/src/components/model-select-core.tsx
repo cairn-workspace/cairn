@@ -3,14 +3,11 @@ import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   acpAgentIdFromProvider,
-  acpProviderId,
   DOUBAO_ACP_AGENT_ID,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceRuntime,
 } from '@cairn/shared';
 import type { ModelOption } from '../fixtures/records.js';
-
-export const DOUBAO_PROVIDER = acpProviderId(DOUBAO_ACP_AGENT_ID);
 
 export const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
   JSON.stringify([option.provider, option.modelId]);
@@ -21,12 +18,17 @@ const SERVER_VENDOR_OF_PI_PROVIDER: Readonly<Record<string, AccountVendor>> = {
   'github-copilot': 'copilot',
 };
 
+const VENDOR_OF_ACP_AGENT: Readonly<Record<string, AccountVendor>> = {
+  [DOUBAO_ACP_AGENT_ID]: 'doubao',
+};
+
 export function vendorOfOption(
   option: Pick<ModelOption, 'runtime' | 'provider'>,
 ): AccountVendor | null {
-  return option.runtime === 'pi'
-    ? (SERVER_VENDOR_OF_PI_PROVIDER[option.provider] ?? null)
-    : accountVendorOfHarnessRuntime(option.runtime);
+  if (option.runtime === 'pi') return SERVER_VENDOR_OF_PI_PROVIDER[option.provider] ?? null;
+  if (option.runtime === 'acp')
+    return VENDOR_OF_ACP_AGENT[acpAgentIdFromProvider(option.provider) ?? ''] ?? null;
+  return accountVendorOfHarnessRuntime(option.runtime);
 }
 
 export function modelGroupName(option: ModelOption): string {

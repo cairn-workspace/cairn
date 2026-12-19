@@ -18,7 +18,8 @@ type Vendor =
   | 'antigravity'
   | 'codebuddy'
   | 'xai'
-  | 'copilot';
+  | 'copilot'
+  | 'doubao';
 
 export interface Account {
   id: string;
@@ -68,7 +69,8 @@ export interface LoginState {
   machineId: string;
   vendor: Vendor;
   loginId: string;
-  state: 'starting' | 'open-url' | 'enter-code' | 'completed' | 'failed' | 'cancelled';
+  state: 'starting' | 'open-url' | 'enter-code' | 'scan' | 'completed' | 'failed' | 'cancelled';
+  qr?: string;
   url?: string;
   userCode?: string;
   accountId?: string;

@@ -158,7 +158,7 @@ describe('IME recurrence guard', () => {
       'components/shell/sidebar-project.tsx',
       'pages/dir-browser.tsx',
       'components/model-browser.tsx',
-      'components/providers/provider-panel.tsx',
+      'components/providers/provider-detail-frame.tsx',
       'components/accounts/account-dialogs.tsx',
       'components/accounts/accounts-vendor-panel.tsx',
       'components/profile-card.tsx',

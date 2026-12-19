@@ -8,31 +8,28 @@ import {
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { MoreHorizontal, Plus, RefreshCw, Server } from 'lucide-react';
+import { MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   type AccountHosts,
-  isCoordinatorHost,
   patchAccountSwitchSettings,
   useAccountCalls,
   useAccountSwitchSettings,
   useAccountSyncFor,
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
-import { relativeTime } from '../../board/rel-time.js';
+import type { ModelOption } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { describeError } from '../../lib/error-copy.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import type { VendorListing } from '../../resources/listed-providers.js';
-import { settingsHref } from '../../settings/settings-href.js';
-import { EmptyState } from '../empty-state.js';
+import { IconTooltip } from '../icon-tooltip.js';
+import { ProviderDetailFrame } from '../providers/provider-detail-frame.js';
 import {
-  ProviderEditorHead,
   type ProviderItem,
   SortableGrip,
   type SortableItemBind,
@@ -41,7 +38,6 @@ import {
 import { SettingsSelectTrigger } from '../settings-list.js';
 import { ToggleSwitch } from '../toggle-switch.js';
 import { AlertDialogShell } from '../ui/alert-dialog-shell.js';
-import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { DIALOG_BUTTON } from '../ui/dialog-shell.js';
 import {
@@ -56,30 +52,33 @@ import {
 } from '../ui/dropdown-menu.js';
 import { Input } from '../ui/input.js';
 import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js';
-import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import { HostLabel } from './account-parts.js';
+import {
+  AccountEmptyLine,
+  AccountLine,
+  AccountPlaceLine,
+  AccountTag,
+  LineLink,
+  placeHostNames,
+} from './account-row.js';
 import {
   canOfferSync,
   SyncTargetIcon,
   syncFailureWord,
   syncTargetWord,
 } from './account-sync-dialog.js';
-import { accountStateWord, UsageBar, UsageWindows, useResetClock } from './account-usage.js';
+import { UsageBar, useResetClock } from './account-usage.js';
 import {
   type AccountIdentity,
   type AccountPlace,
   accountIdentities,
-  accountIdentityNote,
-  accountKnown,
   accountName,
   accountNeedsYou,
   activeAccountOf,
   headlineWindow,
   hostShortName,
   pickBlocked,
-  planBadgeLabel,
   providerMatchesVendor,
   VENDOR_MARKS,
   type VendorRow,
@@ -87,15 +86,11 @@ import {
   vendorSignInStatus,
 } from './account-vendors.js';
 
-const NEEDS_YOU_INK = 'text-(--accent-text)';
-
 const RUNNING_OPTIONS: { value: AccountSwitchRunningSessionsMode; label: string }[] = [
   { value: 'ask', label: '先问我（空闲的直接重启）' },
   { value: 'restart', label: '总是重启' },
   { value: 'keep', label: '不重启' },
 ];
-
-const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
 
 const canSwitch = (rows: readonly VendorRow[]) =>
   rows.some(
@@ -104,7 +99,7 @@ const canSwitch = (rows: readonly VendorRow[]) =>
 
 export function accountVendorItem(
   { vendor, key, name, Mark }: VendorListing,
-  { hosts, runnerCount }: Pick<AccountHosts, 'hosts' | 'runnerCount'>,
+  { hosts }: Pick<AccountHosts, 'hosts' | 'runnerCount'>,
   t: TFunc,
   clock: (ts: number) => string,
 ): ProviderItem {
@@ -130,13 +125,7 @@ export function accountVendorItem(
     if (window !== null && (worst === null || window.usedPercent > worst))
       worst = window.usedPercent;
   }
-  const secondary =
-    attention ??
-    (rows.length === 0
-      ? runnerCount === 0 && runnerHosts(hosts).length === 0
-        ? t('暂无执行机')
-        : t('尚未在执行机上安装')
-      : vendorSignInStatus(rows, t));
+  const secondary = attention ?? vendorSignInStatus(rows, t);
   return {
     id: key,
     name,
@@ -147,21 +136,6 @@ export function accountVendorItem(
     tone: attention === null ? 'ok' : 'warn',
     ...(worst === null ? {} : { aside: <UsageBar usedPercent={worst} className="w-11" /> }),
   };
-}
-
-function Tag({ children, needsYou = false }: { children: ReactNode; needsYou?: boolean }) {
-  return (
-    <span
-      data-testid="account-tag"
-      data-needs-you={needsYou ? 'true' : 'false'}
-      className={cn(
-        'flex-none text-caption whitespace-nowrap',
-        needsYou ? NEEDS_YOU_INK : 'text-content-secondary',
-      )}
-    >
-      {children}
-    </span>
-  );
 }
 
 function RenameField({
@@ -202,72 +176,6 @@ function RenameField({
   );
 }
 
-const hostNames = (places: readonly AccountPlace[], hosts: readonly AccountHost[], t: TFunc) =>
-  [...new Set(places.map((place) => hostShortName(place.host, hosts)))].join(t('、'));
-
-function onHosts(
-  part: readonly AccountPlace[],
-  whole: readonly AccountPlace[],
-  hosts: readonly AccountHost[],
-  t: TFunc,
-  bare: string,
-  scoped: (hosts: string) => string,
-): string {
-  return part.length === whole.length ? bare : scoped(hostNames(part, hosts, t));
-}
-
-interface LineAction {
-  label: string;
-  testId: string;
-  onClick: () => void;
-}
-
-function LineLink({ action }: { action: LineAction }) {
-  return (
-    <>
-      <span aria-hidden>·</span>
-      <Button
-        variant="link"
-        size="sm"
-        data-testid={action.testId}
-        className="h-auto flex-none p-0 text-caption text-content-secondary underline underline-offset-3 hover:text-foreground"
-        onClick={action.onClick}
-      >
-        {action.label}
-      </Button>
-    </>
-  );
-}
-
-function PlaceLine({
-  host,
-  hosts,
-  word,
-  needsYou = false,
-  lead,
-  action,
-}: {
-  host: AccountHost;
-  hosts: readonly AccountHost[];
-  word: string;
-  needsYou?: boolean;
-  lead?: ReactNode;
-  action?: LineAction;
-}) {
-  return (
-    <span
-      data-testid="account-place-line"
-      data-host-id={host.id}
-      className="flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
-    >
-      {lead}
-      <HostLabel host={host} hosts={hosts} className="flex-none" />
-      <span className={cn('min-w-0', needsYou && NEEDS_YOU_INK)}>{word}</span>
-      {action !== undefined && <LineLink action={action} />}
-    </span>
-  );
-}
-
 interface Removal {
   identity: AccountIdentity;
   only: AccountPlace | null;
@@ -283,9 +191,6 @@ interface RowProps {
   bind: SortableItemBind;
   onPromotePrimary?: () => void;
 }
-
-const pickableCount = (place: AccountPlace) =>
-  place.slot.accounts.filter((account) => !accountNeedsSignIn(account)).length;
 
 function AccountRow({
   vendor,
@@ -310,9 +215,7 @@ function AccountRow({
   const isActive = (place: AccountPlace) => place.slot.activeAccountId === place.account.id;
   const active = places.some(isActive);
   const blocked = places.every((place) => pickBlocked(place.host, place.account));
-  const known = accountKnown(account);
   const title = accountName(account, t);
-  const plan = planBadgeLabel(account.plan);
   const relogin = (place: AccountPlace) => () =>
     openAccountDialog({
       kind: 'login',
@@ -321,38 +224,8 @@ function AccountRow({
       reloginAccountId: place.account.id,
     });
   const live = online.filter((place) => place.account.state === 'signed-in');
-  const choosing = live.filter((place) => pickableCount(place) > 1);
-  const current = choosing.filter(isActive);
-  const tags: ReactNode[] = [];
-  if (current.length > 0) {
-    tags.push(
-      <span
-        key="active"
-        data-testid="account-tag"
-        className="flex-none text-caption font-medium whitespace-nowrap text-running-text"
-      >
-        {onHosts(current, choosing, hosts, t, t('当前使用'), (names) =>
-          t('{hosts} 当前使用', { hosts: names }),
-        )}
-      </span>,
-    );
-  }
-  const limited = places.find((place) => place.account.state === 'limited');
-  if (limited !== undefined)
-    tags.push(
-      <Tag key="state" needsYou>
-        {accountStateWord(limited.account, t, (ts) => clock(ts, now), now)}
-      </Tag>,
-    );
+  const current = live.filter(isActive);
   const paused = places.filter((place) => place.account.paused);
-  if (automatic && paused.length > 0)
-    tags.push(
-      <Tag key="paused">
-        {onHosts(paused, places, hosts, t, t('已暂停'), (names) =>
-          t('{hosts} 已暂停', { hosts: names }),
-        )}
-      </Tag>,
-    );
   const cooling = places.filter(
     (place) =>
       place.account.cooldownUntil !== undefined &&
@@ -360,28 +233,23 @@ function AccountRow({
       place.account.state !== 'limited',
   );
   const coolUntil = Math.max(...cooling.map((place) => place.account.cooldownUntil ?? 0));
-  if (automatic && cooling.length > 0)
-    tags.push(
-      <Tag key="cooldown">
-        {onHosts(
-          cooling,
-          places,
-          hosts,
-          t,
-          t('冷却至 {time}', { time: clock(coolUntil, now) }),
-          (names) => t('{hosts} 冷却至 {time}', { hosts: names, time: clock(coolUntil, now) }),
-        )}
-      </Tag>,
-    );
-  const note = accountIdentityNote(account);
-  const working = online.filter((place) => !accountNeedsSignIn(place.account));
+  const tags =
+    automatic && cooling.length > 0 ? (
+      <AccountTag>
+        {cooling.length === places.length
+          ? t('冷却至 {time}', { time: clock(coolUntil, now) })
+          : t('{hosts} 冷却至 {time}', {
+              hosts: placeHostNames(cooling, hosts, t),
+              time: clock(coolUntil, now),
+            })}
+      </AccountTag>
+    ) : undefined;
   const syncing = (sync?.targets ?? []).filter((target) => target.state !== 'completed');
-  const syncingHere = new Set(syncing.map((target) => target.hostId));
   const syncLines = syncing.flatMap((target) => {
     const host = hosts.find((option) => option.id === target.hostId);
     if (host === undefined || sync === null) return [];
     return [
-      <PlaceLine
+      <AccountPlaceLine
         key={`sync:${target.hostId}`}
         host={host}
         hosts={hosts}
@@ -411,37 +279,6 @@ function AccountRow({
       />,
     ];
   });
-  const lines = places.flatMap((place) => {
-    const key = `${place.host.id}:${place.account.id}`;
-    if (syncingHere.has(place.host.id)) return [];
-    if (!place.host.online && !isCoordinatorHost(place.host)) {
-      const seen = relativeTime(place.host.lastSeenAt, now, t);
-      return [
-        <PlaceLine
-          key={key}
-          host={place.host}
-          hosts={hosts}
-          word={seen === '' ? t('离线') : t('离线 · {seen}', { seen })}
-        />,
-      ];
-    }
-    if (!accountNeedsSignIn(place.account)) return [];
-    return [
-      <PlaceLine
-        key={key}
-        host={place.host}
-        hosts={hosts}
-        needsYou
-        word={accountStateWord(place.account, t, (ts) => clock(ts, now), now) ?? ''}
-        action={{ label: t('重新登录'), testId: 'account-relogin', onClick: relogin(place) }}
-      />,
-    ];
-  });
-  const usage = accountNeedsSignIn(account) ? null : account.state === 'unknown' ? (
-    <span className="text-caption text-content-secondary">{t('未检查')}</span>
-  ) : (
-    <UsageWindows vendor={vendor} account={account} />
-  );
   const eachOnline = (call: (place: AccountPlace) => Promise<unknown>) =>
     Promise.all(online.map(call));
   const rename = (next: string) =>
@@ -480,50 +317,54 @@ function AccountRow({
       )}
     >
       {grip}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pl-0.5">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            {renaming ? (
-              <RenameField
-                label={account.label}
-                onSave={rename}
-                onDone={() => setRenaming(false)}
-              />
-            ) : (
-              <button
-                type="button"
-                ref={bind.activatorRef}
-                {...bind.activatorProps}
-                data-testid="account-pick"
-                data-known={known ? undefined : 'false'}
-                aria-disabled={blocked ? true : undefined}
-                aria-label={t('设为当前：{name}', { name: title })}
-                onClick={() => {
-                  for (const place of places)
-                    if (!pickBlocked(place.host, place.account))
-                      switchAccount(place.host, vendor, place.account.id);
-                }}
-                className={cn(
-                  'min-w-0 truncate text-left text-ui font-medium outline-none after:absolute after:inset-0 after:rounded-(--radius-control)',
-                  blocked ? 'cursor-default' : 'cursor-pointer',
-                  blocked || !known ? 'text-content-secondary' : 'text-foreground',
-                )}
-                title={title}
-              >
-                {title}
-              </button>
-            )}
-            {plan !== '' && (
-              <Badge
-                variant="outline"
-                data-testid="account-plan"
-                className="flex-none font-normal text-content-secondary"
-              >
-                {plan}
-              </Badge>
-            )}
-            {tags}
-          </span>
+      {!renaming && (
+        <button
+          type="button"
+          ref={bind.activatorRef}
+          {...bind.activatorProps}
+          data-testid="account-pick"
+          aria-disabled={blocked ? true : undefined}
+          aria-label={t('设为当前：{name}', { name: title })}
+          onClick={() => {
+            for (const place of places)
+              if (!pickBlocked(place.host, place.account))
+                switchAccount(place.host, vendor, place.account.id);
+          }}
+          className={cn(
+            'absolute inset-0 rounded-(--radius-control) outline-none',
+            blocked ? 'cursor-default' : 'cursor-pointer',
+          )}
+          title={title}
+        />
+      )}
+      <AccountLine
+        vendor={vendor}
+        account={account}
+        current={
+          current.length === 0
+            ? false
+            : current.length === live.length ||
+              t('{hosts} 当前使用', { hosts: placeHostNames(current, hosts, t) })
+        }
+        paused={
+          paused.length === 0
+            ? false
+            : paused.length === places.length ||
+              t('{hosts} 已暂停', { hosts: placeHostNames(paused, hosts, t) })
+        }
+        {...(renaming
+          ? {
+              name: (
+                <RenameField
+                  label={account.label}
+                  onSave={rename}
+                  onDone={() => setRenaming(false)}
+                />
+              ),
+            }
+          : {})}
+        tags={tags}
+        aside={
           <span className="relative flex flex-none items-center">
             <AccountRowMenu
               places={places}
@@ -540,57 +381,31 @@ function AccountRow({
               onRemove={(only) => onRemove({ identity, only })}
             />
           </span>
-        </div>
-        {(working.length > 0 || note !== '' || usage !== null) && (
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        }
+        where={{
+          places,
+          hosts,
+          onRelogin: (place) => relogin(place)(),
+          pending: { hostIds: new Set(syncing.map((target) => target.hostId)), lines: syncLines },
+        }}
+        footer={
+          autoSync ? (
             <span
-              data-testid="account-hosts"
-              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+              data-testid="account-sync-status"
+              className="relative flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
             >
-              {note !== '' && (
-                <span
-                  data-testid="account-identity-note"
-                  className="min-w-0 truncate text-caption text-content-secondary"
-                  title={note}
-                >
-                  {note}
-                </span>
-              )}
-              {working.map((place) => (
-                <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
-              ))}
+              <RefreshCw aria-hidden className="size-3 flex-none" />
+              <span className="min-w-0 truncate">{t('新加的执行机会自动加上')}</span>
+              <LineLink
+                action={{
+                  label: t('关闭自动同步'),
+                  testId: 'account-sync-stop',
+                  onClick: stopAutoSync,
+                }}
+              />
             </span>
-            {usage !== null && (
-              <span className="relative ml-auto flex max-w-full flex-none items-center">
-                {usage}
-              </span>
-            )}
-          </div>
-        )}
-        {lines.length + syncLines.length > 0 && (
-          <div className="flex min-w-0 flex-col gap-1">
-            {lines}
-            {syncLines}
-          </div>
-        )}
-        {autoSync ? (
-          <span
-            data-testid="account-sync-status"
-            className="relative flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
-          >
-            <RefreshCw aria-hidden className="size-3 flex-none" />
-            <span className="min-w-0 truncate">{t('新加的执行机会自动加上')}</span>
-            <LineLink
-              action={{
-                label: t('关闭自动同步'),
-                testId: 'account-sync-stop',
-                onClick: stopAutoSync,
-              }}
-            />
-          </span>
-        ) : (
-          offerSync && (
-            <span className="flex min-w-0">
+          ) : (
+            offerSync && (
               <Button
                 variant="ghost"
                 size="xs"
@@ -603,10 +418,10 @@ function AccountRow({
                 <RefreshCw aria-hidden data-icon="inline-start" />
                 {t('同步到所有执行机')}
               </Button>
-            </span>
+            )
           )
-        )}
-      </div>
+        }
+      />
     </div>
   );
 }
@@ -657,18 +472,22 @@ function ApiKeyPriorityRow({
           </button>
           <span className="relative flex flex-none items-center">
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t('{name} 的更多操作', { name: provider.label })}
-                    className="relative text-content-secondary pointer-coarse:size-11"
+              <IconTooltip
+                label={t('{name} 的更多操作', { name: provider.label })}
+                trigger={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="relative text-content-secondary pointer-coarse:size-11"
+                      />
+                    }
                   />
                 }
               >
                 <MoreHorizontal aria-hidden />
-              </DropdownMenuTrigger>
+              </IconTooltip>
               <DropdownMenuContent align="end" className="w-44">
                 <DropdownMenuItem onClick={onPromotePrimary}>{t('设为首位')}</DropdownMenuItem>
                 {onOpen !== undefined && (
@@ -712,23 +531,27 @@ function AccountRowMenu({
   const removable = places.filter((place) => place.host.online);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid="account-more"
-            aria-label={t('{name} 的更多操作', { name: label })}
-            className="relative text-content-secondary pointer-coarse:size-11"
+      <IconTooltip
+        label={t('{name} 的更多操作', { name: label })}
+        trigger={
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-testid="account-more"
+                className="relative text-content-secondary pointer-coarse:size-11"
+              />
+            }
           />
         }
       >
         <MoreHorizontal aria-hidden />
-      </DropdownMenuTrigger>
+      </IconTooltip>
       <DropdownMenuContent align="end" className="w-52" data-testid="account-more-menu">
         {off && (
           <p className="m-0 px-2.5 pt-2 pb-1 text-caption text-content-secondary">
-            {t('{host} 离线，暂时不能修改', { host: hostNames(places, hosts, t) })}
+            {t('{host} 离线，暂时不能修改', { host: placeHostNames(places, hosts, t) })}
           </p>
         )}
         {onPromotePrimary !== undefined && (
@@ -818,7 +641,7 @@ function removalConsequence(
           })
         : t('只移除 {host} 上的登录，{others} 上的不受影响。', {
             host,
-            others: hostNames(others, hosts, t),
+            others: placeHostNames(others, hosts, t),
           }),
       only.account.hostLogin === true && !keepsOwnLogin(only)
         ? t('在 {host} 终端里使用的 {vendor} 也会一起退出。', { host, vendor })
@@ -848,33 +671,36 @@ function removalConsequence(
   return [
     signedOut.length === 0
       ? ''
-      : t('{host} 上的 {vendor} 会退出登录。', { host: hostNames(signedOut, hosts, t), vendor }),
+      : t('{host} 上的 {vendor} 会退出登录。', {
+          host: placeHostNames(signedOut, hosts, t),
+          vendor,
+        }),
     signedOutWithTerminal.length === 0
       ? ''
       : t('在 {host} 终端里使用的 {vendor} 也会一起退出。', {
-          host: hostNames(signedOutWithTerminal, hosts, t),
+          host: placeHostNames(signedOutWithTerminal, hosts, t),
           vendor,
         }),
     kept.length === 0
       ? ''
       : t('Cairn 不再在 {host} 上使用它，{host} 上 {vendor} 自己的登录保持不变。', {
-          host: hostNames(kept, hosts, t),
+          host: placeHostNames(kept, hosts, t),
           vendor,
         }),
     ...[...hostsByNext].map(([next, places]) =>
       next === null
         ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', {
-            host: hostNames(places, hosts, t),
+            host: placeHostNames(places, hosts, t),
             vendor,
           })
         : t('它是当前账号，移除后 {host} 自动改用 {next}。', {
-            host: hostNames(places, hosts, t),
+            host: placeHostNames(places, hosts, t),
             next,
           }),
     ),
     offline.length === 0
       ? ''
-      : t('{host} 离线，这次不会移除那里的登录。', { host: hostNames(offline, hosts, t) }),
+      : t('{host} 离线，这次不会移除那里的登录。', { host: placeHostNames(offline, hosts, t) }),
   ].join('');
 }
 
@@ -894,17 +720,18 @@ export function AccountVendorDetail({
   vendor,
   accountHosts,
   providers = [],
+  models,
   onOpenProvider,
 }: {
   vendor: AccountVendor;
   accountHosts: Pick<AccountHosts, 'hosts' | 'runnerCount'>;
   providers?: readonly ProviderRecord[];
+  models: readonly ModelOption[];
   onOpenProvider?: (providerId: string) => void;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
   const { live, teamId } = useLiveData();
-  const navigate = useNavigate();
   const calls = useAccountCalls();
   const settings = useAccountSwitchSettings();
   const [confirmingSwitch, setConfirmingSwitch] = useState(false);
@@ -1011,29 +838,6 @@ export function AccountVendorDetail({
     }
   };
 
-  const head = (
-    <div className="flex-none px-4 pt-3.5 pb-3">
-      <ProviderEditorHead
-        Mark={Mark}
-        name={name}
-        kind={rows.length === 0 ? [] : [vendorSignInStatus(rows, t)]}
-        aside={
-          rows.length > 0 && (
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="account-add"
-              onClick={() => openAccountDialog({ kind: 'login', vendor })}
-            >
-              <Plus aria-hidden data-icon="inline-start" />
-              {t('添加账号')}
-            </Button>
-          )
-        }
-      />
-    </div>
-  );
-
   const footer = (
     <div data-testid="account-vendor-footer" className="flex flex-none flex-col gap-2 px-4 py-2.5">
       <div
@@ -1133,116 +937,98 @@ export function AccountVendorDetail({
     </AlertDialogShell>
   );
 
-  if (rows.length === 0) {
-    const noRunners =
-      accountHosts.runnerCount === 0 && runnerHosts(accountHosts.hosts).length === 0;
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {head}
-        <Separator />
-        <div
-          data-testid="account-vendor-scroll"
-          className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-4 py-6 max-md:overflow-visible"
-        >
-          <EmptyState
-            testId="account-vendor-empty"
-            icon={Server}
-            title={noRunners ? t('暂无执行机') : t('尚未在执行机上安装 {vendor}', { vendor: name })}
-            {...(noRunners
-              ? {
-                  description: t('订阅账号登录在执行机上'),
-                  action: {
-                    label: t('添加执行机'),
-                    onClick: () => navigate(settingsHref('machines')),
-                    testId: 'account-add-runner',
-                  },
-                }
-              : {
-                  action: {
-                    label: t('管理执行机'),
-                    onClick: () => navigate(settingsHref('machines')),
-                    testId: 'account-manage-runners',
-                  },
-                })}
-          />
-        </div>
-      </div>
-    );
-  }
-
   const target = removing;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {head}
-      <Separator />
+  const accountList =
+    priorityEntries.length === 0 ? (
       <div
-        data-testid="account-vendor-scroll"
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2 max-md:overflow-visible"
+        data-testid="account-host-empty"
+        className="flex min-h-12 items-center rounded-(--radius-control) px-2.5 py-2"
       >
-        <div
-          data-testid="account-vendor"
-          data-vendor={vendor}
-          className="flex min-w-0 flex-col gap-0.5"
-        >
-          {priorityEntries.length === 0 ? (
-            <div
-              data-testid="account-host-empty"
-              data-host-id={rows.length === 1 ? rows[0]?.host.id : undefined}
-              className="flex min-h-12 items-center justify-between gap-3 rounded-(--radius-control) px-2.5 py-2 text-ui text-content-secondary"
-            >
-              <span>{t('暂无已登录的账号')}</span>
-            </div>
-          ) : (
-            <SortableList
-              items={priorityEntries}
-              getId={(entry) => entry.key}
-              getName={(entry) =>
-                entry.kind === 'account'
-                  ? accountName(entry.identity.lead.account, t)
-                  : entry.provider.label
-              }
-              onReorder={reorderGlobal}
-              className="@container flex flex-col gap-0.5"
-              renderItem={(entry, bind) => {
-                if (entry.kind === 'apikey') {
-                  return (
-                    <ApiKeyPriorityRow
-                      provider={entry.provider}
-                      grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
-                      bind={bind}
-                      onOpen={
-                        onOpenProvider === undefined
-                          ? undefined
-                          : () => onOpenProvider(entry.provider.id)
-                      }
-                      onPromotePrimary={() => promoteKeyToPrimary(entry)}
-                    />
-                  );
-                }
-                return (
-                  <AccountRow
-                    vendor={vendor}
-                    identity={entry.identity}
-                    hosts={accountHosts.hosts}
-                    automatic={settings.automatic === true}
-                    onPromotePrimary={() => promoteKeyToPrimary(entry)}
-                    onRemove={askRemoval}
-                    grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
-                    bind={bind}
-                  />
-                );
-              }}
-            />
-          )}
-        </div>
+        <AccountEmptyLine />
       </div>
-      {canSwitch(rows) && (
-        <>
-          <Separator />
-          {footer}
-        </>
-      )}
+    ) : (
+      <SortableList
+        items={priorityEntries}
+        getId={(entry) => entry.key}
+        getName={(entry) =>
+          entry.kind === 'account'
+            ? accountName(entry.identity.lead.account, t)
+            : entry.provider.label
+        }
+        onReorder={reorderGlobal}
+        className="@container flex flex-col gap-0.5"
+        renderItem={(entry, bind) => {
+          if (entry.kind === 'apikey') {
+            return (
+              <ApiKeyPriorityRow
+                provider={entry.provider}
+                grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
+                bind={bind}
+                onOpen={
+                  onOpenProvider === undefined ? undefined : () => onOpenProvider(entry.provider.id)
+                }
+                onPromotePrimary={() => promoteKeyToPrimary(entry)}
+              />
+            );
+          }
+          return (
+            <AccountRow
+              vendor={vendor}
+              identity={entry.identity}
+              hosts={accountHosts.hosts}
+              automatic={settings.automatic === true}
+              onPromotePrimary={() => promoteKeyToPrimary(entry)}
+              onRemove={askRemoval}
+              grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
+              bind={bind}
+            />
+          );
+        }}
+      />
+    );
+
+  return (
+    <ProviderDetailFrame
+      kind="subscription"
+      head={{
+        Mark,
+        name,
+        status: rows.length === 0 ? [] : [vendorSignInStatus(rows, t)],
+        aside: (
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid="account-add"
+            onClick={() => openAccountDialog({ kind: 'login', vendor })}
+          >
+            <Plus aria-hidden data-icon="inline-start" />
+            {t('添加账号')}
+          </Button>
+        ),
+      }}
+      connection={{
+        title: t('账号'),
+        body: (
+          <div data-testid="account-vendor" data-vendor={vendor} className="flex min-w-0 flex-col">
+            {accountList}
+          </div>
+        ),
+      }}
+      models={{
+        rows: models.map((model) => ({
+          id: model.modelId,
+          provider: model.provider,
+          label: model.modelName,
+          dead: false,
+          check: undefined,
+          busy: false,
+        })),
+        summary: models.length === 0 ? null : t('{n} 个', { n: models.length }),
+        empty: t('没有模型'),
+      }}
+      {...(canSwitch(rows) ? { footer } : {})}
+    >
       {autoSwitchConfirmDialog}
       <DeleteConfirm
         title={
@@ -1320,6 +1106,6 @@ export function AccountVendorDetail({
           });
         }}
       />
-    </div>
+    </ProviderDetailFrame>
   );
 }

@@ -5,7 +5,9 @@ import {
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
+  addableVendors,
   providerMatchesVendor,
   SUBSCRIPTION_VENDORS,
 } from '../src/components/accounts/account-vendors.js';
@@ -15,7 +17,15 @@ import { OAR_BRAND_ASSETS } from '../src/icons/oar-brands.js';
 import { CreateProviderDialog } from '../src/resources/create-provider-dialog.js';
 import { SETTINGS_ROW_INDEX } from '../src/settings/settings-index.js';
 
-function renderPicker(locale: 'zh' | 'en', opts?: { inline?: boolean; withAccountPick?: boolean }) {
+function renderPicker(
+  locale: 'zh' | 'en',
+  opts?: {
+    inline?: boolean;
+    withAccountPick?: boolean;
+    hosts?: AccountHost[];
+    oauthSignIn?: boolean;
+  },
+) {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
       initialLocale: locale,
@@ -25,14 +35,31 @@ function renderPicker(locale: 'zh' | 'en', opts?: { inline?: boolean; withAccoun
         createElement(CreateProviderDialog, {
           open: true,
           inline: opts?.inline ?? true,
-          oauthSignIn: true,
+          oauthSignIn: opts?.oauthSignIn ?? true,
           onClose: () => undefined,
-          ...(opts?.withAccountPick === false ? {} : { onPickAccount: () => undefined }),
+          ...(opts?.withAccountPick === false
+            ? {}
+            : {
+                accounts: {
+                  vendors: addableVendors(opts?.hosts ?? []),
+                  status: () => '',
+                  onPick: () => undefined,
+                },
+              }),
         }),
       ),
     }),
   );
 }
+
+const coordinatorWith = (accounts: AccountHost['accounts']): AccountHost => ({
+  id: 'server',
+  name: 'Coordinator',
+  kind: 'remote',
+  online: true,
+  lastSeenAt: null,
+  accounts,
+});
 
 describe('CreateProviderDialog unified subscription provider list', () => {
   it('covers every vendor in SUBSCRIPTION_VENDORS with an account tile or subscription preset, including CodeBuddy', () => {
@@ -69,7 +96,23 @@ describe('CreateProviderDialog unified subscription provider list', () => {
     expect(html).toContain('CodeBuddy subscription');
   });
 
-  it('omits runner-account subscription tiles when onPickAccount is not provided', () => {
+  it('offers a Coordinator-only vendor once the Coordinator can hold its account, so an unlisted vendor stays reachable', () => {
+    expect(renderPicker('zh')).not.toContain('data-preset-id="xai-subscription"');
+    const coordinator = coordinatorWith({ xai: { activeAccountId: null, accounts: [] } });
+    expect(renderPicker('zh', { hosts: [coordinator] })).toContain('data-preset-id="xai-subscription"');
+  });
+
+  it('keeps the Coordinator Copilot account reachable when GitHub OAuth is off and its preset row is hidden', () => {
+    const coordinator = coordinatorWith({ copilot: { activeAccountId: null, accounts: [] } });
+    const withOAuth = renderPicker('zh', { hosts: [coordinator] });
+    expect(withOAuth).toContain('data-preset-id="github-copilot"');
+    expect(withOAuth).not.toContain('data-preset-id="copilot-subscription"');
+    const withoutOAuth = renderPicker('zh', { hosts: [coordinator], oauthSignIn: false });
+    expect(withoutOAuth).not.toContain('data-preset-id="github-copilot"');
+    expect(withoutOAuth).toContain('data-preset-id="copilot-subscription"');
+  });
+
+  it('omits runner-account subscription tiles when no account sign-in is wired', () => {
     const html = renderPicker('zh', { withAccountPick: false });
     expect(html).not.toContain('data-preset-id="codebuddy-subscription"');
     expect(html).not.toContain('data-preset-id="claude-subscription"');

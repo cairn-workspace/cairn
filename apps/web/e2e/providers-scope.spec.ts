@@ -32,6 +32,7 @@ test('provider rows open an editor; the selection lives in the URL and survives 
   await expect(page).toHaveURL(/item=provider%3Aprov-relay/);
   await expect(page).toHaveURL(/scenario=providers-fleet/);
   await expect(editor(page)).toContainText('OpenAI Chat Completions');
+  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   await expect(editor(page).getByLabel('地址')).toHaveValue('https://gateway.example.invalid/v1');
   const models = editor(page).getByTestId('provider-model');
   await expect(models).toHaveCount(3);
@@ -51,7 +52,7 @@ test('OAuth providers show no API key action; key providers show replace credent
   page,
 }) => {
   await page.goto(`${FLEET}&item=provider%3Aprov-copilot`);
-  await expect(editor(page)).toContainText('OAuth');
+  await expect(editor(page).getByTestId('provider-kind')).toHaveText('订阅');
   await editor(page).getByTestId('provider-more-actions').click();
   await expect(page.getByTestId('key-replace-button')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -71,7 +72,7 @@ test('an unknown item and a leftover scope param fall back to the first row', as
   );
 });
 
-test('empty team: the subscription vendors still list, API key lists none, and 添加服务商 opens the picker', async ({
+test('a team with no API key lists its subscriptions only, and 添加服务商 opens the picker', async ({
   page,
 }) => {
   await page.goto('/app/resources/providers?scenario=providers-empty');
@@ -158,6 +159,7 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
   await name.press('Enter');
   await expect.poll(() => calls).toContain('PATCH p1 {"label":"Anthropic 主账号"}');
 
+  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const baseUrl = editor(page).getByLabel('地址');
   await baseUrl.fill('https://proxy.example.invalid');
   await baseUrl.blur();
@@ -282,6 +284,7 @@ test('live: a finished save does not wipe a draft typed into another field', asy
   const name = editor(page).getByTestId('provider-rename-input');
   await name.fill('Anthropic 主账号');
   await name.press('Enter');
+  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const baseUrl = editor(page).getByLabel('地址');
   await baseUrl.fill('https://proxy.example.invalid');
   release();
