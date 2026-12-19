@@ -21,15 +21,38 @@ export function readPanelWidth(stored: string | null): number {
 
 export const DOCKED_THREAD_MIN = 440;
 export const DOCKED_THREAD_MAX = 600;
+export const DOCKED_THREAD_WIDTH_STORAGE_KEY = 'cairn.docked-thread-width';
 export const CONVERSATION_MIN = 400;
+const FLOATING_SCRIM_MIN = 80;
+
+export interface DockedThreadLayout {
+  width: number;
+  max: number;
+  floating: boolean;
+}
 
 export function dockedThreadLayout(
   rowWidth: number,
   panelWidth: number,
-): { width: number; floating: boolean } {
+  dragged: number | null = null,
+): DockedThreadLayout {
   const room = rowWidth - panelWidth;
-  const width = Math.min(DOCKED_THREAD_MAX, Math.max(DOCKED_THREAD_MIN, Math.round(room * 0.55)));
-  return { width, floating: room - width < CONVERSATION_MIN };
+  const auto = Math.min(DOCKED_THREAD_MAX, Math.max(DOCKED_THREAD_MIN, Math.round(room * 0.55)));
+  const dockedMax = Math.max(DOCKED_THREAD_MIN, room - CONVERSATION_MIN);
+  const docked = dragged === null ? auto : clampWidth(dragged, DOCKED_THREAD_MIN, dockedMax);
+  if (room - docked >= CONVERSATION_MIN) return { width: docked, max: dockedMax, floating: false };
+  const floatingMax = Math.max(DOCKED_THREAD_MIN, room - FLOATING_SCRIM_MIN);
+  const width = dragged === null ? auto : clampWidth(dragged, DOCKED_THREAD_MIN, floatingMax);
+  return { width, max: floatingMax, floating: true };
+}
+
+function clampWidth(width: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(width)));
+}
+
+export function readDockedThreadWidth(stored: string | null): number | null {
+  const parsed = stored === null || stored === '' ? Number.NaN : Number(stored);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export interface SidePanelLayoutResult {

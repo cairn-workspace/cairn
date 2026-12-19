@@ -17,12 +17,16 @@ import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { IconTooltip } from './icon-tooltip.js';
 import {
   clampPanelWidth,
+  DOCKED_THREAD_MIN,
+  DOCKED_THREAD_WIDTH_STORAGE_KEY,
+  type DockedThreadLayout,
   dockedThreadLayout,
   PANEL_WIDTH_DEFAULT,
   PANEL_WIDTH_MIN,
   PANEL_WIDTH_STEP,
   PANEL_WIDTH_STORAGE_KEY,
   panelWidthMax,
+  readDockedThreadWidth,
   readPanelWidth,
 } from './side-panel-width.js';
 import { Button } from './ui/button.js';
@@ -79,23 +83,65 @@ export function useSidePanelWidth(): number {
   return useSyncExternalStore(subscribe, currentWidth, () => PANEL_WIDTH_DEFAULT);
 }
 
+let dockedWidthNow: number | null | undefined;
+
+function dockedThreadWidth(): number | null {
+  if (dockedWidthNow === undefined) {
+    dockedWidthNow = readDockedThreadWidth(
+      safeLocalStorage()?.getItem(DOCKED_THREAD_WIDTH_STORAGE_KEY) ?? null,
+    );
+  }
+  return dockedWidthNow;
+}
+
+function commitDockedThreadWidth(next: number | null): void {
+  dockedWidthNow = next;
+  if (next === null) safeLocalStorage()?.removeItem(DOCKED_THREAD_WIDTH_STORAGE_KEY);
+  else safeSetItem(DOCKED_THREAD_WIDTH_STORAGE_KEY, String(next));
+  notify();
+}
+
+function useDockedThreadWidth(): number | null {
+  return useSyncExternalStore(subscribe, dockedThreadWidth, () => null);
+}
+
 function useViewportWidth(): number {
   return useSyncExternalStore(subscribe, viewportWidth, () => 1440);
+}
+
+interface PanelSizing {
+  min: number;
+  max: number;
+  resting: number;
+  clamp: (next: number) => number;
+  commit: (next: number | null) => void;
+}
+
+function drawerSizing(onResizeWidth: ((next: number) => void) | undefined): PanelSizing {
+  return {
+    min: PANEL_WIDTH_MIN,
+    max: panelWidthMax(viewportWidth()),
+    resting: clampPanelWidth(PANEL_WIDTH_DEFAULT, viewportWidth()),
+    clamp: (next) => clampPanelWidth(next, viewportWidth()),
+    commit: (next) => commitResize(next ?? PANEL_WIDTH_DEFAULT, onResizeWidth),
+  };
 }
 
 function ResizeHandle({
   width,
   panelRef,
-  onResizeWidth,
+  sizing,
 }: {
   width: number;
   panelRef: { current: HTMLElement | null };
-  onResizeWidth?: ((next: number) => void) | undefined;
+  sizing: PanelSizing;
 }) {
   const { t } = useI18n();
   const drag = useRef<Drag | null>(null);
   const handleRef = useRef<HTMLHRElement | null>(null);
   const [tip, setTip] = useState(false);
+  const sizingRef = useRef(sizing);
+  sizingRef.current = sizing;
   const setLiveWidth = (next: number | null) => {
     const panel = panelRef.current;
     if (panel == null) return;
@@ -107,7 +153,7 @@ function ResizeHandle({
       panel.dataset.resizing = '';
       if (slot !== null) slot.dataset.resizing = '';
     }
-    const shown = next === null ? width : clampPanelWidth(next, viewportWidth());
+    const shown = next === null ? width : sizing.clamp(next);
     panel.style.setProperty('--side-panel-w', `${shown}px`);
     if (slot !== null && next !== null) {
       slot.style.width = `${shown}px`;
@@ -124,7 +170,7 @@ function ResizeHandle({
       if (drag.current === null) return;
       const panel = panelRef.current;
       if (panel == null) return;
-      const shown = clampPanelWidth(drag.current.to, viewportWidth());
+      const shown = sizingRef.current.clamp(drag.current.to);
       panel.style.setProperty('--side-panel-w', `${shown}px`);
       handleRef.current?.setAttribute('aria-valuenow', String(shown));
     };
@@ -151,10 +197,7 @@ function ResizeHandle({
     if (drag.current?.pointerId !== event.pointerId) return;
     if (!drag.current.moved && event.clientX === drag.current.x) return;
     drag.current.moved = true;
-    drag.current.to = clampPanelWidth(
-      drag.current.width + drag.current.x - event.clientX,
-      viewportWidth(),
-    );
+    drag.current.to = sizing.clamp(drag.current.width + drag.current.x - event.clientX);
     setLiveWidth(drag.current.to);
   };
   const onPointerUp = (event: PointerEvent<HTMLHRElement>) => {
@@ -170,7 +213,7 @@ function ResizeHandle({
       delete panelRef.current?.dataset.resizing;
       const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
       if (slot != null) delete slot.dataset.resizing;
-      commitResize(ended.to, onResizeWidth);
+      sizing.commit(ended.to);
     } else {
       setLiveWidth(null);
     }
@@ -183,17 +226,17 @@ function ResizeHandle({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const commitEndingDrag = (handle: HTMLHRElement, next: number) => {
+  const commitEndingDrag = (handle: HTMLHRElement, next: number | null) => {
     const active = drag.current;
     drag.current = null;
     setDragCursor(false);
     if (active !== null && handle.hasPointerCapture(active.pointerId))
       handle.releasePointerCapture(active.pointerId);
-    setLiveWidth(next);
+    setLiveWidth(next ?? sizing.resting);
     delete panelRef.current?.dataset.resizing;
     const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
     if (slot != null) delete slot.dataset.resizing;
-    commitResize(next, onResizeWidth);
+    sizing.commit(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {
     const next =
@@ -202,13 +245,13 @@ function ResizeHandle({
         : event.key === 'ArrowRight'
           ? width - PANEL_WIDTH_STEP
           : event.key === 'Home'
-            ? PANEL_WIDTH_MIN
+            ? sizing.min
             : event.key === 'End'
-              ? panelWidthMax(viewportWidth())
+              ? sizing.max
               : null;
     if (next === null) return;
     event.preventDefault();
-    commitEndingDrag(event.currentTarget, clampPanelWidth(next, viewportWidth()));
+    commitEndingDrag(event.currentTarget, sizing.clamp(next));
   };
   return (
     <Tooltip open={tip} onOpenChange={(next) => setTip(next && drag.current === null)}>
@@ -226,15 +269,15 @@ function ResizeHandle({
           aria-orientation="vertical"
           aria-label={t('调整面板宽度')}
           aria-valuenow={width}
-          aria-valuemin={PANEL_WIDTH_MIN}
-          aria-valuemax={panelWidthMax(viewportWidth())}
+          aria-valuemin={sizing.min}
+          aria-valuemax={sizing.max}
           tabIndex={0}
           data-testid="side-panel-resize"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
-          onDoubleClick={(event) => commitEndingDrag(event.currentTarget, PANEL_WIDTH_DEFAULT)}
+          onDoubleClick={(event) => commitEndingDrag(event.currentTarget, null)}
           onKeyDown={onKeyDown}
           className="absolute inset-0 m-0 h-auto w-full border-0 cursor-col-resize touch-none after:absolute after:inset-y-0 after:left-[calc(--spacing(5)-var(--sheet-gap)/2)] after:w-0.5 after:-translate-x-1/2 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
         />
@@ -264,8 +307,14 @@ function readDockPanelWidth(panel: HTMLElement | null): number | null {
   return panel.offsetWidth;
 }
 
-function useDockRow(node: HTMLElement | null): { row: number; panel: number | null } | null {
-  const [size, setSize] = useState<{ row: number; panel: number | null } | null>(null);
+interface DockRow {
+  row: number;
+  panel: number | null;
+  resizing: boolean;
+}
+
+function useDockRow(node: HTMLElement | null): DockRow | null {
+  const [size, setSize] = useState<DockRow | null>(null);
   useLayoutEffect(() => {
     const parent = node?.parentElement;
     if (parent == null) return;
@@ -278,8 +327,16 @@ function useDockRow(node: HTMLElement | null): { row: number; panel: number | nu
         if (panel !== null) resized.observe(panel);
         watched = panel;
       }
-      const next = { row: parent.clientWidth, panel: readDockPanelWidth(panel) };
-      setSize((last) => (last?.row === next.row && last.panel === next.panel ? last : next));
+      const next = {
+        row: parent.clientWidth,
+        panel: readDockPanelWidth(panel),
+        resizing: panel?.matches('[data-resizing], :has([data-resizing])') === true,
+      };
+      setSize((last) =>
+        last?.row === next.row && last.panel === next.panel && last.resizing === next.resizing
+          ? last
+          : next,
+      );
     };
     resized.observe(parent);
     const added = new MutationObserver(measure);
@@ -329,6 +386,8 @@ export function SidePanel({
   maximized = false,
   fullWidth = false,
   hidden = false,
+  covered = false,
+  besideRestingWidth,
   preferredWidth,
   overrideWidth,
   onResizeWidth,
@@ -346,6 +405,8 @@ export function SidePanel({
   maximized?: boolean;
   fullWidth?: boolean;
   hidden?: boolean;
+  covered?: boolean;
+  besideRestingWidth?: number;
   preferredWidth?: number;
   overrideWidth?: number;
   onResizeWidth?: (next: number) => void;
@@ -367,9 +428,17 @@ export function SidePanel({
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
   const dockRow = useDockRow(docked && !column ? node : null);
-  const besideWidth = dockRow?.panel ?? width;
-  const layout = dockRow === null ? null : dockedThreadLayout(dockRow.row, besideWidth);
-  const floating = docked && !hidden && layout?.floating === true;
+  const besideWidth =
+    dockRow?.resizing === true || besideRestingWidth === undefined
+      ? (dockRow?.panel ?? width)
+      : clampPanelWidth(besideRestingWidth, viewport);
+  const draggedThreadWidth = useDockedThreadWidth();
+  const layout =
+    dockRow === null ? null : dockedThreadLayout(dockRow.row, besideWidth, draggedThreadWidth);
+  const uncoveredLayoutRef = useRef<DockedThreadLayout | null>(null);
+  if (!covered && layout !== null) uncoveredLayoutRef.current = layout;
+  const shownLayout = covered ? (uncoveredLayoutRef.current ?? layout) : layout;
+  const floating = docked && !hidden && !covered && layout?.floating === true;
   useLayoutEffect(() => {
     if (!floating) return;
     onFloatingChange?.(true);
@@ -397,22 +466,45 @@ export function SidePanel({
           aria-label={label}
           data-testid={testId}
           data-docked={layout?.floating === true ? 'floating' : ''}
+          data-covered={covered || undefined}
           hidden={hidden}
+          inert={covered || undefined}
+          aria-hidden={covered || undefined}
           style={
             {
-              '--side-panel-w': `${layout?.width ?? width}px`,
+              '--side-panel-w': `${shownLayout?.width ?? width}px`,
               '--side-panel-right': `${besideWidth}px`,
             } as CSSProperties
           }
           className={cn(
-            'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-none flex-col overflow-hidden',
-            layout?.floating === true
-              ? 'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) w-(--side-panel-w) shadow-(--popover-edge) after:hidden'
-              : 'relative ml-(--sheet-gap) w-[calc(var(--side-panel-w)-var(--sheet-gap))]',
+            'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-none flex-col',
+            shownLayout?.floating === true
+              ? 'w-(--side-panel-w)'
+              : 'ml-(--sheet-gap) w-[calc(var(--side-panel-w)-var(--sheet-gap))]',
+            covered
+              ? 'pointer-events-none invisible absolute inset-y-0 right-0'
+              : shownLayout?.floating === true
+                ? 'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--popover-edge) after:hidden'
+                : 'relative',
             hidden && 'hidden',
           )}
         >
-          {children}
+          {dockRow !== null && layout !== null && (
+            <ResizeHandle
+              width={layout.width}
+              panelRef={asideRef}
+              sizing={{
+                min: DOCKED_THREAD_MIN,
+                max: layout.max,
+                resting: dockedThreadLayout(dockRow.row, besideWidth).width,
+                clamp: (next) => dockedThreadLayout(dockRow.row, besideWidth, next).width,
+                commit: commitDockedThreadWidth,
+              }}
+            />
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+            {children}
+          </div>
         </aside>
       </>
     );
@@ -444,7 +536,7 @@ export function SidePanel({
         )}
       >
         {!expanded && (
-          <ResizeHandle width={width} panelRef={asideRef} onResizeWidth={onResizeWidth} />
+          <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
         )}
         {children}
       </aside>

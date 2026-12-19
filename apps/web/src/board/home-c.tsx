@@ -89,7 +89,8 @@ import {
   keepOnlyKeepAliveArtifact,
   upsertKeepAliveArtifact,
 } from './artifact/artifact-keepalive.js';
-import { artifactFromOf, artifactTargetOf } from './artifact/artifact-route.js';
+import { artifactFromOf, artifactTargetOf, withArtifact } from './artifact/artifact-route.js';
+import { returnFocusToFileLayerOpener } from './artifact/file-layer-opener.js';
 import { useAgentBrowser } from './browser-pane.js';
 import { DetailsLinks, type MadeCount } from './details-links.js';
 import { DrawerHead } from './drawer-head.js';
@@ -481,6 +482,7 @@ export const HomeC = memo(function HomeC({
   const urlTaskId = rawTaskParam !== null && rawTaskParam.trim() !== '' ? rawTaskParam : null;
   const urlPane =
     urlArtifact === null && urlThreadId !== null ? 'tasks' : paneOf(searchParams.get(PANE_PARAM));
+  const paneUnderFile = urlArtifact === null ? null : urlPane;
   const convKey = conversationPanelKey(projectId);
   const convPanel = useSyncExternalStore(
     sidePanelStore.subscribe,
@@ -656,7 +658,8 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
-  const openedTaskId = activePane === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
+  const openedTaskId =
+    activePane === 'tasks' || paneUnderFile === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
   const detailsList = useDetailsListMemory(convKey, openedTaskId);
   const needsArchivedOpenedTask =
     live && openedTaskId !== null && !todos.some((item) => item.id === openedTaskId);
@@ -672,6 +675,7 @@ export const HomeC = memo(function HomeC({
         archivedOpenedTodos.find((item) => item.id === openedTaskId) ??
         null);
   const taskDocked = wide && activePane === 'tasks' && urlArtifact === null && openedTodo !== null;
+  const taskUnderFile = wide && paneUnderFile === 'tasks' && openedTodo !== null;
   const [loadingDraft, setLoadingDraft] = useState(() => ({ conversation: convKey, text: '' }));
   const loadingText = loadingDraft.conversation === convKey ? loadingDraft.text : '';
   const setLoadingText = useCallback(
@@ -767,6 +771,23 @@ export const HomeC = memo(function HomeC({
     sidePanelStore.collapse();
     navigateToPanelState({ pane: null, file: null, taskId: null }, { replace: true, keepThread });
   }, [activePane, convKey, lifecycleCtx, searchParams, navigateToPanelState]);
+  const focusAfterFileRef = useRef(false);
+  const closeFileLayer = useCallback(() => {
+    focusAfterFileRef.current = true;
+    if (paneUnderFile === null) {
+      collapsePanel();
+      return;
+    }
+    sidePanelStore.setMaximized(convKey, false);
+    sidePanelStore.openPane(convKey, paneUnderFile, lifecycleCtx);
+    setSearchParams(withArtifact(searchParams, null), { replace: true });
+  }, [paneUnderFile, collapsePanel, convKey, lifecycleCtx, searchParams, setSearchParams]);
+  useLayoutEffect(() => {
+    if (urlArtifact !== null) return;
+    if (!focusAfterFileRef.current) return;
+    focusAfterFileRef.current = false;
+    returnFocusToFileLayerOpener();
+  }, [urlArtifact]);
   const openSidePane = useCallback(
     (next: WorkPane, state: unknown = location.state, tab?: 'scheduled' | null) => {
       const updated = sidePanelStore.openPane(convKey, next, lifecycleCtx);
@@ -816,9 +837,9 @@ export const HomeC = memo(function HomeC({
     (target: FileTarget) => {
       sidePanelStore.selectFile(convKey, target);
       setArtifactFocus('panel');
-      navigateToPanelState({ pane: 'artifact', file: target }, { replace: true });
+      setSearchParams(withArtifact(searchParams, target), { replace: true });
     },
-    [convKey, navigateToPanelState],
+    [convKey, searchParams, setSearchParams],
   );
   const closeSideFile = useCallback(
     (key: string) => {
@@ -1436,7 +1457,7 @@ export const HomeC = memo(function HomeC({
     >
       <SidePanel
         label={panelTitle}
-        onDismiss={collapsePanel}
+        onDismiss={isArtifactOpen ? closeFileLayer : collapsePanel}
         phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
         maximized={panelMaximized}
         fullWidth={layout.fullWidth}
@@ -1473,14 +1494,14 @@ export const HomeC = memo(function HomeC({
               onCloseFile={closeSideFile}
               onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
               onToggleMaximized={toggleMaximized}
-              onCollapse={collapsePanel}
+              onCollapse={closeFileLayer}
             >
               <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
                 <ArtifactBody
                   target={activeFile}
                   keptTargets={keptArtifacts}
                   active={isArtifactOpen && !layout.panelHidden}
-                  closePanel={collapsePanel}
+                  closePanel={closeFileLayer}
                 />
               </Suspense>
             </SidePanelTabBar>
@@ -1643,10 +1664,12 @@ export const HomeC = memo(function HomeC({
     composerRef.current?.focus({ preventScroll: true });
   }, [composerAfterTaskClose, openedTodo, taskFloating]);
   const dockedTaskPanel =
-    taskDocked && openedTodo !== null ? (
+    (taskDocked || taskUnderFile) && openedTodo !== null ? (
       <SubtreeErrorBoundary resetKey={openedTodo.id}>
         <SidePanel
           docked
+          covered={!taskDocked}
+          besideRestingWidth={resolvedDockSlotWidth}
           label={openedTodo.title}
           onDismiss={closeDockedTask}
           testId="docked-task-panel"
@@ -1656,6 +1679,7 @@ export const HomeC = memo(function HomeC({
           <TaskStreamView
             key={openedTodo.id}
             todo={openedTodo}
+            covered={!taskDocked}
             docked
             onBack={closeDockedTask}
             onClose={collapsePanel}

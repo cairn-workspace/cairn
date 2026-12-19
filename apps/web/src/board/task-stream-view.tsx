@@ -82,6 +82,7 @@ interface StreamDependencies extends OarWorkerStreamDependencies {
 export interface TaskStreamViewProps extends StreamDependencies {
   todo: TodoRecord;
   docked?: boolean;
+  covered?: boolean;
   onBack: () => void;
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
@@ -179,6 +180,7 @@ function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
 export function TaskStreamView({
   todo,
   docked = false,
+  covered = false,
   onBack,
   onClose,
   toolbarSlot,
@@ -242,13 +244,17 @@ export function TaskStreamView({
   useEffect(() => {
     if (changesState.view === null) setChangesOpen(false);
   }, [changesState.view]);
-  useKeyCommand('task.back', () => {
-    if (openedHelper !== null) {
-      setOpenedHelper(null);
-      return;
-    }
-    onBack();
-  });
+  useKeyCommand(
+    'task.back',
+    () => {
+      if (openedHelper !== null) {
+        setOpenedHelper(null);
+        return;
+      }
+      onBack();
+    },
+    !covered,
+  );
   if (openedHelper !== null) {
     const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
     return (

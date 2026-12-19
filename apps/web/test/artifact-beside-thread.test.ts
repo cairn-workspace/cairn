@@ -66,7 +66,8 @@ describe('the conversation a file was opened from', () => {
     const params = new URLSearchParams(search);
     expect(params.get('artifact')).toBe('att-1.html');
     expect(params.get('thread')).toBe('todo-1');
-    expect(params.get('pane')).toBeNull();
+    expect(params.get('pane')).toBe('tasks');
+    expect(params.get('tab')).toBe('all');
     expect(artifactFromOf(params)).toBe('todo-1');
   });
 

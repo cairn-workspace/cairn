@@ -3,7 +3,8 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
 import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
-import { PANE_PARAM, TASKS_TAB_PARAM } from '../work-panel.js';
+import { PANE_PARAM } from '../work-panel.js';
+import { rememberFileLayerOpener } from './file-layer-opener.js';
 
 export const ARTIFACT_FROM_PARAM = 'artifactFrom';
 
@@ -42,8 +43,6 @@ export function withArtifact(
     params.delete(ARTIFACT_FROM_PARAM);
     return params;
   }
-  params.delete(PANE_PARAM);
-  params.delete(TASKS_TAB_PARAM);
   params.set(ARTIFACT_PARAM, target.key);
   params.set(ARTIFACT_NAME_PARAM, target.name);
   if (fromThreadId === null) params.delete(ARTIFACT_FROM_PARAM);
@@ -103,6 +102,7 @@ export function useArtifactPanel(projectId?: string | null): ArtifactPanelState 
   );
   const open = useCallback(
     (next: FileTarget, replaces: string | null = null, fromThreadId: string | null = null) => {
+      if (target === null) rememberFileLayerOpener();
       sidePanelStore.openFile(convKey, next, replaces);
       openCount += 1;
       go(next, target !== null, { artifactOpened: openCount }, fromThreadId);

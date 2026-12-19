@@ -43,10 +43,18 @@ describe('side panel width', () => {
   });
 
   it('docks an open task between the conversation and the Tasks panel while the conversation keeps 400px', () => {
-    expect(dockedThreadLayout(1440, 420)).toEqual({ width: 561, floating: false });
-    expect(dockedThreadLayout(1920, 420)).toEqual({ width: 600, floating: false });
-    expect(dockedThreadLayout(1320, 420)).toEqual({ width: 495, floating: false });
-    expect(dockedThreadLayout(1260, 420)).toEqual({ width: 462, floating: true });
-    expect(dockedThreadLayout(1220, 420)).toEqual({ width: 440, floating: true });
+    expect(dockedThreadLayout(1440, 420)).toMatchObject({ width: 561, floating: false });
+    expect(dockedThreadLayout(1920, 420)).toMatchObject({ width: 600, floating: false });
+    expect(dockedThreadLayout(1320, 420)).toMatchObject({ width: 495, floating: false });
+    expect(dockedThreadLayout(1260, 420)).toMatchObject({ width: 462, floating: true });
+    expect(dockedThreadLayout(1220, 420)).toMatchObject({ width: 440, floating: true });
+  });
+
+  it('keeps a dragged task width until the conversation would drop under 400px, or the scrim under 80px', () => {
+    expect(dockedThreadLayout(1680, 420, 700)).toEqual({ width: 700, max: 860, floating: false });
+    expect(dockedThreadLayout(1680, 420, 2000)).toEqual({ width: 860, max: 860, floating: false });
+    expect(dockedThreadLayout(1680, 420, 100)).toEqual({ width: 440, max: 860, floating: false });
+    expect(dockedThreadLayout(1220, 420, 700)).toEqual({ width: 700, max: 720, floating: true });
+    expect(dockedThreadLayout(1220, 420, 2000)).toEqual({ width: 720, max: 720, floating: true });
   });
 });

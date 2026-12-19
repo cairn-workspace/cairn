@@ -172,7 +172,7 @@ test('a page with no captured image shows a file-type icon instead of a thumb on
   await expect(made.locator('iframe')).toHaveCount(0);
 });
 
-test('the artifact panel previews a page inline with download and never loads trackers', async ({
+test('the artifact panel previews a page inline with download, never loads trackers, and closes back to Made', async ({
   page,
 }) => {
   const { made, tracker } = await openMade(page);
@@ -191,6 +191,8 @@ test('the artifact panel previews a page inline with download and never loads tr
   expect(tracker).toEqual([]);
   await panel.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(/[?&]pane=made/);
+  await expect(made.getByRole('button', { name: 'Export benchmark page' })).toBeFocused();
 
   // OAR vNext opens a slides deliverable as its task, not an artifact panel.
   await page.goto('/app?pane=made');
