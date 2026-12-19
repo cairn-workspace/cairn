@@ -6,16 +6,19 @@ import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
-} from '../src/services/handoff-text.js';
-import { compactionSummaryText, summarizerFor } from '../src/services/lightweight-model.js';
+} from '../src/services/coordinator/handoff-text.js';
+import {
+  compactionSummaryText,
+  summarizerFor,
+} from '../src/services/providers/lightweight-model.js';
 import {
   builtinModelIds,
   catalogContextWindow,
   catalogModelCost,
   DEFAULT_CONTEXT_WINDOW,
   isBuiltinProvider,
-} from '../src/services/provider-catalog.js';
-import { probeProvider } from '../src/services/provider-probe.js';
+} from '../src/services/providers/provider-catalog.js';
+import { probeProvider } from '../src/services/providers/provider-probe.js';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 

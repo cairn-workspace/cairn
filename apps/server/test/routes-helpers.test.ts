@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'vitest';
-import { optionalNumber } from '../src/routes-helpers.js';
+import { optionalNumber } from '../src/routes/helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

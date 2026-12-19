@@ -11,7 +11,7 @@ import {
   saveRefreshedTokens,
   teamGithubToken,
   upsertGithubConnection,
-} from '../src/services/github-connection.js';
+} from '../src/services/integrations/github-connection.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

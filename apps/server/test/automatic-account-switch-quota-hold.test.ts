@@ -2,9 +2,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
-import { oarStreamStoreOf } from '../src/services/oar-worker-dispatch-context.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const CODEBUDDY_FREE_QUOTA =

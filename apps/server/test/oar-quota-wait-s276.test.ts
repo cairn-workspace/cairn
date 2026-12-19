@@ -8,14 +8,14 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { OAR_QUOTA_CONTROL_PREFIX } from '../src/services/quota-classifier.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { OAR_QUOTA_CONTROL_PREFIX } from '../src/services/providers/quota-classifier.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   setQuotaResume,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
+} from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

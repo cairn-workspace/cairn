@@ -18,9 +18,9 @@ import { SettingsFlat, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastSuccess } from '../components/ui/toaster.js';
-import type { MachineRow, RunnerDesktop } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import type { MachineRow, RunnerDesktop } from '../types/records.js';
 
 // A runner whose desktop is not ready says why, and the frame fixes it where it can (ian 12-11): a Mac missing a grant
 // opens that grant's System Settings pane on that Mac, a Linux runner installs its desktop from one click or names the

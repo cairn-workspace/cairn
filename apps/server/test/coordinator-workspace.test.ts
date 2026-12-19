@@ -26,7 +26,7 @@ import {
   coordinatorWorkspaceTarget,
   ensureCoordinatorWorkspace,
   sweepCoordinatorWorkspaces,
-} from '../src/services/coordinator-workspace.js';
+} from '../src/services/coordinator/coordinator-workspace.js';
 
 const tempDirs: string[] = [];
 

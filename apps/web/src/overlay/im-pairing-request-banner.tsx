@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../api/auth.js';
 import { useImMutations, useImPairingRequests, useInstance } from '../api/hooks.js';
-import { imPlatformLabel } from '../chief/im-channel.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import { imPlatformLabel } from '../coordinator/im-channel.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 

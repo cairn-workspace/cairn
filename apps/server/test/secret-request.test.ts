@@ -15,11 +15,11 @@ import {
   pairedDevice,
   secret,
 } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
-import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
-import type { MachineDeps } from '../src/services/machine-deps.js';
-import { holdSecretRequest } from '../src/services/secret-requests.js';
-import { createSecret } from '../src/services/secrets.js';
+import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
+import { holdSecretRequest } from '../src/services/integrations/secret-requests.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { issueBrowserSession } from '../src/services/machines/browser-session.js';
+import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 vi.setConfig({ testTimeout: 30_000 });

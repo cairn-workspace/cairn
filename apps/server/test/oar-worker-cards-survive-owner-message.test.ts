@@ -9,21 +9,21 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { requestStop } from '../src/services/build-stop.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   askQuestionContentOf,
   cancelPendingQuestions,
-} from '../src/services/chief-question-store.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
   oarQuestionRefOf,
-} from '../src/services/oar-control-plane-hooks.js';
-import { parkOarWorkerTodoForQuestion } from '../src/services/oar-worker-todo-sync.js';
-import { listTasks } from '../src/services/tasks.js';
-import { createTodo } from '../src/services/todos.js';
+} from '../src/services/oar/oar-control-plane-hooks.js';
+import { parkOarWorkerTodoForQuestion } from '../src/services/oar/oar-worker-todo-sync.js';
+import { requestStop } from '../src/services/tasks/build-stop.js';
+import { listTasks } from '../src/services/tasks/tasks.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 

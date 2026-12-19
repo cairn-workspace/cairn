@@ -5,9 +5,9 @@ import {
   conversationCatalog,
   modelNameOf,
   needsModelSource,
-} from '../src/chief/model-pane-data.js';
+} from '../src/coordinator/model-pane-data.js';
 import { browserProviders } from '../src/components/model-browser-data.js';
-import type { ModelOption } from '../src/fixtures/records.js';
+import type { ModelOption } from '../src/types/records.js';
 import { translate } from '../src/i18n/translate.js';
 import { teamListing } from '../src/resources/listed-providers.js';
 

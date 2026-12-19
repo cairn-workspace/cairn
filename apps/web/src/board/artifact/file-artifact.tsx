@@ -10,7 +10,6 @@ import { QueryBoundary } from '../../components/query-state.js';
 import { Button } from '../../components/ui/button.js';
 import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
-import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, mediaKindOf, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
@@ -25,6 +24,7 @@ import {
 } from './inline-artifact.js';
 import { MediaGalleryScope } from './media-gallery.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
+import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';

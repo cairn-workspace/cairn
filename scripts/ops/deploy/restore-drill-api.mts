@@ -5,10 +5,13 @@ import { openDbWithHandle } from '../../../apps/server/src/db/client.js';
 import { chiefMessage, chiefThread, team, todo } from '../../../apps/server/src/db/schema.js';
 import { seed } from '../../../apps/server/src/db/seed.js';
 import { createEphemeralSecretBox } from '../../../apps/server/src/lib/secret-box.js';
-import { createStreamTicketBook } from '../../../apps/server/src/services/browser-session.js';
-import { ConversationStreamHub, TeamStreamHub } from '../../../apps/server/src/services/events.js';
-import { MachineWakeHub } from '../../../apps/server/src/services/machine-wake-hub.js';
-import { newMcpOAuthState } from '../../../apps/server/src/services/mcp-servers.js';
+import { newMcpOAuthState } from '../../../apps/server/src/services/integrations/mcp-servers.js';
+import { createStreamTicketBook } from '../../../apps/server/src/services/machines/browser-session.js';
+import { MachineWakeHub } from '../../../apps/server/src/services/machines/machine-wake-hub.js';
+import {
+  ConversationStreamHub,
+  TeamStreamHub,
+} from '../../../apps/server/src/services/system/events.js';
 
 console.error('api helper started');
 

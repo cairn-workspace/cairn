@@ -38,7 +38,7 @@ import {
   extractRecordUsage,
   toolArgumentsOfPayload,
   toolOutputOfPayload,
-} from './services/run-timeline-shared.js';
+} from './services/oar/run-timeline-shared.js';
 
 const SCOPE = 'cairn.server';
 const tracings = createTracingPool(SCOPE);

@@ -4,9 +4,9 @@ import { afterEach, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session as sessionTable } from '../src/db/schema.js';
-import { OAR_OPENING_TIMEOUT_MS } from '../src/services/oar-stream-store.js';
-import { reconcileOarWorkerPresence } from '../src/services/oar-worker-dispatch.js';
-import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-todo-sync.js';
+import { OAR_OPENING_TIMEOUT_MS } from '../src/services/oar/oar-stream-store.js';
+import { reconcileOarWorkerPresence } from '../src/services/oar/oar-worker-dispatch.js';
+import { reconcileOpeningWorkerSessions } from '../src/services/oar/oar-worker-todo-sync.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const dirs: string[] = [];
@@ -20,7 +20,7 @@ async function openingWorkerOlderThanTimeout() {
   const opened = openDbWithHandle(join(home, 'server.db'));
   const s = bootServer({ db: opened.db, homeDir: home });
   const machineId = insertMachine(s, { name: 'draining-runner' });
-  const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+  const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
   const store = oarStreamStoreOf(s.ctx);
   const created = await store.createSession({
     teamId: s.team.id,

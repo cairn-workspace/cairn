@@ -164,6 +164,7 @@ export async function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
     {
       alias: {
         '@': path.resolve(resolvedRoot, 'apps/web/src'),
+        '@fixtures': path.resolve(resolvedRoot, 'apps/web/fixtures'),
         cn$: path.resolve(resolvedRoot, 'apps/web/src/lib/cn.ts'),
       },
     },

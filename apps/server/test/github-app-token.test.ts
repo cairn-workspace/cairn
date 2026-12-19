@@ -7,8 +7,8 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { loadConfig } from '../src/config.js';
 import { type FetchLike, githubBranchRaw } from '../src/lib/github.js';
 import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';
-import { appGithubFetch, appTokenOrNull } from '../src/services/github-app-token.js';
-import * as connection from '../src/services/github-connection.js';
+import { appGithubFetch, appTokenOrNull } from '../src/services/integrations/github-app-token.js';
+import * as connection from '../src/services/integrations/github-connection.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };
 const READ_SCOPE =

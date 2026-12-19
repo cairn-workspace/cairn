@@ -18,12 +18,15 @@ import {
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { conversationUsage } from '../src/services/conversation-usage.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { backfillTokenUsageCost, costFromRates } from '../src/services/token-usage-cost.js';
-import { dailyUsage } from '../src/services/usage-daily.js';
+import { conversationUsage } from '../src/services/conversations/conversation-usage.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import {
+  backfillTokenUsageCost,
+  costFromRates,
+} from '../src/services/providers/token-usage-cost.js';
+import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };

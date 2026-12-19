@@ -2,7 +2,7 @@ import { notificationRecordSchema } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, notification, todo } from '../src/db/schema.js';
-import { setTodoPhase } from '../src/services/todos.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, openStream, postProject, req } from './helpers.js';
 
 async function world() {

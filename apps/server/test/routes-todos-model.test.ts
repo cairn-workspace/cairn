@@ -2,7 +2,7 @@ import type { MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { machine, session, todo } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 function seedRunner(s: TestServer): string {

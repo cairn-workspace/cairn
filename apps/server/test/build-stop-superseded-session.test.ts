@@ -2,10 +2,10 @@ import type { QuotaBlock } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/quota-wait.js';
-import { createScheduler } from '../src/services/scheduler.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

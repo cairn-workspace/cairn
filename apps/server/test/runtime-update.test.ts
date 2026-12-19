@@ -1,6 +1,6 @@
 import type { MachineStreamEvent } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { markPresence } from '../src/services/machines.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, insertMachine, redeemTestPairing, req } from './helpers.js';
 
 describe('managed runtime updates (server)', () => {

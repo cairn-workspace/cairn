@@ -7,7 +7,7 @@ import {
   resolvedSetupStep,
 } from '../src/board/first-run-checklist-model.js';
 import { homeStarters } from '../src/board/home-c.js';
-import { composerPlusVisible } from '../src/chief/composer-surface.js';
+import { composerPlusVisible } from '../src/coordinator/composer-surface.js';
 
 const both = { coordinator: true, tasks: true };
 const tasksOnly = { coordinator: false, tasks: true };

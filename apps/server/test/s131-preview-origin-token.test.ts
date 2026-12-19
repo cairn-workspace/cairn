@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { attachment, designVersion, project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { PREVIEW_CSP } from '../src/services/preview-tokens.js';
+import { PREVIEW_CSP } from '../src/services/conversations/preview-tokens.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;

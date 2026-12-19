@@ -6,7 +6,7 @@ import type {
 } from '@cairn/shared';
 import { isWaitingPhase } from '@cairn/shared';
 import { usageCostKnown } from '../api/mappers.js';
-import type { TodoRecord } from '../fixtures/records.js';
+import type { TodoRecord } from '../types/records.js';
 
 const IS_PHASES: Record<SearchIsState, (todo: TodoRecord) => boolean> = {
   failed: (todo) => todo.phase === 'failed',

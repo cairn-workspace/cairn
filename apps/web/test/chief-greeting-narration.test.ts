@@ -1,7 +1,7 @@
 import type { ChiefGetResponse, ChiefThread } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { mapChief, mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 
 const NOW = 1_795_863_240_000;
 

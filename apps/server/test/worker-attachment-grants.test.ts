@@ -16,10 +16,10 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { oarWorkerDispatchOf } from '../src/services/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

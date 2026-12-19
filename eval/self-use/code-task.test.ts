@@ -44,7 +44,7 @@ const healthy = (): CodeTaskObservation => ({
   attempts: 1,
   sameCauseFailures: 0,
   landedCommits: 1,
-  landedPaths: ['apps/server/src/services/schedules.ts'],
+  landedPaths: ['apps/server/src/services/schedules/schedules.ts'],
   hiddenTestsPassed: true,
   hiddenTests: ['apps/server/test/chief-schedule.test.ts'],
   failedSteps: 0,
@@ -853,7 +853,7 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
       timedOut: false,
       stdout: '\n Test Files  1 failed (1)\n      Tests  no tests\n',
       stderr:
-        "Error: Cannot find package '@modelcontextprotocol/sdk/client/auth.js' imported from /tmp/scorer/apps/server/src/services/mcp-servers.ts",
+        "Error: Cannot find package '@modelcontextprotocol/sdk/client/auth.js' imported from /tmp/scorer/apps/server/src/services/integrations/mcp-servers.ts",
     });
     expect(missingPkg).toBeDefined();
     expect(missingPkg).toContain('test runner dependency missing');

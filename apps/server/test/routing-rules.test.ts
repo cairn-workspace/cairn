@@ -13,10 +13,10 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { coordinatorRoute } from '../src/services/coordinator-route.js';
-import { builtinModelIds } from '../src/services/provider-catalog.js';
-import { createProvider } from '../src/services/providers.js';
-import { seedDefaultRouting } from '../src/services/routing-migration.js';
+import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
+import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
+import { createProvider } from '../src/services/providers/providers.js';
+import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
 import {
   anthropicCoordinatorChoice,
   coordinatorMemoryOwner,
@@ -25,7 +25,7 @@ import {
   routeProfile,
   upsertRoutingRule,
   workPolicyFor,
-} from '../src/services/routing-rules.js';
+} from '../src/services/providers/routing-rules.js';
 import {
   bootServer,
   insertClaudeSubscription,

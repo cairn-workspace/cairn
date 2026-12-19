@@ -1,14 +1,14 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import type { ConnectorBrokerDeps } from '../src/services/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
-} from '../src/services/oar-coordinator-mcp.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import type { ConnectorBrokerDeps } from '../src/services/integrations/connector-broker.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine } from './helpers.js';
 

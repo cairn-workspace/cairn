@@ -13,12 +13,12 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { oarWorkerDispatchOf } from '../src/services/oar-worker-dispatch-context.js';
-import { answerForwardedCard } from '../src/services/thread-message.js';
-import { forwardWorkerQuestions } from '../src/services/worker-question-forward.js';
-import { forwardCardId, writeWorkerQuestion } from '../src/services/worker-question-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { forwardWorkerQuestions } from '../src/services/oar/worker-question-forward.js';
+import { forwardCardId, writeWorkerQuestion } from '../src/services/oar/worker-question-store.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
+import { answerForwardedCard } from '../src/services/tasks/thread-message.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

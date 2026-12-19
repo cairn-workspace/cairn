@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveAcpDistribution } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AcpRegistryService } from '../src/services/acp-registry.js';
+import { AcpRegistryService } from '../src/services/oar/acp-registry.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s180-every-acp-agent dynamic registry', () => {

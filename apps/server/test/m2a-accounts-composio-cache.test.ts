@@ -15,11 +15,11 @@ import {
   invalidateComposioToolkitCache,
   listComposioToolkits,
   saveComposioKey,
-} from '../src/services/composio.js';
+} from '../src/services/integrations/composio.js';
 import {
   type PiProviderAuthFactory,
   ServerAccountsManager,
-} from '../src/services/server-host-accounts.js';
+} from '../src/services/machines/server-host-accounts.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 function jsonResponse(body: unknown, status = 200): Response {

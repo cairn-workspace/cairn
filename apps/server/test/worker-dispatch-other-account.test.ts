@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { team as teamTable } from '../src/db/schema.js';
-import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-worker-other-account';

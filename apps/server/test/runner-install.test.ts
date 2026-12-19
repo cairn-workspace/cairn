@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { runnerInstallCommand } from '../src/services/install-runner-script.js';
-import { writeRunnerManifest } from '../src/services/runner-package-build.js';
+import { runnerInstallCommand } from '../src/services/machines/install-runner-script.js';
+import { writeRunnerManifest } from '../src/services/machines/runner-package-build.js';
 import { startupMessage } from '../src/startup-log.js';
 import { bootServer, type TestServer } from './helpers.js';
 

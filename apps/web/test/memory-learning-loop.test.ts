@@ -7,11 +7,11 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test, vi } from 'vitest';
 import { type MessageRow, mapChiefStream } from '../src/api/mappers.js';
 import { type LiveData, LiveDataContext } from '../src/api/provider.js';
-import { CHIEF_ROW_CLASS } from '../src/chief/chief-row-kinds.js';
-import { MemoryPanel } from '../src/chief/memory-panel.js';
-import { MemoryReceiptRow } from '../src/chief/memory-receipt-row.js';
+import { CHIEF_ROW_CLASS } from '../src/coordinator/chief-row-kinds.js';
+import { MemoryPanel } from '../src/coordinator/memory-panel.js';
+import { MemoryReceiptRow } from '../src/coordinator/memory-receipt-row.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
-import type { FixtureSet } from '../src/fixtures/records.js';
+import type { FixtureSet } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { SearchPanel } from '../src/overlay/search-panel.js';
 
@@ -105,7 +105,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
     expect(CHIEF_ROW_CLASS['memory-receipt' as keyof typeof CHIEF_ROW_CLASS]).toBe('status');
 
     const rowsSrc = readFileSync(
-      resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx'),
+      resolve(import.meta.dirname, '../src/coordinator/chief-message-rows.tsx'),
       'utf8',
     );
     expect(rowsSrc).toContain("item.kind === 'memory-receipt'");
@@ -241,7 +241,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       /<textarea[^>]*data-testid="project-instructions-input"[^>]*disabled=""/,
     );
     const panelSrc = readFileSync(
-      resolve(import.meta.dirname, '../src/chief/memory-panel.tsx'),
+      resolve(import.meta.dirname, '../src/coordinator/memory-panel.tsx'),
       'utf8',
     );
     expect(panelSrc).toContain('resolveCorrectionCheckProjectId');

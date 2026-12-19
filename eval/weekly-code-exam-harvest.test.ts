@@ -108,7 +108,7 @@ describe('weekly-code-exam-harvest', () => {
   it('builds a clean user-style request and test command without leaking internal metadata', () => {
     const req = buildUserStyleRequest(
       'fix(coordinator): close stopTurn follow-up race in coordinator.test.ts (s278)',
-      ['apps/server/src/coordinator/index.ts'],
+      ['apps/server/src/services/coordinator/index.ts'],
     );
     expect(req).not.toContain('fix(');
     expect(req).not.toContain('s278');

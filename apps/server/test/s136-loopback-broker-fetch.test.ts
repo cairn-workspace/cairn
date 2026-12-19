@@ -8,7 +8,7 @@ import {
   fetch as undiciFetch,
 } from 'undici';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createBrokerFetch } from '../src/services/connector-url-safety.js';
+import { createBrokerFetch } from '../src/services/integrations/connector-url-safety.js';
 
 function listenLoopback(
   handler: (req: IncomingMessage, res: ServerResponse) => void,

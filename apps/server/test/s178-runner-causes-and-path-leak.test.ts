@@ -11,9 +11,9 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { machine, project, provider, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s178: runner-side failure causes reach task trace & task card + no remote server path leak', () => {

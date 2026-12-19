@@ -11,7 +11,7 @@ import { StatusChip } from '../src/components/ui/status-chip.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { TaskWord, TodoGlanceContext } from '../src/detail/segments.js';
 import { TaskHoverCardBody } from '../src/detail/task-hover-card.js';
-import type { Phase } from '../src/fixtures/records.js';
+import type { Phase } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { taskStatus } from '../src/phase.js';
 

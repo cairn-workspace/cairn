@@ -1,8 +1,12 @@
 import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { chiefMessage, chiefThread } from '../src/db/schema.js';
-import { safeTaskLink, turnErrorOf, turnErrorRecordOf } from '../src/services/chief/helpers.js';
-import { ensureChief } from '../src/services/chief-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import {
+  safeTaskLink,
+  turnErrorOf,
+  turnErrorRecordOf,
+} from '../src/services/coordinator/helpers.js';
 import { bootServer } from './helpers.js';
 
 describe('chief helpers turnErrorRecordOf', () => {

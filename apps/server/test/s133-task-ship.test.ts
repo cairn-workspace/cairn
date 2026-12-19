@@ -6,16 +6,16 @@ import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
-import { handoffOarSession } from '../src/services/oar-session-handoff.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { moveMachineVendorSessions } from '../src/services/machines/machine-accounts.js';
+import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
   relayOarWorkerInput,
   resumeQuotaParkedWorker,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -2027,7 +2027,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
   it('Coordinator ship_task tool triggers startOarSessionShip, reopens todo & Chief watch, and wakes Coordinator with 1-sentence shipped prompt', async () => {
     const srv = bootServer();
     const { chief, chiefThread, coordinatorInput } = await import('../src/db/schema.js');
-    const { ensureChief } = await import('../src/services/chief-store.js');
+    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
     const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_coord_ship_1');
     try {
       const at = nowMs();
@@ -2199,7 +2199,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
   it('Coordinator ship_task with the runner offline waits in line and merges when the runner is back', async () => {
     const srv = bootServer();
     const { chiefThread, oarSessionFollowup } = await import('../src/db/schema.js');
-    const { ensureChief } = await import('../src/services/chief-store.js');
+    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
     const { machineId, unsubscribe } = seedMachine(srv, 'mach_coord_ship_offline');
     let reconnect = () => {};
     try {
@@ -2253,8 +2253,8 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expect(phase()).toBe('done');
 
       reconnect = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
-      const { advanceMergeQueues } = await import('../src/services/task-ship.js');
-      const { oarWorkerDispatchOf } = await import('../src/routes-oar-streams.js');
+      const { advanceMergeQueues } = await import('../src/services/tasks/task-ship.js');
+      const { oarWorkerDispatchOf } = await import('../src/routes/oar-streams.js');
       advanceMergeQueues(oarWorkerDispatchOf(srv.ctx));
       await vi.waitFor(() => expect(shipTurn()).toBeDefined());
     } finally {

@@ -18,8 +18,8 @@ import {
   attachCoordinatorFile,
   attachmentMime,
   attachWorkerFile,
-} from '../src/services/agent-attachments.js';
-import type { MachineDeps } from '../src/services/machine-deps.js';
+} from '../src/services/conversations/agent-attachments.js';
+import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;

@@ -10,6 +10,7 @@ import {
 
 export { isDirectOAuthOrigin };
 
+import { resolveScenario } from '@fixtures/scenario.js';
 import { Ban } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -29,12 +30,11 @@ import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { SyncHealthBanner } from '../components/sync-health-banner.js';
 import { Button } from '../components/ui/button.js';
 import { toast, toastError } from '../components/ui/toaster.js';
-import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { openExternalUrl } from '../lib/open-external.js';
 import { PageShell } from '../pages/shell.js';
+import type { GithubDeviceFixtureStep } from '../types/records.js';
 import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
 import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
 import { ConnectAppsView } from './connect-apps/connect-apps-view.js';

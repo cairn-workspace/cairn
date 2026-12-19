@@ -22,7 +22,7 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-import { loadOrCreateVapidKeys } from '../src/services/push.js';
+import { loadOrCreateVapidKeys } from '../src/services/notifications/push.js';
 
 afterEach(() => {
   fsHooks.fchmodCalls = 0;

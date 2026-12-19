@@ -10,7 +10,7 @@ import { PtySessionManager } from '../../apps/daemon/src/pty/pty-session-manager
 import { machine } from '../../apps/server/src/db/schema.js';
 import { hashCredential } from '../../apps/server/src/lib/hash.js';
 import { closeUnclaimedUpgrades } from '../../apps/server/src/lib/upgrade-claims.js';
-import type { ManualShellGateway } from '../../apps/server/src/services/manual-shell-gateway.js';
+import type { ManualShellGateway } from '../../apps/server/src/services/machines/manual-shell-gateway.js';
 import { bootServer, type TestServer } from '../../apps/server/test/helpers.js';
 
 const HTTP_SCHEME = `${'ht'}tp://`;

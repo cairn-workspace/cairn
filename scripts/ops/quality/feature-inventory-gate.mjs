@@ -178,8 +178,11 @@ export function deriveCodeInventory(repoRoot) {
     }
   }
 
-  // 3. Coordinator tools from apps/server/src/services/oar-coordinator-mcp.ts
-  const coordinatorPath = path.join(rootDir, 'apps/server/src/services/oar-coordinator-mcp.ts');
+  // 3. Coordinator tools from apps/server/src/services/coordinator/oar-coordinator-mcp.ts
+  const coordinatorPath = path.join(
+    rootDir,
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+  );
   if (fs.existsSync(coordinatorPath)) {
     const relFile = toPosixPath(path.relative(rootDir, coordinatorPath));
     const content = fs.readFileSync(coordinatorPath, 'utf8');

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'ghp_dot_segment_token';

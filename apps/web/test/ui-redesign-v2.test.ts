@@ -32,9 +32,9 @@ describe('UI Redesign v2 structural invariants', () => {
   });
 
   test('D1-A wires a single compact dual-zone composer status pill without inert env pill or bloating 46px height', () => {
-    const composer = readWeb('src/chief/composer-surface.tsx');
-    const modelChip = readWeb('src/chief/composer-model-chip.tsx');
-    const meterRing = readWeb('src/chief/context-meter-ring.tsx');
+    const composer = readWeb('src/coordinator/composer-surface.tsx');
+    const modelChip = readWeb('src/coordinator/composer-model-chip.tsx');
+    const meterRing = readWeb('src/coordinator/context-meter-ring.tsx');
     expect(composer).toContain('composer-status-pill');
     expect(composer).toContain('data-slot="composer-status-pill"');
     expect(composer).toContain('data-slot="composer-pill-indicator"');
@@ -56,8 +56,8 @@ describe('UI Redesign v2 structural invariants', () => {
   });
 
   test('Scheme A Liquid Glass composer + Path 3 desktop window glass tokens and structure stay intact', () => {
-    const composer = readWeb('src/chief/composer-surface.tsx');
-    const conversation = readWeb('src/chief/chief-conversation.tsx');
+    const composer = readWeb('src/coordinator/composer-surface.tsx');
+    const conversation = readWeb('src/coordinator/chief-conversation.tsx');
     const appCss = readWeb('src/styles/app.css');
     const shadcn = readWeb('src/styles/shadcn.css');
 

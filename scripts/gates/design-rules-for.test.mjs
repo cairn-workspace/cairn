@@ -13,13 +13,13 @@ const run = (...args) =>
 const ids = (blocks) => blocks.flatMap((block) => block.rows.map((row) => row.id));
 
 test('a Coordinator chat file gets the conversation, shared and process rows only', () => {
-  const blocks = selectBlocks(['apps/web/src/chief/chief-question.tsx']);
+  const blocks = selectBlocks(['apps/web/src/coordinator/chief-question.tsx']);
   const got = ids(blocks);
   for (const id of ['P2', 'P7', 'V3', 'V33', 'T4', 'C14', 'C11', 'A3', 'P3', 'T1']) {
-    assert.ok(got.includes(id), `${id} should apply to apps/web/src/chief/`);
+    assert.ok(got.includes(id), `${id} should apply to apps/web/src/coordinator/`);
   }
   for (const id of ['C20', 'C22', 'L2', 'L9', 'C9']) {
-    assert.ok(!got.includes(id), `${id} should not apply to apps/web/src/chief/`);
+    assert.ok(!got.includes(id), `${id} should not apply to apps/web/src/coordinator/`);
   }
 });
 
@@ -54,7 +54,7 @@ test('a file outside apps/web selects nothing', () => {
 
 test('several paths union the matching files without duplicating rows', () => {
   const blocks = selectBlocks([
-    'apps/web/src/chief/chief-root.tsx',
+    'apps/web/src/coordinator/chief-root.tsx',
     'apps/web/src/board/sidebar.tsx',
   ]);
   const got = ids(blocks);
@@ -64,7 +64,7 @@ test('several paths union the matching files without duplicating rows', () => {
 
 test('every Scope prefix is live and the CLI prints rows for a chief path', () => {
   assert.deepEqual(deadScopePrefixes(), []);
-  const out = run('apps/web/src/chief/chief-question.tsx');
+  const out = run('apps/web/src/coordinator/chief-question.tsx');
   assert.match(out, /C14/);
   assert.match(out, /V3/);
   assert.doesNotMatch(out, /\| C20 \||\| C22 \||\| L2 \|/);
@@ -90,9 +90,9 @@ test('rule tables stay well-formed: one Scope line, ids unique, table headers pr
 
 test('parseRuleSection reads scope and rows', () => {
   const parsed = parseRuleSection(
-    '# x\n\n## Rules\n\nScope: `apps/web/src/chief/` `apps/web/e2e/chief-`\n\n| Id | Rule | Check |\n|---|---|---|\n| C1 | r | M |\n\n## Other\n',
+    '# x\n\n## Rules\n\nScope: `apps/web/src/coordinator/` `apps/web/e2e/chief-`\n\n| Id | Rule | Check |\n|---|---|---|\n| C1 | r | M |\n\n## Other\n',
   );
-  assert.deepEqual(parsed?.scope, ['apps/web/src/chief/', 'apps/web/e2e/chief-']);
+  assert.deepEqual(parsed?.scope, ['apps/web/src/coordinator/', 'apps/web/e2e/chief-']);
   assert.deepEqual(
     parsed?.rows.map((row) => row.id),
     ['C1'],

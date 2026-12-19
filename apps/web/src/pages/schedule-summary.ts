@@ -1,5 +1,5 @@
-import type { ScheduleRecord } from '../fixtures/records.js';
 import type { TFunc } from '../i18n/translate.js';
+import type { ScheduleRecord } from '../types/records.js';
 
 const clockParts = (ts: number, tz: string) =>
   Object.fromEntries(

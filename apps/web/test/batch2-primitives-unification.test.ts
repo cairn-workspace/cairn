@@ -7,14 +7,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
-import { ApprovalCard } from '../src/chief/approval-card.js';
-import { OwnBrowserSetupCard } from '../src/chief/own-browser-setup-card.js';
-import { QuestionCard } from '../src/chief/question-card.js';
-import { QuickReplies } from '../src/chief/quick-replies.js';
-import { SecretRequestCard } from '../src/chief/secret-request-card.js';
+import { ApprovalCard } from '../src/coordinator/approval-card.js';
+import { OwnBrowserSetupCard } from '../src/coordinator/own-browser-setup-card.js';
+import { QuestionCard } from '../src/coordinator/question-card.js';
+import { QuickReplies } from '../src/coordinator/quick-replies.js';
+import { SecretRequestCard } from '../src/coordinator/secret-request-card.js';
 import { taskStatus } from '../src/phase.js';
-import { TakeoverCard } from '../src/chief/takeover-card.js';
-import { TurnFailureCard } from '../src/chief/turn-failure.js';
+import { TakeoverCard } from '../src/coordinator/takeover-card.js';
+import { TurnFailureCard } from '../src/coordinator/turn-failure.js';
 import {
   FilterPicker,
   PICKER_TRIGGER_CLS,
@@ -22,7 +22,7 @@ import {
 } from '../src/components/filter-picker.js';
 import { NoticeBanner } from '../src/components/notice-banner.js';
 import { SegmentedRadio, SegmentedTabs } from '../src/components/segmented.js';
-import { ModelPicker } from '../src/components/settings/model-picker.js';
+import { ModelPicker } from '../src/settings/model-picker.js';
 import { SETTINGS_SELECT_TRIGGER_CLS } from '../src/components/settings-list.js';
 import { ToggleSwitch } from '../src/components/toggle-switch.js';
 import { Bubble } from '../src/components/ui/bubble.js';
@@ -342,7 +342,7 @@ describe('P1-03: core primitives, z-index ladder, touch targets, switch, toaster
     const tooltip = readSrc('components/ui/tooltip.tsx');
     expect(tooltip).toContain('delay = 500');
     expect(readSrc('chief/chief-root.tsx')).toContain('<TooltipProvider delay={500}>');
-    expect(readSrc('design/main.tsx')).toContain('<TooltipProvider delay={500}>');
+    expect(readSrc('../design/gallery/main.tsx')).toContain('<TooltipProvider delay={500}>');
   });
 
   test('SegmentedTabs uses transform translate3d and distributes w-full options evenly with flex-1', () => {

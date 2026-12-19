@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { ensureMemoryIndex } from '../src/services/memory.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
-import { migrateRowMemoryToFiles } from '../src/services/memory-migrate-files.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/oar-coordinator-supervisor.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { ensureMemoryIndex } from '../src/services/memory/memory.js';
+import { readMemoryDocument } from '../src/services/memory/memory-files.js';
+import { migrateRowMemoryToFiles } from '../src/services/memory/memory-migrate-files.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

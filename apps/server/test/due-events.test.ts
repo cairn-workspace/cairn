@@ -3,15 +3,15 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, dueEvent, schedule as scheduleTable, session, todo } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   createDueRunner,
   type DueClock,
   DueDeliveryCrash,
   dueBackoffMs,
-} from '../src/services/due-events.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createScheduler } from '../src/services/scheduler.js';
+} from '../src/services/schedules/due-events.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,

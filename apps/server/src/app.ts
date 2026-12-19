@@ -9,20 +9,20 @@ import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
 import { registerStaticSpa } from './lib/static-spa.js';
 import { registerTokenAuth } from './lib/token-auth.js';
-import { createRoutes } from './routes.js';
-import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
-import { createPreviewRoutes } from './routes-preview.js';
-import { createRemoteRoutes } from './routes-remote.js';
-import { createRunnerInstallRoutes } from './routes-runner-install.js';
-import { resolveBrowserSession } from './services/browser-session.js';
-import { NotFoundError } from './services/builds.js';
+import { createRoutes } from './routes/index.js';
+import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
+import { createPreviewRoutes } from './routes/preview.js';
+import { createRemoteRoutes } from './routes/remote.js';
+import { createRunnerInstallRoutes } from './routes/runner-install.js';
+import { resolveBrowserSession } from './services/machines/browser-session.js';
 import {
   deviceStreamsOf,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
   touchPairedDevice,
-} from './services/paired-devices.js';
-import { PhaseTransitionError } from './services/phase.js';
+} from './services/machines/paired-devices.js';
+import { NotFoundError } from './services/tasks/builds.js';
+import { PhaseTransitionError } from './services/tasks/phase.js';
 
 export function createApiRoutes(ctx: AppContext) {
   return new Hono()

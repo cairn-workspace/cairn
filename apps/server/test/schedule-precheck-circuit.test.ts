@@ -11,16 +11,16 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
-import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { createScheduler } from '../src/services/scheduler.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
   DISPATCH_CIRCUIT_BREAK_FAILURES,
   finishScheduledStep,
   recordScheduleFailure,
   reenableSchedule,
   updateSchedule,
-} from '../src/services/schedules.js';
+} from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,

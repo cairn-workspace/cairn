@@ -4,9 +4,9 @@ import { describe, expect, test } from 'vitest';
 import { type Db, openMemoryDb } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { TeamStreamHub } from '../src/services/events.js';
-import { fireScheduleWebhook } from '../src/services/schedule-webhook.js';
-import { setScheduleClockListener } from '../src/services/schedules.js';
+import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
+import { setScheduleClockListener } from '../src/services/schedules/schedules.js';
+import { TeamStreamHub } from '../src/services/system/events.js';
 
 function setupFixture() {
   const db = openMemoryDb();

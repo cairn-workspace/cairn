@@ -14,9 +14,9 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'rea
 import { FileTypeIcon, resolveFileTypeIcon } from '../components/file-type-icon.js';
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
-import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
+import type { TodoRecord } from '../types/records.js';
 import {
   PageThumb,
   pageThumbnailHref,

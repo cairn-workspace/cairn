@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
+import { ChiefOutageBanner } from '../src/coordinator/chief-outage-banner.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { NOW } from './helpers.js';
 

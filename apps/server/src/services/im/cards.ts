@@ -9,15 +9,19 @@ import {
   type imConnection,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { answerProposal, dispatchActionWakes, type ProposalStatus } from '../action-proposals.js';
-import { answerChiefQuestion, type ChiefDeps } from '../chief.js';
+import {
+  answerProposal,
+  dispatchActionWakes,
+  type ProposalStatus,
+} from '../actions/action-proposals.js';
 import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
-} from '../chief-question-store.js';
-import type { OarWorkerDispatchDeps } from '../oar-worker-dispatch.js';
-import { answerForwardedCard } from '../thread-message.js';
+} from '../coordinator/coordinator-question-store.js';
+import { answerChiefQuestion, type ChiefDeps } from '../coordinator/service.js';
+import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
+import { answerForwardedCard } from '../tasks/thread-message.js';
 import type { ImSendScope } from './delivery.js';
 import { imCallback } from './formatting.js';
 import type { ImInboundAction, ImLiveSession, ImOutboundMessage } from './types.js';

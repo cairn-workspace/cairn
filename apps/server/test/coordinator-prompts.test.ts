@@ -14,10 +14,10 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { settleWakePrompt } from '../src/services/chief/prompts.js';
-import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { wakeFacts } from '../src/services/chief.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+import { wakeFacts } from '../src/services/coordinator/service.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 
 function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {

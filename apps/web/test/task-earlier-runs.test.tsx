@@ -2,7 +2,7 @@ import type { OarSessionRecordsResponse, StreamRecord } from '@cairn/shared';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { OarApiError, type ReadOarSessionRecordsOptions } from '../src/oar/api.js';
 import type {
@@ -24,7 +24,7 @@ const shown: { stream: readonly ChiefStreamItem[]; hasEarlier: boolean; earlier:
   earlier: null,
 };
 
-vi.mock('../src/chief/chief-conversation.js', () => ({
+vi.mock('../src/coordinator/chief-conversation.js', () => ({
   ChiefConversation: ({
     chief,
     earlier,

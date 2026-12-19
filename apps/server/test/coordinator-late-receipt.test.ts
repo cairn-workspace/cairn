@@ -5,7 +5,7 @@ import { chiefThread, coordinatorInput, team } from '../src/db/schema.js';
 import {
   consumeCoordinatorInput,
   releasePendingInitialInputs,
-} from '../src/services/coordinator-inputs.js';
+} from '../src/services/coordinator/coordinator-inputs.js';
 
 const THREAD = 'chief-thread-late-receipt';
 const STEP = 'step-late-receipt';

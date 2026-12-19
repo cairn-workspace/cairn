@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../../apps/server/src/services/oar-coordinator-mcp.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../../apps/server/src/services/coordinator/oar-coordinator-mcp.js';
 import { compareBehaviorRuns } from './compare.js';
 import { gradeBehaviorTrial, repeatSpread, summarizeBehaviorRun } from './grader.js';
 import {

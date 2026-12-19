@@ -6,14 +6,14 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
 import { LiveDataContext } from '../src/api/provider.js';
-import { designSrcdoc } from '../src/board/design/srcdoc.js';
+import { designSrcdoc } from '../src/board/artifact/srcdoc.js';
 import { TasksScheduleList } from '../src/board/tasks-schedule-list.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
-import { chooseSelectionPopupSide } from '../src/chief/selection-reply-model.js';
-import { discloseSteps, groupThreadEvents } from '../src/chief/thread-activity.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
+import { chooseSelectionPopupSide } from '../src/coordinator/selection-reply-model.js';
+import { discloseSteps, groupThreadEvents } from '../src/coordinator/thread-activity.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import type { ScheduleRecord } from '../src/fixtures/records.js';
+import type { ScheduleRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   displayItemOfStreamRecord,

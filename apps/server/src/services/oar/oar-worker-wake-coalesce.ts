@@ -1,0 +1,413 @@
+import type { ActiveRun } from '@cairn/shared';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { runAfterCommit } from '../../db/commit-effects.js';
+import {
+  chief,
+  chiefThread,
+  coordinatorInput,
+  imTurnOrigin,
+  schedule,
+  session,
+  todo,
+} from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { wakeCoordinator } from '../coordinator/coordinator-context.js';
+import type { ChiefDeps } from '../coordinator/coordinator-store.js';
+import { directThreadMessagesSinceLastTurn, getChiefThread } from '../coordinator/helpers.js';
+import { type ChatOrigin, imChatOfTodo } from '../im/task-origin.js';
+import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
+
+export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
+export const DEFAULT_WAKE_COALESCE_MS = 1_500;
+
+const LIVE_WORKER_STATUSES = new Set([
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+const WATCH_WAKE_HEADER_RE = /^\[wake:(settle|failed)\]\s+provenance=(watch:[^\s\n]+)\n/;
+const BLOCK_HEADER_RE =
+  /^provenance=(watch:[^\s\n]+)\s+status=(completed|failed|stopped)\n([\s\S]*)$/;
+const FOLD_DELIMITER = '\n\n---\n\n';
+
+const pendingCoalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Clear all armed sibling-active coalesce timers (used in test cleanup). */
+export function clearWorkerWakeCoalesceTimers(): void {
+  for (const timer of pendingCoalesceTimers.values()) {
+    clearTimeout(timer);
+  }
+  pendingCoalesceTimers.clear();
+}
+
+export interface WorkerWakeEntry {
+  readonly todoId: string;
+  readonly sessionId: string;
+  readonly status: 'completed' | 'failed' | 'stopped';
+  readonly body: string;
+  readonly scopeProjectId?: string | null;
+  readonly createdAt?: number;
+}
+
+export interface WorkerWakeCoalesceDeps extends ChiefDeps {
+  readonly wakeCoalesceMs?: number;
+}
+
+interface WakeBlock {
+  readonly provenance: string;
+  readonly status: 'completed' | 'failed' | 'stopped';
+  readonly body: string;
+}
+
+function sameChatOrigin(a: ChatOrigin | null, b: ChatOrigin | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  return a.connId === b.connId && a.chatKey === b.chatKey && a.senderId === b.senderId;
+}
+
+function parseExistingWatchWake(content: string): {
+  directNote: string;
+  blocks: WakeBlock[];
+} | null {
+  const match = WATCH_WAKE_HEADER_RE.exec(content);
+  if (match === null) return null;
+  const trigger = match[1] as 'settle' | 'failed';
+  const topProvenance = match[2] ?? '';
+  let rest = content.slice(match[0].length);
+
+  let directNote = '';
+  if (rest.startsWith('【')) {
+    const markerEnd = rest.indexOf('\n\n');
+    if (markerEnd >= 0) {
+      directNote = rest.slice(0, markerEnd + 2);
+      rest = rest.slice(markerEnd + 2);
+    }
+  }
+
+  const rawParts = rest.split(FOLD_DELIMITER);
+  const blocks: WakeBlock[] = [];
+  for (const part of rawParts) {
+    const blockMatch = BLOCK_HEADER_RE.exec(part);
+    if (blockMatch !== null) {
+      blocks.push({
+        provenance: blockMatch[1] ?? topProvenance,
+        status: blockMatch[2] as 'completed' | 'failed' | 'stopped',
+        body: blockMatch[3] ?? '',
+      });
+    } else if (blocks.length === 0 && rawParts.length === 1) {
+      blocks.push({
+        provenance: topProvenance,
+        status: trigger === 'failed' ? 'failed' : 'completed',
+        body: part,
+      });
+    } else {
+      return null;
+    }
+  }
+  return blocks.length > 0 ? { directNote, blocks } : null;
+}
+
+function clipWakeBlockBody(body: string, budget: number): string {
+  if (body.length <= budget) return body;
+  const sessionMatch = /inspect_task\s+sessionId=[A-Za-z0-9_-]+/.exec(body);
+  const pointer = sessionMatch ? ` (${sessionMatch[0]})` : '';
+  const marker = `\n…(truncated${pointer})…\n`;
+  if (marker.length >= budget) {
+    return marker.trimStart().slice(0, Math.max(budget, marker.length));
+  }
+  const avail = budget - marker.length;
+  const headBudget = Math.floor(avail * 0.55);
+  const tailBudget = avail - headBudget;
+  return `${body.slice(0, headBudget)}${marker}${tailBudget > 0 ? body.slice(-tailBudget) : ''}`;
+}
+
+function formatWakePrompt(directNote: string, blocks: readonly WakeBlock[]): string {
+  const ordered = [
+    ...blocks.filter((b) => b.status === 'failed'),
+    ...blocks.filter((b) => b.status === 'stopped'),
+    ...blocks.filter((b) => b.status === 'completed'),
+  ];
+  const anyFailed = ordered.some((b) => b.status === 'failed');
+  const trigger = anyFailed ? 'failed' : 'settle';
+  const primaryProvenance = ordered[0]?.provenance ?? 'watch:unknown';
+  const header = `${WAKE_PROMPT_PREFIX}${trigger}] provenance=${primaryProvenance}\n${directNote}`;
+
+  if (ordered.length === 1 && ordered[0] !== undefined) {
+    const single = `${header}${ordered[0].body}`;
+    if (single.length <= OAR_COALESCED_WAKE_MAX_CHARS) return single;
+    const avail = Math.max(200, OAR_COALESCED_WAKE_MAX_CHARS - header.length);
+    return `${header}${clipWakeBlockBody(ordered[0].body, avail)}`;
+  }
+
+  const perBlockOverhead = 64 + FOLD_DELIMITER.length;
+  const bodyBudget = Math.max(
+    400,
+    OAR_COALESCED_WAKE_MAX_CHARS - header.length - ordered.length * perBlockOverhead,
+  );
+  const perBlockBudget = Math.max(240, Math.floor(bodyBudget / ordered.length));
+  const rendered = ordered.map(
+    (b) =>
+      `provenance=${b.provenance} status=${b.status}\n${clipWakeBlockBody(b.body, perBlockBudget)}`,
+  );
+  return `${header}${rendered.join(FOLD_DELIMITER)}`;
+}
+
+function foldableWatchWake(content: string): ReturnType<typeof parseExistingWatchWake> {
+  return content.includes('ownership-handoff') ? null : parseExistingWatchWake(content);
+}
+
+export function isWatchWake(content: string): boolean {
+  return foldableWatchWake(content) !== null;
+}
+
+export function withoutWatchBlocks(content: string, covered: ReadonlySet<string>): string | null {
+  const parsed = foldableWatchWake(content);
+  if (parsed === null) return null;
+  const remaining = parsed.blocks.filter((block) => !covered.has(block.provenance));
+  return remaining.length === 0 ? null : formatWakePrompt(parsed.directNote, remaining);
+}
+
+export function watchWakeProvenances(content: string): string[] {
+  return foldableWatchWake(content)?.blocks.map((block) => block.provenance) ?? [];
+}
+
+export function foldWatchWakes(contents: readonly string[]): string | null {
+  let directNote = '';
+  let blocks: WakeBlock[] = [];
+  for (const content of contents) {
+    const parsed = foldableWatchWake(content);
+    if (parsed === null) return null;
+    if (parsed.directNote !== '') directNote = parsed.directNote;
+    for (const block of parsed.blocks) {
+      blocks = [...blocks.filter((b) => b.provenance !== block.provenance), block];
+    }
+  }
+  return blocks.length === 0 ? null : formatWakePrompt(directNote, blocks);
+}
+
+function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: string): boolean {
+  const watchedTodoIds: string[] = [];
+  for (const chiefRow of db.select({ watches: chief.watches }).from(chief).all()) {
+    for (const w of chiefRow.watches) {
+      if (w.threadId === threadId && w.todoId !== currentTodoId) {
+        watchedTodoIds.push(w.todoId);
+      }
+    }
+  }
+  if (watchedTodoIds.length === 0) return false;
+  const todos = db
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      latestBuildId: todo.latestBuildId,
+    })
+    .from(todo)
+    .where(inArray(todo.id, watchedTodoIds))
+    .all();
+  const sessionIds = todos
+    .map((t) => t.latestBuildId)
+    .filter((id): id is string => id !== null && id !== '');
+  const liveSessionIds = new Set(
+    sessionIds.length === 0
+      ? []
+      : db
+          .select({ id: session.id, status: session.status })
+          .from(session)
+          .where(inArray(session.id, sessionIds))
+          .all()
+          .filter((s) => LIVE_WORKER_STATUSES.has(s.status))
+          .map((s) => s.id),
+  );
+  return todos.some(
+    (t) =>
+      t.phase === 'building' || (t.latestBuildId !== null && liveSessionIds.has(t.latestBuildId)),
+  );
+}
+
+/**
+ * Enqueue a worker completion/failure wake onto `threadId`, folding into an
+ * existing unclaimed pending worker-completion `coordinator_input` row when safe
+ * and coalescing briefly when active sibling workers are still running.
+ */
+export function enqueueCoalescedWorkerWake(
+  deps: WorkerWakeCoalesceDeps,
+  threadId: string,
+  entry: WorkerWakeEntry,
+): { stepId: string; folded: boolean; deferredMs: number } {
+  const threadRow = getChiefThread(deps, threadId);
+  if (!threadRow) throw new HttpError(404, `chief thread ${threadId}`);
+
+  const newBlock: WakeBlock = {
+    provenance: `watch:${entry.todoId}`,
+    status: entry.status,
+    body: entry.body,
+  };
+
+  let stepId = '';
+  let folded = false;
+  let wasIdle = false;
+  let hasActiveClaimedTurn = false;
+  let siblingsActive = false;
+
+  deps.db.transaction((tx) => {
+    const now = entry.createdAt ?? nowMs();
+    const incomingOrigin = imChatOfTodo(tx, entry.todoId);
+
+    const threadState = tx
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get();
+    wasIdle = threadState?.activeRun == null;
+    siblingsActive = hasOtherActiveWatchedSibling(tx, threadId, entry.todoId);
+
+    const activeRunValue = threadState?.activeRun;
+    const activeStepId =
+      typeof activeRunValue === 'object' && activeRunValue !== null && 'stepId' in activeRunValue
+        ? (activeRunValue as { stepId?: unknown }).stepId
+        : null;
+    const activeStepIdStr = typeof activeStepId === 'string' ? activeStepId : null;
+    hasActiveClaimedTurn = activeStepIdStr !== null;
+
+    const candidates = tx
+      .select()
+      .from(coordinatorInput)
+      .where(
+        and(
+          eq(coordinatorInput.threadId, threadId),
+          eq(coordinatorInput.state, 'pending'),
+          eq(coordinatorInput.kind, 'initial'),
+          isNull(coordinatorInput.conversationId),
+        ),
+      )
+      .orderBy(desc(coordinatorInput.createdAt))
+      .all();
+
+    for (const candidate of candidates) {
+      if (candidate.conversationId !== null) continue;
+      if (
+        activeStepIdStr !== null &&
+        (candidate.stepId === activeStepIdStr || candidate.id === activeStepIdStr)
+      ) {
+        continue;
+      }
+      const parsed = foldableWatchWake(candidate.content);
+      if (parsed === null) continue;
+      const isScheduled =
+        tx
+          .select({ id: schedule.id })
+          .from(schedule)
+          .where(eq(schedule.lastRunStepId, candidate.stepId))
+          .get() !== undefined;
+      if (isScheduled) continue;
+
+      const existingOriginRow = tx
+        .select({
+          connId: imTurnOrigin.connId,
+          chatKey: imTurnOrigin.chatKey,
+          senderId: imTurnOrigin.senderId,
+        })
+        .from(imTurnOrigin)
+        .where(eq(imTurnOrigin.stepId, candidate.stepId))
+        .get();
+      const existingOrigin: ChatOrigin | null = existingOriginRow ?? null;
+      if (!sameChatOrigin(existingOrigin, incomingOrigin)) continue;
+
+      const mergedBlocks = [
+        ...parsed.blocks.filter((b) => b.provenance !== newBlock.provenance),
+        newBlock,
+      ];
+      const mergedContent = formatWakePrompt(parsed.directNote, mergedBlocks);
+      const updated = tx
+        .update(coordinatorInput)
+        .set({ content: mergedContent })
+        .where(
+          and(
+            eq(coordinatorInput.id, candidate.id),
+            eq(coordinatorInput.state, 'pending'),
+            isNull(coordinatorInput.conversationId),
+          ),
+        )
+        .run();
+      if (updated.changes > 0) {
+        stepId = candidate.stepId;
+        folded = true;
+        break;
+      }
+    }
+
+    if (!folded) {
+      stepId = newRecordId();
+      const directNote = directThreadMessagesSinceLastTurn(tx, threadId) ?? '';
+      const content = formatWakePrompt(directNote, [newBlock]);
+      tx.insert(coordinatorInput)
+        .values({
+          id: stepId,
+          threadId,
+          stepId,
+          kind: 'initial',
+          ownerMessageIds: [],
+          content,
+          conversationId: null,
+          state: 'pending',
+          attempt: 1,
+          entryId: null,
+          successorStepId: null,
+          createdAt: now,
+        })
+        .run();
+      if (incomingOrigin !== null) {
+        tx.insert(imTurnOrigin)
+          .values({ stepId, threadId, createdAt: now, ...incomingOrigin })
+          .onConflictDoNothing()
+          .run();
+      }
+    }
+
+    const activeRun = threadState?.activeRun ?? ({ phase: 'chief' } satisfies ActiveRun);
+    tx.update(chiefThread)
+      .set({ activeRun, updatedAt: now })
+      .where(eq(chiefThread.id, threadId))
+      .run();
+  });
+
+  const coalesceMs = deps.wakeCoalesceMs ?? DEFAULT_WAKE_COALESCE_MS;
+  const flushNow = () => {
+    const armed = pendingCoalesceTimers.get(threadId);
+    if (armed !== undefined) {
+      clearTimeout(armed);
+      pendingCoalesceTimers.delete(threadId);
+    }
+    deps.machineHub?.wake(threadRow.teamId);
+    wakeCoordinator(threadId);
+  };
+
+  if (siblingsActive && (wasIdle || pendingCoalesceTimers.has(threadId)) && coalesceMs > 0) {
+    if (!pendingCoalesceTimers.has(threadId)) {
+      runAfterCommit(deps, 'wakeCoordinatorCoalesce', () => {
+        if (pendingCoalesceTimers.has(threadId)) return;
+        const timer = setTimeout(() => {
+          pendingCoalesceTimers.delete(threadId);
+          deps.machineHub?.wake(threadRow.teamId);
+          wakeCoordinator(threadId);
+        }, coalesceMs);
+        timer.unref?.();
+        pendingCoalesceTimers.set(threadId, timer);
+      });
+    }
+    if (hasActiveClaimedTurn) {
+      // A turn is running: mark dirty now so drain re-runs immediately when it finishes.
+      runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
+    }
+    return { stepId, folded, deferredMs: coalesceMs };
+  }
+
+  runAfterCommit(deps, 'wakeCoordinator', flushNow);
+  return { stepId, folded, deferredMs: 0 };
+}

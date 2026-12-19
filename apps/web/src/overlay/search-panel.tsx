@@ -1,4 +1,5 @@
 import { parseSearchQuery, type SearchMessageHit, type SearchResponse } from '@cairn/shared';
+import { PROJECT_ID, PROJECT_NAME } from '@fixtures/core.js';
 import {
   BookOpen,
   CircleHelp,
@@ -29,8 +30,6 @@ import { Button } from '../components/ui/button.js';
 import { DIALOG_FACE, DialogShell } from '../components/ui/dialog-shell.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
-import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
-import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyLabel } from '../keymap/keymap.js';
 import { isImeComposing } from '../lib/ime.js';
@@ -51,6 +50,7 @@ import {
   settingsSectionOf,
 } from '../settings/settings-href.js';
 import { SEARCH_PANEL_Z } from './search-state.js';
+import type { FixtureSet, TodoRecord } from '../types/records.js';
 
 function CoordinatorNavIcon({ className }: { className?: string }) {
   return <BrandGlyph className={className} />;

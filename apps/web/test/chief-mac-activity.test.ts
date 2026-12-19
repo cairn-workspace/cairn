@@ -1,7 +1,7 @@
 import { TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type MessageRow, mapChiefStream } from '../src/api/mappers.js';
-import { CHIEF_ROW_CLASS, chiefRowRenders } from '../src/chief/chief-row-kinds.js';
+import { CHIEF_ROW_CLASS, chiefRowRenders } from '../src/coordinator/chief-row-kinds.js';
 
 const NOW = 1_758_000_000_000;
 

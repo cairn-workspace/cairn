@@ -6,7 +6,7 @@ import {
   ensureChief,
   insertCoordinatorThread,
   parseChiefTrigger,
-} from '../src/services/chief-store.js';
+} from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, postProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

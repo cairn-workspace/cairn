@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { TaskChangesPanel } from '../src/board/task-changes-panel.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { threadCopy } from '../src/board/thread-copy.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import {
   MessageScroller,
   MessageScrollerContent,
@@ -13,7 +13,7 @@ import {
 } from '../src/components/ui/message-scroller.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { effectiveWorkerStreamStatus } from '../src/oar/stream-model.js';
 import { taskStatus } from '../src/phase.js';

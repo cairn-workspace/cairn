@@ -1,8 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { build as buildTable, designVersion, todo as todoTable } from '../src/db/schema.js';
-import { artifactOfAttachment } from '../src/services/artifact-versions.js';
-import { backfillInfoReportVersions, storeInfoReport } from '../src/services/info-handoff.js';
+import {
+  backfillInfoReportVersions,
+  storeInfoReport,
+} from '../src/services/coordinator/info-handoff.js';
+import { artifactOfAttachment } from '../src/services/tasks/artifact-versions.js';
 import { bootServer, req } from './helpers.js';
 
 const servers: Array<ReturnType<typeof bootServer>> = [];

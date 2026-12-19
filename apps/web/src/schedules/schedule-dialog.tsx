@@ -15,9 +15,9 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import type { ScheduleRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { scheduleWhen } from '../pages/schedule-summary.js';
+import type { ScheduleRecord } from '../types/records.js';
 import { ScheduleFields } from './schedule-fields.js';
 import {
   cronHasFiveFields,

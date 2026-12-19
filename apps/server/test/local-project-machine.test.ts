@@ -12,8 +12,8 @@ import {
 } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s121-local-project-machine';
@@ -322,7 +322,7 @@ describe('s121 local project records its machine', () => {
       },
     });
 
-    const { backfillLocalProjectMachineIds } = await import('../src/services/projects.js');
+    const { backfillLocalProjectMachineIds } = await import('../src/services/projects/projects.js');
     const updatedCount = backfillLocalProjectMachineIds(s.db, store);
     expect(updatedCount).toBe(1);
 
@@ -365,7 +365,9 @@ describe('s121 local project records its machine', () => {
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
     ).toBeNull();
 
-    const { backfillWorkerSessionProjectIds } = await import('../src/services/projects.js');
+    const { backfillWorkerSessionProjectIds } = await import(
+      '../src/services/projects/projects.js'
+    );
     expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(1);
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,

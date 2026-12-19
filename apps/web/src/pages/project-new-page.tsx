@@ -9,6 +9,7 @@ import {
   type ProjectIcon,
   projectIconOrAuto,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import { ArrowUpDown, ChevronDown } from 'lucide-react';
 import { type Ref, useEffect, useRef, useState } from 'react';
@@ -48,7 +49,6 @@ import { Input } from '../components/ui/input.js';
 import { Popover, PopoverTrigger } from '../components/ui/popover.js';
 import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';

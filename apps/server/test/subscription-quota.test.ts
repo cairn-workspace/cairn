@@ -1,7 +1,7 @@
 import type { AccountVendor, MachineAccountEntry, MachineCapabilities } from '@cairn/shared';
 import { expect, test, vi } from 'vitest';
 import { chiefThread, chiefTurnUsage, machine, provider } from '../src/db/schema.js';
-import { getSubscriptionQuota } from '../src/services/subscription-quota.js';
+import { getSubscriptionQuota } from '../src/services/providers/subscription-quota.js';
 import { bootServer, insertDevinSubscription, req, type TestServer } from './helpers.js';
 
 const HOUR = 3_600_000;

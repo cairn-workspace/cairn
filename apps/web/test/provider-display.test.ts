@@ -9,13 +9,13 @@ import { MODEL_ROUTING_KEY } from '../src/api/model-routing.js';
 import * as liveData from '../src/api/provider.js';
 import { ProviderInstanceRow } from '../src/components/providers/provider-panel.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { resolveScenario } from '../src/fixtures/scenario.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 import { teamProviderStatusView } from '../src/resources/subscription-detail.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
-vi.mock('../src/fixtures/scenario.js', { spy: true });
+vi.mock('@fixtures/scenario.js', { spy: true });
 afterEach(() => vi.restoreAllMocks());
 
 const NOW = Date.UTC(2026, 10, 16, 16);

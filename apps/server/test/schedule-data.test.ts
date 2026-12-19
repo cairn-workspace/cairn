@@ -2,9 +2,9 @@ import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project, schedule, session, team } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { computeNextRunAt, createSchedule } from '../src/services/schedules.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { computeNextRunAt, createSchedule } from '../src/services/schedules/schedules.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

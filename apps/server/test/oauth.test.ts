@@ -9,7 +9,7 @@ import {
   type McpOAuthPending,
   newMcpOAuthState,
   prepareMcpConnectorOAuth,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import {
   abortOAuthCallback,
   cancelMcpOAuthRelay,
@@ -25,11 +25,12 @@ import {
   startGithubConnectionAuthorize,
   startMcpConnectorAuthorize,
   startMcpOAuthRelay,
-} from '../src/services/oauth.js';
+} from '../src/services/providers/oauth.js';
 import { bootServer, req } from './helpers.js';
 
-vi.mock('../src/services/mcp-servers.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/services/mcp-servers.js')>();
+vi.mock('../src/services/integrations/mcp-servers.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/services/integrations/mcp-servers.js')>();
   return {
     ...actual,
     prepareMcpConnectorOAuth: vi.fn(),

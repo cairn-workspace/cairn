@@ -27,7 +27,6 @@ import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
-import type { DocSegment } from '../fixtures/records.js';
 import { SCROLL_REGION_FOCUS_CLS, useScrollRegion } from '../hooks/use-scroll-region.js';
 import { useI18n } from '../i18n/provider.js';
 import { ChiefExpand } from '../icons/index.js';
@@ -42,6 +41,7 @@ import {
   type TaskItem,
   type TaskState,
 } from '../lib/markdown.js';
+import type { DocSegment } from '../types/records.js';
 import {
   ArtifactAttachment,
   ChatImageComparison,

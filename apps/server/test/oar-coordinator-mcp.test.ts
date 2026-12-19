@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
-import { createTodo } from '../src/services/todos.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator archive_todos and unarchive_todos tools', () => {

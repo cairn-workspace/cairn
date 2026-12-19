@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
-import { createProvider } from '../src/services/providers.js';
-import { routingRuleIssues } from '../src/services/routing-rule-issues.js';
+import { createProvider } from '../src/services/providers/providers.js';
+import { routingRuleIssues } from '../src/services/providers/routing-rule-issues.js';
 import { bootServer, insertMachine, seedRoute } from './helpers.js';
 
 function addProvider(

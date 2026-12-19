@@ -13,10 +13,10 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () => {

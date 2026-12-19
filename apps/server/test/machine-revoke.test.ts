@@ -11,7 +11,7 @@ import {
   routingRule as routingRuleTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import {
   bootServer,
   createTestApiKey,

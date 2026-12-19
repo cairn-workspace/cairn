@@ -6,9 +6,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import type { BuildDeps } from '../src/services/builds.js';
-import { sweepFailedRetries } from '../src/services/needs-you.js';
-import { ownershipOf } from '../src/services/owner.js';
+import { ownershipOf } from '../src/services/system/owner.js';
+import type { BuildDeps } from '../src/services/tasks/builds.js';
+import { sweepFailedRetries } from '../src/services/tasks/needs-you.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

@@ -1,9 +1,5 @@
-import {
-  type QueryClient,
-  type UseQueryResult,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { type QueryClient, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useLocation } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
 import { useLiveData } from '../api/provider.js';
@@ -14,7 +10,6 @@ import {
   workspaceFileRawUrl,
 } from '../api/workspace-file.js';
 import { attachmentIdFromKey } from '../detail/attachment-chip.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { isInlineArtifactKey } from './artifact/inline-artifact.js';
 import {
   type DocumentPreview,

@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, test } from 'vitest';
 import { mapChief, mapChiefStream, type MessageRow } from '../src/api/mappers.js';
 import { ChatMarkdown } from '../src/detail/chat-markdown.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   type ChatBlock,

@@ -13,8 +13,8 @@ import {
 } from '../src/config.js';
 import { HttpError } from '../src/lib/errors.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { AUTH_COOKIE } from '../src/services/browser-session.js';
-import { assertDeviceActive } from '../src/services/paired-devices.js';
+import { AUTH_COOKIE } from '../src/services/machines/browser-session.js';
+import { assertDeviceActive } from '../src/services/machines/paired-devices.js';
 import {
   bootServer,
   issueApiKey,

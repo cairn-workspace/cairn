@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { markPresence } from '../src/services/machines.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

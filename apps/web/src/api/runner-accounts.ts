@@ -14,12 +14,12 @@ import {
   oarSessionSchema,
   type TeamRecord,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { FixtureSet } from '../fixtures/records.js';
-import { RESOURCES } from '../fixtures/resources.js';
-import { resolveScenario } from '../fixtures/scenario.js';
+import type { FixtureSet } from '../types/records.js';
+import { RESOURCES } from '@fixtures/resources.js';
 import { api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import type { MachineView } from './machine-view.js';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { gitReceiptHasChanges } from '../src/services/oar-worker-todo-sync.js';
+import { gitReceiptHasChanges } from '../src/services/oar/oar-worker-todo-sync.js';
 
 describe('oar-peer-swarm gitReceiptHasChanges', () => {
   test('returns true only when receipt carries a commit SHA, non-failure reason, and ahead or files', () => {

@@ -1,10 +1,10 @@
 import type { ChiefGetResponse, ConversationModel, TopModel } from '@cairn/shared';
+import { RESOURCES } from '@fixtures/resources.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { ModelOption } from '../fixtures/records.js';
-import { RESOURCES } from '../fixtures/resources.js';
-import { resolveScenario } from '../fixtures/scenario.js';
+import type { ModelOption } from '../types/records.js';
 import { api } from './client.js';
 import { useFrequentModels } from './frequent-models.js';
 import { useChief, useModelSources } from './hooks.js';

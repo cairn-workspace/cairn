@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { parseAttachmentTokens, splitDraft } from '../src/overlay/attachment-paste.js';
 
 const NOW = 1_795_900_000_000;

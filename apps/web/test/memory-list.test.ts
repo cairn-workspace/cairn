@@ -11,7 +11,7 @@ import {
   resolveCorrectionCheckProjectId,
   splitMemoryContent,
   validateMemoryFileName,
-} from '../src/chief/memory-list.js';
+} from '../src/coordinator/memory-list.js';
 import type { TFunc } from '../src/i18n/translate.js';
 
 const memory = (

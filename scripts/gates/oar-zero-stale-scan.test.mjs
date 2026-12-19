@@ -226,7 +226,7 @@ describe('oar zero-stale scan', () => {
 
   test('--strict fails on a retired endpoint under apps/server/src', () => {
     const root = fixture({
-      'apps/server/src/routes.ts': "app.post('/api/machine/done/:id', handler);\n",
+      'apps/server/src/routes/index.ts': "app.post('/api/machine/done/:id', handler);\n",
     });
 
     const { status, stdout, body } = json(root, ['--strict']);
@@ -237,7 +237,7 @@ describe('oar zero-stale scan', () => {
         area: 'apps/server/src',
         detector: 'retiredEndpoints',
         count: 1,
-        files: ['apps/server/src/routes.ts'],
+        files: ['apps/server/src/routes/index.ts'],
         ok: false,
       },
     ]);
@@ -290,7 +290,7 @@ describe('oar zero-stale scan', () => {
   test('--strict fails on a retired steerPending symbol reintroduced under apps/server/src or apps/web/src', () => {
     const cases = [
       [
-        'apps/server/src/routes-conversations.ts',
+        'apps/server/src/routes/conversations.ts',
         'apps/server/src',
         'const steerPending: unknown[] = [];\n',
       ],

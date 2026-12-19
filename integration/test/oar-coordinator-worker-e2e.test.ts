@@ -19,14 +19,14 @@ import {
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
-import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
-import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
+import { oarWorkerDispatchOf } from '../../apps/server/src/routes/oar-streams.js';
+import { buildWorkerHelperInstructions } from '../../apps/server/src/services/oar/hierarchical-workers.js';
 import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
-} from '../../apps/server/src/services/oar-worker-dispatch.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
+} from '../../apps/server/src/services/oar/oar-worker-dispatch.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/oar/worker-hand-back.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 

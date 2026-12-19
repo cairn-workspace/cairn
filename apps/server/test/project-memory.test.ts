@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { steeredMessageScopes } from '../src/services/chief-turns.js';
-import { injectMemories, saveMemoryEntry } from '../src/services/memory.js';
+import { steeredMessageScopes } from '../src/services/coordinator/coordinator-turns.js';
+import { injectMemories, saveMemoryEntry } from '../src/services/memory/memory.js';
 import { AGENT_ID, H, memoryRelay, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

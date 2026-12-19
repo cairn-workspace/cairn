@@ -22,14 +22,14 @@ import {
   ChiefConversation,
   ChiefScrollProvider,
   useMentionGroups,
-} from '../chief/chief-conversation.js';
-import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
-import { todoGlanceOf } from '../chief/chief-task-refs.js';
-import { offlineCardCovers } from '../chief/coordinator-outage.js';
-import { chiefDraftKeys } from '../chief/draft-keys.js';
+} from '../coordinator/chief-conversation.js';
+import { CoordinatorGlyph } from '../coordinator/chief-status-mark.js';
+import { todoGlanceOf } from '../coordinator/chief-task-refs.js';
+import { offlineCardCovers } from '../coordinator/coordinator-outage.js';
+import { chiefDraftKeys } from '../coordinator/draft-keys.js';
 
 const MemoryPanel = retryableLazy(
-  () => import('../chief/memory-panel.js').then((m) => ({ default: m.MemoryPanel })),
+  () => import('../coordinator/memory-panel.js').then((m) => ({ default: m.MemoryPanel })),
   { warmup: false },
 );
 
@@ -37,8 +37,7 @@ const preloadMemoryPanel = () => {
   void MemoryPanel.preload();
 };
 
-import { QuestionScopeContext } from '../chief/question-pending.js';
-import type { ChiefSurface } from '../chief/use-chief-surface.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -59,8 +58,8 @@ import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
-import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
+import { QuestionScopeContext } from '../coordinator/question-pending.js';
+import type { ChiefSurface } from '../coordinator/use-chief-surface.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch-bus.js';
@@ -70,6 +69,7 @@ import { composeColumn } from '../overlay/compose-column.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { settingsHref } from '../settings/settings-href.js';
+import type { ChiefStreamItem, MachineRow, TodoRecord } from '../types/records.js';
 import { ArchivedProjectBar, type ArchivedProjectState } from './archived-project-bar.js';
 
 const loadArtifactPanel = () => import('./artifact/artifact-panel.js');

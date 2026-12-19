@@ -13,7 +13,6 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chiefMessage,
   chiefThread,
@@ -22,21 +21,22 @@ import {
   provider as providerTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import {
+  COORDINATOR_MEMORY_FLUSH_PROMPT,
+  OarCoordinatorSupervisor,
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   sendChiefMessage,
   sendChiefMessageFromComposer,
   wakeProvenance,
-} from '../src/services/chief.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { setCoordinatorWake } from '../src/services/coordinator-context.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  OarCoordinatorSupervisor,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/service.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 

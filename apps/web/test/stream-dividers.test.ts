@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { GroupedRow } from '../src/chief/thread-activity.js';
-import { streamDividers } from '../src/chief/time-dividers.js';
+import type { GroupedRow } from '../src/coordinator/thread-activity.js';
+import { streamDividers } from '../src/coordinator/time-dividers.js';
 
 const MIN = 60_000;
 const at = (d: number, h: number, min: number) => new Date(2026, 10, d, h, min).getTime();

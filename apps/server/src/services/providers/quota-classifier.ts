@@ -1,0 +1,103 @@
+import type { Phase, QuotaWait } from '@cairn/shared';
+import { eq, inArray } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { chiefMessage, type QuotaWaitRow } from '../../db/schema.js';
+
+export const OAR_QUOTA_CONTROL_PREFIX = 'oar-quota-wait-';
+export const OAR_QUOTA_CONTROL_KIND = 'oar_quota_wait';
+
+export { isQuotaOrRateLimitError, quotaResetsAtOf } from '@cairn/shared';
+
+function parseWaitingQuotaWait(content: unknown): QuotaWait | null {
+  if (typeof content !== 'string') return null;
+  try {
+    const parsed = JSON.parse(content) as {
+      kind?: unknown;
+      state?: unknown;
+      quota?: Partial<QuotaWaitRow>;
+    };
+    if (parsed.kind !== OAR_QUOTA_CONTROL_KIND || parsed.state !== 'waiting') return null;
+    const q = parsed.quota;
+    if (
+      q === undefined ||
+      (q.kind !== 'quota' && q.kind !== 'capacity') ||
+      typeof q.providerId !== 'string' ||
+      (q.label !== null && typeof q.label !== 'string') ||
+      (q.retryAfterMs !== null && typeof q.retryAfterMs !== 'number') ||
+      typeof q.probeAt !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      kind: q.kind,
+      providerId: q.providerId,
+      label: q.label,
+      modelId: null,
+      retryAfterMs: q.retryAfterMs,
+      probeAt: q.probeAt,
+      userResumeAt: q.userResumeAt ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const QUOTA_WAIT_CHUNK = 500;
+
+export function readWaitingQuotaWaits(
+  db: Db,
+  sessionIds: Iterable<string>,
+): Map<string, QuotaWait> {
+  const unique = [...new Set(sessionIds)];
+  const out = new Map<string, QuotaWait>();
+  for (let offset = 0; offset < unique.length; offset += QUOTA_WAIT_CHUNK) {
+    const chunk = unique.slice(offset, offset + QUOTA_WAIT_CHUNK);
+    const controlIds = chunk.map((sid) => `${OAR_QUOTA_CONTROL_PREFIX}${sid}`);
+    const rows = db
+      .select({ id: chiefMessage.id, content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(inArray(chiefMessage.id, controlIds))
+      .all();
+    for (const row of rows) {
+      const wait = parseWaitingQuotaWait(row.content);
+      if (wait !== null) out.set(row.id.slice(OAR_QUOTA_CONTROL_PREFIX.length), wait);
+    }
+  }
+  return out;
+}
+
+export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set([
+  'done',
+  'failed',
+  'stopped',
+  'closed',
+]);
+
+export function cancelQuotaWaitControl(
+  db: Db,
+  sessionId: string,
+  now: number = Date.now(),
+): boolean {
+  const id = `${OAR_QUOTA_CONTROL_PREFIX}${sessionId}`;
+  const row = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, id))
+    .get();
+  if (row === undefined || typeof row.content !== 'string') return false;
+  try {
+    const parsed = JSON.parse(row.content) as {
+      kind?: unknown;
+      state?: unknown;
+      [k: string]: unknown;
+    };
+    if (parsed.kind !== OAR_QUOTA_CONTROL_KIND || parsed.state !== 'waiting') return false;
+    db.update(chiefMessage)
+      .set({ content: JSON.stringify({ ...parsed, state: 'cancelled', updatedAt: now }) })
+      .where(eq(chiefMessage.id, id))
+      .run();
+    return true;
+  } catch {
+    return false;
+  }
+}

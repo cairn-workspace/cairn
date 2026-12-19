@@ -6,8 +6,8 @@ import { openMemoryDb } from '../src/db/client.js';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { generateAndStoreSuggestedReplies } from '../src/services/oar-suggested-replies.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { generateAndStoreSuggestedReplies } from '../src/services/oar/oar-suggested-replies.js';
 
 function seedConversation(db: ReturnType<typeof openMemoryDb>, threadId = 'chief-qr-1') {
   const { user, team } = seed(db);

@@ -7,7 +7,7 @@ import {
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceRuntime,
 } from '@cairn/shared';
-import type { ModelOption } from '../fixtures/records.js';
+import type { ModelOption } from '../types/records.js';
 
 export const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
   JSON.stringify([option.provider, option.modelId]);

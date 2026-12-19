@@ -2,8 +2,8 @@ import { ROUTE_USES, type RuleFix, type RuleIssue } from '@cairn/shared';
 import { TriangleAlert } from 'lucide-react';
 import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { ModelOption } from '../types/records.js';
 import { RuleRepairButton, type useRuleFix } from './rule-repair.js';
 
 const RESET_LABELS = {

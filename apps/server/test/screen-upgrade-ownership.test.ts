@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { chief, computer, machine } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
-import { BrowserScreenGateway as ComputerScreenGateway } from '../src/services/browser-screen.js';
+import { BrowserScreenGateway as ComputerScreenGateway } from '../src/services/machines/browser-screen.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const MACHINE_TOKEN = 'upgrade-ownership-machine-token';

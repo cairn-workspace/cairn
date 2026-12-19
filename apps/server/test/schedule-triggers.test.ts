@@ -1,8 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { schedule as scheduleTable, todo } from '../src/db/schema.js';
-import { executeAutomationsTool } from '../src/services/automations-tool.js';
-import { createSchedule, deleteSchedule, setScheduleEnabled } from '../src/services/schedules.js';
+import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
+import {
+  createSchedule,
+  deleteSchedule,
+  setScheduleEnabled,
+} from '../src/services/schedules/schedules.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

@@ -10,7 +10,7 @@ import {
   type TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
-import type { ModelOption } from '../fixtures/records.js';
+import type { ModelOption } from '../types/records.js';
 import { api } from './client.js';
 import type { ModelRouting } from './model-routing-types.js';
 

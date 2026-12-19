@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { project as projectTable } from '../src/db/schema.js';
-import { deliveryFact } from '../src/services/chief/delivery-fact.js';
+import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
 import { bootServer } from './helpers.js';
 
 const SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';

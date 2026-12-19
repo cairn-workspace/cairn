@@ -653,7 +653,7 @@ describe('selection consistency CSS and inline chrome contracts', () => {
       'utf8',
     );
     const messageRows = readFileSync(
-      resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx'),
+      resolve(import.meta.dirname, '../src/coordinator/chief-message-rows.tsx'),
       'utf8',
     );
     expect(chatMarkdown).toContain('surface(content, run, highlighted)');
@@ -669,7 +669,7 @@ describe('selection consistency CSS and inline chrome contracts', () => {
 
   it('pins quote highlights via useQuoteMarks before focusing the quote textarea', () => {
     const selectionReply = readFileSync(
-      resolve(import.meta.dirname, '../src/chief/selection-reply.tsx'),
+      resolve(import.meta.dirname, '../src/coordinator/selection-reply.tsx'),
       'utf8',
     );
     const refCallbackBlock = /const focusInput = useCallback\([\s\S]*?\}, \[\]\);/.exec(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { serverDraftBinding } from '../src/chief/composer-binding.js';
+import { serverDraftBinding } from '../src/coordinator/composer-binding.js';
 
 describe('composer binding contract', () => {
   test('a read-only binding carries the draft and no setter', () => {

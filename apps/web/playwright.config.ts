@@ -31,7 +31,7 @@ export default defineConfig({
     video: process.env.CAIRN_E2E_VIDEO ? 'on' : 'off',
   },
   webServer: {
-    command: `node ../../scripts/e2e-web-server.mjs --port ${PORT} ${distArg}`,
+    command: `node ../../scripts/testing/e2e-web-server.mjs --port ${PORT} ${distArg}`,
     url: `http://127.0.0.1:${PORT}/app`,
     reuseExistingServer: lease === null,
     timeout: 120_000,

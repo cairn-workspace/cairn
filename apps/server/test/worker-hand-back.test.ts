@@ -1,12 +1,12 @@
 import { parseWorkerHandBack } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { buildOarAppendSystemPrompt } from '../src/services/oar-control-plane-hooks.js';
-import { handBackProvenance, isHandBackPrompt } from '../src/services/turn-provenance.js';
+import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
+import { handBackProvenance, isHandBackPrompt } from '../src/services/oar/turn-provenance.js';
 import {
   handBackInstruction,
   parseWorkerNeedsOwner,
   WORKER_HAND_BACK_INSTRUCTIONS,
-} from '../src/services/worker-hand-back.js';
+} from '../src/services/oar/worker-hand-back.js';
 import { bootServer } from './helpers.js';
 
 describe('worker hand-back', () => {

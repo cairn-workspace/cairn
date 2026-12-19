@@ -127,7 +127,7 @@ describe('IME recurrence guard', () => {
   test('no React handler under apps/web/src reads nativeEvent.isComposing or nativeEvent.keyCode directly', () => {
     const allowed = new Set([
       'lib/ime.ts',
-      'board/design/srcdoc.ts',
+      'board/artifact/srcdoc.ts',
       'board/artifact/slide-deck.ts',
       'keymap/boot-search.ts',
     ]);

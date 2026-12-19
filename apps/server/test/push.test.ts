@@ -26,8 +26,7 @@ import {
   pushSubscription,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { finishTodoDone } from '../src/services/builds.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
   buildPushPayload,
   digestSlotDueAt,
@@ -36,9 +35,10 @@ import {
   queuePushDigest,
   sendPushToUser,
   sweepPushDigest,
-} from '../src/services/push.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { setTodoPhase } from '../src/services/todos.js';
+} from '../src/services/notifications/push.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { finishTodoDone } from '../src/services/tasks/builds.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';

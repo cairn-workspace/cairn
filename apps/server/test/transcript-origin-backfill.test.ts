@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { build, message, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { backfillTranscriptOrigins } from '../src/services/transcript-origin-backfill.js';
+import { backfillTranscriptOrigins } from '../src/services/conversations/transcript-origin-backfill.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const TITLE = 'Do a thing';

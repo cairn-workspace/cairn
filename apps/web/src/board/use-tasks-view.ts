@@ -1,9 +1,9 @@
+import { withoutClosed } from '@fixtures/deletions.js';
 import { useMemo, useSyncExternalStore } from 'react';
 import { useChiefThreads, useTasks } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { questionState } from '../chief/question-state.js';
-import { withoutClosed } from '../fixtures/deletions.js';
-import type { FixtureSet } from '../fixtures/records.js';
+import { questionState } from '../coordinator/question-state.js';
+import type { FixtureSet } from '../types/records.js';
 import { useArchivedProjectIds } from './project-archive.js';
 import {
   promoteStartingTasks,

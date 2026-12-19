@@ -10,7 +10,6 @@ import type {
 } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
@@ -19,19 +18,20 @@ import {
   provider as providerTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import { chiefPendingMessages } from '../src/services/coordinator/coordinator-turns.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import {
+  createCoordinatorLifecycleStore,
+  createCoordinatorRuntimeRegistry,
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   extractText,
   sendChiefMessageFromComposer,
-} from '../src/services/chief.js';
-import { chiefPendingMessages } from '../src/services/chief-turns.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import {
-  createCoordinatorLifecycleStore,
-  createCoordinatorRuntimeRegistry,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/service.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coord-cold-open-interrupt';

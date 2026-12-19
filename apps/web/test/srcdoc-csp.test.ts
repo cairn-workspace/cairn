@@ -1,7 +1,7 @@
 import { artifactScopeOf } from '@cairn/shared';
 import { pagePreviewSrcdoc } from '../src/board/artifact/page-artifact.js';
 import { describe, expect, it } from 'vitest';
-import { withPreviewCsp } from '../src/board/design/srcdoc.js';
+import { withPreviewCsp } from '../src/board/artifact/srcdoc.js';
 
 const META_OPEN = '<meta http-equiv="Content-Security-Policy"';
 

@@ -2,11 +2,11 @@ import { parseScheduleAt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { automationRun, chief, chiefMessage, schedule as scheduleTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { executeAutomationsTool } from '../src/services/automations-tool.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { convertProviderSchedules } from '../src/services/provider-schedule-conversion.js';
-import { createScheduler } from '../src/services/scheduler.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
+import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,

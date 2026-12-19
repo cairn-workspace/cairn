@@ -165,7 +165,7 @@ describe('M3 F16: parallel main.tsx boot, PostCSS cleanup, and Tailwind @source 
     expect(src).toMatch(
       /Promise\.all\(\[\s*import\(['"]\.\/App\.js['"]\),\s*import\(['"]\.\/desktop-shell\.js['"]\),\s*enDictReady\s*\]\)/,
     );
-    expect(src).toContain("import('./chief/chief-root.js')");
+    expect(src).toContain("import('./coordinator/chief-root.js')");
     expect(src).toContain("import('./routes/board-page.js')");
     expect(src).toContain("import('./settings/settings-page.js')");
     expect(src).toContain("preloadRouteChunks('cairn-preload-board')");

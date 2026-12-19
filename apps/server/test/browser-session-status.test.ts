@@ -6,9 +6,12 @@ import { Hono } from 'hono';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { registerCoreRoutes } from '../src/routes-core.js';
-import { AUTH_COOKIE, type ResolvedBrowserSession } from '../src/services/browser-session.js';
-import { issuePairingGrant } from '../src/services/paired-devices.js';
+import { registerCoreRoutes } from '../src/routes/core.js';
+import {
+  AUTH_COOKIE,
+  type ResolvedBrowserSession,
+} from '../src/services/machines/browser-session.js';
+import { issuePairingGrant } from '../src/services/machines/paired-devices.js';
 import { bootServer } from './helpers.js';
 
 const PATH = '/api/auth/session';

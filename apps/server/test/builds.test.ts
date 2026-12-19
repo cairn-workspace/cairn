@@ -2,15 +2,15 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const sendBuildSteerMock = vi.fn();
 
-vi.mock('../src/services/build-steer.js', () => ({
+vi.mock('../src/services/tasks/build-steer.js', () => ({
   sendBuildSteer: (...args: unknown[]) => sendBuildSteerMock(...args),
 }));
 
 import { project as projectTable, todo as todoTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId } from '../src/lib/ids.js';
-import type { BuildDeps } from '../src/services/build-core.js';
-import { listSteps, messageTodo, sweepZombieQueuedTodos } from '../src/services/builds.js';
+import type { BuildDeps } from '../src/services/tasks/build-core.js';
+import { listSteps, messageTodo, sweepZombieQueuedTodos } from '../src/services/tasks/builds.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

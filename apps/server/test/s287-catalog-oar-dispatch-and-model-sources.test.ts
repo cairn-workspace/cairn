@@ -6,13 +6,16 @@ import {
 import { describe, expect, it } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { workerToolsRefusal } from '../src/services/dispatch-eligibility.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
-import { openCoordinatorOarSession } from '../src/services/oar-coordinator-runtime.js';
-import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
-import { getModelSources } from '../src/services/providers.js';
-import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
-import { listLiveModelCatalog } from '../src/services/top-models.js';
+import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../src/services/providers/model-catalog.js';
+import { getModelSources } from '../src/services/providers/providers.js';
+import { listLiveModelCatalog } from '../src/services/providers/top-models.js';
+import { workerToolsRefusal } from '../src/services/tasks/dispatch-eligibility.js';
 
 function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
   const db = openMemoryDb();

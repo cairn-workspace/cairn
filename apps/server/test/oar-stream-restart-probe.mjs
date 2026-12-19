@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
 const [mode, dbPath, streamsDir, statePath, resultPath] = process.argv.slice(2);
 if (!mode || !dbPath || !streamsDir || !statePath || !resultPath) {

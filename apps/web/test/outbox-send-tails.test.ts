@@ -3,7 +3,7 @@ import { ApiError } from '../src/api/client.js';
 import { EN } from '../src/i18n/en.js';
 import { describeError } from '../src/lib/error-copy.js';
 import { createProductQueryClient } from '../src/api/provider.js';
-import { createOutbox, hasPendingSend } from '../src/chief/outbox.js';
+import { createOutbox, hasPendingSend } from '../src/coordinator/outbox.js';
 import { translate } from '../src/i18n/translate.js';
 
 const zh = (source: string) => translate('zh', EN, source);

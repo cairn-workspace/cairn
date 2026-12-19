@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { machineRowDisplayName } from '../src/services/machine-display.js';
+import { machineRowDisplayName } from '../src/services/machines/machine-display.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

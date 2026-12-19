@@ -1,7 +1,7 @@
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { chiefMessage } from '../../src/db/schema.js';
-import { readCompactionSummary } from '../../src/services/compaction-summary.js';
+import { readCompactionSummary } from '../../src/services/conversations/compaction-summary.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

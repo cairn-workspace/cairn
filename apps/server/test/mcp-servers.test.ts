@@ -17,7 +17,7 @@ import {
   stdioMcpServerSpecs,
   stepConnectorEndpoints,
   updateMcpConnector,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 async function call(

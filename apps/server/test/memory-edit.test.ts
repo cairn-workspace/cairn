@@ -11,23 +11,23 @@ import {
   project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
 import {
   listChiefThreads,
   retryFailedChiefTurns,
   submitChiefMessage,
-} from '../src/services/chief.js';
-import { memoryDocumentVersion } from '../src/services/memory.js';
-import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
+} from '../src/services/coordinator/service.js';
+import { memoryDocumentVersion } from '../src/services/memory/memory.js';
+import { executeMemoryDocumentTool } from '../src/services/memory/memory-documents.js';
 import {
   executeMemoryEditTool,
   stopMemoryEdit,
   submitMemoryEdit,
-} from '../src/services/memory-edit.js';
+} from '../src/services/memory/memory-edit.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   settleMemoryEditTurn,
-} from '../src/services/memory-edit-turns.js';
-import { refuseRestrictedTurnTool } from '../src/services/report-turn.js';
+} from '../src/services/memory/memory-edit-turns.js';
 import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

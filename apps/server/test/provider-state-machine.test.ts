@@ -11,7 +11,6 @@ import type {
 import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
@@ -23,11 +22,12 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { providerQuotaCooldownUntil } from '../src/services/oar-worker-dispatch.js';
-import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { providerQuotaCooldownUntil } from '../src/services/oar/oar-worker-dispatch.js';
+import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-provider-state-machine';

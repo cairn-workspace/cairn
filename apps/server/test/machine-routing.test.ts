@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { team } from '../src/db/schema.js';
-import { teamDefaultMachineId } from '../src/services/machine-routing.js';
+import { teamDefaultMachineId } from '../src/services/machines/machine-routing.js';
 import { bootServer } from './helpers.js';
 
 test('teamDefaultMachineId reads the configured default machine from the team row', async () => {

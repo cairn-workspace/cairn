@@ -3,19 +3,19 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { build, chiefMessage, message, project, todo } from '../src/db/schema.js';
 import { createServerLogger } from '../src/lib/logger.js';
+import { insertMessageRow } from '../src/services/conversations/transcript.js';
+import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
 import {
   coordinatorThreadRow,
   ensureChief,
   upsertChiefMessage,
-} from '../src/services/chief-store.js';
-import { buildCoordinatorDiagnostics } from '../src/services/coordinator-diagnostics.js';
+} from '../src/services/coordinator/coordinator-store.js';
 import { createSlackAdapter } from '../src/services/im/slack.js';
 import type { ImOutboundMessage } from '../src/services/im/types.js';
 import { createWechatAdapter } from '../src/services/im/wechat.js';
-import { upsertMessage } from '../src/services/machine-deps.js';
-import { readRunTrace } from '../src/services/run-trace.js';
-import { createSecret, deleteSecret, updateSecret } from '../src/services/secrets.js';
-import { insertMessageRow } from '../src/services/transcript.js';
+import { createSecret, deleteSecret, updateSecret } from '../src/services/integrations/secrets.js';
+import { upsertMessage } from '../src/services/machines/machine-deps.js';
+import { readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
 import { insertStepFixture } from './step-groups-fixture.js';
 

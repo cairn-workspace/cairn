@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { ChatMarkdown } from '../src/detail/chat-markdown.js';
 import { Segments, type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
-import type { DocSegment } from '../src/fixtures/records.js';
+import type { DocSegment } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 

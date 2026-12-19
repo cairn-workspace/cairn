@@ -1,22 +1,22 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/coordinator/prompt-split.js';
 import {
   chief,
   chiefThread,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { taskLink } from '../src/services/chief.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { compactionStateBlock } from '../src/services/compaction-state.js';
+import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   normalizeCoordinatorTaskLinks,
   normalizeTeamCoordinatorTaskLinks,
-} from '../src/services/coordinator-task-links.js';
-import { describeDispatchOutcome } from '../src/services/coordinator-tool-summary.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
-import { ensureResearchProject } from '../src/services/projects.js';
+} from '../src/services/coordinator/coordinator-task-links.js';
+import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
+import { taskLink } from '../src/services/coordinator/service.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

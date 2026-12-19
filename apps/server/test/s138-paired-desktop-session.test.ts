@@ -4,7 +4,10 @@ import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDb } from '../src/db/client.js';
-import { AUTH_COOKIE, revokeAllExternalBrowserSessions } from '../src/services/browser-session.js';
+import {
+  AUTH_COOKIE,
+  revokeAllExternalBrowserSessions,
+} from '../src/services/machines/browser-session.js';
 import { bootServer } from './helpers.js';
 
 function extractCookieValue(setCookieHeader: string | null, name: string): string | null {

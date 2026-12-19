@@ -15,8 +15,12 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createProvider, openProviderKey, updateProvider } from '../src/services/providers.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import {
+  createProvider,
+  openProviderKey,
+  updateProvider,
+} from '../src/services/providers/providers.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

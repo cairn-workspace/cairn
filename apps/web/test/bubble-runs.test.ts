@@ -1,7 +1,7 @@
 import { chatBubbleGroups, mayContainUnbubbledBlock } from '../src/lib/markdown.js';
 import { describe, expect, it } from 'vitest';
-import { bubbleRuns } from '../src/chief/bubble-runs.js';
-import type { GroupedRow } from '../src/chief/thread-activity.js';
+import { bubbleRuns } from '../src/coordinator/bubble-runs.js';
+import type { GroupedRow } from '../src/coordinator/thread-activity.js';
 
 const HOUR = 60 * 60_000;
 

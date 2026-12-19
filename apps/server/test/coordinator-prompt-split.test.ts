@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   assertCoordinatorStablePrefix,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
   PromptReanchorTracker,
-} from '../src/coordinator/prompt-split.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/prompt-split.js';
 
 describe('coordinator prompt-split & 8-turn re-anchor', () => {
   test('assertCoordinatorStablePrefix accepts the Cairn-authored protocol prompt', () => {

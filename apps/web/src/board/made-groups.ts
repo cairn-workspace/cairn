@@ -1,4 +1,4 @@
-import type { MadeKind, TodoRecord } from '../fixtures/records.js';
+import type { MadeKind, TodoRecord } from '../types/records.js';
 import { dayIndex } from './rel-time.js';
 
 export type MadeKindGroup = Exclude<MadeKind, 'code'> | 'dataset' | 'link' | 'other';

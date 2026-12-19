@@ -1,4 +1,4 @@
-import { PROBE_TOOL_CALL_LABEL, PROBE_TOOL_PILLS } from '../fixtures/core.js';
+import { PROBE_TOOL_CALL_LABEL, PROBE_TOOL_PILLS } from '@fixtures/core.js';
 
 export const EN: Record<string, string> = {
   预检命令: 'Preflight command',

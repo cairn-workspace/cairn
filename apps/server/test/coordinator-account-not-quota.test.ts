@@ -1,6 +1,6 @@
 import type { MachineAccountEntry } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { selectCoordinatorAccount } from '../src/services/coordinator-account.js';
+import { selectCoordinatorAccount } from '../src/services/coordinator/coordinator-account.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

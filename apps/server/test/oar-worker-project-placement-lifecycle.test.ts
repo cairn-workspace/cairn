@@ -2,11 +2,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   buildOarWorkerEvent,
   resolveOarWorkerPlacement,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

@@ -9,8 +9,8 @@ import {
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { chunkMarkdownCodeFenceSafe } from '../src/services/im/chunking.js';
 import { createImService } from '../src/services/im/core.js';
 import {

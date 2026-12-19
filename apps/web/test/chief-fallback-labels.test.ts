@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 

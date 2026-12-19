@@ -20,12 +20,12 @@ import {
   useAccountHosts,
   useAccountSwitchSettings,
 } from '../../api/runner-accounts.js';
-import { chosenRef, conversationCatalog, modelNameOf } from '../../chief/model-pane-data.js';
-import { PaneFooter } from '../../chief/model-pane-footer.js';
-import type { ChiefStreamItem } from '../../fixtures/records.js';
+import { chosenRef, conversationCatalog, modelNameOf } from '../../coordinator/model-pane-data.js';
+import { PaneFooter } from '../../coordinator/model-pane-footer.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream-model.js';
+import type { ChiefStreamItem } from '../../types/records.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { ModelBrowser, useBrowserNav } from '../model-browser.js';
 import { Button } from '../ui/button.js';

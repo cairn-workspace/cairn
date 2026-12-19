@@ -562,7 +562,7 @@ export function scanServerRoutes(cwd) {
 }
 
 export function scanCoordinatorTools(cwd) {
-  const rel = 'apps/server/src/services/oar-coordinator-mcp.ts';
+  const rel = 'apps/server/src/services/coordinator/oar-coordinator-mcp.ts';
   const raw = readTextIfExists(path.join(cwd, rel));
   if (!raw) return [];
   const source = stripComments(raw);
@@ -922,77 +922,83 @@ export function generateFeatureMap(cwd) {
   }
 
   const VERIFIED_FEATURE_CODE_ANCHORS = {
-    'agent-computer': ['apps/server/src/services/oar-coordinator-mcp.ts'],
+    'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
     appearance: ['apps/web/src/styles/shadcn.css', 'apps/web/src/settings/settings-page.tsx'],
-    composer: ['apps/server/src/services/composer-drafts.ts'],
+    composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
     'coordinator-context': [
-      'apps/server/src/services/oar-coordinator-supervisor.ts',
-      'apps/server/src/services/chief/prompts.ts',
+      'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
+      'apps/server/src/services/coordinator/prompts.ts',
     ],
     'coordinator-dispatch': [
-      'apps/server/src/services/oar-coordinator-mcp.ts',
-      'apps/server/src/services/oar-worker-dispatch.ts',
+      'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+      'apps/server/src/services/oar/oar-worker-dispatch.ts',
     ],
     'design-surface': [
-      'apps/server/src/routes-artifacts.ts',
-      'apps/server/src/services/artifact-versions.ts',
-      'apps/server/src/services/chief/prompts.ts',
+      'apps/server/src/routes/artifacts.ts',
+      'apps/server/src/services/tasks/artifact-versions.ts',
+      'apps/server/src/services/coordinator/prompts.ts',
       'apps/web/src/board/artifact/artifact-host.tsx',
       'apps/web/src/board/artifact/artifact-panel.tsx',
       'apps/web/src/board/artifact/file-artifact.tsx',
       'apps/web/src/board/artifact/page-artifact.tsx',
       'apps/web/src/board/artifact/slide-deck.ts',
-      'apps/web/src/board/design/srcdoc.ts',
+      'apps/web/src/board/artifact/srcdoc.ts',
     ],
     'first-run': [
       'apps/web/src/board/first-run-checklist-model.ts',
       'apps/web/src/pages/project-new-page.tsx',
     ],
-    'git-hosting': ['apps/server/src/services/git.ts'],
-    'machine-enrollment': ['apps/server/src/services/machine-enrollment.ts'],
-    'mail-connector': ['apps/server/src/services/connector-broker.ts'],
+    'git-hosting': ['apps/server/src/services/projects/git.ts'],
+    'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
+    'mail-connector': ['apps/server/src/services/integrations/connector-broker.ts'],
     'merge-gate': [
-      'apps/server/src/services/task-ship.ts',
+      'apps/server/src/services/tasks/task-ship.ts',
       'scripts/ops/landing/ship-cairn-task.mjs',
       'scripts/ops/landing/integrate-slice.mjs',
     ],
     'needs-you': [
-      'apps/server/src/services/owner-state.ts',
-      'apps/server/src/services/todo-read.ts',
+      'apps/server/src/services/system/owner-state.ts',
+      'apps/server/src/services/tasks/todo-read.ts',
     ],
-    'push-notifications': ['apps/server/src/services/push.ts', 'apps/server/src/routes-push.ts'],
+    'push-notifications': [
+      'apps/server/src/services/notifications/push.ts',
+      'apps/server/src/routes/push.ts',
+    ],
     'quota-wait': [
-      'apps/server/src/services/provider-state-machine.ts',
-      'apps/server/src/services/oar-worker-dispatch.ts',
+      'apps/server/src/services/providers/provider-state-machine.ts',
+      'apps/server/src/services/oar/oar-worker-dispatch.ts',
     ],
     'research-loop': [
-      'apps/server/src/services/agent-turn-kernel.ts',
-      'apps/server/src/services/report-turn.ts',
+      'apps/server/src/services/oar/agent-turn-kernel.ts',
+      'apps/server/src/services/coordinator/report-turn.ts',
     ],
     routing: [
-      'apps/server/src/services/routing-rules.ts',
+      'apps/server/src/services/providers/routing-rules.ts',
       'apps/web/src/resources/routing-settings-page.tsx',
     ],
-    search: ['apps/server/src/services/memory.ts', 'packages/oar-runtime/src/mcp-tool-economy.ts'],
+    search: [
+      'apps/server/src/services/memory/memory.ts',
+      'packages/oar-runtime/src/mcp-tool-economy.ts',
+    ],
     'selection-reply': [
-      'apps/web/src/chief/selection-reply.tsx',
-      'apps/web/src/chief/selection-reply-model.ts',
+      'apps/web/src/coordinator/selection-reply.tsx',
+      'apps/web/src/coordinator/selection-reply-model.ts',
     ],
     'server-status': ['apps/server/src/app.ts'],
     sidebar: ['apps/web/src/App.tsx'],
     'steer-queue-stop': [
-      'apps/server/src/services/oar-worker-dispatch.ts',
-      'apps/server/src/routes-oar-streams.ts',
+      'apps/server/src/services/oar/oar-worker-dispatch.ts',
+      'apps/server/src/routes/oar-streams.ts',
     ],
     'step-claim': [
-      'apps/server/src/services/oar-worker-dispatch.ts',
-      'apps/server/src/services/task-ship.ts',
+      'apps/server/src/services/oar/oar-worker-dispatch.ts',
+      'apps/server/src/services/tasks/task-ship.ts',
     ],
     'tailnet-login': [
       'apps/server/src/lib/cloudflare-access.ts',
       'apps/server/src/lib/clerk-auth.ts',
     ],
-    'token-usage': ['apps/server/src/services/oar-coordinator-supervisor.ts'],
+    'token-usage': ['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts'],
   };
 
   const tauriTrayPath = path.join(cwd, 'apps/tauri/src-tauri/src/tray.rs');

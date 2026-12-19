@@ -22,15 +22,18 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
-import type { BuildDeps } from '../../apps/server/src/services/builds.js';
-import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
-import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
-import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
-import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
-import { createScheduler } from '../../apps/server/src/services/scheduler.js';
-import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
-import { writeTopModels } from '../../apps/server/src/services/top-models.js';
+import { attachTeamStreamSockets } from '../../apps/server/src/services/conversations/team-stream-socket.js';
+import { newMcpOAuthState } from '../../apps/server/src/services/integrations/mcp-servers.js';
+import { createStreamTicketBook } from '../../apps/server/src/services/machines/browser-session.js';
+import { MachineWakeHub } from '../../apps/server/src/services/machines/machine-wake-hub.js';
+import { ProviderCredentialStateMachine } from '../../apps/server/src/services/providers/provider-state-machine.js';
+import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
+import { createScheduler } from '../../apps/server/src/services/schedules/scheduler.js';
+import {
+  ConversationStreamHub,
+  TeamStreamHub,
+} from '../../apps/server/src/services/system/events.js';
+import type { BuildDeps } from '../../apps/server/src/services/tasks/builds.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

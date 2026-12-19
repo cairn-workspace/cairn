@@ -9,10 +9,10 @@ import {
 } from '../api/model-routing.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { modelGroupName } from '../components/model-select-core.js';
-import { ModelPicker } from '../components/settings/model-picker.js';
 import { Button } from '../components/ui/button.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { ModelPicker } from '../settings/model-picker.js';
+import type { ModelOption } from '../types/records.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleRepairButton, type useRuleFix } from './rule-repair.js';
 import { fixedThinkingOf, ThinkingLevelControl } from './thinking-level-select.js';

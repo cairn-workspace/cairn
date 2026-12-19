@@ -26,7 +26,7 @@ import {
   readHostUpdateState,
   readServerVersionInfo,
   requestHostUpdate,
-} from '../src/services/server-version.js';
+} from '../src/services/system/server-version.js';
 import { bootServer, issueApiKey, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'cairn-remote-version-test-token-0123456789';

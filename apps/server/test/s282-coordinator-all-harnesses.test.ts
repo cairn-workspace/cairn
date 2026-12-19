@@ -11,17 +11,23 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { backgroundModelRoute } from '../src/coordinator/credentials.js';
-import { startCoordinator } from '../src/coordinator/index.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import { setCoordinatorWake } from '../src/services/coordinator-context.js';
-import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
-import { coordinatorRoute, coordinatorRouteVerdict } from '../src/services/coordinator-route.js';
-import { claimPendingChiefStep, serverTurnModel } from '../src/services/coordinator-steps.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { createProvider } from '../src/services/providers.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
+import {
+  coordinatorRoute,
+  coordinatorRouteVerdict,
+} from '../src/services/coordinator/coordinator-route.js';
+import {
+  claimPendingChiefStep,
+  serverTurnModel,
+} from '../src/services/coordinator/coordinator-steps.js';
+import { backgroundModelRoute } from '../src/services/coordinator/credentials.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

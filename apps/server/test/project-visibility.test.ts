@@ -8,7 +8,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { canDeliverNotification } from '../src/services/project-visibility.js';
+import { canDeliverNotification } from '../src/services/projects/project-visibility.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

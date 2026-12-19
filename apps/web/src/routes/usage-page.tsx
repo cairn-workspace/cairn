@@ -1,4 +1,5 @@
 import type { ConversationUsageEntry, DailyUsage } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import { ChartColumn, TriangleAlert } from 'lucide-react';
 import {
@@ -24,7 +25,6 @@ import { DelayedUsageSkeleton } from '../components/loading-frames.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
 import { Button } from '../components/ui/button.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import {

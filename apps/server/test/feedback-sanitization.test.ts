@@ -6,7 +6,7 @@ import {
   collectSanitizedDiagnostics,
   sanitizeFeedbackText,
   submitFeedbackReport,
-} from '../src/services/feedback.js';
+} from '../src/services/system/feedback.js';
 
 const dirs: string[] = [];
 

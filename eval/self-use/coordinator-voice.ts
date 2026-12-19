@@ -5,10 +5,13 @@ import {
   notification,
   schedule as scheduleTable,
 } from '../../apps/server/src/db/schema.js';
-import { latestAutomationRun } from '../../apps/server/src/services/automation-pipeline.js';
-import { existingCoordinatorThread } from '../../apps/server/src/services/chief-rows.js';
-import { coordinatorThreadRow, ensureChief } from '../../apps/server/src/services/chief-store.js';
-import { createSchedule } from '../../apps/server/src/services/schedules.js';
+import { existingCoordinatorThread } from '../../apps/server/src/services/coordinator/coordinator-rows.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../../apps/server/src/services/coordinator/coordinator-store.js';
+import { latestAutomationRun } from '../../apps/server/src/services/schedules/automation-pipeline.js';
+import { createSchedule } from '../../apps/server/src/services/schedules/schedules.js';
 import {
   assistantTexts,
   startVirtualScheduler,

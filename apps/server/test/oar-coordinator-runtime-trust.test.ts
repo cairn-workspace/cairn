@@ -23,7 +23,7 @@ vi.mock('@botiverse/oar/runtimes/pi', async () => {
   };
 });
 
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 
 afterEach(() => {
   createPiRuntimeMock.mockClear();

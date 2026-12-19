@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { chief as chiefTable } from '../src/db/schema.js';
-import { injectMemories } from '../src/services/memory.js';
-import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
+import { injectMemories } from '../src/services/memory/memory.js';
+import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 

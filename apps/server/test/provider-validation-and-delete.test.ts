@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { project as projectTable, routingRule, team as teamTable } from '../src/db/schema.js';
-import { createProvider } from '../src/services/providers.js';
-import { readTopModels, writeTopModels } from '../src/services/top-models.js';
+import { createProvider } from '../src/services/providers/providers.js';
+import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

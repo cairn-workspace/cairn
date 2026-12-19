@@ -11,13 +11,13 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, chiefTurnUsage } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { compactionWindow } from '../src/services/compaction-window.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import { compactionWindow } from '../src/services/conversations/compaction-window.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import {
   COORDINATOR_MEMORY_FLUSH_PROMPT,
   OarCoordinatorSupervisor,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

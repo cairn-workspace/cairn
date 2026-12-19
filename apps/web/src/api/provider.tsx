@@ -22,15 +22,15 @@ const OutageOverlayBadge = lazy(() =>
   })),
 );
 
-import { DemoBanner } from '../demo/demo-banner.js';
-import { DEMO_MODE } from '../demo/demo-gate.js';
-import { USER_NAME } from '../fixtures/core.js';
+import { USER_NAME } from '@fixtures/core.js';
 import {
   loadScenarioFixtures,
   resolveScenario,
   SCENARIO_PARAM,
   SCENARIOS_ENABLED,
-} from '../fixtures/scenario.js';
+} from '@fixtures/scenario.js';
+import { DemoBanner } from '../demo/demo-banner.js';
+import { DEMO_MODE } from '../demo/demo-gate.js';
 import { currentEnDict } from '../i18n/dict.js';
 import { activeLocale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';

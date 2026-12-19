@@ -3,12 +3,15 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { githubConnection, user } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { githubTokenOrNull, upsertGithubConnection } from '../src/services/github-connection.js';
+import {
+  githubTokenOrNull,
+  upsertGithubConnection,
+} from '../src/services/integrations/github-connection.js';
 import {
   cancelGithubConnectionDevice,
   pollGithubConnectionDevice,
   startGithubConnectionDevice,
-} from '../src/services/github-connection-device.js';
+} from '../src/services/integrations/github-connection-device.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

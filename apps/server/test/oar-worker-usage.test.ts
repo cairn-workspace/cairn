@@ -5,7 +5,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
 import { tokenUsage } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
 const dirs: string[] = [];
 function streamDir(): string {

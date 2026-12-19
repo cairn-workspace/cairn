@@ -12,15 +12,15 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 import {
   coordinatorPiProviderIds,
   resolveMeteredFallback,
-} from '../src/services/oar-worker-dispatch.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
-import { writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-metered-key';

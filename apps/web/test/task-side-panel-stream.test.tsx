@@ -10,7 +10,7 @@ import { OpenedTaskDrawer, TaskStreamView } from '../src/board/task-stream-view.
 import { TasksPanel } from '../src/board/tasks-panel.js';
 import { taskRowCopy, unfinishableLead } from '../src/board/tasks-sections.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { oarSessionIdOfTodo } from '../src/oar/session-link.js';
 import type {
@@ -81,7 +81,7 @@ vi.mock('../src/api/conversation-model.js', () => ({
   useSessionModelControl: () => null,
   useTaskModelControl: () => null,
 }));
-vi.mock('../src/chief/composer-model-chip.js', () => ({
+vi.mock('../src/coordinator/composer-model-chip.js', () => ({
   useComposerModel: () => ({ chip: null, menuRow: null }),
 }));
 vi.mock('../src/board/use-narrow.js', () => ({ useNarrow: () => false }));

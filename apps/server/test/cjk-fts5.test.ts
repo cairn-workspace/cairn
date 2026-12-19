@@ -13,14 +13,14 @@ import {
   searchCjkDualFts,
   tokenizeCjkBigrams,
   upsertCjkDualFts,
-} from '../src/services/cjk-fts5.js';
-import { writeMemoryDocumentAtomic } from '../src/services/memory-files.js';
+} from '../src/services/memory/cjk-fts5.js';
+import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
 import {
   rebuildMemoryIndex,
   reconcileMemoryFts,
   removeMemoryFileFromFts,
   searchMemoryFts,
-} from '../src/services/memory-index.js';
+} from '../src/services/memory/memory-index.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

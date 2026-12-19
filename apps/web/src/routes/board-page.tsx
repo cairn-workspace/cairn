@@ -33,9 +33,15 @@ const FirstRunSetup = retryableLazy(
   { warmup: false },
 );
 
+import { withoutClosed } from '@fixtures/deletions.js';
+import {
+  fixtureProjects,
+  setFixtureProjectArchived,
+  useFixtureArchiveEdits,
+} from '@fixtures/project-archive-edits.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { withoutConversationParams } from '../board/conversation-params.js';
 import { HomeC } from '../board/home-c.js';
-
 import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { NotificationBanner, useNotificationBanner } from '../board/notify-banner.js';
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
@@ -53,17 +59,10 @@ import {
 } from '../board/quota-notice.js';
 import { SheetTitleRow } from '../board/sheet-toolbar-slot.js';
 import { useTasksView } from '../board/use-tasks-view.js';
-import { useChiefRoot } from '../chief/chief-root.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import { toast, toastError } from '../components/ui/toaster.js';
-import { withoutClosed } from '../fixtures/deletions.js';
-import {
-  fixtureProjects,
-  setFixtureProjectArchived,
-  useFixtureArchiveEdits,
-} from '../fixtures/project-archive-edits.js';
-import { resolveScenario } from '../fixtures/scenario.js';
+import { useChiefRoot } from '../coordinator/chief-root.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 

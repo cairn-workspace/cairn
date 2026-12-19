@@ -3,7 +3,7 @@ import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, pairedDevice, team } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { issueBrowserSession } from '../src/services/machines/browser-session.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s123-login-relay';

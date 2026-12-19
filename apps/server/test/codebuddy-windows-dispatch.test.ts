@@ -2,10 +2,10 @@ import type { MachineCapabilities, OarRuntimeInventoryEntry } from '@cairn/share
 import { describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { workerToolsRefusal } from '../src/services/dispatch-eligibility.js';
-import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
-import { getModelSources } from '../src/services/providers.js';
-import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { getModelSources } from '../src/services/providers/providers.js';
+import { workerToolsRefusal } from '../src/services/tasks/dispatch-eligibility.js';
 
 describe('CodeBuddy Windows dispatch in @xiechimon/cairn', () => {
   test('treats an online Windows runner with available CodeBuddy as eligible for catalog, availability, and dispatch', () => {

@@ -5,7 +5,7 @@ import {
   createDesktopReleaseReader,
   DESKTOP_RELEASE_ERROR_TTL_MS,
   DESKTOP_RELEASE_SUCCESS_TTL_MS,
-} from '../src/services/desktop-release.js';
+} from '../src/services/machines/desktop-release.js';
 import { bootServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s164c-desktop-release';

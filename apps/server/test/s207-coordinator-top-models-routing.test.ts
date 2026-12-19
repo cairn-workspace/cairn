@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { provider, routingRule } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import {
-  admitOrQueueHelper,
-  COORDINATOR_HELPER_BOUNDARY_NOTE,
-} from '../src/services/hierarchical-workers.js';
-import { markModelDead } from '../src/services/model-liveness.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/oar-coordinator-supervisor.js';
-import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
-import { readTopModels, writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import {
+  admitOrQueueHelper,
+  COORDINATOR_HELPER_BOUNDARY_NOTE,
+} from '../src/services/oar/hierarchical-workers.js';
+import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { markModelDead } from '../src/services/providers/model-liveness.js';
+import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -11,7 +11,7 @@ import {
   formatContextTokens,
   MOCK_CONTEXT_PERCENT,
   shouldShowContextPercent,
-} from '../src/chief/context-meter-ring.js';
+} from '../src/coordinator/context-meter-ring.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function renderRing(props: Parameters<typeof ContextMeterRing>[0] = {}): string {

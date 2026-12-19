@@ -1,7 +1,7 @@
 import { useApiMutations } from '../api/hooks.js';
 import { toastError } from '../components/ui/toaster.js';
-import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TodoRecord } from '../types/records.js';
 
 export function quotaResumeArmed(todo: Pick<TodoRecord, 'quotaWait'>): boolean {
   return todo.quotaWait?.userResumeAt != null;

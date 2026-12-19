@@ -83,7 +83,7 @@ Cairn has two agent roles with different runtime needs.
 
 ## Coordinator
 
-The Coordinator is the personal-assistant loop in `apps/server/src/coordinator/`. It is always available to the owner, uses the configured model providers, and is responsible for conversation, memory, schedules, lightweight direct tools and deciding when work should become a task. It is not a code runner: heavy repository execution belongs on the execution plane.
+The Coordinator is the personal-assistant loop in `apps/server/src/services/coordinator/`. It is always available to the owner, uses the configured model providers, and is responsible for conversation, memory, schedules, lightweight direct tools and deciding when work should become a task. It is not a code runner: heavy repository execution belongs on the execution plane.
 
 Coordinator-facing behavior should be implemented as explicit server services/tools. Do not shell out to arbitrary host commands from the Coordinator path.
 

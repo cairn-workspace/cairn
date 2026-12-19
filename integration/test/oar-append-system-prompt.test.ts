@@ -11,9 +11,9 @@ import {
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { project } from '../../apps/server/src/db/schema.js';
-import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
-import { buildOarAppendSystemPrompt } from '../../apps/server/src/services/oar-control-plane-hooks.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
+import { buildWorkerHelperInstructions } from '../../apps/server/src/services/oar/hierarchical-workers.js';
+import { buildOarAppendSystemPrompt } from '../../apps/server/src/services/oar/oar-control-plane-hooks.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/oar/worker-hand-back.js';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';

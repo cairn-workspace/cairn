@@ -1,6 +1,9 @@
 import type { AskUserQuestionContent } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { assertAnswerAttachmentTeam, validateAnswers } from '../src/services/chief-questions.js';
+import {
+  assertAnswerAttachmentTeam,
+  validateAnswers,
+} from '../src/services/coordinator/coordinator-questions.js';
 
 const image = '![screen.png](attachment:team/screen.png)';
 const card: AskUserQuestionContent = {

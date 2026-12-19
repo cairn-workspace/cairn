@@ -144,7 +144,7 @@ function warmRouteModules(): Promise<void> {
   const pathname = window.location.pathname;
   if (isBoardEntryPath(pathname)) {
     return Promise.all([
-      import('./chief/chief-root.js').catch((error) =>
+      import('./coordinator/chief-root.js').catch((error) =>
         console.debug('cairn: recoverable operation failed', error),
       ),
       import('./routes/board-page.js').catch((error) =>
@@ -154,7 +154,7 @@ function warmRouteModules(): Promise<void> {
   }
   if (isSettingsEntryPath(pathname)) {
     return Promise.all([
-      import('./chief/chief-root.js').catch((error) =>
+      import('./coordinator/chief-root.js').catch((error) =>
         console.debug('cairn: recoverable operation failed', error),
       ),
       import('./settings/settings-page.js').catch((error) =>

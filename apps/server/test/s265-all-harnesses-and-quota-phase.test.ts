@@ -13,16 +13,16 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import {
+  providerQuotaCooldownUntil,
+  resolveWorkerRouteCandidates,
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { getModelSources } from '../src/services/providers/providers.js';
+import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
   workerToolsRefusal,
-} from '../src/services/dispatch-eligibility.js';
-import {
-  providerQuotaCooldownUntil,
-  resolveWorkerRouteCandidates,
-} from '../src/services/oar-worker-dispatch.js';
-import { todoPhaseForWorkerSessionStatus } from '../src/services/oar-worker-todo-sync.js';
-import { getModelSources } from '../src/services/providers.js';
+} from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->TodoPhase', () => {

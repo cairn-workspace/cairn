@@ -1,9 +1,9 @@
 import type { ProjectColor, ProjectIcon } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useCallback, useMemo } from 'react';
 import { useLocation } from 'react-router';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 
 export interface ProjectMark {
   tone: number;

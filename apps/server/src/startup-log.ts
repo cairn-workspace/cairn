@@ -1,5 +1,5 @@
 import { BRAND } from '@cairn/shared';
-import { runnerInstallCommand } from './services/install-runner-script.js';
+import { runnerInstallCommand } from './services/machines/install-runner-script.js';
 
 function isWildcardHost(host: string): boolean {
   return host === '0.0.0.0' || host === '::' || host === '::0';

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'vitest';
-import { createProvider } from '../src/services/providers.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

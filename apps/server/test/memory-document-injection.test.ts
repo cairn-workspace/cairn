@@ -7,8 +7,8 @@ import {
   injectMemories,
   injectMemoryDocuments,
   listStoredMemoryEntries,
-} from '../src/services/memory.js';
-import { projectTurnContextTraced } from '../src/services/project-instructions.js';
+} from '../src/services/memory/memory.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

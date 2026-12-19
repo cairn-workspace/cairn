@@ -13,7 +13,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 interface GhRoute {

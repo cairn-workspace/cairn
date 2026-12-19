@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const APP_CSS = readFileSync(resolve(import.meta.dirname, '../src/styles/app.css'), 'utf8');
 const QUESTION_CARD = readFileSync(
-  resolve(import.meta.dirname, '../src/chief/question-card.tsx'),
+  resolve(import.meta.dirname, '../src/coordinator/question-card.tsx'),
   'utf8',
 );
 

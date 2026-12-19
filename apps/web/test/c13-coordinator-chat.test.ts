@@ -8,9 +8,9 @@ import { describe, expect, test } from 'vitest';
 import { AttachmentError } from '../src/api/attachments.js';
 import { ApiError } from '../src/api/client.js';
 import { type MessageRow, mapChief, mapChiefStream } from '../src/api/mappers.js';
-import type { OutboxEntry } from '../src/chief/outbox.js';
-import { failedOutboxForChannel } from '../src/chief/outbox.js';
-import { chiefActionErrorCopy } from '../src/chief/use-chief-surface.js';
+import type { OutboxEntry } from '../src/coordinator/outbox.js';
+import { failedOutboxForChannel } from '../src/coordinator/outbox.js';
+import { chiefActionErrorCopy } from '../src/coordinator/use-chief-surface.js';
 import { attachmentFailureTitle } from '../src/overlay/attachment-paste.js';
 
 const NOW = 1_758_000_000_000;

@@ -10,9 +10,9 @@ const readWeb = (rel: string) => readFileSync(join(WEB_ROOT, rel), 'utf8');
 
 describe('UI v2 pill glide and shimmer fixes regressions', () => {
   test('Bug 2: composer-status-pill clips to pill radius and animates left/right together instead of transform+width split', () => {
-    const composer = readWeb('src/chief/composer-surface.tsx');
-    const hook = readWeb('src/chief/use-pill-hover-glide.ts');
-    const meter = readWeb('src/chief/context-meter-ring.tsx');
+    const composer = readWeb('src/coordinator/composer-surface.tsx');
+    const hook = readWeb('src/coordinator/use-pill-hover-glide.ts');
+    const meter = readWeb('src/coordinator/context-meter-ring.tsx');
     const appCss = readWeb('src/styles/app.css');
 
     expect(composer).toContain('overflow-hidden rounded-full p-0.5');

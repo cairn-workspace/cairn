@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { chiefMessage, machine as machineTable, notification, project } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { buildWorkerHelperInstructions } from '../src/services/hierarchical-workers.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/worker-hand-back.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
 
-vi.mock('../src/services/oar-control-plane-hooks.js', async (importOriginal) => {
+vi.mock('../src/services/oar/oar-control-plane-hooks.js', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('../src/services/oar-control-plane-hooks.js')>();
+    await importOriginal<typeof import('../src/services/oar/oar-control-plane-hooks.js')>();
   return {
     ...actual,
     forwardOarQuestion: (...args: Parameters<typeof actual.forwardOarQuestion>) => {

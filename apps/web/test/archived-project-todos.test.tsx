@@ -8,7 +8,7 @@ import { TaskRowMenu } from '../src/board/task-row-menu.js';
 import { TasksPanel } from '../src/board/tasks-panel.js';
 import { tasksForArchivedProject } from '../src/board/tasks-sections.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { todo } from './helpers.js';
 

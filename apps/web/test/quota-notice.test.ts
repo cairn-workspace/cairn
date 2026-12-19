@@ -17,7 +17,7 @@ import {
   visibleQuotaInfos,
 } from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, todoRetryPhrase } from '../src/board/retry-copy.js';
-import type { ModelOption, TodoRecord } from '../src/fixtures/records.js';
+import type { ModelOption, TodoRecord } from '../src/types/records.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';

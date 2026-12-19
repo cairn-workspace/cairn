@@ -1,7 +1,7 @@
 import { PHASE_VALUES } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { canMarkDone } from '../src/board/use-mark-done.js';
-import { probeTodo } from '../src/fixtures/core.js';
+import { probeTodo } from '@fixtures/core.js';
 
 const OPEN = ['todo', 'queued', 'planning', 'confirm', 'building', 'needs_input', 'waiting_merge'];
 

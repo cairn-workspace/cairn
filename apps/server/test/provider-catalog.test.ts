@@ -1,6 +1,10 @@
 import { type Api, type Model, normalizeContext, type Provider } from '@earendil-works/pi-ai';
 import { describe, expect, test, vi } from 'vitest';
-import { CODEX_API, CODEX_BASE_URL, CODEX_PROVIDER_ID } from '../src/coordinator/codex-login.js';
+import {
+  CODEX_API,
+  CODEX_BASE_URL,
+  CODEX_PROVIDER_ID,
+} from '../src/services/coordinator/codex-login.js';
 import {
   builtinModelIds,
   catalogContextWindow,
@@ -12,7 +16,7 @@ import {
   resolvePiModelDefinition,
   stepModelContextWindow,
   stepProvider,
-} from '../src/services/provider-catalog.js';
+} from '../src/services/providers/provider-catalog.js';
 
 function chatModels(provider: Provider | null): Model<Api>[] {
   return (provider?.getAllModels?.() ?? []).filter((m): m is Model<Api> => 'reasoning' in m);

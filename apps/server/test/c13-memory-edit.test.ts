@@ -1,13 +1,13 @@
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory, memoryEdit, project } from '../src/db/schema.js';
-import { memoryDocumentVersion } from '../src/services/memory.js';
-import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
+import { memoryDocumentVersion } from '../src/services/memory/memory.js';
+import { executeMemoryDocumentTool } from '../src/services/memory/memory-documents.js';
 import {
   executeMemoryEditTool,
   stopMemoryEdit,
   submitMemoryEdit,
-} from '../src/services/memory-edit.js';
+} from '../src/services/memory/memory-edit.js';
 import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();

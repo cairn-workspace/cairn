@@ -6,15 +6,15 @@ import { imageSize } from 'image-size';
 import { describe, expect, it } from 'vitest';
 import { attachment, chief, chiefMessage, chiefThread, project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { ensurePhoton } from '../src/services/conversations/image-preview.js';
 import {
   COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES,
   COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE,
   COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES,
   ownerReferencedAttachmentIdsInThread,
-} from '../src/services/coordinator-attachment-tool.js';
-import { ensurePhoton } from '../src/services/image-preview.js';
+} from '../src/services/coordinator/coordinator-attachment-tool.js';
 import { bootServer, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

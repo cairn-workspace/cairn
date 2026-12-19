@@ -16,7 +16,6 @@ import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
@@ -32,41 +31,42 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createOarStreamRoutes } from '../src/routes-oar-streams.js';
+import { createOarStreamRoutes } from '../src/routes/oar-streams.js';
 import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
-import { latestAutomationRun } from '../src/services/automation-pipeline.js';
-import {
-  enqueueChiefStep,
-  extractText,
-  scheduleChiefThreadTurn,
-  sendChiefMessage,
-  sendChiefMessageFromComposer,
-} from '../src/services/chief.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
-} from '../src/services/oar-coordinator-mcp.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/oar-coordinator-runtime.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
 import {
   OarCoordinatorSupervisor,
   runNoToolsOarTurn,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner } from '../src/services/oar-worker-dispatch.js';
-import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { createSchedule } from '../src/services/schedules.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import {
+  enqueueChiefStep,
+  extractText,
+  scheduleChiefThreadTurn,
+  sendChiefMessage,
+  sendChiefMessageFromComposer,
+} from '../src/services/coordinator/service.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
+import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createSchedule } from '../src/services/schedules/schedules.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
@@ -1401,7 +1401,7 @@ describe('OAR Coordinator Supervisor', () => {
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
 
-    const { executeMemoryWriteTool } = await import('../src/services/memory-tools-vnext.js');
+    const { executeMemoryWriteTool } = await import('../src/services/memory/memory-tools-vnext.js');
     await executeMemoryWriteTool(
       { dataDir: s.dataDir, db: s.db, teamId: s.team.id },
       {

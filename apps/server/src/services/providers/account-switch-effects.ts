@@ -1,0 +1,164 @@
+import {
+  ACCOUNT_SWITCHED_KIND,
+  type AccountVendor,
+  accountSwitchedContentSchema,
+  DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
+  everyQuotaGroupHeld,
+  type MachineAccountEntry,
+  type MachineCapabilities,
+  type MachineStreamEvent,
+  type QuotaGroup,
+  quotaGroupOfModel,
+  type UserRecord,
+} from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { chiefMessage, machine, team } from '../../db/schema.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
+
+type MachineRow = typeof machine.$inferSelect;
+
+export interface AccountSwitchHost {
+  readonly db: Db;
+  readonly hub: TeamStreamHub;
+  readonly machineHub: { sendToMachine(machineId: string, ev: MachineStreamEvent): boolean };
+}
+
+export function isTeamAutomaticAccountSwitchingEnabled(
+  ctx: Pick<AccountSwitchHost, 'db'>,
+  teamId: string,
+): boolean {
+  const row = ctx.db
+    .select({ enabled: team.automaticAccountSwitching })
+    .from(team)
+    .where(eq(team.id, teamId))
+    .get();
+  return row?.enabled === true;
+}
+
+function heldAccount(
+  acc: MachineAccountEntry,
+  quotaGroup: QuotaGroup | null,
+  limitedUntil: number,
+  cooldownUntil: number,
+  now: number,
+): MachineAccountEntry {
+  const held: MachineAccountEntry =
+    quotaGroup === null
+      ? { ...acc, limitedUntil, cooldownUntil }
+      : {
+          ...acc,
+          groupHolds: { ...acc.groupHolds, [quotaGroup]: { limitedUntil, cooldownUntil } },
+        };
+  return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
+}
+
+export function retireRunnerAccountOnQuota(
+  ctx: AccountSwitchHost,
+  input: {
+    machineRow: MachineRow;
+    caps: MachineCapabilities | null | undefined;
+    vendor: AccountVendor;
+    fromAccountId: string;
+    nextAccount: MachineAccountEntry | null;
+    model: string | undefined;
+    resetsAt: number | null;
+    now: number;
+  },
+): boolean {
+  const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
+  const quotaGroup = quotaGroupOfModel(vendor, input.model);
+  const hasExplicitReset = resetsAt !== null && resetsAt > now;
+  const limitedUntil = hasExplicitReset ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
+  const cooldownUntil =
+    nextAccount !== null ? now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS : limitedUntil;
+  if (fromAccountId !== '') {
+    ctx.machineHub.sendToMachine(machineRow.id, {
+      type: 'machine.account.patch',
+      vendor,
+      accountId: fromAccountId,
+      limitedUntil,
+      cooldownUntil,
+      ...(quotaGroup !== null ? { quotaGroup } : {}),
+    });
+  }
+  if (nextAccount !== null) {
+    const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
+      type: 'machine.account.set_active',
+      vendor,
+      accountId: nextAccount.id,
+    });
+    if (!setSent) return false;
+  }
+
+  const existingVendor = caps?.accounts?.[vendor];
+  if (caps !== undefined && caps !== null && existingVendor !== undefined) {
+    const updatedCaps: MachineCapabilities = {
+      ...caps,
+      accounts: {
+        ...caps.accounts,
+        [vendor]: {
+          ...existingVendor,
+          activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
+          accounts: existingVendor.accounts.map((acc) =>
+            acc.id === fromAccountId
+              ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
+              : acc,
+          ),
+        },
+      },
+    };
+    ctx.db
+      .update(machine)
+      .set({ capabilities: updatedCaps })
+      .where(eq(machine.id, machineRow.id))
+      .run();
+    ctx.hub.publish(machineRow.teamId, () => ({
+      type: 'machine_presence',
+      machineId: machineRow.id,
+      online: machineRow.online,
+      facets: ['accounts'] satisfies MachinePresenceFacet[],
+    }));
+  }
+  return true;
+}
+
+export function writeCoordinatorAccountSwitchedNotice(
+  ctx: Pick<AccountSwitchHost, 'db' | 'hub'> & { user: UserRecord },
+  input: {
+    teamId: string;
+    machineId: string;
+    machineName: string;
+    vendor: AccountVendor;
+    fromLabel: string;
+    toLabel: string;
+    automatic: boolean;
+    moved: number;
+  },
+): void {
+  const content = accountSwitchedContentSchema.parse({
+    kind: ACCOUNT_SWITCHED_KIND,
+    machineId: input.machineId,
+    machineName: input.machineName,
+    vendor: input.vendor,
+    fromLabel: input.fromLabel,
+    toLabel: input.toLabel,
+    automatic: input.automatic,
+    moved: input.moved,
+  });
+  const chief = ensureChief({ db: ctx.db, user: ctx.user, hub: ctx.hub }, input.teamId);
+  const thread = coordinatorThreadRow({ db: ctx.db, user: ctx.user, hub: ctx.hub }, chief);
+  ctx.db
+    .insert(chiefMessage)
+    .values({
+      id: `account-switched-${newRecordId()}`,
+      threadId: thread.id,
+      role: 'system',
+      content: JSON.stringify(content),
+      createdAt: nowMs(),
+    })
+    .run();
+  ctx.hub.publish(input.teamId, () => ({ type: 'chief.updated' }));
+}

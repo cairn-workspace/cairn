@@ -11,6 +11,7 @@ import type {
   TopModel,
   TopModelsEnvelope,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -30,14 +31,13 @@ import { InfoTip } from '../components/info-tip.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
 import { QueryBoundary } from '../components/query-state.js';
-import { currentOption, ModelPicker, type RuleModel } from '../components/settings/model-picker.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import type { ModelOption } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { currentOption, ModelPicker, type RuleModel } from '../settings/model-picker.js';
+import type { ModelOption } from '../types/records.js';
 import {
   FrequentModelsCard,
   type FrequentModelsChangeMeta,

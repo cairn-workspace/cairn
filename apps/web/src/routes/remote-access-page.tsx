@@ -6,6 +6,7 @@ import {
   pairingLink,
   type RemoteRoute,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { Smartphone } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import { useRef, useState } from 'react';
@@ -39,7 +40,6 @@ import {
 } from '../components/ui/select.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { loadClerkScript } from '../lib/clerk-loader.js';

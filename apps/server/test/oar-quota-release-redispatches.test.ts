@@ -9,9 +9,9 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
-import { createSecret } from '../src/services/secrets.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s31-quota-release';

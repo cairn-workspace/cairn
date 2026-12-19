@@ -118,17 +118,17 @@ Cairn meets the owner where they already are: web/desktop UI, IM, schedules and 
 
 ## Inbound channels
 
-IM/webhook routes live in `apps/server/src/routes-im.ts`, `apps/server/src/routes-schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
+IM/webhook routes live in `apps/server/src/routes/im.ts`, `apps/server/src/routes/schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
 
 ## Presence-aware outbound routing
 
-`apps/server/src/services/notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
+`apps/server/src/services/notifications/notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
 
 Routing should prefer the active desktop/web surface when the owner is present and use IM/push when away. Duplicate notifications are a product bug; if retries are needed, make them idempotent.
 
 ## Worker questions and approvals
 
-`apps/server/src/services/worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
+`apps/server/src/services/oar/worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
 
 A worker session holds one open question card and one open approval card. When the session asks again while its card is open (the model retrying a host-tool call cut off by a server restart, or re-asking after the card parked), `forwardOarQuestion` / `forwardOarApproval` re-open that card with the latest wording at the new ask time; host-tool request ids are minted per call and are not the card's identity. `test/oar-host-tool-routes.test.ts` locks this.
 

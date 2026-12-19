@@ -8,8 +8,8 @@ import {
   markModelDead,
   refreshAllRelayCatalogs,
   refreshRelayCatalog,
-} from '../src/services/model-liveness.js';
-import { updateProvider } from '../src/services/providers.js';
+} from '../src/services/providers/model-liveness.js';
+import { updateProvider } from '../src/services/providers/providers.js';
 import { bootServer, req } from './helpers.js';
 
 let server: Server;

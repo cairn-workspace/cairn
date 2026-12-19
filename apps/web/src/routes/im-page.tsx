@@ -4,6 +4,7 @@ import type {
   ImPlatform,
   ImWechatLoginStart,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { Ellipsis, Hash, MessageCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -14,7 +15,6 @@ import {
   useImWechatLoginPoll,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { imPlatformLabel } from '../chief/im-channel.js';
 import { FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
@@ -27,8 +27,8 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { toastError } from '../components/ui/toaster.js';
+import { imPlatformLabel } from '../coordinator/im-channel.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SLACK_APP_CREATE_URL } from '../lib/slack-app-manifest.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';

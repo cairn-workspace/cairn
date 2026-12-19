@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { injectMemoryDocuments } from '../src/services/memory.js';
-import { appendMemoryIndex, executeMemoryDocumentTool } from '../src/services/memory-documents.js';
+import { injectMemoryDocuments } from '../src/services/memory/memory.js';
+import {
+  appendMemoryIndex,
+  executeMemoryDocumentTool,
+} from '../src/services/memory/memory-documents.js';
 import {
   AGENT_ID,
   executeWorkerMemoryTool,

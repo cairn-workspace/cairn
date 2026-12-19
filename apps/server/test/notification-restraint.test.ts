@@ -1,13 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { notification, session, todo } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { listNeedsYou } from '../src/services/needs-you.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import {
   clearDismissibleNotifications,
   isNotificationLockedFromClear,
-} from '../src/services/notifications.js';
-import { DEFAULT_MOBILE_PUSH_MODE, shouldDeliverMobilePush } from '../src/services/push.js';
+} from '../src/services/notifications/notifications.js';
+import {
+  DEFAULT_MOBILE_PUSH_MODE,
+  shouldDeliverMobilePush,
+} from '../src/services/notifications/push.js';
+import { listNeedsYou } from '../src/services/tasks/needs-you.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

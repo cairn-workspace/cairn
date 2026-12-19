@@ -8,10 +8,10 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { roundStart } from '../src/services/build-rows.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { taskModel } from '../src/services/conversation-model.js';
-import { newestMessagePage } from '../src/services/message-page.js';
+import { taskModel } from '../src/services/conversations/conversation-model.js';
+import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { roundStart } from '../src/services/tasks/build-rows.js';
 import { bootServer, insertMachine, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

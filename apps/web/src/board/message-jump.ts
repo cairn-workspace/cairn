@@ -1,4 +1,4 @@
-import type { ChiefStreamItem } from '../fixtures/records.js';
+import type { ChiefStreamItem } from '../types/records.js';
 import { PANE_PARAM } from './work-panel.js';
 
 export const MESSAGE_PARAM = 'msg';

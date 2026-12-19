@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
-import { LogoLoaderTuner } from '../src/design/logo-loader-tuner.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import { LogoLoaderTuner } from '../design/gallery/logo-loader-tuner.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 

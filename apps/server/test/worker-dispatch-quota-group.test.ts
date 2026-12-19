@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

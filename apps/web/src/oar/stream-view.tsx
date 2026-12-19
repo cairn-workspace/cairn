@@ -17,11 +17,6 @@ import {
   MediaGalleryScope,
   MediaItemScope,
 } from '../board/artifact/media-gallery.js';
-import { ApprovalCard, ApprovalHistoryLine } from '../chief/approval-card.js';
-import { approvalCardOf, approvalChoiceLabel } from '../chief/approval-card-model.js';
-import { QuestionReceipt } from '../chief/question-answered-line.js';
-import { QuestionCard } from '../chief/question-card.js';
-import type { ChiefQuestionItem } from '../chief/question-item.js';
 import { ThinkingRow } from '../components/chat/agent-rows.js';
 import { BARE_MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
@@ -37,6 +32,11 @@ import {
   TraceLine,
   TraceTitle,
 } from '../components/ui/trace.js';
+import { ApprovalCard, ApprovalHistoryLine } from '../coordinator/approval-card.js';
+import { approvalCardOf, approvalChoiceLabel } from '../coordinator/approval-card-model.js';
+import { QuestionReceipt } from '../coordinator/question-answered-line.js';
+import { QuestionCard } from '../coordinator/question-card.js';
+import type { ChiefQuestionItem } from '../coordinator/question-item.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { resolveLatestInlineHtml } from '../detail/inline-html-policy.js';
 import { useI18n } from '../i18n/provider.js';

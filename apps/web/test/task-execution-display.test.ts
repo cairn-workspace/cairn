@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { todoGlanceOf } from '../src/chief/chief-task-refs.js';
-import { harnessDisplayLabel, taskExecutionDisplay } from '../src/chief/task-execution-display.js';
+import { todoGlanceOf } from '../src/coordinator/chief-task-refs.js';
+import { harnessDisplayLabel, taskExecutionDisplay } from '../src/coordinator/task-execution-display.js';
 
 describe('taskExecutionDisplay', () => {
   test('formats distinct model and harness cleanly', () => {

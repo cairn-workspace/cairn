@@ -8,14 +8,15 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { closeTaskCardsForSession } from '../src/services/chief-question-store.js';
+import { closeTaskCardsForSession } from '../src/services/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const answerInFlight: { hold: Promise<void> | null } = { hold: null };
 
-vi.mock('../src/services/oar-worker-dispatch.js', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/services/oar-worker-dispatch.js')>();
+vi.mock('../src/services/oar/oar-worker-dispatch.js', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('../src/services/oar/oar-worker-dispatch.js')>();
   return {
     ...original,
     deliverParkedQuestionOutcome: async (

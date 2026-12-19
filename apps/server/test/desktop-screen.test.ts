@@ -6,8 +6,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import WebSocket from 'ws';
 import { computer, machine } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { markPresence } from '../src/services/machines.js';
+import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'desktop-screen-machine-token';

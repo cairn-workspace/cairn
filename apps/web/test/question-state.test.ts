@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { questionState } from '../src/chief/question-state.js';
+import { questionState } from '../src/coordinator/question-state.js';
 
 const IDS = ['q1', 'q2', 'q3'];
 

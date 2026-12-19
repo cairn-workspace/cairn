@@ -1,4 +1,5 @@
 import { IN_PROGRESS_PHASES, type TodoExecution } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import {
@@ -13,7 +14,6 @@ import {
 import { useLocation } from 'react-router';
 import { useApiMutations, useChief, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber } from '../components/growth.js';
 import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
@@ -25,9 +25,9 @@ import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import { todoGlanceOf } from '../coordinator/chief-task-refs.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { TaskHoverCardData } from '../detail/task-hover-card.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { toastArchived } from './archive-toast.js';

@@ -1,6 +1,6 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { getModelRouting } from '../src/services/model-routing.js';
+import { getModelRouting } from '../src/services/providers/model-routing.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('model routing follows the runner', () => {

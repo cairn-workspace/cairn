@@ -2,8 +2,12 @@ import { hostname } from 'node:os';
 import { modelSourcesEnvelopeSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { describe, expect, test, vi } from 'vitest';
-import { builtinModelIds } from '../src/services/provider-catalog.js';
-import { createProvider, getModelSources, type ProviderBody } from '../src/services/providers.js';
+import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
+import {
+  createProvider,
+  getModelSources,
+  type ProviderBody,
+} from '../src/services/providers/providers.js';
 import {
   bootServer,
   insertAntigravitySubscription,

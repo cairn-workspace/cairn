@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { originChiefQuestions } from '../src/chief/question-origin.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import { originChiefQuestions } from '../src/coordinator/question-origin.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 
 const origin = { teamId: 't1', conversationId: 'c1', title: 'Chat' };
 

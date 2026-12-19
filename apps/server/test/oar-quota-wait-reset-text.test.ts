@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

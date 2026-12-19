@@ -17,19 +17,19 @@ import {
 import { ModelIdentity } from '../components/model-identity.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { SegmentedRadio } from '../components/segmented.js';
-import { ModelPicker } from '../components/settings/model-picker.js';
 import { SettingsCard } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
 import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { LOCALE_NAMES, LOCALES } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import type { AddProviderView } from '../resources/add-provider-flow.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
+import { ModelPicker } from '../settings/model-picker.js';
+import type { ModelOption } from '../types/records.js';
 import {
   canSelectSetupStep,
   hasAddedModelSource,

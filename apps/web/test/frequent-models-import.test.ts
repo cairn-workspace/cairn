@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
-import type { ModelOption } from '../src/fixtures/records.js';
+import type { ModelOption } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   addableModelOptions,

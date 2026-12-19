@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { turnErrorCopy } from '../src/api/mappers.js';
-import { failureCardNotice, turnErrorDetail } from '../src/chief/turn-failure.js';
+import { failureCardNotice, turnErrorDetail } from '../src/coordinator/turn-failure.js';
 import { EN } from '../src/i18n/en.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 

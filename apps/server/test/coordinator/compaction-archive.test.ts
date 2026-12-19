@@ -3,13 +3,13 @@ import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefMessage, todo } from '../../src/db/schema.js';
 import { HttpError } from '../../src/lib/errors.js';
-import { readHistory, searchHistory } from '../../src/services/chief-history.js';
 import {
   compactionMarkerOf,
   recordCompactionMarker,
   saveCompactionSummary,
-} from '../../src/services/compaction-state.js';
-import { readCompactionSummary } from '../../src/services/compaction-summary.js';
+} from '../../src/services/conversations/compaction-state.js';
+import { readCompactionSummary } from '../../src/services/conversations/compaction-summary.js';
+import { readHistory, searchHistory } from '../../src/services/coordinator/coordinator-history.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();
@@ -355,7 +355,7 @@ test('historical markers without cached summary generate on demand once and reus
       tasks: [{ todoId, title: '排查并优化发消息后响应等待时间过长的问题', note: '正在定位阻塞' }],
       pending: ['确认等待上限预期'],
       narrative: [{ label: '排查启动', text: '已派发专项排查任务。' }],
-      clues: ['热路径位于 `apps/server/src/services/oar-coordinator-supervisor.ts`'],
+      clues: ['热路径位于 `apps/server/src/services/coordinator/oar-coordinator-supervisor.ts`'],
     });
   };
 

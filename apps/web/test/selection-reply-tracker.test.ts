@@ -5,7 +5,7 @@ import {
   createSelectionTracker,
   SETTLE_MS,
   visibleConversationBounds,
-} from '../src/chief/selection-reply-model.js';
+} from '../src/coordinator/selection-reply-model.js';
 
 function harness() {
   const quote = { text: 'quoted passage' };

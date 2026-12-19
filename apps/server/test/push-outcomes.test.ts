@@ -11,15 +11,18 @@ import {
   pushDigestItem,
   pushSubscription,
 } from '../src/db/schema.js';
-import { drainEffects, effectRegistry } from '../src/services/external-effects.js';
+import { drainEffects, effectRegistry } from '../src/services/actions/external-effects.js';
 import {
   pushToUserSafely,
   queuePushDigest,
   sendPushToUser,
   sweepPushDigest,
-} from '../src/services/push.js';
-import { sendMustReachAlert, sweepPendingPushAlerts } from '../src/services/push-alerts.js';
-import { createScheduler } from '../src/services/scheduler.js';
+} from '../src/services/notifications/push.js';
+import {
+  sendMustReachAlert,
+  sweepPendingPushAlerts,
+} from '../src/services/notifications/push-alerts.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, req } from './helpers.js';
 
 const message = { title: 'test: batch paused', body: 'Paused', href: '/app', tag: 'test' };

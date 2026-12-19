@@ -19,8 +19,8 @@ import {
   executeAction,
   oarMeteredDispatchAction,
   undoJournalEntry,
-} from '../src/services/action-registry.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
+} from '../src/services/actions/action-registry.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

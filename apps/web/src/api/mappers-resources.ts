@@ -14,7 +14,7 @@ import type {
   McpRow,
   ModelOption,
   SkillRow,
-} from '../fixtures/records.js';
+} from '../types/records.js';
 import type { MachineProvider } from './claude-accounts.js';
 import type { MachineView } from './machine-view.js';
 

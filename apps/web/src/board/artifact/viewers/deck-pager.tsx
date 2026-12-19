@@ -4,7 +4,7 @@ import { IconTooltip } from '../../../components/icon-tooltip.js';
 import { Button } from '../../../components/ui/button.js';
 import { toastError } from '../../../components/ui/toaster.js';
 import { useI18n } from '../../../i18n/provider.js';
-import { FRAME_SANDBOX, handlePreviewOpenLinkMessage } from '../../design/srcdoc.js';
+import { FRAME_SANDBOX, handlePreviewOpenLinkMessage } from '../srcdoc.js';
 
 export interface HtmlDeckController {
   readonly slide: number;

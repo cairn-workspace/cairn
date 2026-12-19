@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { MachineIdentityContext } from '../src/components/machine-identity-context.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';

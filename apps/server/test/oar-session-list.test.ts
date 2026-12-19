@@ -7,8 +7,8 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-session-list';

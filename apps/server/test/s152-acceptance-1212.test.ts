@@ -5,7 +5,6 @@ import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   browserSession,
@@ -21,10 +20,11 @@ import {
 import { runGit } from '../src/lib/git.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
-import * as ownership from '../src/services/owner.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { resolveCoordinatorReplyFileSource } from '../src/services/coordinator/index.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import * as ownership from '../src/services/system/owner.js';
 import { bootServer, insertMachine, redeemTestPairing } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s152-acceptance-1212';

@@ -15,7 +15,7 @@ import { browserProviders, staleRowState } from '../src/components/model-browser
 import { ModelIdentity, SourceMark } from '../src/components/model-identity.js';
 import { modelGroupName, vendorOfOption } from '../src/components/model-select-core.js';
 import type { AccountHost } from '../src/api/runner-accounts.js';
-import type { MachineRow } from '../src/fixtures/records.js';
+import type { MachineRow } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { translate } from '../src/i18n/translate.js';
 import { listedKeyOf, listedProviders, vendorListing } from '../src/resources/listed-providers.js';

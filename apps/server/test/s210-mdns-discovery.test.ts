@@ -14,7 +14,7 @@ import {
   parseDiscoveredLanHost,
   probeLanHostReachable,
   startMdnsAdvertiser,
-} from '../src/services/mdns.js';
+} from '../src/services/machines/mdns.js';
 
 describe('server mDNS LAN discovery (s210)', () => {
   it('builds minimal public-only TXT metadata and strips tokens, secrets, and teamId', () => {

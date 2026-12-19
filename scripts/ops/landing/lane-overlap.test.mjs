@@ -7,20 +7,20 @@ test('preflight names another lane that changes the same files and is not on mai
   const fresh = '2026-11-30T10:00:00Z';
   const found = overlaps({
     now,
-    ownFiles: ['apps/server/src/services/chief.ts', 'docs/a.md'],
+    ownFiles: ['apps/server/src/services/coordinator/service.ts', 'docs/a.md'],
     landedSubjects: new Set(['feat(x): already landed']),
     heads: [
       {
         ref: 'refs/heads/preflight/m-1/coordinator-direct-edit',
         sha: 'f5e74280f0000000000000000000000000000000',
-        files: ['apps/server/src/services/chief.ts', 'apps/web/src/x.tsx'],
+        files: ['apps/server/src/services/coordinator/service.ts', 'apps/web/src/x.tsx'],
         subjects: ['feat(coordinator): edit small changes directly'],
         date: fresh,
       },
       {
         ref: 'refs/heads/preflight/m-1/landed-lane',
         sha: 'aaaaaaaaa0000000000000000000000000000000',
-        files: ['apps/server/src/services/chief.ts'],
+        files: ['apps/server/src/services/coordinator/service.ts'],
         subjects: ['feat(x): already landed'],
         date: fresh,
       },
@@ -44,7 +44,7 @@ test('preflight names another lane that changes the same files and is not on mai
     {
       ref: 'refs/heads/preflight/m-1/coordinator-direct-edit',
       sha: 'f5e74280f0000000000000000000000000000000',
-      files: ['apps/server/src/services/chief.ts'],
+      files: ['apps/server/src/services/coordinator/service.ts'],
     },
   ]);
   assert.match(

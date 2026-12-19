@@ -1,4 +1,5 @@
 import { canMoveTodoProject } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { FolderInput } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useApiMutations, useProjects } from '../api/hooks.js';
@@ -11,9 +12,8 @@ import {
 import { DropdownMenuRadioGroup, DropdownMenuSub } from '../components/ui/dropdown-menu.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import type { TodoRecord } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TodoRecord } from '../types/records.js';
 import { splitProjectsByArchive } from './project-archive.js';
 
 interface MoveTarget {

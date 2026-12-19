@@ -1,13 +1,16 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chiefMessage, chief as chiefTable, chiefThread, team } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator-history-search.js';
+import { searchCoordinatorHistory } from '../src/services/coordinator/coordinator-history-search.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

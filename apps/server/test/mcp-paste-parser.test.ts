@@ -9,8 +9,8 @@ import {
   PasteParseError,
   parseMcpPaste,
   tokenizeShellCommand,
-} from '../src/services/mcp-paste-parser.js';
-import { probeMcpPasteTarget } from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-paste-parser.js';
+import { probeMcpPasteTarget } from '../src/services/integrations/mcp-servers.js';
 import { bootServer } from './helpers.js';
 
 function scriptFile(source: string): { path: string; dispose: () => void } {

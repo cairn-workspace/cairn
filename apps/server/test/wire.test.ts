@@ -11,7 +11,7 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
+import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [

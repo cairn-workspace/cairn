@@ -36,26 +36,29 @@ import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createStreamTicketBook } from '../src/services/browser-session.js';
-import type { BuildDeps } from '../src/services/builds.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
-import type { MachineDeps } from '../src/services/machine-deps.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { manualShellsOf } from '../src/services/manual-shell-gateway.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
-import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
-import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
-import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
-import { createProvider } from '../src/services/providers.js';
-import type { VapidKeys } from '../src/services/push.js';
-import { acceptRunnerAccountChange } from '../src/services/runner-account-changes.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  type CapturePage,
+  createPageThumbnails,
+} from '../src/services/conversations/page-thumbnails.js';
+import { createPreviewTokenBook } from '../src/services/conversations/preview-tokens.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
+import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
+import type { MachineDeps } from '../src/services/machines/machine-deps.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';
+import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
   type PiProviderAuthFactory,
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/server-host-accounts.js';
-import { writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/machines/server-host-accounts.js';
+import type { VapidKeys } from '../src/services/notifications/push.js';
+import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
+import { createProvider } from '../src/services/providers/providers.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import type { BuildDeps } from '../src/services/tasks/builds.js';
 import { rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 

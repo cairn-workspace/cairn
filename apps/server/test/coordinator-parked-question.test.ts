@@ -1,21 +1,21 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { proposeAction } from '../src/services/action-proposals.js';
+import { proposeAction } from '../src/services/actions/action-proposals.js';
+import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   ASK_PARKED_REASON,
   cancelPendingQuestions,
   closeQuestionsOwnerWrotePast,
-} from '../src/services/chief-question-store.js';
+} from '../src/services/coordinator/coordinator-question-store.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
-} from '../src/services/chief-questions.js';
-import { hasEarlierLiveChiefStep } from '../src/services/chief-turns.js';
-import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+} from '../src/services/coordinator/coordinator-questions.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+import { hasEarlierLiveChiefStep } from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 

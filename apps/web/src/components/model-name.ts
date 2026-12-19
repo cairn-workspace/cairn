@@ -1,5 +1,5 @@
 import { formatModelDisplayName, normalizeModelDisplayName, parseModelKey } from '@cairn/shared';
-import type { ModelOption } from '../fixtures/records.js';
+import type { ModelOption } from '../types/records.js';
 
 export interface ModelRef {
   modelId: string;

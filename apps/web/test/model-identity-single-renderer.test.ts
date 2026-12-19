@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import * as identity from '../src/components/model-identity.js';
 import { ModelIdentity } from '../src/components/model-identity.js';
-import type { ModelOption } from '../src/fixtures/records.js';
+import type { ModelOption } from '../src/types/records.js';
 
 const SRC = resolve(import.meta.dirname, '../src');
 

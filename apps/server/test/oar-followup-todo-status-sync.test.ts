@@ -9,10 +9,13 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { forwardOarApproval, forwardOarQuestion } from '../src/services/oar-control-plane-hooks.js';
-import { reopenTodoForFollowup } from '../src/services/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+} from '../src/services/oar/oar-control-plane-hooks.js';
+import { reopenTodoForFollowup } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

@@ -7,14 +7,14 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   cancelPendingWorkerQuestions,
   forwardCardId,
   readWorkerQuestion,
   updateWorkerQuestion,
   writeWorkerQuestion,
-} from '../src/services/worker-question-store.js';
+} from '../src/services/oar/worker-question-store.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

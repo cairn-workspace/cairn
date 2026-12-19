@@ -11,9 +11,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bindTaskWakeToChat, imChatOfTodo } from '../src/services/im/task-origin.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

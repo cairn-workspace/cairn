@@ -9,11 +9,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { orchestrateTodo } from '../src/services/orchestrate.js';
-import { createTodo } from '../src/services/todos.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { orchestrateTodo } from '../src/services/tasks/orchestrate.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

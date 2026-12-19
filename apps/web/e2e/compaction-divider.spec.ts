@@ -57,7 +57,7 @@ const summaryBody = {
       },
     ],
     clues: [
-      '消息列表稳定锚点：`apps/web/src/chief/chief-message-rows.tsx`',
+      '消息列表稳定锚点：`apps/web/src/coordinator/chief-message-rows.tsx`',
       '响应热路径耗时链路：`apps/server/src/services/oar-coordinator-supervisor.ts`',
     ],
     memoryCount: 2,
@@ -95,10 +95,10 @@ const longSummaryBody = {
       },
     ],
     clues: [
-      '消息列表稳定锚点：`apps/web/src/chief/chief-message-rows.tsx`',
+      '消息列表稳定锚点：`apps/web/src/coordinator/chief-message-rows.tsx`',
       '响应热路径耗时链路：`apps/server/src/services/oar-coordinator-supervisor.ts`',
       '摘要提取与缓存：`apps/server/src/services/compaction-summary.ts`',
-      '弹窗结构简报：`apps/web/src/chief/compaction-dialog.tsx`',
+      '弹窗结构简报：`apps/web/src/coordinator/compaction-dialog.tsx`',
     ],
     messageCount: 42,
   },

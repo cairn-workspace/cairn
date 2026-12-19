@@ -19,7 +19,7 @@ import {
   SKILL_PAGE_COPY,
 } from '@cairn/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PROBE_TOOL_CALL_LABEL } from '../src/fixtures/fixtures.js';
+import { PROBE_TOOL_CALL_LABEL } from '@fixtures/fixtures.js';
 import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
 import { literalIndex, scanFile } from './i18n-scan.js';

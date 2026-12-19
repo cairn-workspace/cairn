@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { mcpConnector, skillState, team } from '../src/db/schema.js';
-import { buildLazySkillsIndexBlock } from '../src/services/oar-worker-dispatch.js';
 import {
   buildMachineSyncBundle,
   computeSyncRevision,
   ingestMachineSyncReport,
   type SecretBox,
-} from '../src/services/skills-sync.js';
+} from '../src/services/integrations/skills-sync.js';
+import { buildLazySkillsIndexBlock } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, issueApiKey } from './helpers.js';
 
 const testBox: SecretBox = {

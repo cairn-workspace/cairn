@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ApiError } from '../src/api/client.js';
-import { createOutbox, type Deliver, type OutboxEntry } from '../src/chief/outbox.js';
+import { createOutbox, type Deliver, type OutboxEntry } from '../src/coordinator/outbox.js';
 import { ServerUnreachableError } from '../src/lib/send-errors.js';
 
 function gate() {

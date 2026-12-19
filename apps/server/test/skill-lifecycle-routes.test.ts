@@ -7,8 +7,8 @@ import {
   distillReflexionCandidate,
   gateAndPromoteReflexion,
   pruneReflexionSkills,
-} from '../src/services/skill-lifecycle.js';
-import { updateLocalSkill } from '../src/services/skills.js';
+} from '../src/services/integrations/skill-lifecycle.js';
+import { updateLocalSkill } from '../src/services/integrations/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const DAY = 24 * 60 * 60_000;

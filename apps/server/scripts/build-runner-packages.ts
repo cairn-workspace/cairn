@@ -3,8 +3,8 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND, ENV_VARS } from '@cairn/shared';
-import { buildRunnerPackages } from '../src/services/runner-package-build.js';
-import { RUNNER_PACKAGES_DIR_NAME } from '../src/services/runner-packages.js';
+import { buildRunnerPackages } from '../src/services/machines/runner-package-build.js';
+import { RUNNER_PACKAGES_DIR_NAME } from '../src/services/machines/runner-packages.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);

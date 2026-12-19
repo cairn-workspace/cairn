@@ -6,10 +6,10 @@ import {
   provider as providerTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

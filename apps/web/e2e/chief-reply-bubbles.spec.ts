@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { CHIEF_MACHINE_TABLE_REPLY } from '../src/fixtures/chief.js';
+import { CHIEF_MACHINE_TABLE_REPLY } from '@fixtures/chief.js';
 import { mockLive, sessionRecordsBody, TASK, THREAD } from './chief-home-mock.js';
 import { evidenceShot } from './evidence';
 
@@ -698,7 +698,7 @@ const GAP_CODE_REPLY = ['```sh', 'curl -s http://127.0.0.1:8787/healthz', '```']
 
 const GAP_DIFF_GLANCE = {
   todoId: TASK.id,
-  path: 'apps/web/src/chief/bubble-runs.ts',
+  path: 'apps/web/src/coordinator/bubble-runs.ts',
   lines: [
     { kind: 'context', old: 40, new: 40, text: 'if (meetsAtBlock(prevItem, item)) {' },
     { kind: 'add', new: 41, text: '  if (currRun !== undefined) currRun.blockGap = true;' },

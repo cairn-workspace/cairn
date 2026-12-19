@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { createProductQueryClient } from '../src/api/provider.js';
 import * as madeList from '../src/board/made-list.js';
-import { QuestionCard } from '../src/chief/question-card.js';
-import type { ChiefQuestionItem } from '../src/chief/question-item.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import { QuestionCard } from '../src/coordinator/question-card.js';
+import type { ChiefQuestionItem } from '../src/coordinator/question-item.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function page(children: ReactNode): string {

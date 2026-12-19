@@ -8,7 +8,7 @@ import {
   foldMemoryIndexes,
   MEMORY_VERSION_RETENTION_MS,
   purgeExpiredMemoryVersions,
-} from '../src/services/memory.js';
+} from '../src/services/memory/memory.js';
 
 const TEAM = 'team-1';
 const AGENT = 'agent-1';

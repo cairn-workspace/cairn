@@ -8,7 +8,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 describe('coordinator schedule tool guidance', () => {
   test('automations tool description explicitly maps scheduling and cron requests', () => {
     const mcpSrc = readFileSync(
-      join(ROOT, 'apps/server/src/services/oar-coordinator-mcp.ts'),
+      join(ROOT, 'apps/server/src/services/coordinator/oar-coordinator-mcp.ts'),
       'utf8',
     );
 

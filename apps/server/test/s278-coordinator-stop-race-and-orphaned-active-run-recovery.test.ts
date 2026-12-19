@@ -9,7 +9,6 @@ import {
 import { NOTHING_TO_STOP } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
@@ -19,16 +18,20 @@ import {
   session,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { endDeadChiefTurn, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
-import { setCoordinatorWake } from '../src/services/coordinator-context.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import {
+  endDeadChiefTurn,
+  sweepOverlongChiefTurns,
+} from '../src/services/coordinator/coordinator-turns.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s278-stop-race';

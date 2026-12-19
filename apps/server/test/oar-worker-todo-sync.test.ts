@@ -11,14 +11,14 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
-import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
-import { forwardOarQuestion } from '../src/services/oar-control-plane-hooks.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { readMemoryDocument } from '../src/services/memory/memory-files.js';
+import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { drainOarSessionFollowups } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   gitReceiptHasChanges,
   hasUnmergedRepoChanges,
@@ -28,8 +28,8 @@ import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
-} from '../src/services/oar-worker-todo-sync.js';
-import { ensureResearchProject } from '../src/services/projects.js';
+} from '../src/services/oar/oar-worker-todo-sync.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -697,8 +697,10 @@ ${handBackText}`,
   });
 
   test('steer_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
-    const { buildCoordinatorMcpTools } = await import('../src/services/oar-coordinator-mcp.js');
-    const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+    const { buildCoordinatorMcpTools } = await import(
+      '../src/services/coordinator/oar-coordinator-mcp.js'
+    );
+    const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
     const s = bootServer({ authToken: 'owner-token-worker-steer-proof' });
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
@@ -2175,7 +2177,9 @@ ${handBackText}`,
       .set({ phase: 'building', hasChanges: true })
       .where(eq(todoTable.id, task.id))
       .run();
-    const { settleOarWorkerTodoStopped } = await import('../src/services/oar-worker-todo-sync.js');
+    const { settleOarWorkerTodoStopped } = await import(
+      '../src/services/oar/oar-worker-todo-sync.js'
+    );
     settleOarWorkerTodoStopped(
       { db: s.db, hub: s.hub, user: s.user, machineHub: s.machineHub },
       { id: task.workerSessionId, teamId: s.team.id, kind: 'worker' },

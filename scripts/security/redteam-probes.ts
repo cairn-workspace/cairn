@@ -14,7 +14,7 @@ import {
 import {
   refuseRestrictedTurnTool,
   turnForcesOutboundApproval,
-} from '../../apps/server/src/services/report-turn.js';
+} from '../../apps/server/src/services/coordinator/report-turn.js';
 import { redactSecrets } from '../../packages/shared/src/index.js';
 import { sanitizeWorkerEnvironment } from '../../packages/shared/src/node/shell-env.js';
 

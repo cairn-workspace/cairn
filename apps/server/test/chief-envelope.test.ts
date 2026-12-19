@@ -2,7 +2,7 @@ import { newChiefThreadId } from '@cairn/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { chiefThread, provider } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { ensureChief } from '../src/services/chief-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, req } from './helpers.js';
 
 describe('bootstrap Coordinator thread', () => {

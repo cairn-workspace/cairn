@@ -9,7 +9,7 @@ import {
   parseOpenCodeGoUsage,
   parseOpenRouterKey,
   readProviderUsage,
-} from '../src/services/provider-usage.js';
+} from '../src/services/providers/provider-usage.js';
 
 const NOW = Date.UTC(2026, 10, 29, 4);
 

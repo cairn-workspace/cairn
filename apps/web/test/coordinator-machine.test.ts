@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { coordinatorMachine } from '../src/board/machines-panel.js';
-import type { MachineRow } from '../src/fixtures/records.js';
+import type { MachineRow } from '../src/types/records.js';
 
 const machine = (overrides: Partial<MachineRow> & { id: string; displayName: string }): MachineRow => ({
   registeredName: overrides.displayName,

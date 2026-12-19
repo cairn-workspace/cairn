@@ -22,26 +22,26 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { nowMs } from '../../apps/server/src/lib/ids.js';
 import {
-  connectorToolDefsForTeam,
-  executeConnectorToolCall,
-} from '../../apps/server/src/services/connector-broker.js';
-import * as mcpServers from '../../apps/server/src/services/mcp-servers.js';
-import {
-  checkMcpConnector,
-  createMcpConnector,
-  mcpConnectorDepsOf,
-} from '../../apps/server/src/services/mcp-servers.js';
-import {
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
-} from '../../apps/server/src/services/oar-coordinator-mcp.js';
+} from '../../apps/server/src/services/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../../apps/server/src/services/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
+} from '../../apps/server/src/services/coordinator/oar-coordinator-runtime.js';
+import {
+  connectorToolDefsForTeam,
+  executeConnectorToolCall,
+} from '../../apps/server/src/services/integrations/connector-broker.js';
+import * as mcpServers from '../../apps/server/src/services/integrations/mcp-servers.js';
+import {
+  checkMcpConnector,
+  createMcpConnector,
+  mcpConnectorDepsOf,
+} from '../../apps/server/src/services/integrations/mcp-servers.js';
+import { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
 import { bootServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

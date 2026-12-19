@@ -1,4 +1,4 @@
-import { ComposerSurface } from '../chief/composer-surface.js';
+import { ComposerSurface } from '../coordinator/composer-surface.js';
 import { useI18n } from '../i18n/provider.js';
 
 interface LoadingComposerProps {

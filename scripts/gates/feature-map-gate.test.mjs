@@ -18,7 +18,7 @@ function makeTempRepo() {
     `const PAGE_ROUTES = [{ path: '/app' }, { path: '/app/resources/providers' }, { path: '/tray' }];\n`,
   );
   write(
-    'apps/web/src/chief/sample-panel.tsx',
+    'apps/web/src/coordinator/sample-panel.tsx',
     `export const Panel = () => <div data-testid="chief-panel" />;\n`,
   );
   write(
@@ -26,7 +26,7 @@ function makeTempRepo() {
     `app.get('/api/health', () => {});\napp.post('/api/teams/:teamId/tasks', () => {});\n`,
   );
   write(
-    'apps/server/src/services/oar-coordinator-mcp.ts',
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
     `export const COORDINATOR_CORE_TOOL_NAMES = ['ask_user', 'dispatch_task'];\n`,
   );
   write(

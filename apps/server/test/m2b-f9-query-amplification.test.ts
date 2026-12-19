@@ -14,13 +14,13 @@ import {
   tokenUsage,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { channelUsageSummary } from '../src/services/coordinator-context.js';
-import { newestMessagePage } from '../src/services/message-page.js';
-import { oarStreamStoreOf } from '../src/services/oar-worker-dispatch-context.js';
-import { ownershipOf } from '../src/services/owner.js';
-import { listTasks } from '../src/services/tasks.js';
-import { createTodo } from '../src/services/todos.js';
+import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { ownershipOf } from '../src/services/system/owner.js';
+import { listTasks } from '../src/services/tasks/tasks.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 
 function seedThread(

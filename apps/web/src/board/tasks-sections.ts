@@ -9,13 +9,13 @@ import {
   todoLeftControl,
 } from '@cairn/shared';
 import { toDisplayTodo, todoWaitLabel } from '../api/mappers.js';
+import type { GlyphKind } from '../components/status-glyph.js';
 import {
   inflightOrchestrationFor,
   type OrchestratedThread,
-} from '../chief/orchestration-inflight.js';
-import type { GlyphKind } from '../components/status-glyph.js';
-import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
+} from '../coordinator/orchestration-inflight.js';
 import { isEndPhase, taskStatus } from '../phase.js';
+import type { ChiefContent, TodoRecord } from '../types/records.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
 import { STATUS_WORDS, type StatusWord } from './status-words.js';
 import { mergeConflictPhrase, mergeQueuePhrase, oneLine, threadCopy } from './thread-copy.js';

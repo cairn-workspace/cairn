@@ -9,7 +9,7 @@ import {
   todo,
   tokenUsage,
 } from '../src/db/schema.js';
-import { dailyUsage } from '../src/services/usage-daily.js';
+import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

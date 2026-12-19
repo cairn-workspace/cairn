@@ -1,5 +1,5 @@
 import type { ChiefGetResponse, ChiefThread } from '@cairn/shared';
-import type { ChiefStreamItem } from '../fixtures/records.js';
+import type { ChiefStreamItem } from '../types/records.js';
 
 export function isStartingOwnerTurn(input: {
   running: boolean;

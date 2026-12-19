@@ -11,7 +11,10 @@ import {
   session as sessionTable,
   todo,
 } from '../../apps/server/src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../../apps/server/src/services/chief.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../../apps/server/src/services/coordinator/service.js';
 import { createImService, type ImService } from '../../apps/server/src/services/im/core.js';
 import { setImRuntime } from '../../apps/server/src/services/im/runtime.js';
 import type {

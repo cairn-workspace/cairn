@@ -3,12 +3,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { machine, project, session, team, todo } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { taskMatchesQuery } from '../src/services/coordinator-task-list.js';
+import { taskMatchesQuery } from '../src/services/coordinator/coordinator-task-list.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

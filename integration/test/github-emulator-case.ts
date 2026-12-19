@@ -18,7 +18,7 @@ import {
 import { githubPrFeedback } from '../../apps/server/src/lib/github-feedback.js';
 import type { UserToken } from '../../apps/server/src/lib/github-token.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { upsertGithubConnection } from '../../apps/server/src/services/github-connection.js';
+import { upsertGithubConnection } from '../../apps/server/src/services/integrations/github-connection.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 export async function runGithubEmulatorCase() {

@@ -2,8 +2,11 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { actionJournal, hostedCleanupOutbox, project as projectTable } from '../src/db/schema.js';
-import { repoDirFor } from '../src/services/git.js';
-import { dispatchHostedCleanup, enqueueHostedCleanup } from '../src/services/hosted-cleanup.js';
+import { repoDirFor } from '../src/services/projects/git.js';
+import {
+  dispatchHostedCleanup,
+  enqueueHostedCleanup,
+} from '../src/services/projects/hosted-cleanup.js';
 import { bootServer } from './helpers.js';
 
 function world() {
@@ -129,7 +132,7 @@ describe('hosted cleanup journal', () => {
   });
 
   test('a removal failure stays retrying and writes no cleanup journal', async () => {
-    const git = await import('../src/services/git.js');
+    const git = await import('../src/services/projects/git.js');
     const s = world();
     seedDelete(s, 'project-deleted', 'gone-name');
     const remove = vi.spyOn(git, 'removeHostedRepoDir').mockImplementation(() => {

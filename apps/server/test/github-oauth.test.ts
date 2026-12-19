@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { githubConnection } from '../src/db/schema.js';
-import { openGithubToken } from '../src/services/github-connection.js';
+import { openGithubToken } from '../src/services/integrations/github-connection.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

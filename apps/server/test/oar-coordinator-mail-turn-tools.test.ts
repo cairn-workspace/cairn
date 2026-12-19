@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { actionProposal, chief, chiefThread } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

@@ -14,8 +14,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
-import { OarStreamStore, readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { OarStreamStore, readOarStreamFileRecords } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const dirs: string[] = [];
@@ -162,7 +162,7 @@ describe('Gate 2 — extreme resilience', () => {
     const state = JSON.parse(readFileSync(statePath, 'utf8')) as WriterState;
     const opened = openDbWithHandle(dbPath);
     try {
-      const { OarStreamStore } = await import('../src/services/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 2000 });
 
       // Startup reconciliation runs before the runner reconnects. An already-active
@@ -270,8 +270,8 @@ describe('Gate 2 — extreme resilience', () => {
     const streamsDir = join(home, 'streams');
     const opened = openDbWithHandle(join(home, 'server.db'));
     try {
-      const { OarStreamStore } = await import('../src/services/oar-stream-store.js');
-      const { oarStreamPath } = await import('../src/services/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
+      const { oarStreamPath } = await import('../src/services/oar/oar-stream-store.js');
       const { seed } = await import('../src/db/seed.js');
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 1000 });
@@ -371,7 +371,7 @@ describe('Gate 2 — extreme resilience', () => {
     expect(alive(grandchildPid)).toBe(true);
     expect(livePidsUnder(home).length).toBeGreaterThanOrEqual(2);
 
-    const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+    const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
     const store = oarStreamStoreOf(s.ctx);
     const session = await store.createSession({
       teamId: s.team.id,
@@ -422,7 +422,9 @@ describe('Gate 2 — extreme resilience', () => {
       events.push(event as unknown as Record<string, unknown>);
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
-    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    const { reconcileOarWorkerPresence } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
     reconcileOarWorkerPresence(
       {
         db: s.db,
@@ -469,7 +471,7 @@ describe('Gate 2 — extreme resilience', () => {
       relayOarWorkerInput,
       resendUnconfirmedOarWorkerInputsForMachine,
       setOarInputDeliveryTimeoutMsForTest,
-    } = await import('../src/services/oar-worker-dispatch.js');
+    } = await import('../src/services/oar/oar-worker-dispatch.js');
 
     const home = tempHome('s43-input-');
     const dbPath = join(home, 'server.db');
@@ -593,7 +595,9 @@ describe('Gate 2 — extreme resilience', () => {
     await store.updateSessionStatus({ sessionId, status: 'active' });
 
     const sent: Array<Record<string, unknown>> = [];
-    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    const { reconcileOarWorkerPresence } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
     const deps = {
       db: opened.db,
       machineHub: {

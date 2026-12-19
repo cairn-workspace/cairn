@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { sweepWaitingTaskTests } from '../src/services/main-catch-up.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { sweepWaitingTaskTests } from '../src/services/projects/main-catch-up.js';
 import {
   board,
   CLEAN_A,

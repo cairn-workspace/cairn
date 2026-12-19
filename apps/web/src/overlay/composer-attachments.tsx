@@ -3,8 +3,8 @@ import { MediaGalleryScope, MediaItemScope } from '../board/artifact/media-galle
 import { mediaKindOf } from '../board/file-pane.js';
 import { FileTile } from '../board/file-tile.js';
 import { ComposerAttachmentTile } from '../components/composer-attachment-tile.js';
-import type { ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { ComposerFileSeed } from '../types/records.js';
 import type { StripSlot } from './attachment-order.js';
 import type { PendingAttachment } from './attachment-paste.js';
 

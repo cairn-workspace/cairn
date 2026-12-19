@@ -9,8 +9,8 @@ import { type BrowserNav, ModelBrowser } from '../src/components/model-browser.j
 import { staleRowState } from '../src/components/model-browser-data.js';
 import { modelNameFor } from '../src/components/model-name.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { MODEL_CATALOG_RESOURCES } from '../src/fixtures/model-catalog.js';
-import { loadScenarioFixtures } from '../src/fixtures/scenario.js';
+import { MODEL_CATALOG_RESOURCES } from '@fixtures/model-catalog.js';
+import { loadScenarioFixtures } from '@fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 

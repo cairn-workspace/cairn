@@ -13,7 +13,6 @@ import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
-import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { findCachedAttachmentText } from '../file-data.js';
 import { deliverableHref } from '../made-files.js';
 import { useArtifactEscape } from './artifact-panel.js';
@@ -26,6 +25,7 @@ import {
   versionLabel,
 } from './artifact-toolbar.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
+import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { HtmlPreviewStage } from './viewers/deck-pager.js';
 import { TextViewer } from './viewers/text-viewer.js';

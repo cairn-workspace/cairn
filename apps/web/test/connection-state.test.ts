@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SSE_SILENCE_WATCHDOG_MS } from '../src/api/sse-connection.js';
-import { ChiefConnectionBanner } from '../src/chief/chief-outage-banner.js';
+import { ChiefConnectionBanner } from '../src/coordinator/chief-outage-banner.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 vi.mock('react', async (importOriginal) => ({

@@ -69,8 +69,9 @@ import {
   visibleChiefMessageText,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
-import { resolveChiefTurnStartedAt } from '../chief/turn-started-at.js';
 import { modelNameFor } from '../components/model-name.js';
+import { resolveChiefTurnStartedAt } from '../coordinator/turn-started-at.js';
+import { formatClockTime } from '../lib/date-format.js';
 import {
   type ChiefContent,
   type ChiefContextUsage,
@@ -79,8 +80,7 @@ import {
   type ChiefToolRow,
   type TodoRecord as DisplayTodo,
   todoFailureFields,
-} from '../fixtures/records.js';
-import { formatClockTime } from '../lib/date-format.js';
+} from '../types/records.js';
 import { activityLabel } from './activity.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 import { isStartingOwnerTurn, outageMachinesOf } from './chief-turn-state.js';

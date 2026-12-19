@@ -7,6 +7,8 @@ import {
   notification,
   schedule,
 } from '../src/db/schema.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import type { MachineDeps, StepRow } from '../src/services/machines/machine-deps.js';
 import {
   agentTurnKind,
   chiefStepAgent,
@@ -15,10 +17,8 @@ import {
   readTurnTranscriptContents,
   recordTurnProviderOutcome,
   settleCoordinatorTurn,
-} from '../src/services/agent-turn-kernel.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import type { MachineDeps, StepRow } from '../src/services/machine-deps.js';
-import { providerHealth } from '../src/services/provider-health.js';
+} from '../src/services/oar/agent-turn-kernel.js';
+import { providerHealth } from '../src/services/providers/provider-health.js';
 import {
   bootServer,
   insertMachine,

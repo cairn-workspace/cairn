@@ -6,7 +6,7 @@ import {
   TaskHoverCard,
   type TaskHoverCardData,
 } from '../../detail/task-hover-card.js';
-import type { Phase } from '../../fixtures/records.js';
+import type { Phase } from '../../types/records.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';

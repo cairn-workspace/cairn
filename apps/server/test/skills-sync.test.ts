@@ -11,7 +11,7 @@ import {
   ingestMachineSyncReport,
   type SecretBox,
   type SkillsSyncDeps,
-} from '../src/services/skills-sync.js';
+} from '../src/services/integrations/skills-sync.js';
 
 const testBox: SecretBox = {
   seal: (plaintext) => `sealed:${Buffer.from(plaintext, 'utf8').toString('base64')}`,

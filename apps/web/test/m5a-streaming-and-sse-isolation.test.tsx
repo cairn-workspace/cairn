@@ -46,21 +46,21 @@ import {
 } from '../src/api/query-persist.js';
 import { streamEventQueryEffect } from '../src/api/sse-team-events.js';
 import { applyTeamStreamEvent } from '../src/api/team-stream-cache.js';
-import { ChiefConversation, ChiefScrollProvider } from '../src/chief/chief-conversation.js';
+import { ChiefConversation, ChiefScrollProvider } from '../src/coordinator/chief-conversation.js';
 import {
   ChiefLiveStreamContext,
   ChiefStreamRow,
   chiefStreamRowKeys,
-} from '../src/chief/chief-message-rows.js';
-import { ChiefRoot, useOptionalChiefRoot } from '../src/chief/chief-root.js';
-import { CoordinatorGlyph } from '../src/chief/chief-status-mark.js';
-import { useDesktopActivityReport } from '../src/chief/desktop-activity.js';
-import { useChiefSurface } from '../src/chief/use-chief-surface.js';
+} from '../src/coordinator/chief-message-rows.js';
+import { ChiefRoot, useOptionalChiefRoot } from '../src/coordinator/chief-root.js';
+import { CoordinatorGlyph } from '../src/coordinator/chief-status-mark.js';
+import { useDesktopActivityReport } from '../src/coordinator/desktop-activity.js';
+import { useChiefSurface } from '../src/coordinator/use-chief-surface.js';
 import { MachineIdentityContext } from '../src/components/machine-identity-context.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
-import type { ChiefContent, ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefContent, ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { VirtuosoStream } from '../src/oar/virtuoso-stream.js';
 import { BoardPage } from '../src/routes/board-page.js';

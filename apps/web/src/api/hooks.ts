@@ -79,7 +79,7 @@ import {
 } from '@tanstack/react-query';
 import type { InferResponseType } from 'hono/client';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
-import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
+import { threadTurnInFlight } from '../coordinator/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { fetchWithSession, useAuth } from './auth.js';

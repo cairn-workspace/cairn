@@ -6,7 +6,7 @@ import {
   refuseRestrictedTurnTool,
   restrictedTurnKind,
   turnForcesOutboundApproval,
-} from '../src/services/report-turn.js';
+} from '../src/services/coordinator/report-turn.js';
 
 const MAIL_PROMPT = '[wake:mail] provenance=mail:msg-1\nnew mail';
 const MEMORY_EDIT_PROMPT = '[wake:wake] provenance=memory-edit:edit-42\nedit note';

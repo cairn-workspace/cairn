@@ -334,8 +334,8 @@ test('web test config selects no e2e specs', () => {
 test('shared web surfaces and the e2e runner itself still run everything', () => {
   for (const path of [
     'apps/web/src/api/hooks.ts',
-    'apps/web/src/fixtures/records.ts',
-    'apps/web/src/components/settings/quota-row.tsx',
+    'apps/web/src/types/records.ts',
+    'apps/web/fixtures/core.ts',
     'apps/web/playwright.config.ts',
     'scripts/testing/e2e-affected.mjs',
     'scripts/testing/e2e-affected-select.mjs',

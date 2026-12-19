@@ -8,11 +8,11 @@ import {
   deleteMemoryDocument,
   readMemoryDocument,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory-files.js';
+} from '../src/services/memory/memory-files.js';
 import {
   migratedMemoryRowIds,
   migrateRowMemoryToFiles,
-} from '../src/services/memory-migrate-files.js';
+} from '../src/services/memory/memory-migrate-files.js';
 
 function readTeamMigrationReport(dataDir: string, teamId: string) {
   return JSON.parse(

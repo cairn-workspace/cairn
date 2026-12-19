@@ -9,7 +9,7 @@ import {
   removeTurnLockFile,
   turnLockFilePath,
   writeTurnLockFile,
-} from '../src/services/oar-pi-turn-lock-extension.js';
+} from '../src/services/oar/oar-pi-turn-lock-extension.js';
 
 const tempDirs: string[] = [];
 

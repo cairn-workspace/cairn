@@ -2,7 +2,7 @@ import { Children, createElement as h, type ReactNode, useLayoutEffect } from 'r
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
-import { MemoryPanel } from '../src/chief/memory-panel.js';
+import { MemoryPanel } from '../src/coordinator/memory-panel.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 const parent = vi.hoisted(() => ({
@@ -63,7 +63,7 @@ vi.mock('../src/components/ui/button.js', () => ({
     return null;
   },
 }));
-vi.mock('../src/chief/memory-edit-composer.js', () => ({
+vi.mock('../src/coordinator/memory-edit-composer.js', () => ({
   MemoryEditComposer: () => null,
   memoryEditTouchedFiles: () => new Set<string>(),
 }));

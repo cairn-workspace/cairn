@@ -7,6 +7,7 @@ import {
   type ProviderTestResult,
   type TeamProviderTestResult,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plug, Plus } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
@@ -29,7 +30,6 @@ import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import { useEmbeddedShellActive } from '../pages/embedded-shell.js';

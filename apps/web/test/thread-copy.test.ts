@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatRetryWhen } from '../src/board/retry-copy.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { threadCopy, threadStatus } from '../src/board/thread-copy.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 
 function todo(over: Partial<TodoRecord>): TodoRecord {
   return { id: 't', phase: 'building', ...over } as TodoRecord;

@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { CHAT_BODY_CLS } from '../src/components/chat/chat-body.js';
 import { CODE_PILL_CLS } from '../src/components/code-pill.js';
 import { BadgeCount } from '../src/components/growth.js';
-import { parseFrontmatter } from '../src/design/design-doc.js';
+import { parseFrontmatter } from '../design/gallery/design-doc.js';
 import { citationLabel, truncateMiddle } from '../src/lib/truncate-middle.js';
 
 const WEB = join(import.meta.dirname, '..');

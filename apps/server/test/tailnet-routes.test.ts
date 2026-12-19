@@ -1,7 +1,7 @@
 import type { RunnerBootstrapJob, TailnetDiscovery } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { HttpError } from '../src/lib/errors.js';
-import type { RunnerBootstrap } from '../src/services/runner-bootstrap.js';
+import type { RunnerBootstrap } from '../src/services/machines/runner-bootstrap.js';
 import { bootServer } from './helpers.js';
 
 const TOKEN = 'tailnet-owner-token';

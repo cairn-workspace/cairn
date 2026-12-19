@@ -16,22 +16,22 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import {
-  announceQuestion,
-  answerQuestion,
-  createOrGetQuestion,
-} from '../src/services/chief-questions.js';
-import { coordinatorInputs } from '../src/services/coordinator-inputs.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
 import {
   effectDedupeKey,
   effectRegistry,
   recordEffect,
   runEffectRow,
-} from '../src/services/external-effects.js';
+} from '../src/services/actions/external-effects.js';
+import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  announceQuestion,
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -43,9 +43,9 @@ import type {
   ImInboundMessage,
   ImOutboundMessage,
 } from '../src/services/im/types.js';
-import { upsertChiefRow } from '../src/services/machine-deps.js';
-import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
-import { notifyChiefMessage } from '../src/services/notifications.js';
+import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
+import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
+import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;

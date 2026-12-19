@@ -14,10 +14,10 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { sweepCoordinatorQuotaRetries } from '../src/services/coordinator-quota-resume.js';
-import { QUOTA_PROBE_BASE_MS } from '../src/services/quota-wait.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import { sweepCoordinatorQuotaRetries } from '../src/services/coordinator/coordinator-quota-resume.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { QUOTA_PROBE_BASE_MS } from '../src/services/providers/quota-wait.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coordinator-outage';

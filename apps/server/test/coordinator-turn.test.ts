@@ -13,21 +13,21 @@ import {
   coordinatorInput as turnTable,
 } from '../src/db/schema.js';
 import {
-  answerChiefQuestion,
-  retryFailedChiefTurns,
-  sendChiefMessage,
-} from '../src/services/chief.js';
+  consumeCoordinatorInput,
+  pullCoordinatorInput,
+} from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
-} from '../src/services/chief-questions.js';
+} from '../src/services/coordinator/coordinator-questions.js';
 import {
-  consumeCoordinatorInput,
-  pullCoordinatorInput,
-} from '../src/services/coordinator-inputs.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { createTodo } from '../src/services/todos.js';
+  answerChiefQuestion,
+  retryFailedChiefTurns,
+  sendChiefMessage,
+} from '../src/services/coordinator/service.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, req } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';

@@ -9,10 +9,10 @@ import { afterEach, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
-import { browserScreensOf as computerScreensOf } from '../src/services/browser-screen.js';
-import { deviceStreamsOf } from '../src/services/paired-devices.js';
-import { drainThenReleaseStreams } from '../src/services/stream-drain.js';
-import { attachTeamStreamSockets } from '../src/services/team-stream-socket.js';
+import { attachTeamStreamSockets } from '../src/services/conversations/team-stream-socket.js';
+import { browserScreensOf as computerScreensOf } from '../src/services/machines/browser-screen.js';
+import { deviceStreamsOf } from '../src/services/machines/paired-devices.js';
+import { drainThenReleaseStreams } from '../src/services/oar/stream-drain.js';
 import { createHttpDrain } from '../src/shutdown-http.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

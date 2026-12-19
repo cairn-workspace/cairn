@@ -3,17 +3,17 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, coordinatorInput, dueEvent, session, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { listNeedsYou } from '../src/services/needs-you.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-todo-sync.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { reconcileOpeningWorkerSessions } from '../src/services/oar/oar-worker-todo-sync.js';
 import {
   COORDINATOR_TURN_DEADLINE_MS,
   handoffUnclaimedOwnershipWake,
   ownershipHandoffEventId,
   ownershipOf,
   reconcileOwners,
-} from '../src/services/owner.js';
-import { getTodo } from '../src/services/todos.js';
+} from '../src/services/system/owner.js';
+import { listNeedsYou } from '../src/services/tasks/needs-you.js';
+import { getTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine } from './helpers.js';
 

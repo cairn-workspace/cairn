@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
-import { QuickReplies } from '../src/chief/quick-replies.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
+import { QuickReplies } from '../src/coordinator/quick-replies.js';
 import { LiveRow } from '../src/components/chat/live-row.js';
 import {
   animateTypingToReplyMorph,
@@ -19,8 +19,8 @@ import { I18nProvider } from '../src/i18n/provider.js';
 
 const APP_CSS = resolve(import.meta.dirname, '../src/styles/app.css');
 const MESSAGE_BUBBLE = resolve(import.meta.dirname, '../src/components/chat/message-bubble.tsx');
-const CHIEF_CONVERSATION = resolve(import.meta.dirname, '../src/chief/chief-conversation.tsx');
-const CHIEF_MESSAGE_ROWS = resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx');
+const CHIEF_CONVERSATION = resolve(import.meta.dirname, '../src/coordinator/chief-conversation.tsx');
+const CHIEF_MESSAGE_ROWS = resolve(import.meta.dirname, '../src/coordinator/chief-message-rows.tsx');
 const CONTINUITY_MOTION = resolve(import.meta.dirname, '../src/components/continuity-motion.ts');
 const MOTION_DOC = resolve(import.meta.dirname, '../../../apps/web/design/surfaces/motion.md');
 

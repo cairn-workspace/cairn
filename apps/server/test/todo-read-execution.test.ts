@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/services/oar-worker-dispatch-context.js';
-import { getTodo } from '../src/services/todos.js';
+import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];

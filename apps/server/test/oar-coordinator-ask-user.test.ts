@@ -6,16 +6,19 @@ import { describe, expect, test } from 'vitest';
 import { attachment, chiefMessage, coordinatorInput } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { answerChiefQuestion } from '../src/services/chief.js';
-import { ASK_PARKED_REASON, cancelQuestion } from '../src/services/chief-question-store.js';
-import { ownerReferencedAttachmentIdsInThread } from '../src/services/coordinator-attachment-tool.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { ownerReferencedAttachmentIdsInThread } from '../src/services/coordinator/coordinator-attachment-tool.js';
+import {
+  ASK_PARKED_REASON,
+  cancelQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
-} from '../src/services/oar-coordinator-mcp.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { answerChiefQuestion } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

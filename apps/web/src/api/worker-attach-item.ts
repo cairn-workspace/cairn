@@ -1,5 +1,5 @@
 import { visibleChiefMessageText } from '@cairn/shared';
-import type { ChiefStreamItem } from '../fixtures/records.js';
+import type { ChiefStreamItem } from '../types/records.js';
 
 interface WorkerAttachMessage {
   id: string;

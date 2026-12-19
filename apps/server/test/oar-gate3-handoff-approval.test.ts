@@ -14,17 +14,17 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
-} from '../src/services/oar-session-handoff.js';
-import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
-import * as quotaWaitService from '../src/services/quota-wait.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
-import { createSecret } from '../src/services/secrets.js';
+} from '../src/services/oar/oar-session-handoff.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-store.js';
+import * as quotaWaitService from '../src/services/providers/quota-wait.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-gate3';

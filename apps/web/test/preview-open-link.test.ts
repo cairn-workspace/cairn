@@ -4,7 +4,7 @@ import {
   handlePreviewOpenLinkMessage,
   PREVIEW_OPEN_LINK_TYPE,
   safePreviewOpenLinkUrl,
-} from '../src/board/design/srcdoc.js';
+} from '../src/board/artifact/srcdoc.js';
 
 test('external artifact links are relayed to the host instead of opened inside the sandbox', () => {
   const shim = buildPreviewSandboxShim();

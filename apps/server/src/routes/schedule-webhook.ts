@@ -1,0 +1,37 @@
+import { Hono } from 'hono';
+import type { AppContext } from '../context.js';
+import { fireScheduleWebhook } from '../services/schedules/schedule-webhook.js';
+
+function headerMap(request: Request): Record<string, string> {
+  const headers: Record<string, string> = {};
+  request.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+  return headers;
+}
+
+export function createScheduleWebhookRoutes(ctx: Pick<AppContext, 'db' | 'hub'>) {
+  return new Hono().post('/api/webhook/schedule/:token', async (c) => {
+    const text = await c.req.text();
+    let payload: unknown = null;
+    let parseError = false;
+    if (text.trim() !== '') {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = text;
+        parseError = true;
+      }
+    }
+    const result = fireScheduleWebhook(
+      { db: ctx.db, hub: ctx.hub },
+      c.req.param('token'),
+      c.req.header('x-cairn-delivery') ?? c.req.header('x-github-delivery'),
+      { payload, headers: headerMap(c.req.raw), parseError },
+    );
+    if (result.result === 'unknown') {
+      return c.json({ error: 'unknown webhook token' }, 401);
+    }
+    return c.json(result, 202);
+  });
+}

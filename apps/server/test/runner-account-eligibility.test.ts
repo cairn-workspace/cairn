@@ -1,6 +1,6 @@
 import type { MachineAccountEntry } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { isRunnerVendorAccountUsable } from '../src/services/runner-account-eligibility.js';
+import { isRunnerVendorAccountUsable } from '../src/services/machines/runner-account-eligibility.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

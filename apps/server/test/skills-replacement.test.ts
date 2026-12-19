@@ -8,15 +8,18 @@ import {
   importSkillFromGit,
   refreshSkill,
   skillImportOptsOf,
-} from '../src/services/skill-import.js';
-import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';
+} from '../src/services/integrations/skill-import.js';
+import {
+  readSkillSource,
+  writeSkillSource,
+} from '../src/services/integrations/skill-source-store.js';
 import {
   createLocalSkill,
   discoverAgentSkills,
   hashSkillDir,
   updateLocalSkill,
   verifySkillIntegrity,
-} from '../src/services/skills.js';
+} from '../src/services/integrations/skills.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

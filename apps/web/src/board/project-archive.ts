@@ -1,8 +1,8 @@
+import { fixtureProjects, useFixtureArchiveEdits } from '@fixtures/project-archive-edits.js';
 import { useMemo } from 'react';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { fixtureProjects, useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
-import type { FixtureSet } from '../fixtures/records.js';
+import type { FixtureSet } from '../types/records.js';
 
 export interface ArchivableProject {
   id: string;

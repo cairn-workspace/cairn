@@ -5,9 +5,9 @@ import {
   checkMcpConnector,
   createMcpConnector,
   mcpConnectorDepsOf,
-} from '../src/services/mcp-servers.js';
-import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/integrations/mcp-servers.js';
+import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 describe('s136 product & eval runtime truth fixes', () => {

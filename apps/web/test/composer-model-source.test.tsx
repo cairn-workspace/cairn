@@ -3,7 +3,7 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
-import { useComposerModel } from '../src/chief/composer-model-chip.js';
+import { useComposerModel } from '../src/coordinator/composer-model-chip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function Probe({ narrow }: { narrow: boolean }) {

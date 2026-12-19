@@ -19,8 +19,8 @@ import {
   SETTINGS_STALE_MS,
 } from '../src/api/settings-queries.js';
 import { useFirstRunSetup } from '../src/board/first-run-state.js';
-import { useMentionGroups } from '../src/chief/chief-conversation.js';
-import { useComposerModel } from '../src/chief/composer-model-chip.js';
+import { useMentionGroups } from '../src/coordinator/chief-conversation.js';
+import { useComposerModel } from '../src/coordinator/composer-model-chip.js';
 import { openAccountDialog } from '../src/components/accounts/account-actions.js';
 import { AccountDialogsHost } from '../src/components/accounts/account-dialogs.js';
 import { PlaceMenu, usePlacesNeedYou } from '../src/components/accounts/place-menu.js';
@@ -1167,7 +1167,7 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
         scheduleIdlePrefetch: vi.fn(() => () => {}),
       }));
       const bus = await import('../src/lib/route-prefetch-bus.js');
-      vi.doMock('../src/chief/chief-root.js', () => {
+      vi.doMock('../src/coordinator/chief-root.js', () => {
         chiefLoaded = true;
         return {
           ChiefRoot: function PreResolvedChiefRoot() {
@@ -1269,7 +1269,7 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
       vi.doMock('../src/pwa/register.js', () => ({
         startPwaBridge: () => () => {},
       }));
-      vi.doMock('../src/chief/chief-root.js', () => ({
+      vi.doMock('../src/coordinator/chief-root.js', () => ({
         ChiefRoot: () => createElement('div', null, 'chief'),
       }));
       vi.doMock('../src/lib/route-prefetch.js', async () => {
@@ -1310,7 +1310,7 @@ describe('M4a Round 2 regressions: T2.1, T2.5, App bus lifecycle, clock skew, ar
       vi.doUnmock('../src/components/panel-aware-toaster.js');
       vi.doUnmock('../src/pwa/register.js');
       vi.doUnmock('../src/lib/route-prefetch.js');
-      vi.doUnmock('../src/chief/chief-root.js');
+      vi.doUnmock('../src/coordinator/chief-root.js');
       vi.resetModules();
     }
   });

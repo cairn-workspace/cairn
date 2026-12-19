@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createTodo, setTodoArchived } from '../src/services/todos.js';
+import { createTodo, setTodoArchived } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function world() {

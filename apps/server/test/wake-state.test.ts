@@ -3,7 +3,6 @@ import type { RawEvent, Runtime } from '@cairn/oar-runtime';
 import type { TaskShip } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   coordinatorInput,
   project as projectTable,
@@ -12,12 +11,16 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { settleWakePrompt } from '../src/services/chief/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/services/chief/wake-state.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar-worker-wake-coalesce.js';
-import { getTodo } from '../src/services/todo-read.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer, seedRoute } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

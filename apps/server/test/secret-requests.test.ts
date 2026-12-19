@@ -4,7 +4,7 @@ import {
   secretRequestSaved,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { holdSecretRequest } from '../src/services/secret-requests.js';
+import { holdSecretRequest } from '../src/services/integrations/secret-requests.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;

@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from '../src/services/shutdown-sequence.js';
+import {
+  runShutdownSteps,
+  SHUTDOWN_TURN_DRAIN_MS,
+} from '../src/services/system/shutdown-sequence.js';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

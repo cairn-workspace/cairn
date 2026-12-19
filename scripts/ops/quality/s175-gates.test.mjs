@@ -21,9 +21,9 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 describe('s175-tests-that-find-real-bugs gates', () => {
   it('sim-gate triggers on stream/task/ship/runner changes and skips docs', () => {
-    const hit = shouldRunSimGate(['apps/server/src/services/task-ship.ts', 'docs/readme.md']);
+    const hit = shouldRunSimGate(['apps/server/src/services/tasks/task-ship.ts', 'docs/readme.md']);
     assert.equal(hit.shouldRun, true);
-    assert.deepEqual(hit.matchedFiles, ['apps/server/src/services/task-ship.ts']);
+    assert.deepEqual(hit.matchedFiles, ['apps/server/src/services/tasks/task-ship.ts']);
 
     const skip = shouldRunSimGate(['docs/notes.md', 'README.md']);
     assert.equal(skip.shouldRun, false);
@@ -122,26 +122,26 @@ describe('s175-tests-that-find-real-bugs gates', () => {
 
   it('mutation-gate parses changed TS diff lines and evaluates surviving mutants', () => {
     const diff = [
-      '+++ b/apps/server/src/services/task-ship.ts',
+      '+++ b/apps/server/src/services/tasks/task-ship.ts',
       '@@ -10,0 +11,4 @@',
       '+++ b/apps/web/src/pages/home.tsx',
       '@@ -1,1 +1,2 @@',
     ].join('\n');
     const ranges = parseChangedLineRanges(diff);
     assert.equal(ranges.length, 1);
-    assert.equal(ranges[0].spec, 'apps/server/src/services/task-ship.ts:11-14');
+    assert.equal(ranges[0].spec, 'apps/server/src/services/tasks/task-ship.ts:11-14');
     assert.deepEqual(buildStrykerArgs(ranges), [
       'stryker',
       'run',
       '--mutate',
-      'apps/server/src/services/task-ship.ts:11-14',
+      'apps/server/src/services/tasks/task-ship.ts:11-14',
       '--incremental',
     ]);
 
     const evalRes = evaluateMutationReport(
       {
         files: {
-          'apps/server/src/services/task-ship.ts': {
+          'apps/server/src/services/tasks/task-ship.ts': {
             mutants: [
               { status: 'Killed', mutatorName: 'ConditionalExpression' },
               { status: 'Killed', mutatorName: 'BooleanLiteral' },
@@ -165,11 +165,11 @@ describe('s175-tests-that-find-real-bugs gates', () => {
 
   it('bug-catch-rate splits product vs test files and summarizes catch rate', () => {
     const split = splitProductAndTestFiles([
-      'apps/server/src/services/task-ship.ts',
+      'apps/server/src/services/tasks/task-ship.ts',
       'apps/server/test/s176-auto-merge.test.ts',
       'docs/README.md',
     ]);
-    assert.deepEqual(split.productFiles, ['apps/server/src/services/task-ship.ts']);
+    assert.deepEqual(split.productFiles, ['apps/server/src/services/tasks/task-ship.ts']);
     assert.deepEqual(split.testFiles, [
       'apps/server/test/s176-auto-merge.test.ts',
       'docs/README.md',

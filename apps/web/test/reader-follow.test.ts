@@ -14,7 +14,7 @@ const fakeNode = (scrollHeight: number) => ({ scrollHeight });
 
 describe('consolidated scroll-follow & pure CSS scroll-fade (s235-d)', () => {
   it('retires standalone reader-follow.ts and JS use-scroll-fade.ts', () => {
-    expect(existsSync(resolve(__dirname, '../src/chief/reader-follow.ts'))).toBe(false);
+    expect(existsSync(resolve(__dirname, '../src/coordinator/reader-follow.ts'))).toBe(false);
     expect(existsSync(resolve(__dirname, '../src/hooks/use-scroll-fade.ts'))).toBe(false);
     expect(FOLLOW_THRESHOLD).toBe(40);
     expect(JUMP_THRESHOLD).toBe(120);

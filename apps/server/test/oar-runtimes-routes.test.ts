@@ -3,8 +3,8 @@ import { expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import type { AgySessionlessInspector } from '../src/routes-oar-runtimes.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
+import type { AgySessionlessInspector } from '../src/routes/oar-runtimes.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-runtimes';

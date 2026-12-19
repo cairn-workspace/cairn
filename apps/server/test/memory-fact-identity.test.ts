@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import { foldMemoryIndexes, memoriesInScope, saveMemoryEntry } from '../src/services/memory.js';
+import {
+  foldMemoryIndexes,
+  memoriesInScope,
+  saveMemoryEntry,
+} from '../src/services/memory/memory.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

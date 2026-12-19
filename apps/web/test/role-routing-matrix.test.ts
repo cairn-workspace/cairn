@@ -9,7 +9,7 @@ import {
   suggestAvailableModel,
 } from '../src/api/model-routing.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import type { ModelOption } from '../src/fixtures/records.js';
+import type { ModelOption } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { FrequentModelsCard } from '../src/resources/frequent-models-card.js';
 import { RoleRoutingMatrix } from '../src/resources/role-routing-matrix.js';

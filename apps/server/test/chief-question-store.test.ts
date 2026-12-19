@@ -17,9 +17,9 @@ import {
   chiefQuestionWakeups,
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
-} from '../src/services/chief-question-store.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar-card-markers.js';
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function questionPayload(

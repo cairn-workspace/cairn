@@ -21,8 +21,8 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { repoDirFor } from '../src/services/git.js';
-import { deleteProject } from '../src/services/projects.js';
+import { repoDirFor } from '../src/services/projects/git.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 async function expectErrorShape(res: Response, status: number): Promise<void> {

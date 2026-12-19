@@ -8,7 +8,7 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { getModelSources } from '../src/services/providers.js';
+import { getModelSources } from '../src/services/providers/providers.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
 
 const REMOVAL_TAG = '0279_remove_doubao_subscription';

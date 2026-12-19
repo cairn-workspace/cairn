@@ -10,13 +10,13 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
-import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { recordClientPresence } from '../src/services/thread-presence.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
+import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-controls-routing';

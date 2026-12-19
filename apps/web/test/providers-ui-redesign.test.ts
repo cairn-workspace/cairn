@@ -11,9 +11,9 @@ import {
   stabilizeClosestCollision,
 } from '../src/components/providers/provider-panel.js';
 import { routingTargets } from '../src/api/model-routing.js';
-import { ModelPicker } from '../src/components/settings/model-picker.js';
+import { ModelPicker } from '../src/settings/model-picker.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { resolveScenario } from '../src/fixtures/scenario.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { resolveModelRoutingTab } from '../src/resources/model-routing-page.js';
@@ -21,7 +21,7 @@ import { ProvidersSection } from '../src/resources/providers-page.js';
 import { RoleRoutingMatrix } from '../src/resources/role-routing-matrix.js';
 import { KeyQuotaReading } from '../src/resources/provider-editors.js';
 
-vi.mock('../src/fixtures/scenario.js', { spy: true });
+vi.mock('@fixtures/scenario.js', { spy: true });
 afterEach(() => vi.restoreAllMocks());
 
 const NOW = Date.UTC(2026, 11, 2, 12);

@@ -8,9 +8,12 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefMessage, chiefThread } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { listChiefThreads } from '../src/services/chief.js';
-import { channelMessages, MAIN_CHANNEL } from '../src/services/chief-history.js';
-import { chiefRowOf, existingCoordinatorThread } from '../src/services/chief-rows.js';
+import { channelMessages, MAIN_CHANNEL } from '../src/services/coordinator/coordinator-history.js';
+import {
+  chiefRowOf,
+  existingCoordinatorThread,
+} from '../src/services/coordinator/coordinator-rows.js';
+import { listChiefThreads } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

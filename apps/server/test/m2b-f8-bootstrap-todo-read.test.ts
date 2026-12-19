@@ -64,33 +64,33 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { getChiefEnvelope } from '../src/services/coordinator/service.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import {
+  clearOarStreamTailCache,
+  readCachedOarStreamTailSummary,
+} from '../src/services/oar/oar-stream-tail-cache.js';
+import { getModelRouting } from '../src/services/providers/model-routing.js';
+import {
+  createProvider,
+  getModelSources,
+  getProvidersEnvelope,
+} from '../src/services/providers/providers.js';
+import {
+  OAR_QUOTA_CONTROL_KIND,
+  OAR_QUOTA_CONTROL_PREFIX,
+} from '../src/services/providers/quota-classifier.js';
+import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import {
   buildBootstrapPayload,
   listTeamMachines,
   listTeamProjects,
   readTeamRoutingSettings,
-} from '../src/services/bootstrap.js';
-import { getChiefEnvelope } from '../src/services/chief.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { getModelRouting } from '../src/services/model-routing.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import {
-  clearOarStreamTailCache,
-  readCachedOarStreamTailSummary,
-} from '../src/services/oar-stream-tail-cache.js';
-import {
-  createProvider,
-  getModelSources,
-  getProvidersEnvelope,
-} from '../src/services/providers.js';
-import {
-  OAR_QUOTA_CONTROL_KIND,
-  OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/quota-classifier.js';
-import { upsertRoutingRule } from '../src/services/routing-rules.js';
-import { listTasks } from '../src/services/tasks.js';
-import { readOarStreamTail, toTodoRecords } from '../src/services/todo-read.js';
-import { createTodo, listTodos } from '../src/services/todos.js';
+} from '../src/services/system/bootstrap.js';
+import { listTasks } from '../src/services/tasks/tasks.js';
+import { readOarStreamTail, toTodoRecords } from '../src/services/tasks/todo-read.js';
+import { createTodo, listTodos } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 
 function streamLine(

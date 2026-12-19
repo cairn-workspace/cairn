@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { SyncHealthBanner } from '../src/components/sync-health-banner.js';
-import type { MachineRow as MachineRowModel } from '../src/fixtures/records.js';
+import type { MachineRow as MachineRowModel } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { GlobalInstructionsCard } from '../src/resources/global-instructions-card.js';
 import { MachineDetailView } from '../src/resources/machine-detail-view.js';

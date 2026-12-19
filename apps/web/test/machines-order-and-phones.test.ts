@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MachineRow } from '../src/fixtures/records.js';
+import type { MachineRow } from '../src/types/records.js';
 import { orderMachines } from '../src/resources/machine-order.js';
 
 function row(id: string, patch: Partial<MachineRow> = {}): MachineRow {

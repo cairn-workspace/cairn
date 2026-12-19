@@ -6,16 +6,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { type TodoGlance, TodoGlanceContext } from '../src/detail/segments.js';
 import {
   type ChiefDisclosure,
   discloseSteps,
   type GroupedRow,
   groupThreadEvents,
-} from '../src/chief/thread-activity.js';
+} from '../src/coordinator/thread-activity.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import type {
   OarWorkerControlCapabilities,

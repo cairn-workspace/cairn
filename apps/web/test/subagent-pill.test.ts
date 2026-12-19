@@ -1,8 +1,8 @@
 import { type ChiefGetResponse, type ChiefThread, SUBAGENT_TOOL_NAME } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type MessageRow, mapChief, mapChiefStream } from '../src/api/mappers.js';
-import { CHIEF_ROW_CLASS, chiefRowRenders } from '../src/chief/chief-row-kinds.js';
-import { statusMarkView } from '../src/chief/status-mark.js';
+import { CHIEF_ROW_CLASS, chiefRowRenders } from '../src/coordinator/chief-row-kinds.js';
+import { statusMarkView } from '../src/coordinator/status-mark.js';
 
 const NOW = 1_758_000_000_000;
 

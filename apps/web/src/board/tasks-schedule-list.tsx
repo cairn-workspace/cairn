@@ -1,3 +1,5 @@
+import { withCreatedSchedules, withoutClosed } from '@fixtures/deletions.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { ChevronRight, Clock, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -5,9 +7,6 @@ import { useSchedules } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { Button } from '../components/ui/button.js';
-import { withCreatedSchedules, withoutClosed } from '../fixtures/deletions.js';
-import type { ScheduleRecord } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   scheduleCadence,
@@ -27,6 +26,7 @@ import {
   schedulePauseReason,
   scheduleTitle,
 } from '../schedules/schedule-model.js';
+import type { ScheduleRecord } from '../types/records.js';
 import { TasksEmpty } from './tasks-empty.js';
 import { ScheduleQuickRunButton, ScheduleRowMenu } from './tasks-schedule-menu.js';
 

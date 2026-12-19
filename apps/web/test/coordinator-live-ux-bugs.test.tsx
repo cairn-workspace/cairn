@@ -8,11 +8,11 @@ import { activityLabel } from '../src/api/activity.js';
 import { liveTextStore } from '../src/api/live-thinking.js';
 import { mapChief } from '../src/api/mappers.js';
 import { cacheMessage } from '../src/api/message-cache.js';
-import { workingRowLast } from '../src/chief/chief-conversation.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
-import { applyLiveTextToChiefStream } from '../src/chief/use-chief-surface.js';
+import { workingRowLast } from '../src/coordinator/chief-conversation.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
+import { applyLiveTextToChiefStream } from '../src/coordinator/use-chief-surface.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 describe('coordinator live streaming UX regressions', () => {

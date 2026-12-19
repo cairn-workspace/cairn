@@ -9,8 +9,8 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { answerProposal, dispatchActionWakes } from '../src/services/action-proposals.js';
-import * as broker from '../src/services/connector-broker.js';
+import { answerProposal, dispatchActionWakes } from '../src/services/actions/action-proposals.js';
+import * as broker from '../src/services/integrations/connector-broker.js';
 import {
   assertBrokerUrlSafe,
   type ConnectorBrokerDeps,
@@ -22,13 +22,13 @@ import {
   executeConnectorToolCall,
   OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
-} from '../src/services/connector-broker.js';
-import { createBrokerFetch } from '../src/services/connector-url-safety.js';
+} from '../src/services/integrations/connector-broker.js';
+import { createBrokerFetch } from '../src/services/integrations/connector-url-safety.js';
 import {
   mcpConnectorDepsOf,
   newMcpOAuthState,
   publicOAuthFetch,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

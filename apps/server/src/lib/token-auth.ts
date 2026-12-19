@@ -6,7 +6,7 @@ import {
   OWNER_PASSWORD_PATH,
 } from '@cairn/shared';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
-import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/browser-session.js';
+import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/machines/browser-session.js';
 import {
   type AmbientOwnerOptions,
   ambientFetchSiteAllowed,

@@ -7,9 +7,9 @@ import {
 import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
-import type { ModelOption } from '../fixtures/records.js';
 import { createColoredLobeMark } from '../icons/lobehub-brand-colors.js';
 import { presetMarkOf } from '../resources/provider-preset-icon.js';
+import type { ModelOption } from '../types/records.js';
 import {
   AntigravityMark,
   ClaudeCodeMark,

@@ -21,7 +21,7 @@ import {
   unfinishableLead,
 } from '../src/board/tasks-sections.js';
 import { threadCopy } from '../src/board/thread-copy.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { todo } from './helpers.js';
 
 const entry = (

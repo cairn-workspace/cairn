@@ -5,8 +5,8 @@ import type { SidebarSelected } from '../board/sidebar.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
-import type { FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { FixtureSet } from '../types/records.js';
 import { EmbeddedShell } from './embedded-shell.js';
 
 export {

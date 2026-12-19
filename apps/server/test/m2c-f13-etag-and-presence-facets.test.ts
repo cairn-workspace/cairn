@@ -4,9 +4,16 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chiefTurnUsage, machine as machineTable } from '../src/db/schema.js';
 import { conditionalGet } from '../src/lib/conditional-get.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { patchMachineVendorAccount } from '../src/services/machine-accounts.js';
-import { markOffline, markPresence, normalizeAccountsForDiff } from '../src/services/machines.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { patchMachineVendorAccount } from '../src/services/machines/machine-accounts.js';
+import {
+  markOffline,
+  markPresence,
+  normalizeAccountsForDiff,
+} from '../src/services/machines/machines.js';
 import {
   bootServer,
   insertMachine,

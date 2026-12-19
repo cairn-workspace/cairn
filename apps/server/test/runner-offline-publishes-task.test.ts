@@ -5,10 +5,10 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { ensureResearchProject } from '../src/services/projects.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createTodo } from '../src/services/todos.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

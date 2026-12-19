@@ -17,9 +17,12 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { getTodo } from '../src/services/todo-read.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer } from './helpers.js';
 
 export type Sent = {

@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { coordinatorInput, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { addChiefWatch, triggerChiefWakes } from '../src/services/chief.js';
-import { getTodo } from '../src/services/todos.js';
+import { addChiefWatch, triggerChiefWakes } from '../src/services/coordinator/service.js';
+import { getTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

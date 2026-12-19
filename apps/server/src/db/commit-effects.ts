@@ -1,5 +1,5 @@
-import type { ConversationStreamHub, TeamStreamHub } from '../services/events.js';
-import type { MachineWakeHub } from '../services/machine-wake-hub.js';
+import type { MachineWakeHub } from '../services/machines/machine-wake-hub.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../services/system/events.js';
 import type { Db } from './client.js';
 
 export interface EffectHubs {

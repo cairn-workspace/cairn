@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { foldMemoryIndexes } from '../services/memory.js';
+import { foldMemoryIndexes } from '../services/memory/memory.js';
 import { agentLayerUpgradePending, runAgentLayerUpgrade } from './agent-layer-upgrade.js';
 import * as schema from './schema.js';
 import type { Db } from './types.js';

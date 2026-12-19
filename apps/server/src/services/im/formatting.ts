@@ -16,15 +16,15 @@ import type { Db } from '../../db/client.js';
 import { attachment, chiefMessage, externalEffect } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { attachmentMime } from '../agent-attachments.js';
+import { attachmentMime } from '../conversations/agent-attachments.js';
 import {
   extOf,
   isValidFileName,
   validateAttachmentUpload,
   writeAttachmentFile,
-} from '../attachments.js';
-import { extractText } from '../chief.js';
-import { askQuestionContentOf } from '../chief-question-store.js';
+} from '../conversations/attachments.js';
+import { askQuestionContentOf } from '../coordinator/coordinator-question-store.js';
+import { extractText } from '../coordinator/service.js';
 import type { ImStepRow } from './runtime.js';
 import type { ImInboundFile, ImInboundMessage, ImOutboundMessage } from './types.js';
 

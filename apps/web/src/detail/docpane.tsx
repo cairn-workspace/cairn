@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { useMemo } from 'react';
-import type { DiffFile } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { DiffFile } from '../types/records.js';
 import { computeHunkWordDiff } from './word-diff.js';
 
 const HUNK_RANGE = /^@@ -(\d+)(?:,(\d+))? /;

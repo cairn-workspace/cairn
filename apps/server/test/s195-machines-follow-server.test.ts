@@ -5,8 +5,8 @@ import { machine, team } from '../src/db/schema.js';
 import {
   getTeamDesiredHarnessVersions,
   setTeamDesiredHarnessVersions,
-} from '../src/services/desired-harness-versions.js';
-import { toMachineRecord } from '../src/services/machines.js';
+} from '../src/services/machines/desired-harness-versions.js';
+import { toMachineRecord } from '../src/services/machines/machines.js';
 import { bootServer } from './helpers.js';
 
 const PAGE = { 'sec-fetch-site': 'same-origin' } as const;

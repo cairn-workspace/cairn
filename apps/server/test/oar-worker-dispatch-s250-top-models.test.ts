@@ -2,12 +2,12 @@ import { machineCapabilitiesSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   dispatchOarWorker,
   resolveWorkerRouteCandidates,
-} from '../src/services/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

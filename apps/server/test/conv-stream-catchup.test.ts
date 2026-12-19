@@ -6,7 +6,7 @@ import {
   CONV_TEXT_BUFFER_MAX_CONVS,
   ConversationStreamHub,
   type TeamStreamConnection,
-} from '../src/services/events.js';
+} from '../src/services/system/events.js';
 
 class FakeConn implements TeamStreamConnection {
   readonly frames: object[] = [];

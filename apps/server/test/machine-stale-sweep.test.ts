@@ -6,8 +6,8 @@ import {
   type MachineDeps,
   markPresence,
   sweepStaleMachines,
-} from '../src/services/machines.js';
-import { createScheduler } from '../src/services/scheduler.js';
+} from '../src/services/machines/machines.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

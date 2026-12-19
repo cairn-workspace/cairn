@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
-import { answerViewOf, awaitingStream } from '../src/chief/question-lifecycle.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
+import { answerViewOf, awaitingStream } from '../src/coordinator/question-lifecycle.js';
 
 describe('a pending question stops the conversation saying it is working, until the owner speaks', () => {
   const working: ChiefStreamItem = { kind: 'streaming', label: '处理中…', startedAt: 5, signalAt: 6 };

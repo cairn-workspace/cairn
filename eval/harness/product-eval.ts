@@ -11,12 +11,12 @@ import {
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   build as buildTable,
   chiefMessage,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
+import { startCoordinator } from '../../apps/server/src/services/coordinator/index.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import {

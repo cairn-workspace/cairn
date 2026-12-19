@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openMemoryDb } from '../../../apps/server/src/db/client.js';
 import { team } from '../../../apps/server/src/db/schema.js';
-import { OarStreamStore } from '../../../apps/server/src/services/oar-stream-store.js';
-import { readRunTrace } from '../../../apps/server/src/services/run-trace.js';
+import { OarStreamStore } from '../../../apps/server/src/services/oar/oar-stream-store.js';
+import { readRunTrace } from '../../../apps/server/src/services/oar/run-trace.js';
 import {
   classifyOarFailureClass,
   createOarRuntimeClientFor,

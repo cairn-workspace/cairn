@@ -8,13 +8,13 @@ import { githubConnection } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { githubAppUserRepos } from '../../apps/server/src/lib/github.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { githubTokenOrNull } from '../../apps/server/src/services/github-connection.js';
+import { githubTokenOrNull } from '../../apps/server/src/services/integrations/github-connection.js';
 import {
   type GithubConnectionDeviceAttempt,
   pollGithubConnectionDevice,
   startGithubConnectionDevice,
-} from '../../apps/server/src/services/github-connection-device.js';
-import { adoptGithubProfile } from '../../apps/server/src/services/github-profile.js';
+} from '../../apps/server/src/services/integrations/github-connection-device.js';
+import { adoptGithubProfile } from '../../apps/server/src/services/integrations/github-profile.js';
 import { githubAuthFake } from '../../apps/server/test/fakes/github-auth.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 

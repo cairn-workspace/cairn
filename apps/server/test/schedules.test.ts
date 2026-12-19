@@ -13,10 +13,14 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { pauseSchedule, serverTimezone, wallClockParts } from '../src/services/schedules.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import {
+  pauseSchedule,
+  serverTimezone,
+  wallClockParts,
+} from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,

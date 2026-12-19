@@ -1,4 +1,5 @@
 import { SKILL_ARCHIVE_AFTER_DAYS, SKILL_PAGE_COPY } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -27,7 +28,6 @@ import {
 import { Empty } from '../components/ui/empty.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';

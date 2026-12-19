@@ -25,12 +25,15 @@ import {
   proposeAction,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
-} from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/browser-vault.js';
-import { upsertChiefMessage } from '../src/services/chief.js';
-import { askQuestionContentOf, cancelQuestion } from '../src/services/chief-question-store.js';
-import { answerQuestion } from '../src/services/chief-questions.js';
+} from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
+import {
+  askQuestionContentOf,
+  cancelQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { answerQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { upsertChiefMessage } from '../src/services/coordinator/service.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 

@@ -1,4 +1,5 @@
 import { BRAND, type PatchProjectBody, type ProjectColor, type ProjectIcon } from '@cairn/shared';
+import { PROJECT_ID, PROJECT_NAME } from '@fixtures/core.js';
 import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
@@ -31,7 +32,6 @@ import { createPortal, flushSync } from 'react-dom';
 import { Link, type NavigateFunction, type To, useLocation, useNavigate } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { PlaceMenu, usePlacesNeedYou } from '../components/accounts/place-menu.js';
 import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
@@ -62,8 +62,7 @@ import { Button } from '../components/ui/button.js';
 import { DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Kbd } from '../components/ui/kbd.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
-import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
-import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
+import { CoordinatorGlyph } from '../coordinator/chief-status-mark.js';
 import { useI18n } from '../i18n/provider.js';
 import { type KeyedCommandId, keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
 import {
@@ -81,6 +80,7 @@ import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
+import { writeSidebarProjectOrder } from './sidebar-project-order.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
 import { useSheetToolbarSlot } from './sidebar-state.js';
 import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';

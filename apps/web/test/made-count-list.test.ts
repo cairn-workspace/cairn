@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { madeListOf } from '../src/board/work-panel.js';
 
 function todo(over: Partial<TodoRecord>): TodoRecord {

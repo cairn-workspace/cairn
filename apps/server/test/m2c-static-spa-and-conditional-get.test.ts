@@ -20,8 +20,8 @@ import {
   registerStaticSpa,
   selectStaticEncoding,
 } from '../src/lib/static-spa.js';
-import { AcpRegistryService, getAcpRegistryService } from '../src/services/acp-registry.js';
-import { archiveSkill } from '../src/services/skill-lifecycle.js';
+import { archiveSkill } from '../src/services/integrations/skill-lifecycle.js';
+import { AcpRegistryService, getAcpRegistryService } from '../src/services/oar/acp-registry.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const WEAK_SHA256_ETAG_RE = /^W\/"[0-9a-f]{32}"$/;

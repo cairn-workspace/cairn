@@ -2,7 +2,10 @@ import { COMPACTION_ROW_KIND, type CompactionSummary } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefMessage } from '../../src/db/schema.js';
-import { compactionMarkerOf, saveCompactionSummary } from '../../src/services/compaction-state.js';
+import {
+  compactionMarkerOf,
+  saveCompactionSummary,
+} from '../../src/services/conversations/compaction-state.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

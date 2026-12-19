@@ -2,7 +2,7 @@ import type { ScheduleRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { ApiError } from '../src/api/client.js';
 import { mapSchedules } from '../src/api/mappers-resources.js';
-import type { ScheduleRecord as DisplaySchedule } from '../src/fixtures/records.js';
+import type { ScheduleRecord as DisplaySchedule } from '../src/types/records.js';
 import { EN } from '../src/i18n/en.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { scheduleSummary, scheduleUnnamedCron } from '../src/pages/schedule-summary.js';

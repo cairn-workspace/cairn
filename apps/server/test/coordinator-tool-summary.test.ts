@@ -4,7 +4,7 @@ import {
   describeInspectStatus,
   describeSteerOutcome,
   describeStopOutcome,
-} from '../src/services/coordinator-tool-summary.js';
+} from '../src/services/coordinator/coordinator-tool-summary.js';
 
 const STARTED = 'Started on tw-dev; Cairn will report back automatically when it finishes.';
 

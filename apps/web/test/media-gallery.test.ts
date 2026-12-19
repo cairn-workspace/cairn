@@ -7,7 +7,7 @@ import {
   normalizeMediaGallery,
   resolveMediaGallery,
 } from '../src/board/artifact/media-gallery.js';
-import type { GroupedRow } from '../src/chief/thread-activity.js';
+import type { GroupedRow } from '../src/coordinator/thread-activity.js';
 
 describe('media-gallery extraction and resolution', () => {
   test('extractMarkdownMedia preserves visual order across attachments, comparisons, inline chips, and workspace files while skipping documents', () => {

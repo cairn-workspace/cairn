@@ -1,3 +1,4 @@
+import { resolveScenario } from '@fixtures/scenario.js';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -22,7 +23,6 @@ import { Input } from '../components/ui/input.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { safeExternalHref } from '../lib/open-external.js';
 import { GithubConnectionDeviceDialog } from '../pages/github-connection-device-dialog.js';

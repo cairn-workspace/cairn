@@ -1,6 +1,6 @@
 import { CHIEF_REMOTE_TOOLS, WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { assertWorkerScheduleInterval } from '../src/services/schedules.js';
+import { assertWorkerScheduleInterval } from '../src/services/schedules/schedules.js';
 
 describe('worker thread schedule tools', () => {
   test('both worker tool lists advertise the consolidated automations tool without scope parameters', () => {

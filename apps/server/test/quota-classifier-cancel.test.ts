@@ -1,12 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
 import {
   cancelQuotaWaitControl,
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/quota-classifier.js';
+} from '../src/services/providers/quota-classifier.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

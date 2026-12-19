@@ -8,11 +8,11 @@ import {
   session as sessionTable,
   tokenUsage as tokenUsageTable,
 } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { buildPiAgentCredential } from '../src/services/oar-pi-agent-dir.js';
-import { allowedPiProviderIds } from '../src/services/oar-worker-dispatch.js';
-import { createProvider } from '../src/services/provider-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildPiAgentCredential } from '../src/services/oar/oar-pi-agent-dir.js';
+import { allowedPiProviderIds } from '../src/services/oar/oar-worker-dispatch.js';
+import { createProvider } from '../src/services/providers/provider-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s234';

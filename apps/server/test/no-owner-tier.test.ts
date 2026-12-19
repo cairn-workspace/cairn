@@ -13,11 +13,15 @@ import {
   user as userTable,
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { answerProposal, proposalById, proposeAction } from '../src/services/action-proposals.js';
-import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/browser-vault.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
-import { createSecret } from '../src/services/secrets.js';
+import {
+  answerProposal,
+  proposalById,
+  proposeAction,
+} from '../src/services/actions/action-proposals.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const AUTH_TOKEN = 's96-no-owner-tier-auth-token-0123456789abcdef';

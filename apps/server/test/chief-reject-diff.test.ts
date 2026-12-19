@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, plan as planTable, todo } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { planDocumentDiff } from '../src/services/documents.js';
+import { planDocumentDiff } from '../src/services/tasks/documents.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

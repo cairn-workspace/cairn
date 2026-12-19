@@ -1,14 +1,14 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { isCorrectionTask } from '../src/services/correction.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { deleteProject } from '../src/services/projects.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { isCorrectionTask } from '../src/services/memory/correction.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import {
   createAutonomousTodo,
   deleteTodo,
   getTodo,
   updateAutonomousTodo,
-} from '../src/services/todos.js';
+} from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function labelWorld() {

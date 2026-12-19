@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import * as taskShip from '../src/services/task-ship.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import * as taskShip from '../src/services/tasks/task-ship.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s176-merge-is-a-prompt', () => {

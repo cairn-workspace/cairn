@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { thinkingPreview } from '../src/components/chat/agent-rows.js';
-import { parseFrontmatter } from '../src/design/design-doc.js';
+import { parseFrontmatter } from '../design/gallery/design-doc.js';
 import { parseChatMarkdown } from '../src/lib/markdown.js';
 import { baseName } from '../src/lib/path-name.js';
 import { parseMentionSegments } from '../src/overlay/mention-token.js';

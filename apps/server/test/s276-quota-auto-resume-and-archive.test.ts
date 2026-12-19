@@ -3,14 +3,14 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { OAR_QUOTA_CONTROL_PREFIX } from '../src/services/quota-classifier.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { OAR_QUOTA_CONTROL_PREFIX } from '../src/services/providers/quota-classifier.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
-import { getTodo } from '../src/services/todos.js';
+} from '../src/services/providers/quota-wait.js';
+import { getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

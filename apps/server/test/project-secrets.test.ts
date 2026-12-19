@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { createSecret, openSecretValues } from '../src/services/secrets.js';
+import { createSecret, openSecretValues } from '../src/services/integrations/secrets.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let s: TestServer;

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { ProfileHeader } from '../src/components/profile-card.js';
-import { SettingsNav } from '../src/components/settings/settings-nav.js';
+import { SettingsNav } from '../src/settings/settings-nav.js';
 import { SeededAvatar } from '../src/components/ui/seeded-avatar.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { ServerVersionLabel } from '../src/settings/settings-version-footer.js';

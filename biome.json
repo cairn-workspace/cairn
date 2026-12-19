@@ -8,6 +8,8 @@
   "files": {
     "includes": [
       "apps/web/src/**",
+      "apps/web/fixtures/**",
+      "apps/web/design/gallery/**",
       "apps/web/index.html",
       "apps/web/vite.config.ts",
       "apps/web/postcss.config.js",
@@ -95,7 +97,7 @@
                   "@modelcontextprotocol/sdk/*",
                   "@modelcontextprotocol/sdk/*/*"
                 ],
-                "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                "message": "Seam discipline: the MCP SDK is consumed only by services/integrations/mcp-servers.ts on the server and src/backend/ on the daemon."
               },
               {
                 "group": [
@@ -166,7 +168,7 @@
     {
       "includes": [
         "apps/daemon/src/backend/**",
-        "apps/server/src/coordinator/runtime/**",
+        "apps/server/src/services/coordinator/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**",
         "eval/**/*.ts"
@@ -181,11 +183,11 @@
     },
     {
       "includes": [
-        "apps/server/src/services/schedules.ts",
-        "apps/server/src/services/scheduler.ts",
-        "apps/server/src/services/provider-catalog.ts",
-        "apps/server/src/services/provider-probe.ts",
-        "apps/server/src/services/lightweight-model.ts"
+        "apps/server/src/services/schedules/schedules.ts",
+        "apps/server/src/services/schedules/scheduler.ts",
+        "apps/server/src/services/providers/provider-catalog.ts",
+        "apps/server/src/services/providers/provider-probe.ts",
+        "apps/server/src/services/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -234,13 +236,13 @@
     {
       "includes": [
         "apps/server/src/**",
-        "!apps/server/src/coordinator/runtime/**",
+        "!apps/server/src/services/coordinator/**",
         "!apps/server/src/db/client.ts",
-        "!apps/server/src/services/mcp-servers.ts",
-        "!apps/server/src/services/schedules.ts",
-        "!apps/server/src/services/provider-catalog.ts",
-        "!apps/server/src/services/provider-probe.ts",
-        "!apps/server/src/services/lightweight-model.ts"
+        "!apps/server/src/services/integrations/mcp-servers.ts",
+        "!apps/server/src/services/schedules/schedules.ts",
+        "!apps/server/src/services/providers/provider-catalog.ts",
+        "!apps/server/src/services/providers/provider-probe.ts",
+        "!apps/server/src/services/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -259,7 +261,7 @@
                       "@modelcontextprotocol/sdk/*",
                       "@modelcontextprotocol/sdk/*/*"
                     ],
-                    "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                    "message": "Seam discipline: the MCP SDK is consumed only by services/integrations/mcp-servers.ts on the server and src/backend/ on the daemon."
                   },
                   {
                     "group": [
@@ -310,10 +312,10 @@
     },
     {
       "includes": [
-        "apps/server/src/coordinator/runtime/**",
+        "apps/server/src/services/coordinator/**",
         "apps/server/src/db/client.ts",
-        "apps/server/src/services/mcp-servers.ts",
-        "apps/server/src/services/schedules.ts",
+        "apps/server/src/services/integrations/mcp-servers.ts",
+        "apps/server/src/services/schedules/schedules.ts",
         "packages/oar-runtime/src/mcp.ts",
         "packages/oar-runtime/src/mcp-bridge.ts"
       ],

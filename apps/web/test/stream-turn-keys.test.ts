@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { StreamTurnTracker } from '../src/chief/chief-message-rows.js';
-import type { GroupedRow } from '../src/chief/thread-activity.js';
+import { StreamTurnTracker } from '../src/coordinator/chief-message-rows.js';
+import type { GroupedRow } from '../src/coordinator/thread-activity.js';
 
 type Item = GroupedRow['item'];
 const rows = (items: Item[]) => items.map((item, i) => ({ item, i }));

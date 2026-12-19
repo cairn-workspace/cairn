@@ -1,3 +1,4 @@
+import { resolveScenario } from '@fixtures/scenario.js';
 import { Monitor, Plus } from 'lucide-react';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -8,7 +9,6 @@ import { EmptyState } from '../components/empty-state.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { EmbeddedShell, PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { CreateMachineDialog } from './create-machine-dialog.js';

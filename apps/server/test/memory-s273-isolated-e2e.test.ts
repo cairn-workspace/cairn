@@ -6,10 +6,10 @@ import {
   AUTODREAM_MAX_INDEX_LINES,
   AUTODREAM_MIN_INTERVAL_MS,
   maybeRunAutoDreamForTeam,
-} from '../src/services/memory-autodream.js';
-import { memoryVersions, readMemoryDocument } from '../src/services/memory-files.js';
-import { searchMemoryFts } from '../src/services/memory-index.js';
-import { executeMemoryWriteTool } from '../src/services/memory-tools-vnext.js';
+} from '../src/services/memory/memory-autodream.js';
+import { memoryVersions, readMemoryDocument } from '../src/services/memory/memory-files.js';
+import { searchMemoryFts } from '../src/services/memory/memory-index.js';
+import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

@@ -14,15 +14,15 @@ import {
   provider,
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { markPresence } from '../src/services/machines.js';
+import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import {
   createPairedDevice,
   pairedDeviceIdOfToken,
   revokePairedDevice,
   touchPairedDevice,
-} from '../src/services/paired-devices.js';
-import { buildQuotaActivityQuery } from '../src/services/subscription-quota.js';
+} from '../src/services/machines/paired-devices.js';
+import { buildQuotaActivityQuery } from '../src/services/providers/subscription-quota.js';
 import { bootServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];

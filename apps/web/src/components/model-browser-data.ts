@@ -1,6 +1,6 @@
 import type { ModelRef } from '@cairn/shared';
-import type { ModelOption } from '../fixtures/records.js';
 import { type ListedProvider, listedKeyOf } from '../resources/listed-providers.js';
+import type { ModelOption } from '../types/records.js';
 import { matchesQuery, type PickOption } from './filter-picker.js';
 import { modelNameFor } from './model-name.js';
 import { modelKey } from './model-select-core.js';

@@ -46,7 +46,7 @@ vi.mock('../src/overlay/search-panel.js', () => ({
 }));
 
 import { AppSidebar } from '../src/board/app-sidebar.js';
-import type { FixtureSet } from '../src/fixtures/records.js';
+import type { FixtureSet } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

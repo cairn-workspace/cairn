@@ -3,9 +3,9 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
-import { QuestionReceipt } from '../src/chief/question-answered-line.js';
-import { QuestionCard } from '../src/chief/question-card.js';
-import type { ChiefQuestionItem } from '../src/chief/question-item.js';
+import { QuestionReceipt } from '../src/coordinator/question-answered-line.js';
+import { QuestionCard } from '../src/coordinator/question-card.js';
+import type { ChiefQuestionItem } from '../src/coordinator/question-item.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 

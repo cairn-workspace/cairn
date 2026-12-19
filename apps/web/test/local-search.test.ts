@@ -1,6 +1,6 @@
 import { parseSearchQuery } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { searchTodosLocally } from '../src/search/local-search.js';
 import { todo } from './helpers.js';
 

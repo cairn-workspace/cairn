@@ -6,7 +6,7 @@ import { gitPrim } from '../../apps/daemon/src/git.js';
 import { project } from '../../apps/server/src/db/schema.js';
 import { runGit } from '../../apps/server/src/lib/git.js';
 import type { FetchLike } from '../../apps/server/src/lib/github.js';
-import { readFile, readFiles } from '../../apps/server/src/services/git.js';
+import { readFile, readFiles } from '../../apps/server/src/services/projects/git.js';
 import { H, registerChiefHarness } from '../../apps/server/test/chief-harness.js';
 
 registerChiefHarness();

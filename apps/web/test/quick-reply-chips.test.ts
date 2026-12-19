@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { QuickReplies } from '../src/chief/quick-replies.js';
+import { QuickReplies } from '../src/coordinator/quick-replies.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 

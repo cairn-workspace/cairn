@@ -1,10 +1,10 @@
+import { resolveScenario } from '@fixtures/scenario.js';
+import { isFixtureUnread, setFixtureUnread, subscribeFixtureUnread } from '@fixtures/unread.js';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useConnected } from '../api/connection-state.js';
 import { useApiMutations, useNotifications } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { resolveScenario } from '../fixtures/scenario.js';
-import { isFixtureUnread, setFixtureUnread, subscribeFixtureUnread } from '../fixtures/unread.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { isDesktopWindowFocused, subscribeDesktopFocus } from '../pwa/thread-presence.js';
 

@@ -7,11 +7,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   compactWorkerStreamRecord,
   WORKER_TOOL_PREVIEW_MAX_STRING_CHARS,
-} from '../src/services/oar-stream-compact.js';
+} from '../src/services/oar/oar-stream-compact.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-compact-detail';

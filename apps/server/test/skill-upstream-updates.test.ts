@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { type SkillRecord, skillRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { writeSkillSource } from '../src/services/skill-source-store.js';
+import { writeSkillSource } from '../src/services/integrations/skill-source-store.js';
 import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];

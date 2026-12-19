@@ -1,7 +1,7 @@
 import type { CreateScheduleBody, ScheduleRecord } from '@cairn/shared';
-import type { ScheduleRecord as DisplaySchedule } from '../fixtures/records.js';
 import type { TFunc } from '../i18n/translate.js';
 import { describeError } from '../lib/error-copy.js';
+import type { ScheduleRecord as DisplaySchedule } from '../types/records.js';
 
 export type ScheduleTrigger =
   | 'once'

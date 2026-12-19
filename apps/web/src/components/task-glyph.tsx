@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { useRef } from 'react';
-import type { Phase } from '../fixtures/records.js';
 import { type EndPhase, isEndPhase, taskStatus } from '../phase.js';
+import type { Phase } from '../types/records.js';
 import { type GlyphKind, StatusGlyph } from './status-glyph.js';
 import { statusToneInk } from './ui/status-chip.js';
 

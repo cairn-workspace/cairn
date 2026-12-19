@@ -1,3 +1,10 @@
+import {
+  fixtureProjects,
+  setFixtureProjectArchived,
+  setFixtureProjectGroup,
+  useFixtureArchiveEdits,
+  useFixtureGroupEdits,
+} from '@fixtures/project-archive-edits.js';
 import { PanelLeft } from 'lucide-react';
 import {
   memo,
@@ -19,21 +26,16 @@ import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import {
-  applySidebarProjectOrder,
-  fixtureProjects,
-  setFixtureProjectArchived,
-  setFixtureProjectGroup,
-  useFixtureArchiveEdits,
-  useFixtureGroupEdits,
-  useSidebarProjectOrder,
-  writeSidebarProjectOrder,
-} from '../fixtures/project-archive-edits.js';
-import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { useTypeToCompose } from '../overlay/hotkeys.js';
 import { useSearchState } from '../overlay/search-state.js';
+import type { FixtureSet, TodoRecord } from '../types/records.js';
+import {
+  applySidebarProjectOrder,
+  useSidebarProjectOrder,
+  writeSidebarProjectOrder,
+} from './sidebar-project-order.js';
 
 const SearchPanel = retryableLazy(
   () => import('../overlay/search-panel.js').then((m) => ({ default: m.SearchPanel })),

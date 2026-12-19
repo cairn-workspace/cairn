@@ -1,7 +1,7 @@
 import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { ApiError } from '../src/api/client.js';
-import { chiefStreamRowKey } from '../src/chief/chief-message-rows.js';
+import { chiefStreamRowKey } from '../src/coordinator/chief-message-rows.js';
 import {
   createOutbox,
   type Deliver,
@@ -10,7 +10,7 @@ import {
   type OutboxStore,
   type StoredOutboxEntry,
   unlandedItems,
-} from '../src/chief/outbox.js';
+} from '../src/coordinator/outbox.js';
 
 function gate() {
   const calls: {

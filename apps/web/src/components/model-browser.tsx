@@ -1,11 +1,11 @@
 import { cn } from 'cn';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import type { ModelOption } from '../fixtures/records.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
 import { useListedProviders } from '../resources/listed-providers.js';
+import type { ModelOption } from '../types/records.js';
 import { FILTER_THRESHOLD } from './filter-picker.js';
 import {
   type BrowserCatalog,

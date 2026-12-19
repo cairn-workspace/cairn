@@ -20,7 +20,7 @@ import {
   runnerVendorSignedIn,
   runtimeGatePasses,
   stepRuntimeFor,
-} from '../src/services/dispatch-eligibility.js';
+} from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('dispatch-eligibility fail-closed runtime routing', () => {

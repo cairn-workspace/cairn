@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { failureCodeOfOarError } from '../src/services/retry-policy.js';
+import { failureCodeOfOarError } from '../src/services/tasks/retry-policy.js';
 
 const PROVIDER_401 = '401: {"type":"authentication_error","message":"Invalid credential"}';
 

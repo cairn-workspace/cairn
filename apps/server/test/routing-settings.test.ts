@@ -7,7 +7,7 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { routingRule } from '../src/db/schema.js';
-import { createProvider } from '../src/services/providers.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import {
   bootServer,
   insertMachine,

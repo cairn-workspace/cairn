@@ -7,15 +7,15 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { ensureChief } from '../src/services/chief-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   setTaskModel,
   setThreadModel,
   taskModel,
   threadModel,
   workerSessionModel,
-} from '../src/services/conversation-model.js';
+} from '../src/services/conversations/conversation-model.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };

@@ -1,7 +1,7 @@
 import { type ChiefThread, orchestrateThreadTitle } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { inflightOrchestrationFor } from '../src/chief/orchestration-inflight.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import { inflightOrchestrationFor } from '../src/coordinator/orchestration-inflight.js';
+import type { TodoRecord } from '../src/types/records.js';
 
 const reason = '400 context_length_exceeded: maximum context length is 200000 tokens';
 const failed: ChiefThread = {

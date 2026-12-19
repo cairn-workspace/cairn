@@ -3,22 +3,22 @@ import { join, resolve } from 'node:path';
 import { buildSkillEntry } from '@cairn/shared/skill-frontmatter';
 import { describe, expect, test } from 'vitest';
 import {
+  listArchivedSkills,
+  setSkillLocked,
+  skillLifecycles,
+} from '../src/services/integrations/skill-lifecycle.js';
+import { scanLocalSkills } from '../src/services/integrations/skills.js';
+import {
   distillReflexionCandidate,
   REFLEXION_ORIGIN_MARKER,
   runReflexionCycle,
-} from '../src/services/reflexion.js';
+} from '../src/services/memory/reflexion.js';
 import {
   evaluateReflexionSkillsAgainstHoldout,
   evaluateSkillAgainstHoldoutCases,
   loadLockedHoldoutCases,
   runHoldoutGatedPrune,
-} from '../src/services/reflexion-holdout-prune.js';
-import {
-  listArchivedSkills,
-  setSkillLocked,
-  skillLifecycles,
-} from '../src/services/skill-lifecycle.js';
-import { scanLocalSkills } from '../src/services/skills.js';
+} from '../src/services/memory/reflexion-holdout-prune.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

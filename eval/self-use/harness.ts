@@ -21,7 +21,6 @@ import { pathToFileURL } from 'node:url';
 import { machineOarWorkerCredentialResponseSchema, PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   chiefMessage,
   chiefTurnUsage,
@@ -29,12 +28,16 @@ import {
   session,
 } from '../../apps/server/src/db/schema.js';
 import { applyServerHttpTimeouts } from '../../apps/server/src/lib/http-timeouts.js';
-import { extractText } from '../../apps/server/src/services/chief.js';
-import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-mode.js';
-import { readOarStreamFileRecords } from '../../apps/server/src/services/oar-stream-store.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
-import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
-import { writeTopModels } from '../../apps/server/src/services/top-models.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-mode.js';
+import {
+  type Coordinator,
+  startCoordinator,
+} from '../../apps/server/src/services/coordinator/index.js';
+import { extractText } from '../../apps/server/src/services/coordinator/service.js';
+import { readOarStreamFileRecords } from '../../apps/server/src/services/oar/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { seedDefaultRouting } from '../../apps/server/src/services/providers/routing-migration.js';
+import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
 import {
   bootServer,
   createTestApiKey,
@@ -1115,7 +1118,7 @@ export async function serveRunnerApp(stack: SelfUseStack): Promise<RunnerHttpSer
   const { serve } = await import('@hono/node-server');
   const { closeUnclaimedUpgrades } = await import('../../apps/server/src/lib/upgrade-claims.js');
   const { attachTeamStreamSockets } = await import(
-    '../../apps/server/src/services/team-stream-socket.js'
+    '../../apps/server/src/services/conversations/team-stream-socket.js'
   );
   const wrappedFetch: typeof stack.s.app.fetch = async (request, env, executionCtx) => {
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;

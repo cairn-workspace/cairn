@@ -13,12 +13,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import type { ScheduleRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { scheduleTitle, scheduleViewState, toWireSchedule } from '../schedules/schedule-model.js';
 import { STATUS_WORDS } from './status-words.js';
+import type { ScheduleRecord } from '../types/records.js';
 
 export function scheduleRunBlockedBy(
   schedule: ScheduleRecord,

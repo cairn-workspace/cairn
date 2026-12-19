@@ -1,3 +1,4 @@
+import { resolveScenario } from '@fixtures/scenario.js';
 import { QueryClientContext } from '@tanstack/react-query';
 import {
   type LucideIcon,
@@ -30,18 +31,11 @@ import { useLiveData } from '../api/provider.js';
 import { useMediaQuery } from '../board/use-narrow.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedSettingsSectionSkeleton } from '../components/loading-frames.js';
-import {
-  SettingsNav,
-  type SettingsNavGroup,
-  SettingsTabStrip,
-} from '../components/settings/settings-nav.js';
-import { SettingsSearch } from '../components/settings/settings-search.js';
 import { SettingsMatchProvider } from '../components/settings-list.js';
 import { SHEET } from '../components/sheet.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
 import {
@@ -64,6 +58,8 @@ import {
   settingsSectionTo,
   storedSettingsSection,
 } from './settings-href.js';
+import { SettingsNav, type SettingsNavGroup, SettingsTabStrip } from './settings-nav.js';
+import { SettingsSearch } from './settings-search.js';
 import { SettingsVersionFooter } from './settings-version-footer.js';
 
 const MachinesPage = retryableLazy(() =>

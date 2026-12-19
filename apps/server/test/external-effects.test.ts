@@ -16,7 +16,7 @@ import {
   retryEffect,
   runEffectRow,
   settleEffectRow,
-} from '../src/services/external-effects.js';
+} from '../src/services/actions/external-effects.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

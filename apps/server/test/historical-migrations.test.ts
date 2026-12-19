@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { backfillTokenUsageCost } from '../src/services/token-usage-cost.js';
+import { backfillTokenUsageCost } from '../src/services/providers/token-usage-cost.js';
 import { insertLegacyUserAndTeam } from './helpers.js';
 import { migrateAll, migrateUpTo, migrationsThrough } from './migrate-helpers.js';
 

@@ -19,7 +19,7 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { sha256Hex } from '../../apps/server/src/lib/crypto.js';
-import { ensureChief } from '../../apps/server/src/services/chief-store.js';
+import { ensureChief } from '../../apps/server/src/services/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

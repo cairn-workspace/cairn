@@ -2,11 +2,14 @@ import type { RawEvent } from '@botiverse/oar';
 import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  extractOarSessionUsage,
+  extractRecordUsage,
+} from '../src/services/oar/run-timeline-shared.js';
+import {
   automaticRetryDueAt,
   classifyOarFailure,
   resolvedClassFor,
-} from '../src/services/retry-policy.js';
-import { extractOarSessionUsage, extractRecordUsage } from '../src/services/run-timeline-shared.js';
+} from '../src/services/tasks/retry-policy.js';
 
 describe('s156: OAR observe usage + failureAdvice wiring', () => {
   it('extractOarSessionUsage delegates to @botiverse/oar/observe usageOf and contextUsageOf', () => {

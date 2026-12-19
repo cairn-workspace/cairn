@@ -11,11 +11,11 @@ import {
   searchMemoryFts,
   softDeleteMemoryDocument,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory-files.js';
+} from '../src/services/memory/memory-files.js';
 import {
   clearSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
-} from '../src/services/memory-prefix-cache.js';
+} from '../src/services/memory/memory-prefix-cache.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

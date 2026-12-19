@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { eventReplyUnseen } from '../src/services/chief/steps.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
-import { claimPendingChiefStep, serverTurnModel } from '../src/services/coordinator-steps.js';
-import { createProvider } from '../src/services/providers.js';
+import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
+import {
+  claimPendingChiefStep,
+  serverTurnModel,
+} from '../src/services/coordinator/coordinator-steps.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { eventReplyUnseen } from '../src/services/coordinator/steps.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator-steps (in-server coordinator)', () => {

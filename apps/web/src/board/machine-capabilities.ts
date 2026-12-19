@@ -1,5 +1,5 @@
 import type { ComputerRecord } from '@cairn/shared';
-import type { MachineRow } from '../fixtures/records.js';
+import type { MachineRow } from '../types/records.js';
 
 // A runner that can drive its Coordinator browser reports a ready `browser_navigate` in `capabilities.machineTools`
 // (s89 replaced the boolean `ownComputer` / `computer` flags with that list).

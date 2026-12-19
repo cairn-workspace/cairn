@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { resolveCommitIdentity } from '../src/services/commit-identity.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { buildOarWorkerEventPlan } from '../src/services/oar-worker-dispatch.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { buildOarWorkerEventPlan } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveCommitIdentity } from '../src/services/projects/commit-identity.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 describe('resolveCommitIdentity', () => {

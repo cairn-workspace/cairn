@@ -17,8 +17,9 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@/*": ["./src/*"],
+      "@fixtures/*": ["./fixtures/*"],
       "cn": ["./src/lib/cn.ts"]
     }
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "fixtures", "design/gallery", "test", "vite.config.ts"]
 }

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { QueueTabs } from '../src/chief/queue-tabs.js';
+import { QueueTabs } from '../src/coordinator/queue-tabs.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 describe('QueueTabs geometry above Liquid Glass composer', () => {

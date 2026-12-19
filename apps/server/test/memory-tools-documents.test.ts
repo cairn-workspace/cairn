@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory, teamMemoryEntry } from '../src/db/schema.js';
-import { ensureMemoryIndex, listStoredMemoryEntries } from '../src/services/memory.js';
-import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
-import { deleteProject } from '../src/services/projects.js';
+import { ensureMemoryIndex, listStoredMemoryEntries } from '../src/services/memory/memory.js';
+import { executeMemoryDocumentTool } from '../src/services/memory/memory-documents.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

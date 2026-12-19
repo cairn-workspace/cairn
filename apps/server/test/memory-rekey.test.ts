@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { agentMemory, project as projectTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { injectMemories, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
-import { projectTurnContext } from '../src/services/project-instructions.js';
+import {
+  injectMemories,
+  listMemoryEntries,
+  saveMemoryEntry,
+} from '../src/services/memory/memory.js';
+import { projectTurnContext } from '../src/services/projects/project-instructions.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 

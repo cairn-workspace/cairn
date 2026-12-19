@@ -7,11 +7,11 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
-import type { DnsLookupFn } from '../src/services/connector-url-safety.js';
+import type { DnsLookupFn } from '../src/services/integrations/connector-url-safety.js';
 import {
   adoptGithubConnectorGrants,
   pollGithubConnectorDevice,
-} from '../src/services/mcp-github-connector.js';
+} from '../src/services/integrations/mcp-github-connector.js';
 import {
   checkMcpConnector,
   createMcpConnector,
@@ -22,7 +22,7 @@ import {
   refreshMcpConnectorToken,
   stepConnectorEndpoints,
   updateMcpConnector,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req } from './helpers.js';
 

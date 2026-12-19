@@ -7,7 +7,7 @@ import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/t
 import {
   buildRunnerBootstrapScript,
   ensureNodeScript,
-} from '../src/services/runner-bootstrap-script.js';
+} from '../src/services/machines/runner-bootstrap-script.js';
 
 const NODE_FILE = 'node-v22.20.0-linux-x64.tar.gz';
 const NODE_DIR = 'node-v22.20.0-linux-x64';

@@ -5,13 +5,13 @@ import {
   type OarManagedHarnessRuntime,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { accountVendorOfHarnessRuntime } from '../src/services/automatic-account-switch.js';
+import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
+import { accountVendorOfHarnessRuntime } from '../src/services/providers/automatic-account-switch.js';
 import {
   missingCapabilityItems,
   runnerVendorSignedIn,
   stepRuntimeFor,
-} from '../src/services/dispatch-eligibility.js';
-import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+} from '../src/services/tasks/dispatch-eligibility.js';
 
 describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES', () => {
   test('machineRuntimeAvailable recognizes all 24 harnesses uniformly via capabilities.runtimes[]', () => {

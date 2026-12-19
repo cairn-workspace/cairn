@@ -5,7 +5,7 @@ import {
   type OutboxEntry,
   type OutboxStore,
   type StoredOutboxEntry,
-} from '../src/chief/outbox.js';
+} from '../src/coordinator/outbox.js';
 
 const MINUTE = 60_000;
 const NOW = 100 * MINUTE;
@@ -180,7 +180,7 @@ test('a message that arrives after its timeout counts as sent', async () => {
 });
 
 test('a failed send that is stored does not hold back an app update, an in-flight one does', async () => {
-  const { hasPendingSend } = await import('../src/chief/outbox.js');
+  const { hasPendingSend } = await import('../src/coordinator/outbox.js');
   const box = page(memoryStore().store, 'a');
   let refuse: () => void = () => {};
   box.enqueue(send('t1', 'refused'), () => new Promise((_resolve, reject) => {
@@ -211,7 +211,7 @@ test('a failure already on record comes back as an unsent bubble without a new n
 });
 
 test('a failed send that could not be stored holds back an app update', async () => {
-  const { hasPendingSend } = await import('../src/chief/outbox.js');
+  const { hasPendingSend } = await import('../src/coordinator/outbox.js');
   const broken: OutboxStore = {
     ...memoryStore().store,
     put: () => Promise.reject(new Error('quota')),

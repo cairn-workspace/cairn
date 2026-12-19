@@ -6,7 +6,6 @@ import { FormStack } from '../components/form-layout.js';
 import { SignInView, useCodeCopy } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
-import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import {
@@ -14,6 +13,7 @@ import {
   openGithubWindow,
   useGithubDevicePoll,
 } from '../lib/github-device-flow.js';
+import type { GithubDeviceFixtureStep } from '../types/records.js';
 import { ConnectorStatus, DIALOG_FORM_CLS } from './mcp-connector-dialog.js';
 
 type Step =

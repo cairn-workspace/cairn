@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { type MessageRow, mapChiefStream } from '../src/api/mappers.js';
-import { foldTaskCards } from '../src/chief/chief-task-refs.js';
-import { groupThreadEvents } from '../src/chief/thread-activity.js';
+import { foldTaskCards } from '../src/coordinator/chief-task-refs.js';
+import { groupThreadEvents } from '../src/coordinator/thread-activity.js';
 
 const steeredTurn: MessageRow[] = JSON.parse(
   readFileSync(new URL('./fixtures/chief-steered-dispatch-turn.json', import.meta.url), 'utf8'),

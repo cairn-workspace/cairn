@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { coordinatorInput, imConnection, imTurnOrigin, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from '../turn-provenance.js';
+import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from '../oar/turn-provenance.js';
 
 const TASK_WAKE_PROVENANCE_RE = new RegExp(`^(?:watch:|${HAND_BACK_PROVENANCE_PREFIX})(.+)$`);
 const IM_PROVENANCE_RE = /^im:[a-z]+:([^:]+):(.+)$/;

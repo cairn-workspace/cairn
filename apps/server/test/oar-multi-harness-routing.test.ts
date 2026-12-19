@@ -8,11 +8,11 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { claudeCodeUsable, devinUsable } from '../src/services/dispatch-eligibility.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createSecret } from '../src/services/secrets.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { claudeCodeUsable, devinUsable } from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine, seedTaskModel } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-multi-harness-routing';

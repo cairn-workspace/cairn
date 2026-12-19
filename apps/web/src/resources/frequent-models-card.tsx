@@ -18,8 +18,8 @@ import {
 import { SETTINGS_ROW_CLS, SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { ModelOption } from '../types/records.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
 import { fixedThinkingOf, ThinkingLevelControl } from './thinking-level-select.js';
 

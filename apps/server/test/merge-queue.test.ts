@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { advanceMergeQueues } from '../src/services/task-ship.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
 import { board, CLEAN_A, CONFLICT_A, type Sent } from './task-merge-harness.js';
 
 const MAIN_AFTER_BOX = 'c'.repeat(40);
@@ -147,7 +147,7 @@ describe('merges of one project and base run one at a time', () => {
   test('the Coordinator shipping a task behind another says it is queued and leaves it waiting', async () => {
     const t = await twoWaiting();
     await t.catchUpThenAnswer();
-    const { startOarSessionShip } = await import('../src/services/task-ship.js');
+    const { startOarSessionShip } = await import('../src/services/tasks/task-ship.js');
     const result = await startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note');
     expect(result).toMatchObject({ queued: true, ahead: 1 });
     expect(t.task('note').phase).toBe('waiting_merge');
@@ -299,7 +299,7 @@ describe('a merge that ends before its turn settles still lets the next task go'
       .set({ latestBuildId: 'sess_note_rework' })
       .where(eq(todo.id, 'todo_note'))
       .run();
-    const { startOarSessionShip } = await import('../src/services/task-ship.js');
+    const { startOarSessionShip } = await import('../src/services/tasks/task-ship.js');
     await expect(startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note')).rejects.toThrow(
       /not bound to a project task/,
     );

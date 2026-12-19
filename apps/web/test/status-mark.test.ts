@@ -5,8 +5,8 @@ import {
   type StatusMarkInput,
   statusMarkView,
   toolMarkState,
-} from '../src/chief/status-mark.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+} from '../src/coordinator/status-mark.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 
 const USER: ChiefStreamItem = { kind: 'user', text: '帮我看看 r3-lifecycle 的构建' };
 const REPLY: ChiefStreamItem = { kind: 'robot', markdown: '构建已经修好了。', seconds: '12s' };

@@ -21,7 +21,7 @@ import {
   project,
   session as sessionTable,
 } from '../../apps/server/src/db/schema.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { req } from '../../apps/server/test/helpers.js';
 import { COORDINATOR_MODEL_ENV } from '../self-use/classify.js';
 import { renderOfflineSetupScript } from '../self-use/code-task.js';

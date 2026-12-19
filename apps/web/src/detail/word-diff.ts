@@ -1,5 +1,5 @@
 import { diffWordsWithSpace } from 'diff';
-import type { DiffLine } from '../fixtures/records.js';
+import type { DiffLine } from '../types/records.js';
 
 export const MAX_WORD_LINE_CHARS = 1000;
 export const MAX_WORD_DIFF_CELLS = 4000;

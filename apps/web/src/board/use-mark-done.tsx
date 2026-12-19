@@ -5,9 +5,9 @@ import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import type { TodoRecord } from '../types/records.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
 
 export function canMarkDone(todo: TodoRecord): boolean {

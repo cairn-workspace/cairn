@@ -1,4 +1,4 @@
-import type { MachineRow } from '../fixtures/records.js';
+import type { MachineRow } from '../types/records.js';
 
 function machineSortRank(machine: MachineRow, defaultMachineId: string | null): number {
   if (defaultMachineId !== null && machine.id != null && machine.id === defaultMachineId) return 0;

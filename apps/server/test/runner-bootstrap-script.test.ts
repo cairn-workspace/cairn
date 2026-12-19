@@ -7,7 +7,7 @@ import {
   buildRunnerBootstrapScript,
   ensureNodeScript,
   shellQuote,
-} from '../src/services/runner-bootstrap-script.js';
+} from '../src/services/machines/runner-bootstrap-script.js';
 
 const MARKER = 'CAIRN_BOOTSTRAP ';
 

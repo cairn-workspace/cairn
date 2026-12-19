@@ -1,4 +1,5 @@
 import type { TeamRoutingSettings } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useMemo } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useModelSources, useProviders } from '../api/hooks.js';
@@ -14,7 +15,6 @@ import { useRoutingSettings } from '../api/routing-settings.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { listedVendors } from '../components/accounts/account-vendors.js';
 import { SettingsSegmented } from '../components/settings-list.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';

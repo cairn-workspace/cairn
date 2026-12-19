@@ -1,7 +1,7 @@
 import { RESEARCH_BEFORE_PLAN_SOURCE_KIND, RESEARCH_STUCK_SOURCE_KIND } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import type { TaskEntry, TaskSection } from '../src/board/tasks-sections.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import {
   TRAY_MACHINE_MAX_ROWS,
   TRAY_MAX_ROWS,

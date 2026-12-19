@@ -13,11 +13,11 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
-import { providerQuotaCooldownUntil } from '../src/services/oar-worker-dispatch.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
+import { providerQuotaCooldownUntil } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 describe('routes-oar-streams worker status sync and quota exit', () => {

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   type MachineRuntimeFacts,
   machineRuntimeAvailable,
-} from '../src/services/runtime-availability.js';
+} from '../src/services/machines/runtime-availability.js';
 
 function runtimeEntry(
   runtime: OarRuntimeInventoryEntry['runtime'],

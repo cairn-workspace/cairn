@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chief, chiefThread, coordinatorInput, project } from '../src/db/schema.js';
-import { isServerBusy } from '../src/services/server-version.js';
+import { isServerBusy } from '../src/services/system/server-version.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

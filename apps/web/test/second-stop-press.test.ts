@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useApiMutations } from '../src/api/hooks.js';
-import { useChiefSurface } from '../src/chief/use-chief-surface.js';
+import { useChiefSurface } from '../src/coordinator/use-chief-surface.js';
 import { toastError } from '../src/components/ui/toaster.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { describeErrorForToast } from '../src/lib/error-copy.js';

@@ -4,6 +4,8 @@ import {
   type ProjectRecord,
   type TeamRoutingSettings,
 } from '@cairn/shared';
+import { useFixtureArchiveEdits } from '@fixtures/project-archive-edits.js';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import {
   Archive,
@@ -26,7 +28,6 @@ import { ProjectIconPicker } from '../board/project-icon-picker.js';
 import { ProjectInstructionsField } from '../board/project-instructions-field.js';
 import { ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { useMediaQuery } from '../board/use-narrow.js';
-import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FilterPicker, type PickOption } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
@@ -35,11 +36,6 @@ import { InfoTip } from '../components/info-tip.js';
 import { MachineIcon } from '../components/machine-label.js';
 import { modelNameFor } from '../components/model-name.js';
 import { NoticeBanner } from '../components/notice-banner.js';
-import {
-  SettingsNav,
-  type SettingsNavGroup,
-  SettingsTabStrip,
-} from '../components/settings/settings-nav.js';
 import {
   SETTINGS_FIELD_ROW_CLS,
   SETTINGS_SECTION_TITLE_CLS,
@@ -54,14 +50,14 @@ import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import { MemoryPanel } from '../coordinator/memory-panel.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import { useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
-import type { ModelOption, ProjectContent } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { RuleRow } from '../resources/routing-settings-page.js';
+import { SettingsNav, type SettingsNavGroup, SettingsTabStrip } from '../settings/settings-nav.js';
+import type { ModelOption, ProjectContent } from '../types/records.js';
 import { ProjectBaseBranchSelect } from './project-base-branch-select.js';
 import { localProjectMachineId } from './project-machine.js';
 

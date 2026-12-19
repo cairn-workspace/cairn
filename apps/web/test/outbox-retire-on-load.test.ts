@@ -6,7 +6,7 @@ import {
   type OutboxStore,
   type StoredOutboxEntry,
   unlandedItems,
-} from '../src/chief/outbox.js';
+} from '../src/coordinator/outbox.js';
 
 function memoryStore(initial: StoredOutboxEntry[] = []): {
   store: OutboxStore;

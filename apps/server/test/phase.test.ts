@@ -1,6 +1,6 @@
 import { PHASE_VALUES, type Phase } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/services/phase.js';
+import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/services/tasks/phase.js';
 
 describe('the nine-value authority (02 §4.1)', () => {
   test('the transition table key set = the nine phase values, no others', () => {

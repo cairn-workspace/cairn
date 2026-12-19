@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, test, vi } from 'vitest';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
-vi.mock('../src/chief/report-route.js', () => ({
+vi.mock('../src/coordinator/report-route.js', () => ({
   channelHref: (projectId: string) => `/app?project=${projectId}&chat=1`,
   useChannelOf: () => () => ({
     projectId: 'proj-long',

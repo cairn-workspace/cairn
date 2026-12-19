@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief as chiefTable, chiefThread as chiefThreadTable } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { bootServer, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 

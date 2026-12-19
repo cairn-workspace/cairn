@@ -7,6 +7,7 @@ import {
   type ProviderRecord,
   SUBSCRIPTION_PRESET_IDS,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { Server } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useModelSources, useProviders } from '../api/hooks.js';
@@ -17,8 +18,7 @@ import { AnthropicMark } from '../components/brand-marks.js';
 import { engineMarkFor } from '../components/model-identity.js';
 import { vendorOfOption } from '../components/model-select-core.js';
 import type { ProviderMark } from '../components/providers/provider-panel.js';
-import type { ModelOption } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
+import type { ModelOption } from '../types/records.js';
 import { presetMarkOf } from './provider-preset-icon.js';
 
 export const isSubscriptionProvider = (record: Pick<ProviderRecord, 'providerId'>) =>

@@ -1,6 +1,6 @@
 import type { RetryReasonCode } from '@cairn/shared';
-import type { TodoRecord } from '../fixtures/records.js';
 import { taskStatus } from '../phase.js';
+import type { TodoRecord } from '../types/records.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { quotaWaitWord, STATUS_WORDS } from './status-words.js';
 

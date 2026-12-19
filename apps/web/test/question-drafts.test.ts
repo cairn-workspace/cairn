@@ -9,8 +9,8 @@ import {
   questionDraftStore,
   questionSubmitStore,
   withDraftAttachments,
-} from '../src/chief/question-drafts.js';
-import { originChiefQuestions } from '../src/chief/question-origin.js';
+} from '../src/coordinator/question-drafts.js';
+import { originChiefQuestions } from '../src/coordinator/question-origin.js';
 
 afterEach(() => {
   questionDraftStore.clearAll();

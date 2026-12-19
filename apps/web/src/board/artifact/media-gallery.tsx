@@ -1,11 +1,11 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef } from 'react';
 import { type WorkspaceFileSource, workspaceFileKey } from '../../api/workspace-file.js';
-import { parseSentReply } from '../../chief/reply-source-highlight.js';
-import { chiefStreamRowKey, type GroupedRow } from '../../chief/thread-activity.js';
+import { parseSentReply } from '../../coordinator/reply-source-highlight.js';
+import { chiefStreamRowKey, type GroupedRow } from '../../coordinator/thread-activity.js';
 import { fileReferenceParts, wholeFileReference } from '../../detail/segments.js';
-import type { DocSegment } from '../../fixtures/records.js';
 import { type ChatBlock, parseChatMarkdown } from '../../lib/markdown.js';
 import { parseAttachmentTokens, splitDraft } from '../../overlay/attachment-paste.js';
+import type { DocSegment } from '../../types/records.js';
 import {
   type FileTarget,
   type MediaGallery,

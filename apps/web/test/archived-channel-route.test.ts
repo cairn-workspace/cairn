@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { type ChiefRouteTarget, chiefRouteTarget } from '../src/chief/route-target.js';
+import { type ChiefRouteTarget, chiefRouteTarget } from '../src/coordinator/route-target.js';
 
 const base = {
   live: true,

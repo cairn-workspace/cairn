@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine } from '../src/db/schema.js';
-import type { TailnetPeerView } from '../src/services/runner-bootstrap.js';
+import type { TailnetPeerView } from '../src/services/machines/runner-bootstrap.js';
 import {
   classifySshFailure,
   createRunnerBootstrap,
   type RunnerBootstrapDeps,
   type RunnerSshInput,
-} from '../src/services/runner-bootstrap.js';
+} from '../src/services/machines/runner-bootstrap.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const CHECK_URL = 'https://login.tailscale.com/f/ssh?node=linux-box.test';

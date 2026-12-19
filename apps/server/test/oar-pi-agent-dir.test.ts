@@ -18,18 +18,18 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
 import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import {
-  buildPiAgentCredential,
-  syncCoordinatorPiAgentDir,
-} from '../src/services/oar-pi-agent-dir.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { catalogContextWindow } from '../src/services/provider-catalog.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/server-host-accounts.js';
+} from '../src/services/machines/server-host-accounts.js';
+import {
+  buildPiAgentCredential,
+  syncCoordinatorPiAgentDir,
+} from '../src/services/oar/oar-pi-agent-dir.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { catalogContextWindow } from '../src/services/providers/provider-catalog.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

@@ -16,10 +16,10 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { resolveRunTarget } from '../src/services/run-target.js';
-import { listRuns, readRunTrace } from '../src/services/run-trace.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveRunTarget } from '../src/services/oar/run-target.js';
+import { listRuns, readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
 
 const dirs: string[] = [];

@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
-import { TurnFailureCard } from '../src/chief/turn-failure.js';
+import { TurnFailureCard } from '../src/coordinator/turn-failure.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function card(retrying: boolean): string {

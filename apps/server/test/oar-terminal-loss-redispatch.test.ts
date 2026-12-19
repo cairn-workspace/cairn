@@ -43,7 +43,7 @@ async function lostActiveWorker(records: Rec[]) {
   const opened = openDbWithHandle(join(home, 'server.db'));
   const s = bootServer({ db: opened.db, homeDir: home });
   const machineId = insertMachine(s, { name: 'terminal-loss-runner' });
-  const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+  const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
   const store = oarStreamStoreOf(s.ctx);
   const created = await store.createSession({
     teamId: s.team.id,
@@ -65,7 +65,7 @@ async function lostActiveWorker(records: Rec[]) {
   s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
     events.push(event);
   });
-  const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+  const { reconcileOarWorkerPresence } = await import('../src/services/oar/oar-worker-dispatch.js');
   reconcileOarWorkerPresence(
     {
       db: s.db,

@@ -11,7 +11,6 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
@@ -21,24 +20,34 @@ import {
   routingRule,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { AcpRegistryService } from '../src/services/acp-registry.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import { setCoordinatorWake } from '../src/services/coordinator-context.js';
-import { coordinatorRouteVerdict } from '../src/services/coordinator-route.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { coordinatorRouteVerdict } from '../src/services/coordinator/coordinator-route.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
+import { AcpRegistryService } from '../src/services/oar/acp-registry.js';
+import {
+  dispatchOarWorker,
+  resolveOarWorkerRunner,
+} from '../src/services/oar/oar-worker-dispatch.js';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../src/services/providers/model-catalog.js';
+import { getModelSources, taskModelCandidates } from '../src/services/providers/providers.js';
+import {
+  listRoutingSettings,
+  subscriptionModelUsable,
+} from '../src/services/providers/routing-rules.js';
 import {
   harnessRuntimeForProvider,
   missingCapabilityItems,
   runnerVendorSignedIn,
   stepRuntimeFor,
-} from '../src/services/dispatch-eligibility.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { dispatchOarWorker, resolveOarWorkerRunner } from '../src/services/oar-worker-dispatch.js';
-import { getModelSources, taskModelCandidates } from '../src/services/providers.js';
-import { listRoutingSettings, subscriptionModelUsable } from '../src/services/routing-rules.js';
-import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+} from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const silentLogger = pino({ level: 'silent' });

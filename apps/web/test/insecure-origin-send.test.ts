@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createOutbox } from '../src/chief/outbox.js';
+import { createOutbox } from '../src/coordinator/outbox.js';
 import { markErrorSurfaced } from '../src/lib/mutation-error-report.js';
 import { useComposerWire } from '../src/overlay/composer-wire.js';
 

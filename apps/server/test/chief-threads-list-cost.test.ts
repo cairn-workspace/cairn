@@ -2,7 +2,7 @@ import { newChiefThreadId } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { chiefThread } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { listChiefThreads } from '../src/services/chief.js';
+import { listChiefThreads } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();

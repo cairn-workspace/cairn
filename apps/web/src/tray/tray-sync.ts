@@ -5,7 +5,7 @@ import { useChiefThreads, useMachines, useTasks } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useDailyUsage } from '../api/usage-daily.js';
 import { tasksFromQuery } from '../board/tasks-sections.js';
-import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
+import { threadTurnInFlight } from '../coordinator/orchestration-inflight.js';
 import { type DesktopTrayBridge, desktopTray } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { type TrayGroup, type TrayUsage, trayGroups, trayUsage } from './tray-groups.js';

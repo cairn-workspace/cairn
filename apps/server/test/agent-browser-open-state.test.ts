@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { computer } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { markPresence } from '../src/services/machines.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 let s: TestServer;

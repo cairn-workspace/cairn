@@ -3,9 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import type { AppContext } from '../src/context.js';
 import { chief, chiefThread, project as projectTable } from '../src/db/schema.js';
-import { proposalById } from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { proposalById } from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
+import { issueBrowserSession } from '../src/services/machines/browser-session.js';
 import { bootServer, redeemTestPairing } from './helpers.js';
 
 const TOKEN = 'owner-channel-test-token';

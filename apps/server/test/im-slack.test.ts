@@ -13,9 +13,16 @@ import {
   notification,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf, writeQuestion } from '../src/services/chief-question-store.js';
-import { announceQuestion } from '../src/services/chief-questions.js';
-import { drainEffects, effectRegistry, recordEffect } from '../src/services/external-effects.js';
+import {
+  drainEffects,
+  effectRegistry,
+  recordEffect,
+} from '../src/services/actions/external-effects.js';
+import {
+  askQuestionContentOf,
+  writeQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { announceQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { createImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -31,7 +38,7 @@ import type {
   ImInboundAction,
   ImInboundMessage,
 } from '../src/services/im/types.js';
-import { turnProvenance } from '../src/services/turn-provenance.js';
+import { turnProvenance } from '../src/services/oar/turn-provenance.js';
 import { bootServer } from './helpers.js';
 
 vi.mock('mdast-util-from-markdown', async (importOriginal) => {

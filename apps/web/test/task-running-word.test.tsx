@@ -19,7 +19,7 @@ import { TaskRow } from '../src/components/thread/task-row.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { type TodoGlance, TaskWord, TodoGlanceContext } from '../src/detail/segments.js';
 import { TaskHoverCardBody } from '../src/detail/task-hover-card.js';
-import type { Phase, TodoRecord } from '../src/fixtures/records.js';
+import type { Phase, TodoRecord } from '../src/types/records.js';
 import { EN } from '../src/i18n/en.js';
 import type { Locale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';

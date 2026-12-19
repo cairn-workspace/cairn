@@ -1,6 +1,6 @@
 // Shared fixture factories for the web test dir (issue #73).
-import { localTodo } from '../src/fixtures/fixtures.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import { localTodo } from '@fixtures/fixtures.js';
+import type { TodoRecord } from '../src/types/records.js';
 
 export const NOW = 1_758_000_000_000;
 

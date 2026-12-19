@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { liveTextStore } from '../src/api/live-thinking.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -110,7 +110,7 @@ describe('coordinator live text_delta streaming and handoff', () => {
     expect(settledRun).toBe(streamingRun);
 
     const rowsSrc = readFileSync(
-      resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx'),
+      resolve(import.meta.dirname, '../src/coordinator/chief-message-rows.tsx'),
       'utf8',
     );
     expect(rowsSrc).toContain('hadStreamedTextRef');

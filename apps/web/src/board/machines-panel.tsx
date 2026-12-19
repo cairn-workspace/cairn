@@ -28,13 +28,13 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
-import type { FixtureScreen, MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { safeSessionStorage } from '../safe-storage.js';
 import { settingsHref } from '../settings/settings-href.js';
+import type { FixtureScreen, MachineRow } from '../types/records.js';
 import {
   BrowserAction,
   BrowserPane,

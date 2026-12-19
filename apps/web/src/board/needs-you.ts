@@ -1,5 +1,5 @@
-import type { ChiefQuestionItem } from '../chief/question-item.js';
-import type { ChiefStreamItem } from '../fixtures/records.js';
+import type { ChiefQuestionItem } from '../coordinator/question-item.js';
+import type { ChiefStreamItem } from '../types/records.js';
 
 export function pendingQuestions(stream: readonly ChiefStreamItem[]): ChiefQuestionItem[] {
   return stream.filter(

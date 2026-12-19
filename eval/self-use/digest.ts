@@ -2,8 +2,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
 import { chiefMessage, schedule } from '../../apps/server/src/db/schema.js';
-import { extractText } from '../../apps/server/src/services/chief.js';
-import { createScheduler } from '../../apps/server/src/services/scheduler.js';
+import { extractText } from '../../apps/server/src/services/coordinator/service.js';
+import { createScheduler } from '../../apps/server/src/services/schedules/scheduler.js';
 import { manualDueClock } from '../harness/virtual-clock.js';
 import {
   type HeadlinesRequest,

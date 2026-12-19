@@ -2,7 +2,7 @@ import { COMPOSIO_API_KEY_SECRET, isComposioSecretName, mcpCatalogEntry } from '
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { secret } from '../src/db/schema.js';
-import { openGrantedSecretValue } from '../src/services/secrets.js';
+import { openGrantedSecretValue } from '../src/services/integrations/secrets.js';
 import { bootServer, req } from './helpers.js';
 
 function jsonResponse(body: unknown, status = 200): Response {

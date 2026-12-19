@@ -4,7 +4,6 @@ import { join, resolve } from 'node:path';
 import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/coordinator/prompt-split.js';
 import {
   chiefMessage,
   coordinatorInput,
@@ -13,20 +12,21 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { openProjectChannel } from '../src/services/chief/channels.js';
+import { openProjectChannel } from '../src/services/coordinator/channels.js';
 import {
   describeDispatchOutcome,
   sanitizeDisplayMachineName,
-} from '../src/services/coordinator-tool-summary.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/oar-coordinator-mcp.js';
+} from '../src/services/coordinator/coordinator-tool-summary.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   COORDINATOR_DISALLOWED_HOST_TOOLS,
   coordinatorDisallowedToolsForRuntime,
-} from '../src/services/oar-coordinator-runtime.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

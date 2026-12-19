@@ -16,8 +16,8 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { pairedDevice, pairingGrant, pushSubscription } from '../src/db/schema.js';
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from '../src/lib/environment-id.js';
-import { seedLocalMachine } from '../src/services/machines.js';
-import { pairFromGrant } from '../src/services/paired-devices.js';
+import { seedLocalMachine } from '../src/services/machines/machines.js';
+import { pairFromGrant } from '../src/services/machines/paired-devices.js';
 import { bootServer, ownBuildConversation, type TestServer } from './helpers.js';
 
 const OWNER = 'remote-access-owner-token-0123456789abcdef';

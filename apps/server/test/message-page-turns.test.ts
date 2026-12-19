@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { chiefMessage, chiefThread } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { newestMessagePage } from '../src/services/message-page.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 
 const dirs: string[] = [];

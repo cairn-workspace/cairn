@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runServerCommand } from '../src/server-command.js';
 import { ensureInitialOwnerPassword, ownerPasswordStartupRefusal } from '../src/server-owner.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 vi.setConfig({ testTimeout: 60_000 });

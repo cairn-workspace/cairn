@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { designSrcdoc, injectBeforeBodyEnd } from '../design/srcdoc.js';
+import { designSrcdoc, injectBeforeBodyEnd } from './srcdoc.js';
 import { DECK_KEYS } from './viewers/deck-pager.js';
 
 export const SLIDE_SIZE = { width: 1920, height: 1080 } as const;

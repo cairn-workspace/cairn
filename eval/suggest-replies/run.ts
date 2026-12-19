@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProviderConfig } from '@cairn/shared';
-import { createLightweightModels } from '../../apps/server/src/services/lightweight-model.js';
+import { createLightweightModels } from '../../apps/server/src/services/providers/lightweight-model.js';
 import {
   compareReports,
   gradeSuggestReplyTrial,

@@ -1,8 +1,8 @@
 import type { ChiefThread } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import * as hooks from '../src/api/hooks.js';
-import * as chiefSurface from '../src/chief/use-chief-surface.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import * as chiefSurface from '../src/coordinator/use-chief-surface.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 
 function thread(patch: Partial<ChiefThread> = {}): ChiefThread {
   return {

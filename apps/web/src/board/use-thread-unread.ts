@@ -1,9 +1,9 @@
+import { resolveScenario } from '@fixtures/scenario.js';
+import { isFixtureUnread, subscribeFixtureUnread } from '@fixtures/unread.js';
 import { useEffect, useMemo, useReducer } from 'react';
 import { useSearchParams } from 'react-router';
 import { useNotifications } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { resolveScenario } from '../fixtures/scenario.js';
-import { isFixtureUnread, subscribeFixtureUnread } from '../fixtures/unread.js';
 
 export function useUnreadThreadIds(threads: ReadonlyMap<string, unknown>): ReadonlySet<string> {
   const { live, teamId } = useLiveData();

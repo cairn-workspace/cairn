@@ -8,8 +8,8 @@ import { afterAll, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { projectRepoRef } from '../src/services/git.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { projectRepoRef } from '../src/services/projects/git.js';
 import { bootServer, req } from './helpers.js';
 
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8')) as {

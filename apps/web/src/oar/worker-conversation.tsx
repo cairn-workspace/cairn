@@ -8,13 +8,6 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
 import {
-  ChiefConversation,
-  ChiefScrollProvider,
-  useMentionGroups,
-} from '../chief/chief-conversation.js';
-import type { ComposerFacts } from '../chief/composer-surface.js';
-import type { UnsentSends } from '../chief/outbox.js';
-import {
   AccountLimitNotice,
   accountKnown,
   accountSwitchNotes,
@@ -29,10 +22,17 @@ import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js'
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { toast, toastError } from '../components/ui/toaster.js';
+import {
+  ChiefConversation,
+  ChiefScrollProvider,
+  useMentionGroups,
+} from '../coordinator/chief-conversation.js';
+import type { ComposerFacts } from '../coordinator/composer-surface.js';
+import type { UnsentSends } from '../coordinator/outbox.js';
 import type { TodoGlance } from '../detail/segments.js';
-import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
+import type { ChiefStreamItem } from '../types/records.js';
 import { stopOarWorker } from './api.js';
 import { nativeSubagentsOf } from './helper-sessions.js';
 import { type PriorRun, type ReadSessionRecords, usePriorRuns } from './prior-runs.js';

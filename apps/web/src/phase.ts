@@ -1,7 +1,7 @@
 import { STATUS_WORDS, type StatusWord } from './board/status-words.js';
 import type { GlyphKind } from './components/status-glyph.js';
 import { type StatusTone, statusToneInk } from './components/ui/status-chip.js';
-import type { Phase } from './fixtures/records.js';
+import type { Phase } from './types/records.js';
 
 export const IN_FLIGHT_PHASES: ReadonlySet<Phase> = new Set<Phase>(['planning', 'building']);
 

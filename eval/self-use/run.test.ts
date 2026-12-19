@@ -120,7 +120,9 @@ describe('the schedule the owner approved', () => {
 
 describe('what a change runs', () => {
   it('selects the scenario a path belongs to and never every scenario', () => {
-    expect(scenariosAffectedBy(['apps/server/src/services/schedules.ts'])).toEqual(['digest']);
+    expect(scenariosAffectedBy(['apps/server/src/services/schedules/schedules.ts'])).toEqual([
+      'digest',
+    ]);
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
     expect(scenariosAffectedBy(['apps/daemon/src/browser/agent-browser.ts'])).toEqual(['computer']);
     expect(scenariosAffectedBy(['apps/daemon/src/workspace.ts'])).toEqual(['code-task']);
@@ -137,24 +139,23 @@ describe('what a change runs', () => {
       'apps/daemon/src/machine-oar-runner.ts',
       'apps/daemon/src/runtime/oar/worker-stream.ts',
       'packages/oar-runtime/src/adapter.ts',
-      'apps/server/src/services/oar-worker-dispatch.ts',
+      'apps/server/src/services/oar/oar-worker-dispatch.ts',
     ])
       expect(scenariosAffectedBy([path]), path).toContain('code-task');
-    expect(scenariosAffectedBy(['apps/server/src/services/oar-coordinator-supervisor.ts'])).toEqual(
-      ['digest', 'coordinator-voice'],
-    );
-    expect(scenariosAffectedBy(['apps/server/src/coordinator/index.ts'])).toEqual([
+    expect(
+      scenariosAffectedBy(['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts']),
+    ).toEqual(['digest', 'coordinator-voice']);
+    expect(scenariosAffectedBy(['apps/server/src/services/coordinator/index.ts'])).toEqual([
       'digest',
       'coordinator-voice',
     ]);
-    expect(scenariosAffectedBy(['apps/server/src/services/automation-pipeline.ts'])).toEqual([
-      'digest',
-      'coordinator-voice',
-    ]);
+    expect(
+      scenariosAffectedBy(['apps/server/src/services/schedules/automation-pipeline.ts']),
+    ).toEqual(['digest', 'coordinator-voice']);
     for (const path of [
       'apps/server/src/lib/noop.ts',
-      'apps/server/src/services/chief/wakes.ts',
-      'apps/server/src/services/chief/steps.ts',
+      'apps/server/src/services/coordinator/wakes.ts',
+      'apps/server/src/services/coordinator/steps.ts',
     ])
       expect(scenariosAffectedBy([path]), path).toEqual(['coordinator-voice']);
     expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.ts'])).toEqual([
@@ -174,7 +175,7 @@ describe('what a change runs', () => {
 
   it('reads the paths of the given ref into a one-repetition plan', () => {
     const selected = parseArgs(['--changed', 'origin/main'], {
-      changedPaths: (ref) => (ref === 'origin/main' ? ['apps/server/src/routes-im.ts'] : []),
+      changedPaths: (ref) => (ref === 'origin/main' ? ['apps/server/src/routes/im.ts'] : []),
     });
     expect(selected).toMatchObject({ mode: 'change', scenarios: ['wechat'], repetitions: 1 });
   });

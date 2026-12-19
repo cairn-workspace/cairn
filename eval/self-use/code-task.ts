@@ -22,7 +22,7 @@ import {
   session as sessionTable,
   todo,
 } from '../../apps/server/src/db/schema.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { req } from '../../apps/server/test/helpers.js';
 import { isScorerProtectedPath, runIsolatedCommand } from '../harness/lane.js';
 import {

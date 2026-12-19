@@ -22,33 +22,33 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { restartFailedBuild } from '../src/services/build-restart.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { applyBuildStepAction } from '../src/services/build-step-action.js';
-import {
-  cancelBuild,
-  requestBackgroundTaskStop,
-  requestStop,
-  stopActiveStepsForArchive,
-  stopOarWorker,
-} from '../src/services/build-stop.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { expireStalledStops } from '../src/services/oar-stop-timeout.js';
-import { sendOarWorkerControl } from '../src/services/queued-send.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   releaseParkedSteps,
   setQuotaResume,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
-import { automaticRetryOwed } from '../src/services/retry-policy.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { queueTaskMessage } from '../src/services/task-message-queue.js';
-import { getTodo } from '../src/services/todos.js';
+} from '../src/services/providers/quota-wait.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
+import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
+import {
+  cancelBuild,
+  requestBackgroundTaskStop,
+  requestStop,
+  stopActiveStepsForArchive,
+  stopOarWorker,
+} from '../src/services/tasks/build-stop.js';
+import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
+import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
+import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
+import { getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 function insertOarTask(

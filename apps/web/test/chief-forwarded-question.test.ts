@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { askQuestionOfContent } from '../src/api/mappers.js';
-import { plainQuestionText } from '../src/chief/question-item.js';
+import { plainQuestionText } from '../src/coordinator/question-item.js';
 
 const forwarded = {
   kind: 'ask_user_question',

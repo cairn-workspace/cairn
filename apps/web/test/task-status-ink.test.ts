@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { threadCopy } from '../src/board/thread-copy.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { TaskWord, TodoGlanceContext, taskStatusInk } from '../src/detail/segments.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function todo(over: Partial<TodoRecord>): TodoRecord {

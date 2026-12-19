@@ -1,6 +1,6 @@
 import { type DiffGlance, type DocumentDiffFile, type GlanceLine, glanceOf } from '@cairn/shared';
 import { parsePatch } from 'diff';
-import type { DiffFile, DiffHunk, DiffLine } from '../fixtures/records.js';
+import type { DiffFile, DiffHunk, DiffLine } from '../types/records.js';
 
 /** Shared line background + left-accent skin for unified and split diff rows. */
 export const DIFF_LINE_SKIN = {

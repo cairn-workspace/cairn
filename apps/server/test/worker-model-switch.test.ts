@@ -2,15 +2,15 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine, project, provider, session as sessionTable, todo } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   drainOarSessionFollowups,
   relayOarWorkerInput,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../src/services/oar-worker-dispatch-context.js';
+} from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function createProject(s: TestServer, name: string): string {

@@ -8,16 +8,16 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   deliverParkedQuestionOutcome,
   dispatchOarWorker,
   resolveWorkerRouteCandidates,
-} from '../src/services/oar-worker-dispatch.js';
-import { upsertRoutingRule } from '../src/services/routing-rules.js';
-import { createAutonomousTodo } from '../src/services/todos.js';
-import { selectLiveDevinWireModel, writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
+import { selectLiveDevinWireModel, writeTopModels } from '../src/services/providers/top-models.js';
+import { createAutonomousTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

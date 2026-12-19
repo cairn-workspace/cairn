@@ -18,7 +18,7 @@ const memoryPanelControl = vi.hoisted(() => ({
   deferred: null as { promise: Promise<{ MemoryPanel: () => ReactNode }>; resolve: () => void } | null,
 }));
 
-vi.mock('../src/chief/memory-panel.js', async () => {
+vi.mock('../src/coordinator/memory-panel.js', async () => {
   if (memoryPanelControl.deferred !== null) {
     return memoryPanelControl.deferred.promise;
   }
@@ -30,9 +30,9 @@ vi.mock('../src/chief/memory-panel.js', async () => {
 import { LiveDataContext } from '../src/api/provider.js';
 import { ComputersTab } from '../src/board/machines-panel.js';
 import { HomeC } from '../src/board/home-c.js';
-import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
-import { channelHref } from '../src/chief/report-route.js';
-import type { ChiefSurface } from '../src/chief/use-chief-surface.js';
+import { ChiefStreamRow } from '../src/coordinator/chief-message-rows.js';
+import { channelHref } from '../src/coordinator/report-route.js';
+import type { ChiefSurface } from '../src/coordinator/use-chief-surface.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { ChatMarkdown } from '../src/detail/chat-markdown.js';

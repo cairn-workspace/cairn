@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   buildOarAppendSystemPrompt,
   forwardOarApproval,
@@ -12,12 +12,12 @@ import {
   oarQuestionOwnerAnswerTexts,
   routeOarLifecycleOutcome,
   settleOarApproval,
-} from '../src/services/oar-control-plane-hooks.js';
+} from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   projectTurnContext,
   projectTurnContextTraced,
-} from '../src/services/project-instructions.js';
-import { recordClientPresence } from '../src/services/thread-presence.js';
+} from '../src/services/projects/project-instructions.js';
+import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import { bootServer } from './helpers.js';
 
 const QUESTIONS = [{ header: 'Scope', question: 'Which branch should this run on?', options: [] }];

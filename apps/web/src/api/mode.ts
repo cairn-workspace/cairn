@@ -1,4 +1,4 @@
-import { SCENARIO_PARAM, SCENARIOS_ENABLED } from '../fixtures/scenario.js';
+import { SCENARIO_PARAM, SCENARIOS_ENABLED } from '@fixtures/scenario.js';
 
 const DEMO_ENABLED = import.meta.env.MODE === 'demo';
 

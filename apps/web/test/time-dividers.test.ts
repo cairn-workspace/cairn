@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { streamDividers } from '../src/chief/time-dividers.js';
+import { streamDividers } from '../src/coordinator/time-dividers.js';
 import {
   messageStampLabel,
   needsTimeDivider,

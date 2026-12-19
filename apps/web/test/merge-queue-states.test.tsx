@@ -6,10 +6,10 @@ import { TaskChangesPanel } from '../src/board/task-changes-panel.js';
 import { taskShipView } from '../src/board/task-ship.js';
 import { headStatusOf } from '../src/board/task-stream-view.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
-import { todoGlanceOf } from '../src/chief/chief-task-refs.js';
+import { todoGlanceOf } from '../src/coordinator/chief-task-refs.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { TaskWord, TodoGlanceContext } from '../src/detail/segments.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 const project = { repoKind: 'github', baseBranch: 'main', shipInstruction: null } as const;

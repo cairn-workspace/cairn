@@ -12,11 +12,6 @@ import {
 } from '@cairn/shared';
 import { asc, desc, eq } from 'drizzle-orm';
 import {
-  type Coordinator,
-  type CoordinatorLogger,
-  startCoordinator,
-} from '../../apps/server/src/coordinator/index.js';
-import {
   agentMemory,
   chiefMessage,
   chiefThread,
@@ -29,17 +24,22 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-context.js';
+import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator/coordinator-signal.js';
+import {
+  type Coordinator,
+  type CoordinatorLogger,
+  startCoordinator,
+} from '../../apps/server/src/services/coordinator/index.js';
 import {
   coordinatorThreadRow,
   ensureChief,
   extractText,
   scheduleChiefThreadTurn,
-} from '../../apps/server/src/services/chief.js';
-import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-context.js';
-import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
-import type { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
-import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar-worker-todo-sync.js';
+} from '../../apps/server/src/services/coordinator/service.js';
+import type { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';

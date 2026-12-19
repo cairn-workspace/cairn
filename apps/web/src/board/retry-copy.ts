@@ -1,7 +1,7 @@
 import type { TodoRetryState } from '@cairn/shared';
-import type { TodoRecord } from '../fixtures/records.js';
 import { activeLocale } from '../i18n/locale.js';
 import { dateTimeFormat } from '../lib/date-format.js';
+import type { TodoRecord } from '../types/records.js';
 
 export interface RetryPhrase {
   key: string;

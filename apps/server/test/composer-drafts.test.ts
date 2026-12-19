@@ -9,12 +9,15 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { ATTACHMENT_ORPHAN_GRACE_MS, sweepAttachments } from '../src/services/attachment-gc.js';
+import {
+  ATTACHMENT_ORPHAN_GRACE_MS,
+  sweepAttachments,
+} from '../src/services/conversations/attachment-gc.js';
 import {
   COMPOSER_DRAFT_IDLE_TTL_MS,
   COMPOSER_DRAFT_MAX_CHARS,
   sweepIdleComposerDrafts,
-} from '../src/services/composer-drafts.js';
+} from '../src/services/conversations/composer-drafts.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;

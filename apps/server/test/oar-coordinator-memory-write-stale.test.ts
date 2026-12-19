@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { ensureMemoryIndex } from '../src/services/memory.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
-import { executeMemoryWriteTool } from '../src/services/memory-tools-vnext.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { ensureMemoryIndex } from '../src/services/memory/memory.js';
+import { readMemoryDocument } from '../src/services/memory/memory-files.js';
+import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

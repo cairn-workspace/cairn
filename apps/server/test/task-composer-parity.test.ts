@@ -19,11 +19,11 @@ import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
   deliverParkedQuestionOutcome,
   relayOarWorkerInput,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../src/services/oar-worker-dispatch-context.js';
+} from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function machineToken(s: TestServer, machineId: string): string {

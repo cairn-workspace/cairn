@@ -9,7 +9,7 @@ import {
 } from '../../../apps/server/src/db/schema.js';
 import { seed } from '../../../apps/server/src/db/seed.js';
 import { createKeyfileSecretBox } from '../../../apps/server/src/lib/secret-box.js';
-import { upsertMessage } from '../../../apps/server/src/services/machine-deps.js';
+import { upsertMessage } from '../../../apps/server/src/services/machines/machine-deps.js';
 
 const [dbPath, keyPath] = process.argv.slice(2);
 const opened = openDbWithHandle(dbPath);

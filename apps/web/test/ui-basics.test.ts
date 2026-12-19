@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { pendingQuestions } from '../src/board/needs-you.js';
-import { chiefDraftKeys } from '../src/chief/draft-keys.js';
-import { unavailableModelNote } from '../src/components/settings/model-picker.js';
+import { chiefDraftKeys } from '../src/coordinator/draft-keys.js';
+import { unavailableModelNote } from '../src/settings/model-picker.js';
 import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
 

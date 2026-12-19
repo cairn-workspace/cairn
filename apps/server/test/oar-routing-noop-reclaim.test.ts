@@ -17,16 +17,22 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { isStrictNoop } from '../src/lib/noop.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { promoteSilentResultReply } from '../src/services/chief/steps.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { promoteSilentResultReply } from '../src/services/coordinator/steps.js';
 import { createImService } from '../src/services/im/core.js';
-import { notifyChiefMessage } from '../src/services/notifications.js';
-import { forwardOarApproval, forwardOarQuestion } from '../src/services/oar-control-plane-hooks.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { deleteProject } from '../src/services/projects.js';
-import { forwardWorkerQuestions } from '../src/services/worker-question-forward.js';
-import { forwardCardId, writeWorkerQuestion } from '../src/services/worker-question-store.js';
+import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+} from '../src/services/oar/oar-control-plane-hooks.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { forwardWorkerQuestions } from '../src/services/oar/worker-question-forward.js';
+import { forwardCardId, writeWorkerQuestion } from '../src/services/oar/worker-question-store.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-w29b-test';

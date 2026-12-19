@@ -8,8 +8,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { machine, project, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { applyOarQuotaWait, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { applyOarQuotaWait, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;

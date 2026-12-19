@@ -4,7 +4,7 @@ import {
   pollGithubDeviceCode,
   refreshGithubDeviceToken,
   requestGithubDeviceCode,
-} from '../src/services/github-device-core.js';
+} from '../src/services/integrations/github-device-core.js';
 
 function world(status = 200, headers: Record<string, string> = {}) {
   const requests: { url: string; body: URLSearchParams }[] = [];

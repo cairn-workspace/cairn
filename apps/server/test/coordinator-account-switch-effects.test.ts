@@ -17,11 +17,11 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { retireRunnerAccountOnQuota } from '../src/services/account-switch-effects.js';
-import { selectCoordinatorAccount } from '../src/services/coordinator-account.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { selectCoordinatorAccount } from '../src/services/coordinator/coordinator-account.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

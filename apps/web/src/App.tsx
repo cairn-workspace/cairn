@@ -24,7 +24,7 @@ import {
 import { SETTINGS_HREF } from './settings/settings-href.js';
 
 const ChiefRoot = retryableLazy(() =>
-  import('./chief/chief-root.js').then((m) => ({ default: m.ChiefRoot })),
+  import('./coordinator/chief-root.js').then((m) => ({ default: m.ChiefRoot })),
 );
 const PanelAwareToaster = retryableLazy(
   () =>

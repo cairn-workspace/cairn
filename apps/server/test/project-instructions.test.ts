@@ -5,7 +5,7 @@ import { agentMemory, project } from '../src/db/schema.js';
 import {
   projectTurnContext,
   projectTurnContextTraced,
-} from '../src/services/project-instructions.js';
+} from '../src/services/projects/project-instructions.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RULES = 'Repository content is English. Never force push.';

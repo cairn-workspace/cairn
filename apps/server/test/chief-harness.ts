@@ -6,7 +6,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { chief as chiefTable, chiefThread, machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
+import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import {
   bootServer,
   insertMachine,

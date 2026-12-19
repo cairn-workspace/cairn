@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { foldTaskCards, placeReportCards, todoGlanceOf } from '../src/chief/chief-task-refs.js';
-import type { GroupedRow } from '../src/chief/thread-activity.js';
+import { foldTaskCards, placeReportCards, todoGlanceOf } from '../src/coordinator/chief-task-refs.js';
+import type { GroupedRow } from '../src/coordinator/thread-activity.js';
 import type { TodoGlance } from '../src/detail/segments.js';
-import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import type { ChiefStreamItem } from '../src/types/records.js';
 
 const glances = new Map([
   ['a1', { phase: 'building' as const, seq: 7, title: 'Read the repo' }],

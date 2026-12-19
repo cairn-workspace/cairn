@@ -2,9 +2,9 @@ import { CHIEF_TURN_ERROR_KIND, type MachineAccountEntry } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { selectCoordinatorAccount } from '../src/services/coordinator-account.js';
-import { sweepCoordinatorQuotaRetries } from '../src/services/coordinator-quota-resume.js';
+import { selectCoordinatorAccount } from '../src/services/coordinator/coordinator-account.js';
+import { sweepCoordinatorQuotaRetries } from '../src/services/coordinator/coordinator-quota-resume.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, req, seedRoute, type TestServer } from './helpers.js';
 
 const MIN = 60_000;

@@ -1,4 +1,5 @@
 import { isInfoOutput } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { PackageCheck, Search, SearchX } from 'lucide-react';
 import { useContext, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -12,9 +13,8 @@ import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
-import type { TodoRecord } from '../fixtures/records.js';
-import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TodoRecord } from '../types/records.js';
 import { artifactKey } from './artifact/artifact-route.js';
 import { OpenFileContext } from './file-pane.js';
 import { primaryPage, sizeLabel } from './made-files.js';

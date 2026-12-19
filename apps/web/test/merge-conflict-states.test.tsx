@@ -7,7 +7,7 @@ import { taskShipView } from '../src/board/task-ship.js';
 import { headStatusOf } from '../src/board/task-stream-view.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { displayItemOfStreamRecord } from '../src/oar/stream-model.js';
 import { systemInputLabel } from '../src/oar/system-input-label.js';

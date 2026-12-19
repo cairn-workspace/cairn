@@ -18,9 +18,15 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { dataMigration } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';
-import { pathsOverlap, rollbackLocalSkillCreate } from '../src/services/skills.js';
-import { prepareSkillsHome, SKILLS_HOME_MIGRATION_ID } from '../src/services/skills-home.js';
+import {
+  readSkillSource,
+  writeSkillSource,
+} from '../src/services/integrations/skill-source-store.js';
+import { pathsOverlap, rollbackLocalSkillCreate } from '../src/services/integrations/skills.js';
+import {
+  prepareSkillsHome,
+  SKILLS_HOME_MIGRATION_ID,
+} from '../src/services/integrations/skills-home.js';
 import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];

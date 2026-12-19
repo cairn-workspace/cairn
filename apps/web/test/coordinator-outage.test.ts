@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
-import { offlineCardCovers, resolveCoordinatorNotice } from '../src/chief/coordinator-outage.js';
+import { ChiefOutageBanner } from '../src/coordinator/chief-outage-banner.js';
+import { offlineCardCovers, resolveCoordinatorNotice } from '../src/coordinator/coordinator-outage.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 describe('resolveCoordinatorNotice & ChiefOutageBanner', () => {

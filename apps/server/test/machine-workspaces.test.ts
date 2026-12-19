@@ -2,7 +2,7 @@ import type { OarSessionStatus } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine, project, session, todo } from '../src/db/schema.js';
-import { listReclaimableMachineWorkspaces } from '../src/services/machine-workspaces.js';
+import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-machine-workspaces';

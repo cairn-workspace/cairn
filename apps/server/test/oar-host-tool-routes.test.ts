@@ -17,10 +17,10 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { renderWakeState } from '../src/services/chief/wake-state.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { ensureChief } from '../src/services/chief-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-host-tools';

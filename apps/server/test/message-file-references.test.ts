@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { messageFileReferences } from '../src/services/message-file-references.js';
+import { messageFileReferences } from '../src/services/conversations/message-file-references.js';
 
 describe('messageFileReferences', () => {
   test('extracts valid workspace paths from links, images, inline code, and plain text with deduplication', () => {

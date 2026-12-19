@@ -5,15 +5,15 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
-import { QueueWaitCard } from '../src/chief/turn-failure.js';
+import { QueueWaitCard } from '../src/coordinator/turn-failure.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
-const TURN_FAILURE = resolve(import.meta.dirname, '../src/chief/turn-failure.tsx');
-const MESSAGE_ROWS = resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx');
+const TURN_FAILURE = resolve(import.meta.dirname, '../src/coordinator/turn-failure.tsx');
+const MESSAGE_ROWS = resolve(import.meta.dirname, '../src/coordinator/chief-message-rows.tsx');
 const ROUTES_CHIEF = resolve(
   import.meta.dirname,
-  '../../../apps/server/src/routes-chief.ts',
+  '../../../apps/server/src/routes/coordinator.ts',
 );
 const STEP_RECORD = resolve(
   import.meta.dirname,

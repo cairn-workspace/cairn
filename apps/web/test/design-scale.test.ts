@@ -306,7 +306,7 @@ describe('V40 one highlight', () => {
 
   test('the selection capsule marks only tabs, segmented thumbs and nav rows, never a row in a card or dialog', () => {
     const users = sources
-      .filter(({ path }) => !path.startsWith('src/styles/') && !path.startsWith('src/design/'))
+      .filter(({ path }) => !path.startsWith('src/styles/') && !path.startsWith('design/gallery/'))
       .filter(({ text }) => /--select-fill|--select-edge|DRAWER_ROW_CURRENT/.test(stripComments(text)))
       .map(({ path }) => path)
       .filter((path) => !CAPSULE_OWNERS.has(path));

@@ -7,12 +7,12 @@ import {
   type session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { evaluateSessionAccountSwitchEligibility } from '../src/services/automatic-account-switch.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
-} from '../src/services/runner-account-eligibility.js';
-import { createSecret } from '../src/services/secrets.js';
+} from '../src/services/machines/runner-account-eligibility.js';
+import { evaluateSessionAccountSwitchEligibility } from '../src/services/providers/automatic-account-switch.js';
 import {
   bootServer,
   insertMachine,

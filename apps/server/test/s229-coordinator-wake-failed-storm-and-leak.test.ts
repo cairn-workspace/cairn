@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import type { RawEvent, Runtime } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chiefMessage,
   chief as chiefTable,
@@ -12,13 +11,17 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar-worker-wake-coalesce.js';
-import { reconcileOwners } from '../src/services/owner.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { reconcileOwners } from '../src/services/system/owner.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

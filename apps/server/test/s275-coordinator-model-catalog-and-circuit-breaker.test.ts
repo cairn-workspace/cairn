@@ -3,18 +3,21 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   dispatchOarWorker,
   isDeterministicDispatchError,
   recordDeterministicDispatchFailure,
-} from '../src/services/oar-worker-dispatch.js';
-import { resolveTopModelRef } from '../src/services/top-models.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../src/services/providers/model-catalog.js';
+import { resolveTopModelRef } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -10,7 +10,7 @@ import {
   PRE_TTL_IDLE_COMPACT_LEAD_MS,
   PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
   PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
-} from '../src/services/compaction-window.js';
+} from '../src/services/conversations/compaction-window.js';
 
 describe('compaction-window', () => {
   test('compactionWindow scales uniformly by context window without per-model Haiku hardcoding', () => {

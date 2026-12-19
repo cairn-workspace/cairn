@@ -3,7 +3,7 @@ import { quotaNoticeInfo } from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, scheduledRetryPhrase } from '../src/board/retry-copy.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { quotaResumeArmed } from '../src/board/use-quota-resume.js';
-import type { TodoRecord } from '../src/fixtures/records.js';
+import type { TodoRecord } from '../src/types/records.js';
 import { EN } from '../src/i18n/en.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
 

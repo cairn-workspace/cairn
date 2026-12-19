@@ -1,17 +1,17 @@
 import { helperPolicySchema, oarWorkerDispatchRequestSchema } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { assertCoordinatorStablePrefix } from '../src/coordinator/prompt-split.js';
+import {
+  COORDINATOR_PROTOCOL_PROMPT,
+  defaultAppendSystemPromptLoader,
+} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { assertCoordinatorStablePrefix } from '../src/services/coordinator/prompt-split.js';
 import {
   buildWorkerHelperInstructions,
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   DEFAULT_HELPER_POLICY,
   resolveEffectiveHelperPolicy,
-} from '../src/services/hierarchical-workers.js';
-import { buildOarAppendSystemPrompt } from '../src/services/oar-control-plane-hooks.js';
-import {
-  COORDINATOR_PROTOCOL_PROMPT,
-  defaultAppendSystemPromptLoader,
-} from '../src/services/oar-coordinator-supervisor.js';
+} from '../src/services/oar/hierarchical-workers.js';
+import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer } from './helpers.js';
 
 describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {

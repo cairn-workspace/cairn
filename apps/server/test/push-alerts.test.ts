@@ -4,13 +4,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
 import { openMemoryDb } from '../src/db/client.js';
 import { pushDelivery, pushSubscription } from '../src/db/schema.js';
-import type { PushMessage, VapidKeys } from '../src/services/push.js';
+import type { PushMessage, VapidKeys } from '../src/services/notifications/push.js';
 import {
   pushAlertWakeups,
   sendMustReachAlert,
   smtpAlertFallback,
   sweepPendingPushAlerts,
-} from '../src/services/push-alerts.js';
+} from '../src/services/notifications/push-alerts.js';
 
 const sampleMessage: PushMessage = {
   title: 'Build failed\r\non main',

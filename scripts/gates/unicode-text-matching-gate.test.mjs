@@ -9,7 +9,7 @@ import {
 describe('unicode-text-matching-gate', () => {
   it('scans only non-test source files under packages, apps/server/src, and apps/daemon/src', () => {
     assert.equal(isScannedSourceFile('packages/oar-runtime/src/mcp-tool-economy.ts'), true);
-    assert.equal(isScannedSourceFile('apps/server/src/services/memory-recall.ts'), true);
+    assert.equal(isScannedSourceFile('apps/server/src/services/memory/memory-recall.ts'), true);
     assert.equal(isScannedSourceFile('apps/daemon/src/index.mjs'), true);
     assert.equal(
       isScannedSourceFile('packages/oar-runtime/test/mcp-tool-economy-unicode.test.ts'),
@@ -70,10 +70,13 @@ describe('unicode-text-matching-gate', () => {
       false,
     );
     assert.equal(
-      ALLOWLISTED_IDENTIFIER_FILES.has('apps/server/src/services/memory-recall.ts'),
+      ALLOWLISTED_IDENTIFIER_FILES.has('apps/server/src/services/memory/memory-recall.ts'),
       false,
     );
-    assert.equal(ALLOWLISTED_IDENTIFIER_FILES.has('apps/server/src/services/cjk-fts5.ts'), false);
+    assert.equal(
+      ALLOWLISTED_IDENTIFIER_FILES.has('apps/server/src/services/memory/cjk-fts5.ts'),
+      false,
+    );
     assert.equal(
       ALLOWLISTED_IDENTIFIER_FILES.has('packages/shared/src/records/connector-directory.ts'),
       false,

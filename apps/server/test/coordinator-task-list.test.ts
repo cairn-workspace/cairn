@@ -3,8 +3,8 @@ import { todo } from '../src/db/schema.js';
 import {
   linkedTaskRefForSession,
   taskMatchesQuery,
-} from '../src/services/coordinator-task-list.js';
-import { ensureResearchProject } from '../src/services/projects.js';
+} from '../src/services/coordinator/coordinator-task-list.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer } from './helpers.js';
 
 describe('taskMatchesQuery', () => {

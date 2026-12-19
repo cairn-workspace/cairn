@@ -9,8 +9,8 @@ import {
   MACHINE_ACCESS_TOKEN_TTL_MS,
   mintMachineAccessToken,
   newMachineChallenge,
-} from '../src/services/machine-credential.js';
-import { revokeMachineToken } from '../src/services/machine-revoke.js';
+} from '../src/services/machines/machine-credential.js';
+import { revokeMachineToken } from '../src/services/machines/machine-revoke.js';
 import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-credential-tests';

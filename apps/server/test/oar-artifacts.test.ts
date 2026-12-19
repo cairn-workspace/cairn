@@ -10,13 +10,16 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { attachCoordinatorFile, attachOarWorkerFile } from '../src/services/agent-attachments.js';
+import {
+  attachCoordinatorFile,
+  attachOarWorkerFile,
+} from '../src/services/conversations/agent-attachments.js';
 import {
   artifactScopeKey,
   listDesignPages,
   listDesignVersions,
   recordDesignVersion,
-} from '../src/services/artifact-versions.js';
+} from '../src/services/tasks/artifact-versions.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
