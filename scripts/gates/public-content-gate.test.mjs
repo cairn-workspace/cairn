@@ -119,6 +119,8 @@ test('path allowlist exempts fixture identifiers but not quota disclosures', () 
     'apps/server/test/id.test.ts',
     'apps/web/e2e/fixtures/data.ts',
     'apps/web/e2e/synthetic-id.spec.ts',
+    'apps/web/fixtures/core.ts',
+    'apps/web/design/gallery/screens.tsx',
     'e2e/fixtures/data.json',
   ]) {
     assert.deepEqual(fileViolations(path, `teamId: '${uuid}'`), []);
