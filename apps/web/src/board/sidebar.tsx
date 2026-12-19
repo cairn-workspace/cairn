@@ -35,7 +35,6 @@ import { useLiveData } from '../api/provider.js';
 import { PlaceMenu, usePlacesNeedYou } from '../components/accounts/place-menu.js';
 import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
-import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
 import {
   ICON_BTN,
@@ -133,6 +132,9 @@ interface BoardSidebarProps {
   actions?: SidebarProjectActions;
   projectsState?: 'loading' | 'error';
   onRetryProjects?: () => void;
+  onOpenDocs?: (returnFocusTo?: HTMLElement) => void;
+  onChangeHost?: (returnFocusTo?: HTMLElement) => void;
+  onFeedback?: (returnFocusTo?: HTMLElement) => void;
 }
 
 export const GROUP_STORAGE_KEYS = {
@@ -772,6 +774,9 @@ export function BoardSidebar({
   actions,
   projectsState,
   onRetryProjects,
+  onOpenDocs,
+  onChangeHost,
+  onFeedback,
 }: BoardSidebarProps) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -788,14 +793,6 @@ export function BoardSidebar({
   const coordinatorTarget = { pathname: '/app', search: coordinatorSearch(search) };
   const allProjects = projects ?? CANON_PROJECTS;
   const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [feedbackReturnFocus, setFeedbackReturnFocus] = useState<HTMLElement | undefined>(
-    undefined,
-  );
-  const openFeedback = (opener?: HTMLElement) => {
-    setFeedbackReturnFocus(opener);
-    setFeedbackOpen(true);
-  };
   const [archivedSectionOpen, setArchivedSectionOpen] = useState(() =>
     readArchivedSectionOpen(safeLocalStorage()),
   );
@@ -1460,7 +1457,12 @@ export function BoardSidebar({
                 <Settings className={ICON_BTN_ICON} strokeWidth={STROKE} />
               </Link>
             </SidebarTip>
-            <SidebarAccount compact onFeedback={openFeedback} />
+            <SidebarAccount
+              compact
+              onOpenDocs={onOpenDocs}
+              onChangeHost={onChangeHost}
+              onFeedback={onFeedback}
+            />
           </div>
         ) : (
           <div
@@ -1468,7 +1470,11 @@ export function BoardSidebar({
             className="flex h-[calc(var(--corner-line)*2)] flex-none items-center gap-1 pr-2.5 pl-2"
           >
             <div className="flex min-w-0 flex-1 items-center">
-              <SidebarAccount onFeedback={openFeedback} />
+              <SidebarAccount
+                onOpenDocs={onOpenDocs}
+                onChangeHost={onChangeHost}
+                onFeedback={onFeedback}
+              />
             </div>
             <div className="flex flex-none items-center gap-0.5">
               <WebDeployRefreshButton
@@ -1539,12 +1545,6 @@ export function BoardSidebar({
           className="absolute inset-y-0 -right-1.5 z-(--z-panel-max) m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
         />
       )}
-      <FeedbackDialog
-        open={feedbackOpen}
-        onClose={() => setFeedbackOpen(false)}
-        route={pathname}
-        {...(feedbackReturnFocus !== undefined ? { returnFocusTo: feedbackReturnFocus } : {})}
-      />
     </aside>
   );
 }

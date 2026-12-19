@@ -20,6 +20,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useApiMutations, useProjects, useSearchResults, useTodos } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
+import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { queryPhase, withInstanceFailure } from '../components/query-state.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
@@ -53,6 +54,7 @@ import {
   type SidebarProjectActions,
   type SidebarSelected,
 } from './sidebar.js';
+import { SidebarAccountDialogs } from './sidebar-account.js';
 import { SidebarPeek } from './sidebar-peek.js';
 import { projectStatuses, waitingProjectIds } from './sidebar-projects.js';
 import { needsYouBadge } from './tasks-sections.js';
@@ -185,6 +187,10 @@ export const AppSidebar = memo(function AppSidebar({
   const search = useSearchState(false, '', searchPanel);
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [changingHost, setChangingHost] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [dialogReturnFocus, setDialogReturnFocus] = useState<HTMLElement | undefined>(undefined);
   const narrow = useNarrow();
   const drawerOpen = useNarrowDrawerOpen(narrow);
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -392,6 +398,18 @@ export const AppSidebar = memo(function AppSidebar({
       if (projectsQ.data === undefined && teamId === undefined) void instanceQuery?.refetch();
       else void projectsQ.refetch();
     },
+    onOpenDocs: (opener?: HTMLElement) => {
+      setDialogReturnFocus(opener);
+      setDocsOpen(true);
+    },
+    onChangeHost: (opener?: HTMLElement) => {
+      setDialogReturnFocus(opener);
+      setChangingHost(true);
+    },
+    onFeedback: (opener?: HTMLElement) => {
+      setDialogReturnFocus(opener);
+      setFeedbackOpen(true);
+    },
   };
   return (
     <>
@@ -436,6 +454,18 @@ export const AppSidebar = memo(function AppSidebar({
                   closeDrawer();
                   sidebarProps.onSearch();
                 }}
+                onOpenDocs={() => {
+                  closeDrawer();
+                  setDocsOpen(true);
+                }}
+                onChangeHost={() => {
+                  closeDrawer();
+                  setChangingHost(true);
+                }}
+                onFeedback={() => {
+                  closeDrawer();
+                  setFeedbackOpen(true);
+                }}
               />
             </DialogContent>
           </Dialog>
@@ -454,6 +484,22 @@ export const AppSidebar = memo(function AppSidebar({
             {...sidebarProps}
           />
         </>
+      )}
+      <SidebarAccountDialogs
+        docsOpen={docsOpen}
+        onCloseDocs={() => setDocsOpen(false)}
+        changingHost={changingHost}
+        onOpenHostChange={() => setChangingHost(true)}
+        onCloseHostChange={() => setChangingHost(false)}
+        {...(dialogReturnFocus !== undefined ? { returnFocusTo: dialogReturnFocus } : {})}
+      />
+      {feedbackOpen && (
+        <FeedbackDialog
+          open
+          onClose={() => setFeedbackOpen(false)}
+          route={location.pathname}
+          {...(dialogReturnFocus !== undefined ? { returnFocusTo: dialogReturnFocus } : {})}
+        />
       )}
       {searchPanel && search.open && (
         <Suspense fallback={null}>

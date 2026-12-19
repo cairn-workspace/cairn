@@ -102,110 +102,49 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
   );
 }
 
-export function SidebarAccount({
-  compact = false,
-  onFeedback,
-}: {
-  compact?: boolean;
-  onFeedback?: (returnFocusTo?: HTMLElement) => void;
-}) {
-  const { t } = useI18n();
-  const { user } = useLiveData();
-  const [open, setOpen] = useState(false);
-  const [docsOpen, setDocsOpen] = useState(false);
-  const [changingHost, setChangingHost] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+export interface SidebarAccountDialogsProps {
+  docsOpen: boolean;
+  onCloseDocs: () => void;
+  changingHost: boolean;
+  onOpenHostChange: () => void;
+  onCloseHostChange: () => void;
+  returnFocusTo?: HTMLElement;
+}
 
-  const displayName = user.displayName.trim() !== '' ? user.displayName : BRAND.manifestName;
-  const avatarSrc = user.avatarUrl;
+export function SidebarAccountDialogs({
+  docsOpen,
+  onCloseDocs,
+  changingHost,
+  onOpenHostChange,
+  onCloseHostChange,
+  returnFocusTo,
+}: SidebarAccountDialogsProps) {
+  const { t } = useI18n();
   const hostBridge = desktopHost();
   const hostStatus = useCachedHostStatus(hostBridge);
 
-  const openDocsModal = () => {
-    setOpen(false);
-    setDocsOpen(true);
-  };
-
-  const openFeedbackModal = () => {
-    setOpen(false);
-    onFeedback?.(triggerRef.current ?? undefined);
-  };
-
-  const openHostChange = () => {
-    setOpen(false);
-    setChangingHost(true);
-  };
-
-  // The desktop app's 更换主机… (menu bar and tray) opens the same dialog.
   useKeyCommand(
     'host.change',
     () => {
       if (hostBridge === null) return false;
       void loadCachedHostStatus(hostBridge).then((next) => {
-        if (next !== null) setChangingHost(true);
+        if (next !== null) onOpenHostChange();
       });
       return undefined;
     },
     hostBridge !== null,
   );
 
-  const warmHostStatus = () => {
-    void loadCachedHostStatus(hostBridge);
-  };
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            ref={triggerRef}
-            variant="ghost"
-            size={compact ? 'icon' : 'sm'}
-            data-testid="sidebar-account"
-            aria-label={compact ? displayName : undefined}
-            onPointerEnter={warmHostStatus}
-            onFocus={warmHostStatus}
-            // Plate-less at rest like Rex's footer icons; the shared press rules paint hover, press and menu-open. The
-            // avatar's centre sits 25px from the sidebar's left edge (the corner line).
-            className={
-              compact
-                ? 'size-9 justify-center rounded-full p-0 text-foreground'
-                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-full pr-2 pl-1.5 font-normal text-content-secondary hover:text-foreground aria-expanded:text-foreground'
-            }
-          />
-        }
-      >
-        <SeededAvatar
-          className={compact ? 'size-7 flex-none rounded-full' : ACCOUNT_AVATAR_CLS}
-          name={displayName}
-          src={avatarSrc}
-          fallback="/avatar-user.png"
-        />
-        {!compact && <span className="truncate text-ui">{displayName}</span>}
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        data-testid="sidebar-account-popover"
-        className="w-64 gap-0 p-(--menu-pad)"
-      >
-        <SidebarAccountPanel
-          displayName={displayName}
-          avatarSrc={avatarSrc}
-          {...(hostBridge !== null && hostStatus !== null ? { onChangeHost: openHostChange } : {})}
-          onOpenDocs={openDocsModal}
-          onFeedback={openFeedbackModal}
-        />
-      </PopoverContent>
+    <>
       {hostBridge !== null && hostStatus !== null && (
         <HostChangeDialog
           open={changingHost}
           status={hostStatus}
           bridge={hostBridge}
-          onClose={() => setChangingHost(false)}
+          onClose={onCloseHostChange}
           onStatus={(next) => writeCachedHostStatus(hostBridge, next)}
-          {...(triggerRef.current !== null ? { returnFocusTo: triggerRef.current } : {})}
+          {...(returnFocusTo !== undefined ? { returnFocusTo } : {})}
         />
       )}
       {docsOpen && (
@@ -213,15 +152,10 @@ export function SidebarAccount({
           title={t('快捷键与工作台指南')}
           open
           size="s"
-          onClose={() => setDocsOpen(false)}
-          {...(triggerRef.current !== null ? { returnFocusTo: triggerRef.current } : {})}
+          onClose={onCloseDocs}
+          {...(returnFocusTo !== undefined ? { returnFocusTo } : {})}
           footer={
-            <Button
-              variant="primary"
-              type="button"
-              className={DIALOG_BUTTON}
-              onClick={() => setDocsOpen(false)}
-            >
+            <Button variant="primary" type="button" className={DIALOG_BUTTON} onClick={onCloseDocs}>
               {t('关闭')}
             </Button>
           }
@@ -244,6 +178,119 @@ export function SidebarAccount({
           </div>
         </DialogShell>
       )}
-    </Popover>
+    </>
+  );
+}
+
+export function SidebarAccount({
+  compact = false,
+  onOpenDocs,
+  onChangeHost,
+  onFeedback,
+}: {
+  compact?: boolean;
+  onOpenDocs?: (returnFocusTo?: HTMLElement) => void;
+  onChangeHost?: (returnFocusTo?: HTMLElement) => void;
+  onFeedback?: (returnFocusTo?: HTMLElement) => void;
+}) {
+  const { user } = useLiveData();
+  const [open, setOpen] = useState(false);
+  const [localDocsOpen, setLocalDocsOpen] = useState(false);
+  const [localChangingHost, setLocalChangingHost] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const isLifted = onOpenDocs !== undefined || onChangeHost !== undefined;
+
+  const displayName = user.displayName.trim() !== '' ? user.displayName : BRAND.manifestName;
+  const avatarSrc = user.avatarUrl;
+  const hostBridge = desktopHost();
+  const hostStatus = useCachedHostStatus(hostBridge);
+
+  const openDocsModal = () => {
+    setOpen(false);
+    if (onOpenDocs !== undefined) {
+      onOpenDocs(triggerRef.current ?? undefined);
+    } else {
+      setLocalDocsOpen(true);
+    }
+  };
+
+  const openFeedbackModal = () => {
+    setOpen(false);
+    onFeedback?.(triggerRef.current ?? undefined);
+  };
+
+  const openHostChange = () => {
+    setOpen(false);
+    if (onChangeHost !== undefined) {
+      onChangeHost(triggerRef.current ?? undefined);
+    } else {
+      setLocalChangingHost(true);
+    }
+  };
+
+  const warmHostStatus = () => {
+    void loadCachedHostStatus(hostBridge);
+  };
+
+  return (
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              ref={triggerRef}
+              variant="ghost"
+              size={compact ? 'icon' : 'sm'}
+              data-testid="sidebar-account"
+              aria-label={compact ? displayName : undefined}
+              onPointerEnter={warmHostStatus}
+              onFocus={warmHostStatus}
+              className={
+                compact
+                  ? 'size-9 justify-center rounded-full p-0 text-foreground'
+                  : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-full pr-2 pl-1.5 font-normal text-content-secondary hover:text-foreground aria-expanded:text-foreground'
+              }
+            />
+          }
+        >
+          <SeededAvatar
+            className={compact ? 'size-7 flex-none rounded-full' : ACCOUNT_AVATAR_CLS}
+            name={displayName}
+            src={avatarSrc}
+            fallback="/avatar-user.png"
+          />
+          {!compact && <span className="truncate text-ui">{displayName}</span>}
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          data-testid="sidebar-account-popover"
+          className="w-64 gap-0 p-(--menu-pad)"
+        >
+          <SidebarAccountPanel
+            displayName={displayName}
+            avatarSrc={avatarSrc}
+            {...(hostBridge !== null &&
+            hostStatus !== null &&
+            (onChangeHost !== undefined || !isLifted)
+              ? { onChangeHost: openHostChange }
+              : {})}
+            onOpenDocs={openDocsModal}
+            onFeedback={openFeedbackModal}
+          />
+        </PopoverContent>
+      </Popover>
+      {!isLifted && (
+        <SidebarAccountDialogs
+          docsOpen={localDocsOpen}
+          onCloseDocs={() => setLocalDocsOpen(false)}
+          changingHost={localChangingHost}
+          onOpenHostChange={() => setLocalChangingHost(true)}
+          onCloseHostChange={() => setLocalChangingHost(false)}
+          {...(triggerRef.current !== null ? { returnFocusTo: triggerRef.current } : {})}
+        />
+      )}
+    </>
   );
 }
