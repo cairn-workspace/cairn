@@ -152,6 +152,22 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
+test('merge invariant: every code pull request runs the full eight-shard web e2e, drafts included, and check refuses anything less', () => {
+  const ci = read('.github/workflows/ci.yml');
+  assert.doesNotMatch(ci, /IS_DRAFT|pull_request\.draft/, 'a draft pull request must not skip e2e');
+  assert.match(
+    ci,
+    /if \[ "\$EVENT_NAME" = "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
+    'pull_request events with code changes always classify as the full e2e tier',
+  );
+  const checkBlock = ci.split('\n  check:')[1] ?? '';
+  assert.match(
+    checkBlock,
+    /case "\$EVENT_NAME\/\$HAS_CODE\/\$E2E_TIER" in pull_request\/true\/full \| pull_request\/false\/\* \| push\/\*\/\*\) ;; \*\) exit 1 ;; esac/,
+    'check fails a code pull request whose e2e tier is not full',
+  );
+});
+
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {
   const agents = read('AGENTS.md');
   assert.match(agents, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
