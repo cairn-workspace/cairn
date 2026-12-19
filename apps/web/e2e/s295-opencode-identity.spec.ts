@@ -99,7 +99,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto('/app/settings/routing?item=account%3Aopencode');
       const row = page.getByTestId('account-row').first();
       await expect(row).toContainText('xiechimon@qq.com');
-      await expect(row).toContainText('OpenCode Console');
+      await expect(row.getByTestId('account-plan')).toHaveText('Console');
       await expect(row).not.toContainText('Default');
       if (SHOTS_DIR) {
         await page.screenshot({

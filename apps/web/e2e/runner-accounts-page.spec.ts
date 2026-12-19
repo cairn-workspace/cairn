@@ -268,7 +268,8 @@ test('an account signed in on two runners is one row; rename and remove reach bo
   const shared = row(page, OMARCHY.id, 'codex-main');
   const line = shared.getByTestId('account-place-line');
   await expect(line).toHaveAttribute('data-host-id', 'm-build');
-  await expect(line).toContainText('buildbox 需要登录');
+  await expect(line.getByTestId('account-host')).toContainText('buildbox');
+  await expect(line).toContainText('需要登录');
   await expect(line.getByTestId('account-relogin')).toBeVisible();
   await expect(shared.getByTestId('account-usage-window')).toHaveCount(1);
 
