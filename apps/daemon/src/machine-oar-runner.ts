@@ -37,6 +37,7 @@ import {
 } from './backend/harness-reconcile.js';
 import {
   baseBranchGuardEnv,
+  baseGuardGitProblem,
   clearBaseBranchGuard,
   grantShipTurn,
   installBaseBranchGuardHooks,
@@ -55,7 +56,7 @@ import {
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
-import { commitEnv } from './git.js';
+import { commitEnv, runGit } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { RunnerCredential } from './machine-credential.js';
@@ -1139,13 +1140,20 @@ export async function connectOarMachineRunner(
             return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
           }
           installBaseBranchGuardHooks(options.paths.home);
-          await protectBaseBranch({
+          const guardRepoDirs =
+            workspace.repoKind === 'local' ? [prepared.cwd, workspace.localPath] : [prepared.cwd];
+          const protectedRepos = await protectBaseBranch({
             home: options.paths.home,
             sessionId: event.sessionId,
-            repoDirs:
-              workspace.repoKind === 'local' ? [prepared.cwd, workspace.localPath] : [prepared.cwd],
+            repoDirs: guardRepoDirs,
             baseBranch: prepared.defaultBranch,
           });
+          if (protectedRepos < guardRepoDirs.length) {
+            const version = (await runGit(['--version'])).stdout;
+            options.logger.machine(
+              `base-branch guard NOT enforced for OAR worker ${event.sessionId}: ${baseGuardGitProblem(version) ?? 'git rev-parse --git-common-dir failed in a guarded repository'}`,
+            );
+          }
           revokeShipTurn(options.paths.home, event.sessionId);
           if (event.ship !== undefined) {
             grantShipTurn(options.paths.home, event.sessionId);

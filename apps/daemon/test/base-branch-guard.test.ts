@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
   baseBranchGuardEnv,
+  baseGuardGitProblem,
   grantShipTurn,
   installBaseBranchGuardHooks,
   protectBaseBranch,
@@ -92,5 +93,22 @@ describe('base branch guard hooks', () => {
     });
     expect(merged.GIT_CONFIG_COUNT).toBe('4');
     expect(merged.GIT_CONFIG_KEY_1).toBe('core.hooksPath');
+  });
+
+  test('says so when git is too old or a guarded repo cannot be resolved', async () => {
+    expect(baseGuardGitProblem('git version 2.30.2\n')).toContain('needs git 2.31');
+    expect(baseGuardGitProblem('git version 2.31.0\n')).toBeNull();
+    expect(baseGuardGitProblem('git version 3.0.1\n')).toBeNull();
+    expect(baseGuardGitProblem('')).toContain('git not found');
+    const { root, home } = await fixture();
+    const notARepo = join(root, 'plain');
+    fs.mkdirSync(notARepo);
+    const protectedRepos = await protectBaseBranch({
+      home,
+      sessionId: SESSION,
+      repoDirs: [notARepo],
+      baseBranch: 'main',
+    });
+    expect(protectedRepos).toBe(0);
   });
 });

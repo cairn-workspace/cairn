@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, statfsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import process from 'node:process';
+import { baseGuardGitProblem } from './base-branch-guard.js';
 
 export type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -70,6 +71,20 @@ function notRootCheck(env: DoctorEnv): Check {
       };
 }
 
+function gitCheck(env: DoctorEnv): Check {
+  const version = env.run('git', ['--version']).stdout.trim();
+  const problem = baseGuardGitProblem(version);
+  return problem === null
+    ? { id: 'git', label: 'Git', status: 'pass', detail: version }
+    : {
+        id: 'git',
+        label: 'Git',
+        status: 'fail',
+        detail: problem,
+        fix: 'install git 2.31 or newer; older git cannot enforce that tasks only merge in the merge step',
+      };
+}
+
 function diskCheck(env: DoctorEnv): Check {
   const free = env.freeBytes(env.home);
   if (free !== undefined && free >= MIN_FREE_BYTES) {
@@ -93,6 +108,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [
     { id: 'macos', label: 'macOS host', status: 'pass' },
     nodeCheck(env),
+    gitCheck(env),
     notRootCheck(env),
     diskCheck(env),
     {
@@ -109,7 +125,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
 
 function linuxChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [{ id: 'linux', label: 'Linux host', status: 'pass' }];
-  checks.push(nodeCheck(env), notRootCheck(env), diskCheck(env));
+  checks.push(nodeCheck(env), gitCheck(env), notRootCheck(env), diskCheck(env));
   const kernel = env.run('uname', ['-r']).stdout.trim() || 'unknown';
   checks.push({
     id: 'versions',
@@ -121,7 +137,12 @@ function linuxChecks(env: DoctorEnv): Check[] {
 }
 
 function windowsChecks(env: DoctorEnv): Check[] {
-  return [{ id: 'windows', label: 'Windows host', status: 'pass' }, nodeCheck(env), diskCheck(env)];
+  return [
+    { id: 'windows', label: 'Windows host', status: 'pass' },
+    nodeCheck(env),
+    gitCheck(env),
+    diskCheck(env),
+  ];
 }
 
 export function runDoctor(env: DoctorEnv): DoctorResult {

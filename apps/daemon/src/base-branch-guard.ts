@@ -26,6 +26,20 @@ const PASS_THROUGH_HOOKS = [
 
 const GUARDED_HOOKS = ['pre-push', 'reference-transaction'] as const;
 
+const MIN_GIT_VERSION = [2, 31] as const;
+
+export function baseGuardGitProblem(versionOutput: string): string | null {
+  const match = /(\d+)\.(\d+)/.exec(versionOutput);
+  const label = versionOutput.trim() || 'git not found';
+  if (match === null) return `${label}: base-branch guard needs git 2.31 or newer`;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const [needMajor, needMinor] = MIN_GIT_VERSION;
+  return major > needMajor || (major === needMajor && minor >= needMinor)
+    ? null
+    : `${label}: base-branch guard needs git 2.31 or newer`;
+}
+
 export const BASE_BRANCH_REFUSAL =
   'Cairn refused this: the base branch is only updated in the merge step, which the owner starts with 合并 or 交付, never in a work turn. Do not retry and do not look for another route to merge. Keep your commits on your task branch (push that branch if you need to), finish, and tell the owner the change is ready to merge.';
 
@@ -98,7 +112,7 @@ export async function protectBaseBranch(input: {
   sessionId: string;
   repoDirs: readonly string[];
   baseBranch: string;
-}): Promise<void> {
+}): Promise<number> {
   const lines: string[] = [];
   for (const dir of input.repoDirs) {
     const common = await runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], {
@@ -110,6 +124,7 @@ export async function protectBaseBranch(input: {
   const dir = sessionDir(input.home, input.sessionId);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'protect'), `${lines.join('\n')}\n`);
+  return lines.length;
 }
 
 export function grantShipTurn(home: string, sessionId: string): void {
