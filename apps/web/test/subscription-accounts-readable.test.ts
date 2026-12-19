@@ -94,9 +94,11 @@ function detail(vendor: 'claude' | 'devin'): string {
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 describe('subscription accounts read plainly', () => {
-  it('words the plan on the line under the account, beside the machines it is on, each with its OS', () => {
+  it('words the plan on the line under the account, then each machine it is on on a line of its own, with its OS', () => {
     const html = detail('claude');
-    expect(html).toMatch(/data-testid="account-hosts"[^>]*><span[^>]*data-testid="account-plan"[^>]*>Ultra<\/span>/);
+    expect(html).toMatch(
+      /data-testid="account-hosts"[^>]*><span[^>]*><span[^>]*data-testid="account-plan"[^>]*>Ultra<\/span><\/span><span[^>]*data-testid="account-host"/,
+    );
     expect(html).not.toContain('data-slot="badge"');
     expect(text(html)).toContain('tw-dev · Linux');
     expect(text(html)).toContain('Mac mini');

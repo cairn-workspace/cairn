@@ -73,7 +73,7 @@ test('an OAuth provider shows the same pick and test buttons', async ({ page }) 
   await page.goto(PAGE);
   await expect(editor(page).getByRole('button', { name: '从上游选择' })).toBeVisible();
   await expect(editor(page).getByTestId('provider-test-all')).toBeEnabled();
-  await expect(editor(page).getByRole('button', { name: '测试 small-model' })).toBeVisible();
+  await expect(editor(page).getByRole('button', { name: '测试 Small model' })).toBeVisible();
 });
 
 for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [800, 'light'], [800, 'dark']] as const) {
@@ -158,8 +158,8 @@ test('test all pops its result up from the button, never reflows the editor, and
   await expect(report(page)).toBeVisible();
   await expect(report(page)).toHaveAttribute('data-phase', 'failed');
   await expect(report(page)).toContainText('1/2 个模型未能连接：上游没有这个模型。');
-  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("small-model") + dd')).toContainText('通过 · 412 ms');
-  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("large-model") + dd')).toContainText('未通过 · 模型不存在');
+  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("Small model") + dd')).toContainText('通过 · 412 ms');
+  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("Large model") + dd')).toContainText('未通过 · 模型不存在');
   await expect(report(page)).not.toContainText('HTTP 404');
   await expect(report(page)).not.toContainText('not supported by any configured account');
   expect(Math.abs((await top()) - before)).toBeLessThan(1);
@@ -172,8 +172,8 @@ test('test all pops its result up from the button, never reflows the editor, and
   await page.keyboard.press('Escape');
   await expect(report(page)).toHaveCount(0);
 
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
-  await expect(report(page)).toContainText('small-model 回复了，能用。');
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
+  await expect(report(page)).toContainText('Small model 回复了，能用。');
   await expect.poll(() => tested.length).toBe(3);
   expect(tested[2]).toBe('small-model');
   await editor(page).getByRole('heading', { name: '模型', exact: true }).click();
@@ -194,7 +194,7 @@ test('C22: dismissed model test report stays closed when the result arrives', as
     return undefined;
   });
   await page.goto(PAGE);
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');
   await expect(report(page)).toHaveAttribute('data-phase', 'checking');
   await page.keyboard.press('Escape');
@@ -227,7 +227,7 @@ test('editing the address drops results, including a test still running', async 
   await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await expect(row.getByRole('button').first()).toHaveAccessibleName(RECORD.label);
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');
   const address = editor(page).getByLabel('地址', { exact: true });
   await address.fill('https://new-gateway.example.invalid/v1');
@@ -250,9 +250,9 @@ test('a transport error reads as not finished', async ({ page }) => {
     return undefined;
   });
   await page.goto(PAGE);
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
-  await expect(report(page)).toContainText('small-model 未能连接：测试未能完成，请重试。');
-  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("small-model") + dd')).toContainText('测试未完成');
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
+  await expect(report(page)).toContainText('Small model 未能连接：测试未能完成，请重试。');
+  await expect(page.getByTestId('model-test-detail').locator('dt:text-is("Small model") + dd')).toContainText('测试未完成');
 });
 
 test('C1: a Cairn 429 retest keeps the last success and only the detail says not finished', async ({ page }) => {
@@ -273,11 +273,11 @@ test('C1: a Cairn 429 retest keeps the last success and only the detail says not
   });
   await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
   const started = Date.now();
   await page.keyboard.press('Escape');
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
   await expect(page.getByTestId('model-test-detail')).toContainText('测试未完成');
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(tested).toBe(2);
@@ -309,7 +309,7 @@ test('C1: save-and-test after a model change shows the failure in the detail and
   });
   await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
-  await editor(page).getByRole('button', { name: '测试 small-model' }).click();
+  await editor(page).getByRole('button', { name: '测试 Small model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
   await page.keyboard.press('Escape');
   await editor(page).getByRole('button', { name: '从上游选择' }).click();

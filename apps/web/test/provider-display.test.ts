@@ -343,7 +343,7 @@ it('lists OpenCode Go under 订阅 with no connection details, since its protoco
   expect(page).toMatch(/<p class="[^"]*">订阅<\/p><div data-testid="provider-list-lead"/);
   expect(lead).toContain('data-instance-id="provider:go"');
   expect(page).not.toMatch(/<p class="[^"]*">API key<\/p>/);
-  expect(stripHtmlTags(/data-testid="provider-kind"[^>]*>([\s\S]*?)<\/span><\/span>/.exec(detail)?.[1] ?? '')).toBe('订阅');
+  expect(stripHtmlTags(/data-testid="provider-kind"[^>]*>([\s\S]*?)<\/span><\/span>/.exec(detail)?.[1] ?? '')).toBe('API key 保存在服务器上');
   for (const gone of ['provider-endpoint', 'provider-protocol', '连接设置', 'opencode.ai/inference']) {
     expect(detail).not.toContain(gone);
   }

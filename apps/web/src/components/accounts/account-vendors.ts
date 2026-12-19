@@ -4,6 +4,7 @@ import {
   type AccountVendor,
   accountIdentityKey,
   accountNeedsSignIn,
+  idOfAccountIdIdentity,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
@@ -65,19 +66,26 @@ const VENDOR_LABEL_PREFIXES: readonly string[] = [
   'default',
 ];
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRunnerMintedId = (text: string) => UUID.test(idOfAccountIdIdentity(text) ?? '');
+
 function isGenericAccountLabel(label: string): boolean {
   const lower = label.trim().toLowerCase();
-  if (lower === '') return true;
+  if (lower === '' || isRunnerMintedId(label.trim())) return true;
   return VENDOR_LABEL_PREFIXES.some((name) => lower === name || lower.startsWith(`${name} `));
+}
+
+function identityNamingSomeone(account: Pick<MachineAccountEntry, 'identity'>): string {
+  const identity = account.identity?.trim() ?? '';
+  return isRunnerMintedId(identity) ? '' : identity;
 }
 
 export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'identity'>): string {
   const label = account.label.trim();
-  const identity = account.identity?.trim() ?? '';
-  if (identity !== '' && isGenericAccountLabel(label)) {
-    return identity;
-  }
-  return label !== '' ? label : identity;
+  const identity = identityNamingSomeone(account);
+  if (!isGenericAccountLabel(label)) return label;
+  return identity !== '' || isRunnerMintedId(label) ? identity : label;
 }
 
 export function accountName(
@@ -91,14 +99,16 @@ export function accountName(
 }
 
 export function accountIdentityNote(account: Pick<MachineAccountEntry, 'label' | 'identity'>) {
-  const identity = account.identity?.trim() ?? '';
-  return identity !== '' && identity.toLowerCase() !== accountLabel(account).trim().toLowerCase()
+  const identity = identityNamingSomeone(account);
+  return identity !== '' &&
+    idOfAccountIdIdentity(identity) === null &&
+    identity.toLowerCase() !== accountLabel(account).trim().toLowerCase()
     ? identity
     : '';
 }
 
 export function accountKnown(account: Pick<MachineAccountEntry, 'label' | 'identity'>): boolean {
-  return (account.identity?.trim() ?? '') !== '' || !isGenericAccountLabel(account.label);
+  return identityNamingSomeone(account) !== '' || !isGenericAccountLabel(account.label);
 }
 
 const PLAN_FAMILIES: readonly string[] = [

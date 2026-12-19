@@ -118,6 +118,16 @@ export const accountSyncSchema = z.object({
 });
 export type AccountSync = z.infer<typeof accountSyncSchema>;
 
+const ACCOUNT_ID_IDENTITY = 'ID ';
+
+export const accountIdIdentity = (accountId: string) => `${ACCOUNT_ID_IDENTITY}${accountId}`;
+
+export function idOfAccountIdIdentity(identity: string): string | null {
+  if (!identity.startsWith(ACCOUNT_ID_IDENTITY)) return null;
+  const id = identity.slice(ACCOUNT_ID_IDENTITY.length).trim();
+  return id === '' ? null : id;
+}
+
 export function accountIdentityKey(account: {
   id: string;
   identity?: string | null;

@@ -204,7 +204,7 @@ export function ModelChip({
         <span className="ml-auto inline-flex flex-none items-center gap-0.5">
           {onTest !== undefined && (
             <IconTooltip
-              label={t('测试 {name}', { name: id })}
+              label={t('测试 {name}', { name: label })}
               trigger={
                 <Button
                   variant="ghost"
@@ -220,7 +220,7 @@ export function ModelChip({
           )}
           {onRemove !== undefined && (
             <IconTooltip
-              label={t('移除 {name}', { name: id })}
+              label={t('移除 {name}', { name: label })}
               trigger={
                 <Button
                   variant="ghost"
@@ -259,7 +259,7 @@ export function ProviderDetailFrame({
     onRename?: (next: string) => unknown;
     aside?: ReactNode;
   };
-  connection: { title: string; body: ReactNode };
+  connection: { title: string; actions?: ReactNode; body: ReactNode };
   models?: {
     rows: readonly ModelChipProps[];
     summary: string | null;
@@ -289,7 +289,12 @@ export function ProviderDetailFrame({
         className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-4 max-md:overflow-visible"
       >
         <section data-testid="provider-connection" className="flex min-w-0 flex-col gap-1">
-          <h3 className={SETTINGS_SECTION_TITLE_CLS}>{connection.title}</h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <h3 className={SETTINGS_SECTION_TITLE_CLS}>{connection.title}</h3>
+            {connection.actions !== undefined && (
+              <span className="ml-auto flex items-center gap-2">{connection.actions}</span>
+            )}
+          </div>
           <div className="-mx-2 flex min-w-0 flex-col">{connection.body}</div>
         </section>
         {models !== undefined && (

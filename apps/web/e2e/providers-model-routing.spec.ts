@@ -65,7 +65,7 @@ test('the settings nav lists one Model page, not Providers or the old selector',
   await expect(settings.getByTestId('settings-head')).toHaveText('模型');
 });
 
-test('live: the ChatGPT Pro provider opens its own editor, labelled as a subscription', async ({
+test('live: the ChatGPT Pro provider opens its own editor, saying it is signed in on the server', async ({
   page,
 }) => {
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
@@ -98,5 +98,5 @@ test('live: the ChatGPT Pro provider opens its own editor, labelled as a subscri
   await codex.click();
   const editor = page.getByTestId('provider-editor');
   await expect(editor.getByTestId('provider-rename')).toHaveText('ChatGPT Pro');
-  await expect(editor).toContainText('订阅');
+  await expect(editor.getByTestId('provider-kind')).toHaveText('已在服务器上登录');
 });

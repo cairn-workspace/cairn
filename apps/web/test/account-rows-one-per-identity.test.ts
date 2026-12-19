@@ -189,7 +189,7 @@ const shownVendors = (hosts: readonly AccountHost[]) =>
 describe.each([
   ['the production fleet', fleetWhoseMiniLacksTheClis],
   ['OpenCode on every runner', openCodeOnEveryRunner],
-])('%s: one row per account, and sync only where it adds a runner', (_, hostsOf) => {
+])('%s: one row per account, and one sync action only where it adds a runner', (_, hostsOf) => {
   const hosts = hostsOf();
 
   test.each(shownVendors(hosts))('Settings › %s', (vendor) => {
@@ -200,12 +200,11 @@ describe.each([
       hosts.flatMap((row) => (row.accounts[vendor]?.accounts ?? []).map(accountIdentityKey)),
     );
     expect(new Set(keys), 'every identity has its row').toEqual(expected);
-    rows.forEach((row, index) => {
-      const key = keys[index] ?? '';
-      expect(row.includes('data-testid="account-sync-open"'), `${vendor} ${key}: 同步到所有执行机`).toBe(
-        runnerWouldGainAccount(hosts, vendor, key),
-      );
-    });
+    expect(rows.filter((row) => row.includes('data-testid="account-sync-open"')), 'a row of its own sync').toEqual([]);
+    const head = settingsPane(vendor, hosts).split('data-testid="provider-models"')[0] ?? '';
+    expect(head.split('data-testid="account-sync-open"').length - 1, `${vendor}: one 同步账号`).toBe(
+      keys.some((key) => runnerWouldGainAccount(hosts, vendor, key)) ? 1 : 0,
+    );
   });
 
   test.each(hosts.map((row) => [row.name, row] as const))('runner menu › %s', (_, row) => {

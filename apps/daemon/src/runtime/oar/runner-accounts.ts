@@ -35,6 +35,7 @@ import {
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
+  accountIdIdentity,
   accountVendorSignsInOncePerRunner,
   accountVendorSignsOutOnRemoval,
   everyQuotaGroupHeld,
@@ -538,18 +539,20 @@ interface ActiveLoginEntry {
   rejectCode?: (err: Error) => void;
 }
 
-function namedAccountIdentity(
-  account: { displayName?: string; plan?: string; accountId?: string } | undefined,
+function accountDisplayName(
+  account: { displayName?: string; plan?: string } | undefined,
 ): string | undefined {
   const name = account?.displayName?.trim();
-  if (
-    name !== undefined &&
+  return name !== undefined &&
     name !== '' &&
     name.toLowerCase() !== account?.plan?.trim().toLowerCase()
-  )
-    return name;
+    ? name
+    : undefined;
+}
+
+function accountIdIdentityOf(account: { accountId?: string } | undefined): string | undefined {
   const id = account?.accountId?.trim();
-  return id === undefined || id === '' ? undefined : `ID ${id}`;
+  return id === undefined || id === '' ? undefined : accountIdIdentity(id);
 }
 
 function withoutLastIdentity<T extends { lastIdentity?: string }>(
@@ -1229,6 +1232,7 @@ export class RunnerAccountsManager {
           : 'timeout'
         : 'cli-crash';
     let identity: string | undefined;
+    let idIdentity: string | undefined;
     let plan: string | undefined;
 
     const auth =
@@ -1255,10 +1259,11 @@ export class RunnerAccountsManager {
       if (a.kind === 'logged_in') {
         state = 'signed-in';
         reason = 'ok';
-        const rawId = a.account?.email ?? namedAccountIdentity(a.account);
+        const rawId = a.account?.email ?? accountDisplayName(a.account);
         if (typeof rawId === 'string' && rawId.trim() !== '') {
           identity = rawId.trim().slice(0, 200);
         }
+        idIdentity = accountIdIdentityOf(a.account);
         if (typeof a.account?.plan === 'string' && a.account.plan.trim() !== '') {
           plan = a.account.plan.trim().slice(0, 64);
         }
@@ -1463,11 +1468,11 @@ export class RunnerAccountsManager {
             this.saveState();
           }
         } else {
-          const storedIdentity = namedAccountIdentity({
+          const storedIdentity = accountDisplayName({
             displayName: latestMeta.lastIdentity,
             plan: plan ?? latestMeta.lastPlan,
           });
-          if (identity === undefined) identity = storedIdentity;
+          if (identity === undefined) identity = storedIdentity ?? idIdentity;
           if (plan === undefined) plan = latestMeta.lastPlan;
           const nextIdentity =
             identity !== undefined && identity.trim().toLowerCase() !== 'default'
@@ -1504,6 +1509,8 @@ export class RunnerAccountsManager {
         }
       }
     }
+
+    if (identity === undefined) identity = idIdentity;
 
     let usage: MachineAccountUsage | undefined;
     if (probedWindows !== undefined && probedWindows.length > 0) {
@@ -1951,8 +1958,7 @@ export class RunnerAccountsManager {
     const authAccount = (
       auth as { account?: { email?: string; displayName?: string; accountId?: string } }
     ).account;
-    let identity =
-      authAccount?.email?.trim() || namedAccountIdentity(authAccount)?.trim() || undefined;
+    let identity = authAccount?.email?.trim() || accountDisplayName(authAccount) || undefined;
     const accountUsageFn = runtime.accountUsage;
     if (identity === undefined && availableInst !== null && typeof accountUsageFn === 'function') {
       const usageRaw = await withTimeout(
@@ -1967,7 +1973,7 @@ export class RunnerAccountsManager {
         }
       }
     }
-    return { loggedIn: true, identity, authRaw };
+    return { loggedIn: true, identity: identity ?? accountIdIdentityOf(authAccount), authRaw };
   }
 
   private async importNativeCliLoginDetailed(

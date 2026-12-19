@@ -246,7 +246,7 @@ function seedFixture(fixture: FixtureSet) {
 const accountSyncsKey = (teamId: string) => ['account-syncs', teamId] as const;
 const syncsPath = (teamId: string) => `/api/teams/${teamId}/account-syncs`;
 
-function useAccountSyncs(): readonly AccountSync[] {
+export function useAccountSyncs(): readonly AccountSync[] {
   const { live, teamId } = useLiveData();
   const overlay = useFixtureOverlay();
   const query = useQuery({

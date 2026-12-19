@@ -1,6 +1,14 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
-import { DOUBAO_MODELS, MACBOOK_ID, MINI_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
+import {
+  DOUBAO_MODELS,
+  MACBOOK_ID,
+  MINI_ID,
+  mountProdProviders,
+  OPENCODE_GO,
+  PROD_SOURCES,
+  TW_DEV_ID,
+} from './providers-prod-mock';
 import { enterDirectory } from './provider-picker';
 import { accountsRoutes, accountsServer, emitTeam, mountAccounts, stepLogin } from './runner-accounts-fixture';
 
@@ -41,7 +49,7 @@ test('the list names only what was added, OpenCode Go under 订阅, and each ope
   for (const id of ['account:claude', 'account:doubao'])
     expect(await frameOf(page, id), id).toEqual([1, 1, 1]);
   expect(await frameOf(page, 'provider:p-opencode-go')).toEqual([1, 1, 1]);
-  await expect(detail(page).getByTestId('provider-kind')).toHaveText('订阅');
+  await expect(detail(page).getByTestId('provider-kind')).toHaveText('API key 保存在服务器上');
 
   await frameOf(page, 'account:doubao');
   const doubao = page.locator(`[data-testid="account-row"][data-host-id="${MACBOOK_ID}"]`);
@@ -70,7 +78,7 @@ test('a subscription lists the models its runners found, tests them on a runner 
   const saved = page.waitForRequest(
     (request) => request.method() === 'PUT' && request.url().endsWith('/subscription-models/codebuddy'),
   );
-  await detail(page).getByRole('button', { name: '移除 space-bunny' }).click();
+  await detail(page).getByRole('button', { name: '移除 Space-Bunny' }).click();
   expect((await saved).postDataJSON().models).not.toContain('space-bunny');
   await expect(rows).toHaveCount(11);
   expect(server.chosenModels.get('codebuddy')?.models).toHaveLength(11);
@@ -105,6 +113,58 @@ test('with only an API key added, the page opens that key', async ({ page }) => 
     'true',
   );
   await expect(detail(page)).toContainText('OpenCode Go');
+});
+
+test('Antigravity offers one 同步账号 that names each account and the runners it would join, and the runner menu offers the same', async ({
+  page,
+}) => {
+  await mountProdProviders(page, 'signed-in');
+  await page.goto(`${PAGE}?item=account%3Aantigravity`);
+  const sync = detail(page).getByTestId('account-sync-open');
+  await expect(sync).toHaveCount(1);
+  await expect(sync).toHaveText('同步账号');
+  await sync.click();
+  const offers = page.getByTestId('account-sync-menu').getByTestId('account-sync-offer');
+  await expect(offers).toHaveCount(3);
+  await expect(offers.filter({ hasText: 'owner.mini@gmail.com' })).toContainText('加到 tw-dev、macbook.local');
+  await offers.filter({ hasText: 'owner.mini@gmail.com' }).click();
+  await expect(page.getByRole('dialog', { name: '同步到所有执行机' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.goto('/app');
+  await page.getByTestId('sidebar-place-switcher').click();
+  await page.getByTestId(`place-option-${MACBOOK_ID}`).hover();
+  const entryPoint = page.getByTestId(`place-accounts-${MACBOOK_ID}`).getByTestId('account-switch-sync');
+  await expect(entryPoint).toHaveCount(1);
+  await entryPoint.hover();
+  const here = page.getByTestId('account-switch-sync-menu').getByTestId('account-sync-offer');
+  await expect(here.filter({ hasText: 'owner.mini@gmail.com' })).toContainText('macbook.local');
+  for (const caption of await here.allTextContents()) expect(caption).toContain('macbook.local');
+  await expect(here.filter({ hasText: 'owner.mba@gmail.com' })).toHaveCount(0);
+});
+
+test('OpenCode Go says where its key lives and lines its key row up with an account row', async ({ page }) => {
+  await mountProdProviders(page);
+  await page.goto(`${PAGE}?item=account%3Acodex`);
+  const account = detail(page).getByTestId('account-row').first();
+  const [accountName, accountMenu] = await Promise.all([
+    account.getByTestId('account-name').boundingBox(),
+    account.getByTestId('account-more').boundingBox(),
+  ]);
+  await page.goto(`${PAGE}?item=provider%3Ap-opencode-go`);
+  await expect(detail(page).getByTestId('provider-kind')).toHaveText('API key 保存在服务器上');
+  const key = page.getByTestId('provider-key-row');
+  await expect(key.getByTestId('account-drag-grip')).toHaveCount(1);
+  await expect(key.getByTestId('provider-more-actions')).toHaveCount(1);
+  await expect(detail(page).getByTestId('provider-more-actions'), 'the ··· sits on the row, not the head').toHaveCount(1);
+  const [keyName, keyMenu] = await Promise.all([
+    key.getByRole('button', { name: 'API key' }).boundingBox(),
+    key.getByTestId('provider-more-actions').boundingBox(),
+  ]);
+  if (accountName === null || accountMenu === null || keyName === null || keyMenu === null)
+    throw new Error('rows must be measurable');
+  expect(Math.abs(keyName.x - accountName.x), 'name edge').toBeLessThanOrEqual(1);
+  expect(Math.abs(keyMenu.x + keyMenu.width - (accountMenu.x + accountMenu.width)), 'menu edge').toBeLessThanOrEqual(1);
 });
 
 test('OpenCode Go shows its quota beside the key and no connection details, since its protocol and address are fixed', async ({ page }) => {
@@ -185,6 +245,9 @@ const measureNames = (root: ReturnType<Page['locator']>) =>
 const whole = (measured: Measured[]) =>
   measured.filter((m) => m.lines !== 1 || m.clipped || m.ellipsis).map((m) => m.name);
 const RAW_ID = /\w+[:_]\w+/;
+const MODEL_NAMES = new Map<string, string>(
+  [...PROD_SOURCES.flatMap((source) => source.models), ...DOUBAO_MODELS].map((model) => [model.id, model.name]),
+);
 const clippedLabels = (root: ReturnType<Page['locator']>) =>
   root
     .getByTestId('account-usage-label')
@@ -223,6 +286,26 @@ for (const width of [1440, 800] as const) {
         ]);
         if (grip === null || name === null) throw new Error(`${id}: grip and name must be measurable`);
         expect(Math.abs(grip.y + grip.height / 2 - (name.y + name.height / 2)), `${id}: grip on the name line`).toBeLessThanOrEqual(2);
+        const runners = await row.getByTestId('account-host').evaluateAll((hosts) =>
+          hosts.map((host) => {
+            const box = host.getBoundingClientRect();
+            return { left: Math.round(box.left), top: Math.round(box.top) };
+          }),
+        );
+        expect(new Set(runners.map((runner) => runner.left)).size, `${id}: runners start at one edge`).toBeLessThanOrEqual(1);
+        expect(
+          runners.every((runner, index) => index === 0 || runner.top > (runners[index - 1]?.top ?? 0)),
+          `${id}: one runner per line`,
+        ).toBe(true);
+      }
+      await expect(rows.getByTestId('account-sync-open'), `${id}: no row carries its own sync`).toHaveCount(0);
+      expect(await detail(page).getByTestId('account-sync-open').count(), `${id}: one 同步账号 at most`).toBeLessThanOrEqual(1);
+      const shown = await detail(page)
+        .getByTestId('provider-model')
+        .evaluateAll((chips) => chips.map((chip) => [chip.getAttribute('data-model-id') ?? '', chip.textContent ?? ''] as const));
+      for (const [model, text] of shown) {
+        const name = MODEL_NAMES.get(model);
+        if (name !== undefined && name !== model) expect(text, `${id}: ${model} shows its name`).toContain(name);
       }
     }
 

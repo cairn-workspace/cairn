@@ -3214,6 +3214,8 @@ export const EN: Record<string, string> = {
   '{host} 离线，暂时不能修改': '{host} is offline; changes are unavailable for now',
   '{host} 离线，这次不会移除那里的登录。': '{host} is offline, so its sign-in stays for now.',
   '已在 {n} 台执行机上登录': 'Signed in on {n#1 runner|# runners}',
+  已在服务器上登录: 'Signed in on the server',
+  'API key 保存在服务器上': 'API key kept on the server',
   '已在 Coordinator 上登录': 'Signed in on the Coordinator',
   '已在 Coordinator 和 {n} 台执行机上登录':
     'Signed in on the Coordinator and {n#1 runner|# runners}',
@@ -3520,6 +3522,8 @@ export const EN: Record<string, string> = {
   '从 {host} 移除账号？': 'Remove the account from {host}?',
   '已从 {host} 移除 {name}': 'Removed {name} from {host}',
   同步到所有执行机: 'Sync to every runner',
+  同步账号: 'Sync accounts',
+  '加到 {hosts}': 'Add to {hosts}',
   以后新加的执行机也自动加上: 'Also add it to runners added later',
   '执行机离线，未能同步': 'The runner is offline, so it was not synced',
   同步后登录检查未通过: 'The sign-in check after syncing did not pass',

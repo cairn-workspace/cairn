@@ -292,21 +292,30 @@ export function AccountLine({
           {showDetail && (
             <span
               data-testid="account-hosts"
-              className="flex min-w-0 flex-auto flex-wrap items-center gap-x-3 gap-y-0.5"
+              className="flex min-w-0 flex-auto flex-col items-start gap-y-0.5"
             >
-              <AccountPlanText account={account} />
-              {note !== '' && (
-                <span
-                  data-testid="account-identity-note"
-                  className="min-w-0 truncate text-caption text-content-secondary"
-                  title={note}
-                >
-                  {note}
+              {(plan !== '' || note !== '') && (
+                <span className="flex max-w-full min-w-0 items-center gap-x-3">
+                  <AccountPlanText account={account} />
+                  {note !== '' && (
+                    <span
+                      data-testid="account-identity-note"
+                      className="min-w-0 truncate text-caption text-content-secondary"
+                      title={note}
+                    >
+                      {note}
+                    </span>
+                  )}
                 </span>
               )}
               {where !== undefined &&
                 working?.map((place) => (
-                  <HostLabel key={place.host.id} host={place.host} hosts={where.hosts} />
+                  <HostLabel
+                    key={place.host.id}
+                    host={place.host}
+                    hosts={where.hosts}
+                    className="max-w-full"
+                  />
                 ))}
             </span>
           )}

@@ -35,11 +35,9 @@ test('provider rows open an editor; the selection lives in the URL and survives 
   await expect(editor(page).getByLabel('地址')).toHaveValue('https://gateway.example.invalid/v1');
   const models = editor(page).getByTestId('provider-model');
   await expect(models).toHaveCount(3);
-  await expect(models.filter({ hasText: 'claude-opus-4-5' })).toHaveAttribute(
-    'data-liveness',
-    'dead',
-  );
-  await expect(models.filter({ hasText: 'claude-opus-4-5' })).toContainText('已下架');
+  const retired = editor(page).locator('[data-testid="provider-model"][data-model-id="claude-opus-4-5"]');
+  await expect(retired).toHaveAttribute('data-liveness', 'dead');
+  await expect(retired).toContainText('已下架');
   await expect(instance(page, 'provider:prov-relay')).toHaveText('R3 网关');
 
   await page.reload();
@@ -51,7 +49,7 @@ test('OAuth providers show no API key action; key providers show replace credent
   page,
 }) => {
   await page.goto(`${FLEET}&item=provider%3Aprov-copilot`);
-  await expect(editor(page).getByTestId('provider-kind')).toHaveText('订阅');
+  await expect(editor(page).getByTestId('provider-kind')).toHaveText('已在服务器上登录');
   await editor(page).getByTestId('provider-more-actions').click();
   await expect(page.getByTestId('key-replace-button')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -182,7 +180,7 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
   await expect.poll(() => calls).toContain('TEST p1 claude-opus-5-5');
   await page.keyboard.press('Escape');
 
-  await editor(page).getByRole('button', { name: '移除 claude-haiku-5-5' }).click();
+  await editor(page).getByRole('button', { name: '移除 Claude Haiku 5.5' }).click();
   await expect
     .poll(() => calls)
     .toContain('PATCH p1 {"models":[{"id":"claude-opus-5-5","name":"Claude Opus 5.5"}]}');
@@ -233,13 +231,13 @@ test('live: a second model edit waits for the first and keeps its result', async
   });
   await page.goto('/app/resources/providers?item=provider%3Ap1');
 
-  await editor(page).getByRole('button', { name: '移除 claude-opus-5-5' }).click();
+  await editor(page).getByRole('button', { name: '移除 Claude Opus 5.5' }).click();
   await expect.poll(() => bodies.length).toBe(1);
-  await expect(editor(page).getByRole('button', { name: '移除 claude-haiku-5-5' })).toBeDisabled();
+  await expect(editor(page).getByRole('button', { name: '移除 Claude Haiku 5.5' })).toBeDisabled();
 
   release();
-  await expect(editor(page).getByRole('button', { name: '移除 claude-haiku-5-5' })).toBeEnabled();
-  await editor(page).getByRole('button', { name: '移除 claude-sonnet-5-5' }).click();
+  await expect(editor(page).getByRole('button', { name: '移除 Claude Haiku 5.5' })).toBeEnabled();
+  await editor(page).getByRole('button', { name: '移除 Claude Sonnet 5.5' }).click();
   await expect
     .poll(() => bodies)
     .toEqual(['["claude-haiku-5-5","claude-sonnet-5-5"]', '["claude-haiku-5-5"]']);

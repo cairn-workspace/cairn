@@ -38,7 +38,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [800, 'ligh
       await chip.scrollIntoViewIfNeeded();
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: info.outputPath(`${provider.id}.png`) });
-      const play = chip.getByRole('button', { name: `测试 ${provider.model}` });
+      const play = chip.getByRole('button', { name: `测试 ${provider.name}` });
       await expect(play).toBeVisible();
       await expect(detail.getByRole('button', { name: '全部测试' })).toBeVisible();
       if (provider.id !== 'endpoint') continue;

@@ -20,6 +20,7 @@ import {
   useAccountCalls,
   useAccountSwitchSettings,
   useAccountSyncFor,
+  useAccountSyncs,
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
 import { useSubscriptionModels } from '../../api/subscription-models.js';
@@ -28,7 +29,7 @@ import type { TFunc } from '../../i18n/translate.js';
 import { describeError } from '../../lib/error-copy.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
-import { useModelListSection } from '../../resources/provider-editors.js';
+import { ApiKeyRow, useModelListSection } from '../../resources/provider-editors.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { ProviderDetailFrame } from '../providers/provider-detail-frame.js';
 import { SortableGrip, type SortableItemBind, SortableList } from '../providers/provider-panel.js';
@@ -60,7 +61,8 @@ import {
   placeHostNames,
 } from './account-row.js';
 import {
-  canOfferSync,
+  AccountSyncOfferItems,
+  accountSyncOffers,
   SyncTargetIcon,
   syncFailureWord,
   syncTargetWord,
@@ -243,7 +245,6 @@ function AccountRow({
       calls.patch(place.host.id, vendor, place.account.id, { paused: paused.length === 0 }),
     ).catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
   const reloginTargets = online.filter((place) => accountNeedsSignIn(place.account));
-  const offerSync = canOfferSync(identity, hosts, vendor, sync);
   const autoSync = sync?.auto === true && ACCOUNT_COPY_MODE[vendor] !== 'sign-in';
   const stopAutoSync = () =>
     sync === null
@@ -342,7 +343,7 @@ function AccountRow({
           pending: { hostIds: new Set(syncing.map((target) => target.hostId)), lines: syncLines },
         }}
         footer={
-          autoSync ? (
+          autoSync && (
             <span
               data-testid="account-sync-status"
               className="relative flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
@@ -357,21 +358,6 @@ function AccountRow({
                 }}
               />
             </span>
-          ) : (
-            offerSync && (
-              <Button
-                variant="ghost"
-                size="xs"
-                data-testid="account-sync-open"
-                className="relative -ml-1.5 text-content-secondary hover:text-foreground"
-                onClick={() =>
-                  openAccountDialog({ kind: 'sync', vendor, identityKey: identity.key })
-                }
-              >
-                <RefreshCw aria-hidden data-icon="inline-start" />
-                {t('同步到所有执行机')}
-              </Button>
-            )
           )
         }
       />
@@ -398,61 +384,40 @@ function ApiKeyPriorityRow({
       ? `${t('API Key 兜底')} · ${t('{n} 个模型', { n: provider.models.length })}`
       : t('API Key 兜底');
   return (
-    <div
-      ref={bind.rowRef}
-      style={bind.style}
-      {...bind.rowListeners}
-      data-testid="account-apikey-row"
-      data-dragging={bind.dragging ? 'true' : undefined}
-      className={cn(
-        'group/row relative flex min-h-12 min-w-0 items-start gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
-        bind.dragging
-          ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
-          : 'hover:bg-sidebar-hover',
-      )}
-    >
-      {grip}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-0.5">
-        <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
-          <button
-            type="button"
-            ref={bind.activatorRef}
-            {...bind.activatorProps}
-            onClick={onOpen}
-            className="min-w-0 cursor-pointer truncate text-left text-ui font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-(--radius-control)"
-          >
-            {provider.label}
-          </button>
-          <span className="relative -my-1 flex flex-none items-center">
-            <DropdownMenu>
-              <IconTooltip
-                label={t('{name} 的更多操作', { name: provider.label })}
-                trigger={
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="relative text-content-secondary pointer-coarse:size-11"
-                      />
-                    }
+    <ApiKeyRow
+      testId="account-apikey-row"
+      name={provider.label}
+      grip={grip}
+      bind={bind}
+      {...(onOpen === undefined ? {} : { onOpen })}
+      menu={
+        <DropdownMenu>
+          <IconTooltip
+            label={t('{name} 的更多操作', { name: provider.label })}
+            trigger={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="relative text-content-secondary pointer-coarse:size-11"
                   />
                 }
-              >
-                <MoreHorizontal aria-hidden />
-              </IconTooltip>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onClick={onPromotePrimary}>{t('设为首位')}</DropdownMenuItem>
-                {onOpen !== undefined && (
-                  <DropdownMenuItem onClick={onOpen}>{t('打开配置')}</DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </span>
-        </div>
-        <span className="truncate text-caption text-content-secondary">{detail}</span>
-      </div>
-    </div>
+              />
+            }
+          >
+            <MoreHorizontal aria-hidden />
+          </IconTooltip>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onClick={onPromotePrimary}>{t('设为首位')}</DropdownMenuItem>
+            {onOpen !== undefined && (
+              <DropdownMenuItem onClick={onOpen}>{t('打开配置')}</DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+      detail={<span className="block truncate text-caption text-content-secondary">{detail}</span>}
+    />
   );
 }
 
@@ -751,6 +716,8 @@ export function AccountVendorDetail({
   );
 
   const identities = useMemo(() => accountIdentities(rows), [rows]);
+  const syncs = useAccountSyncs();
+  const syncOffers = accountSyncOffers(vendor, accountHosts.hosts, syncs);
   const rawPriorityEntries = useMemo<UnifiedPriorityEntry[]>(() => {
     const accountItems: UnifiedPriorityEntry[] = identities.map((identity) => ({
       key: `acct:${identity.key}`,
@@ -997,6 +964,25 @@ export function AccountVendorDetail({
       }}
       connection={{
         title: t('账号'),
+        ...(syncOffers.length === 0
+          ? {}
+          : {
+              actions: (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="secondary" size="sm" data-testid="account-sync-open" />
+                    }
+                  >
+                    <RefreshCw aria-hidden />
+                    {t('同步账号')}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-72" data-testid="account-sync-menu">
+                    <AccountSyncOfferItems offers={syncOffers} hosts={accountHosts.hosts} />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ),
+            }),
         body: (
           <div data-testid="account-vendor" data-vendor={vendor} className="flex min-w-0 flex-col">
             {accountList}

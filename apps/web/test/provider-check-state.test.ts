@@ -3,6 +3,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ModelChip, ProviderDetailFrame } from '../src/components/providers/provider-detail-frame.js';
+import { type SortableItemBind, SortableList } from '../src/components/providers/provider-panel.js';
 import { Button } from '../src/components/ui/button.js';
 import {
   CommitInput,
@@ -141,6 +142,15 @@ function render<T>(slots: unknown[], component: () => T): T {
   throw new Error('Component did not settle after render-phase updates');
 }
 
+const STILL_ROW: SortableItemBind = {
+  rowRef: () => {},
+  rowListeners: undefined,
+  activatorRef: () => {},
+  activatorProps: {},
+  dragging: false,
+  style: {},
+};
+
 const elementsIn = (value: unknown): ReactNode[] =>
   isValidElement(value)
     ? [value]
@@ -160,10 +170,16 @@ function propsOf<P>(tree: ReactNode, type: unknown): P[] {
       node.type === ProviderDetailFrame && type === ModelChip
         ? (((node.props as ComponentProps<typeof ProviderDetailFrame>).models?.rows ?? []) as P[])
         : [];
+    const listRows =
+      node.type === SortableList
+        ? (node.props as ComponentProps<typeof SortableList<unknown>>).items.map((item) =>
+            (node.props as ComponentProps<typeof SortableList<unknown>>).renderItem(item, STILL_ROW),
+          )
+        : [];
     return [
       ...(node.type === type ? [node.props as P] : []),
       ...frameRows,
-      ...nested.flatMap((child) => propsOf<P>(child, type)),
+      ...[...nested, ...listRows].flatMap((child) => propsOf<P>(child, type)),
     ];
   });
 }

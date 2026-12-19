@@ -27,6 +27,7 @@ import { FORM_CONTROL_CLS } from '../form-layout.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../ui/dialog-shell.js';
+import { DropdownMenuItem } from '../ui/dropdown-menu.js';
 import { Input } from '../ui/input.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
 import { toastError } from '../ui/toaster.js';
@@ -87,7 +88,7 @@ export function syncCandidates(
     .sort((a, b) => FIT_ORDER[a.fit] - FIT_ORDER[b.fit]);
 }
 
-export function canOfferSync(
+function canOfferSync(
   identity: AccountIdentity,
   hosts: readonly AccountHost[],
   vendor: AccountVendor,
@@ -99,6 +100,56 @@ export function canOfferSync(
   const addsRunner = syncCandidates(identity, hosts, vendor).some((row) => takes(row.fit));
   if (ACCOUNT_COPY_MODE[vendor] === 'sign-in') return addsRunner;
   return sync?.auto !== true && addsRunner;
+}
+
+export interface AccountSyncOffer {
+  readonly vendor: AccountVendor;
+  readonly identity: AccountIdentity;
+  readonly targets: readonly AccountHost[];
+}
+
+export function accountSyncOffers(
+  vendor: AccountVendor,
+  hosts: readonly AccountHost[],
+  syncs: readonly AccountSync[],
+): AccountSyncOffer[] {
+  return accountIdentities(vendorHosts(hosts, vendor)).flatMap((identity) => {
+    const sync =
+      syncs.find((row) => row.vendor === vendor && row.identityKey === identity.key) ?? null;
+    if (!canOfferSync(identity, hosts, vendor, sync)) return [];
+    const targets = syncCandidates(identity, hosts, vendor)
+      .filter((row) => takes(row.fit))
+      .map((row) => row.host);
+    return [{ vendor, identity, targets }];
+  });
+}
+
+export function AccountSyncOfferItems({
+  offers,
+  hosts,
+}: {
+  offers: readonly AccountSyncOffer[];
+  hosts: readonly AccountHost[];
+}) {
+  const { t } = useI18n();
+  return offers.map(({ vendor, identity, targets }) => (
+    <DropdownMenuItem
+      key={`${vendor}:${identity.key}`}
+      data-testid="account-sync-offer"
+      data-identity-key={identity.key}
+      onClick={() => openAccountDialog({ kind: 'sync', vendor, identityKey: identity.key })}
+      className="h-auto min-h-8 items-start py-1.5"
+    >
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <AccountTitle vendor={vendor} account={identity.lead.account} />
+        <span className="truncate pl-6 text-caption text-content-secondary">
+          {t('加到 {hosts}', {
+            hosts: targets.map((host) => hostShortName(host, hosts)).join(t('、')),
+          })}
+        </span>
+      </span>
+    </DropdownMenuItem>
+  ));
 }
 
 function fitWord(fit: Fit, vendor: AccountVendor, t: TFunc): string {

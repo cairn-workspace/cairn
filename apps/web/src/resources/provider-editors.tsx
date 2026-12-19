@@ -3,6 +3,7 @@ import {
   distinctAccountName,
   isValidProviderBaseUrl,
   type MachineAccountUsageWindow,
+  normalizeModelDisplayName,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -31,6 +32,9 @@ import { ProviderDetailFrame } from '../components/providers/provider-detail-fra
 import {
   type ProviderTone,
   SignInAgainButton,
+  SortableGrip,
+  type SortableItemBind,
+  SortableList,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
 import { Button } from '../components/ui/button.js';
@@ -78,12 +82,70 @@ const isCustomEndpoint = (record: Pick<ProviderRecord, 'providerId'>) =>
 
 export function providerStatusParts(record: ProviderRecord): string[] {
   const account = distinctAccountName(record.label, record.accountName);
-  const kind = isSubscriptionProvider(record)
-    ? ['订阅']
-    : isCustomEndpoint(record)
-      ? ['自定义端点']
-      : ['API key'];
+  const kind = isOAuthPreset(record.providerId)
+    ? ['已在服务器上登录']
+    : isSubscriptionProvider(record)
+      ? ['API key 保存在服务器上']
+      : isCustomEndpoint(record)
+        ? ['自定义端点']
+        : ['API key'];
   return account === null ? kind : [account, ...kind];
+}
+
+export function ApiKeyRow({
+  testId,
+  name,
+  grip,
+  bind,
+  menu,
+  detail,
+  onOpen,
+}: {
+  testId: string;
+  name: string;
+  grip: ReactNode;
+  bind: SortableItemBind;
+  menu: ReactNode;
+  detail: ReactNode;
+  onOpen?: () => void;
+}) {
+  return (
+    <div
+      ref={bind.rowRef}
+      style={bind.style}
+      {...bind.rowListeners}
+      data-testid={testId}
+      data-dragging={bind.dragging ? 'true' : undefined}
+      className={cn(
+        'group/row relative flex min-h-12 min-w-0 items-start gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
+        bind.dragging
+          ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
+          : onOpen !== undefined && 'hover:bg-sidebar-hover',
+      )}
+    >
+      {grip}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
+          <button
+            type="button"
+            ref={bind.activatorRef}
+            {...bind.activatorProps}
+            onClick={onOpen}
+            className={cn(
+              'min-w-0 truncate text-left text-ui font-medium text-foreground outline-none',
+              onOpen === undefined
+                ? 'cursor-grab'
+                : 'cursor-pointer after:absolute after:inset-0 after:rounded-(--radius-control)',
+            )}
+          >
+            {name}
+          </button>
+          <span className="relative -my-1 flex flex-none items-center">{menu}</span>
+        </div>
+        <div className="relative flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">{detail}</div>
+      </div>
+    </div>
+  );
 }
 
 function quotaUsageWindows(
@@ -490,6 +552,11 @@ export function useModelTests(
   return { checks: visible, report: visibleReport, run, reset, drop, close };
 }
 
+function modelRowName(model: Pick<ProviderModel, 'id' | 'name'>): string {
+  const name = model.name.trim();
+  return name === '' || name === model.id ? model.id : normalizeModelDisplayName(model.id, name);
+}
+
 export function ModelTestReport({
   report,
   checks,
@@ -577,7 +644,7 @@ export function ModelTestReport({
     return {
       label: nameOf(id),
       value: `${outcome} · ${relativeTime(check.at, now, t)}`,
-      code: true,
+      code: nameOf(id) === id,
     };
   });
   return (
@@ -641,11 +708,11 @@ export function ProviderMoreActionsMenu({
             <DropdownMenuTrigger
               render={
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="icon-sm"
                   data-testid="provider-more-actions"
                   aria-label={t('更多操作')}
-                  className="max-sm:size-11 pointer-coarse:size-11"
+                  className="relative text-content-secondary pointer-coarse:size-11"
                 />
               }
             />
@@ -825,9 +892,11 @@ export function useModelListSection<Saved extends ModelListRecord>({
           t('{n} 个', { n: ids.length }),
           ...(retired === 0 ? [] : [`${t('已下架')} · ${t('{n} 个模型', { n: retired })}`]),
         ].join(' · ');
+  const nameById = new Map(models.map((model) => [model.id, modelRowName(model)]));
   const section = {
     rows: models.map((model) => ({
       id: model.id,
+      label: nameById.get(model.id) ?? model.id,
       dead: deadModels.has(model.id),
       check: checks[model.id],
       busy: savingModels,
@@ -872,6 +941,7 @@ export function useModelListSection<Saved extends ModelListRecord>({
       <ModelTestReport
         report={tests.report}
         checks={checks}
+        label={(id) => nameById.get(id) ?? id}
         failureSentence={failureSentence}
         onClose={tests.close}
       />
@@ -958,6 +1028,8 @@ export function TeamProviderEditor({
     );
   };
   const status = providerStatusParts(record).map((part) => t(part));
+  const keyName =
+    distinctAccountName(record.label, record.accountName) ?? (oauth ? t('已登录') : 'API key');
   return (
     <ProviderDetailFrame
       kind="key"
@@ -967,41 +1039,51 @@ export function TeamProviderEditor({
         status,
         attention,
         ...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) }),
-        aside: (
-          <span className="flex items-center gap-2">
-            {actions.onSignInAgain !== undefined && (
-              <SignInAgainButton
-                onClick={actions.onSignInAgain}
-                pending={actions.signingInAgain === true}
-                testId="provider-sign-in-again"
-              />
-            )}
-            <ProviderMoreActionsMenu
-              onReplaceCredential={
-                oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
-              }
-              credentialAriaLabel={t('新的 API key')}
-              onRemove={() => setConfirming(true)}
-            />
-          </span>
-        ),
+        ...(actions.onSignInAgain === undefined
+          ? {}
+          : {
+              aside: (
+                <SignInAgainButton
+                  onClick={actions.onSignInAgain}
+                  pending={actions.signingInAgain === true}
+                  testId="provider-sign-in-again"
+                />
+              ),
+            }),
       }}
       connection={{
         title: t('账号'),
         body: (
-          <div data-testid="provider-key-row" className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
-            <div className="grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
-              <span />
-              <span className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                <span className="min-w-0 truncate text-ui font-medium text-foreground">
-                  {distinctAccountName(record.label, record.accountName) ??
-                    (oauth ? t('已登录') : 'API key')}
-                </span>
-                <KeyQuota record={record} />
-              </span>
-            </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <SortableList
+              items={[record]}
+              getId={(item) => item.id}
+              getName={() => keyName}
+              onReorder={() => undefined}
+              className="@container flex flex-col gap-0.5"
+              renderItem={(_, bind) => (
+                <ApiKeyRow
+                  testId="provider-key-row"
+                  name={keyName}
+                  grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
+                  bind={bind}
+                  menu={
+                    <ProviderMoreActionsMenu
+                      onReplaceCredential={
+                        oauth || actions.patch === undefined
+                          ? undefined
+                          : (apiKey) => fire({ apiKey })
+                      }
+                      credentialAriaLabel={t('新的 API key')}
+                      onRemove={() => setConfirming(true)}
+                    />
+                  }
+                  detail={<KeyQuota record={record} />}
+                />
+              )}
+            />
             {ownerTypedBaseUrl(record) && (
-              <div data-testid="provider-endpoint" className="flex flex-col gap-3 pt-2 pl-6">
+              <div data-testid="provider-endpoint" className="flex flex-col gap-3 pt-2 pr-1 pl-5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-ui text-content-secondary">{t('协议')}</span>
                   <span

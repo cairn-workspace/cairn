@@ -1,9 +1,9 @@
 import { type AccountVendor, accountNeedsSignIn, type MachineAccountEntry } from '@cairn/shared';
 import { cn } from 'cn';
-import { Plus } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { Fragment } from 'react';
 import { useNavigate } from 'react-router';
-import type { AccountHost } from '../../api/runner-accounts.js';
+import { type AccountHost, useAccountHosts, useAccountSyncs } from '../../api/runner-accounts.js';
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -13,6 +13,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from '../ui/dropdown-menu.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
 import {
@@ -21,6 +24,7 @@ import {
   AccountLine,
   AccountVendorLabel,
 } from './account-row.js';
+import { AccountSyncOfferItems, accountSyncOffers } from './account-sync-dialog.js';
 import { leftPercent } from './account-usage.js';
 import {
   accountIdentities,
@@ -170,6 +174,13 @@ export function HostAccountsMenu({
   const { t } = useI18n();
   const navigate = useNavigate();
   const first = vendors[0];
+  const { hosts } = useAccountHosts();
+  const syncs = useAccountSyncs();
+  const syncOffers = vendors.flatMap((vendor) =>
+    accountSyncOffers(vendor, hosts, syncs).filter((offer) =>
+      offer.targets.some((target) => target.id === host.id),
+    ),
+  );
   return (
     <>
       {!host.online && (
@@ -204,6 +215,17 @@ export function HostAccountsMenu({
         <Plus aria-hidden className="text-content-secondary" />
         {t('添加账号…')}
       </DropdownMenuItem>
+      {syncOffers.length > 0 && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger data-testid="account-switch-sync" disabled={!host.online}>
+            <RefreshCw aria-hidden className="text-content-secondary" />
+            {t('同步账号')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-72" data-testid="account-switch-sync-menu">
+            <AccountSyncOfferItems offers={syncOffers} hosts={hosts} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )}
       <DropdownMenuItem
         data-testid="account-switch-manage"
         onClick={() => navigate(accountsHref(first ?? 'claude'))}
