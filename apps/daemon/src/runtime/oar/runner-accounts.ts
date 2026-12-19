@@ -530,6 +530,21 @@ interface ActiveLoginEntry {
   rejectCode?: (err: Error) => void;
 }
 
+function namedAccountIdentity(
+  account: { displayName?: string; plan?: string } | undefined,
+): string | undefined {
+  const name = account?.displayName?.trim();
+  if (name === undefined || name === '') return undefined;
+  return name.toLowerCase() === account?.plan?.trim().toLowerCase() ? undefined : name;
+}
+
+function withoutLastIdentity<T extends { lastIdentity?: string }>(
+  meta: T,
+): Omit<T, 'lastIdentity'> {
+  const { lastIdentity: _dropped, ...rest } = meta;
+  return rest;
+}
+
 export class RunnerAccountsManager {
   private readonly home: string;
   private readonly hostHome: string | undefined;
@@ -1144,7 +1159,7 @@ export class RunnerAccountsManager {
       if (a.kind === 'logged_in') {
         state = 'signed-in';
         reason = 'ok';
-        const rawId = a.account?.email ?? a.account?.displayName;
+        const rawId = a.account?.email ?? namedAccountIdentity(a.account);
         if (typeof rawId === 'string' && rawId.trim() !== '') {
           identity = rawId.trim().slice(0, 200);
         }
@@ -1352,14 +1367,17 @@ export class RunnerAccountsManager {
             this.saveState();
           }
         } else {
-          if (identity === undefined) identity = latestMeta.lastIdentity;
+          const storedIdentity = namedAccountIdentity({
+            displayName: latestMeta.lastIdentity,
+            plan: plan ?? latestMeta.lastPlan,
+          });
+          if (identity === undefined) identity = storedIdentity;
           if (plan === undefined) plan = latestMeta.lastPlan;
           const nextIdentity =
             identity !== undefined && identity.trim().toLowerCase() !== 'default'
               ? identity
-              : latestMeta.lastIdentity !== undefined &&
-                  latestMeta.lastIdentity.trim().toLowerCase() !== 'default'
-                ? latestMeta.lastIdentity
+              : storedIdentity !== undefined && storedIdentity.trim().toLowerCase() !== 'default'
+                ? storedIdentity
                 : identity;
           const nextPlan = plan ?? latestMeta.lastPlan;
           const shouldUpgradeLabel =
@@ -1378,7 +1396,7 @@ export class RunnerAccountsManager {
               accounts: {
                 ...this.vendors[vendor].accounts,
                 [meta.id]: {
-                  ...latestMeta,
+                  ...withoutLastIdentity(latestMeta),
                   label: nextLabel,
                   ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
                   ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
@@ -1820,7 +1838,8 @@ export class RunnerAccountsManager {
     }
 
     const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
-    let identity = authAccount?.email?.trim() || authAccount?.displayName?.trim() || undefined;
+    let identity =
+      authAccount?.email?.trim() || namedAccountIdentity(authAccount)?.trim() || undefined;
     const accountUsageFn = runtime.accountUsage;
     if (identity === undefined && availableInst !== null && typeof accountUsageFn === 'function') {
       const usageRaw = await withTimeout(
