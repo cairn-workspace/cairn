@@ -695,14 +695,14 @@ export async function connectOarMachineRunner(
       home: options.paths.home,
       ...(options.skillsSyncHomeDir !== undefined ? { hostHome: options.skillsSyncHomeDir } : {}),
       disableHostProbes: true,
-      onChange: () => {
-        accountProber.markDirty();
-        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-      },
     });
   const accountProber = createCachedAccountProber({
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
+  });
+  const unwatchAccounts = accounts.watch(() => {
+    accountProber.markDirty();
+    if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
   });
   const accountSync = createAccountSyncAgent({
     machineId: authenticated.machineId,
@@ -717,10 +717,6 @@ export async function connectOarMachineRunner(
         join(options.paths.home, 'accounts', 'claude'),
         events,
       );
-    },
-    onImported: () => {
-      accountProber.markDirty();
-      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
   });
 
@@ -1821,6 +1817,7 @@ export async function connectOarMachineRunner(
         const connectionId = serverShutdown ? undefined : activeConnectionId;
         activeConnectionId = undefined;
         stopPresenceTimer();
+        unwatchAccounts();
         // Notify offline before stream.dispose() during normal shutdown so the machine
         // transitions offline right away.
         if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();

@@ -121,7 +121,6 @@ export interface RunnerAccountsManagerOptions {
   readonly usageProbeTimeoutMs?: number;
   readonly platform?: NodeJS.Platform;
   readonly now?: () => number;
-  readonly onChange?: () => void;
 }
 
 const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
@@ -517,7 +516,7 @@ export class RunnerAccountsManager {
   private readonly probeTimeoutMs: number;
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
-  private readonly onChange?: () => void;
+  private readonly changeListeners = new Set<() => void>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly lastProbedStates = new Map<string, AccountState>();
@@ -535,7 +534,6 @@ export class RunnerAccountsManager {
     this.probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs(this.platform);
     this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
-    this.onChange = options.onChange;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -589,6 +587,17 @@ export class RunnerAccountsManager {
     writeJsonAtomic0600(this.statePath, file);
   }
 
+  watch(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) listener();
+  }
+
   activeAccountId(vendor: RunnerAccountVendor): string | null {
     return this.vendors[vendor].activeAccountId;
   }
@@ -625,7 +634,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: meta },
     };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return meta;
   }
 
@@ -643,7 +652,7 @@ export class RunnerAccountsManager {
     if (updated.activeAccountId === accountId) return true;
     this.vendors[vendor] = { ...updated, activeAccountId: accountId };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return true;
   }
 
@@ -681,7 +690,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: next },
     };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return next;
   }
 
@@ -703,7 +712,7 @@ export class RunnerAccountsManager {
     }
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return nextOrder;
   }
 
@@ -737,7 +746,7 @@ export class RunnerAccountsManager {
     removeAccountDirInsideStore(this.home, vendor, accountId);
     this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return true;
   }
 
@@ -950,7 +959,7 @@ export class RunnerAccountsManager {
       if (fresh) this.forgetSyncedAccount(vendor, accountId);
       throw error instanceof AccountSyncError ? error : new AccountSyncError('check-failed');
     }
-    this.onChange?.();
+    this.notifyChange();
   }
 
   private async writeSyncMaterial(
@@ -1407,7 +1416,7 @@ export class RunnerAccountsManager {
       ) {
         if (meta.system === true) {
           this.resetAccountProbeCache(vendor, existingId);
-          this.onChange?.();
+          this.notifyChange();
         } else {
           this.adoptAccountAsSystemLogin(vendor, existingId);
         }
@@ -1584,7 +1593,7 @@ export class RunnerAccountsManager {
             };
             this.saveState();
           }
-          this.onChange?.();
+          this.notifyChange();
         }
         await emit({
           loginId,
@@ -1661,7 +1670,7 @@ export class RunnerAccountsManager {
     removeAccountDirInsideStore(this.home, vendor, accountId);
     this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
   }
 
   private async migrateCopiesToSystemLogin(
@@ -1795,7 +1804,7 @@ export class RunnerAccountsManager {
       systemLoginDismissed: false,
     };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return { imported: true, accountId, authRaw };
   }
 

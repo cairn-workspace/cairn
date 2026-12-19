@@ -33,7 +33,6 @@ export interface AccountSyncAgentOptions {
   };
   readonly report: (body: MachineAccountSyncEventBody) => Promise<unknown>;
   readonly startSetupToken?: (events: SetupTokenEvents) => Promise<SetupTokenSession>;
-  readonly onImported?: () => void;
 }
 
 function failureOf(error: unknown): AccountSyncRunnerFailure {
@@ -126,7 +125,6 @@ export function createAccountSyncAgent(
           }
           await options.accounts.importFromSync(held.vendor, event.accountId, bundle);
           await options.report({ kind: 'imported', transferId: event.transferId });
-          options.onImported?.();
         } catch (error) {
           await fail(event.transferId, failureOf(error));
         }
