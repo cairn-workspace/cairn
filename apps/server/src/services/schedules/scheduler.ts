@@ -212,14 +212,14 @@ export function createScheduler(
         return;
       }
     }
-    const triggerKind =
-      row.kind === 'event' || row.kind === 'webhook'
+    const isManual = row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true;
+    const triggerKind = isManual
+      ? 'manual'
+      : row.kind === 'event' || row.kind === 'webhook'
         ? row.lastTriggerKey === null
           ? 'timeout'
           : row.kind
-        : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
-          ? 'manual'
-          : 'schedule';
+        : 'schedule';
     if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
       recordAutomationSkippedRunning(deps.db, row, { triggerKind, now });
       deps.db
@@ -274,7 +274,7 @@ export function createScheduler(
     }
     if (admission.decision === 'skip') {
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-      else if (row.kind === 'once' || triggerKind === 'timeout') {
+      else if (row.kind === 'once' || triggerKind === 'timeout' || triggerKind === 'manual') {
         deps.db
           .update(schedule)
           .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
@@ -297,7 +297,9 @@ export function createScheduler(
         now,
         expectedNextRunAt: row.nextRunAt,
         nextRunAt: isRecurring(row.kind) ? nextRunAt : null,
-        recurring: isRecurring(row.kind),
+        recurring:
+          isRecurring(row.kind) ||
+          (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
       });
       if (outcome === 'fired') {
         const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
@@ -476,7 +478,9 @@ export function createScheduler(
     } else {
       throw new HttpError(503, 'Worker runtime is not available.');
     }
-    if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
+    if (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')) {
+      deps.db.update(schedule).set({ nextRunAt: null }).where(eq(schedule.id, row.id)).run();
+    } else if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
       deps.db
         .update(schedule)
         .set({ enabled: false, nextRunAt: null })
