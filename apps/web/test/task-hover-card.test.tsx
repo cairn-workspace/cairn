@@ -76,7 +76,7 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
     expect(statusMatch).not.toContain('tint-working');
     expect(html).toContain('i2-running-arc');
     expect(html).toContain('shimmer');
-    expect(html).toContain('执行中');
+    expect(html).toContain('运行中');
     expect(html).toContain('data-slot="task-ref-age"');
     expect(html).toContain('data-slot="task-ref-model"');
     expect(html).toContain('Gemini 4 Neon');

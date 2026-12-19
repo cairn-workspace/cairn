@@ -27,7 +27,7 @@ test('dispatched tasks sit inside the reply bubble with zero outer trunk and ope
   const mention = bubble.getByTestId('task-mention');
   await expect(mention).toHaveCount(1);
   await expect(mention).toContainText(RUNNING.title);
-  await expect(mention).toContainText('执行中');
+  await expect(mention).toContainText('运行中');
   await mention.click();
   await expect(page).toHaveURL(new RegExp(`[?&]task=${RUNNING.id}`));
   await expect(page).toHaveURL(/[?&]pane=tasks/);
@@ -43,7 +43,7 @@ test('three dispatched tasks render inline inside one reply bubble with live sta
   const bubble = stream.locator('[data-slot="message-bubble"]').filter({ hasText: '开了三个任务' });
   const mentions = bubble.getByTestId('task-mention');
   await expect(mentions).toHaveCount(3);
-  await expect(mentions.nth(0)).toContainText('执行中');
+  await expect(mentions.nth(0)).toContainText('运行中');
   await expect(mentions.nth(1)).toContainText('待合并');
   await expect(mentions.nth(2)).toContainText(DONE.title);
   await mentions.nth(1).hover();
@@ -208,7 +208,7 @@ test('inline task hover card displays structured execution details without pill 
   await expect(card).toBeVisible();
   await expect(card).toHaveAttribute('data-task-hover-card', '');
   const runningBadge = card.locator('[data-slot="task-ref-status"]');
-  await expect(runningBadge).toContainText('执行中');
+  await expect(runningBadge).toContainText('运行中');
   await expect(runningBadge.locator('.i2-running-arc')).toHaveCount(1);
   const badgeColors = await runningBadge.evaluate((el) => {
     const labelSpan = el.querySelector('span');
@@ -239,7 +239,7 @@ test('inline task hover card displays structured execution details without pill 
   await expect(card.locator('[data-slot="task-ref-machine"]')).toContainText('tw-dev · 离线');
 
   await mentions.nth(0).hover();
-  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
+  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('运行中');
   await mentions.nth(0).click();
   await page.waitForTimeout(400);
   await expect(page.getByTestId('task-mention-tip')).toHaveCount(0);

@@ -127,8 +127,8 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     const stream = page.getByTestId('home-c').getByTestId('chief-stream');
     const word = stream.locator('a[data-slot="task-mention"]').first();
     await expect(word).toHaveAttribute('data-phase', 'building');
-    await expect(word.locator('[data-slot="task-mention-status"]')).toHaveText('执行中');
-    await expect(word).toHaveAccessibleName(/执行中/);
+    await expect(word.locator('[data-slot="task-mention-status"]')).toHaveText('运行中');
+    await expect(word).toHaveAccessibleName(/运行中/);
     const handoff = stream.getByTestId('chief-handoff');
     await expect(handoff).toContainText('已转给任务');
     await expect(handoff).toContainText('修复看板拖拽后计数不刷新');

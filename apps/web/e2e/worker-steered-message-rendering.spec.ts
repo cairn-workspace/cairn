@@ -171,7 +171,7 @@ test('steered worker messages hide internal attachment markers, keep inline code
   const mentions = view.locator('[data-slot="task-mention"]');
   await expect(mentions).toHaveCount(2);
   await expect(mentions.first()).toContainText('排查并修复派发通知状态图标不一致');
-  await expect(mentions.first()).toContainText('执行中');
+  await expect(mentions.first()).toContainText('运行中');
   await expect(view.locator('code', { hasText: `todo:${LINKED_TODO_ID}` })).toHaveCount(1);
 
   await mentions.first().hover();

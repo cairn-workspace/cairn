@@ -24,10 +24,10 @@ export interface TaskStatus {
 
 const TASK_STATUS: Record<Phase, Omit<TaskStatus, 'ink'>> = {
   todo: { word: '待开始', tone: 'idle', glyph: 'todo' },
-  queued: { word: '运行中', tone: 'idle', glyph: 'queued' },
+  queued: { word: STATUS_WORDS.queued, tone: 'idle', glyph: 'queued' },
   planning: { word: '规划中', tone: 'running', glyph: 'quarter' },
   confirm: { word: '确认', tone: 'confirm', glyph: 'half' },
-  building: { word: '执行中', tone: 'running', glyph: 'three-quarter' },
+  building: { word: STATUS_WORDS.running, tone: 'running', glyph: 'three-quarter' },
   needs_input: { word: '待回答', tone: 'confirm', glyph: 'half' },
   waiting_merge: { word: STATUS_WORDS.waitingMerge, tone: 'confirm', glyph: 'half' },
   done: { word: STATUS_WORDS.done, tone: 'done', glyph: 'done' },

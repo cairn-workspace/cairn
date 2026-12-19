@@ -25,7 +25,6 @@ export function taskStatusInk(phase) {
   return STATUS_TONE_INK[STATUS_PHASE_TONE[phase] ?? 'quiet'];
 }
 const dictionary = {
-  执行中: 'Running',
   待开始: 'Waiting',
   已完成: 'Done',
   项目: 'Project',

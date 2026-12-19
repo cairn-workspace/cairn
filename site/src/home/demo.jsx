@@ -331,7 +331,7 @@ function InlineTasks({ todoIds }) {
             <span className="min-w-0 truncate">{glance.title}</span>
             {working && (
               <span className={'shrink-0 text-caption font-normal ' + taskStatusInk(glance.phase)}>
-                {l('Running', '执行中')}
+                {l('Running', '运行中')}
               </span>
             )}
           </ThreadLink>

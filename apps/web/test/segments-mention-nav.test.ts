@@ -81,7 +81,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       createElement(ChatMarkdown, { text: 'Started [#7](todo:t7) just now.' }),
       KNOWN,
     );
-    expect(plain(markup)).toContain('Started Export the report as CSV执行中 just now.');
+    expect(plain(markup)).toContain('Started Export the report as CSV运行中 just now.');
     expect(plain(markup)).not.toContain('#7');
     expect(markup).toMatch(/<a [^>]*data-phase="building"/);
   });
@@ -103,7 +103,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       KNOWN,
     );
     expect(markup).not.toContain('mention-chip');
-    expect(markup).toMatch(/<a [^>]*aria-label="Export the report as CSV，执行中"/);
+    expect(markup).toMatch(/<a [^>]*aria-label="Export the report as CSV，运行中"/);
     expect(markup).toMatch(/<span [^>]*data-glyph="working"/);
   });
 
@@ -121,7 +121,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       createElement(ChatMarkdown, { text: 'See [the export task](todo:t7).' }),
       KNOWN,
     );
-    expect(plain(markup)).toContain('See the export task执行中.');
+    expect(plain(markup)).toContain('See the export task运行中.');
   });
 
   test('bolded task links and bolded task numbers still render styled task mentions', () => {
@@ -161,7 +161,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       createElement(ChatMarkdown, { text: '#7「Export the report as CSV」排在任务 #6 后面' }),
       ESSAY,
     );
-    expect(plain(markup)).toBe('Export the report as CSV执行中排在任务 写一篇 100 字的作文 后面');
+    expect(plain(markup)).toBe('Export the report as CSV运行中排在任务 写一篇 100 字的作文 后面');
     expect(markup.match(/data-slot="task-mention"/g)).toHaveLength(2);
   });
 
@@ -171,7 +171,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       ESSAY,
     );
     expect(plain(markup)).toBe(
-      'Check task Export the report as CSV执行中 after Task 写一篇 100 字的作文 finishes.',
+      'Check task Export the report as CSV运行中 after Task 写一篇 100 字的作文 finishes.',
     );
     expect(markup.match(/data-slot="task-mention"/g)).toHaveLength(2);
     expect(markup).toMatch(/<a [^>]*href="\/app\?thread=t7"/);
@@ -246,7 +246,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       const markup = page(createElement(ChatMarkdown, { text }), KNOWN);
       expect(markup, text).toContain('data-slot="task-mention"');
       expect(markup, text).toMatch(/<a [^>]*href="\/app\?thread=t7"/);
-      expect(plain(markup)).toContain('查看 排查并修复执行中 的进度。');
+      expect(plain(markup)).toContain('查看 排查并修复运行中 的进度。');
     }
 
     for (const text of [
@@ -268,7 +268,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       KNOWN,
     );
     expect(plain(linkWithComma)).toBe(
-      '已新开任务 排查并修复发消息时界面一闪一闪的状态问题执行中，排查并处理发消息时的闪烁问题。',
+      '已新开任务 排查并修复发消息时界面一闪一闪的状态问题运行中，排查并处理发消息时的闪烁问题。',
     );
     expect(linkWithComma).toMatch(
       /<span[^>]*data-slot="task-mention-cluster"[^>]*>.*?data-slot="task-mention".*?<span[^>]*>，<\/span><\/span>/s,
@@ -278,7 +278,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
       createElement(ChatMarkdown, { text: '查看 任务 #7，稍后汇报。' }),
       KNOWN,
     );
-    expect(plain(refWithComma)).toBe('查看 任务 Export the report as CSV执行中，稍后汇报。');
+    expect(plain(refWithComma)).toBe('查看 任务 Export the report as CSV运行中，稍后汇报。');
     expect(refWithComma).toMatch(
       /<span[^>]*data-slot="task-mention-cluster"[^>]*>.*?data-slot="task-mention".*?<span[^>]*>，<\/span><\/span>/s,
     );
@@ -307,7 +307,7 @@ describe('a Markdown task link names the task by its title (C15)', () => {
     );
     expect(linked).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/);
     expect(linked).toMatch(/<span [^>]*data-glyph="working"/);
-    expect(plain(linked)).toBe('主修复已由 排查派发过程图标不一致执行中 同步排查。');
+    expect(plain(linked)).toBe('主修复已由 排查派发过程图标不一致运行中 同步排查。');
 
     const withPunct = page(
       createElement(ChatMarkdown, { text: `见 todo:${opaqueId}。` }),

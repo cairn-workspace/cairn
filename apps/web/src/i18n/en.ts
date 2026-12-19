@@ -480,7 +480,6 @@ export const EN: Record<string, string> = {
   任务: 'Tasks',
   待开始: 'To start',
   规划中: 'Planning',
-  执行中: 'Running',
   已完成: 'Done',
   暂无: 'None',
   审阅: 'Review',
@@ -938,7 +937,7 @@ export const EN: Record<string, string> = {
   '准备工作区…': 'Preparing workspace…',
   '处理中…': 'Working on it…',
   '正在连接 {machine}…': 'Connecting to {machine}…',
-  '执行中…': 'Running…',
+  '运行中…': 'Running…',
   '排队中：没有执行机满足能力要求（缺 {missing}）——装齐后下一拍心跳即解锁':
     'Queued: no Runner meets the capability requirements (missing {missing}) — it runs on the next heartbeat once they are installed',
   '排队中：暂无 {platform} 执行机 · 需要 {platform}':
@@ -998,7 +997,7 @@ export const EN: Record<string, string> = {
   '正在准备附件…': 'Preparing attachment…',
   '正在派发任务…': 'Dispatching task…',
   '正在查看任务进度…': 'Checking task progress…',
-  '正在向执行中的任务补充指令…': 'Sending follow-up to the running task…',
+  '正在向运行中的任务补充指令…': 'Sending follow-up to the running task…',
   '正在停止任务…': 'Stopping task…',
   '正在提交任务变更…': 'Shipping task changes…',
   '正在检索记忆…': 'Searching memory…',

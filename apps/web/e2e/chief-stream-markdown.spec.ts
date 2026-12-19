@@ -274,7 +274,7 @@ test.describe('Coordinator markdown face (fixture, #650)', () => {
 
     const mention = stream.locator('a[data-slot="task-mention"]');
     await expect(mention).toContainText('编写 CONTRIBUTING.md 贡献指南');
-    await expect(mention.locator('[data-slot="task-mention-status"]')).toHaveText('执行中');
+    await expect(mention.locator('[data-slot="task-mention-status"]')).toHaveText('运行中');
     await expect(stream.getByTestId('chief-task-started-said')).toHaveCount(0);
     await expect(stream).not.toContainText('r5-scribe');
 

@@ -235,7 +235,7 @@ export function taskRowCopy(
         ...base,
         waiting: base.waiting || dead.length > 0,
         running,
-        word: '进行中',
+        word: todo.phase === 'queued' ? taskStatus('queued').word : '进行中',
         what,
         where: null,
       };
@@ -311,6 +311,7 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
     case 'up_next':
       return 'todo';
     case 'working':
+      if (entry.todo.phase === 'queued') return 'todo';
       return entry.todo.quotaWait != null ||
         entry.todo.waitingOn?.on === 'quota' ||
         entry.todo.ship?.state === 'queued' ||

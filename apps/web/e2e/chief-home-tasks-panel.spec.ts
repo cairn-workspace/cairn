@@ -83,7 +83,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   const hoverCard = page.getByTestId('task-row-hover-card');
   await expect(hoverCard).toBeVisible();
   await expect(hoverCard).toHaveAttribute('data-task-hover-card', '');
-  await expect(hoverCard).toContainText('执行中');
+  await expect(hoverCard).toContainText('运行中');
   await expect(hoverCard).not.toContainText('打开任务');
   await expect(page.locator('[data-slot="task-row-tooltip"]')).toHaveCount(0);
   await page.mouse.move(1, 1);
@@ -1553,7 +1553,7 @@ test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich m
   await rowOf(runTask.title).hover();
   await expect(card).toBeVisible();
   await expect(card).toHaveAttribute('data-task-hover-card', '');
-  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('执行中');
+  await expect(card.locator('[data-slot="task-ref-status"]')).toContainText('运行中');
   await expect(card.locator('[data-slot="task-ref-model"]')).toContainText('Orchestrator (Neon)');
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('环境');
   await expect(card.locator('[data-slot="task-ref-harness"]')).toContainText('Antigravity');

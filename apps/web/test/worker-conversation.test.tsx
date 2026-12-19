@@ -282,7 +282,7 @@ describe('a task conversation is the Coordinator conversation at the steps discl
     expect(html.match(/data-testid="chief-sent-attachment"/g)).toHaveLength(2);
     expect(html).toMatch(/<a [^>]*data-slot="task-mention"[^>]*href="\/app\?thread=WsGWbL4zXMM99uxLmfCvj"/);
     expect(html).toContain('排查派发过程图标不一致');
-    expect(html).toContain('执行中');
+    expect(html).toContain('运行中');
   });
 
   test('at the steps level the worker steps between them fold into one closed trace', () => {

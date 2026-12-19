@@ -262,7 +262,7 @@ export function detailSpinnerQuiescent(): FixtureSet {
     todos: [probeTodo('building', r7(13, 35))],
     now: r7(13, 36),
     detail: {
-      transcript: [...PROBE_BUILD_OPEN, { kind: 'streaming', label: '执行中…' }],
+      transcript: [...PROBE_BUILD_OPEN, { kind: 'streaming', label: '运行中…' }],
       doc: PROBE_PLAN_DOC,
     },
   };

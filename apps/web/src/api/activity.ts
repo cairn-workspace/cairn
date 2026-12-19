@@ -32,7 +32,7 @@ const COORDINATOR_TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   attach_file: '正在准备附件…',
   dispatch_task: '正在派发任务…',
   inspect_task: '正在查看任务进度…',
-  steer_task: '正在向执行中的任务补充指令…',
+  steer_task: '正在向运行中的任务补充指令…',
   stop_task: '正在停止任务…',
   ship_task: '正在提交任务变更…',
   memory_search: '正在检索记忆…',

@@ -98,7 +98,7 @@ describe('a running task reads in one colour on every surface', () => {
     expect(headInk(phase)).toEqual(['text-running']);
 
     const row = render(
-      <TaskRow title="Orb canary round 7" glyph="working" word="执行中" what="" where={null} age="20m" waiting={false} />,
+      <TaskRow title="Orb canary round 7" glyph="working" word="运行中" what="" where={null} age="20m" waiting={false} />,
     );
     expect(inkOf(glyphClass(row, 'data-slot="task-status-icon"'))).toEqual(['text-running']);
 

@@ -104,25 +104,26 @@ export function headStatusOf(
   if (todo.ship?.state === 'queued' && todo.waitingOn?.on !== 'machine') {
     return { tone: 'idle', label: '排队合并' };
   }
-  const ended = (end: TodoRecord['phase']) => {
-    const { tone, word } = taskStatus(end);
+  const phaseStatus = (of: TodoRecord['phase']) => {
+    const { tone, word } = taskStatus(of);
     return { tone, label: word };
   };
-  if (isEndPhase(phase) && status !== 'running') return ended(phase);
+  if (isEndPhase(phase) && status !== 'running') return phaseStatus(phase);
   if (todo.waitingOn?.on === 'machine' && (status === 'running' || status === null)) {
     return { tone: 'idle', label: '等待执行机上线' };
   }
+  if (phase === 'queued' && status === null) return phaseStatus('queued');
   switch (status) {
     case 'running':
-      return { tone: 'running', label: '运行中' };
+      return phaseStatus('building');
     case 'waiting_merge':
-      return ended('waiting_merge');
+      return phaseStatus('waiting_merge');
     case 'done':
-      return ended('done');
+      return phaseStatus('done');
     case 'failed':
-      return ended('failed');
+      return phaseStatus('failed');
     case 'cancelled':
-      return ended('stopped');
+      return phaseStatus('stopped');
     case 'limited':
       return { tone: 'confirm', label: quotaWaitWord(todo.quotaWait?.kind ?? 'quota') };
     default:

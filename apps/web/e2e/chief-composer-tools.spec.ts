@@ -518,7 +518,7 @@ test('C15: stored [#n](todo:<id>) in Coordinator transcript still renders as tas
   const taskLink = bubble.locator('a[data-slot="task-mention"]');
   await expect(taskLink).toHaveCount(1);
   await expect(taskLink).toContainText('提及数据源探针');
-  await expect(taskLink.locator('[data-slot="task-mention-status"]')).toHaveText('执行中');
+  await expect(taskLink.locator('[data-slot="task-mention-status"]')).toHaveText('运行中');
   await expect(taskLink).toHaveAttribute('href', /^\/app\?(.*&)?thread=todo-1$/);
   await expect(bubble).not.toContainText('#9');
 });

@@ -171,10 +171,9 @@ describe('threadCopy', () => {
     expect(threadCopy(todo({})).reason).toBe('正在动手');
   });
 
-  it('a task waiting for a Runner reads as running with no queue sentence', () => {
+  it('a task waiting for a Runner reads as queued, getting ready to start', () => {
     const copy = threadCopy(todo({ phase: 'queued', section: 'working' }));
-    expect(copy.state).toBe('运行中');
-    expect(`${copy.state}${copy.reason}`).not.toMatch(/排队/);
+    expect(copy).toEqual({ state: '排队中', reason: '准备开工' });
   });
 
   it('a finished thread uses one done word and ignores the verify bit', () => {

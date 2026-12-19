@@ -82,7 +82,7 @@ export function projectStatuses(view: TasksView): Map<string, ProjectStatus> {
     if (isWaiting(entry.section)) {
       const { word, what } = taskRowCopy(entry);
       offer(projectId, entry.todo.phaseAt, { kind: 'waiting', word, what });
-    } else if (entry.section === 'working') {
+    } else if (entry.section === 'working' && entry.todo.phase !== 'queued') {
       working.set(projectId, (working.get(projectId) ?? 0) + 1);
     }
   }
