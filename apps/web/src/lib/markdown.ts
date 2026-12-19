@@ -136,7 +136,7 @@ function endsWithBlankLine(raw: string): boolean {
 function normalizeSource(text: string): string {
   const out: string[] = [];
   let fence: string | null = null;
-  for (const line of text.split('\n')) {
+  for (const line of text.replace(/\r\n|\r/g, '\n').split('\n')) {
     const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
       out.push(line);
@@ -632,7 +632,7 @@ function topBlocks(text: string): TopBlock[] {
 const MARKDOWN_CACHE_MAX_ENTRIES = 256;
 const MARKDOWN_CACHE_MAX_CHARS = 100_000;
 const UNBUBBLED_BLOCK_HINT =
-  /```|~~~|\||!\[|\[[~/]\]|attachment:|(?:^|\n)(?: {4}|\t|[ \t]*[-*_][ \t]*[-*_][ \t]*[-*_])/;
+  /```|~~~|\||!\[|\[[~/]\]|attachment:|(?:^|[\r\n])(?: {4}|\t|[ \t]*[-*_][ \t]*[-*_][ \t]*[-*_])/;
 
 const parsedBlocksCache = new Map<string, ChatBlock[]>();
 const bubbleGroupsCache = new Map<string, ChatBubbleGroup[]>();
