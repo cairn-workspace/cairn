@@ -169,7 +169,10 @@ export function scheduleTitle(
 
 export function scheduleBody(
   draft: ScheduleDraft,
-  schedule: Pick<ScheduleRecord, 'todoId' | 'chiefThreadId' | 'projectId' | 'tz' | 'enabled'>,
+  schedule: Pick<ScheduleRecord, 'todoId' | 'chiefThreadId' | 'projectId' | 'tz' | 'enabled'> & {
+    kind?: ScheduleRecord['kind'];
+    triggerSpec?: ScheduleRecord['triggerSpec'];
+  },
   now: number,
 ): CreateScheduleBody {
   const base = {
@@ -188,9 +191,24 @@ export function scheduleBody(
   }
   if (draft.trigger === 'weekdays')
     return { ...base, kind: 'cron', cron: `${Number(draft.minute)} ${Number(draft.hour)} * * 1-5` };
-  if (draft.trigger === 'event')
-    return { ...base, kind: 'event', triggerSpec: { topic: 'todo.build.completed' } };
-  if (draft.trigger === 'webhook') return { ...base, kind: 'webhook' };
+  if (draft.trigger === 'event') {
+    const preserved =
+      schedule.kind === 'event' && schedule.triggerSpec != null ? schedule.triggerSpec : null;
+    return {
+      ...base,
+      kind: 'event',
+      triggerSpec: preserved ?? { topic: 'todo.build.completed' },
+    };
+  }
+  if (draft.trigger === 'webhook') {
+    const preserved =
+      schedule.kind === 'webhook' && schedule.triggerSpec != null ? schedule.triggerSpec : null;
+    return {
+      ...base,
+      kind: 'webhook',
+      ...(preserved !== null ? { triggerSpec: preserved } : {}),
+    };
+  }
   const at = scheduleTime(draft.date, draft.hour, draft.minute, schedule.tz);
   if (at === null) throw new Error('请选择这个时区里有效的日期和时间。');
   if (draft.trigger === 'once' && at <= now) throw new Error('单次定时要选一个将来的时间。');
