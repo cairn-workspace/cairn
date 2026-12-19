@@ -21,7 +21,10 @@ import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar-worker-dispatch.js';
 import {
   gitReceiptHasChanges,
+  hasUnmergedRepoChanges,
   OAR_WORKER_RESULT_MAX_CHARS,
+  receiptLandedOnBase,
+  reconcileLandedWaitingMergeTodos,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
@@ -1416,6 +1419,362 @@ ${handBackText}`,
     );
     expect(wake).not.toContain('已合并到 main');
     expect(wake).not.toContain('严禁把功能改动摘要再重复写一遍');
+  });
+
+  test('hasUnmergedRepoChanges settles when the receipt itself proves the commit landed on the base branch (no ship record)', () => {
+    const landedByDirectPush = {
+      branch: 'main',
+      headSha: '1'.repeat(40),
+      ahead: 0,
+      files: [],
+      pushed: true,
+      reason: 'no_changes' as const,
+      detail: 'merged into main',
+    };
+    // landingMode=main auto-land computes `ahead` before the merge, so the landed
+    // receipt can still report a positive count and a non-empty file list.
+    const landedByLocalMerge = {
+      branch: 'main',
+      headSha: '2'.repeat(40),
+      ahead: 1,
+      files: ['src/a.ts'],
+      pushed: true,
+      reason: null,
+      detail: 'merged into main',
+    };
+    for (const receipt of [landedByDirectPush, landedByLocalMerge]) {
+      expect(
+        hasUnmergedRepoChanges({
+          latestReceipt: { receipt, at: 20 },
+          settledShip: null,
+          hasRecordedChanges: true,
+          baseBranch: 'main',
+        }),
+      ).toBe(false);
+    }
+
+    // Controls: a task-branch receipt is still unmerged, and an explicit failed ship
+    // is not overwritten by a receipt that does not name the base branch.
+    const taskBranchReceipt = {
+      branch: 'cairn/task-1',
+      headSha: '3'.repeat(40),
+      ahead: 1,
+      files: ['src/a.ts'],
+      pushed: true,
+      reason: null,
+    };
+    expect(
+      hasUnmergedRepoChanges({
+        latestReceipt: { receipt: taskBranchReceipt, at: 20 },
+        settledShip: null,
+        hasRecordedChanges: true,
+        baseBranch: 'main',
+      }),
+    ).toBe(true);
+    expect(
+      hasUnmergedRepoChanges({
+        latestReceipt: { receipt: taskBranchReceipt, at: 20 },
+        settledShip: { state: 'failed', target: 'main', reason: 'push rejected', at: 10 },
+        hasRecordedChanges: true,
+        baseBranch: 'main',
+      }),
+    ).toBe(true);
+  });
+
+  test('a waiting_merge task settles to done when a follow-up receipt shows the branch landed on main', async () => {
+    const s = bootServer({ authToken: 'owner-token-landed-receipt' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-landed-receipt' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+
+    const task = await dispatchTask(s, machineId, 'Task merged directly in its conversation');
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 1000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '1'.repeat(40),
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+      1,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    // The merge ran inside the same conversation outside Cairn's ship turn. The next
+    // receipt reports the commit is now reachable from main, with no ship record.
+    const { session: sessionTable } = await import('../src/db/schema.js');
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null, runEpoch: 2 })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 2)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 2000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: 'main',
+              headSha: '1'.repeat(40),
+              ahead: 0,
+              files: [],
+              pushed: true,
+              reason: 'no_changes',
+              detail: 'merged into main',
+            },
+          },
+        },
+      ],
+      2,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 2)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'done',
+    );
+  });
+
+  test('reconciliation settles an already-stuck waiting_merge task whose stream receipt shows the branch landed', async () => {
+    const s = bootServer({ authToken: 'owner-token-landed-reconcile' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-landed-reconcile' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+
+    const task = await dispatchTask(s, machineId, 'Stuck task already merged');
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 1000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: 'main',
+              headSha: '4'.repeat(40),
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+              detail: 'merged into main',
+            },
+          },
+        },
+      ],
+      1,
+    );
+    s.db
+      .update(todoTable)
+      .set({ phase: 'waiting_merge', hasChanges: true })
+      .where(eq(todoTable.id, task.id))
+      .run();
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const settled = reconcileLandedWaitingMergeTodos({
+      db: s.db,
+      hub: s.hub,
+      store,
+      teamId: s.team.id,
+    });
+    expect(settled).toBe(1);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'done',
+    );
+  });
+
+  test('real ship-cairn-task receipt (task branch, ahead=0, pushed=false, no_changes) settles waiting_merge', async () => {
+    const sessionId = 'JThonFsRaZkx0VLCz1zGn';
+    const realReceipt = {
+      branch: `cairn/task-${sessionId}`,
+      headSha: '14932d6fb83a1a6604458247ff9916fd70cbb2df',
+      ahead: 0,
+      files: [],
+      pushed: false,
+      reason: 'no_changes' as const,
+    };
+    // A zero-output session whose HEAD is trivially ahead 0 is not a landing.
+    expect(receiptLandedOnBase(realReceipt, 'main', false)).toBe(false);
+    expect(receiptLandedOnBase(realReceipt, 'main', true)).toBe(true);
+    expect(
+      hasUnmergedRepoChanges({
+        latestReceipt: { receipt: realReceipt, at: 3000 },
+        settledShip: null,
+        hasRecordedChanges: true,
+        baseBranch: 'main',
+      }),
+    ).toBe(false);
+
+    const s = bootServer({ authToken: 'owner-token-real-ship-receipt' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-real-ship-receipt' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+    const { session: sessionTable } = await import('../src/db/schema.js');
+
+    const task = await dispatchTask(s, machineId, 'Real ship-cairn-task landing');
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 1000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${task.workerSessionId}`,
+              headSha: '14932d6fb83a1a6604458247ff9916fd70cbb2df',
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+      1,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null, runEpoch: 2 })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+    expect((await setStatus(s, token, task.workerSessionId, 'active', 2)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      task.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 2000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: realReceipt,
+          },
+        },
+      ],
+      2,
+    );
+    expect((await setStatus(s, token, task.workerSessionId, 'completed', 2)).status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'done',
+    );
+
+    // Startup reconciliation must recognise the same shape from a stuck task's stream.
+    const stuck = await dispatchTask(s, machineId, 'Stuck real ship-cairn-task landing');
+    expect((await setStatus(s, token, stuck.workerSessionId, 'active', 1)).status).toBe(200);
+    await appendRecords(
+      s,
+      token,
+      stuck.workerSessionId,
+      [
+        {
+          oarSeq: 0,
+          at: 1000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${stuck.workerSessionId}`,
+              headSha: '14932d6fb83a1a6604458247ff9916fd70cbb2df',
+              ahead: 1,
+              files: ['src/a.ts'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+        {
+          oarSeq: 1,
+          at: 2000,
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: { ...realReceipt, branch: `cairn/task-${stuck.workerSessionId}` },
+          },
+        },
+      ],
+      1,
+    );
+    s.db
+      .update(todoTable)
+      .set({ phase: 'waiting_merge', hasChanges: true })
+      .where(eq(todoTable.id, stuck.id))
+      .run();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    expect(
+      reconcileLandedWaitingMergeTodos({ db: s.db, hub: s.hub, store, teamId: s.team.id }),
+    ).toBeGreaterThanOrEqual(1);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, stuck.id)).get()?.phase).toBe(
+      'done',
+    );
   });
 
   test('gitReceiptHasChanges and syncOarWorkerTodoStatus persist hasChanges=true only on real committed branch diffs', async () => {

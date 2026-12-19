@@ -72,6 +72,36 @@ function latestGitReceiptEntry(
   return null;
 }
 
+/**
+ * A git receipt can itself prove the commit is already on the base branch even when
+ * no ship record exists. A merge performed inside the task conversation — a custom
+ * ship instruction, `landingMode=main` auto-land, or a direct push — never goes
+ * through Cairn's ship turn, so `session.ship` stays empty; the receipt is the only
+ * evidence. In the auto-land path `ahead` is sampled before the merge and can still
+ * be positive, so `detail` and `branch` carry the landing fact instead.
+ */
+export function receiptLandedOnBase(
+  receipt: GitReceipt | null,
+  baseBranch: string,
+  hadChanges = false,
+): boolean {
+  if (receipt === null) return false;
+  if (receipt.ship !== undefined) return shipLandedOnBase(receipt.ship, baseBranch);
+  if (receipt.reason !== null && receipt.reason !== 'no_changes') return false;
+
+  // Explicit landing: the receipt names the base branch as the branch the commit landed on.
+  if (receipt.branch === baseBranch && receipt.pushed) {
+    return receipt.ahead === 0 || receipt.detail?.includes(`merged into ${baseBranch}`) === true;
+  }
+
+  // The real ship-cairn-task.mjs shape: the merge lands on origin/main in a separate
+  // worktree, so this session's branch stays `cairn/task-...` and `pushed` stays false.
+  // `ahead` is counted against origin/<baseBranch>, so ahead=0 with a real headSha
+  // means the commit is already an ancestor of the base branch. Require prior changes
+  // so a zero-output session whose HEAD is trivially ahead 0 is not called a landing.
+  return receipt.ahead === 0 && receipt.headSha !== null && hadChanges;
+}
+
 export function hasUnmergedRepoChanges(input: {
   latestReceipt: { receipt: GitReceipt; at: number } | null;
   settledShip: TaskShip | null;
@@ -79,15 +109,74 @@ export function hasUnmergedRepoChanges(input: {
   baseBranch: string;
 }): boolean {
   const { latestReceipt, settledShip, hasRecordedChanges, baseBranch } = input;
-  const receiptHasChanges = gitReceiptHasChanges(latestReceipt?.receipt ?? null);
+  const receipt = latestReceipt?.receipt ?? null;
+  const receiptHasChanges = gitReceiptHasChanges(receipt);
   if (!receiptHasChanges && !hasRecordedChanges) return false;
-  if (settledShip === null || !shipLandedOnBase(settledShip, baseBranch)) return true;
+  if (settledShip === null || !shipLandedOnBase(settledShip, baseBranch)) {
+    // No recorded ship landing: fall back to what the receipt itself reports. Without
+    // this, a branch merged outside the ship turn leaves the task in waiting_merge
+    // forever because there is no later ship receipt to settle it.
+    return !receiptLandedOnBase(receipt, baseBranch, hasRecordedChanges);
+  }
   if (latestReceipt === null || latestReceipt.receipt.ship !== undefined) return false;
   if (!receiptHasChanges) return false;
   if (settledShip.headSha !== undefined && latestReceipt.receipt.headSha === settledShip.headSha) {
     return false;
   }
   return latestReceipt.at > settledShip.at;
+}
+
+/**
+ * Repair tasks already stuck in `waiting_merge` whose stream receipt proves the
+ * branch landed on the base branch. Runs as a one-shot startup reconciliation so a
+ * merge performed outside Cairn's ship turn (or before this detection existed)
+ * shows up on the board without needing another worker turn.
+ */
+export function reconcileLandedWaitingMergeTodos(deps: {
+  db: Db;
+  store: OarStreamStore;
+  hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined;
+  teamId?: string;
+}): number {
+  const rows = deps.db
+    .select()
+    .from(todo)
+    .where(eq(todo.phase, 'waiting_merge'))
+    .all()
+    .filter(
+      (row) =>
+        row.archivedAt === null &&
+        row.hasChanges &&
+        row.latestBuildId !== null &&
+        (deps.teamId === undefined || row.teamId === deps.teamId),
+    );
+  let settled = 0;
+  for (const row of rows) {
+    const sessionId: string = row.latestBuildId as string;
+    const records = deps.store.readAll(sessionId);
+    const receipt = latestGitReceiptEntry(records)?.receipt ?? null;
+    // A ship-cairn-task landing leaves the task branch with ahead=0 and pushed=false;
+    // prove the session really produced a commit before treating that as landed.
+    const hadChanges =
+      row.hasChanges ||
+      records.some((record) => {
+        const receiptOfRecord = gitReceiptOfStreamPayload(record.payload);
+        return receiptOfRecord !== null && gitReceiptHasChanges(receiptOfRecord);
+      });
+    if (!receiptLandedOnBase(receipt, baseBranchOf(deps.db, row.projectId), hadChanges)) continue;
+    const record = getTodo(deps, row.id);
+    if (record === null || record.phase !== 'waiting_merge') continue;
+    const at = nowMs();
+    deps.db
+      .update(todo)
+      .set({ phase: 'done', phaseAt: at, lastRunAt: at, v: record.v + 1 })
+      .where(eq(todo.id, record.id))
+      .run();
+    const updated = getTodo(deps, record.id);
+    if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
+    settled += 1;
+  }
+  return settled;
 }
 
 const HEAD_RATIO = 0.75;
