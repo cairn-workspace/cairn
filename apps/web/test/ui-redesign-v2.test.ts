@@ -50,7 +50,6 @@ describe('UI Redesign v2 structural invariants', () => {
     expect(modelChip).toContain('composer-model-pill');
     expect(modelChip).toContain('data-pill-zone="model"');
     expect(modelChip).toContain('hidden min-w-0 truncate @[26rem]/composer:inline');
-    expect(modelChip).toContain('hidden @[40rem]/task-view:block');
     expect(modelChip).not.toContain('ChevronDown');
     expect(modelChip).toContain("side={pill ? 'top' : 'bottom'}");
     expect(meterRing).toContain('flex-none');

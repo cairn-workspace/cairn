@@ -291,26 +291,23 @@ test('at desktop width a task composer offers the Coordinator composer controls 
   expect(server.inputs[0]?.text).toContain('看这张截图');
 });
 
-test('at desktop width the task head picks the task model through the task route', async ({ page }) => {
+test('at desktop width a started task picks its model in the composer through the task route, not in the head', async ({
+  page,
+}) => {
   const server = await mount(page);
   await openTask(page);
   const view = page.getByTestId('task-stream-view');
-  const chip = view.getByTestId('composer-model-chip');
-  await expect(chip).toHaveAccessibleName('这个对话的模型：Claude Sonnet 5.5');
-  await expect(chip).toContainText('Claude Sonnet 5.5');
-  await expect(chip.locator('svg.lucide-chevrons-up-down')).toHaveCount(1);
-  await chip.hover();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('这个对话的模型：Claude Sonnet 5.5');
-  expect((await page.getByTestId('task-stream-title').boundingBox())?.width ?? 0).toBeGreaterThan(120);
-  await chip.click();
+  await expect(view.getByTestId('side-panel-head').getByTestId('composer-model-chip')).toHaveCount(0);
+  const pill = taskBlock(page).getByTestId('composer-model-pill');
+  await expect(pill).toHaveAccessibleName('这个对话的模型：Claude Sonnet 5.5');
+  await pill.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();
   await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
   await expect(picker).toHaveCount(0);
   await expect.poll(() => server.modelPuts.length).toBe(1);
   expect(server.modelPuts[0]).toMatchObject({ model: OTHER_MODEL });
-  await expect(chip).toHaveAccessibleName('这个对话的模型：Claude Opus 5');
-  await expect(chip).toContainText('Claude Opus 5');
+  await expect(pill).toHaveAccessibleName('这个对话的模型：Claude Opus 5');
 });
 
 test('a pending task without a session allows specifying a model on desktop and mobile', async ({
@@ -340,12 +337,12 @@ test('a pending task without a session allows specifying a model on desktop and 
   expect(server.pendingModelPuts[1]).toMatchObject({ model: null });
 });
 
-test('editing favourite models from the task head picker leaves the picker for Settings', async ({
+test('editing favourite models from the task composer picker leaves the picker for Settings', async ({
   page,
 }) => {
   await mount(page);
   await openTask(page);
-  await page.getByTestId('task-stream-view').getByTestId('composer-model-chip').click();
+  await taskBlock(page).getByTestId('composer-model-pill').click();
   const picker = page.getByTestId('composer-model-picker');
   await picker.getByTestId('composer-model-edit-favorites').click();
   await expect(page).toHaveURL(/\/app\/settings\/routing#frequent-models$/);

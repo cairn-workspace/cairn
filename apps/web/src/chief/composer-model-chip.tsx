@@ -36,11 +36,9 @@ const SHEET_CLS =
 const HEAD_MODEL_BTN_CLS =
   'h-7 max-w-44 min-w-0 flex-none cursor-pointer gap-1.5 rounded-full bg-(--hover-1) px-2 text-caption font-normal text-foreground hover:bg-(--menu-hover) aria-expanded:bg-(--menu-hover) pointer-coarse:h-8';
 
-type MarkMode = false | true | 'compact';
-
 type PickerFace =
-  | { sheet: true; mark: MarkMode; pill?: false }
-  | { sheet: false; mark: MarkMode; pill?: boolean };
+  | { sheet: true; mark: boolean; pill?: false }
+  | { sheet: false; mark: boolean; pill?: boolean };
 
 function ModelPicker({
   control,
@@ -139,33 +137,22 @@ function ModelPicker({
         </span>
       )}
       {modelMark('size-3.5')}
-      <span
-        className={cn('min-w-0 truncate', mark === 'compact' && 'hidden @[40rem]/task-view:inline')}
-      >
-        {name}
-      </span>
+      <span className="min-w-0 truncate">{name}</span>
       <ChevronsUpDown
         aria-hidden
-        className={cn(
-          'size-3.5 flex-none text-content-secondary',
-          mark === 'compact' && 'hidden @[40rem]/task-view:block',
-        )}
+        className="size-3.5 flex-none text-content-secondary"
         strokeWidth={1.75}
       />
     </>
   );
-  const chipBtnClass = cn(
-    HEAD_MODEL_BTN_CLS,
-    mark === 'compact' && 'gap-1 px-1.5 @[40rem]/task-view:gap-1.5 @[40rem]/task-view:px-2',
-  );
   if (sheet) {
     return (
       <Dialog open={open} onOpenChange={change}>
-        {mark !== false ? (
+        {mark ? (
           <DialogTrigger
             data-testid="composer-model-chip"
             aria-label={label}
-            render={<Button variant="ghost" size="sm" className={chipBtnClass} />}
+            render={<Button variant="ghost" size="sm" className={HEAD_MODEL_BTN_CLS} />}
           >
             {chipFace}
           </DialogTrigger>
@@ -224,7 +211,7 @@ function ModelPicker({
       trigger={
         <PopoverTrigger
           data-testid="composer-model-chip"
-          render={<Button variant="ghost" size="sm" className={chipBtnClass} />}
+          render={<Button variant="ghost" size="sm" className={HEAD_MODEL_BTN_CLS} />}
         />
       }
     >
@@ -252,10 +239,10 @@ function ModelPicker({
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  { mark = false, pill = false }: { mark?: MarkMode; pill?: boolean } = {},
+  { mark = false, pill = false }: { mark?: boolean; pill?: boolean } = {},
 ): { chip: ReactNode; menuRow: ReactNode; open: boolean } {
   const { t } = useI18n();
-  const needsCatalog = control !== null && (narrow || mark !== false || pill);
+  const needsCatalog = control !== null && (narrow || mark || pill);
   const navigate = useNavigate();
   const { options, ready } = useModelCatalog(needsCatalog);
   const [open, setOpen] = useState(false);
@@ -303,7 +290,7 @@ export function useComposerModel(
   );
   if (!narrow)
     return {
-      chip: mark === false && !pill ? null : picker({ sheet: false, mark, pill }),
+      chip: !mark && !pill ? null : picker({ sheet: false, mark, pill }),
       menuRow: null,
       open,
     };

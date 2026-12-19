@@ -301,8 +301,7 @@ for (const locale of ['en', 'zh'] as const) {
       await openTask(page);
       await expect(changesToggle(page)).toBeVisible();
       const view = page.getByTestId('task-stream-view');
-      const phone = size.width < 640;
-      if (!phone) await expect(view.getByTestId('composer-model-chip')).toBeVisible();
+      await expect(view.getByTestId('side-panel-head').getByTestId('composer-model-chip')).toHaveCount(0);
       const status = view.getByTestId('task-stream-status');
       await expect(status).toHaveText(locale === 'en' ? 'To merge' : '待合并');
       const measured = await view.evaluate((root) => {
@@ -321,7 +320,6 @@ for (const locale of ['en', 'zh'] as const) {
         const title = root.querySelector('[data-testid="task-stream-title"]');
         const status = root.querySelector('[data-testid="task-stream-status"]');
         const editor = root.querySelector('[data-testid="chief-composer-input"]');
-        const chip = head?.querySelector('[data-testid="composer-model-chip"]') ?? null;
         return {
           viewWidth: root.getBoundingClientRect().width,
           headHeight: head?.getBoundingClientRect().height ?? 0,
@@ -332,7 +330,6 @@ for (const locale of ['en', 'zh'] as const) {
           clippedStatus: [status, ...(status?.querySelectorAll('*') ?? [])]
             .filter((el): el is Element => el !== null && el.scrollWidth > el.clientWidth + 0.5)
             .map((el) => el.tagName.toLowerCase()),
-          chip: chip === null ? null : { width: chip.getBoundingClientRect().width, height: chip.getBoundingClientRect().height },
           head: outside(head, head?.children ?? []),
           composer: outside(composer, composer?.querySelectorAll('button, [data-testid]') ?? []),
         };
@@ -346,10 +343,6 @@ for (const locale of ['en', 'zh'] as const) {
       expect(measured.editorWidth).toBeGreaterThanOrEqual(140);
       if (size.drawer !== null && size.docked) expect(measured.viewWidth).toBeGreaterThanOrEqual(440);
       if (size.drawer !== null && !size.docked) expect(measured.viewWidth).toBeLessThanOrEqual(420);
-      if (!phone) {
-        expect(measured.chip).not.toBeNull();
-        expect(Math.round(measured.chip?.width ?? 0)).toBe(Math.round(measured.chip?.height ?? -1));
-      }
     });
   }
 }

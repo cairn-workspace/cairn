@@ -172,10 +172,10 @@ function TaskWithoutSession({ todo }: { todo: TodoRecord }) {
 }
 
 /**
- * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its model, its status and
- * 详情, then the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the
- * bottom. The model is the Coordinator's model picker on the task's override: on a desktop it opens from the model's
- * mark in the head (the head row leaves no room for its name), on a phone from the composer's + menu.
+ * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its status and 详情, then
+ * the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the bottom. The
+ * model is picked in the composer like the Coordinator's; a task not yet started has no composer, so its head carries
+ * the model picker instead.
  */
 export function TaskStreamView({
   todo,
@@ -201,13 +201,10 @@ export function TaskStreamView({
   const helperSessionStatus = useOarSessionStatus(openedHelper?.id ?? null);
   const narrow = useNarrow();
   const model = useTaskModelControl(todo.id);
-  const headModel = useComposerModel(narrow && sessionId !== null ? null : model, narrow, {
-    mark: sessionId === null ? true : 'compact',
+  const notStartedModel = useComposerModel(sessionId === null ? model : null, narrow, {
+    mark: true,
   }).chip;
   const helperModel = useSessionModelControl(openedHelper?.id ?? null);
-  const helperHeadModel = useComposerModel(narrow ? null : helperModel, narrow, {
-    mark: 'compact',
-  }).chip;
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesState, setChangesState] = useState<ChangesBridgeState>({
     key: 'none:0',
@@ -295,7 +292,6 @@ export function TaskStreamView({
           >
             {runtimeDisplayName(openedHelper.runtime)}
           </h2>
-          {helperHeadModel}
           <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
         </DrawerHead>
         <p
@@ -368,7 +364,7 @@ export function TaskStreamView({
         >
           {todo.title}
         </h2>
-        {headModel}
+        {notStartedModel}
         {sessionId !== null ? (
           chip !== null && (
             <HeadStatus tone={chip.tone} label={t(chip.label)} status={streamStatus ?? ''} />
