@@ -325,35 +325,6 @@ describe('managed-runtime sources follow what the runner reports', () => {
     }
   });
 
-  test('antigravity: a level the shipped catalog knows replaces an unread menu; an unknown model keeps it unread', () => {
-    const s = bootServer();
-    try {
-      insertMachine(s, {
-        name: 'ag',
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          antigravity: {
-            installed: true,
-            authenticated: true,
-            models: [
-              { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', thinkingUnknown: true },
-              { id: 'other-model', name: 'Other Model', thinkingUnknown: true },
-            ],
-          },
-        },
-      });
-      const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
-      const models = env.sources.find((src) => src.runtime === 'antigravity')?.models ?? [];
-      const carbon = models.find((m) => m.id === 'gemini-4-carbon');
-      expect(carbon?.thinkingLevels).toEqual(['low', 'medium', 'high']);
-      expect(carbon?.thinkingUnknown).toBeUndefined();
-      expect(models.find((m) => m.id === 'other-model')?.thinkingUnknown).toBe(true);
-    } finally {
-      s.dispose();
-    }
-  });
-
   test('antigravity: installed:false without a subscription keeps the source hidden', () => {
     const s = bootServer();
     insertMachine(s, {

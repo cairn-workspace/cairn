@@ -101,18 +101,21 @@ export const DEFAULT_ANTIGRAVITY_MODELS: readonly ModelSourceModel[] = [
     name: 'Orchestrator (Neon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-pro-orchestrator',
     name: 'Orchestrator (Carbon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-pro-orchestrator-argon',
     name: 'Orchestrator (Argon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-3.8-flash',
@@ -176,6 +179,7 @@ export const reportedModelSchema = z.object({
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({
+  thinkingUnsettable: z.literal(true).optional(),
   updateRequired: z
     .object({ runtime: z.string(), current: z.string(), required: z.string() })
     .optional(),

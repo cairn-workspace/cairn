@@ -21,7 +21,7 @@ import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
-import { ThinkingLevelControl } from './thinking-level-select.js';
+import { fixedThinkingOf, ThinkingLevelControl } from './thinking-level-select.js';
 
 export type FrequentModelsChangeMeta =
   | 'reorder'
@@ -268,7 +268,7 @@ function FrequentModelRow({
               <ThinkingLevelControl
                 levels={option.thinkingLevels}
                 resolvesTo={option.thinkingDefault}
-                unknown={option.thinkingUnknown === true}
+                fixed={fixedThinkingOf(option)}
                 setBy={modelGroupName(option)}
                 value={model.thinkingLevel}
                 onChange={onLevel}

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { OAR_HARNESS_CATALOG, OAR_MANAGED_HARNESSES } from '../src/oar-harnesses.js';
+import {
+  OAR_HARNESS_CATALOG,
+  OAR_MANAGED_HARNESSES,
+  oarRuntimeModelSchema,
+} from '../src/oar-harnesses.js';
 
 describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
   it('registers built-in muse and 5 community runtimes with expected flags', () => {
@@ -70,5 +74,14 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
     for (const id of ['muse', 'bub', 'minimax-code', 'fx', 'vibe', 'oi'] as const) {
       expect(managedIds).toContain(id);
     }
+  });
+});
+
+describe('OAR runtime model rows', () => {
+  it('keep the mark of an effort menu the runner could not read', () => {
+    expect(
+      oarRuntimeModelSchema.parse({ id: 'glm-5.4', name: 'GLM-5.4', thinkingUnknown: true })
+        .thinkingUnknown,
+    ).toBe(true);
   });
 });

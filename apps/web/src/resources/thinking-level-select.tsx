@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.js';
+import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 
 const DEFAULT_LEVEL = 'default';
@@ -99,10 +100,19 @@ export function ThinkingLevelSelect({
   );
 }
 
+export type FixedThinking = 'unread' | 'unsettable' | 'runtime';
+
+export function fixedThinkingOf(
+  option: Pick<ModelOption, 'thinkingUnknown' | 'thinkingUnsettable'>,
+): FixedThinking {
+  if (option.thinkingUnsettable === true) return 'unsettable';
+  return option.thinkingUnknown === true ? 'unread' : 'runtime';
+}
+
 export function ThinkingLevelControl({
   levels,
   resolvesTo,
-  unknown,
+  fixed,
   setBy,
   value,
   onChange,
@@ -113,7 +123,7 @@ export function ThinkingLevelControl({
 }: {
   levels: readonly ThinkingLevel[] | undefined;
   resolvesTo: ThinkingLevel | undefined;
-  unknown: boolean;
+  fixed: FixedThinking;
   setBy: string;
   value: string | null;
   onChange: (level: ThinkingLevel | null) => void;
@@ -145,7 +155,11 @@ export function ThinkingLevelControl({
       )}
     >
       <span className="line-clamp-2">
-        {unknown ? t('未读到强度档位') : t('强度由 {runtime} 决定', { runtime: setBy })}
+        {fixed === 'unread'
+          ? t('未读到强度档位')
+          : fixed === 'unsettable'
+            ? t('Cairn 暂不能选它的强度')
+            : t('强度由 {runtime} 决定', { runtime: setBy })}
       </span>
     </span>
   );

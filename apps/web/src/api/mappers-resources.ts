@@ -117,6 +117,7 @@ function thinkingOf(
   | 'thinkingLevels'
   | 'thinkingDefault'
   | 'thinkingUnknown'
+  | 'thinkingUnsettable'
   | 'coordinatorThinkingLevels'
   | 'coordinatorThinkingDefault'
 > {
@@ -127,6 +128,7 @@ function thinkingOf(
     ...(m.thinkingLevels !== undefined ? { thinkingLevels: m.thinkingLevels } : {}),
     ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
     ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
+    ...(m.thinkingUnsettable === true ? { thinkingUnsettable: true as const } : {}),
     ...(coordinatorLevels !== undefined ? { coordinatorThinkingLevels: coordinatorLevels } : {}),
     ...(coordinatorDefault !== undefined ? { coordinatorThinkingDefault: coordinatorDefault } : {}),
   };

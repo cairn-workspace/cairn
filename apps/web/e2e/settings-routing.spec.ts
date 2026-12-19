@@ -341,7 +341,7 @@ test('every model row on the Model page offers a thinking selector with a real c
   const labels = settings.locator('[data-slot="thinking-level-fixed"]');
   const labelCount = await labels.count();
   for (let i = 0; i < labelCount; i += 1) {
-    await expect(labels.nth(i)).toHaveText(/^(强度由 .+ 决定|未读到强度档位)$/);
+    await expect(labels.nth(i)).toHaveText(/^(强度由 .+ 决定|未读到强度档位|Cairn 暂不能选它的强度)$/);
   }
   const selectors = settings.locator('.frequent-model-level, .routing-rule-level-select');
   const count = await selectors.count();

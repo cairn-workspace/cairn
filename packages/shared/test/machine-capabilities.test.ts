@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRecordSchema,
+  antigravityReportSchema,
   machineCapabilitiesSchema,
   machineEnrollBodySchema,
   machineHardwareSchema,
@@ -908,5 +909,15 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
         '0.2.0-hot.20261214171008.g915cb6f',
       ),
     ).toBe(false);
+  });
+});
+
+describe('antigravity report', () => {
+  it('keeps the mark of a model whose effort menu Antigravity could not confirm', () => {
+    const report = antigravityReportSchema.parse({
+      installed: true,
+      models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', thinkingUnknown: true }],
+    });
+    expect(report.models?.[0]?.thinkingUnknown).toBe(true);
   });
 });

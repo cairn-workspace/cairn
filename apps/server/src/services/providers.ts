@@ -205,14 +205,20 @@ function withKnownThinkingLevels(
   known: readonly ModelSourceModel[],
 ): ModelSourceModel[] {
   return models.map((model) => {
+    const unsettable = known.some(
+      (entry) => entry.id === model.id && entry.thinkingUnsettable === true,
+    )
+      ? { thinkingUnsettable: true as const }
+      : {};
     const learned = known.find(
       (entry) => entry.id === model.id && entry.thinkingLevels !== undefined,
     );
-    if (learned?.thinkingLevels === undefined) return model;
+    if (learned?.thinkingLevels === undefined) return { ...model, ...unsettable };
     const { thinkingUnknown: _unread, ...read } = model;
     return {
       ...read,
       ...asTask({ levels: learned.thinkingLevels, resolvesTo: learned.thinkingDefault }),
+      ...unsettable,
     };
   });
 }

@@ -15,7 +15,7 @@ import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleRepairButton, type useRuleFix } from './rule-repair.js';
-import { ThinkingLevelControl } from './thinking-level-select.js';
+import { fixedThinkingOf, ThinkingLevelControl } from './thinking-level-select.js';
 
 export function RoleRoutingMatrix({
   settings,
@@ -87,7 +87,7 @@ export function RoleRoutingMatrix({
                   <ThinkingLevelControl
                     levels={row.matchedOption.coordinatorThinkingLevels}
                     resolvesTo={row.matchedOption.coordinatorThinkingDefault}
-                    unknown={row.matchedOption.thinkingUnknown === true}
+                    fixed={fixedThinkingOf(row.matchedOption)}
                     setBy={modelGroupName(row.matchedOption)}
                     value={activeRule.thinkingLevel ?? null}
                     onChange={(thinkingLevel) =>

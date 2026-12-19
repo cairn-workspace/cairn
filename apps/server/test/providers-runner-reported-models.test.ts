@@ -85,3 +85,69 @@ describe('devin lists what each runner reports', () => {
     s.dispose();
   });
 });
+
+describe('thinking levels follow what the runner and the shipped catalog know', () => {
+  it('a level the shipped Antigravity catalog knows replaces an unread menu; an unknown model stays unread', () => {
+    const db = seed({
+      ...base,
+      antigravity: {
+        installed: true,
+        authenticated: true,
+        models: [
+          { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', thinkingUnknown: true },
+          { id: 'other-model', name: 'Other Model', thinkingUnknown: true },
+        ],
+      },
+    });
+    const models =
+      getModelSources({ db }, 't').sources.find((s) => s.runtime === 'antigravity')?.models ?? [];
+    const carbon = models.find((m) => m.id === 'gemini-4-carbon');
+    expect(carbon?.thinkingLevels).toEqual(['low', 'medium', 'high']);
+    expect(carbon?.thinkingUnknown).toBeUndefined();
+    expect(models.find((m) => m.id === 'other-model')?.thinkingUnknown).toBe(true);
+  });
+
+  it('every Antigravity Orchestrator row the runner reports says Cairn cannot set its thinking level', () => {
+    const db = seed({
+      ...base,
+      antigravity: {
+        installed: true,
+        authenticated: true,
+        models: [
+          { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', thinkingLevels: [] },
+          { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)', thinkingLevels: [] },
+          { id: 'gemini-4-neon', name: 'Gemini 4 Neon', thinkingLevels: [] },
+        ],
+      },
+    });
+    const models =
+      getModelSources({ db }, 't').sources.find((s) => s.runtime === 'antigravity')?.models ?? [];
+    expect(models.filter((m) => m.thinkingUnsettable === true).map((m) => m.id)).toEqual([
+      'gemini-pro-orchestrator-neon',
+      'gemini-pro-orchestrator',
+    ]);
+  });
+
+  it('an OAR runtime row keeps the mark of a menu its runner could not read, apart from one without levels', () => {
+    const db = seed({
+      ...base,
+      runtimes: [
+        {
+          runtime: 'codebuddy',
+          installState: 'available',
+          version: '2.190.0',
+          installable: true,
+          authState: 'logged_in',
+          models: [
+            { id: 'step-5', name: 'Step-5' },
+            { id: 'glm-5.4', name: 'GLM-5.4', thinkingUnknown: true },
+          ],
+          probedAt: Date.now(),
+        },
+      ],
+    });
+    const cb = getModelSources({ db }, 't').sources.find((s) => s.runtime === 'codebuddy');
+    expect(cb?.models.find((m) => m.id === 'step-5')?.thinkingUnknown).toBeUndefined();
+    expect(cb?.models.find((m) => m.id === 'glm-5.4')?.thinkingUnknown).toBe(true);
+  });
+});

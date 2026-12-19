@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
   type ModelSource,
   type ModelSourceRuntime,
@@ -72,7 +73,7 @@ describe('frequently used model rows', () => {
     expect(antigravity).toContain('data-model-family="claude"');
   });
 
-  test('every model row of every runtime shows a level selector or says why it has none, never a bare dash', () => {
+  test('every model row of every runtime shows a level selector or says why it has none, never a bare dash (C25)', () => {
     const providerOf = (runtime: ModelSourceRuntime) =>
       runtime === 'pi' ? 'opencode-go' : runtime === 'acp' ? 'acp:doubao' : runtime;
     const all: ModelSource[] = modelSourceRuntimeSchema.options.map((runtime) => ({
@@ -85,6 +86,7 @@ describe('frequently used model rows', () => {
         { id: `${runtime}-levels`, name: 'Levels', thinkingLevels: ['low', 'high'] },
         { id: `${runtime}-none`, name: 'None' },
         { id: `${runtime}-unread`, name: 'Unread', thinkingUnknown: true },
+        { id: `${runtime}-unsettable`, name: 'Unsettable', thinkingLevels: [], thinkingUnsettable: true },
       ],
     }));
     const options = toModelOptions(all);
@@ -93,7 +95,7 @@ describe('frequently used model rows', () => {
       modelId: option.modelId,
       thinkingLevel: null,
     }));
-    expect(listed).toHaveLength(modelSourceRuntimeSchema.options.length * 3);
+    expect(listed).toHaveLength(modelSourceRuntimeSchema.options.length * 4);
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -109,9 +111,34 @@ describe('frequently used model rows', () => {
         expect(row, modelId).toContain('data-slot="select-trigger"');
       } else if (modelId.endsWith('-unread')) {
         expect(row, modelId).toMatch(/data-slot="thinking-level-fixed"[^>]*><span[^>]*>未读到强度档位</);
+      } else if (modelId.endsWith('-unsettable')) {
+        expect(row, modelId).toMatch(/data-slot="thinking-level-fixed"[^>]*><span[^>]*>Cairn 暂不能选它的强度</);
       } else {
         expect(row, modelId).toMatch(/data-slot="thinking-level-fixed"[^>]*><span[^>]*>强度由 [^<]+ 决定</);
       }
+    }
+  });
+
+  test("Antigravity's Orchestrator rows say Cairn cannot set their thinking level, not that Antigravity decides it", () => {
+    const orchestrators = DEFAULT_ANTIGRAVITY_MODELS.filter((model) => model.name.startsWith('Orchestrator'));
+    expect(orchestrators.length).toBeGreaterThan(0);
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'en',
+        children: createElement(FrequentModelsCard, {
+          models: orchestrators.map((model) => ({ provider: 'antigravity', modelId: model.id, thinkingLevel: null })),
+          options: toModelOptions([
+            { runtime: 'antigravity', installed: true, hostname: 'mac', machineId: 'm1', models: orchestrators },
+          ]),
+          onChange: () => {},
+        }),
+      }),
+    );
+    const rendered = html.split('data-testid="frequent-model-row"').slice(1);
+    expect(rendered).toHaveLength(orchestrators.length);
+    for (const row of rendered) {
+      expect(row).toContain("Cairn can&#x27;t set its thinking level yet");
+      expect(row).not.toContain('Thinking level set by Antigravity');
     }
   });
 

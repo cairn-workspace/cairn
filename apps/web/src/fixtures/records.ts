@@ -823,6 +823,7 @@ export interface ModelOption {
   thinkingLevels?: readonly ThinkingLevel[];
   thinkingDefault?: ThinkingLevel;
   thinkingUnknown?: true;
+  thinkingUnsettable?: true;
   coordinatorThinkingLevels?: readonly ThinkingLevel[];
   coordinatorThinkingDefault?: ThinkingLevel;
 }
