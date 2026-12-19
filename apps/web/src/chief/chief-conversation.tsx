@@ -33,6 +33,7 @@ import {
   useTodos,
 } from '../api/hooks.js';
 import { liveTextStore } from '../api/live-thinking.js';
+import type { TurnRole } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import {
   extractChiefStreamMedia,
@@ -120,7 +121,12 @@ import {
   type StreamRow,
 } from './thread-activity.js';
 import { streamDividers } from './time-dividers.js';
-import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failure.js';
+import {
+  CardFailureContext,
+  QueueWaitCard,
+  TurnFailureCard,
+  TurnRoleContext,
+} from './turn-failure.js';
 
 const SCROLLER_ROOT_CLS =
   'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]';
@@ -351,6 +357,7 @@ export interface ChiefConversationProps {
    * the same either way.
    */
   disclosure?: ChiefDisclosure;
+  turnRole?: TurnRole;
   stepStreamStatus?: OarStreamBadgeStatus | null | undefined;
   /** The model and context the composer shows; left out, the Coordinator thread's own (`chief.threadId`). */
   composerFacts?: ComposerFacts;
@@ -392,6 +399,7 @@ export interface ChiefConversationProps {
 export const ChiefConversation = memo(function ChiefConversation({
   chief,
   disclosure = 'replies',
+  turnRole = 'coordinator',
   stepStreamStatus = null,
   composerFacts,
   attachBlocked,
@@ -918,14 +926,17 @@ export const ChiefConversation = memo(function ChiefConversation({
             {
               item: {
                 kind: 'streaming' as const,
-                label: '已重新发送，正在等 Coordinator 开始…',
+                label:
+                  turnRole === 'worker'
+                    ? '已重新发送，正在等待任务继续…'
+                    : '已重新发送，正在等 Coordinator 开始…',
                 startedAt: Date.now(),
               },
               i: rows.length,
             },
           ]
         : rows,
-    [rows, retryingRow],
+    [rows, retryingRow, turnRole],
   );
   const [dismissedWait, setDismissedWait] = useState<string | null>(null);
   const liveWait = rows.findLast(
@@ -1292,12 +1303,14 @@ export const ChiefConversation = memo(function ChiefConversation({
         <QueueWaitCard
           key={shownQueueWait.kind}
           wait={shownQueueWait}
+          turnRole={turnRole}
           onDismiss={() => setDismissedWait(shownQueueWait.kind)}
         />
       ) : failure !== null ? (
         <TurnFailureCard
           key={failure.key}
           error={failure.error}
+          turnRole={turnRole}
           onRetry={failure.retry}
           retrying={failure.retrying}
           onDismiss={() => setDismissedFailure(failure.key)}
@@ -1385,44 +1398,46 @@ export const ChiefConversation = memo(function ChiefConversation({
                     <NarrowColumnProvider columnRef={streamRef}>
                       <ThreadUnreadContext.Provider value={unread}>
                         <ReplySourceHighlightContext.Provider value={replyHighlightValue}>
-                          <CardFailureContext.Provider value={cardFailure}>
-                            <WorkspaceFileConversationContext.Provider
-                              value={chief.threadId ?? null}
-                            >
-                              <MediaGalleryScope mode="replace" getItems={getConversationMedia}>
-                                <ChiefLiveStreamContext.Provider value={liveStreamValue}>
-                                  {lead}
-                                  {day == null ? (
-                                    <VirtuosoStream
-                                      cacheKey={streamKey}
-                                      keys={streamLayout.keys}
-                                      scrollParent={viewportElement}
-                                      focusIndex={focusStreamIndex}
-                                      earlier={earlier}
-                                      hasEarlier={chief.hasEarlier === true}
-                                      initialScroll="bottom"
-                                      followOutput={!readerLeft}
-                                      defaultItemHeight={estimatedItemHeight}
-                                      listTestId="chief-virtual-rows"
-                                      handleRef={virtuosoRef}
-                                      renderRow={renderStreamRow}
-                                    />
-                                  ) : (
-                                    <>
-                                      <div
-                                        data-testid="chief-earlier"
-                                        className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
-                                      >
-                                        {renderRows(earlierLayout)}
-                                      </div>
-                                      {day.today}
-                                      {renderRows(streamLayout)}
-                                    </>
-                                  )}
-                                </ChiefLiveStreamContext.Provider>
-                              </MediaGalleryScope>
-                            </WorkspaceFileConversationContext.Provider>
-                          </CardFailureContext.Provider>
+                          <TurnRoleContext.Provider value={turnRole}>
+                            <CardFailureContext.Provider value={cardFailure}>
+                              <WorkspaceFileConversationContext.Provider
+                                value={chief.threadId ?? null}
+                              >
+                                <MediaGalleryScope mode="replace" getItems={getConversationMedia}>
+                                  <ChiefLiveStreamContext.Provider value={liveStreamValue}>
+                                    {lead}
+                                    {day == null ? (
+                                      <VirtuosoStream
+                                        cacheKey={streamKey}
+                                        keys={streamLayout.keys}
+                                        scrollParent={viewportElement}
+                                        focusIndex={focusStreamIndex}
+                                        earlier={earlier}
+                                        hasEarlier={chief.hasEarlier === true}
+                                        initialScroll="bottom"
+                                        followOutput={!readerLeft}
+                                        defaultItemHeight={estimatedItemHeight}
+                                        listTestId="chief-virtual-rows"
+                                        handleRef={virtuosoRef}
+                                        renderRow={renderStreamRow}
+                                      />
+                                    ) : (
+                                      <>
+                                        <div
+                                          data-testid="chief-earlier"
+                                          className="mb-2 border-b border-border-subtle pb-4 text-content-secondary"
+                                        >
+                                          {renderRows(earlierLayout)}
+                                        </div>
+                                        {day.today}
+                                        {renderRows(streamLayout)}
+                                      </>
+                                    )}
+                                  </ChiefLiveStreamContext.Provider>
+                                </MediaGalleryScope>
+                              </WorkspaceFileConversationContext.Provider>
+                            </CardFailureContext.Provider>
+                          </TurnRoleContext.Provider>
                         </ReplySourceHighlightContext.Provider>
                       </ThreadUnreadContext.Provider>
                     </NarrowColumnProvider>

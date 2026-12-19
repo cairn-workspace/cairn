@@ -6,6 +6,7 @@ import {
   type TurnErrorCopy,
   type TurnErrorFacts,
   type TurnFailureAction,
+  type TurnRole,
   turnErrorCopy,
 } from '../api/mappers.js';
 import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
@@ -33,8 +34,19 @@ const ACTION_LABELS: Record<TurnFailureAction, string> = {
   settings: '打开模型设置',
 };
 
-function actionHref(action: TurnFailureAction, error: TurnErrorFacts): string | null {
-  if (action === 'swap' || action === 'pick') return COORDINATOR_ROUTING_HREF;
+const WORKER_ACTION_LABELS: Record<TurnFailureAction, string> = {
+  ...ACTION_LABELS,
+  swap: '换任务模型',
+  pick: '选任务模型',
+};
+
+function actionHref(
+  action: TurnFailureAction,
+  error: TurnErrorFacts,
+  role: TurnRole = 'coordinator',
+): string | null {
+  if (action === 'swap' || action === 'pick')
+    return role === 'worker' ? settingsHref('routing') : COORDINATOR_ROUTING_HREF;
   if (action === 'provider' || action === 'key')
     return error.providerId === undefined
       ? settingsHref('routing')
@@ -59,13 +71,17 @@ function detailOf(
   return { lines: [text.title, why], raw: error.message };
 }
 
-export function turnErrorDetail(error: TurnErrorFacts, t: TFunc): NoticeDetail {
-  const copy = turnErrorCopy(error, ON_MAC);
+export function turnErrorDetail(
+  error: TurnErrorFacts,
+  t: TFunc,
+  role: TurnRole = 'coordinator',
+): NoticeDetail {
+  const copy = turnErrorCopy(error, ON_MAC, role);
   return detailOf(copy, translatedCopy(copy, t), error, t);
 }
 
-export function failureCardNotice(error: TurnErrorFacts, t: TFunc) {
-  const copy = turnErrorCopy(error, ON_MAC);
+export function failureCardNotice(error: TurnErrorFacts, t: TFunc, role: TurnRole = 'coordinator') {
+  const copy = turnErrorCopy(error, ON_MAC, role);
   const text = translatedCopy(copy, t);
   return {
     kind: copy.kind,
@@ -78,20 +94,24 @@ export function failureCardNotice(error: TurnErrorFacts, t: TFunc) {
 }
 
 export const CardFailureContext = createContext<string | null>(null);
+export const TurnRoleContext = createContext<TurnRole>('coordinator');
 
 export function TurnFailureCard({
   error,
+  turnRole = 'coordinator',
   onRetry,
   retrying = false,
   onDismiss,
 }: {
   error: TurnErrorFacts;
+  turnRole?: TurnRole;
   onRetry?: (() => void) | undefined;
   retrying?: boolean;
   onDismiss: () => void;
 }) {
   const { t } = useI18n();
-  const notice = failureCardNotice(error, t);
+  const notice = failureCardNotice(error, t, turnRole);
+  const labels = turnRole === 'worker' ? WORKER_ACTION_LABELS : ACTION_LABELS;
   const actions = notice.actions.filter((action) =>
     action === 'update'
       ? canUpdateDesktop()
@@ -114,8 +134,8 @@ export function TurnFailureCard({
       dismissTestId="chief-turn-error-card-dismiss"
       actions={actions
         .map((action, n) => {
-          const href = actionHref(action, error);
-          const label = t(ACTION_LABELS[action], notice.vars);
+          const href = actionHref(action, error, turnRole);
+          const label = t(labels[action], notice.vars);
           const pending = retrying && action === 'retry';
           const variant = n === 0 ? ('primary' as const) : ('secondary' as const);
           return href === null ? (
@@ -156,11 +176,19 @@ export function TurnFailureCard({
   );
 }
 
-export function QueueWaitCard({ wait, onDismiss }: { wait: QueueWait; onDismiss: () => void }) {
+export function QueueWaitCard({
+  wait,
+  turnRole = 'coordinator',
+  onDismiss,
+}: {
+  wait: QueueWait;
+  turnRole?: TurnRole;
+  onDismiss: () => void;
+}) {
   const { t } = useI18n();
   const computer = wait.kind === 'no-computer';
   const title = computer
-    ? t('Coordinator 的电脑尚未就绪')
+    ? t(turnRole === 'worker' ? '任务的电脑尚未就绪' : 'Coordinator 的电脑尚未就绪')
     : wait.machine !== undefined
       ? t('执行机 {machine} 离线', { machine: wait.machine })
       : t('执行机离线');

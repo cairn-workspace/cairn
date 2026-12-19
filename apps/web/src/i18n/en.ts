@@ -985,6 +985,31 @@ export const EN: Record<string, string> = {
   '改 Coordinator 规则': 'Change the Coordinator rule',
   '填写 API key': 'Add the API key',
   '换 Coordinator 模型': 'Pick another Coordinator model',
+  换任务模型: 'Pick another task model',
+  选任务模型: 'Choose a task model',
+  任务的电脑尚未就绪: 'The task computer is not ready',
+  '已重新发送，正在等待任务继续…': 'Sent again. Waiting for the task to continue…',
+  '模型没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。':
+    'The model did not respond and this turn stopped. Providers can be slow—try again, or pick another model for this task if it keeps happening.',
+  '{model}（{provider}）{minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。':
+    '{model} ({provider}) did not respond for {minutes} min and this turn stopped. Providers can be slow—try again, or pick another model for this task if it keeps happening.',
+  '模型 {minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。':
+    'The model did not respond for {minutes} min and this turn stopped. Providers can be slow—try again, or pick another model for this task if it keeps happening.',
+  '这个账号的额度已用完。请充值或等待额度恢复后重试，或为这个任务更换模型。':
+    'This account is out of quota. Top up or wait for quota to reset, then try again, or pick another model for this task.',
+  '这与你的设置无关。稍后重试，或为这个任务更换模型。':
+    'Nothing is wrong with your settings. Try again in a moment, or pick another model for this task.',
+  '服务商已下线这个模型，或这个账号无法使用它。请为这个任务更换一个可用的模型。':
+    'The provider retired this model or this account cannot use it. Pick another available model for this task.',
+  '服务商返回了错误，本轮未完成。请稍后重试；频繁出现时，请为这个任务更换模型。':
+    'The provider returned an error and this turn did not finish. Try again in a moment, or pick another model for this task if it keeps happening.',
+  当前任务暂无可用的模型: 'No model available for this task',
+  '这个任务的模型没有选，或者对应的服务商已经删掉了。选一个模型后再重试。':
+    'No model is selected for this task, or its provider was removed. Choose a model and try again.',
+  '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为这个任务换一个模型后重试。':
+    'This runtime has no available model: the subscription account is signed out, or its quota or concurrency is full. Sign in again, or pick another model for this task and try again.',
+  '这个任务连续执行了很多步仍未完成，已暂停。点击「继续」让它继续执行。':
+    'This task reached the step limit for one turn and paused. Click Continue to keep going.',
   '需要 {platform}': 'needs {platform}',
   '暂无 {platform} 执行机': 'No {platform} Runner',
   手动: 'Manual',
