@@ -103,13 +103,21 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
     const legacy = legacySpoolPath(directory, sessionId);
     try {
       if (existsSync(path)) {
+        const raw = readFileSync(path, 'utf8');
         const records: OarBufferedRecord[] = [];
-        for (const line of readFileSync(path, 'utf8').split('\n')) {
+        let nonEmptyLines = 0;
+        for (const line of raw.split('\n')) {
           if (line === '') continue;
+          nonEmptyLines += 1;
           try {
             const parsed: unknown = JSON.parse(line);
             if (isBufferedRecord(parsed)) records.push(parsed);
           } catch {}
+        }
+        if (raw.length === 0 || raw.endsWith('\n')) {
+          spoolLines.set(sessionId, nonEmptyLines);
+        } else {
+          spoolLines.delete(sessionId);
         }
         return records;
       }
@@ -153,7 +161,12 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
         append(records) {
           if (records.length === 0) return;
           ensureDirOnce();
-          if (!spoolLines.has(sessionId)) return rewriteSpool(sessionId, records);
+          if (!spoolLines.has(sessionId)) {
+            const existing = readSpool(sessionId);
+            if (!spoolLines.has(sessionId)) {
+              return rewriteSpool(sessionId, [...existing, ...records]);
+            }
+          }
           appendFileSync(spoolPath(directory, sessionId), encodeLines(records), { mode: 0o600 });
           spoolLines.set(sessionId, (spoolLines.get(sessionId) ?? 0) + records.length);
         },
