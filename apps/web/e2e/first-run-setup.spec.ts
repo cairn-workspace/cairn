@@ -21,9 +21,13 @@ interface World {
   created?: {
     providerId: string;
     label?: string;
+    baseUrl?: string;
+    api?: string;
+    authHeader?: boolean;
     apiKey?: string;
     models?: { id: string; name: string }[];
   }[];
+  probe?: { status: 'ok' | 'failed'; models?: { id: string; name: string }[]; failure?: string; detail?: string | null };
   deleted?: string[];
   verdicts?: Record<string, { status: 'ok' | 'failed'; failure: string | null }>;
   tests?: string[];
@@ -106,6 +110,14 @@ async function open(page: Page, world: World, path = '/app') {
           detail: null,
           latencyMs: null,
         });
+      }
+      if (p === '/api/teams/t1/providers/probe-models' && route.request().method() === 'POST') {
+        const reply = world.probe ?? {
+          status: 'failed',
+          failure: 'network',
+          detail: null,
+        };
+        return json(reply);
       }
       if (p === '/api/teams/t1/providers' && route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as NonNullable<World['created']>[number];
@@ -246,16 +258,24 @@ test('the change control opens the model picker, and confirming saves the model 
   expect(world.patches[0]?.body).toEqual({ provider: 'p1', modelId: 'claude-sonnet-5-5' });
 });
 
-test('without a provider, step 1 lists the providers on the page, and Claude Pro / Max opens its sign-in', async ({ page }) => {
+test('without a provider, step 1 shows three separated directories, and Subscription opens Claude Pro / Max sign-in', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
   await expect(page.getByTestId('first-run-step-1')).toHaveAttribute('data-state', 'now');
   await expect(page.getByTestId('first-run-setup')).not.toContainText('本机 Claude Code');
   await expect(page.getByTestId('first-run-setup').getByRole('switch')).toHaveCount(0);
   await expect(page.getByTestId('local-provider-import')).toHaveCount(0);
   const picker = page.getByTestId('first-run-add-provider');
-  await expect(picker.getByRole('textbox', { name: '搜索服务商…' })).toBeVisible();
+  await expect(picker.getByTestId('first-run-provider-directories')).toBeVisible();
+  await expect(picker.getByTestId('first-run-dir-subscription')).toBeVisible();
+  await expect(picker.getByTestId('first-run-dir-api-key')).toBeVisible();
+  await expect(picker.getByTestId('first-run-dir-ollama')).toBeVisible();
+  await expect(picker.locator('[data-preset-id]')).toHaveCount(0);
+  await evidenceShot(page, 'root-1440-dark.png');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\/app(\?|$)/);
+  await picker.getByTestId('first-run-dir-subscription').click();
+  await expect(picker.getByRole('textbox', { name: '搜索服务商…' })).toBeVisible();
+  await expect(picker.locator('[data-preset-id="anthropic"]')).toHaveCount(0);
   await picker.locator('[data-preset-id="claude-subscription"]').click();
   await expect(page.getByRole('dialog', { name: '添加 Claude 账号' })).toBeVisible();
 });
@@ -314,6 +334,8 @@ test('the first-run picker says where a runner subscription is signed in, with n
   await open(page, world);
   const picker = page.getByTestId('first-run-add-provider');
   await expect(picker.getByTestId('detected-subscriptions')).toHaveCount(0);
+  await expect(picker.getByTestId('first-run-dir-subscription-status')).toHaveText('已登录');
+  await picker.getByTestId('first-run-dir-subscription').click();
   const row = picker.locator('[data-preset-id="antigravity-subscription"]');
   await expect(row.getByTestId('subscription-tile-status')).toHaveText('已在 1 台执行机上登录');
   await expect(picker.getByText('设为当前')).toHaveCount(0);
@@ -323,28 +345,69 @@ test('the first-run picker says where a runner subscription is signed in, with n
   expect(world.patches).toEqual([]);
 });
 
-test('the provider list starts below the language switch', async ({ page }) => {
+test('the provider directories start below the language switch', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
-  const search = page.getByTestId('first-run-add-provider').getByRole('textbox', { name: '搜索服务商…' });
+  const directories = page.getByTestId('first-run-provider-directories');
   const language = page.locator('[data-testid="first-run-locale-en"]:visible');
-  const searchBox = await search.boundingBox();
+  const directoriesBox = await directories.boundingBox();
   const languageBox = await language.boundingBox();
-  expect(searchBox).not.toBeNull();
+  expect(directoriesBox).not.toBeNull();
   expect(languageBox).not.toBeNull();
-  expect((languageBox?.y ?? 0) + (languageBox?.height ?? 0)).toBeLessThanOrEqual(searchBox?.y ?? 0);
+  expect((languageBox?.y ?? 0) + (languageBox?.height ?? 0)).toBeLessThanOrEqual(
+    directoriesBox?.y ?? 0,
+  );
 });
 
-test('a vendor opens its form in place, and Cancel goes back to the list', async ({ page }) => {
+test('the API key directory opens a vendor form in place, and Cancel goes back to the API key list', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
   const picker = page.getByTestId('first-run-add-provider');
+  await picker.getByTestId('first-run-dir-api-key').click();
+  await expect(picker.locator('[data-preset-id="claude-subscription"]')).toHaveCount(0);
+  await evidenceShot(page, 'apikey-dir-1440-dark.png');
   await picker.locator('[data-preset-id="anthropic"]').click();
   await expect(picker.getByLabel('API 密钥')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await picker.getByRole('button', { name: '取消' }).click();
   await expect(picker.locator('[data-preset-id="anthropic"]')).toBeVisible();
+  await picker.getByTestId('first-run-dir-back').click();
+  await expect(picker.getByTestId('first-run-provider-directories')).toBeVisible();
 });
 
-test('ChatGPT subscription signs in in place, and Cancel goes back to the list', async ({ page }) => {
+test('the Ollama directory opens a pre-filled local endpoint form, auto-probes models, and submits without an API key', async ({ page }) => {
+  const world: World = {
+    ...fresh(),
+    bound: false,
+    probe: {
+      status: 'ok',
+      models: [
+        { id: 'llama3.2', name: 'Llama 3.2' },
+        { id: 'qwen2.5-coder:7b', name: 'Qwen 2.5 Coder 7B' },
+      ],
+    },
+  };
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  await picker.getByTestId('first-run-dir-ollama').click();
+  await expect(picker.locator('#dlg-provider-label')).toHaveValue('Ollama');
+  await expect(picker.locator('#dlg-provider-id')).toHaveValue('ollama');
+  await expect(picker.locator('#dlg-provider-baseurl')).toHaveValue('http://localhost:11434/v1');
+  await expect(picker.locator('#dlg-provider-authheader')).not.toBeChecked();
+  await expect(picker.getByTestId('custom-probe-status')).toContainText('已读取 2 个模型');
+  await expect(picker.locator('[data-model-chip="llama3.2"]')).toBeVisible();
+  await evidenceShot(page, 'ollama-dir-1440-dark.png');
+  await picker.getByRole('button', { name: '添加', exact: true }).click();
+  await expect.poll(() => world.created?.length ?? 0).toBe(1);
+  expect(world.created?.[0]).toMatchObject({
+    providerId: 'ollama',
+    label: 'Ollama',
+    baseUrl: 'http://localhost:11434/v1',
+    api: 'openai-completions',
+    authHeader: false,
+  });
+  expect(world.created?.[0]?.apiKey).toBeUndefined();
+});
+
+test('ChatGPT subscription signs in in place inside the Subscription directory, and Cancel returns to it', async ({ page }) => {
   await open(page, { ...fresh(), bound: false });
   await page.route('{http,https}://*/api/teams/t1/providers/oauth/openai-codex/device', (route) =>
     route.fulfill({
@@ -357,6 +420,7 @@ test('ChatGPT subscription signs in in place, and Cancel goes back to the list',
     }),
   );
   const picker = page.getByTestId('first-run-add-provider');
+  await picker.getByTestId('first-run-dir-subscription').click();
   await picker.locator('[data-preset-id="openai-codex"]').click();
   await expect(picker).toHaveAccessibleName('登录 ChatGPT');
   await expect(picker.getByTestId('sign-in-code')).toHaveText('FRST-0001');
@@ -727,4 +791,111 @@ test('a second Mac joining a set-up team sees the permission step alone; a Mac a
   await open(other, { ...fresh(), projects: [PROJECT], mac: { ...MAC_DENIED, stepDone: true } });
   await expect(other.getByTestId('home-c')).toBeVisible();
   await expect(other.getByTestId('first-run-setup')).toHaveCount(0);
+});
+
+test('the 3-directory onboarding fits cleanly in light, dark, and 390px mobile without horizontal overflow', async ({ browser }) => {
+  const noOverflow = async (page: Page) => {
+    const dims = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+    }));
+    expect(dims.scroll).toBeLessThanOrEqual(dims.client);
+  };
+  const world: World = {
+    ...fresh(),
+    bound: false,
+    probe: {
+      status: 'ok',
+      models: [
+        { id: 'llama3.2', name: 'Llama 3.2' },
+        { id: 'qwen2.5-coder:7b', name: 'Qwen 2.5 Coder 7B' },
+      ],
+    },
+    machines: [
+      {
+        id: 'm1',
+        name: 'mac',
+        kind: 'local',
+        online: true,
+        enabledRuntimes: ['pi', 'claude-code', 'antigravity'],
+        capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: 'agy-1',
+              accounts: [
+                {
+                  id: 'agy-1',
+                  label: 'dev@example.com',
+                  identity: 'dev@example.com',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+
+  for (const scheme of ['light', 'dark'] as const) {
+    const desktop = await browser.newContext({
+      viewport: { width: 1440, height: 860 },
+      colorScheme: scheme,
+      locale: 'zh-CN',
+    });
+    const dp = await desktop.newPage();
+    try {
+      await open(dp, world);
+      if (scheme === 'light') {
+        await dp.evaluate(() => document.documentElement.classList.add('light'));
+      }
+      await expect(dp.getByTestId('first-run-provider-directories')).toBeVisible();
+      await noOverflow(dp);
+      if (scheme === 'light') await evidenceShot(dp, 'root-1440-light.png');
+      else await evidenceShot(dp, 'root-1440-dark-signedin.png');
+
+      await dp.getByTestId('first-run-dir-subscription').click();
+      await expect(dp.getByTestId('first-run-dir-panel-subscription')).toBeVisible();
+      await noOverflow(dp);
+      if (scheme === 'light') await evidenceShot(dp, 'sub-dir-1440-light.png');
+
+      await dp.getByTestId('first-run-dir-back').click();
+      await dp.getByTestId('first-run-dir-api-key').click();
+      await expect(dp.getByTestId('first-run-dir-panel-api-key')).toBeVisible();
+      await noOverflow(dp);
+      if (scheme === 'light') await evidenceShot(dp, 'apikey-dir-1440-light.png');
+
+      await dp.getByTestId('first-run-dir-back').click();
+      await dp.getByTestId('first-run-dir-ollama').click();
+      await expect(dp.getByTestId('custom-probe-status')).toContainText('已读取 2 个模型');
+      await noOverflow(dp);
+      if (scheme === 'light') await evidenceShot(dp, 'ollama-dir-1440-light.png');
+    } finally {
+      await desktop.close();
+    }
+
+    const mobile = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: scheme,
+      locale: 'zh-CN',
+    });
+    const mp = await mobile.newPage();
+    try {
+      await open(mp, world);
+      if (scheme === 'light') {
+        await mp.evaluate(() => document.documentElement.classList.add('light'));
+      }
+      await expect(mp.getByTestId('first-run-provider-directories')).toBeVisible();
+      await noOverflow(mp);
+      await evidenceShot(mp, `root-390-${scheme}.png`);
+
+      await mp.getByTestId('first-run-dir-ollama').click();
+      await expect(mp.getByTestId('custom-probe-status')).toContainText('已读取 2 个模型');
+      await noOverflow(mp);
+      await evidenceShot(mp, `ollama-390-${scheme}.png`);
+    } finally {
+      await mobile.close();
+    }
+  }
 });

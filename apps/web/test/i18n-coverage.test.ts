@@ -77,6 +77,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
 const LATIN_KEY_ALLOWLIST: Record<string, string> = {
   Coordinator: 'product name kept in English (CONTEXT.md)',
   'API key': 'glossary term kept in English (CONTEXT.md)',
+  Ollama: 'product name',
   PPT: 'file-type name',
   'PR #{n}': 'PR is a kept term; the issue number is the variable',
   '{n} tokens': 'technical unit suffix',
