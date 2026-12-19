@@ -31,7 +31,9 @@ import {
   computer,
   computerCall,
   machine,
+  mcpConnector,
   oarSessionFollowup,
+  project,
   routingRule,
   session,
   skillState,
@@ -44,6 +46,7 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newMachineToken } from '../../lib/keys.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
 import { noteRelayVisibleSpeech } from '../coordinator/coordinator-relay-responsiveness.js';
+import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { emitTurnRow, emitTurnTextDelta } from '../oar/agent-turn-kernel.js';
 import { turnFileSource } from '../projects/file-source.js';
 import type { MachinePresenceFacet } from '../system/events.js';
@@ -962,6 +965,10 @@ function reassignMachineReferencesInTx(
     .set({ machineId: target.id, updatedAt: nowMs() })
     .where(eq(routingRule.machineId, dup.id))
     .run();
+  db.update(project)
+    .set({ localMachineId: target.id })
+    .where(and(eq(project.teamId, dup.teamId), eq(project.localMachineId, dup.id)))
+    .run();
   db.update(team)
     .set({ defaultMachineId: target.id })
     .where(eq(team.defaultMachineId, dup.id))
@@ -988,6 +995,26 @@ function reassignMachineReferencesInTx(
     .where(eq(oarSessionFollowup.machineId, dup.id))
     .run();
   const updatedAt = nowMs();
+  for (const row of db
+    .select({ id: mcpConnector.id, machineAvailability: mcpConnector.machineAvailability })
+    .from(mcpConnector)
+    .where(
+      and(
+        eq(mcpConnector.teamId, dup.teamId),
+        eq(mcpConnector.transport, 'stdio'),
+        isNotNull(mcpConnector.machineAvailability),
+      ),
+    )
+    .all()) {
+    const dupStatus = row.machineAvailability?.[dup.id];
+    if (dupStatus === undefined || row.machineAvailability === null) continue;
+    const { [dup.id]: _removed, ...rest } = row.machineAvailability;
+    const next = rest[target.id] === undefined ? { ...rest, [target.id]: dupStatus } : rest;
+    db.update(mcpConnector)
+      .set({ machineAvailability: next, ...stdioConnectorStatus(next), updatedAt })
+      .where(eq(mcpConnector.id, row.id))
+      .run();
+  }
   for (const state of db
     .select({ skillId: skillState.skillId, machineIds: skillState.machineIds })
     .from(skillState)

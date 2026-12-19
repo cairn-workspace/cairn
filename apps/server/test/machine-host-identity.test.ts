@@ -7,7 +7,9 @@ import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
   machine as machineTable,
+  mcpConnector,
   oarSessionFollowup,
+  project as projectTable,
   session,
   skillState,
 } from '../src/db/schema.js';
@@ -522,6 +524,67 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-on-m1')).get()
           ?.machineIds,
       ).toEqual([m2.machineId]);
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('migrates project.localMachineId and stdio mcpConnector.machineAvailability when merging a duplicate machine row', async () => {
+    const s = bootServer({ claimHoldMs: 200 });
+    try {
+      const now = Date.now();
+      const first = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_A);
+      s.db
+        .update(machineTable)
+        .set({ online: false, lastSeenAt: now - 60_000 })
+        .where(eq(machineTable.id, first.machineId))
+        .run();
+
+      s.db
+        .insert(projectTable)
+        .values({
+          id: 'proj-merge-local',
+          teamId: s.team.id,
+          name: 'Local Merge Project',
+          repoKind: 'local',
+          localPath: '/tmp/local-merge',
+          localMachineId: first.machineId,
+        })
+        .run();
+
+      s.db
+        .insert(mcpConnector)
+        .values({
+          id: 'mcp-merge-pin',
+          teamId: s.team.id,
+          slug: 'merge-pin',
+          label: 'Merge Pin',
+          transport: 'stdio',
+          command: 'npx',
+          args: [],
+          authKind: 'none',
+          headerNames: [],
+          status: 'connected',
+          machineAvailability: { [first.machineId]: { available: true, checkedAt: now } },
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      const second = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_B, {
+        retireToken: first.token,
+      });
+      expect(second.machineId).not.toBe(first.machineId);
+      expect(machineRow(s, first.machineId)).toBeUndefined();
+
+      expect(
+        s.db.select().from(projectTable).where(eq(projectTable.id, 'proj-merge-local')).get()
+          ?.localMachineId,
+      ).toBe(second.machineId);
+      expect(
+        s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-merge-pin')).get()
+          ?.machineAvailability,
+      ).toEqual({ [second.machineId]: { available: true, checkedAt: now } });
     } finally {
       s.dispose();
     }
