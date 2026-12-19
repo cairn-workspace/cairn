@@ -10,6 +10,7 @@ import {
   type EffectRow,
   effectDedupeKey,
   failEffect,
+  markEffectAttempt,
   reconcileEffects,
   recordEffect,
   retryEffect,
@@ -327,6 +328,108 @@ describe('settleEffectRow and cancellation', () => {
     verdict = 'delivered';
     const second = await settleEffectRow(s.db, registry, rowById(row.id));
     expect(second.state).toBe('delivered');
+  });
+
+  test('stale probe unsent does not clobber newer claim fence or allow concurrent sends', async () => {
+    let resolveProbe!: (v: { verdict: 'unsent' }) => void;
+    let resolveSend!: () => void;
+    let activeSends = 0;
+    let maxConcurrent = 0;
+    const registry = createEffectRegistry();
+    registry.set('test-kind', {
+      policy: 'probe',
+      probe: async () =>
+        new Promise<{ verdict: 'unsent' }>((r) => {
+          resolveProbe = r;
+        }),
+      send: async () => {
+        activeSends += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeSends);
+        try {
+          if (maxConcurrent === 1)
+            await new Promise<void>((r) => {
+              resolveSend = r;
+            });
+          return { ok: true };
+        } finally {
+          activeSends -= 1;
+        }
+      },
+    });
+    const { row } = recordEffect(s.db, intent(effectDedupeKey('k', 'race-unsent')));
+    const baseNow = 10_000;
+    const staleNow = baseNow + EFFECT_CLAIM_STALE_MS + 1_000;
+    claimEffect(s.db, row.id, baseNow);
+    const recP = reconcileEffects(s.db, registry, staleNow);
+    expect(
+      markEffectAttempt(s.db, row.id, baseNow, {
+        state: 'pending',
+        dueAt: staleNow,
+        lastError: 'e',
+      }),
+    ).toBe(true);
+    const freshFence = staleNow + 1_000;
+    const w2 = runEffectRow(s.db, registry, row.id, freshFence);
+    resolveProbe({ verdict: 'unsent' });
+    const tally = await recP;
+    expect(tally.requeued).toBe(0);
+    expect(rowById(row.id).state).toBe('sending');
+    expect(rowById(row.id).claimFence).toBe(freshFence);
+    expect(await runEffectRow(s.db, registry, row.id, freshFence + 500)).toBe('skipped');
+    resolveSend();
+    expect(await w2).toBe('delivered');
+    expect(maxConcurrent).toBe(1);
+    expect(rowById(row.id).state).toBe('delivered');
+  });
+
+  test('stale probe unknown does not mark newer claim fence as interrupted', async () => {
+    let resolveProbe!: (v: { verdict: 'unknown' }) => void;
+    let resolveSend!: () => void;
+    const registry = createEffectRegistry();
+    registry.set('test-kind', {
+      policy: 'probe',
+      probe: async () =>
+        new Promise<{ verdict: 'unknown' }>((r) => {
+          resolveProbe = r;
+        }),
+      send: async () => {
+        await new Promise<void>((r) => {
+          resolveSend = r;
+        });
+        return { ok: true };
+      },
+    });
+    const { row } = recordEffect(s.db, intent(effectDedupeKey('k', 'race-unknown')));
+    const baseNow = 10_000;
+    const staleNow = baseNow + EFFECT_CLAIM_STALE_MS + 1_000;
+    claimEffect(s.db, row.id, baseNow);
+    const recP = reconcileEffects(s.db, registry, staleNow);
+    markEffectAttempt(s.db, row.id, baseNow, { state: 'pending', dueAt: staleNow, lastError: 'e' });
+    const freshFence = staleNow + 1_000;
+    const w2 = runEffectRow(s.db, registry, row.id, freshFence);
+    resolveProbe({ verdict: 'unknown' });
+    const tally = await recP;
+    expect(tally.interrupted).toBe(0);
+    expect(rowById(row.id).state).toBe('sending');
+    expect(rowById(row.id).claimFence).toBe(freshFence);
+    resolveSend();
+    expect(await w2).toBe('delivered');
+    expect(rowById(row.id).state).toBe('delivered');
+  });
+
+  test('settleEffectRow replay-safe does not clobber newer claim fence', async () => {
+    const registry = createEffectRegistry();
+    registry.set('test-kind', { policy: 'replay-safe' });
+    const { row } = recordEffect(s.db, intent(effectDedupeKey('k', 'race-replay')));
+    const baseNow = 10_000;
+    const staleNow = baseNow + EFFECT_CLAIM_STALE_MS + 1_000;
+    const snap = claimEffect(s.db, row.id, baseNow)!;
+    markEffectAttempt(s.db, row.id, baseNow, { state: 'pending', dueAt: staleNow, lastError: 'e' });
+    const freshFence = staleNow + 1_000;
+    claimEffect(s.db, row.id, freshFence);
+    const settled = await settleEffectRow(s.db, registry, snap, staleNow);
+    expect(settled.state).toBe('sending');
+    expect(settled.claimFence).toBe(freshFence);
   });
 
   test('cancelScopeEffects cancels pending rows only', async () => {
