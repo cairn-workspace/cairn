@@ -612,7 +612,7 @@ export function deleteProject(
   return true;
 }
 
-function cleanupProjectMemoryDir(dataDir: string, teamId: string, projectId: string): void {
+export function cleanupProjectMemoryDir(dataDir: string, teamId: string, projectId: string): void {
   const base = resolve(dataDir, 'memory', 'teams');
   const target = resolve(base, teamId, 'projects', projectId);
   if (!target.startsWith(`${base}/`) && !target.startsWith(`${base}\\`)) return;
