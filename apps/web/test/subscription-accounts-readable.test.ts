@@ -124,9 +124,11 @@ describe('subscription accounts read plainly', () => {
     expect(text(html)).not.toContain('Devin 订阅');
   });
 
-  it('carries no model list: models are picked in 路由与常用', () => {
+  it('lists its models in the same 模型 section an API key has', () => {
     const html = detail('claude');
-    expect(html).not.toContain('data-testid="provider-models"');
+    expect(html).toContain('data-testid="provider-models"');
+    expect(text(html)).toContain('从上游选择');
+    expect(text(html)).toContain('全部测试');
   });
 
   it('offers one way to add an account and no second API-key or runner button', () => {

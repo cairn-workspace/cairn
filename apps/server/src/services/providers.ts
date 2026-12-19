@@ -12,12 +12,14 @@ import {
   devinCatalogFamilies,
   devinInferredThinking,
   type HarnessRuntime,
+  isAccountVendor,
   isDeprecatedPresetModel,
   isRunnerOnlyAccountVendor,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceModel,
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
+  modelSourceVendor,
   normalizeModelDisplayName,
   OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
@@ -29,6 +31,8 @@ import {
   type ProviderModel,
   type ProviderPreset,
   type ProviderRecord,
+  type StoredSubscriptionModels,
+  storedSubscriptionModelsSchema,
   topModelsSchema,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -390,15 +394,26 @@ export function listCatalogOarHarnessSources(
   return out;
 }
 
+interface ModelSourcesSnapshot {
+  readonly machines?: readonly MachineRow[];
+  readonly providers?: readonly ProviderRow[];
+  readonly providerOrder?: string[] | null;
+  readonly subscriptionModels?: StoredSubscriptionModels;
+}
+
 export function getModelSources(
   deps: CatalogDeps,
   teamId: string,
-  snapshot?: {
-    readonly machines?: readonly MachineRow[];
-    readonly providers?: readonly ProviderRow[];
-    readonly providerOrder?: string[] | null;
-  },
+  snapshot?: ModelSourcesSnapshot,
 ): ModelSourcesEnvelope {
+  return { sources: listVendorModelSources(deps, teamId, snapshot).map(({ source }) => source) };
+}
+
+export function listVendorModelSources(
+  deps: CatalogDeps,
+  teamId: string,
+  snapshot?: ModelSourcesSnapshot,
+): { source: ModelSource; vendor: AccountVendor | null }[] {
   const providerRows =
     snapshot?.providers ??
     deps.db
@@ -463,6 +478,18 @@ export function getModelSources(
         };
       }),
   ];
+  const serverAccountVendors = new Map<ModelSource, AccountVendor>();
+  for (const { key, source } of piSources) {
+    const vendor = key.startsWith('server-account:') ? key.slice('server-account:'.length) : null;
+    if (isAccountVendor(vendor)) serverAccountVendors.set(source, vendor);
+  }
+  const chosenModels = snapshot?.subscriptionModels ?? readSubscriptionModels(deps.db, teamId);
+  const offerChosenModels = (source: ModelSource, vendor: AccountVendor | null): ModelSource => {
+    const chosen = vendor === null ? undefined : chosenModels[vendor];
+    if (chosen === undefined) return source;
+    const offered = new Set(chosen.models);
+    return { ...source, models: source.models.filter((model) => offered.has(model.id)) };
+  };
   const machines = snapshot?.machines ?? listActiveTeamMachines(deps.db, teamId);
   const machinesById = new Map(machines.map((row) => [row.id, row]));
   const providerKeys = new Map(piSources.map(({ key, source }) => [source, key]));
@@ -591,32 +618,58 @@ export function getModelSources(
       quotaAvailable: sourceHasUsableQuota(row, vendor, source.models) === true,
     };
   };
-  return {
-    sources: orderByKeys(
-      [
-        ...(piSources.length > 0
-          ? piSources.map(({ source }) => source)
-          : [{ runtime: 'pi' as const, installed: true, hostname: hostname(), models: [] }]),
-        ...claudeSources,
-        ...devinSources,
-        ...antigravitySources,
-        ...catalogOarSources,
-        ...acpSources,
-        ...accountFallbackSources,
-      ],
-      keysOf,
-      snapshot?.providerOrder !== undefined
-        ? snapshot.providerOrder
-        : readProviderOrder(deps.db, teamId),
-    ).map((source) => {
-      const account = sourceAccount(source);
-      return {
+  return orderByKeys(
+    [
+      ...(piSources.length > 0
+        ? piSources.map(({ source }) => source)
+        : [{ runtime: 'pi' as const, installed: true, hostname: hostname(), models: [] }]),
+      ...claudeSources,
+      ...devinSources,
+      ...antigravitySources,
+      ...catalogOarSources,
+      ...acpSources,
+      ...accountFallbackSources,
+    ],
+    keysOf,
+    snapshot?.providerOrder !== undefined
+      ? snapshot.providerOrder
+      : readProviderOrder(deps.db, teamId),
+  ).map((listed) => {
+    const vendor = serverAccountVendors.get(listed) ?? modelSourceVendor(listed);
+    const source = offerChosenModels(listed, vendor);
+    const account = sourceAccount(source);
+    return {
+      vendor,
+      source: {
         ...source,
         runnable: runnable(source),
         ...(account !== undefined ? { account } : {}),
-      };
-    }),
+      },
+    };
+  });
+}
+
+export function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
+  const stored = db
+    .select({ chosen: team.subscriptionModels })
+    .from(team)
+    .where(eq(team.id, teamId))
+    .get()?.chosen;
+  const parsed = storedSubscriptionModelsSchema.safeParse(stored ?? {});
+  return parsed.success ? parsed.data : {};
+}
+
+export function writeSubscriptionModels(
+  db: Db,
+  teamId: string,
+  vendor: AccountVendor,
+  models: readonly string[],
+): void {
+  const next = {
+    ...readSubscriptionModels(db, teamId),
+    [vendor]: { models: [...models], updatedAt: nowMs() },
   };
+  db.update(team).set({ subscriptionModels: next }).where(eq(team.id, teamId)).run();
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {

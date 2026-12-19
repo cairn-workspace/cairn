@@ -17,6 +17,7 @@ import {
   gitReceiptStreamPayload,
   type HarnessRuntime,
   type MachineCapabilities,
+  type MachineModelCheckResult,
   type MachineWorkspaceDisk,
   machineCapabilitiesSchema,
   normalizeManagedUpdateRuntime,
@@ -84,6 +85,7 @@ import { PtySessionManager } from './pty/pty-session-manager.js';
 import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from './runtime/acp/config.js';
 import { createAccountSyncAgent } from './runtime/oar/account-sync-agent.js';
 import { startClaudeSetupToken } from './runtime/oar/claude-setup-token.js';
+import { checkModelOnce } from './runtime/oar/model-check.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -1805,6 +1807,33 @@ export async function connectOarMachineRunner(
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
         });
       }),
+    onModelCheck: async (event) => {
+      const adapter = options.worker?.adapter;
+      const result: MachineModelCheckResult =
+        adapter?.createClient === undefined
+          ? {
+              status: 'failed',
+              failure: 'invalid',
+              detail: 'this runner runs no models',
+              latencyMs: null,
+            }
+          : await checkModelOnce(
+              {
+                createClient: adapter.createClient,
+                ...(adapter.resolveRuntimeEnv !== undefined
+                  ? { resolveRuntimeEnv: adapter.resolveRuntimeEnv }
+                  : {}),
+              },
+              event,
+            );
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      await authenticated.client
+        .modelCheckReply(event.requestId, { connectionId, result }, options.signal)
+        .catch((error: unknown) => {
+          options.logger.machine(`model check reply failed: ${messageOf(error)}`);
+        });
+    },
     onAccountOrder: (event) =>
       applyAccountChange(event, 'order', (vendor) => {
         accounts.setOrder(vendor, event.accountIds);

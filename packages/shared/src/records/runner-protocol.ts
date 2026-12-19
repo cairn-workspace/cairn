@@ -1,4 +1,4 @@
-export const RUNNER_PROTOCOL_VERSION = 8;
+export const RUNNER_PROTOCOL_VERSION = 9;
 export const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;
 export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
 

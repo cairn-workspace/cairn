@@ -2375,6 +2375,12 @@ export const EN: Record<string, string> = {
   '{failed}/{n} 个模型未能连接，按每行的原因处理后重新测试。':
     '{failed} of {n#1 1 model|# models} did not connect; fix each one by its line below, then test again.',
   '测试未能完成，请重试': 'The test could not finish, try again',
+  '账号未登录，或没有这个模型的权限': 'the account is signed out, or has no access to this model',
+  这个账号没有这个模型: 'this account does not have this model',
+  '额度用完或被限流了，稍后再测': 'the quota is used up or rate limited, test again later',
+  '执行机 2 分钟内没有回复': 'the runner did not answer within 2 minutes',
+  回复不像模型回复: 'the reply did not look like a model reply',
+  没有能测试它的在线执行机: 'no online runner can test it',
   连通: 'Connection',
   '{n} 个': '{n} total',
   从上游选择: 'Choose from upstream',

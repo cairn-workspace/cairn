@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+import { modelSourceVendor } from '@cairn/shared';
+import type { Page, Route } from '@playwright/test';
 import { AGENT, mockLive, THREAD } from './chief-home-mock';
 import {
   type Account,
@@ -173,8 +174,48 @@ const OPENCODE_GO_QUOTA = {
   activity: { fiveHour: { runs: 3, limited: 0 }, sevenDay: { runs: 19, limited: 0 }, resetsAt: null },
 };
 
+function discoveredModels(sources: readonly { runtime: string; provider?: string; hostname: string; models: readonly { id: string; name: string }[] }[], vendor: string) {
+  const catalog = new Map<string, { id: string; name: string }>();
+  const hosts = new Set<string>();
+  for (const source of sources) {
+    if (modelSourceVendor(source) !== vendor) continue;
+    for (const { id, name } of source.models) if (!catalog.has(id)) catalog.set(id, { id, name });
+    if (source.models.length > 0) hosts.add(source.hostname);
+  }
+  return { catalog, hosts: [...hosts] };
+}
+
+async function subscriptionModels(
+  chosen: Map<string, { models: string[]; updatedAt: number }>,
+  sources: Parameters<typeof discoveredModels>[0],
+  route: Route,
+  json: (body: unknown, status?: number) => Promise<void>,
+  [, vendor = '', tail]: RegExpExecArray,
+) {
+  const { catalog, hosts } = discoveredModels(sources, vendor);
+  if (tail === '/upstream') return json({ status: 'ok', models: [...catalog.values()] });
+  if (tail === '/test')
+    return json({ status: 'ok', reason: null, failure: null, httpStatus: null, detail: null, latencyMs: 1800 });
+  if (route.request().method() === 'PUT') {
+    const { models } = route.request().postDataJSON() as { models: string[] };
+    chosen.set(vendor, { models, updatedAt: Date.now() });
+  }
+  const stored = chosen.get(vendor);
+  const ids = stored?.models ?? [...catalog.keys()];
+  return json({
+    vendor,
+    models: ids.map((id) => catalog.get(id) ?? { id, name: id }),
+    chosen: stored !== undefined,
+    missing: ids.filter((id) => !catalog.has(id)),
+    hosts,
+    testable: true,
+    updatedAt: stored?.updatedAt ?? 0,
+  });
+}
+
 export async function mountProdProviders(page: Page, doubao: DoubaoOnMacbook = 'none') {
   const server = prodAccountsServer(doubao);
+  const chosen = new Map<string, { models: string[]; updatedAt: number }>();
   const sources = PROD_SOURCES.map((source) =>
     source.provider === 'acp:doubao' ? { ...source, models: DOUBAO_MODELS } : source,
   );
@@ -182,6 +223,8 @@ export async function mountProdProviders(page: Page, doubao: DoubaoOnMacbook = '
     if (path === '/api/teams/t1/providers')
       return json({ presets: [], providers: [OPENCODE_GO], order: PROD_ORDER, canTestConnection: true });
     if (path === '/api/teams/t1/model-sources') return json({ sources });
+    const offered = /^\/api\/teams\/t1\/subscription-models\/([a-z]+)(\/upstream|\/test)?$/.exec(path);
+    if (offered !== null) return subscriptionModels(chosen, sources, route, json, offered);
     if (path.includes('/subscription-quota/')) return json(OPENCODE_GO_QUOTA);
     if (path === '/api/teams/t1/chief')
       return json({
@@ -200,7 +243,7 @@ export async function mountProdProviders(page: Page, doubao: DoubaoOnMacbook = '
       });
     return accountsRoutes(server, path, route, json);
   });
-  return server;
+  return Object.assign(server, { chosenModels: chosen });
 }
 
 const PROD_ORDER = [

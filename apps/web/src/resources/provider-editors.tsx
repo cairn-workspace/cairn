@@ -8,6 +8,7 @@ import {
   PROVIDER_PRESET_IDS,
   type ProviderApi,
   type ProviderFailure,
+  type ProviderModel,
   type ProviderRecord,
   type ProviderTestResult,
   type SubscriptionQuotaBalance,
@@ -725,25 +726,41 @@ function modelsEndpoint(record: ProviderRecord): string {
   return `GET ${/\/v\d+$/.test(root) ? `${root}/models` : `${root}/v1/models`}`;
 }
 
-export function TeamProviderEditor({
+export interface ModelListRecord {
+  readonly models: readonly ProviderModel[];
+  readonly updatedAt: number;
+  readonly configurationFingerprint?: string | undefined;
+}
+
+export interface ModelListActions<Saved extends ModelListRecord> {
+  readonly patchModels?: (models: ProviderModel[]) => Promise<Saved>;
+  readonly latest?: () => Saved | undefined;
+  readonly test?: (model: string) => Promise<ProviderTestResult>;
+  readonly listUpstream?: () => Promise<UpstreamModelsResult>;
+}
+
+export function useModelListSection<Saved extends ModelListRecord>({
   record,
   deadModels,
-  attention,
   actions,
+  pickerEndpoint,
+  subscription,
+  failureSentence = FAILURE_SENTENCE,
 }: {
-  record: ProviderRecord;
+  record: Saved;
   deadModels: ReadonlySet<string>;
-  attention?: string | undefined;
-  actions: ProviderEditActions;
+  actions: ModelListActions<Saved>;
+  pickerEndpoint: () => string;
+  subscription: boolean;
+  failureSentence?: Record<ProviderFailure, string>;
 }) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
   const [picker, setPicker] = useState<{ opener?: HTMLButtonElement } | null>(null);
   const [models, setModels] = useState(record.models);
   const [savedModels, setSavedModels] = useState(record.models);
   const [savingModels, setSavingModels] = useState(false);
   const modelEdits = useRef<{
-    saved: ProviderRecord | null;
+    saved: Saved | null;
     pending: number;
     tail: Promise<void>;
   }>({ saved: null, pending: 0, tail: Promise.resolve() });
@@ -762,21 +779,10 @@ export function TeamProviderEditor({
     setSavedModels(newest.current.models);
     if (!savingModels) setModels(newest.current.models);
   }
-  const oauth = isOAuthPreset(record.providerId);
-  const fire = (body: Parameters<NonNullable<ProviderEditActions['patch']>>[0]) => {
-    const reconnect = body.baseUrl !== undefined || body.apiKey !== undefined;
-    const req = actions.patch?.(body);
-    if (req === undefined) return undefined;
-    return req.then(
-      (saved) => {
-        if (reconnect && saved.configurationFingerprint === undefined) tests.reset();
-        return true;
-      },
-      () => false,
-    );
-  };
-  const saveModels = (edit: (saved: ProviderRecord['models']) => ProviderRecord['models']) => {
-    const patch = actions.patch;
+  const saveModels = (
+    edit: (saved: readonly ProviderModel[]) => ProviderModel[],
+  ): Promise<Saved | undefined> => {
+    const patch = actions.patchModels;
     if (patch === undefined) return Promise.resolve(undefined);
     const queue = modelEdits.current;
     queue.pending += 1;
@@ -788,7 +794,7 @@ export function TeamProviderEditor({
       const next = edit(base.models);
       setModels(next);
       try {
-        const response = await patch({ models: next });
+        const response = await patch(next);
         const saved = keepNewerProvider(freshest(), response);
         newest.current = saved;
         queue.saved = saved;
@@ -819,6 +825,138 @@ export function TeamProviderEditor({
           t('{n} 个', { n: ids.length }),
           ...(retired === 0 ? [] : [`${t('已下架')} · ${t('{n} 个模型', { n: retired })}`]),
         ].join(' · ');
+  const section = {
+    rows: models.map((model) => ({
+      id: model.id,
+      dead: deadModels.has(model.id),
+      check: checks[model.id],
+      busy: savingModels,
+      ...(test === undefined
+        ? {}
+        : { onTest: (anchor: Element) => void tests.run([model.id], anchor) }),
+      ...(actions.patchModels === undefined ? {} : { onRemove: () => removeModel(model.id) }),
+    })),
+    summary,
+    empty: t('尚未选择模型。从上游获取模型清单后勾选。'),
+    actions:
+      actions.listUpstream === undefined && test === undefined ? undefined : (
+        <>
+          {actions.listUpstream !== undefined && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="provider-pick-upstream"
+              onClick={(event) => setPicker({ opener: event.currentTarget })}
+            >
+              <Download aria-hidden />
+              {t('从上游选择')}
+            </Button>
+          )}
+          {test !== undefined && (
+            <Button
+              variant="secondary"
+              size="sm"
+              ref={testAllRef}
+              data-testid="provider-test-all"
+              className="min-w-24"
+              disabled={running > 0 || ids.length === 0}
+              onClick={() => void tests.run(ids, testAllRef.current)}
+            >
+              <Play aria-hidden />
+              {t('全部测试')}
+            </Button>
+          )}
+        </>
+      ),
+    after: (
+      <ModelTestReport
+        report={tests.report}
+        checks={checks}
+        failureSentence={failureSentence}
+        onClose={tests.close}
+      />
+    ),
+  };
+  const pickerDialog = actions.listUpstream !== undefined && picker !== null && (
+    <UpstreamModelPicker
+      endpoint={pickerEndpoint()}
+      subscription={subscription}
+      selected={ids}
+      load={actions.listUpstream}
+      {...(picker.opener === undefined ? {} : { opener: picker.opener })}
+      onClose={() => setPicker(null)}
+      onSave={(next, catalog, base) => {
+        setPicker(null);
+        const baseIds = new Set(base);
+        const picked = new Set(next);
+        const added = next.filter((id) => !baseIds.has(id));
+        void saveModels((saved) => {
+          const byId = new Map(saved.map((model) => [model.id, model]));
+          const nextModels = next.flatMap((id) => {
+            const existing = byId.get(id);
+            if (existing !== undefined) {
+              return [{ ...existing, id, name: catalog.get(id)?.name ?? existing.name }];
+            }
+            if (baseIds.has(id)) return [];
+            return [{ id, name: catalog.get(id)?.name ?? id }];
+          });
+          const external = saved.filter((model) => !baseIds.has(model.id) && !picked.has(model.id));
+          if (external.length === 0) return nextModels;
+          const lastSavedIndex = nextModels.findLastIndex((model) => byId.has(model.id));
+          return [
+            ...nextModels.slice(0, lastSavedIndex + 1),
+            ...external,
+            ...nextModels.slice(lastSavedIndex + 1),
+          ];
+        }).then((saved) => {
+          if (saved !== undefined && test !== undefined)
+            void tests.run(added, testAllRef.current, test, saved.configurationFingerprint);
+        });
+      }}
+    />
+  );
+  return { section, pickerDialog, resetTests: tests.reset };
+}
+
+export function TeamProviderEditor({
+  record,
+  deadModels,
+  attention,
+  actions,
+}: {
+  record: ProviderRecord;
+  deadModels: ReadonlySet<string>;
+  attention?: string | undefined;
+  actions: ProviderEditActions;
+}) {
+  const { t } = useI18n();
+  const [confirming, setConfirming] = useState(false);
+  const patch = actions.patch;
+  const modelList = useModelListSection({
+    record,
+    deadModels,
+    pickerEndpoint: () => modelsEndpoint(record),
+    subscription: SIGN_IN_SUBSCRIPTION_IDS.includes(record.providerId),
+    actions: {
+      ...(patch === undefined ? {} : { patchModels: (models) => patch({ models }) }),
+      ...(actions.latest === undefined ? {} : { latest: actions.latest }),
+      ...(actions.test === undefined ? {} : { test: actions.test }),
+      ...(actions.listUpstream === undefined ? {} : { listUpstream: actions.listUpstream }),
+    },
+  });
+  const oauth = isOAuthPreset(record.providerId);
+  const fire = (body: Parameters<NonNullable<ProviderEditActions['patch']>>[0]) => {
+    const reconnect = body.baseUrl !== undefined || body.apiKey !== undefined;
+    const req = actions.patch?.(body);
+    if (req === undefined) return undefined;
+    return req.then(
+      (saved) => {
+        if (reconnect && saved.configurationFingerprint === undefined) modelList.resetTests();
+        return true;
+      },
+      () => false,
+    );
+  };
   const status = providerStatusParts(record).map((part) => t(part));
   return (
     <ProviderDetailFrame
@@ -892,98 +1030,9 @@ export function TeamProviderEditor({
           </div>
         ),
       }}
-      models={{
-        rows: models.map((model) => ({
-          id: model.id,
-          dead: deadModels.has(model.id),
-          check: checks[model.id],
-          busy: savingModels,
-          ...(test === undefined
-            ? {}
-            : { onTest: (anchor: Element) => void tests.run([model.id], anchor) }),
-          ...(actions.patch === undefined ? {} : { onRemove: () => removeModel(model.id) }),
-        })),
-        summary,
-        empty: t('尚未选择模型。从上游获取模型清单后勾选。'),
-        actions:
-          actions.listUpstream === undefined && test === undefined ? undefined : (
-            <>
-              {actions.listUpstream !== undefined && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={(event) => setPicker({ opener: event.currentTarget })}
-                >
-                  <Download aria-hidden />
-                  {t('从上游选择')}
-                </Button>
-              )}
-              {test !== undefined && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  ref={testAllRef}
-                  data-testid="provider-test-all"
-                  className="min-w-24"
-                  disabled={running > 0 || ids.length === 0}
-                  onClick={() => void tests.run(ids, testAllRef.current)}
-                >
-                  <Play aria-hidden />
-                  {t('全部测试')}
-                </Button>
-              )}
-            </>
-          ),
-        after: (
-          <ModelTestReport
-            report={tests.report}
-            checks={checks}
-            failureSentence={FAILURE_SENTENCE}
-            onClose={tests.close}
-          />
-        ),
-      }}
+      models={modelList.section}
     >
-      {actions.listUpstream !== undefined && picker !== null && (
-        <UpstreamModelPicker
-          endpoint={modelsEndpoint(record)}
-          subscription={SIGN_IN_SUBSCRIPTION_IDS.includes(record.providerId)}
-          selected={ids}
-          load={actions.listUpstream}
-          {...(picker.opener === undefined ? {} : { opener: picker.opener })}
-          onClose={() => setPicker(null)}
-          onSave={(next, catalog, base) => {
-            setPicker(null);
-            const baseIds = new Set(base);
-            const picked = new Set(next);
-            const added = next.filter((id) => !baseIds.has(id));
-            void saveModels((saved) => {
-              const byId = new Map(saved.map((model) => [model.id, model]));
-              const nextModels = next.flatMap((id) => {
-                const existing = byId.get(id);
-                if (existing !== undefined) {
-                  return [{ ...existing, id, name: catalog.get(id)?.name ?? existing.name }];
-                }
-                if (baseIds.has(id)) return [];
-                return [{ id, name: catalog.get(id)?.name ?? id }];
-              });
-              const external = saved.filter(
-                (model) => !baseIds.has(model.id) && !picked.has(model.id),
-              );
-              if (external.length === 0) return nextModels;
-              const lastSavedIndex = nextModels.findLastIndex((model) => byId.has(model.id));
-              return [
-                ...nextModels.slice(0, lastSavedIndex + 1),
-                ...external,
-                ...nextModels.slice(lastSavedIndex + 1),
-              ];
-            }).then((saved) => {
-              if (saved !== undefined && test !== undefined)
-                void tests.run(added, testAllRef.current, test, saved.configurationFingerprint);
-            });
-          }}
-        />
-      )}
+      {modelList.pickerDialog}
       <DeleteConfirm
         title={t('移除服务商？')}
         name={record.label}

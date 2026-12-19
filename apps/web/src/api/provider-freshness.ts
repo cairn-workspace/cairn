@@ -1,10 +1,10 @@
 import type { ProviderRecord } from '@cairn/shared';
 import type { ProvidersEnvelope } from './hooks.js';
 
-export function keepNewerProvider(
-  previous: ProviderRecord | undefined,
-  incoming: ProviderRecord,
-): ProviderRecord {
+export function keepNewerProvider<Saved extends Pick<ProviderRecord, 'updatedAt'>>(
+  previous: Saved | undefined,
+  incoming: Saved,
+): Saved {
   return previous !== undefined && previous.updatedAt > incoming.updatedAt ? previous : incoming;
 }
 

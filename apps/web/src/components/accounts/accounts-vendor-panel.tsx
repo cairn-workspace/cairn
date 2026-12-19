@@ -4,7 +4,9 @@ import {
   type AccountVendor,
   accountNeedsSignIn,
   accountVendorSignsOutOnRemoval,
+  type ProviderFailure,
   type ProviderRecord,
+  type SubscriptionModelsRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
@@ -20,11 +22,13 @@ import {
   useAccountSyncFor,
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
+import { useSubscriptionModels } from '../../api/subscription-models.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { describeError } from '../../lib/error-copy.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
+import { useModelListSection } from '../../resources/provider-editors.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { ProviderDetailFrame } from '../providers/provider-detail-frame.js';
 import { SortableGrip, type SortableItemBind, SortableList } from '../providers/provider-panel.js';
@@ -653,6 +657,29 @@ function removalConsequence(
   ].join('');
 }
 
+const SUBSCRIPTION_FAILURE_SENTENCE: Record<ProviderFailure, string> = {
+  auth: '账号未登录，或没有这个模型的权限',
+  'not-found': '这个账号没有这个模型',
+  'rate-limit': '额度用完或被限流了，稍后再测',
+  timeout: '执行机 2 分钟内没有回复',
+  upstream: '服务商返回了错误',
+  invalid: '回复不像模型回复',
+  network: '没有能测试它的在线执行机',
+  'no-model': '没有可测的模型',
+};
+
+function unchosenModels(vendor: AccountVendor): SubscriptionModelsRecord {
+  return {
+    vendor,
+    models: [],
+    chosen: false,
+    missing: [],
+    hosts: [],
+    testable: false,
+    updatedAt: 0,
+  };
+}
+
 type UnifiedPriorityEntry =
   | {
       readonly key: string;
@@ -700,6 +727,20 @@ export function AccountVendorDetail({
 
   const runningOption = RUNNING_OPTIONS.find((option) => option.value === settings.runningSessions);
   const { name, Mark } = VENDOR_MARKS[vendor];
+  const offered = useSubscriptionModels(vendor);
+  const loadingModels = useMemo(() => unchosenModels(vendor), [vendor]);
+  const missingModels = useMemo(() => new Set(offered.record?.missing), [offered.record]);
+  const modelList = useModelListSection({
+    record: offered.record ?? loadingModels,
+    deadModels: missingModels,
+    actions: offered.actions,
+    pickerEndpoint: () =>
+      [name, ...(offered.record?.hosts ?? []).map((host) => host.replace(/\.local$/, ''))].join(
+        ' · ',
+      ),
+    subscription: true,
+    failureSentence: SUBSCRIPTION_FAILURE_SENTENCE,
+  });
   const rows = vendorHosts(accountHosts.hosts, vendor);
   const matchedProviders = useMemo(
     () =>
@@ -962,8 +1003,10 @@ export function AccountVendorDetail({
           </div>
         ),
       }}
+      {...(offered.record === undefined ? {} : { models: modelList.section })}
       {...(canSwitch(rows) ? { footer } : {})}
     >
+      {modelList.pickerDialog}
       {autoSwitchConfirmDialog}
       <DeleteConfirm
         title={

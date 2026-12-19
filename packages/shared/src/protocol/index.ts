@@ -15,6 +15,7 @@ export * from './machine-api.js';
 export * from './machine-tool.js';
 export * from './machine-wire.js';
 export * from './mcp.js';
+export * from './model-check-wire.js';
 export * from './own-browser.js';
 export * from './own-computer.js';
 export * from './rest.js';

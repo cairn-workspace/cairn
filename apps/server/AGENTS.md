@@ -76,6 +76,8 @@ Do not represent waiting states by overloading running. The UI and notification 
 
 A task has a project/repository context and may prefer or require a machine/runtime. Routing should use registered machine capabilities and current availability. If no suitable machine exists, say so explicitly.
 
+A subscription's chosen models (the team row's `subscriptionModels` column, per vendor, written only by `PUT /api/teams/:id/subscription-models/:vendor`) are the one truth for which runner-discovered models are offered: `listVendorModelSources` applies the choice to every source of that vendor, the server account's included, so pickers, dispatch candidates and routing follow it, and the upstream catalog is the same function with no choice (`subscription-models.test.ts`). Server-to-runner requests that wait for an answer go through `requestRunnerReply` (`runner-replies.ts`), each kind with its own reply route.
+
 Runner quota eligibility via `runnerHasUsableVendorAccount` is the single source of truth across dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog`: runners whose managed account inventory has exhausted a model quota group report that model unavailable/non-runnable before selection (`merge-queue-and-stop-task-recovery.test.ts`).
 
 ## Workspace and git outcome

@@ -606,6 +606,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
   ) => void | Promise<void>;
+  readonly onModelCheck?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.model.check' }>,
+  ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
   ) => void | Promise<void>;
@@ -719,6 +722,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.pty.close':
         runAsync(() => options.onPtyClose?.(event));
+        return;
+      case 'machine.model.check':
+        runAsync(() => options.onModelCheck?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));
@@ -858,6 +864,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
+  ) => void | Promise<void>;
+  readonly onModelCheck?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.model.check' }>,
   ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
@@ -1032,6 +1041,7 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
     ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
+    ...(options.onModelCheck !== undefined ? { onModelCheck: options.onModelCheck } : {}),
     ...(options.onAccountSetActive !== undefined
       ? { onAccountSetActive: options.onAccountSetActive }
       : {}),

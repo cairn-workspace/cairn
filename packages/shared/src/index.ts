@@ -82,6 +82,7 @@ export * from './sleep.js';
 export * from './stream-retry.js';
 export * from './subscription-check.js';
 export * from './subscription-list.js';
+export * from './subscription-models.js';
 export * from './tables.js';
 export * from './task-failure.js';
 export * from './task-meta.js';

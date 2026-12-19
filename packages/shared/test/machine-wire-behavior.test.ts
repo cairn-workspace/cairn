@@ -33,8 +33,6 @@ import {
   machineEnrollStartBodySchema,
   machineHeartbeatBodySchema,
   machineLocaleResponseSchema,
-  machineModelTurnBodySchema,
-  machineModelTurnClaimSchema,
   machineOarStdioMcpServerSchema,
   machineOfflineBodySchema,
   machinePresenceActionSchema,
@@ -429,23 +427,6 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
         observedAt: -1,
       }).success,
     ).toBe(false);
-
-    expect(
-      machineModelTurnClaimSchema.safeParse({ mode: 'devin', model: 'swe', token: 'tok' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnClaimSchema.safeParse({ mode: 'antigravity-host', model: 'agy' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnBodySchema.safeParse({ phase: 'claim', connectionId: 'c1' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnBodySchema.safeParse({
-        phase: 'result',
-        connectionId: 'c1',
-        result: { status: 'ok' },
-      }).success,
-    ).toBe(true);
 
     expect(antigravityCheckIdSchema.safeParse('chk_Az-09').success).toBe(true);
     expect(antigravityCheckIdSchema.safeParse('').success).toBe(false);

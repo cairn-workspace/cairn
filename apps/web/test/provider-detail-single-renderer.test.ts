@@ -89,6 +89,47 @@ describe('every provider opens in one detail, drawn by one frame', () => {
   });
 });
 
+describe('every provider lists its models through one model section', () => {
+  test('subscriptions and API keys both draw their 模型 section with the shared hook', () => {
+    expect(holders(/\buseModelListSection\(/)).toEqual([
+      'components/accounts/accounts-vendor-panel.tsx',
+      'resources/provider-editors.tsx',
+    ]);
+  });
+
+  test('the model list, 从上游选择, per-model test, 全部测试 and the result report live only in that section', () => {
+    for (const marker of [
+      /<UpstreamModelPicker\b/,
+      /<ModelTestReport\b/,
+      /\buseModelTests\(/,
+      /t\('从上游选择'\)/,
+      /t\('全部测试'\)/,
+      /data-testid="provider-test-all"/,
+    ]) {
+      expect(holders(marker), String(marker)).toEqual(['resources/provider-editors.tsx']);
+    }
+    expect(holders(/<ModelChip\b/)).toEqual(['components/providers/provider-detail-frame.tsx']);
+  });
+
+  test('no second upstream picker, model section or account row is defined', () => {
+    const defined = (name: RegExp) =>
+      sources.flatMap((file) =>
+        [...file.text.matchAll(/(?:function|const|class)\s+(\w+)/g)]
+          .map((match) => match[1] ?? '')
+          .filter((id) => name.test(id))
+          .map((id) => `${file.rel}:${id}`),
+      );
+    expect(defined(/UpstreamModelPicker$|ModelListSection$|ModelSection$/)).toEqual([
+      'resources/provider-editors.tsx:useModelListSection',
+      'resources/upstream-model-picker.tsx:UpstreamModelPicker',
+    ]);
+    expect(defined(/AccountRow$/)).toEqual(['components/accounts/accounts-vendor-panel.tsx:AccountRow']);
+    expect(holders(/data-testid="account-sync-open"/)).toEqual([
+      'components/accounts/accounts-vendor-panel.tsx',
+    ]);
+  });
+});
+
 describe('every account renders through one account row', () => {
   test("an account's plan, state word and identity note are worded only by the row", () => {
     expect(holders(/\b(planBadgeLabel|accountIdentityNote)\(/)).toEqual([

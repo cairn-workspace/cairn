@@ -27,6 +27,7 @@ import {
   patchSkillStateBodySchema,
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
+  putSubscriptionModelsBodySchema,
   REMOTE_MCP_DIRECTORY,
   refreshSkillBodySchema,
   registerSecretValue,
@@ -45,6 +46,7 @@ import {
   submitAccountSyncCodeBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
+  testSubscriptionModelBodySchema,
   updateGlobalInstructionsBodySchema,
   updateScheduleBodySchema,
 } from '@cairn/shared';
@@ -202,6 +204,7 @@ import {
   getProvidersEnvelope,
   updateProvider,
   writeProviderOrder,
+  writeSubscriptionModels,
 } from './services/providers.js';
 import {
   loadLockedHoldoutCases,
@@ -255,6 +258,11 @@ import {
   resolveTeamGlobalInstructionsConflict,
   updateTeamGlobalInstructions,
 } from './services/skills-sync.js';
+import {
+  subscriptionModelsRecord,
+  subscriptionUpstreamModels,
+  testSubscriptionModel,
+} from './services/subscription-models.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
 
 const reflexionBodySchema = z.object({
@@ -1159,6 +1167,40 @@ export function createResourceRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
     })
+
+    .get('/api/teams/:id/subscription-models/:vendor', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(subscriptionModelsRecord(ctx.db, teamId, vendor));
+    })
+
+    .put(
+      '/api/teams/:id/subscription-models/:vendor',
+      zodJson(putSubscriptionModelsBodySchema),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const vendor = parseAccountVendor(c.req.param('vendor'));
+        writeSubscriptionModels(ctx.db, teamId, vendor, c.req.valid('json').models);
+        return c.json(subscriptionModelsRecord(ctx.db, teamId, vendor));
+      },
+    )
+
+    .get('/api/teams/:id/subscription-models/:vendor/upstream', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      c.header('Cache-Control', 'no-store');
+      return c.json(subscriptionUpstreamModels(ctx.db, teamId, vendor));
+    })
+
+    .post(
+      '/api/teams/:id/subscription-models/:vendor/test',
+      zodJson(testSubscriptionModelBodySchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const vendor = parseAccountVendor(c.req.param('vendor'));
+        return c.json(await testSubscriptionModel(ctx, teamId, vendor, c.req.valid('json').model));
+      },
+    )
 
     .get('/api/teams/:id/model-sources', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

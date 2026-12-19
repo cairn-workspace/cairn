@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
-import { MACBOOK_ID, MINI_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
+import { DOUBAO_MODELS, MACBOOK_ID, MINI_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
 import { enterDirectory } from './provider-picker';
 import { accountsRoutes, accountsServer, emitTeam, mountAccounts, stepLogin } from './runner-accounts-fixture';
 
@@ -25,7 +25,7 @@ async function frameOf(page: Page, id: string) {
   );
 }
 
-test('the list names only what was added, OpenCode Go under 订阅, and each opens one detail with no model list for a subscription', async ({
+test('the list names only what was added, OpenCode Go under 订阅, and each opens one detail with its model list', async ({
   page,
 }) => {
   await mountProdProviders(page, 'signed-in');
@@ -39,7 +39,7 @@ test('the list names only what was added, OpenCode Go under 订阅, and each ope
   await expect(page.getByTestId('provider-instance')).toHaveText(['Antigravity', 'Claude', 'Codex', 'Devin', 'OpenCode', 'CodeBuddy', 'OpenCode Go', '豆包']);
 
   for (const id of ['account:claude', 'account:doubao'])
-    expect(await frameOf(page, id), id).toEqual([1, 0, 0]);
+    expect(await frameOf(page, id), id).toEqual([1, 1, 1]);
   expect(await frameOf(page, 'provider:p-opencode-go')).toEqual([1, 1, 1]);
   await expect(detail(page).getByTestId('provider-kind')).toHaveText('订阅');
 
@@ -48,7 +48,37 @@ test('the list names only what was added, OpenCode Go under 订阅, and each ope
   await expect(doubao.getByTestId('account-name')).toHaveText('豆包 账号');
   await expect(doubao.getByTestId('account-current')).toHaveCount(0);
   await expect(detail(page)).not.toContainText('未知账号');
-  await expect(detail(page).locator('[data-model-id]')).toHaveCount(0);
+  await expect(detail(page).locator('[data-model-id]')).toHaveCount(DOUBAO_MODELS.length);
+});
+
+test('a subscription lists the models its runners found, tests them on a runner and keeps only the ones chosen', async ({
+  page,
+}) => {
+  const server = await mountProdProviders(page, 'signed-in');
+  await page.goto(PAGE);
+  await frameOf(page, 'account:codebuddy');
+  const models = detail(page).getByTestId('provider-models');
+  const rows = models.locator('[data-model-id]');
+  await expect(rows).toHaveCount(12);
+  await expect(detail(page).getByTestId('provider-models-summary')).toHaveText('12 个');
+
+  await detail(page).getByTestId('provider-test-all').click();
+  await expect(page.getByTestId('model-test-result')).toContainText('12 个模型都回复了，能用。');
+  await expect(rows.first()).toHaveAttribute('data-check', 'ok');
+  await page.keyboard.press('Escape');
+
+  const saved = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/subscription-models/codebuddy'),
+  );
+  await detail(page).getByRole('button', { name: '移除 space-bunny' }).click();
+  expect((await saved).postDataJSON().models).not.toContain('space-bunny');
+  await expect(rows).toHaveCount(11);
+  expect(server.chosenModels.get('codebuddy')?.models).toHaveLength(11);
+
+  await detail(page).getByTestId('provider-pick-upstream').click();
+  const picker = page.getByRole('dialog', { name: '从上游选择模型' });
+  await expect(picker).toContainText('CodeBuddy · tw-dev · macbook');
+  await expect(picker.getByText('space-bunny', { exact: false }).first()).toBeVisible();
 });
 
 test('with nothing added, the page says so and its one action opens 添加服务商', async ({ page }) => {

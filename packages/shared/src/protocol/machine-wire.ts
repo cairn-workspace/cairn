@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '../agent-backend.js';
 import { agentTodoReportSchema } from '../agent-todo.js';
-import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { addVendorLoginUrlIssue, vendorLoginUrlSchema } from '../external-url.js';
@@ -66,6 +65,7 @@ import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
+import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { accountLoginStateSchema } from './sse.js';
 import {
   workspaceFileInstanceSchema,
@@ -417,33 +417,6 @@ export const subscriptionQuotaWindowSchema = z.object({
   observedAt: z.number().int().nonnegative(),
 });
 
-const modelTurnTarget = { model: z.string().min(1).max(256) };
-export const machineModelTurnClaimSchema = z.discriminatedUnion('mode', [
-  z.object({ ...modelTurnTarget, mode: z.literal('devin'), token: z.string().min(1).max(4096) }),
-  z.object({
-    ...modelTurnTarget,
-    mode: z.literal('antigravity-key'),
-    token: z.string().regex(ANTIGRAVITY_TOKEN_REGEX),
-  }),
-  z.object({ ...modelTurnTarget, mode: z.literal('antigravity-host') }),
-]);
-export type MachineModelTurnClaim = z.infer<typeof machineModelTurnClaimSchema>;
-export const machineModelTurnResultSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('ok') }),
-  z.object({ status: z.literal('failed'), failure: providerFailureSchema }),
-]);
-export type MachineModelTurnResult = z.infer<typeof machineModelTurnResultSchema>;
-const modelProbeConnectionId = z.string().min(1).max(64);
-export const machineModelTurnBodySchema = z.discriminatedUnion('phase', [
-  z.object({ phase: z.literal('claim'), connectionId: modelProbeConnectionId }),
-  z.object({
-    phase: z.literal('result'),
-    connectionId: modelProbeConnectionId,
-    result: machineModelTurnResultSchema,
-  }),
-]);
-export type MachineModelTurnBody = z.infer<typeof machineModelTurnBodySchema>;
-
 export const machineAntigravityUsageProbeClaimSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('host') }),
 ]);
@@ -465,11 +438,12 @@ export type MachineAntigravityUsageProbeResult = z.infer<
   typeof machineAntigravityUsageProbeResultSchema
 >;
 
+const usageProbeConnectionId = z.string().min(1).max(64);
 export const machineAntigravityUsageProbeClaimBodySchema = z.object({
-  connectionId: modelProbeConnectionId,
+  connectionId: usageProbeConnectionId,
 });
 export const machineAntigravityUsageProbeResultBodySchema = z.object({
-  connectionId: modelProbeConnectionId,
+  connectionId: usageProbeConnectionId,
   result: machineAntigravityUsageProbeResultSchema,
 });
 
@@ -837,6 +811,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.desktop.start_driver') }),
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
+  machineModelCheckEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,
@@ -1376,6 +1351,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/accounts/change/{requestId}',
     reason:
       '[design] Correlated runner confirmation of an owner account change (switch, rename, pause, order, remove), so the owner sees it only once the runner applied it',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/model-check/{requestId}',
+    reason:
+      "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
   },
   {
     method: 'POST',

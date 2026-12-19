@@ -13,6 +13,7 @@ import {
   machineEnrollConfirmBodySchema,
   machineEnrollPollBodySchema,
   machineEnrollStartBodySchema,
+  machineModelCheckReplySchema,
   machineOfflineBodySchema,
   machinePresenceBodySchema,
   machineSyncPayloadSchema,
@@ -103,6 +104,7 @@ import { reconcileTeamLiveRunnerQuotaStates, sweepQuotaWaitSteps } from './servi
 import { acceptRunnerAccountChange } from './services/runner-account-changes.js';
 import { publishLinkedTodo } from './services/runner-offline.js';
 import { readRunnerPackages } from './services/runner-packages.js';
+import { acceptRunnerReply } from './services/runner-replies.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import {
   computeSyncRevision,
@@ -831,6 +833,21 @@ export function createMachineRoutes(ctx: AppContext) {
           const body = parseWith(machineAccountChangeReplySchema, decoded, 'body');
           if (!acceptRunnerAccountChange(ctx.machineHub, row.id, requestId, body)) {
             throw new HttpError(404, 'Account change request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/model-check/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
+            throw new HttpError(404, 'Model check request not found');
           }
           return c.json({ ok: true as const });
         },

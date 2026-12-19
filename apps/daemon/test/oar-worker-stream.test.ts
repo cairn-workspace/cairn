@@ -1172,6 +1172,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onPtyClose: () => {
         handled.push('machine.pty.close');
       },
+      onModelCheck: () => {
+        handled.push('machine.model.check');
+      },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
       },
@@ -1315,6 +1318,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         },
       },
       'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.model.check': {
+        type: 'machine.model.check',
+        requestId: 'req-model-check-0001',
+        vendor: 'codebuddy',
+        model: 'hy4flash',
+      },
       'machine.account.set_active': {
         type: 'machine.account.set_active',
         vendor: 'claude',

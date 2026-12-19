@@ -11,7 +11,7 @@ import {
   type MachineComputerFramesResponse,
   type MachineEnrollBody,
   type MachineEnrollResponse,
-  type MachineModelTurnBody,
+  type MachineModelCheckReply,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerControlResultBody,
   type MachineOarWorkerCredentialRequest,
@@ -595,19 +595,15 @@ export class MachineClient implements MachineApi {
     });
   }
 
-  async postModelTest(
+  async modelCheckReply(
     requestId: string,
-    body: MachineModelTurnBody,
+    body: MachineModelCheckReply,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/provider/model-test/${encodeURIComponent(requestId)}`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-      },
-    );
+    return this.request('POST', `/api/machine/model-check/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async appendOarSessionRecords(
