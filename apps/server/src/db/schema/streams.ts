@@ -3,6 +3,8 @@ import type {
   HelperReportDeliveryState,
   HelperReportOutcome,
   HelperWorkspaceMode,
+  OarSessionKind,
+  OarSessionStatus,
   StreamViewCheckpoint,
   TaskShip,
 } from '@cairn/shared';
@@ -22,7 +24,7 @@ export const session = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    kind: text('kind').$type<'coordinator' | 'worker' | 'helper'>().notNull(),
+    kind: text('kind').$type<OarSessionKind>().notNull(),
     runtime: text('runtime').$type<HarnessRuntime>().notNull(),
     runtimeSessionId: text('runtimeSessionId'),
     machineId: text('machineId').references(() => machine.id),
@@ -33,24 +35,7 @@ export const session = sqliteTable(
     sharedWrite: integer('shared_write', { mode: 'boolean' }).notNull().default(false),
     queuedAt: epochMs('queued_at'),
     dispatchClientMessageId: text('dispatchClientMessageId'),
-    status: text('status')
-      .$type<
-        | 'opening'
-        | 'active'
-        | 'stopping'
-        | 'warm_idle'
-        | 'disposed'
-        | 'waiting_approval'
-        | 'waiting_question'
-        | 'needs_attention'
-        | 'rate_limited'
-        | 'parked_offline'
-        | 'completed'
-        | 'failed'
-        | 'interrupted'
-      >()
-      .notNull()
-      .default('opening'),
+    status: text('status').$type<OarSessionStatus>().notNull().default('opening'),
     runEpoch: integer('runEpoch').notNull().default(1),
     nextGlobalSeq: integer('nextGlobalSeq').notNull().default(1),
     epochCursors: json<Record<string, number>>('epochCursors').notNull(),

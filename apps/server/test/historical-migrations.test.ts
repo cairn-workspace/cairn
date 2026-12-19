@@ -29,6 +29,10 @@ const EXPECTED_TRIGGERS = [
 
 const AFTER_STEP_RETIRE_TRIGGERS = [
   { name: 'agent_memory_require_writer_generation_layer' },
+  { name: 'session_kind_enum_insert' },
+  { name: 'session_kind_enum_update' },
+  { name: 'session_status_enum_insert' },
+  { name: 'session_status_enum_update' },
   { name: 'todo_run_on_build_insert' },
   { name: 'todo_run_on_todo_insert' },
   { name: 'todo_run_on_todo_relink' },

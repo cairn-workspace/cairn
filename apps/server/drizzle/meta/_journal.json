@@ -2409,6 +2409,13 @@
       "when": 1797685941982,
       "tag": "0351_retire_team_devin_key",
       "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "6",
+      "when": 1797709310857,
+      "tag": "0352_session_enum_guard",
+      "breakpoints": true
     }
   ]
 }
