@@ -1,11 +1,32 @@
 import { useEffect, useState } from 'react';
-import { consumeBootSearchShortcut, useKeyCommand } from '../keymap/keymap.js';
+import { consumeBootSearchShortcut, hasBlockingLayer, useKeyCommand } from '../keymap/keymap.js';
 
 export function useSearchState(initialOpen: boolean, initialQuery: string, keys = true) {
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState(initialQuery);
-  useKeyCommand('search.toggle', () => setOpen((value) => !value), keys);
-  useKeyCommand('search.open', () => setOpen(true), keys);
+  useKeyCommand(
+    'search.toggle',
+    () => {
+      if (open) {
+        setOpen(false);
+        return undefined;
+      }
+      if (hasBlockingLayer()) return false;
+      setOpen(true);
+      return undefined;
+    },
+    keys,
+  );
+  useKeyCommand(
+    'search.open',
+    () => {
+      if (open) return undefined;
+      if (hasBlockingLayer()) return false;
+      setOpen(true);
+      return undefined;
+    },
+    keys,
+  );
   useEffect(() => {
     if (keys && consumeBootSearchShortcut()) {
       setOpen((value) => !value);
