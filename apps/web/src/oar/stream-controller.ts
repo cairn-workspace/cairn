@@ -435,15 +435,14 @@ export function createOarWorkerStreamController(
       }));
 
   const readOlderPage = async (
-    loaded: readonly StreamRecord[],
     beforeSeq: number,
-  ): Promise<{ records: StreamRecord[]; hasOlder: boolean; added: boolean }> => {
+  ): Promise<{ scoped: StreamRecord[]; hasOlder: boolean; added: boolean }> => {
     const readOptions: ReadOarSessionRecordsOptions = { viewKind: 'worker', beforeSeq };
     if (options.limit !== undefined) readOptions.limit = options.limit;
     const response = await readWindow(sessionId, readOptions);
     const scoped = response.records.filter((record) => record.sessionId === sessionId);
     return {
-      records: mergeStreamRecords(loaded, scoped),
+      scoped,
       hasOlder: response.nextBeforeSeq !== null && scoped.length > 0,
       added: scoped.length > 0,
     };
@@ -467,9 +466,9 @@ export function createOarWorkerStreamController(
       while (hasOlder && mapDisplayItems(records).every(isNonVisibleDisplay)) {
         const earliest = records[0]?.globalSeq;
         if (earliest === undefined) break;
-        const older = await readOlderPage(records, earliest);
+        const older = await readOlderPage(earliest);
         if (closed) return;
-        records = older.records;
+        records = mergeStreamRecords(records, older.scoped);
         hasOlder = older.hasOlder;
       }
       const afterSeq = nextStreamAfterSeq({
@@ -509,11 +508,12 @@ export function createOarWorkerStreamController(
     }
     publish({ loadingOlder: true, loadOlderError: null });
     try {
-      const older = await readOlderPage(state.records, earliest);
+      const older = await readOlderPage(earliest);
       if (closed) return;
+      const records = mergeStreamRecords(state.records, older.scoped);
       publish({
-        records: older.records,
-        items: mapDisplayItems(older.records),
+        records,
+        items: mapDisplayItems(records),
         hasOlder: older.hasOlder,
         loadingOlder: false,
         olderLoaded: state.olderLoaded === true || older.added,

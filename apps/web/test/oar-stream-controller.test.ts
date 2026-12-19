@@ -509,6 +509,49 @@ describe('OAR worker stream controller', () => {
     controller.dispose();
   });
 
+  it('preserves live SSE records that arrive while loadOlder is awaiting readWindow (#5832)', async () => {
+    let onLiveRecords: ((records: StreamRecord[]) => void) | undefined;
+    let resolveOlder!: (response: OarSessionRecordsResponse) => void;
+    const readWindow = vi.fn(
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
+        if (opts.beforeSeq === undefined) {
+          return { ...readResponse([record(2)], 2), nextBeforeSeq: 2 };
+        }
+        return new Promise<OarSessionRecordsResponse>((resolve) => {
+          resolveOlder = resolve;
+        });
+      },
+    );
+    const controller = createOarWorkerStreamController({
+      sessionId: 'session-1',
+      readWindow,
+      subscribeStream: (opts) => {
+        onLiveRecords = opts.onRecords;
+        return { afterSeq: opts.afterSeq ?? 0, close: vi.fn(), dispose: vi.fn() };
+      },
+      sendInput: vi.fn(),
+    });
+    await settled();
+
+    const loadOlder = controller.loadOlder;
+    if (loadOlder === undefined) throw new Error('expected loadOlder');
+    const pendingOlder = loadOlder();
+    await settled();
+
+    onLiveRecords?.([record(3)]);
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([2, 3]);
+    expect(controller.getState().afterSeq).toBe(3);
+
+    resolveOlder({ ...readResponse([record(1)], 2), nextBeforeSeq: null });
+    await pendingOlder;
+
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([1, 2, 3]);
+    expect(controller.getState().afterSeq).toBe(3);
+    expect(controller.getState().loadingOlder).toBe(false);
+    expect(controller.getState().hasOlder).toBe(false);
+    controller.dispose();
+  });
+
   it('a newest page holding only frames the task view never shows pages back to the task\'s real messages before it goes live', async () => {
     const subscription = capturedSubscription();
     const frame = (globalSeq: number): StreamRecord => ({
