@@ -124,6 +124,48 @@ describe('s275: Coordinator live model catalog, pre-dispatch validation & circui
     }
   });
 
+  test('loadTeamModelCatalog includes available ACP agent models and excludes unavailable agents', () => {
+    const { s, machineId } = setupServerWithLiveModels();
+    const existing = s.db
+      .select({ capabilities: machineTable.capabilities })
+      .from(machineTable)
+      .where(eq(machineTable.id, machineId))
+      .get();
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: machineCapabilitiesSchema.parse({
+          ...(existing?.capabilities ?? {}),
+          acp: {
+            agents: [
+              {
+                id: 'doubao',
+                name: '豆包 (Doubao)',
+                status: 'available',
+                models: [{ id: 'doubao-seed-2.0', name: 'Doubao Seed 2.0' }],
+              },
+              {
+                id: 'offline-agent',
+                name: 'Offline ACP',
+                status: 'unavailable',
+                error: 'not signed in',
+              },
+            ],
+          },
+        }),
+      })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const catalog = loadTeamModelCatalog(s.db, s.team.id, { includeBuiltins: false });
+    expect(catalog.providers.has('acp:doubao')).toBe(true);
+    expect(catalog.providers.has('acp:offline-agent')).toBe(false);
+    expect(resolveTeamModelEntry(catalog, 'acp:doubao/doubao-seed-2.0')).toMatchObject({
+      provider: 'acp:doubao',
+      modelId: 'doubao-seed-2.0',
+      modelName: 'Doubao Seed 2.0',
+    });
+  });
+
   test('(1) list_models is exposed as a core read-only Coordinator MCP tool returning live models', async () => {
     expect(COORDINATOR_CORE_TOOL_NAMES).toContain('list_models');
     const { s } = setupServerWithLiveModels();

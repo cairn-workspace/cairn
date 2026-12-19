@@ -397,4 +397,34 @@ describe('s180-every-acp-agent dynamic registry', () => {
     expect(fallbackSnap.source).toBe('fallback');
     expect(fallbackSnap.total).toBeGreaterThanOrEqual(6);
   });
+
+  it('includes extraPresets with installable true in the snapshot', async () => {
+    const tmp = makeTmp();
+    const svc = new AcpRegistryService({
+      registryUrl: 'https://registry.test/registry.json',
+      cachePath: join(tmp, 'registry.json'),
+      matrixPath: join(tmp, 'matrix.json'),
+      ttlMs: 60_000,
+      extraPresets: [
+        {
+          id: 'doubao',
+          name: '豆包 (Doubao)',
+          description: 'ByteDance Doubao CLI native ACP server',
+          command: 'doubao',
+          args: ['acp', 'serve'],
+        },
+      ],
+      fetchFn: (async () =>
+        new Response(JSON.stringify({ version: '1.0.0', agents: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch,
+    });
+    const snap = await svc.getSnapshot({ forceRefresh: true });
+    expect(snap.presets.find((preset) => preset.id === 'doubao')).toMatchObject({
+      id: 'doubao',
+      installable: true,
+      contractStatus: 'untested',
+    });
+  });
 });

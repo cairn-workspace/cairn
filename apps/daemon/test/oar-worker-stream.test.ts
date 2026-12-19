@@ -1639,4 +1639,41 @@ describe('foreground OAR machine presence heartbeat', () => {
     await disposePromise;
     expect(events).toEqual(['worker.start', 'worker.done', 'machineTools.close']);
   });
+
+  test('control refuses sideQuestion for acp runtime with ok false', async () => {
+    const results: Array<{ sessionId: string; body: unknown }> = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      runSession: async () => COMPLETED,
+      append: async () => ({
+        sessionId: 's-acp-side',
+        runEpoch: 1,
+        accepted: 0,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({}),
+      reportControlResult: async (sessionId, body) => {
+        results.push({ sessionId, body });
+      },
+    });
+    await dispatcher.control({
+      type: 'oar.worker.control',
+      sessionId: 's-acp-side',
+      requestId: 'req-acp-side',
+      runEpoch: 1,
+      runtime: 'acp',
+      payload: { action: 'sideQuestion', question: 'status?' },
+    });
+    expect(results).toEqual([
+      {
+        sessionId: 's-acp-side',
+        body: {
+          requestId: 'req-acp-side',
+          runEpoch: 1,
+          ok: false,
+          error: 'runtime acp does not support sideQuestion',
+        },
+      },
+    ]);
+  });
 });

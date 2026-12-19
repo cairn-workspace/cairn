@@ -7,12 +7,14 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
 import {
   setTaskModel,
   setThreadModel,
   taskModel,
   threadModel,
+  workerSessionModel,
 } from '../src/services/conversation-model.js';
 import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
@@ -369,5 +371,51 @@ describe('conversation-model service', () => {
       { kind: 'usage', payload: { model: 'model-b', provider: 'relay-b' } },
     ]);
     expect(taskModel(s.db, s.team.id, todoId).fromNextTurn).toBe(true);
+  });
+
+  test('workerSessionModel parses ACP wire models into acp:<agentId> provider refs', () => {
+    const s = bootServer({});
+    onTestFinished(() => s.dispose());
+    const now = Date.now();
+    const store = oarStreamStoreOf(s.ctx);
+    const acpSessionId = 'ws-conv-acp-1';
+    s.db
+      .insert(schema.session)
+      .values({
+        id: acpSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'acp',
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    store.writeSessionMetadata(acpSessionId, { model: 'doubao/doubao-seed-2.0' });
+    expect(workerSessionModel(s.db, s.team.id, acpSessionId, store).next).toEqual({
+      provider: 'acp:doubao',
+      modelId: 'doubao-seed-2.0',
+    });
+
+    const plainSessionId = 'ws-conv-plain-1';
+    s.db
+      .insert(schema.session)
+      .values({
+        id: plainSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    store.writeSessionMetadata(plainSessionId, { model: 'doubao-seed-2.0' });
+    expect(workerSessionModel(s.db, s.team.id, plainSessionId, store).next).toEqual({
+      provider: 'pi',
+      modelId: 'doubao-seed-2.0',
+    });
   });
 });

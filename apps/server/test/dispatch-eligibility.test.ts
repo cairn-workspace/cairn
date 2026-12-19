@@ -658,4 +658,53 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     const noOsResult = missingCapabilityItems(linuxRow, { mcpServers: [] });
     expect('os' in noOsResult).toBe(false);
   });
+
+  test('evaluates ACP agent availability for runnerVendorSignedIn and missingCapabilityItems', () => {
+    const withAvailable = {
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        acp: {
+          agents: [
+            {
+              id: 'doubao',
+              name: '豆包 (Doubao)',
+              status: 'available' as const,
+              models: [{ id: 'doubao-seed-2.0', name: 'Doubao Seed 2.0' }],
+            },
+          ],
+        },
+      },
+      claudeCodeReport: null,
+    };
+    const withUnavailable = {
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        acp: {
+          agents: [
+            {
+              id: 'doubao',
+              name: '豆包 (Doubao)',
+              status: 'unavailable' as const,
+              error: 'not logged in',
+              models: [{ id: 'doubao-seed-2.0', name: 'Doubao Seed 2.0' }],
+            },
+          ],
+        },
+      },
+      claudeCodeReport: null,
+    };
+    expect(runnerVendorSignedIn(withAvailable, 'acp')).toBe(true);
+    expect(runnerVendorSignedIn(withUnavailable, 'acp')).toBe(false);
+    expect(runnerVendorSignedIn(withAvailable, 'devin')).toBe(false);
+    expect(missingCapabilityItems(withAvailable, { models: ['doubao-seed-2.0'] })).toEqual({
+      mcpServers: [],
+      models: [],
+    });
+    expect(missingCapabilityItems(withUnavailable, { models: ['doubao-seed-2.0'] })).toEqual({
+      mcpServers: [],
+      models: ['doubao-seed-2.0'],
+    });
+  });
 });
