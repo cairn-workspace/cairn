@@ -566,3 +566,89 @@ exit 2
     });
   });
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'runWorkspaceHook detached grandchild stdio (#5705)',
+  () => {
+    test('settles ok when hook exits 0 while a detached grandchild holds stdio open', async () => {
+      const root = tmpRoot();
+      const pidFile = join(root, 'grandchild.pid');
+      const hookScript = `${[
+        '#!/usr/bin/env node',
+        'const { spawn } = require("node:child_process");',
+        'const { writeFileSync } = require("node:fs");',
+        'const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { detached: true, stdio: "inherit" });',
+        `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        'child.unref();',
+        'console.log("hook-done");',
+      ].join('\n')}\n`;
+      writeHook(root, 'setup', hookScript);
+
+      try {
+        const outcome = await Promise.race([
+          runWorkspaceHook({
+            cwd: root,
+            name: 'setup',
+            credentials: null,
+            timeoutMs: 400,
+            log: () => {},
+          }),
+          new Promise<'HUNG'>((resolve) => setTimeout(() => resolve('HUNG'), 1500)),
+        ]);
+        expect(outcome).not.toBe('HUNG');
+        expect(outcome).toMatchObject({ status: 'ok', exitCode: 0 });
+        if (outcome && outcome !== 'HUNG') {
+          expect(outcome.output).toContain('hook-done');
+        }
+      } finally {
+        try {
+          const pid = Number(readFileSync(pidFile, 'utf8').trim());
+          if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL');
+        } catch {}
+      }
+    });
+
+    test('settles with timeout when a hanging hook spawns a detached grandchild holding stdio open', async () => {
+      const root = tmpRoot();
+      const pidFile = join(root, 'grandchild-timeout.pid');
+      const hookScript = `${[
+        '#!/usr/bin/env node',
+        'const { spawn } = require("node:child_process");',
+        'const { writeFileSync } = require("node:fs");',
+        'const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { detached: true, stdio: "inherit" });',
+        `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        'child.unref();',
+        'setTimeout(() => {}, 10000);',
+      ].join('\n')}\n`;
+      writeHook(root, 'setup', hookScript);
+
+      try {
+        const outcome = await Promise.race([
+          runWorkspaceHook({
+            cwd: root,
+            name: 'setup',
+            credentials: null,
+            timeoutMs: 250,
+            log: () => {},
+          }).then(
+            (note) => ({ kind: 'ok' as const, note }),
+            (err) => ({ kind: 'error' as const, err }),
+          ),
+          new Promise<{ kind: 'hung' }>((resolve) =>
+            setTimeout(() => resolve({ kind: 'hung' }), 1500),
+          ),
+        ]);
+        expect(outcome.kind).toBe('error');
+        if (outcome.kind === 'error') {
+          expect(outcome.err).toBeInstanceOf(WorkspaceHookError);
+          expect((outcome.err as WorkspaceHookError).note.status).toBe('timeout');
+        }
+      } finally {
+        try {
+          const pid = Number(readFileSync(pidFile, 'utf8').trim());
+          if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL');
+        } catch {}
+      }
+    });
+  },
+);
