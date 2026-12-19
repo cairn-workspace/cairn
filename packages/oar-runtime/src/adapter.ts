@@ -1020,6 +1020,8 @@ export async function forwardOarWorkerInputs(args: {
   readonly rejectInput: (error: string) => void;
   /** Lifecycle-aware sink; defaults to the pump so callers that ignore lifecycle still work. */
   readonly enqueue?: (parts: readonly OarStreamRecordPart[]) => void;
+  readonly onBeginInterruptDeliver?: () => void;
+  readonly onEndInterruptDeliver?: (landed: 'steered' | 'queued' | 'prompted' | 'rejected') => void;
 }): Promise<void> {
   const enqueue =
     args.enqueue ?? ((parts: readonly OarStreamRecordPart[]) => args.pump.enqueue(parts));
@@ -1070,10 +1072,26 @@ export async function forwardOarWorkerInputs(args: {
             ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
             ...(inputImages !== undefined ? { images: inputImages } : {}),
           };
-    const delivered = await raceTerminal(
-      args.session.deliver(input.text, deliverOptions),
-      args.terminalSeen,
-    );
+    const isInterrupt = input.interrupt === true;
+    if (isInterrupt) args.onBeginInterruptDeliver?.();
+    let deliveredResult:
+      | Awaited<ReturnType<typeof raceTerminal<Awaited<ReturnType<typeof args.session.deliver>>>>>
+      | undefined;
+    try {
+      deliveredResult = await raceTerminal(
+        args.session.deliver(input.text, deliverOptions),
+        args.terminalSeen,
+      );
+    } catch (error) {
+      if (isInterrupt) args.onEndInterruptDeliver?.('rejected');
+      throw error;
+    }
+    if (isInterrupt) {
+      args.onEndInterruptDeliver?.(
+        deliveredResult.terminal ? 'rejected' : deliveredResult.value.landed,
+      );
+    }
+    const delivered = deliveredResult;
     if (delivered.terminal) return;
     const outcome =
       delivered.value.landed === 'rejected'
@@ -1186,6 +1204,8 @@ export async function runOarWorkerSession(
 
   const stopTaskRequestIds = new Set<string>();
   let lastForkAnchor: string | undefined;
+  let interruptDeliveriesInFlight = 0;
+  let interruptAbortedTurn = false;
 
   function observeTerminal(record: RawEvent): void {
     const controlTerminal = options.control?.terminalState;
@@ -1201,6 +1221,8 @@ export async function runOarWorkerSession(
           }
           if (event.outcome.kind === 'completed') {
             signalRuntimeTerminal({ status: 'completed' });
+          } else if (event.outcome.kind === 'aborted' && interruptDeliveriesInFlight > 0) {
+            interruptAbortedTurn = true;
           } else {
             signalRuntimeTerminal({
               status: 'failed',
@@ -1871,6 +1893,25 @@ export async function runOarWorkerSession(
                   error: `worker input rejected: ${error}`,
                 }),
               enqueue: enqueueParts,
+              onBeginInterruptDeliver: () => {
+                interruptDeliveriesInFlight += 1;
+              },
+              onEndInterruptDeliver: (landed) => {
+                interruptDeliveriesInFlight = Math.max(0, interruptDeliveriesInFlight - 1);
+                if (landed === 'prompted') {
+                  interruptAbortedTurn = false;
+                } else if (
+                  interruptDeliveriesInFlight === 0 &&
+                  interruptAbortedTurn &&
+                  landed === 'rejected'
+                ) {
+                  interruptAbortedTurn = false;
+                  signalRuntimeTerminal({
+                    status: 'failed',
+                    error: 'interrupt steer delivery rejected after abort',
+                  });
+                }
+              },
             }).catch((error) => failRun(error));
       await terminalSeen;
       if (inputForwarder !== undefined) await inputForwarder;

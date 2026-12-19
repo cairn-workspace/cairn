@@ -79,6 +79,45 @@ describe('mapChief activity phase (#905 W7)', () => {
       labelVars: { n: 'docs' },
     });
   });
+
+  test('a background wake turn after a settled 22m-old user turn uses activeRun.claimedAt rather than the old user timestamp', () => {
+    const oldUser = {
+      ...USER,
+      createdAt: NOW - 22 * 60_000,
+    };
+    const oldReply = {
+      ...USER,
+      id: 'chief-msg-old-1',
+      role: 'assistant' as const,
+      content: JSON.stringify([{ type: 'text', text: '已发回处理' }]),
+      createdAt: NOW - 20 * 60_000,
+    };
+
+    const withClaimed = mapChief(ENV, {
+      threads: [
+        {
+          ...THREAD,
+          activeRun: { phase: 'chief', stepId: 'wake-step-1', claimedAt: NOW - 12_000 },
+        },
+      ],
+      activeThreadId: 'chief-bbb',
+      messages: [oldUser, oldReply],
+      activity: act('wake-step-1', 'thinking'),
+    });
+    expect(withClaimed.stream?.at(-1)).toMatchObject({
+      kind: 'streaming',
+      label: '模型思考中…',
+      startedAt: NOW - 12_000,
+    });
+
+    const withoutClaimed = mapChief(ENV, {
+      threads: [THREAD],
+      activeThreadId: 'chief-bbb',
+      messages: [oldUser, oldReply],
+      activity: act('wake-step-1', 'thinking'),
+    });
+    expect(withoutClaimed.stream?.at(-1)).not.toHaveProperty('startedAt');
+  });
 });
 
 describe('mapChief queue projection (#1108 Q6)', () => {

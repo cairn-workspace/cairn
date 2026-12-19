@@ -194,6 +194,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly preTtlIdleLeadMs?: number;
   readonly preTtlIdleDelayOverrideMs?: number;
   readonly askUserParkMs?: number;
+  readonly spuriousInterruptAbortRetryDelayMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
@@ -283,6 +284,11 @@ interface ManagedThreadSession {
     readonly maxSealedAt?: () => number | null;
     readonly noteMinNextCreatedAt?: (at: number) => void;
     readonly refreshActivity?: () => void;
+    readonly beginInterruptDelivery?: () => void;
+    readonly endInterruptDelivery?: (outcome: {
+      readonly landed: 'steered' | 'queued' | 'prompted' | 'rejected';
+      readonly promptText?: string;
+    }) => void;
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
@@ -608,6 +614,16 @@ export class OarCoordinatorSupervisor {
   private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
   private readonly threads = new Map<string, ManagedThreadSession>();
   private readonly openingSessions = new Map<string, Promise<ManagedThreadSession>>();
+  private readonly openingTurns = new Map<
+    string,
+    {
+      readonly messageId: string | undefined;
+      aborted: boolean;
+      reason?: string;
+      readonly done: Promise<void>;
+      readonly resolveDone: () => void;
+    }
+  >();
   private readonly refreshingTools = new Map<string, Promise<void>>();
   private readonly pendingDisposals = new Map<string, Promise<void>>();
   private readonly reanchorTracker = new PromptReanchorTracker();
@@ -635,6 +651,7 @@ export class OarCoordinatorSupervisor {
   }
 
   hasActiveTurn(threadId: string): boolean {
+    if (this.openingTurns.has(threadId)) return true;
     const managed = this.threads.get(threadId);
     return managed?.inFlight !== null && managed?.inFlight !== undefined;
   }
@@ -1076,6 +1093,9 @@ export class OarCoordinatorSupervisor {
    * or automation wake). Queues cleanly if a turn is already in flight on the thread.
    */
   async runTurn(input: CoordinatorTurnInput): Promise<CoordinatorTurnResult> {
+    while (this.openingTurns.has(input.threadId)) {
+      await this.openingTurns.get(input.threadId)?.done;
+    }
     const existing = this.threads.get(input.threadId);
     if (existing && (existing.inFlight !== null || existing.processingQueue)) {
       return new Promise<CoordinatorTurnResult>((resolve, reject) => {
@@ -1092,35 +1112,85 @@ export class OarCoordinatorSupervisor {
     }
     const openStartAt = Date.now();
     const wasWarm = this.threads.has(input.threadId);
-    const managed = await this.ensureManagedSession(input);
-    const sessionOpenMs = Math.max(0, Date.now() - openStartAt);
-    if (managed.compactDue && managed.inFlight === null && !managed.processingQueue) {
-      this.clearBackgroundCompactionTimer(managed);
-      managed.compactDue = false;
-      await this.compactThread(input.threadId, 'context_threshold').catch((error: unknown) => {
-        this.deps.logger?.warn(
-          { event: 'oar_coordinator_compaction_failed', threadId: input.threadId, error },
-          'context-threshold compaction failed; continuing on the current session',
-        );
-      });
-    }
-    if (managed.inFlight !== null || managed.processingQueue) {
-      return new Promise<CoordinatorTurnResult>((resolve, reject) => {
-        managed.queue.push({
-          id: input.messageId ?? `turn-${nowMs()}-${managed.queue.length}`,
-          messageId: input.messageId,
-          kind: input.kind,
-          prompt: input.prompt,
-          input,
-          resolve,
-          reject,
-        });
-      });
-    }
-    return this.executeTurn(managed, input, {
-      coldOpen: !wasWarm,
-      sessionOpenMs,
+    let resolveOpeningDone!: () => void;
+    const openingDone = new Promise<void>((resolve) => {
+      resolveOpeningDone = resolve;
     });
+    const openingState: {
+      readonly messageId: string | undefined;
+      aborted: boolean;
+      reason?: string;
+      readonly done: Promise<void>;
+      readonly resolveDone: () => void;
+    } = {
+      messageId: input.messageId,
+      aborted: false,
+      done: openingDone,
+      resolveDone: resolveOpeningDone,
+    };
+    this.openingTurns.set(input.threadId, openingState);
+    try {
+      const managed = await this.ensureManagedSession(input);
+      const sessionOpenMs = Math.max(0, Date.now() - openStartAt);
+      if (openingState.aborted) {
+        await this.disposeThreadSession(input.threadId);
+        return {
+          sessionId: managed.sessionId,
+          runtimeSessionId: managed.live.runtimeSessionId,
+          runEpoch: managed.live.runEpoch,
+          status: 'aborted',
+          assistantText: '',
+          ...(openingState.reason !== undefined ? { error: openingState.reason } : {}),
+        };
+      }
+      if (managed.compactDue && managed.inFlight === null && !managed.processingQueue) {
+        this.clearBackgroundCompactionTimer(managed);
+        managed.compactDue = false;
+        await this.compactThread(input.threadId, 'context_threshold').catch((error: unknown) => {
+          this.deps.logger?.warn(
+            { event: 'oar_coordinator_compaction_failed', threadId: input.threadId, error },
+            'context-threshold compaction failed; continuing on the current session',
+          );
+        });
+        if (openingState.aborted) {
+          await this.disposeThreadSession(input.threadId);
+          return {
+            sessionId: managed.sessionId,
+            runtimeSessionId: managed.live.runtimeSessionId,
+            runEpoch: managed.live.runEpoch,
+            status: 'aborted',
+            assistantText: '',
+            ...(openingState.reason !== undefined ? { error: openingState.reason } : {}),
+          };
+        }
+      }
+      if (managed.inFlight !== null || managed.processingQueue) {
+        if (this.openingTurns.get(input.threadId) === openingState) {
+          this.openingTurns.delete(input.threadId);
+          openingState.resolveDone();
+        }
+        return new Promise<CoordinatorTurnResult>((resolve, reject) => {
+          managed.queue.push({
+            id: input.messageId ?? `turn-${nowMs()}-${managed.queue.length}`,
+            messageId: input.messageId,
+            kind: input.kind,
+            prompt: input.prompt,
+            input,
+            resolve,
+            reject,
+          });
+        });
+      }
+      return await this.executeTurn(managed, input, {
+        coldOpen: !wasWarm,
+        sessionOpenMs,
+      });
+    } finally {
+      if (this.openingTurns.get(input.threadId) === openingState) {
+        this.openingTurns.delete(input.threadId);
+        openingState.resolveDone();
+      }
+    }
   }
 
   /**
@@ -1228,6 +1298,17 @@ export class OarCoordinatorSupervisor {
     const activeTools = new Map<string, string>();
     let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
     let terminalError: string | undefined;
+    let interruptDeliveriesInFlight = 0;
+    let interruptAbortedPreSteerTurn = false;
+    const interruptReplacementRef: {
+      current: {
+        promptText: string;
+        startedAt: number;
+        madeProgress: boolean;
+        retried: boolean;
+      } | null;
+    } = { current: null };
+    let retrySpuriousInterruptAbortPrompt: string | null = null;
 
     const activityStepId = input.messageId ?? managed.threadId;
     const turnSegmentPrefix = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
@@ -1349,6 +1430,10 @@ export class OarCoordinatorSupervisor {
       activeTools.clear();
       terminalStatus = undefined;
       terminalError = undefined;
+      interruptDeliveriesInFlight = 0;
+      interruptAbortedPreSteerTurn = false;
+      interruptReplacementRef.current = null;
+      retrySpuriousInterruptAbortPrompt = null;
       turnStartAt = Date.now();
       firstTokenAt = undefined;
       firstTextAt = undefined;
@@ -1365,6 +1450,9 @@ export class OarCoordinatorSupervisor {
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
+            if (interruptReplacementRef.current !== null) {
+              interruptReplacementRef.current.madeProgress = true;
+            }
             const now = Date.now();
             firstTokenAt ??= now;
             firstTextAt ??= now;
@@ -1388,6 +1476,9 @@ export class OarCoordinatorSupervisor {
               this.deps.convHub?.publishTextDelta(managed.threadId, delta);
             }
           } else if (event.kind === 'tool_call_started') {
+            if (interruptReplacementRef.current !== null) {
+              interruptReplacementRef.current.madeProgress = true;
+            }
             if (isHarnessInlineQuestionTool(event.tool)) {
               if (assistantText.trim() !== '') {
                 assistantText = assistantText.replace(/(?:\r?\n)+$/, '');
@@ -1451,6 +1542,9 @@ export class OarCoordinatorSupervisor {
               publishActivity('awaiting_model');
             }
           } else if (event.kind === 'reasoning') {
+            if (interruptReplacementRef.current !== null) {
+              interruptReplacementRef.current.madeProgress = true;
+            }
             firstTokenAt ??= Date.now();
             publishActivity('thinking');
             if (!suppressTextStream && event.content.kind === 'text') {
@@ -1477,6 +1571,25 @@ export class OarCoordinatorSupervisor {
                 (input.kind !== 'user' && !/[\p{L}\p{N}]/u.test(trimmedAssistant)))
             ) {
               assistantText = '';
+            }
+            if (event.outcome.kind === 'aborted' && !turnAbortController.signal.aborted) {
+              if (interruptDeliveriesInFlight > 0) {
+                interruptAbortedPreSteerTurn = true;
+                activeTools.clear();
+                continue;
+              }
+              if (
+                interruptReplacementRef.current !== null &&
+                !interruptReplacementRef.current.madeProgress &&
+                !interruptReplacementRef.current.retried &&
+                Date.now() - interruptReplacementRef.current.startedAt < 2_000
+              ) {
+                interruptReplacementRef.current.retried = true;
+                retrySpuriousInterruptAbortPrompt = interruptReplacementRef.current.promptText;
+                activeTools.clear();
+                resolveDone();
+                continue;
+              }
             }
             if (event.outcome.kind === 'completed') {
               terminalStatus ??= 'completed';
@@ -1559,7 +1672,39 @@ export class OarCoordinatorSupervisor {
         if (activeTool !== undefined) publishActivity('tool', activeTool);
         else publishActivity('awaiting_model');
       },
+      beginInterruptDelivery: () => {
+        interruptDeliveriesInFlight += 1;
+      },
+      endInterruptDelivery: (outcome) => {
+        interruptDeliveriesInFlight = Math.max(0, interruptDeliveriesInFlight - 1);
+        if (outcome.landed === 'prompted') {
+          interruptAbortedPreSteerTurn = false;
+          terminalStatus = undefined;
+          terminalError = undefined;
+          interruptReplacementRef.current = {
+            promptText: outcome.promptText ?? '',
+            startedAt: Date.now(),
+            madeProgress: false,
+            retried: false,
+          };
+        } else if (
+          interruptDeliveriesInFlight === 0 &&
+          interruptAbortedPreSteerTurn &&
+          outcome.landed === 'rejected' &&
+          !turnAbortController.signal.aborted
+        ) {
+          interruptAbortedPreSteerTurn = false;
+          terminalStatus ??= 'failed';
+          terminalError ??= 'interrupt steer delivery rejected after abort';
+          resolveDone();
+        }
+      },
     };
+    const activeOpening = this.openingTurns.get(managed.threadId);
+    if (activeOpening !== undefined) {
+      this.openingTurns.delete(managed.threadId);
+      activeOpening.resolveDone();
+    }
     const ownerMessageIds = input.ownerMessageIds ?? [];
     managed.turnPromptRef.current = input.prompt;
     managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
@@ -1574,9 +1719,51 @@ export class OarCoordinatorSupervisor {
     }
 
     try {
+      const coldOpenSteerNotes: string[] = [];
+      if (input.messageId !== undefined) {
+        const coldSteers = this.deps.db
+          .select()
+          .from(coordinatorInput)
+          .where(
+            and(
+              eq(coordinatorInput.threadId, managed.threadId),
+              eq(coordinatorInput.stepId, input.messageId),
+              eq(coordinatorInput.kind, 'steer'),
+              eq(coordinatorInput.state, 'pending'),
+            ),
+          )
+          .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+          .all();
+        if (coldSteers.length > 0) {
+          const mergedOwners = new Set(managed.turnOwnerMessageIdsRef.current);
+          let hasNewOwners = false;
+          for (const steerRow of coldSteers) {
+            try {
+              consumeCoordinatorInput(this.deps.db, inputRequestId(steerRow));
+            } catch (error) {
+              if (error instanceof HttpError && error.status === 409) continue;
+              throw error;
+            }
+            coldOpenSteerNotes.push(steerRow.content);
+            for (const oid of steerRow.ownerMessageIds ?? []) {
+              mergedOwners.add(oid);
+              hasNewOwners = true;
+            }
+          }
+          if (hasNewOwners) {
+            managed.turnOwnerMessageIdsRef.current = [...mergedOwners];
+            managed.inFlight?.unsuppressStream?.();
+            this.deps.hub?.publish(managed.teamId, () => ({ type: 'chief.updated' }));
+          }
+        }
+      }
+      const combinedPromptText =
+        coldOpenSteerNotes.length > 0
+          ? `${promptText}\n\n${coldOpenSteerNotes.join('\n\n')}`
+          : promptText;
       const isHandoff = managed.pendingHandoff;
       managed.pendingHandoff = false;
-      const initial = this.composeTurnPrompt(managed, promptText, {
+      const initial = this.composeTurnPrompt(managed, combinedPromptText, {
         isHandoff,
         includeMemoryTail: true,
       });
@@ -1593,6 +1780,14 @@ export class OarCoordinatorSupervisor {
         }
         publishActivity('awaiting_model');
         const outcome = await managed.live.prompt(nextPrompt);
+        if (outcome.kind !== 'rejected' && input.messageId !== undefined) {
+          const stepIdForSteer = input.messageId;
+          queueMicrotask(() => {
+            if (this.hasActiveTurn(managed.threadId)) {
+              void this.deliverPendingSteers(managed.threadId, stepIdForSteer).catch(() => {});
+            }
+          });
+        }
         if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
           markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, this.deps.db);
         }
@@ -1617,6 +1812,32 @@ export class OarCoordinatorSupervisor {
         }
         await done;
         await managed.live.waitForIdle();
+        while (retrySpuriousInterruptAbortPrompt !== null && !turnAbortController.signal.aborted) {
+          const resendPrompt = retrySpuriousInterruptAbortPrompt;
+          retrySpuriousInterruptAbortPrompt = null;
+          const retryDelayMs = this.deps.spuriousInterruptAbortRetryDelayMs ?? 150;
+          if (retryDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+          }
+          if (turnAbortController.signal.aborted) break;
+          terminalStatus = undefined;
+          terminalError = undefined;
+          done = new Promise<void>((resolve) => {
+            resolveDone = resolve;
+          });
+          if (interruptReplacementRef.current !== null) {
+            interruptReplacementRef.current.startedAt = Date.now();
+          }
+          publishActivity('awaiting_model');
+          const resendOutcome = await managed.live.prompt(resendPrompt);
+          if (resendOutcome.kind === 'rejected') {
+            terminalStatus = 'failed';
+            terminalError = `${resendOutcome.code}: ${resendOutcome.reason}`;
+            resolveDone();
+          }
+          await done;
+          await managed.live.waitForIdle();
+        }
 
         if (
           attempt === 0 &&
@@ -1648,7 +1869,7 @@ export class OarCoordinatorSupervisor {
             await this.reopenFreshSession(managed);
             resetTurn();
             quotaFailure = undefined;
-            nextPrompt = this.composeTurnPrompt(managed, promptText, {
+            nextPrompt = this.composeTurnPrompt(managed, combinedPromptText, {
               isHandoff: true,
               includeMemoryTail: false,
             }).text;
@@ -1666,7 +1887,7 @@ export class OarCoordinatorSupervisor {
           const route = await this.compactAfterOverflow(managed);
           resetTurn();
           if (route === 'handoff') {
-            nextPrompt = this.composeTurnPrompt(managed, promptText, {
+            nextPrompt = this.composeTurnPrompt(managed, combinedPromptText, {
               isHandoff: true,
               includeMemoryTail: false,
             }).text;
@@ -1703,7 +1924,7 @@ export class OarCoordinatorSupervisor {
           }
           await this.reopenFreshSession(managed);
           resetTurn();
-          nextPrompt = this.composeTurnPrompt(managed, promptText, {
+          nextPrompt = this.composeTurnPrompt(managed, combinedPromptText, {
             isHandoff: true,
             includeMemoryTail: false,
           }).text;
@@ -2332,6 +2553,36 @@ export class OarCoordinatorSupervisor {
   async stopTurn(threadId: string, _messageId?: string): Promise<{ delegated: boolean }> {
     const managed = this.threads.get(threadId);
     if (!managed || managed.inFlight === null) {
+      const opening = this.openingTurns.get(threadId);
+      if (opening !== undefined) {
+        opening.aborted = true;
+        opening.reason = 'Stopped by owner';
+        await opening.done;
+        promoteOrphanedPendingSteers(this.deps.db, threadId);
+        const hasPendingDbInput =
+          this.deps.db
+            .select({ id: coordinatorInput.id })
+            .from(coordinatorInput)
+            .where(
+              and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')),
+            )
+            .limit(1)
+            .get() !== undefined;
+        if (hasPendingDbInput) {
+          wakeCoordinator(threadId);
+        } else if (!this.hasActiveTurn(threadId)) {
+          settleChiefActiveRun(this.deps.db, threadId);
+          const teamId = this.deps.db
+            .select({ teamId: chiefThread.teamId })
+            .from(chiefThread)
+            .where(eq(chiefThread.id, threadId))
+            .get()?.teamId;
+          if (teamId !== undefined) {
+            this.deps.hub?.publish(teamId, () => ({ type: 'chief.updated' }));
+          }
+        }
+        return { delegated: true };
+      }
       throw new HttpError(409, 'no chief turn in flight (Coordinator 当前没有在回复)');
     }
     const queued = managed.queue.splice(0);
@@ -2402,13 +2653,25 @@ export class OarCoordinatorSupervisor {
           .where(eq(coordinatorInput.id, row.id))
           .get();
         if (current?.state !== 'pending') continue;
-        const result = await managed.live.deliver(
-          row.content,
-          buildInterruptDeliverOptions({
-            inputId: runtimeInputIdForClientMessage(row.id),
-          }),
-        );
-        if (result.landed === 'rejected') continue;
+        managed.inFlight?.beginInterruptDelivery?.();
+        let landed: 'prompted' | 'queued' | 'steered' | 'rejected' = 'rejected';
+        let deliveredRejected = false;
+        try {
+          const result = await managed.live.deliver(
+            row.content,
+            buildInterruptDeliverOptions({
+              inputId: runtimeInputIdForClientMessage(row.id),
+            }),
+          );
+          landed = result.landed;
+          deliveredRejected = result.landed === 'rejected';
+        } finally {
+          managed.inFlight?.endInterruptDelivery?.({
+            landed,
+            promptText: row.content,
+          });
+        }
+        if (deliveredRejected) continue;
         try {
           consumeCoordinatorInput(this.deps.db, inputRequestId(row));
         } catch (error) {

@@ -73,6 +73,7 @@ import {
   visibleChiefMessageText,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
+import { resolveChiefTurnStartedAt } from '../chief/turn-started-at.js';
 import { modelNameFor } from '../components/model-name.js';
 import {
   type ChiefContent,
@@ -1620,8 +1621,7 @@ export function mapChief(
     if ((opts.liveThinking ?? '').trim() !== '') {
       chiefStream.push({ kind: 'thinking', text: opts.liveThinking ?? '' });
     }
-    const lastUser = collected?.items.findLastIndex((item) => item.kind === 'user') ?? -1;
-    const turnStartedAt = lastUser >= 0 ? collected?.itemsAt[lastUser] : undefined;
+    const turnStartedAt = resolveChiefTurnStartedAt(active?.activeRun, collected);
     const turnQueue = active?.turnQueue ?? null;
     if (turnQueue != null) {
       const queued = connectingLine(turnQueue);

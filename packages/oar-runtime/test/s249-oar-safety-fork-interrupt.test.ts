@@ -394,4 +394,107 @@ describe('s249: OAR 0.154.0 safety, fork, diagnostics, interrupt & host-question
       answers: { env: { selected: ['staging'] } },
     });
   });
+
+  test('(g) runOarWorkerSession shields transitional turn_ended(aborted) emitted during interrupt delivery', async () => {
+    const observers = new Set<(record: RawEvent) => void>();
+    const emit = (record: RawEvent) => {
+      for (const observer of observers) observer(record);
+    };
+    let nextSeq = 0;
+    const seq = () => ++nextSeq;
+    let promptStarted = false;
+
+    const session = makeFakeSession({
+      id: 'native-int-shield',
+      rawEvents(observer) {
+        observers.add(observer);
+        return () => observers.delete(observer);
+      },
+      async prompt() {
+        promptStarted = true;
+        return { kind: 'accepted' };
+      },
+      async deliver(text) {
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId: 'native-int-shield',
+          agentPath: [],
+          body: {
+            type: 'turn_ended',
+            native: {},
+            events: [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }],
+          },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        setTimeout(() => {
+          emit({
+            kind: 'frame',
+            seq: seq(),
+            receivedAt: Date.now(),
+            sessionId: 'native-int-shield',
+            agentPath: [],
+            body: {
+              type: 'turn_ended',
+              native: {},
+              events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+            },
+          });
+        }, 10);
+        return {
+          landed: 'prompted',
+          inputId: `id-${text.length}`,
+          result: { kind: 'accepted' },
+        };
+      },
+    });
+
+    let sent = false;
+    let releaseInput!: () => void;
+    const waitInput = new Promise<void>((resolve) => {
+      releaseInput = resolve;
+    });
+    const result = await runOarWorkerSession(
+      {
+        sessionId: 'sess-worker-int-shield',
+        runEpoch: 1,
+        cwd: '/tmp/s249-int-shield',
+        prompt: 'initial work',
+      },
+      {
+        createClient: () => ({
+          probeInstallation: async () => AVAILABLE_INSTALLATION,
+          openSession: async () => session,
+        }),
+        append: async (input) => ({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          accepted: input.records.length,
+          duplicates: 0,
+          lastGlobalSeq: input.records.length,
+        }),
+        reportStatus: async () => {},
+        inputs: {
+          async next() {
+            if (!promptStarted) {
+              await waitInput;
+            }
+            if (sent) return null;
+            sent = true;
+            return {
+              text: 'interrupt steer instruction',
+              clientMessageId: 'msg-worker-int-1',
+              interrupt: true,
+              maxWaitMs: 500,
+            };
+          },
+        },
+        ...(setTimeout(() => releaseInput(), 10) ? {} : {}),
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    expect(result.error).toBeUndefined();
+  });
 });

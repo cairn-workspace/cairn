@@ -13,7 +13,7 @@ export interface QueuedMessage {
 }
 
 const TAB_CLS =
-  'relative z-0 mx-3 -mb-3 flex flex-col rounded-t-(--radius-card) bg-(--card) pt-1 pb-3 inset-ring-1 inset-ring-border dark:bg-(--popover)';
+  'mb-2 flex flex-col overflow-hidden rounded-(--radius-card) bg-(--card) py-1 shadow-(--e1) dark:bg-(--popover)';
 const ROW_CLS = 'flex min-h-9 items-center gap-2 pr-2 pl-3 text-ui pointer-coarse:min-h-11';
 const ICON_ACTION_CLS =
   'size-7 flex-none cursor-pointer text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:size-11';

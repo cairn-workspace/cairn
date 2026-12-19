@@ -562,6 +562,15 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await expect(home.getByTestId('chief-queue')).not.toContainText('这一轮后发出');
     await expect(rows.last().getByTestId('chief-queued-steer')).toHaveCount(0);
     const input = home.getByTestId('chief-composer-input');
+    await input.click();
+    const queueBox = await home.getByTestId('chief-queue').boundingBox();
+    const composerBox = await home.locator('[data-slot="composer-glass"]').boundingBox();
+    expect(queueBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    if (queueBox !== null && composerBox !== null) {
+      expect(queueBox.y + queueBox.height).toBeLessThanOrEqual(composerBox.y - 4);
+    }
+    await evidenceShot(page, 'queued-focused-desktop.png');
     await input.fill('还在写的草稿');
     await rows.last().getByRole('button', { name: '删除' }).click();
     await expect.poll(() => calls).toContain('DELETE /messages/m4');
