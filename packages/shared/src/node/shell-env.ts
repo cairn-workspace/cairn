@@ -260,6 +260,17 @@ import { isReservedSecretEnvName } from '../records/secret.js';
 
 const PRESERVED_WORKER_ENV_NAMES = new Set(['OAR_SUBAGENT_DEPTH', 'SSH_AUTH_SOCK']);
 
+const RUNNER_OWNED_WORKER_ENV_NAMES: ReadonlySet<string> = new Set([
+  'CAIRN_GIT_CRED_PROTOCOL',
+  'CAIRN_GIT_CRED_HOST',
+  'CAIRN_GIT_CRED_USERNAME',
+  'CAIRN_GIT_CRED_FILE',
+  'CAIRN_TASK_TITLE',
+  'CAIRN_HELPER_DEPTH',
+  'CAIRN_PARENT_SESSION_ID',
+  'CAIRN_SHARED_READONLY_HELPER',
+]);
+
 const STRIPPED_WORKER_ENV_NAMES = new Set([
   'CLAUDECODE',
   'CLAUDE_CONFIG_DIR',
@@ -311,7 +322,12 @@ export function sanitizeWorkerEnvironment(
   }
   if (extraEnv !== undefined) {
     for (const [key, value] of Object.entries(extraEnv)) {
-      if (value === undefined || isReservedSecretEnvName(key)) continue;
+      if (
+        value === undefined ||
+        (isReservedSecretEnvName(key) && !RUNNER_OWNED_WORKER_ENV_NAMES.has(key))
+      ) {
+        continue;
+      }
       overlay[key] = value;
     }
   }

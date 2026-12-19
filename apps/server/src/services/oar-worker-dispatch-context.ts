@@ -33,7 +33,9 @@ export interface OarWorkerDispatchContext {
   oarHandoffSummarize?: OarHandoffSummarize | undefined;
 }
 
-export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore {
+export function oarStreamStoreOf(
+  ctx: Pick<OarWorkerDispatchContext, 'db' | 'homeDir' | 'oarStreamStore'>,
+): OarStreamStore {
   ctx.oarStreamStore ??= new OarStreamStore({
     db: ctx.db,
     streamsDir: join(ctx.homeDir, 'streams'),
@@ -41,8 +43,26 @@ export function oarStreamStoreOf(ctx: OarWorkerDispatchContext): OarStreamStore 
   return ctx.oarStreamStore;
 }
 
+export type QuotaWaitDispatchContext = Pick<
+  OarWorkerDispatchContext,
+  | 'db'
+  | 'homeDir'
+  | 'dataDir'
+  | 'oarStreamStore'
+  | 'secretBox'
+  | 'team'
+  | 'user'
+  | 'githubAppIdentity'
+  | 'hub'
+  | 'convHub'
+  | 'logger'
+  | 'oarHandoffSummarize'
+> & {
+  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+};
+
 export function oarHandoffDepsOf(
-  ctx: OarWorkerDispatchContext & { hub: TeamStreamHub; user: UserRecord },
+  ctx: QuotaWaitDispatchContext & { hub: TeamStreamHub; user: UserRecord },
 ): OarSessionHandoffDeps {
   return {
     db: ctx.db,
@@ -59,21 +79,15 @@ export function oarHandoffDepsOf(
   };
 }
 
-export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDispatchDeps {
+export function quotaWaitDispatchPorts(
+  ctx: QuotaWaitDispatchContext,
+): Pick<
+  OarWorkerDispatchDeps,
+  'readTodo' | 'releaseQuotaWait' | 'handOffToRunner' | 'applyQuotaWait'
+> {
   const { hub, user } = ctx;
   return {
-    db: ctx.db,
-    machineHub: ctx.machineHub,
-    testMergeHub: ctx.machineHub,
-    store: oarStreamStoreOf(ctx),
-    teamId: ctx.team.id,
-    secretBox: ctx.secretBox,
-    githubAppIdentity: ctx.githubAppIdentity,
     readTodo: (todoId: string) => getTodo({ db: ctx.db, homeDir: ctx.homeDir }, todoId),
-    ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
-    ...(hub !== undefined ? { hub } : {}),
-    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
     ...(hub !== undefined && user !== undefined
       ? {
           releaseQuotaWait: (sessionId: string) =>
@@ -101,5 +115,22 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
           },
         }
       : {}),
+  };
+}
+
+export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDispatchDeps {
+  return {
+    db: ctx.db,
+    machineHub: ctx.machineHub,
+    testMergeHub: ctx.machineHub,
+    store: oarStreamStoreOf(ctx),
+    teamId: ctx.team.id,
+    secretBox: ctx.secretBox,
+    githubAppIdentity: ctx.githubAppIdentity,
+    ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
+    ...(ctx.hub !== undefined ? { hub: ctx.hub } : {}),
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+    ...quotaWaitDispatchPorts(ctx),
   };
 }

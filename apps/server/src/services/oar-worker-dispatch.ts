@@ -1872,11 +1872,29 @@ export function providerQuotaCooldownUntil(
   return until > now ? until : null;
 }
 
+function runnerAccountScopedForTeamCooldown(
+  db: Db,
+  teamId: string,
+  runtime: HarnessRuntime | undefined,
+): boolean {
+  if (runtime === undefined) return false;
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  if (vendor === null) return false;
+  if (vendor !== 'claude') return true;
+  return db
+    .select({ capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+    .all()
+    .some((row) => row.capabilities?.accounts?.claude !== undefined);
+}
+
 export function teamWideProviderQuotaCooldownUntil(
   db: Db,
   teamId: string,
   providerKey: string,
   now = nowMs(),
+  runtime?: HarnessRuntime,
 ): number | null {
   const row = db
     .select()
@@ -1890,6 +1908,12 @@ export function teamWideProviderQuotaCooldownUntil(
     .get();
   if (row === undefined || row.state !== 'usage_limit') return null;
   if (row.detail?.machineId != null) return null;
+  if (
+    row.detail?.failure !== 'billing' &&
+    runnerAccountScopedForTeamCooldown(db, teamId, runtime)
+  ) {
+    return null;
+  }
   const until =
     typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
       ? row.resetAt
@@ -1916,7 +1940,13 @@ async function selectWorkerDispatchRoute(
   const attempt = async (route: WorkerRouteCandidate): Promise<DispatchTarget> => {
     if (input.explicitAccountId === undefined) {
       const providerKey = providerKeyOf(route.runtime, route.model);
-      const cooldownUntil = teamWideProviderQuotaCooldownUntil(deps.db, deps.teamId, providerKey);
+      const cooldownUntil = teamWideProviderQuotaCooldownUntil(
+        deps.db,
+        deps.teamId,
+        providerKey,
+        nowMs(),
+        route.runtime,
+      );
       if (cooldownUntil !== null) {
         return {
           runner: null,
@@ -2919,7 +2949,7 @@ export async function resumeQuotaParkedWorker(
     promptOrigin: InputOrigin;
     clientMessageId: string;
     now?: number | undefined;
-    alternateRunnerOnly?: boolean | undefined;
+    liveProbedOnly?: boolean | undefined;
   },
 ): Promise<QuotaParkedResumeResult> {
   const row = sessionRow(deps.db, input.sessionId);
@@ -2940,7 +2970,12 @@ export async function resumeQuotaParkedWorker(
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
-    .select({ projectId: todo.projectId, routeOverride: todo.routeOverride })
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      projectId: todo.projectId,
+      routeOverride: todo.routeOverride,
+    })
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
@@ -2960,6 +2995,9 @@ export async function resumeQuotaParkedWorker(
   );
   const placesWorkspace = (runner: FullMachineRow) =>
     sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
+  const effectiveVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
+  const hasLiveProbedQuota = (runner: FullMachineRow) =>
+    effectiveVendor !== null && runner.capabilities?.accounts?.[effectiveVendor] !== undefined;
   let targetRunner: FullMachineRow | null = null;
   let sawRateLimited = false;
   let earliestLimitedUntil: number | null = null;
@@ -2988,27 +3026,43 @@ export async function resumeQuotaParkedWorker(
       targetRunner = null;
     }
   };
-  if (input.alternateRunnerOnly === true) {
+  if (input.liveProbedOnly === true) {
     if (pinnedMachineId !== null && pinnedMachineId === row.machineId) {
-      return { kind: 'not_resumable' };
-    }
-    try {
-      const alternate = tryWorkerDispatchRunner(deps, undefined, {
-        runtime: effectiveRuntime,
-        model: effectiveModel,
-        requiredCapabilities,
-        placesWorkspace: (runner) => runner.id !== row.machineId && placesWorkspace(runner),
-        now,
-      });
-      if (alternate.kind === 'selected') {
-        targetRunner = alternate.runner;
-        anyRunnerConnected = true;
-      } else if (alternate.kind === 'rate_limited') {
-        anyRunnerConnected = true;
-        recordLimited(alternate.limitedUntil);
+      const pinnedRow = deps.db
+        .select()
+        .from(machine)
+        .where(
+          and(
+            eq(machine.id, pinnedMachineId),
+            eq(machine.teamId, deps.teamId),
+            isNull(machine.retiredAt),
+          ),
+        )
+        .get();
+      if (pinnedRow === undefined || !hasLiveProbedQuota(pinnedRow)) {
+        return { kind: 'not_resumable' };
       }
-    } catch {
-      targetRunner = null;
+      tryPreferredRunner(pinnedMachineId);
+    } else {
+      try {
+        const probeCandidate = tryWorkerDispatchRunner(deps, undefined, {
+          runtime: effectiveRuntime,
+          model: effectiveModel,
+          requiredCapabilities,
+          placesWorkspace: (runner) =>
+            (runner.id !== row.machineId || hasLiveProbedQuota(runner)) && placesWorkspace(runner),
+          now,
+        });
+        if (probeCandidate.kind === 'selected') {
+          targetRunner = probeCandidate.runner;
+          anyRunnerConnected = true;
+        } else if (probeCandidate.kind === 'rate_limited') {
+          anyRunnerConnected = true;
+          recordLimited(probeCandidate.limitedUntil);
+        }
+      } catch {
+        targetRunner = null;
+      }
     }
   } else {
     let skippedCurrentForAutoDispatch = false;
@@ -3097,6 +3151,13 @@ export async function resumeQuotaParkedWorker(
         .set({ status: 'opening', runEpoch, closedAt: null, updatedAt: nowMs() })
         .where(eq(session.id, row.id))
         .run();
+      if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
+        deps.db
+          .update(todo)
+          .set({ phase: 'building', phaseAt: nowMs(), v: sql`${todo.v} + 1` })
+          .where(eq(todo.id, linkedTodo.id))
+          .run();
+      }
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,
@@ -3127,6 +3188,14 @@ export async function resumeQuotaParkedWorker(
   });
   committed.eventPlan.recordMetadata();
   preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
+  if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
+    const refreshed = deps.readTodo?.(linkedTodo.id) ?? null;
+    if (refreshed !== null && deps.hub) {
+      try {
+        deps.hub.publishTodoDoc(refreshed.teamId, refreshed);
+      } catch {}
+    }
+  }
   deps.machineHub.sendToMachine(targetRunner.id, committed.eventPlan.event);
   return { kind: 'resumed', runEpoch };
 }

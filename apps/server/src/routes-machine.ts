@@ -99,6 +99,7 @@ import {
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
+import { reconcileTeamLiveRunnerQuotaStates, sweepQuotaWaitSteps } from './services/quota-wait.js';
 import { acceptRunnerAccountChange } from './services/runner-account-changes.js';
 import { publishLinkedTodo } from './services/runner-offline.js';
 import { readRunnerPackages } from './services/runner-packages.js';
@@ -426,7 +427,21 @@ export function createMachineRoutes(ctx: AppContext) {
               online: true,
             }));
           }
-          if (admission !== 'ignore') reconcileAccountSyncsForRunner(ctx, row.id);
+          if (admission !== 'ignore') {
+            reconcileAccountSyncsForRunner(ctx, row.id);
+            if (reconcileTeamLiveRunnerQuotaStates(ctx.db, row.teamId)) {
+              void sweepQuotaWaitSteps({
+                db: ctx.db,
+                hub: ctx.hub,
+                convHub: ctx.convHub,
+                machineHub: ctx.machineHub,
+                user: ctx.user,
+                vapidKeys: ctx.vapidKeys,
+                store: oarStreamStoreOf(ctx),
+                oarWorkers: () => oarWorkerDispatchOf(ctx),
+              }).catch(() => {});
+            }
+          }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =

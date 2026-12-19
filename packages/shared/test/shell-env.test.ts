@@ -225,6 +225,51 @@ describe('sanitizeWorkerEnvironment', () => {
     expect(overlay.SAFE_USER_VAR).toBe('ok');
   });
 
+  test('passes runner-owned worker CAIRN_* keys in extraEnv while still blocking host CAIRN_* and plaintext password/auth overrides', () => {
+    const hostEnv: Record<string, string> = {
+      PATH: '/usr/local/bin:/usr/bin',
+      HOME: '/home/worker',
+      CAIRN_HOME: '/home/host/.cairn-runner',
+      CAIRN_AUTH_TOKEN: 'host-secret-token',
+      CAIRN_GIT_CRED_FILE: '/host/stale/token-file',
+    };
+
+    const overlay = sanitizeWorkerEnvironment(hostEnv, {
+      CAIRN_AUTH_TOKEN: 'forged-token',
+      CAIRN_HOME: '/forged/home',
+      CAIRN_GIT_CRED_PASSWORD: 'plaintext-password-rejected',
+      CAIRN_GIT_CRED_PROTOCOL: 'https',
+      CAIRN_GIT_CRED_HOST: 'github.com',
+      CAIRN_GIT_CRED_USERNAME: 'x-access-token',
+      CAIRN_GIT_CRED_FILE: '/tmp/cairn-session/git-token',
+      CAIRN_TASK_TITLE: 'Ship directory reorg',
+      CAIRN_HELPER_DEPTH: '1',
+      CAIRN_PARENT_SESSION_ID: 'sess-parent-1',
+      CAIRN_SHARED_READONLY_HELPER: '1',
+      HOME: '/evil',
+      PATH: '/evil/bin',
+    });
+
+    expect(overlay.CAIRN_AUTH_TOKEN).toBeNull();
+    expect(overlay.CAIRN_HOME).toBeNull();
+    expect('CAIRN_GIT_CRED_PASSWORD' in overlay).toBe(false);
+    expect(overlay.HOME).toBeUndefined();
+    expect(overlay.PATH).toBeUndefined();
+
+    const childEnv = applyOarOverlay(hostEnv, overlay);
+    expect(childEnv.CAIRN_AUTH_TOKEN).toBeUndefined();
+    expect(childEnv.CAIRN_HOME).toBeUndefined();
+    expect(childEnv.CAIRN_GIT_CRED_PASSWORD).toBeUndefined();
+    expect(childEnv.CAIRN_GIT_CRED_PROTOCOL).toBe('https');
+    expect(childEnv.CAIRN_GIT_CRED_HOST).toBe('github.com');
+    expect(childEnv.CAIRN_GIT_CRED_USERNAME).toBe('x-access-token');
+    expect(childEnv.CAIRN_GIT_CRED_FILE).toBe('/tmp/cairn-session/git-token');
+    expect(childEnv.CAIRN_TASK_TITLE).toBe('Ship directory reorg');
+    expect(childEnv.CAIRN_HELPER_DEPTH).toBe('1');
+    expect(childEnv.CAIRN_PARENT_SESSION_ID).toBe('sess-parent-1');
+    expect(childEnv.CAIRN_SHARED_READONLY_HELPER).toBe('1');
+  });
+
   test('strips runner launch-directory, git, and harness env vars so a worker shell starts cleanly in its worktree', () => {
     const foreignCheckout = '/tmp/foreign-checkout/integration';
     const hostEnv: Record<string, string> = {

@@ -9,7 +9,7 @@ import {
   type TaskShipConflictReason,
   taskShipSchema,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { oarSessionFollowup, project, session, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -328,14 +328,28 @@ export async function startOarSessionShip(
     (latest, entry) => Math.max(latest, entry.ship.at + 1),
     nowMs(),
   );
-  deps.db
-    .update(session)
-    .set({
-      ship: taskShipSchema.parse({ state: 'queued', target: targetBranch, at }),
-      updatedAt: at,
-    })
-    .where(eq(session.id, sessionId))
-    .run();
+  deps.db.transaction(() => {
+    deps.db
+      .update(session)
+      .set({
+        ship: taskShipSchema.parse({ state: 'queued', target: targetBranch, at }),
+        updatedAt: at,
+      })
+      .where(eq(session.id, sessionId))
+      .run();
+    const linked = deps.db
+      .select({ id: todo.id, phase: todo.phase })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (linked?.phase === 'needs_input') {
+      deps.db
+        .update(todo)
+        .set({ phase: 'waiting_merge', phaseAt: at, v: sql`${todo.v} + 1` })
+        .where(eq(todo.id, linked.id))
+        .run();
+    }
+  });
   deps.store.writeSessionMetadata(sessionId, {
     ...(deps.store.readSessionMetadata(sessionId) ?? {}),
     pendingShip: { ...shipSpec, startedAt: at },
@@ -396,6 +410,19 @@ function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void
   );
   const started = new Set<string>();
   for (const entry of waiting) {
+    const linked = deps.db
+      .select({ id: todo.id, phase: todo.phase })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, entry.sessionId), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (linked?.phase === 'needs_input') {
+      deps.db
+        .update(todo)
+        .set({ phase: 'waiting_merge', phaseAt: nowMs(), v: sql`${todo.v} + 1` })
+        .where(eq(todo.id, linked.id))
+        .run();
+      publishLinkedTodoForSession(deps.db, deps.hub, entry.sessionId);
+    }
     if (!connected(entry)) continue;
     if (holding.has(entry.target) || started.has(entry.target)) continue;
     if (startQueueTurn(deps, entry.sessionId)) started.add(entry.target);

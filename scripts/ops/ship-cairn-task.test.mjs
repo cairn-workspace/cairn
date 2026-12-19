@@ -259,6 +259,58 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
+  it('preserves stderr tail alongside verbose stdout in failed ship outcome', () => {
+    const rootDir = makeTempDir('cairn-ship-outcome-stderr-');
+    try {
+      const { bareDir } = createBareOriginWithMain(rootDir);
+      const cloneDir = path.join(rootDir, 'clone');
+      git(rootDir, ['clone', bareDir, cloneDir]);
+      initGitIdentity(cloneDir);
+      git(cloneDir, ['checkout', '-b', 'lane/outcome-stderr']);
+      fs.writeFileSync(path.join(cloneDir, 'f.txt'), 'f\n', 'utf8');
+      git(cloneDir, ['add', 'f.txt']);
+      git(cloneDir, ['commit', '-m', 'feat: f']);
+
+      const stubs = createStubScripts(rootDir);
+      fs.writeFileSync(
+        stubs.preflightScript,
+        [
+          "process.stdout.write('table ok\\n'.repeat(2500));",
+          "process.stderr.write('fatal: git push authentication failed\\n');",
+          'process.exit(128);',
+        ].join('\n'),
+        'utf8',
+      );
+      const res = spawnSync(
+        process.execPath,
+        [SHIP_SCRIPT, '--slice', 'outcome-stderr', '--worktree', cloneDir],
+        {
+          cwd: cloneDir,
+          env: {
+            ...process.env,
+            XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
+            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
+            CAIRN_E2E_SCRIPT: stubs.e2eScript,
+            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
+            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
+          },
+          encoding: 'utf8',
+        },
+      );
+      assert.notEqual(res.status, 0);
+      const gitDir = git(cloneDir, ['rev-parse', '--absolute-git-dir']);
+      const outcome = JSON.parse(
+        fs.readFileSync(path.join(gitDir, 'cairn-ship-outcome.json'), 'utf8'),
+      );
+      assert.equal(outcome.exitCode, res.status);
+      assert.match(outcome.tail, /fatal: git push authentication failed/);
+      assert.match(outcome.tail, /table ok/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
   for (const { label, author, subject, reason } of [
     {
       label: 'a machine-local author',

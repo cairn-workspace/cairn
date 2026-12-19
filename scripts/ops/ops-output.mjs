@@ -26,14 +26,27 @@ export function formatFailureOutput({
   const cleanErr = stripAnsi(stderr).trim();
   const cleanOut = stripAnsi(stdout).trim();
   const parts = [];
-  if (cleanErr) parts.push(cleanErr);
   if (cleanOut) parts.push(cleanOut);
+  if (cleanErr) parts.push(cleanErr);
   const combined = parts.join('\n').trim();
   if (!combined) return '';
   if (combined.length <= maxChars) return combined;
 
-  const tail = combined.slice(combined.length - maxChars);
-  const omitted = combined.length - maxChars;
+  let tail;
+  if (!cleanOut) {
+    tail = cleanErr.slice(cleanErr.length - maxChars);
+  } else if (!cleanErr) {
+    tail = cleanOut.slice(cleanOut.length - maxChars);
+  } else {
+    const first = cleanOut.length >= cleanErr.length ? cleanOut : cleanErr;
+    const second = cleanOut.length >= cleanErr.length ? cleanErr : cleanOut;
+    const avail = Math.max(2, maxChars - 1);
+    const half = Math.floor(avail / 2);
+    const secondLen = Math.min(second.length, half);
+    const firstLen = Math.min(first.length, avail - secondLen);
+    tail = `${first.slice(first.length - firstLen)}\n${second.slice(second.length - secondLen)}`;
+  }
+  const omitted = combined.length - tail.length;
   const allUrls = extractGithubRunUrls(combined);
   const missingUrls = allUrls.filter((url) => !tail.includes(url));
   const headerLines = [`[...truncated ${omitted} leading chars; showing tail...]`];

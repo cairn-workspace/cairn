@@ -115,6 +115,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from './oar-worker-dispatch.js';
+import { quotaWaitDispatchPorts } from './oar-worker-dispatch-context.js';
 import { ensureResearchProject } from './projects.js';
 import type { VapidKeys } from './push.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
@@ -1323,6 +1324,7 @@ function normalizeTodoRefs(args: Readonly<Record<string, unknown>>, toolName: st
  * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
 export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  const effectiveUser = deps.user ?? (deps.db.select().from(user).get() as UserRecord | undefined);
   const dispatchDeps: OarWorkerDispatchDeps = {
     db: deps.db,
     machineHub: deps.machineHub,
@@ -1332,7 +1334,22 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     githubAppIdentity: deps.githubAppIdentity,
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+    ...quotaWaitDispatchPorts({
+      db: deps.db,
+      homeDir: deps.dataDir ?? '.',
+      dataDir: deps.dataDir,
+      oarStreamStore: deps.store,
+      machineHub: deps.machineHub,
+      secretBox: deps.secretBox,
+      team: { id: deps.teamId },
+      user: effectiveUser,
+      githubAppIdentity: deps.githubAppIdentity,
+      hub: deps.hub,
+      convHub: deps.convHub,
+      logger: deps.logger,
+    }),
   };
 
   const machineNameOf = (id: string | null | undefined): string | null => {

@@ -1,8 +1,10 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { oarWorkerSessionOptions } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { baseBranchGuardEnv, installBaseBranchGuardHooks } from '../src/base-branch-guard.js';
 import { commitEnv, runGitOk } from '../src/git.js';
@@ -13,6 +15,7 @@ import { WorkspaceManager } from '../src/workspace.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
+const execFileAsync = promisify(execFile);
 const cleanups: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
@@ -286,6 +289,63 @@ describe('execution-plane OAR session git credential invariants and transport', 
     expect(filled).toContain('username=x-access-token');
     expect(filled).toContain('password=token-refreshed-secret');
     expect(filled).not.toContain('password=poison');
+
+    const prevToken = process.env.CAIRN_TOKEN;
+    const prevHome = process.env.CAIRN_HOME;
+    process.env.CAIRN_TOKEN = 'daemon-secret';
+    process.env.CAIRN_HOME = home;
+    try {
+      const runnerGuardEnv = baseBranchGuardEnv({
+        home,
+        sessionId: 'sess-git-cred-1',
+        parentEnv: process.env,
+      });
+      const runnerGitEnv = opened.env({ ...process.env, ...runnerGuardEnv });
+      const workerSessionOpts = oarWorkerSessionOptions(
+        {
+          cwd: prepared.cwd,
+          runtime: 'claude',
+          env: {
+            ...commitEnv({ name: 'Worker', email: 'worker@cairn.local' }),
+            ...runnerGuardEnv,
+            ...runnerGitEnv,
+            CAIRN_TASK_TITLE: 'Ship workflow fix',
+          },
+        },
+        undefined,
+      );
+      const sanitizedChildEnv: Record<string, string | undefined> = { ...process.env };
+      for (const [key, value] of Object.entries(workerSessionOpts.env ?? {})) {
+        if (value === null) delete sanitizedChildEnv[key];
+        else sanitizedChildEnv[key] = value;
+      }
+      expect(sanitizedChildEnv.CAIRN_TOKEN).toBeUndefined();
+      expect(sanitizedChildEnv.CAIRN_HOME).toBeUndefined();
+      expect(sanitizedChildEnv.CAIRN_TASK_TITLE).toBe('Ship workflow fix');
+      expect(sanitizedChildEnv.CAIRN_GIT_CRED_FILE).toBeDefined();
+
+      writeFileSync(join(prepared.cwd, '.github', 'workflows', 'release.yml'), 'name: release\n');
+      await execFileAsync('git', ['add', '-A'], { cwd: prepared.cwd, env: sanitizedChildEnv });
+      await execFileAsync('git', ['commit', '-m', 'ci: add release workflow'], {
+        cwd: prepared.cwd,
+        env: sanitizedChildEnv,
+      });
+      await execFileAsync('git', ['push', 'origin', `HEAD:refs/heads/${prepared.branch}`], {
+        cwd: prepared.cwd,
+        env: sanitizedChildEnv,
+      });
+      const updatedFiles = execFileSync(
+        'git',
+        ['ls-tree', '-r', '--name-only', `refs/heads/${prepared.branch}`],
+        { cwd: bareOrigin, encoding: 'utf8' },
+      );
+      expect(updatedFiles).toContain('.github/workflows/release.yml');
+    } finally {
+      if (prevToken === undefined) delete process.env.CAIRN_TOKEN;
+      else process.env.CAIRN_TOKEN = prevToken;
+      if (prevHome === undefined) delete process.env.CAIRN_HOME;
+      else process.env.CAIRN_HOME = prevHome;
+    }
 
     const ghCred = new OarSessionGitCredential(
       join(root, 'gh-session-dir'),

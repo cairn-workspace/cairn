@@ -1,14 +1,24 @@
 import {
+  ACCOUNT_VENDOR_NAMES,
   type ModelRef,
   type QuotaBlock,
   type QuotaWait,
   SYSTEM_INPUT,
   type UserRecord,
 } from '@cairn/shared';
-import { eq, like, sql } from 'drizzle-orm';
+import { and, eq, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefMessage, type QuotaWaitRow, session, todo } from '../db/schema.js';
+import {
+  build,
+  chiefMessage,
+  machine,
+  providerCredentialState,
+  type QuotaWaitRow,
+  session,
+  todo,
+} from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from './action-registry.js';
 import { announceQuestion } from './chief-questions.js';
@@ -34,6 +44,7 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import { runnerHasUsableVendorAccount } from './runner-account-eligibility.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 import { getTodo } from './todo-read.js';
 import { localeOfTeam } from './user-locale.js';
@@ -357,13 +368,93 @@ export function setQuotaResume(
   return { userResumeAt: resume ? control.quota.probeAt : null };
 }
 
+export function reconcileTeamLiveRunnerQuotaStates(
+  db: Db,
+  teamId?: string,
+  now: number = nowMs(),
+): boolean {
+  let healed = false;
+  const switchingByTeam = new Map<string, boolean>();
+  const onlineMachines = db
+    .select({
+      id: machine.id,
+      teamId: machine.teamId,
+      capabilities: machine.capabilities,
+      acceptsAutoDispatch: machine.acceptsAutoDispatch,
+    })
+    .from(machine)
+    .where(
+      teamId !== undefined
+        ? and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt))
+        : and(eq(machine.online, true), isNull(machine.retiredAt)),
+    )
+    .all();
+
+  for (const row of onlineMachines) {
+    const accounts = row.capabilities?.accounts;
+    if (accounts === undefined) continue;
+    let switchesAccounts = switchingByTeam.get(row.teamId);
+    if (switchesAccounts === undefined) {
+      switchesAccounts = isTeamAutomaticAccountSwitchingEnabled({ db }, row.teamId);
+      switchingByTeam.set(row.teamId, switchesAccounts);
+    }
+    for (const vendor of Object.keys(ACCOUNT_VENDOR_NAMES) as Array<
+      keyof typeof ACCOUNT_VENDOR_NAMES
+    >) {
+      if (runnerHasUsableVendorAccount(accounts, vendor, { switchesAccounts, now }) !== true) {
+        continue;
+      }
+      if (row.acceptsAutoDispatch) healed = true;
+      for (const fingerprint of [`${row.teamId}:${vendor}:${row.id}`, `${row.teamId}:${vendor}`]) {
+        const existing = db
+          .select()
+          .from(providerCredentialState)
+          .where(
+            and(
+              eq(providerCredentialState.provider, vendor),
+              eq(providerCredentialState.credentialFingerprint, fingerprint),
+            ),
+          )
+          .get();
+        if (existing === undefined || existing.state !== 'usage_limit') continue;
+        if (existing.detail?.failure === 'billing') continue;
+        if (
+          fingerprint === `${row.teamId}:${vendor}` &&
+          existing.detail?.machineId != null &&
+          existing.detail.machineId !== row.id
+        ) {
+          continue;
+        }
+        db.update(providerCredentialState)
+          .set({
+            state: 'healthy',
+            resetAt: null,
+            appealUrl: null,
+            verificationUrl: null,
+            detail: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(providerCredentialState.provider, vendor),
+              eq(providerCredentialState.credentialFingerprint, fingerprint),
+            ),
+          )
+          .run();
+        healed = true;
+      }
+    }
+  }
+  return healed;
+}
+
 async function releaseOne(
   deps: QuotaWaitDeps,
   control: OarQuotaControl,
   text: string,
   state: 'resumed' | 'switched',
   now: number = nowMs(),
-  opts?: { alternateRunnerOnly?: boolean },
+  opts?: { liveProbedOnly?: boolean },
 ): Promise<boolean> {
   const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
   const current = readControl(deps, control.sessionId);
@@ -380,13 +471,13 @@ async function releaseOne(
       promptOrigin,
       clientMessageId: `quota-resume-${row.id}-${now}`,
       now,
-      ...(opts?.alternateRunnerOnly ? { alternateRunnerOnly: true } : {}),
+      ...(opts?.liveProbedOnly ? { liveProbedOnly: true } : {}),
     });
     if (outcome.kind === 'resumed') {
       settleControl(deps, { ...current, state, updatedAt: now });
       return true;
     }
-    if (outcome.kind === 'still_limited' && !opts?.alternateRunnerOnly) {
+    if (outcome.kind === 'still_limited' && !opts?.liveProbedOnly) {
       const nextProbeAt =
         outcome.retryAt !== null && outcome.retryAt > now
           ? outcome.retryAt
@@ -410,7 +501,7 @@ async function releaseOne(
     }
     if (
       outcome.kind === 'offline' &&
-      !opts?.alternateRunnerOnly &&
+      !opts?.liveProbedOnly &&
       row.machineId !== null &&
       deps.machineHub?.isConnected(row.machineId) !== true
     ) {
@@ -430,7 +521,10 @@ export async function sweepQuotaWaitSteps(
   deps: QuotaWaitDeps,
   now: number = nowMs(),
 ): Promise<number> {
+  const dispatchDeps = deps.oarWorkers?.();
+  reconcileTeamLiveRunnerQuotaStates(deps.db, dispatchDeps?.teamId, now);
   let released = 0;
+  const handledSessionIds = new Set<string>();
   for (const row of deps.db
     .select()
     .from(chiefMessage)
@@ -438,6 +532,7 @@ export async function sweepQuotaWaitSteps(
     .all()) {
     const control = controlOf(row);
     if (control === null || control.state !== 'waiting') continue;
+    handledSessionIds.add(control.sessionId);
     const sessionData = sessionRow(deps, control.sessionId);
     const linkedTodo = deps.db
       .select()
@@ -458,13 +553,76 @@ export async function sweepQuotaWaitSteps(
     const dueAt = control.quota.userResumeAt ?? control.quota.probeAt;
     const text = `The ${control.quota.providerId} ${control.quota.kind} wait is over. Resume the work you paused for rate limiting; if it still fails, report the new error honestly.`;
     if (dueAt !== null && dueAt !== undefined && dueAt > now) {
-      if (await releaseOne(deps, control, text, 'resumed', now, { alternateRunnerOnly: true })) {
+      if (await releaseOne(deps, control, text, 'resumed', now, { liveProbedOnly: true })) {
         released += 1;
       }
       continue;
     }
     if (dueAt === null || dueAt === undefined) continue;
     if (await releaseOne(deps, control, text, 'resumed', now)) released += 1;
+  }
+  if (dispatchDeps !== undefined) {
+    const orphanSessions = deps.db
+      .select()
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, dispatchDeps.teamId),
+          eq(session.kind, 'worker'),
+          eq(session.status, 'rate_limited'),
+        ),
+      )
+      .all();
+    for (const orphan of orphanSessions) {
+      if (handledSessionIds.has(orphan.id)) continue;
+      if (readControl(deps, orphan.id)?.state === 'waiting') continue;
+      if (isSupersededWorkerSession(deps.db, orphan.id)) continue;
+      const linkedTodo = deps.db.select().from(todo).where(eq(todo.latestBuildId, orphan.id)).get();
+      if (
+        linkedTodo === undefined ||
+        linkedTodo.archivedAt != null ||
+        TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)
+      ) {
+        continue;
+      }
+      try {
+        const outcome = await resumeQuotaParkedWorker(dispatchDeps, {
+          sessionId: orphan.id,
+          prompt: 'Quota is available on an online runner; proceed with the task.',
+          promptOrigin: SYSTEM_INPUT.quotaResumed,
+          clientMessageId: `quota-orphan-resume-${orphan.id}-${now}`,
+          now,
+          liveProbedOnly: true,
+        });
+        if (outcome.kind === 'resumed') {
+          released += 1;
+        } else if (outcome.kind === 'still_limited') {
+          const retryAfterMs = outcome.retryAt !== null ? Math.max(0, outcome.retryAt - now) : null;
+          applyOarQuotaWait(deps, {
+            sessionId: orphan.id,
+            teamId: orphan.teamId,
+            resetsAt: outcome.retryAt,
+            block: {
+              kind: 'quota',
+              providerId: orphan.runtime,
+              label: orphan.runtime,
+              reason: `All online runners for ${orphan.runtime} are currently rate limited.`,
+              ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+            },
+          });
+        }
+      } catch (err) {
+        dispatchDeps.logger?.warn(
+          {
+            component: 'quota-wait',
+            event: 'quota_orphan_resume_failed',
+            sessionId: orphan.id,
+            err,
+          },
+          'orphan quota resume left the session waiting',
+        );
+      }
+    }
   }
   return released;
 }
