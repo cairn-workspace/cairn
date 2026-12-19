@@ -248,6 +248,7 @@ export const PROJECT_COLORS = ['moss', 'amber', 'slate', 'plum', 'teal', 'rose',
 export const projectColorSchema = z.enum(PROJECT_COLORS);
 export type ProjectColor = z.infer<typeof projectColorSchema>;
 
+export const PROJECT_NAME_MAX = 120;
 export const PROJECT_GOAL_MAX = 8_000;
 
 export const projectModelChoiceSchema = z.object({
@@ -333,7 +334,7 @@ export function githubRepoInputToRef(value: string): string | null {
 
 export const createProjectBodySchema = z
   .object({
-    name: nonBlankText,
+    name: nonBlankText.max(PROJECT_NAME_MAX),
     teamId: z.string().optional(),
     kind: projectRepoKindSchema.optional(),
     repoKind: projectRepoKindSchema.optional(),
@@ -356,7 +357,7 @@ export const PROJECT_MAX_CONCURRENT = 16;
 
 export const patchProjectBodySchema = z
   .object({
-    name: nonBlankText.optional(),
+    name: nonBlankText.max(PROJECT_NAME_MAX).optional(),
     group: z.string().trim().min(1).nullable().optional(),
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),
