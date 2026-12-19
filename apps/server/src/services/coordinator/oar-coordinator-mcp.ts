@@ -85,6 +85,7 @@ import {
 } from '../oar/oar-worker-dispatch.js';
 import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
+import { assertProjectWritable } from '../projects/project-writable.js';
 import { ensureResearchProject } from '../projects/projects.js';
 import {
   listLiveModelCatalog,
@@ -2308,12 +2309,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
         const archived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
+        const resolvedRows = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
           if (!row) {
             missing.push(ref);
             continue;
           }
+          assertProjectWritable(deps.db, row.teamId, row.projectId);
+          resolvedRows.push(row);
+        }
+        for (const row of resolvedRows) {
           const updated =
             closePhase && row.phase !== 'closed'
               ? setTodoPhase(baseArchiveDeps, row.id, 'closed')
@@ -2374,12 +2380,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
         const unarchived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
+        const resolvedRows = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
           if (!row) {
             missing.push(ref);
             continue;
           }
+          assertProjectWritable(deps.db, row.teamId, row.projectId);
+          resolvedRows.push(row);
+        }
+        for (const row of resolvedRows) {
           const updated = setTodoArchived(archiveDeps, row.id, false);
           const finalTitle = updated?.title ?? row.title;
           unarchived.push({
