@@ -541,7 +541,7 @@ export function ProvidersSection() {
           <AddProviderFlow
             teamId={teamId}
             live={live}
-            view={addView}
+            view={active ? addView : 'closed'}
             onViewChange={updateAddView}
             {...(live ? { found: foundImport } : {})}
             connectError={connectError}
