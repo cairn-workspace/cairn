@@ -163,6 +163,7 @@ describe('archived project and thread guard for chief question endpoints', () =>
 
   test('archived project blocks OAR approvalRef/questionRef cards without resuming worker', async () => {
     const { s, projectId, globalThreadId } = createWorld();
+    expect((await req(s.app, 'POST', `/api/projects/${projectId}/archive`)).status).toBe(200);
     const now = Date.now();
     s.db
       .insert(session)
@@ -199,8 +200,6 @@ describe('archived project and thread guard for chief question endpoints', () =>
     seedPending(s, globalThreadId, 'q-oar-question', [
       `${OAR_QUESTION_SESSION_PREFIX}sess-question`,
     ]);
-
-    expect((await req(s.app, 'POST', `/api/projects/${projectId}/archive`)).status).toBe(200);
 
     expect(
       (
