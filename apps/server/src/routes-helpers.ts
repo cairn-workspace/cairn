@@ -8,6 +8,7 @@ import {
   SECRET_NAME_RULE,
   secretDeliverySchema,
   secretHttpPolicySchema,
+  TODO_TITLE_MAX_LENGTH,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -55,7 +56,7 @@ export function requireProject(ctx: AppContext, id: string): typeof project.$inf
 }
 
 export const patchTodoBodySchema = z.object({
-  title: nonBlankText.optional(),
+  title: nonBlankText.max(TODO_TITLE_MAX_LENGTH).optional(),
   spec: z.string().optional(),
   phase: phaseSchema.optional(),
   orderIndex: z.number().optional(),

@@ -36,3 +36,45 @@ describe('todo writes on archived and closed tasks', () => {
     expect(stillArchivedRename.status).toBe(409);
   });
 });
+
+describe('todo title length bounds', () => {
+  test('POST /api/projects/:id/todos and PATCH /api/todos/:id reject titles longer than 200 chars and allow 200 chars', async () => {
+    const s: TestServer = bootServer();
+    servers.push(s);
+    const projectId = await postProject(s.app, 'todo-title-bounds', {
+      localPath: '/tmp/cairn-todo-title-bounds',
+    });
+
+    const tooLongCreate = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: 'A'.repeat(201),
+      spec: 'overlong title',
+    });
+    expect(tooLongCreate.status).toBe(400);
+
+    const fiveThousandCreate = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: 'A'.repeat(5000),
+      spec: 'overlong title',
+    });
+    expect(fiveThousandCreate.status).toBe(400);
+
+    const boundaryCreate = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: 'A'.repeat(200),
+      spec: 'boundary title',
+    });
+    expect(boundaryCreate.status).toBe(201);
+    const created = todoRecordSchema.parse(await boundaryCreate.json());
+    expect(created.title).toBe('A'.repeat(200));
+
+    const tooLongPatch = await req(s.app, 'PATCH', `/api/todos/${created.id}`, {
+      title: 'B'.repeat(201),
+    });
+    expect(tooLongPatch.status).toBe(400);
+
+    const boundaryPatch = await req(s.app, 'PATCH', `/api/todos/${created.id}`, {
+      title: 'B'.repeat(200),
+    });
+    expect(boundaryPatch.status).toBe(200);
+    const patched = todoRecordSchema.parse(await boundaryPatch.json());
+    expect(patched.title).toBe('B'.repeat(200));
+  });
+});

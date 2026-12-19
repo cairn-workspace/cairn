@@ -184,9 +184,11 @@ export type TodoRecord = z.infer<typeof todoRecordSchema>;
 export type TodoOwner = TodoRecord['owner'];
 export type TodoWaitingOn = NonNullable<TodoRecord['waitingOn']>;
 
+export const TODO_TITLE_MAX_LENGTH = 200;
+
 export const createTodoBodySchema = z
   .object({
-    title: z.string(),
+    title: z.string().trim().max(TODO_TITLE_MAX_LENGTH),
     spec: z.string(),
     output: todoOutputSchema.optional(),
     machineId: nonBlankText.optional(),
