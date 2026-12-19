@@ -17,7 +17,7 @@ import {
   parseOtlpTarget,
   stepOtelContext,
   traceparentFor,
-} from '../src/otel.js';
+} from '../src/node/otel.js';
 
 const tmp = makeTestTempDir('otel-env-');
 afterAll(() => cleanupTestTempDirs());

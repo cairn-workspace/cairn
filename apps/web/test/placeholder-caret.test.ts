@@ -11,7 +11,7 @@ describe('placeholder caret clearance', () => {
   });
 
   test('the composer placeholder layer aligns at 0px with the caret', () => {
-    const source = readFileSync(join(SRC, 'chief/composer-surface.tsx'), 'utf8');
+    const source = readFileSync(join(SRC, 'coordinator/composer-surface.tsx'), 'utf8');
     const layer = source.match(/data-testid=\{active \? 'chief-composer-placeholder'[^>]*className=\{`([^`]*)`\}/s)?.[1];
     expect(layer?.split(/\s+/)).not.toContain('indent-0.5');
   });

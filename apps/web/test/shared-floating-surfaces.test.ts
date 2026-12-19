@@ -7,7 +7,7 @@ const source = (file: string) => readFileSync(resolve(WEB_SRC, file), 'utf8');
 
 describe('tray runner tile and quote box use shared primitives', () => {
   it('anchors the quote box and toolbar on one Popover instead of a hand-placed portal', () => {
-    const selection = source('chief/selection-reply.tsx');
+    const selection = source('coordinator/selection-reply.tsx');
     expect(selection).toContain('PopoverPrimitive.Positioner');
     expect(selection).not.toContain('createPortal');
     expect(selection).not.toContain('role="dialog"');
@@ -20,7 +20,7 @@ describe('tray runner tile and quote box use shared primitives', () => {
   });
 
   it('portals the settings search results into the settings dialog and ignores exiting layers', () => {
-    expect(source('components/settings/settings-search.tsx')).toContain(
+    expect(source('settings/settings-search.tsx')).toContain(
       "closest<HTMLElement>('[role=\"dialog\"]')",
     );
     expect(source('settings/settings-page.tsx')).toContain('hasFloatingLayerAbove');

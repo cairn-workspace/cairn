@@ -99,8 +99,8 @@ function toolNamesIn(text: string): string[] {
 }
 
 const PROMPT_SOURCES = [
-  'src/services/chief/wakes.ts',
-  'src/services/chief/messages.ts',
+  'src/services/coordinator/wakes.ts',
+  'src/services/coordinator/messages.ts',
   '../../packages/shared/src/coordinator-responsiveness.ts',
 ];
 

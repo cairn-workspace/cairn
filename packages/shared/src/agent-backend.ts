@@ -1,11 +1,10 @@
 import { z } from 'zod';
-import { agentTodoItemSchema } from './agent-todo.js';
 import { backgroundTaskSchema } from './background-task.js';
 import type { BriefBackendId } from './brief-file.js';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from './oar-harnesses.js';
-import type { StepOtelContext } from './otel.js';
+import type { StepOtelContext } from './otel-context.js';
 import type { ClaudeRateLimitNotice } from './records/claude-rate-limit.js';
-import { epochMs, recordId } from './records/common.js';
+import { recordId } from './records/common.js';
 import { messageRecordSchema } from './records/message.js';
 import {
   providerApiSchema,
@@ -13,19 +12,9 @@ import {
   providerModelSchema,
 } from './records/provider.js';
 import { stepFailureCodeSchema, stepFailureDetailSchema } from './task-failure.js';
+import { type ToolCallRecord, toolCallRecordSchema } from './tool-call-record.js';
 
-export const toolCallRecordSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  arguments: z.unknown(),
-  result: z.unknown().optional(),
-  isError: z.boolean().optional(),
-  startedAt: epochMs.optional(),
-  endedAt: epochMs.optional(),
-  parent: z.string().optional(),
-  todo: z.array(agentTodoItemSchema).optional(),
-});
-export type ToolCallRecord = z.infer<typeof toolCallRecordSchema>;
+export { type ToolCallRecord, toolCallRecordSchema };
 
 export const modelCostSchema = z.object({
   input: z.number(),

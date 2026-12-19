@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { proposeAction } from '../src/services/actions/action-proposals.js';
+import { proposeAction } from '../src/services/actions/proposal-store.js';
 import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,

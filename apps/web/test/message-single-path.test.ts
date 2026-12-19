@@ -31,7 +31,6 @@ describe('a chat message renders through one bubble, one meta row and one press 
   test('only the shared press menu opens a context menu on a message', () => {
     expect(holders(/from '[^']*ui\/context-menu(\.js)?'/).sort()).toEqual([
       'components/chat/message-press-menu.tsx',
-      'design/components-overlays.tsx',
     ]);
   });
 
@@ -46,9 +45,9 @@ describe('a chat message renders through one bubble, one meta row and one press 
 
   test('the retired per-surface toolbars and menus stay deleted', () => {
     for (const gone of [
-      'chief/message-toolbar.tsx',
-      'chief/touch-message-tools.ts',
-      'chief/reply-press-menu.tsx',
+      'coordinator/message-toolbar.tsx',
+      'coordinator/touch-message-tools.ts',
+      'coordinator/reply-press-menu.tsx',
     ]) {
       expect(existsSync(join(srcRoot, gone)), gone).toBe(false);
     }

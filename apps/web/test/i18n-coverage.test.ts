@@ -30,11 +30,11 @@ const SRC = resolve(import.meta.dirname, '../src');
 const ALLOWLIST: Record<string, string> = {
 
   'i18n/locale.ts::简体中文': 'language endonym — identical in every locale by design',
-  'chief/approval-card-model.ts::审批': 'matches the server-generated approval card text verbatim, not UI copy',
-  'chief/approval-card-model.ts::对外发送：': 'matches the server-generated approval card text verbatim, not UI copy',
-  'chief/approval-card-model.ts::参数': 'matches the server-generated approval card text verbatim, not UI copy',
-  'chief/approval-card-model.ts::收件人': 'matches the server-generated approval card text verbatim, not UI copy',
-  'chief/approval-card-model.ts::正文': 'matches the server-generated approval card text verbatim, not UI copy',
+  'coordinator/approval-card-model.ts::审批': 'matches the server-generated approval card text verbatim, not UI copy',
+  'coordinator/approval-card-model.ts::对外发送：': 'matches the server-generated approval card text verbatim, not UI copy',
+  'coordinator/approval-card-model.ts::参数': 'matches the server-generated approval card text verbatim, not UI copy',
+  'coordinator/approval-card-model.ts::收件人': 'matches the server-generated approval card text verbatim, not UI copy',
+  'coordinator/approval-card-model.ts::正文': 'matches the server-generated approval card text verbatim, not UI copy',
   'api/mappers.ts::返工回到本分支继续': 'matches the server-generated rework note verbatim, not UI copy',
 };
 
@@ -45,8 +45,8 @@ const ALLOWLIST: Record<string, string> = {
 const LATIN_ALLOWLIST: Record<string, string> = {
   'board/first-run-setup.tsx::Cairn': 'product name',
   'components/accounts/accounts-vendor-panel.tsx::Beta': 'release-stage tag kept in English, as in the approved accounts design',
-  'chief/memory-edit-composer.tsx::MEMORY.md': 'memory file name fallback',
-  'chief/queue-tabs.tsx::Esc': 'keycap label inside <Kbd>',
+  'coordinator/memory-edit-composer.tsx::MEMORY.md': 'memory file name fallback',
+  'coordinator/queue-tabs.tsx::Esc': 'keycap label inside <Kbd>',
   'components/thread/pr-card.tsx::PR #': 'PR is a kept term; the issue number follows',
   'components/thread/pr-link.tsx::PR #': 'PR is a kept term; the issue number follows',
   'pages/dir-browser.tsx::git': 'tool name badge',
@@ -200,7 +200,8 @@ describe('EN dict liveness', () => {
     index = literalIndex(
       files
         .map((f) => readFileSync(f, 'utf8'))
-        .concat(sourceFiles(join(SRC, 'fixtures')).map((f) => readFileSync(f, 'utf8')))
+        .concat(sourceFiles(resolve(SRC, '../fixtures')).map((f) => readFileSync(f, 'utf8')))
+        .concat(sourceFiles(resolve(SRC, '../design/gallery')).map((f) => readFileSync(f, 'utf8')))
         .concat(sourceFiles(join(SRC, 'api')).map((f) => readFileSync(f, 'utf8'))),
     );
     dead = liveKeys.filter(

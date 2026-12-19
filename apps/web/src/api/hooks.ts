@@ -77,7 +77,6 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { InferResponseType } from 'hono/client';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { threadTurnInFlight } from '../coordinator/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
@@ -92,8 +91,12 @@ import {
 import { type MachineView, toMachineView } from './machine-view.js';
 import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
+import type { ProvidersEnvelope } from './providers-envelope.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
 import { rpcClient, unwrapRpc } from './rpc.js';
+
+export type { ProvidersEnvelope };
+
 import {
   clerkAuthConfigQuery,
   composioAppsQuery,
@@ -117,11 +120,6 @@ import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.
 const CHIEF_THREADS_INFLIGHT_POLL_MS = 3000;
 const STREAM_KEPT_FRESH_MS = 60_000;
 export const PREFETCH_FRESH_MS = 10_000;
-
-export type ProvidersEnvelope = InferResponseType<
-  (typeof rpcClient.api.teams)[':id']['providers']['$get'],
-  200
->;
 
 function matchKeyPrefix(key: readonly unknown[], prefix: readonly unknown[]): boolean {
   if (prefix.length === 0 || key.length < prefix.length) return false;

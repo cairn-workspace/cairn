@@ -318,7 +318,7 @@ describe('P1-03: core primitives, z-index ladder, touch targets, switch, toaster
     const inputGroupSrc = readSrc('components/ui/input-group.tsx');
     expect(inputGroupSrc).toContain('pointer-coarse:h-11');
     expect(inputGroupSrc).toContain('h-full pointer-coarse:h-full');
-    expect(readSrc('chief/question-card.tsx')).toContain('pointer-coarse:h-7');
+    expect(readSrc('coordinator/question-card.tsx')).toContain('pointer-coarse:h-7');
     expect(readSrc('components/ui/search-field.tsx')).toContain('h-full pointer-coarse:h-full');
 
     const kbdHtml = renderWithApp(createElement(Kbd, null, 'K'));
@@ -341,7 +341,7 @@ describe('P1-03: core primitives, z-index ladder, touch targets, switch, toaster
 
     const tooltip = readSrc('components/ui/tooltip.tsx');
     expect(tooltip).toContain('delay = 500');
-    expect(readSrc('chief/chief-root.tsx')).toContain('<TooltipProvider delay={500}>');
+    expect(readSrc('coordinator/chief-root.tsx')).toContain('<TooltipProvider delay={500}>');
     expect(readSrc('../design/gallery/main.tsx')).toContain('<TooltipProvider delay={500}>');
   });
 
@@ -465,8 +465,8 @@ describe('P1-04: unified waiting cards, quick replies, message meta, and chief c
       'utf8',
     );
     expect(approvalChoiceSrc).not.toContain('allow-session');
-    expect(readSrc('chief/approval-card.tsx')).not.toContain('allow-session');
-    expect(readSrc('chief/approval-card.tsx')).not.toContain('min-w-20');
+    expect(readSrc('coordinator/approval-card.tsx')).not.toContain('allow-session');
+    expect(readSrc('coordinator/approval-card.tsx')).not.toContain('min-w-20');
 
     const approvalHtml = renderWithApp(
       createElement(ApprovalCard, {
@@ -539,7 +539,7 @@ describe('P1-04: unified waiting cards, quick replies, message meta, and chief c
     expect(html).toContain('dark:border-border');
     expect(html).toContain('whitespace-nowrap');
     expect(html).not.toContain('whitespace-normal');
-    expect(readSrc('chief/quick-replies.tsx')).toContain('key={`${index}:${text}`}');
+    expect(readSrc('coordinator/quick-replies.tsx')).toContain('key={`${index}:${text}`}');
   });
 
   test('MessageMeta drops transition-opacity, MessagePressMenu preserves touch selection, and ChiefConversation keeps connection banner & AA earlier rows', () => {
@@ -551,7 +551,7 @@ describe('P1-04: unified waiting cards, quick replies, message meta, and chief c
     const pressMenuSrc = readSrc('components/chat/message-press-menu.tsx');
     expect(pressMenuSrc).not.toContain('pointer-coarse:select-none');
 
-    const convSrc = readSrc('chief/chief-conversation.tsx');
+    const convSrc = readSrc('coordinator/chief-conversation.tsx');
     expect(convSrc).not.toContain('data-testid="chief-earlier" className="opacity-60"');
     expect(convSrc).not.toContain(
       "!hideComposer && (outage.phase === 'reconnecting' || outage.phase === 'long-outage')",

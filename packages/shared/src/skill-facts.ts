@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ToolCallRecord } from './agent-backend.js';
+import type { ToolCallRecord } from './tool-call-record.js';
 
 export const skillFactSchema = z.object({
   name: z.string().min(1),

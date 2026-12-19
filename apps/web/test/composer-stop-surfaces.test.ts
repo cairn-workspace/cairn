@@ -5,8 +5,8 @@ import { describe, expect, test } from 'vitest';
 const source = (rel: string) =>
   readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8');
 
-const COORDINATOR_COMPOSER = source('chief/composer-surface.tsx');
-const COORDINATOR_THREAD = source('chief/chief-conversation.tsx');
+const COORDINATOR_COMPOSER = source('coordinator/composer-surface.tsx');
+const COORDINATOR_THREAD = source('coordinator/chief-conversation.tsx');
 
 describe('the Coordinator composer offers a visible stop control and circular ArrowUp send', () => {
   test('the Coordinator composer renders a stop control and circular ArrowUp send', () => {

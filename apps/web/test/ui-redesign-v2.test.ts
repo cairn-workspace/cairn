@@ -133,7 +133,7 @@ describe('UI Redesign v2 structural invariants', () => {
       'src/overlay/mention-inline.tsx',
       'src/pages/project-new-page.tsx',
       'src/pages/project-settings-page.tsx',
-      'src/chief/chief-message-rows.tsx',
+      'src/coordinator/chief-message-rows.tsx',
       'src/detail/segments.tsx',
     ]) {
       const content = readWeb(rel);

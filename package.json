@@ -23,6 +23,7 @@
     "check:oar-boundary": "node scripts/gates/oar-boundary-gate.mjs",
     "check:oar-drift": "node scripts/ops/quality/oar-drift-audit.mjs --strict",
     "check:dead-code": "knip --production --include files",
+    "check:import-cycles": "node scripts/gates/import-cycle-gate.mjs",
     "spec:parse": "node scripts/gates/spec-parse-gate.mjs",
     "format": "biome format --write ."
   },

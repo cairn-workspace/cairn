@@ -1,24 +1,3 @@
 {
-  "violations": [
-    "apps/server/src/context.ts → apps/server/src/services/machines/manual-shell-gateway.ts → apps/server/src/context.ts",
-    "apps/server/src/context.ts → apps/server/src/services/integrations/skill-import.ts → apps/server/src/context.ts",
-    "apps/server/src/services/actions/action-proposals.ts → apps/server/src/services/machines/browser-vault.ts → apps/server/src/services/actions/action-proposals.ts",
-    "apps/server/src/services/actions/action-proposals.ts → apps/server/src/services/providers/quota-wait.ts → apps/server/src/services/actions/action-proposals.ts",
-    "apps/server/src/services/actions/action-registry.ts → apps/server/src/services/actions/action-proposals.ts → apps/server/src/services/providers/quota-wait.ts → apps/server/src/services/actions/action-registry.ts",
-    "apps/server/src/services/coordinator/coordinator-inputs.ts → apps/server/src/services/machines/machine-deps.ts → apps/server/src/services/coordinator/coordinator-inputs.ts",
-    "apps/web/src/api/auth.ts → apps/web/src/demo/demo-gate.ts → apps/web/src/components/ui/toaster.tsx → apps/web/src/i18n/provider.tsx → apps/web/src/api/client.ts → apps/web/src/api/auth.ts",
-    "apps/web/src/api/client.ts → apps/web/src/demo/demo-gate.ts → apps/web/src/components/ui/toaster.tsx → apps/web/src/i18n/provider.tsx → apps/web/src/api/client.ts",
-    "apps/web/src/api/hooks.ts → apps/web/src/api/provider-freshness.ts → apps/web/src/api/hooks.ts",
-    "apps/web/src/board/artifact/artifact-panel.tsx → apps/web/src/board/artifact/file-artifact.tsx → apps/web/src/board/artifact/artifact-panel.tsx",
-    "apps/web/src/board/artifact/artifact-panel.tsx → apps/web/src/board/artifact/page-artifact.tsx → apps/web/src/board/artifact/artifact-panel.tsx",
-    "apps/web/src/board/artifact/artifact-route.ts → apps/web/src/board/work-panel.tsx → apps/web/src/board/artifact/artifact-route.ts",
-    "apps/web/src/components/ui/ring-spinner.tsx → apps/web/src/i18n/provider.tsx → apps/web/src/api/client.ts → apps/web/src/demo/demo-gate.ts → apps/web/src/components/ui/toaster.tsx → apps/web/src/components/ui/ring-spinner.tsx",
-    "apps/web/src/components/ui/toaster.tsx → apps/web/src/lib/error-copy.ts → apps/web/src/api/client.ts → apps/web/src/demo/demo-gate.ts → apps/web/src/components/ui/toaster.tsx",
-    "apps/web/src/lib/route-prefetch.ts → apps/web/src/settings/settings-page.tsx → apps/web/src/lib/route-prefetch.ts",
-    "packages/shared/src/i18n/approval-choice.ts → packages/shared/src/i18n/server-notice.ts → packages/shared/src/records/message.ts → packages/shared/src/i18n/approval-choice.ts",
-    "packages/shared/src/i18n/approval-choice.ts → packages/shared/src/i18n/ui-text.ts → packages/shared/src/i18n/server-notice.ts → packages/shared/src/records/message.ts → packages/shared/src/i18n/approval-choice.ts",
-    "packages/shared/src/protocol/chief-tools.ts → packages/shared/src/protocol/computer.ts → packages/shared/src/protocol/coordinator-workspace.ts → packages/shared/src/protocol/chief-tools.ts",
-    "packages/shared/src/records/message.ts → packages/shared/src/records/step.ts → packages/shared/src/skill-facts.ts → packages/shared/src/agent-backend.ts → packages/shared/src/records/message.ts",
-    "packages/shared/src/records/prompts.ts → packages/shared/src/records/task-request.ts → packages/shared/src/records/prompts.ts"
-  ]
+  "violations": []
 }

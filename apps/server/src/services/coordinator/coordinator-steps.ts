@@ -1,7 +1,6 @@
 import type {
   MachineDoneBody,
   ModelUsage,
-  OtelObservation,
   StepFailureCode,
   StepFailureDetail,
 } from '@cairn/shared';
@@ -12,6 +11,7 @@ import {
   stripTurnContext,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
+import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';

@@ -48,9 +48,10 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
       join(REPO_ROOT, 'apps', 'server', 'build-info-resolve.mjs'),
       join(stagedServer, 'build-info-resolve.mjs'),
     );
+    mkdirSync(join(stagedScripts, 'release'), { recursive: true });
     cpSync(
-      join(REPO_ROOT, 'scripts', 'esbuild-bundle-guard.mjs'),
-      join(stagedScripts, 'esbuild-bundle-guard.mjs'),
+      join(REPO_ROOT, 'scripts', 'release', 'esbuild-bundle-guard.mjs'),
+      join(stagedScripts, 'release', 'esbuild-bundle-guard.mjs'),
     );
     cpSync(
       join(REPO_ROOT, 'apps', 'server', 'pi-rpc-build.mjs'),

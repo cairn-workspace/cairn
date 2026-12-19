@@ -8,7 +8,7 @@
 | `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
 | `apps/tauri/` | Tauri 2 desktop shell and native integration only | — |
-| `packages/shared/` | Cross-package types and utilities | — |
+| `packages/shared/` | Cross-package types and utilities (browser-safe root; Node-only under `src/node/`) | — |
 | `integration/` | Cross-process integration tests | — |
 | `eval/` | Real-model evaluation harnesses, not product runtime | `eval/README.md` |
 | `scripts/` | Dev, gate, testing, release, and ops helpers (`gates/`, `testing/`, `release/`, `lib/`, `ops/{landing,deploy,release,security,quality,verify}/`) | `docs/ops/landing.md` |

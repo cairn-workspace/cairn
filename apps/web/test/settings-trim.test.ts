@@ -77,7 +77,7 @@ describe('settings-trim', () => {
     const row = readSrc('resources/machine-row.tsx');
     const hooks = readSrc('api/hooks.ts');
     const mappers = readSrc('api/mappers.ts');
-    const records = readSrc('fixtures/records.ts');
+    const records = readSrc('types/records.ts');
     const en = readSrc('i18n/en.ts');
 
     for (const banned of [

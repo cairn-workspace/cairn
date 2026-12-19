@@ -1,12 +1,4 @@
-import type {
-  GitIdentity,
-  StepFailureCode,
-  StepKind,
-  StepPromptOrigin,
-  TranscriptUserOrigin,
-  TurnOrigin,
-  UserRecord,
-} from '@cairn/shared';
+import type { GitIdentity, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
 import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -41,44 +33,9 @@ import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { includingArchived } from '../tasks/active-records.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 
-// The legacy `step` table was physically dropped (0310_retire_step_tables.sql).
-// Live OAR code no longer persists step rows, so this structural type keeps the
-// shape that legacy callers read without importing the retired table definition.
-export type StepRow = {
-  id: string;
-  buildId: string;
-  kind: StepKind;
-  machineId: string | null;
-  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
-  archiveStop: 'requested' | 'acknowledged' | null;
-  stallState: StepStallMeta | null;
-  sessionId: string | null;
-  checkpointCommit: string | null;
-  claimedAt: number | null;
-  lastHeartbeatAt: number | null;
-  lastProgressAt: number | null;
-  finishedAt: number | null;
-  prompt: string | null;
-  turnOrigin: TurnOrigin | null;
-  promptOrigin: StepPromptOrigin | null;
-  scopeProjectId: string | null;
-  ownerMessageIds: string[] | null;
-  ownerSaid: string | null;
-  byPerson: boolean;
-  freshSession: boolean;
-  holdReason: string | null;
-  holdUntil: number | null;
-  holdCount: number;
-  claimCount: number;
-  failureCode: StepFailureCode | null;
-  mcpGrant: string[] | null;
-  claimedRepo: string | null;
-  claimedRepoId: number | null;
-  targetMachineId: string | null;
-  routedFromMachineId: string | null;
-  routedReason: 'offline' | 'busy' | null;
-  createdAt: number;
-};
+import type { StepRow } from './step-row.js';
+
+export type { StepRow };
 
 export function isChiefConversation(id: string): boolean {
   return isChiefConversationId(id);

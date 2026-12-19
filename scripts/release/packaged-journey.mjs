@@ -292,7 +292,7 @@ async function main(argv) {
   for (const mode of modes) {
     for (const [id, journey] of Object.entries(journeys)) {
       if (!journey.modes.includes(mode)) continue;
-      const { default: walk } = await import(`./journeys/${id}.mjs`);
+      const { default: walk } = await import(`../journeys/${id}.mjs`);
       const evidenceDir = join(evidenceRoot, mode, id);
       mkdirSync(evidenceDir, { recursive: true });
       const remote =

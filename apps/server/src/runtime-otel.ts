@@ -1,23 +1,25 @@
 import {
-  chatAttributes,
   dropMailFence,
+  isMailWakeText,
+  mailFenceBlock,
+  redactSecrets,
+  type StreamRecord,
+} from '@cairn/shared';
+import {
+  chatAttributes,
   executeToolAttributes,
   GENAI_OPERATION,
-  isMailWakeText,
   LANGFUSE_ATTR,
   langfuseEnvironmentAttributes,
   langfuseTraceAttributes,
-  mailFenceBlock,
   type OtelObservation,
   observationAttributes,
   otelEnvironment,
   otelErrorMessage,
   otelResourceAttributes,
-  redactSecrets,
   runtimeBuildAttributes,
-  type StreamRecord,
   type TokenCounts,
-} from '@cairn/shared';
+} from '@cairn/shared/genai-conventions';
 import {
   type CairnSpan,
   createTracingPool,

@@ -2,10 +2,10 @@ import {
   type AgentTurnKind,
   agentTurnKindOf,
   type MachineDoneBody,
-  type OtelObservation,
   type StepKind,
   type TranscriptUserOrigin,
 } from '@cairn/shared';
+import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, type MessageFileSource, message } from '../../db/schema.js';

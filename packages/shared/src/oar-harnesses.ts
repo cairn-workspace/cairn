@@ -436,8 +436,8 @@ export interface AcpPublicRegistryPreset {
 }
 
 export function acpPlatformKey(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
+  platform: NodeJS.Platform = typeof process !== 'undefined' ? process.platform : 'linux',
+  arch: string = typeof process !== 'undefined' ? process.arch : '',
 ): string {
   const osPart = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux';
   const archPart = arch === 'arm64' ? 'aarch64' : 'x86_64';

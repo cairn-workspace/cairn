@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { classifyDifficulty } from '../src/capability-routing.js';
-import { stepAttributes } from '../src/genai-conventions.js';
+import { stepAttributes } from '../src/node/genai-conventions.js';
 
 describe('classifyDifficulty', () => {
   test('a stored request difficulty wins over markers and length', () => {

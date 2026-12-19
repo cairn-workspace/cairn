@@ -519,7 +519,7 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
     const offenders: string[] = [];
     for (const filePath of walkTsFiles(srcRoot)) {
       const rel = relative(srcRoot, filePath).replace(/\\/g, '/');
-      if (rel === 'services/token-usage-cost.ts') continue;
+      if (rel === 'services/providers/token-usage-cost.ts') continue;
       const content = readFileSync(filePath, 'utf8');
       if (/\.insert\(\s*tokenUsage\s*\)/.test(content)) {
         offenders.push(rel);

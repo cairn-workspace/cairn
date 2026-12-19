@@ -18,15 +18,14 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import {
   answerProposal,
-  CARD_ENDINGS,
   type Decision,
   dispatchActionWakes,
   proposalById,
-  proposeAction,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
 } from '../src/services/actions/action-proposals.js';
 import { executeAction } from '../src/services/actions/action-registry.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
 import {
   askQuestionContentOf,
   cancelQuestion,

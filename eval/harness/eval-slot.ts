@@ -21,7 +21,7 @@ export async function acquireEvalSlot({
   if (env.CAIRN_DISABLE_EVAL_PLACEMENT === '1') return NOOP_LEASE;
   if (env.VITEST === 'true' && env.CAIRN_EVAL_PLACEMENT_IN_TEST !== '1') return NOOP_LEASE;
   const here = dirname(fileURLToPath(import.meta.url));
-  const heavySlotsPath = resolve(here, '../../scripts/heavy-slots.mjs');
+  const heavySlotsPath = resolve(here, '../../scripts/testing/heavy-slots.mjs');
   if (!existsSync(heavySlotsPath)) return NOOP_LEASE;
   try {
     const mod = (await import(pathToFileURL(heavySlotsPath).href)) as {

@@ -39,8 +39,8 @@ describe('pick 2: RingSpinner is the loading.dev Ring', () => {
       'board/first-run-setup.tsx',
       'board/local-provider-import.tsx',
       'board/setup-prompt.tsx',
-      'chief/approval-card.tsx',
-      'chief/turn-failure.tsx',
+      'coordinator/approval-card.tsx',
+      'coordinator/turn-failure.tsx',
       'components/ui/toaster.tsx',
       'overlay/token-gate.tsx',
       'pages/project-settings-page.tsx',
@@ -73,7 +73,7 @@ describe('pick 2: RingSpinner is the loading.dev Ring', () => {
   });
 
   test('no lucide loader stands in for a busy Button anymore', () => {
-    const approvalCard = read('chief/approval-card.tsx');
+    const approvalCard = read('coordinator/approval-card.tsx');
     expect(approvalCard).not.toContain('LoaderCircle');
     expect(approvalCard).toContain('aria-busy={isBusy || undefined}');
     expect(approvalCard).toContain('RingSpinner');

@@ -6,29 +6,18 @@ import { SegmentedTabs } from '../../components/segmented.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useKeyCommand } from '../../keymap/keymap.js';
+import {
+  ArtifactPanelControlContext,
+  fromToast,
+  useArtifactEscape,
+} from './artifact-panel-control.js';
+
+export { useArtifactEscape };
+
 import { type FileTarget, isStoredAttachmentKey } from '../file-pane.js';
-import { ArtifactPanelControlContext } from './artifact-panel-control.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { FileArtifact } from './file-artifact.js';
 import { PageArtifact } from './page-artifact.js';
-
-// Escape on a toast's own controls belongs to the toast.
-const fromToast = (event: KeyboardEvent | null): boolean =>
-  event?.target instanceof HTMLElement &&
-  event.target.closest('[role="status"][data-kind]') !== null;
-
-/** Escape closes a sub-view of the open file (its history) before the panel. */
-export function useArtifactEscape(enabled: boolean, onEscape: () => void): void {
-  useKeyCommand(
-    'artifact.closeHistory',
-    (event) => {
-      if (fromToast(event)) return false;
-      onEscape();
-      return undefined;
-    },
-    enabled,
-  );
-}
 
 type Focus = 'chat' | 'artifact';
 

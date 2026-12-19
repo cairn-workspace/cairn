@@ -317,7 +317,8 @@ export function scanCairnOarUsage(rootDir, universe) {
     const isSessionOptionFile =
       relPath.startsWith('packages/oar-runtime/src/') ||
       relPath.startsWith('apps/daemon/src/runtime/oar/') ||
-      relPath.startsWith('apps/server/src/services/oar-');
+      relPath.startsWith('apps/server/src/services/oar/') ||
+      relPath.startsWith('apps/server/src/services/coordinator/oar-');
 
     walkRuntimeAst(parsed.program, null, null, (node, parent, parentKey) => {
       if (node.type === 'Identifier') {

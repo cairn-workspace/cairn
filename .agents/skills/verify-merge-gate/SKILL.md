@@ -7,13 +7,13 @@ description: TLA+ model checking for Cairn's local landing, plus a historical mo
 
 > **Retired (stage 1B-2).** The build/merge closure these models check was removed
 > with the legacy worker/step demolition. The models, configs and evidence stay
-> as history; `coverage.json` lists what the models used to cover, not live files.
+> as history; `docs/tla/merge-gate/coverage.json` lists what the models used to cover, not live files.
 
-Models: `model/MergeGate.tla`, `model/LocalLanding.tla`, `model/RepeatedVerdict.tla`, `model/ReviewHeadCausality.tla` (`model/P*.cfg`, `expected.txt`). Action-to-code correspondence and findings live in [correspondence.md](correspondence.md).
+Models: `docs/tla/merge-gate/MergeGate.tla`, `docs/tla/merge-gate/LocalLanding.tla`, `docs/tla/merge-gate/RepeatedVerdict.tla`, `docs/tla/merge-gate/ReviewHeadCausality.tla` (`docs/tla/merge-gate/P*.cfg`, `docs/tla/merge-gate/expected.txt`). Action-to-code correspondence and findings live in [correspondence.md](correspondence.md).
 
 ## When to run
 
-Run when changing any file listed in [coverage.json](coverage.json) (skip for copy-only or log-line edits).
+Run when changing any file listed in [coverage.json](../../../docs/tla/merge-gate/coverage.json) (skip for copy-only or log-line edits).
 
 ```sh
 .claude/skills/verify-merge-gate/scripts/run.sh                                # all configs (~75s)
@@ -31,4 +31,4 @@ Requires Java 11+ and `~/.cache/cairn/tla2tools-1.7.4.jar` (SHA-256 `936a262061c
 
 `P1N`, `P2N_UnboundVerdicts`, `P1H_UnboundReviewHead`, `P4_MergeRechecksDigest`, `P3A`–`P3D`, `P3F`, `P3H`, `P1U`, `P2U`, `P1HU` drop one guard each; `R1`–`R6` and `P3R1`–`P3R5` are reachability witnesses (all expected FAIL in `expected.txt`). If any expected-FAIL turns PASS, the model lost coverage or went vacuous.
 
-On unexpected FAIL: walk the trace against [correspondence.md](correspondence.md) to separate real gaps from model mistakes. Never weaken a property or bound. Update `expected.txt` and `coverage.json` (`syncCommit`) once verified.
+On unexpected FAIL: walk the trace against [correspondence.md](correspondence.md) to separate real gaps from model mistakes. Never weaken a property or bound. Update `docs/tla/merge-gate/expected.txt` and `docs/tla/merge-gate/coverage.json` (`syncCommit`) once verified.

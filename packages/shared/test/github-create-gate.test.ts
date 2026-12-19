@@ -9,7 +9,7 @@ import {
   acquireGithubCreateSlot,
   GithubCreateGateNotWritableError,
   parseGithubCreateRateLimit,
-} from '../src/github-create-gate.js';
+} from '../src/node/github-create-gate.js';
 
 const isRoot = process.getuid?.() === 0;
 

@@ -245,7 +245,7 @@ describe('P0-03 unified soft-glow focus system', () => {
   });
 
   test('outline-none never pairs with focus-visible:outline-1 without focus-visible:outline-solid', () => {
-    const memoryPanel = readFileSync(join(SRC, 'chief/memory-panel.tsx'), 'utf8');
+    const memoryPanel = readFileSync(join(SRC, 'coordinator/memory-panel.tsx'), 'utf8');
     expect(memoryPanel).toContain(
       'outline-none focus-visible:outline-solid focus-visible:outline-1',
     );

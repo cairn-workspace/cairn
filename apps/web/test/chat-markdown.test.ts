@@ -533,7 +533,7 @@ describe('mapChief and mapChiefStream markdown & presence slots (#650, #739, #74
   test('F-D5 the render chain has zero dangerouslySetInnerHTML', () => {
     const web = resolve(import.meta.dirname, '..');
     const chain = [
-      'src/chief/chief-conversation.tsx',
+      'src/coordinator/chief-conversation.tsx',
       'src/detail/chat-markdown.tsx',
       'src/detail/segments.tsx',
       'src/api/mappers.ts',

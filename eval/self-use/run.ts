@@ -86,26 +86,26 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
   [
     {
       paths: [
-        /^apps\/server\/src\/services\/(schedul|coordinator-steps|automation)/,
+        /^apps\/server\/src\/services\/(?:schedules\/|coordinator\/coordinator-steps)/,
         /^eval\/self-use\/(digest|fixtures\/headlines)/,
       ],
       scenarios: ['digest'],
     },
     {
       paths: [
-        /^apps\/server\/src\/services\/(mcp-servers|connector-broker|connector-url-safety)/,
+        /^apps\/server\/src\/services\/integrations\/(?:mcp-servers|connector-broker|connector-url-safety)/,
         /^eval\/self-use\/(mail|fixtures\/mail-mcp)/,
       ],
       scenarios: ['mail'],
     },
     {
-      paths: [/^apps\/server\/src\/(services\/im\/|routes-im)/, /^eval\/self-use\/wechat/],
+      paths: [/^apps\/server\/src\/(?:services\/im\/|routes\/im)/, /^eval\/self-use\/wechat/],
       scenarios: ['wechat'],
     },
     {
       paths: [
         /^apps\/daemon\/src\/(browser\/|backend\/agent-browser)/,
-        /^apps\/server\/src\/services\/(agent-browser|browser-|coordinator-browser)/,
+        /^apps\/server\/src\/services\/(?:machines\/(?:agent-browser|browser-)|coordinator\/coordinator-browser)/,
         /^eval\/self-use\/(computer|fixtures\/job-board)/,
       ],
       scenarios: ['computer'],
@@ -114,15 +114,15 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
       paths: [
         /^apps\/daemon\/src\/(workspace|machine-oar-runner|runtime\/oar\/)/,
         /^packages\/oar-runtime\//,
-        /^apps\/server\/src\/services\/(oar-worker-|build-|machine-routing|machine-workspaces)/,
+        /^apps\/server\/src\/services\/(?:oar\/oar-worker-|tasks\/build-|machines\/(?:machine-routing|machine-workspaces))/,
         /^eval\/self-use\/(code-task|cases)/,
       ],
       scenarios: ['code-task'],
     },
     {
       paths: [
-        /^apps\/server\/src\/coordinator\//,
-        /^apps\/server\/src\/services\/(oar-coordinator-|oar-pi-agent-dir|oar-stream-store)/,
+        /^apps\/server\/src\/services\/coordinator\/(?!(?:wakes|steps)\.ts$).+/,
+        /^apps\/server\/src\/services\/oar\/(?:oar-pi-agent-dir|oar-stream-store)/,
         /^eval\/self-use\/(harness|classify|isolation|run)/,
       ],
       scenarios: ['digest'],
@@ -130,10 +130,8 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
     {
       paths: [
         /^apps\/server\/src\/lib\/noop\.ts$/,
-        /^apps\/server\/src\/services\/automation-pipeline\.ts$/,
-        /^apps\/server\/src\/coordinator\/index\.ts$/,
-        /^apps\/server\/src\/services\/chief\/(?:wakes|steps)\.ts$/,
-        /^apps\/server\/src\/services\/oar-coordinator-supervisor\.ts$/,
+        /^apps\/server\/src\/services\/schedules\/automation-pipeline\.ts$/,
+        /^apps\/server\/src\/services\/coordinator\/(?:index|wakes|steps|oar-coordinator-supervisor)\.ts$/,
         /^eval\/self-use\/coordinator-voice/,
       ],
       scenarios: ['coordinator-voice'],

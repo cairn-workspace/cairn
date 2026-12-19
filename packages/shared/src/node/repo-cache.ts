@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizedRepoRef } from './repo-ref.js';
+import { normalizedRepoRef } from '../repo-ref.js';
 
 export function repositoryCacheRefPrefix(url: string): string {
   const normalized = normalizedRepoRef(url);

@@ -20,7 +20,10 @@ import {
   type SpanProcessor,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
-import { publicUrl } from './public-url.js';
+import type { StepOtelContext } from '../otel-context.js';
+import { publicUrl } from '../public-url.js';
+
+export type { StepOtelContext };
 
 export class OtlpTargetConfigError extends Error {
   constructor(message: string) {
@@ -130,14 +133,6 @@ export function parseOtlpTarget(env: {
     headers[pair.slice(0, separator).trim().toLowerCase()] = pair.slice(separator + 1).trim();
   }
   return { url, headers };
-}
-
-export interface StepOtelContext {
-  traceId: string;
-  stepSpanId: string;
-  tracesUrl: string;
-  headers: Record<string, string>;
-  environment?: string;
 }
 
 export function stepOtelContext(

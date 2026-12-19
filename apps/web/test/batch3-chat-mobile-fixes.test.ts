@@ -24,16 +24,16 @@ function renderMarkdown(text: string): string {
 
 describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography, and P2-01 fixes', () => {
   test('P0-04: composer Stop and unified circular ArrowUp Send surfaces', () => {
-    const composer = readSrc('src/chief/composer-surface.tsx');
+    const composer = readSrc('src/coordinator/composer-surface.tsx');
     expect(composer).toContain('data-testid="chief-composer-stop"');
     expect(composer).toContain('ArrowUp');
     expect(composer).not.toContain('CornerDownLeft');
 
-    const memEdit = readSrc('src/chief/memory-edit-composer.tsx');
+    const memEdit = readSrc('src/coordinator/memory-edit-composer.tsx');
     expect(memEdit).toContain('data-testid="memory-edit-stop"');
     expect(memEdit).toContain('ArrowUp');
 
-    const selReply = readSrc('src/chief/selection-reply.tsx');
+    const selReply = readSrc('src/coordinator/selection-reply.tsx');
     expect(selReply).toContain('ArrowUp');
     expect(selReply).not.toContain('CornerDownLeft');
 
@@ -57,7 +57,7 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
   test('P1-05: wider Coordinator stream column, nowrap table headers, single Mermaid framing, chart padding, and middle truncation', () => {
     expect(COORDINATOR_COL_MAX_CLS).toContain('w-full max-w-full');
     expect(COORDINATOR_COL_MAX_CLS).toContain('@min-[28rem]/chat:max-w-[min(85%,42rem,calc(100%-10rem))]');
-    const rows = readSrc('src/chief/chief-message-rows.tsx');
+    const rows = readSrc('src/coordinator/chief-message-rows.tsx');
     expect(rows).toContain('COORDINATOR_COL_CLS');
 
     const mermaid = readSrc('src/detail/mermaid-block.tsx');
@@ -139,7 +139,7 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
 
     expect(readSrc('src/overlay/mention-inline.tsx')).toContain('w-84');
     expect(readSrc('src/components/model-browser.tsx')).not.toContain('role="application"');
-    const composerSrc = readSrc('src/chief/composer-surface.tsx');
+    const composerSrc = readSrc('src/coordinator/composer-surface.tsx');
     expect(composerSrc).toContain('data-testid="composer-status-pill"');
     expect(composerSrc).not.toContain('data-testid="composer-env-pill"');
   });

@@ -37,7 +37,7 @@ import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { prefetchSettingsSection } from '../lib/route-prefetch.js';
+import { prefetchSettingsSection } from '../lib/settings-prefetch.js';
 import {
   cancelDialogEscape,
   hasFloatingLayerAbove,

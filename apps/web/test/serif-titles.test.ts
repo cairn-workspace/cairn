@@ -43,7 +43,7 @@ describe('the serif voice follows claude.ai (apps/web/design/surfaces/foundation
   });
 
   it('the Greeting component is the greeting voice at the greeting size', () => {
-    const greeting = read('design/prototypes/greeting.tsx');
+    const greeting = readFileSync(join(SRC, '../design/gallery/prototypes/greeting.tsx'), 'utf8');
     expect(greeting).toContain('voice-greeting text-greeting');
     expect(greeting).not.toContain('font-heading');
     expect(greeting).not.toContain('font-semibold');
@@ -78,7 +78,7 @@ describe('the serif voice follows claude.ai (apps/web/design/surfaces/foundation
   });
 
   it('agent replies are sans like the approved chat draft, not the response voice', () => {
-    const rows = read('chief/chief-message-rows.tsx');
+    const rows = read('coordinator/chief-message-rows.tsx');
     expect(read('components/chat/message-bubble.tsx')).toMatch(/BUBBLE_CLS = [`'][^`']*font-sans/);
     expect(rows).not.toContain('voice-response');
     const streamView = read('oar/stream-view.tsx');

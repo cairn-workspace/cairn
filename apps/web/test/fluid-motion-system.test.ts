@@ -43,7 +43,7 @@ describe('fluid motion system: unified disclosure & single-chevron rotation', ()
     const sidebar = read('board/sidebar.tsx');
     const noticeLine = read('components/chat/notice-line.tsx');
     const providerDisc = read('resources/provider-connection-disclosure.tsx');
-    const approvalCard = read('chief/approval-card.tsx');
+    const approvalCard = read('coordinator/approval-card.tsx');
     const skillsPage = read('resources/skills-page.tsx');
 
     expect(sidebarProject).not.toContain('ChevronDown');

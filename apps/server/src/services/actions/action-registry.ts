@@ -37,7 +37,7 @@ import { isPersonalSpace } from '../projects/project-scope.js';
 import { deleteProject } from '../projects/projects.js';
 import type { ConversationStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
-import { proposeAction, settlePendingProposal } from './action-proposals.js';
+import { proposeAction, settlePendingProposal } from './proposal-store.js';
 
 export interface ExecuteActionDeps {
   db: Db;

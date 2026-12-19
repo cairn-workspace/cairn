@@ -1,5 +1,5 @@
 import type { ProviderRecord } from '@cairn/shared';
-import type { ProvidersEnvelope } from './hooks.js';
+import type { ProvidersEnvelope } from './providers-envelope.js';
 
 export function keepNewerProvider<Saved extends Pick<ProviderRecord, 'updatedAt'>>(
   previous: Saved | undefined,

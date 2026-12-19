@@ -37,7 +37,7 @@ afterEach(() => {
 
 describe('Slice 4: unified 200ms delayed loading frames & static invariants', () => {
   test('zero <Suspense fallback={null}> remains in chief-root.tsx or skills-page.tsx', () => {
-    const chiefRoot = readFileSync(join(WEB, 'src/chief/chief-root.tsx'), 'utf8');
+    const chiefRoot = readFileSync(join(WEB, 'src/coordinator/chief-root.tsx'), 'utf8');
     const skillsPage = readFileSync(join(WEB, 'src/resources/skills-page.tsx'), 'utf8');
     expect(chiefRoot).not.toMatch(/fallback=\{\s*null\s*\}/);
     expect(skillsPage).not.toMatch(/fallback=\{\s*null\s*\}/);

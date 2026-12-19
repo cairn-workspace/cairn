@@ -88,7 +88,7 @@ export function runnerUpdateFrom(
   manifest: RunnerReleaseManifest,
   currentVersion: string | null,
   arch: string,
-  platform: string = process.platform,
+  platform: string = typeof process !== 'undefined' ? process.platform : '',
   releasesBase: string = DESKTOP_RELEASES_BASE,
 ): RunnerUpdate | null {
   if (currentVersion !== null && currentVersion !== '0.0.0') {

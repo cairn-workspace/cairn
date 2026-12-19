@@ -126,9 +126,11 @@ describe('what a change runs', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
     expect(scenariosAffectedBy(['apps/daemon/src/browser/agent-browser.ts'])).toEqual(['computer']);
     expect(scenariosAffectedBy(['apps/daemon/src/workspace.ts'])).toEqual(['code-task']);
-    expect(scenariosAffectedBy(['apps/server/src/coordinator/turn.ts'])).toEqual(['digest']);
+    expect(scenariosAffectedBy(['apps/server/src/services/coordinator/turn.ts'])).toEqual([
+      'digest',
+    ]);
     const everything = scenariosAffectedBy([
-      'apps/server/src/coordinator/turn.ts',
+      'apps/server/src/services/coordinator/turn.ts',
       'apps/server/src/services/im/core.ts',
     ]);
     expect(everything.length).toBeLessThan(SCENARIOS.length);

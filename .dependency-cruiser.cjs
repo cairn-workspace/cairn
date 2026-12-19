@@ -14,6 +14,24 @@ module.exports = {
         pathNot: '^apps/$1/',
       },
     },
+    {
+      name: 'no-browser-imports-node-shared',
+      severity: 'error',
+      from: { path: '^apps/web/(?:src|fixtures|design)/' },
+      to: { path: '^packages/shared/src/node/' },
+    },
+    {
+      name: 'no-browser-shared-imports-node-shared',
+      severity: 'error',
+      from: { path: '^packages/shared/src/(?!node/)' },
+      to: { path: '^packages/shared/src/node/' },
+    },
+    {
+      name: 'no-browser-shared-imports-node-core',
+      severity: 'error',
+      from: { path: '^packages/shared/src/(?!node/)' },
+      to: { dependencyTypes: ['core'] },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules|dist|^apps/server/web/|\\.d\\.[cm]?ts$' },

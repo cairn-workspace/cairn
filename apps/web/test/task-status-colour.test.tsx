@@ -126,6 +126,6 @@ describe('a running task reads in one colour on every surface', () => {
       }
     };
     walk(root);
-    expect(offenders.filter((path) => path !== 'design/design-doc.ts')).toEqual([]);
+    expect(offenders).toEqual([]);
   });
 });

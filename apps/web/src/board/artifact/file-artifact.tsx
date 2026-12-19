@@ -13,8 +13,7 @@ import { useI18n } from '../../i18n/provider.js';
 import { useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, mediaKindOf, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
-import { useArtifactEscape } from './artifact-panel.js';
-import { useArtifactPanelControl } from './artifact-panel-control.js';
+import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel-control.js';
 import { artifactKey } from './artifact-route.js';
 import { ArtifactToolbar, OldVersionBar, TOOL_BUTTON, VersionHistory } from './artifact-toolbar.js';
 import {

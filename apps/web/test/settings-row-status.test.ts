@@ -7,7 +7,6 @@ const ROW_TAGS = ['SettingsRow', 'RuleRow', 'SettingsSection', 'SettingsDangerZo
 const HELPER_ATTRS = ['hint', 'description', 'hintClassName'];
 
 const STATUS_LINES: Record<string, string[]> = {
-  'design/patterns.tsx': ['1 status lines'],
   'pages/project-settings-page.tsx': ['1 status lines'],
   'resources/routing-settings-page.tsx': ['1 status lines', 'Coordinator'],
   'routes/account-page.tsx': ['1 status lines', '浏览器已拒绝通知权限，需到站点设置重新允许'],

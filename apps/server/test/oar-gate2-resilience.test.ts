@@ -113,7 +113,7 @@ describe('Gate 2 — extreme resilience', () => {
       import { appendFileSync, writeFileSync } from 'node:fs';
       const { openDbWithHandle } = await import(${JSON.stringify(join(SRC, 'db/client.js'))});
       const { seed } = await import(${JSON.stringify(join(SRC, 'db/seed.js'))});
-      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'services/oar-stream-store.js'))});
+      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'services/oar/oar-stream-store.js'))});
       const opened = openDbWithHandle(${JSON.stringify(dbPath)});
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir: ${JSON.stringify(streamsDir)}, now: () => 1000 });

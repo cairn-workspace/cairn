@@ -25,7 +25,7 @@ import {
   type SkillSourceStatus,
 } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
-import type { AppContext } from '../../context.js';
+import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 import { githubApiBaseUrl } from '../../lib/github-api-base.js';
@@ -36,6 +36,7 @@ import {
   requireRealpath,
   samePathOrInside,
 } from '../../lib/local-source.js';
+import type { KeySecretBox } from '../../lib/secret-box.js';
 import { NotFoundError } from '../tasks/builds.js';
 import { userTokenOrNull } from './github-connection.js';
 import {
@@ -1092,7 +1093,23 @@ export async function importSkillFromGit(
   }
 }
 
-export function skillImportOptsOf(ctx: AppContext, teamId: string): SkillImportOpts {
+interface SkillImportContext {
+  db: Db;
+  secretBox: KeySecretBox;
+  skillsDir: string;
+  skillSourcesPath: string;
+  homeDir: string;
+  dataDir: string;
+  workspacesDir?: string | undefined;
+  reposDir: string;
+  attachmentsDir: string;
+  logger?: Logger;
+  user: { id: string };
+  skillImportFetch?: SkillImportFetch;
+  skillImportTimeoutMs?: number;
+}
+
+export function skillImportOptsOf(ctx: SkillImportContext, teamId: string): SkillImportOpts {
   return {
     db: ctx.db,
     skillsDir: ctx.skillsDir,

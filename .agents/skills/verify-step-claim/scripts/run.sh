@@ -3,6 +3,7 @@ set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(git -C "$SKILL_DIR" rev-parse --show-toplevel)"
+MODEL_DIR="$REPO_ROOT/docs/tla/step-claim"
 TLA_VERSION="1.7.4"
 TLA_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 TLA_URL="https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar"
@@ -33,7 +34,7 @@ echo "work dir: $WORK"
 if [ "$#" -gt 0 ]; then
   props="$*"
 else
-  props="$(awk '{print $1}' "$SKILL_DIR/expected.txt")"
+  props="$(awk '{print $1}' "$MODEL_DIR/expected.txt")"
 fi
 
 trace_actions() {
@@ -82,15 +83,15 @@ summarize_trace() {
 
 status=0
 for prop in $props; do
-  cfg="$SKILL_DIR/model/$prop.cfg"
+  cfg="$MODEL_DIR/$prop.cfg"
   if [ ! -f "$cfg" ]; then
     echo "unknown property $prop (no $cfg)" >&2
     exit 2
   fi
   name="${prop#P[0-9]_}"
   name="${name%%__*}"
-  want="$(awk -v p="$prop" '$1 == p {print $2}' "$SKILL_DIR/expected.txt")"
-  want_trace="$(awk -v p="$prop" '$1 == p {print $3}' "$SKILL_DIR/expected.txt")"
+  want="$(awk -v p="$prop" '$1 == p {print $2}' "$MODEL_DIR/expected.txt")"
+  want_trace="$(awk -v p="$prop" '$1 == p {print $3}' "$MODEL_DIR/expected.txt")"
   if [ -z "$want" ]; then
     echo "$prop has no line in expected.txt" >&2
     exit 2
@@ -99,7 +100,7 @@ for prop in $props; do
   [ "$want" = FAIL ] && workers=1
   run="$WORK/$prop"
   mkdir -p "$run"
-  cp "$SKILL_DIR/model/StepClaim.tla" "$cfg" "$run/"
+  cp "$MODEL_DIR/StepClaim.tla" "$cfg" "$run/"
   start=$(date +%s)
   (cd "$run" && "$JAVA" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -deadlock -workers "$workers" \
     -metadir "$run/states" -config "$prop.cfg" StepClaim.tla >"$run/tlc.log" 2>&1) || true
@@ -137,8 +138,8 @@ for prop in $props; do
   echo "  full log: $run/tlc.log"
 done
 
-sync_commit="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(d.syncCommit ?? '')" "$SKILL_DIR/coverage.json")"
-covered="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log((d.files ?? []).join('\n'))" "$SKILL_DIR/coverage.json")"
+sync_commit="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(d.syncCommit ?? '')" "$MODEL_DIR/coverage.json")"
+covered="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log((d.files ?? []).join('\n'))" "$MODEL_DIR/coverage.json")"
 if [ -n "$sync_commit" ] && [ -n "$covered" ]; then
   if ! git -C "$REPO_ROOT" cat-file -e "$sync_commit^{commit}" 2>/dev/null; then
     echo "sync-commit $sync_commit is not in this clone's history; cannot list covered-code changes"

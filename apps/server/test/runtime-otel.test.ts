@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { LANGFUSE_ATTR } from '@cairn/shared';
+import { LANGFUSE_ATTR } from '@cairn/shared/genai-conventions';
 import { otlpRootSpanIdOfBuild, otlpTraceIdOfBuild } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';

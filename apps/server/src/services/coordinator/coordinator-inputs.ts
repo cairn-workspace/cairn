@@ -3,7 +3,7 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { StepRow } from '../machines/machine-deps.js';
+import type { StepRow } from '../machines/step-row.js';
 import type { StepQuota } from '../step-groups/quota.js';
 import type { StepSkillInjection } from '../step-groups/skill-injection.js';
 

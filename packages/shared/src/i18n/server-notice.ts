@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import type { StallNoticeReason } from '../records/message.js';
+import { LOCALES, type Locale, localeSchema } from './locale.js';
 
-export const LOCALES = ['zh', 'en'] as const;
-export type Locale = (typeof LOCALES)[number];
-export const localeSchema = z.enum(LOCALES);
+export { LOCALES, type Locale, localeSchema };
 
 export type ServerTextVars = Record<string, string | number>;
 

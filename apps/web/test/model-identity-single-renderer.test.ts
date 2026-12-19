@@ -14,13 +14,11 @@ const BRAND_SOURCE =
 
 const DRAWS_A_RUNTIME_VENDOR_OR_PROVIDER = new Set([
   'board/task-stream-view.tsx',
-  'chief/task-execution-display.ts',
+  'coordinator/task-execution-display.ts',
   'components/accounts/account-vendors.ts',
   'components/brand-marks.tsx',
   'components/model-identity.tsx',
   'components/runtime-brand-icon.tsx',
-  'design/components-more.tsx',
-  'design/product-accounts.tsx',
   'oar/worker-helpers-bar.tsx',
   'resources/create-provider-dialog.tsx',
   'resources/listed-providers.ts',
@@ -101,7 +99,6 @@ describe('one renderer draws every model', () => {
     const SOURCE_ROWS = new Set([
       'components/model-browser.tsx',
       'components/accounts/account-parts.tsx',
-      'design/components-more.tsx',
       'resources/listed-providers.ts',
       'resources/machine-row.tsx',
       'resources/runner-runtimes-panel.tsx',

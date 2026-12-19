@@ -67,7 +67,7 @@ afterEach(async () => {
 
 describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
   test('P0-05: the memory panel declares container queries instead of viewport breakpoints', () => {
-    const memorySrc = readFileSync(resolve(WEB_SRC, 'chief/memory-panel.tsx'), 'utf8');
+    const memorySrc = readFileSync(resolve(WEB_SRC, 'coordinator/memory-panel.tsx'), 'utf8');
     expect(memorySrc).toContain('@container/memory');
     expect(memorySrc).toContain('@[36rem]/memory:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]');
     expect(memorySrc).not.toContain('max-sm:hidden');

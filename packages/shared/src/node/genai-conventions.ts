@@ -20,7 +20,7 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
 } from '@opentelemetry/semantic-conventions/incubating';
-import { redactSecrets } from './secret-redaction.js';
+import { redactSecrets } from '../secret-redaction.js';
 
 export type { Attributes, AttributeValue };
 

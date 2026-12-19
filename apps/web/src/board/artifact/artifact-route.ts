@@ -8,9 +8,9 @@ import {
   type OpenFileOptions,
 } from '../file-pane.js';
 import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
-import { PANE_PARAM } from '../work-panel.js';
 import { rememberFileLayerOpener } from './file-layer-opener.js';
 
+export const PANE_PARAM = 'pane';
 export const ARTIFACT_FROM_PARAM = 'artifactFrom';
 
 let openCount = 0;

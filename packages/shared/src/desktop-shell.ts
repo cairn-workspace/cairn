@@ -55,7 +55,9 @@ export function createDesktopShellDescriptor({
   };
 }
 
-export function resolveUpdateFeedBase(env: NodeJS.ProcessEnv = process.env): {
+export function resolveUpdateFeedBase(
+  env: NodeJS.ProcessEnv = typeof process !== 'undefined' ? process.env : {},
+): {
   releasesBase: string;
   desktopManifestUrl: string;
   runnerManifestUrl: string;

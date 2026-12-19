@@ -413,7 +413,7 @@ describe('Cairn never writes into a skills directory other agent tools share', (
 
   test('skills service reuses shared realpathOfNearest instead of hand-rolling one', () => {
     const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../src/services/skills.ts'),
+      join(dirname(fileURLToPath(import.meta.url)), '../src/services/integrations/skills.ts'),
       'utf8',
     );
     expect(source).not.toMatch(/function\s+realpathOfNearest\b/);

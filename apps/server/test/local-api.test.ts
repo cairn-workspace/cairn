@@ -7,7 +7,7 @@ import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js'
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createServerLogger } from '../src/lib/logger.js';
-import { proposeAction } from '../src/services/actions/action-proposals.js';
+import { proposeAction } from '../src/services/actions/proposal-store.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,

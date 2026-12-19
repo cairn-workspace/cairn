@@ -30,7 +30,7 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['packages/shared/src/commit-identity.ts', 'git commit identities'],
   ['packages/shared/src/node/credential-profile.ts', 'credential profile filenames'],
   ['packages/shared/src/protocol/workspace-file.ts', 'workspace file tokens'],
-  ['packages/shared/src/genai-conventions.ts', 'OTel and GenAI env names'],
+  ['packages/shared/src/node/genai-conventions.ts', 'OTel and GenAI env names'],
   ['packages/shared/src/records/mcp-connector.ts', 'MCP connector slugs'],
   ['packages/shared/src/attachment-token.ts', 'attachment tokens'],
   ['packages/shared/src/records/machine-capabilities.ts', 'machine capability keys'],

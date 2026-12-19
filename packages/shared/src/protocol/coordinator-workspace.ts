@@ -1,6 +1,6 @@
 import { z } from 'zod';
+import type { RemoteToolDef } from '../agent-backend.js';
 import { PROJECT_REPO_KINDS } from '../records/project.js';
-import type { RemoteToolDef } from './chief-tools.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
 
 export const COORDINATOR_WORKSPACE_TOOL_NAMES = ['bash', 'read', 'edit', 'write'] as const;

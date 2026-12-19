@@ -19,6 +19,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
 - `oar-vnext.md` — the active orchestration migration plan; delete sections as they land
 - `design/hierarchical-workers-2026-12-12.md` — hierarchical workers design (queue, stall detection, ACP)
+- `tla/README.md` — TLA+ formal verification models (`runtime/`, `merge-gate/`, `step-claim/`)
 
 ## Architecture documentation
 

@@ -15,8 +15,7 @@ import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
 import { findCachedAttachmentText } from '../file-data.js';
 import { deliverableHref } from '../made-files.js';
-import { useArtifactEscape } from './artifact-panel.js';
-import { useArtifactPanelControl } from './artifact-panel-control.js';
+import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel-control.js';
 import {
   ArtifactToolbar,
   OldVersionBar,

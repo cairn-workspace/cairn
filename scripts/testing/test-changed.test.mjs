@@ -190,15 +190,15 @@ test('a removed or deleted export selects the tests that still use it', () => {
     'apps/server/test/other.test.ts',
   ];
   const bodies = {
-    'apps/server/test/legacy.test.ts': 'import { legacyRoute } from "../src/routes.js";',
+    'apps/server/test/legacy.test.ts': 'import { legacyRoute } from "../src/routes/sample.js";',
     'apps/server/test/renamed.test.ts':
       'expect(keptHelper()).toBe(1); expect(goneModule()).toBe(1)',
     'apps/server/test/other.test.ts': 'unrelated',
   };
-  const sources = { 'apps/server/src/routes/index.ts': 'export function keptHelper() {}\n' };
+  const sources = { 'apps/server/src/routes/sample.ts': 'export function keptHelper() {}\n' };
   const diffs = {
-    'apps/server/src/routes/index.ts':
-      '--- a/apps/server/src/routes/index.ts\n+++ b/apps/server/src/routes/index.ts\n@@ -1,2 +1 @@\n-export function legacyRoute() {}\n-export function keptHelper(a) {}\n+export function keptHelper() {}\n',
+    'apps/server/src/routes/sample.ts':
+      '--- a/apps/server/src/routes/sample.ts\n+++ b/apps/server/src/routes/sample.ts\n@@ -1,2 +1 @@\n-export function legacyRoute() {}\n-export function keptHelper(a) {}\n+export function keptHelper() {}\n',
     'apps/server/src/gone.ts':
       '--- a/apps/server/src/gone.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const goneModule = () => 1;\n',
   };
@@ -212,7 +212,7 @@ test('a removed or deleted export selects the tests that still use it', () => {
     readTest: (file) => bodies[file],
   });
   const selected = selectTests(
-    ['apps/server/src/routes/index.ts', 'apps/server/src/gone.ts'],
+    ['apps/server/src/routes/sample.ts', 'apps/server/src/gone.ts'],
     tests,
     [],
     referencing,

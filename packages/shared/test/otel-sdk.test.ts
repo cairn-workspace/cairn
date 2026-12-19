@@ -8,7 +8,7 @@ import {
   otlpRootSpanIdOfBuild,
   otlpStepSpanIdOfBuild,
   otlpTraceIdOfBuild,
-} from '../src/otel.js';
+} from '../src/node/otel.js';
 
 vi.setConfig({ testTimeout: 20_000 });
 

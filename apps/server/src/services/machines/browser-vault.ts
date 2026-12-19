@@ -23,7 +23,7 @@ import {
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { proposalCardId, proposeAction } from '../actions/action-proposals.js';
+import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { isPersonDecider } from '../coordinator/person-decider.js';
 import { machineRowDisplayName } from './machine-display.js';

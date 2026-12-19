@@ -153,8 +153,8 @@
     },
     {
       "includes": [
-        "packages/shared/src/otel.ts",
-        "packages/shared/src/genai-conventions.ts",
+        "packages/shared/src/node/otel.ts",
+        "packages/shared/src/node/genai-conventions.ts",
         "packages/shared/src/records/provider-preset-data.ts"
       ],
       "linter": {

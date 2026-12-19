@@ -39,7 +39,7 @@ async function shaOf(dir: string, ref: string): Promise<string> {
 
 async function makeSource(name: string, content: string): Promise<string> {
   const dir = join(H.s.reposDir, name);
-  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  mkdirSync(join(dir, 'scripts/testing'), { recursive: true });
   writeFileSync(join(dir, DOC), content);
   for (const args of [
     ['init', '--initial-branch=main'],

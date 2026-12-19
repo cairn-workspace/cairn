@@ -15,7 +15,10 @@ import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TodoRecord } from '../types/records.js';
-import { artifactKey } from './artifact/artifact-route.js';
+import { artifactKey, PANE_PARAM } from './artifact/artifact-route.js';
+
+export { PANE_PARAM };
+
 import { OpenFileContext } from './file-pane.js';
 import { primaryPage, sizeLabel } from './made-files.js';
 import {
@@ -34,7 +37,6 @@ import { threadStatus } from './thread-copy.js';
 
 export type WorkPane = SidePanelPane;
 
-export const PANE_PARAM = 'pane';
 export const TASKS_TAB_PARAM = 'tab';
 export const TASK_PARAM = 'task';
 

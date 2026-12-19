@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
 import { epochMs } from './common.js';
-import { fenceIssueText, neutralizeIssueAttachmentTokens } from './prompts.js';
+import { fenceIssueText, neutralizeIssueAttachmentTokens } from './issue-fence.js';
 
 export const taskDecisionSchema = z.object({
   requestId: z.string(),

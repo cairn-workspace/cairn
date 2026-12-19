@@ -10,12 +10,14 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
+import type { Db } from '../../db/client.js';
 import { machine as machineTable } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { isSameOriginRequest } from '../../lib/request-origin.js';
+import type { KeySecretBox } from '../../lib/secret-box.js';
 import { claimUpgrade } from '../../lib/upgrade-claims.js';
 import { findMachineByBearer } from './machine-credential.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
 import { deviceStreamsOf } from './paired-devices.js';
 
 export const MANUAL_SHELL_TOKEN_TTL_MS = 60_000;
@@ -47,10 +49,12 @@ interface UpgradeServer {
   ): unknown;
 }
 
-type ManualShellDependencies = Pick<
-  AppContext,
-  'db' | 'machineHub' | 'secretBox' | 'trustedProxies'
->;
+interface ManualShellDependencies {
+  db: Db;
+  machineHub: MachineWakeHub;
+  secretBox: KeySecretBox;
+  trustedProxies?: ReadonlySet<string>;
+}
 
 interface QueuedFrame {
   readonly data: Buffer | string;

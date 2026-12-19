@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { LANGFUSE_ATTR } from '@cairn/shared';
+import { LANGFUSE_ATTR } from '@cairn/shared/genai-conventions';
 import {
   OtlpTargetConfigError,
   otlpStepSpanIdOfBuild,

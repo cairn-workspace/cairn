@@ -11,8 +11,8 @@ function readWeb(relPath: string): string {
 describe('web helper deduplication guards', () => {
   test('interval clock hooks reuse hooks/use-interval-now.ts', () => {
     for (const rel of [
-      'chief/memory-edit-composer.tsx',
-      'chief/takeover-card.tsx',
+      'coordinator/memory-edit-composer.tsx',
+      'coordinator/takeover-card.tsx',
     ]) {
       const source = readWeb(rel);
       expect(source, rel).not.toMatch(/function\s+use(?:Clock|Now)\s*\(/);

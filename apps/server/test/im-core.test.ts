@@ -17,7 +17,6 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/actions/action-proposals.js';
 import { executeAction } from '../src/services/actions/action-registry.js';
 import {
   effectDedupeKey,
@@ -25,6 +24,7 @@ import {
   recordEffect,
   runEffectRow,
 } from '../src/services/actions/external-effects.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
 import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {

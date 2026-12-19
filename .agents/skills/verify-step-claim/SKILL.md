@@ -7,13 +7,13 @@ description: TLA+ model checking (TLC) for step claim, heartbeat, abandoned rele
 
 > **Retired (stage 1B-2).** The step-claim surface this model checks was removed
 > with the legacy worker/step demolition. The models, configs and evidence stay
-> as history; `coverage.json` lists what the model used to cover, not live files.
+> as history; `docs/tla/step-claim/coverage.json` lists what the model used to cover, not live files.
 
-Model: `model/StepClaim.tla` (`model/P*.cfg`, `expected.txt`). Sibling `verify-merge-gate` models local/PR landing. Action-to-code correspondence and historical findings live in [correspondence.md](correspondence.md).
+Model: `docs/tla/step-claim/StepClaim.tla` (`docs/tla/step-claim/P*.cfg`, `docs/tla/step-claim/expected.txt`). Sibling `verify-merge-gate` models local/PR landing. Action-to-code correspondence and historical findings live in [correspondence.md](correspondence.md).
 
 ## When to run
 
-Run when changing any file listed in [coverage.json](coverage.json) or `scheduler.ts` `tick` sweep order (skip for copy-only or log-line edits).
+Run when changing any file listed in [coverage.json](../../../docs/tla/step-claim/coverage.json) or `scheduler.ts` `tick` sweep order (skip for copy-only or log-line edits).
 
 ```sh
 .claude/skills/verify-step-claim/scripts/run.sh                              # all configs (~tens of min)
@@ -36,4 +36,4 @@ Requires Java 11+ and `~/.cache/cairn/tla2tools-1.7.4.jar` (SHA-256 `936a262061c
 
 Expected-FAIL configs drop one guard each: `P5_ArchivedNeverClaimed__ClaimIgnoresArchive`, `P6_ArchivedStopSettles__ApplyIgnoresArchive`. If an expected-FAIL passes, the model went vacuous.
 
-On unexpected FAIL: walk the counterexample against [correspondence.md](correspondence.md). Real bug -> write up in code terms; model mistake -> fix model and re-run. Never weaken properties or bounds (`2` machines, `1` task/build/step, `MaxClaims = 2`, `MaxPartitions = 1`). Update `expected.txt` and `coverage.json` (`syncCommit`) once verified against `main`.
+On unexpected FAIL: walk the counterexample against [correspondence.md](correspondence.md). Real bug -> write up in code terms; model mistake -> fix model and re-run. Never weaken properties or bounds (`2` machines, `1` task/build/step, `MaxClaims = 2`, `MaxPartitions = 1`). Update `docs/tla/step-claim/expected.txt` and `docs/tla/step-claim/coverage.json` (`syncCommit`) once verified against `main`.

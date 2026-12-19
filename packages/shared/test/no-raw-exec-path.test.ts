@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ALLOWED = new Set([
   'packages/shared/src/node/node-exec-path.ts',
-  'apps/server/src/services/server-version.ts',
+  'apps/server/src/services/system/server-version.ts',
 ]);
 
 function sources(dir: string): string[] {

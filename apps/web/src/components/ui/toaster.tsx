@@ -9,6 +9,7 @@ import {
   type ToasterProps,
 } from 'sonner';
 import { useI18n } from '../../i18n/provider.js';
+import { registerDemoToastSink } from '../../lib/demo-toast-sink.js';
 import { describeErrorForToast } from '../../lib/error-copy.js';
 import { markErrorSurfaced } from '../../lib/mutation-error-report.js';
 import { RingSpinner } from './ring-spinner.js';
@@ -147,6 +148,7 @@ function Toaster({ ...props }: ToasterProps) {
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [closeLabel]);
+  useEffect(() => registerDemoToastSink((message) => toast(message)), []);
   return (
     <div ref={rootRef} className="contents">
       <Sonner
