@@ -25,6 +25,7 @@ export function AddProviderFlow({
   connectError,
   onConnectError,
   inline = false,
+  directories = false,
   testId,
   lead,
   found,
@@ -36,6 +37,7 @@ export function AddProviderFlow({
   connectError: string | null;
   onConnectError: (message: string | null) => void;
   inline?: boolean;
+  directories?: boolean;
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
@@ -78,6 +80,7 @@ export function AddProviderFlow({
     <CreateProviderDialog
       open={pickerOpen}
       inline={inline}
+      directories={directories}
       testId={testId}
       lead={lead}
       found={found}
