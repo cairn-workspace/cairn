@@ -1005,21 +1005,34 @@ function ManageConnectorDialog({
   const currentArgs = current.args ?? [];
   const commandDirty = isStdio && trimmedCommand !== (current.command ?? '');
   const argsDirty = isStdio && !arraysEqual(parsedArgs, currentArgs);
-  const filledEnv = envRows.filter((row) => row.name.trim() !== '' && row.value !== '');
+  const filledEnvEntries = envRows
+    .filter((row) => row.name.trim() !== '' && row.value !== '')
+    .map((row) => [row.name.trim(), row.value] as const);
+  const filledEnvKeySet = new Set(filledEnvEntries.map(([name]) => name));
+  const presentEnvKeySet = new Set(
+    envRows.map((row) => row.name.trim()).filter((name) => name !== ''),
+  );
+  const currentEnvKeys = current.envKeys ?? [];
+  const keptExistingEnvKeys = currentEnvKeys.filter(
+    (key) => presentEnvKeySet.has(key) && !filledEnvKeySet.has(key),
+  );
+  const removedExistingEnvKeys = currentEnvKeys.filter((key) => !presentEnvKeySet.has(key));
   const invalidEnvKey = envRows.some(
     (row) => row.value !== '' && !STDIO_ENV_KEY_RE.test(row.name.trim()),
   );
-  const envCleared = isStdio && (current.envKeys?.length ?? 0) > 0 && envRows.length === 0;
-  const envDirty = isStdio && (filledEnv.length > 0 || envCleared);
+  const envDirty = isStdio && (filledEnvEntries.length > 0 || removedExistingEnvKeys.length > 0);
 
   const stdioEdit: PatchMcpConnectorBody = {
     ...(commandDirty ? { command: trimmedCommand } : {}),
     ...(argsDirty ? { args: parsedArgs } : {}),
     ...(envDirty
       ? {
-          env: envCleared
-            ? {}
-            : Object.fromEntries(filledEnv.map((row) => [row.name.trim(), row.value])),
+          ...(filledEnvEntries.length > 0
+            ? { env: Object.fromEntries(filledEnvEntries) }
+            : keptExistingEnvKeys.length === 0
+              ? { env: {} }
+              : {}),
+          ...(keptExistingEnvKeys.length > 0 ? { keepEnvKeys: keptExistingEnvKeys } : {}),
         }
       : {}),
   };

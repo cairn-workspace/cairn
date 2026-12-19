@@ -542,8 +542,21 @@ export function updateMcpConnector(
       const nextArgs = patch.args ?? row.args ?? [];
       stdioPatch = assertSafeStdioCommand(nextCommand, nextArgs);
     }
-    if (patch.env !== undefined) {
-      stdioEnvPatch = sealStdioEnv(deps, patch.env);
+    if (patch.env !== undefined || patch.keepEnvKeys !== undefined) {
+      const nextEnv: Record<string, string> = {};
+      if (patch.keepEnvKeys !== undefined && patch.keepEnvKeys.length > 0) {
+        const existing = openStdioEnv(deps, row);
+        for (const key of patch.keepEnvKeys) {
+          if (Object.hasOwn(existing, key)) {
+            const value = existing[key];
+            if (value !== undefined) nextEnv[key] = value;
+          }
+        }
+      }
+      if (patch.env !== undefined) {
+        Object.assign(nextEnv, patch.env);
+      }
+      stdioEnvPatch = sealStdioEnv(deps, nextEnv);
     }
   } else {
     if (patch.token !== undefined || patch.options !== undefined)
