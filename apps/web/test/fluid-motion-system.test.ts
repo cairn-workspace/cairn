@@ -83,18 +83,14 @@ describe('fluid motion system: icon cross-fade, gliding indicators, and direct-m
     expect(sidePanel).not.toContain('setPreview(');
   });
 
-  test('SegmentedTabs defaults slide when not quiet, SegmentedRadio & PhoneTabs render gliding indicators', () => {
+  test('SegmentedTabs defaults slide when not quiet, SegmentedRadio render gliding indicators', () => {
     const segmented = read('components/segmented.tsx');
-    const phoneTabs = read('board/phone-tabs.tsx');
 
     expect(segmented).toContain('slide = !quiet');
     expect(segmented).toContain('--ease-out-strong');
     expect(segmented).toContain('SegmentedRadio');
     expect(segmented.match(/data-segmented="indicator"/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
 
-    expect(phoneTabs).toContain('data-slot="phone-tabs-indicator"');
-    expect(phoneTabs).toContain('ease-(--ease-out-strong)');
-    expect(phoneTabs).toContain('<NeedsYouCount');
     expect(read('components/shell/needs-you-count.tsx')).toContain('<BadgeCount');
     expect(read('components/growth.tsx')).toMatch(/function BadgeCount[\s\S]*?<RollNumber value=\{value\} \/>/);
   });

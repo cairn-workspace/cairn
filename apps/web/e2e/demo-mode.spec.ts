@@ -77,7 +77,7 @@ test('plain /app opens the demo Coordinator home; ?scenario= is ignored', async 
   expectQuiet(traffic);
 });
 
-test('banner: 演示数据 + site and showcase links, bilingual, survives navigation and a phone', async ({
+test('banner: 演示数据 + site and showcase links, bilingual, survives navigation', async ({
   page,
 }) => {
   await page.goto(`${demo.base}/app`);
@@ -95,21 +95,6 @@ test('banner: 演示数据 + site and showcase links, bilingual, survives naviga
   await expect(page).toHaveURL(/\/app\/settings\/routing$/);
   await expect(banner).toBeVisible();
   await expect(banner).toBeInViewport();
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(banner).toBeInViewport();
-  const box = await banner.boundingBox();
-  expect(box?.width).toBeLessThanOrEqual(390);
-  expect(await banner.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-
-  await page.goto(`${demo.base}/app`);
-  const bannerBox = await banner.boundingBox();
-  const menuBox = await page.getByTestId('narrow-menu').boundingBox();
-  expect(menuBox?.y ?? 0).toBeGreaterThanOrEqual((bannerBox?.y ?? 0) + (bannerBox?.height ?? 0));
-  await page.getByTestId('narrow-menu').click();
-  await expect(page.locator('.app-drawer')).toBeVisible();
-  const drawerBox = await page.locator('.app-drawer').boundingBox();
-  expect(drawerBox?.y ?? 0).toBeGreaterThanOrEqual((bannerBox?.y ?? 0) + (bannerBox?.height ?? 0));
 });
 
 test('banner follows the locale', async ({ page }) => {

@@ -17,7 +17,7 @@ async function hits(page: Page, target: Locator): Promise<boolean> {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`a hovered code block keeps its own buttons clear of the message toolbar (${scheme}, ${width}px)`, async ({
       page,
     }) => {
@@ -32,13 +32,6 @@ for (const scheme of ['light', 'dark'] as const) {
         const block = code.locator('xpath=ancestor::*[@data-testid="chief-msg"][1]');
         await code.getByTestId('md-code').hover();
         const tools = block.locator('[data-slot="message-meta"]');
-        if (width === 390) {
-          await expect(tools, `${name}: no reply toolbar at 390px`).toHaveCount(0);
-          for (const own of [code.getByTestId('md-code-expand'), code.getByTestId('md-code-copy')])
-            expect(await hits(page, own), `${name}: code button is reachable`).toBe(true);
-          await evidencePanelShot(page, `code-block-tools-${name}-${scheme}-${width}.png`, block, 48);
-          continue;
-        }
         await expect(tools).toHaveCSS('opacity', '1');
         await evidencePanelShot(page, `code-block-tools-${name}-${scheme}-${width}.png`, block, 48);
         const ownButtons = [code.getByTestId('md-code-expand'), code.getByTestId('md-code-copy')];
@@ -83,9 +76,9 @@ for (const scheme of ['light', 'dark'] as const) {
 test('a code block wider than the reply is a labelled stop the keyboard reaches and scrolls; one that fits is not', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.goto(ROUTE);
-  const block = page.getByTestId('home-c').getByTestId('md-code-block').first();
+  const block = page.getByTestId('home-c').getByTestId('md-code-block').nth(1);
   const scroller = block.getByTestId('md-code').locator('..');
   await expect(scroller).toHaveAttribute('role', 'region');
   await expect(scroller).toHaveAttribute('aria-label', '可横向滚动的代码');

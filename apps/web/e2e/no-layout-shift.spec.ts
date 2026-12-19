@@ -154,7 +154,7 @@ async function expectNoLayoutShift(
   ).toBe(beforeY);
 }
 
-function registerC34Suite(mode: 'desktop' | 'mobile') {
+function registerC34Suite(mode: 'desktop' | 'minimum') {
   test('Coordinator composer: unsent mark, running turn, context meter and tooltip never shift toolbar', async ({
     page,
   }) => {
@@ -206,7 +206,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     await expect(composer).toBeVisible();
     await expect(chiefHome.getByTestId('chief-composer-block')).toHaveAttribute('data-turn', 'active');
     await expect(chiefHome.getByTestId('chief-composer-stop')).toBeVisible();
-    const home = mode === 'mobile' ? page.getByRole('menu') : chiefHome;
 
     releaseChief();
 
@@ -587,7 +586,7 @@ test.describe('C34: no layout shift on transient states (desktop 1440px)', () =>
   });
 });
 
-test.describe('C34: no layout shift on transient states (mobile 390px)', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
-  registerC34Suite('mobile');
+test.describe('C34: no layout shift on transient states (desktop minimum 800px)', () => {
+  test.use({ viewport: { width: 800, height: 844 } });
+  registerC34Suite('minimum');
 });

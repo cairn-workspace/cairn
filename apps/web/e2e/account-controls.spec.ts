@@ -239,7 +239,7 @@ test('probe: every control on the account page has an observable effect on click
   }
 });
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark'] as const) {
     test(`avatar consistency at ${width}px in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

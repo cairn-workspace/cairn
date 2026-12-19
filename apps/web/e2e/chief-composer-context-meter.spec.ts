@@ -69,21 +69,6 @@ test('the context meter expands the percent readout at or above 75% and keeps fu
   await expect(panel.getByTestId('context-panel-compact')).toContainText('16K');
 });
 
-test('the narrow plus menu lists context above the model row', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app?scenario=chief-draft');
-  await page.getByTestId('composer-plus').click();
-  const meter = page.getByTestId('composer-context-meter');
-  await expect(meter).toBeVisible();
-  await expect(meter.getByTestId('context-panel-reading')).toHaveText('24K / 200K');
-  const meterBox = await meter.boundingBox();
-  const modelBox = await page.getByTestId('composer-model-row').boundingBox();
-  expect(meterBox).not.toBeNull();
-  expect(modelBox).not.toBeNull();
-  expect((meterBox?.y ?? 0) + (meterBox?.height ?? 0)).toBeLessThanOrEqual((modelBox?.y ?? 0) + 1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-});
-
 test('the status pill omits the down chevron, keeps 24px concentric geometry, and glides its hover highlight', async ({
   page,
 }) => {

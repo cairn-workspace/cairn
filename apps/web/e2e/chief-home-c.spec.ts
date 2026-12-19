@@ -133,14 +133,6 @@ test('a first run greets in a bubble and offers starter replies, with nothing pi
   ]);
 });
 
-test('at phone width the home stays one column', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(home('home-c'));
-  const box = await page.getByTestId('home-c').boundingBox();
-  expect(box?.width ?? 0).toBeLessThanOrEqual(390);
-  await expect(composer(page)).toBeVisible();
-});
-
 test('a failed conversation load shows Retry instead of the greeting, with no composer, and Retry recovers', async ({
   page,
 }) => {

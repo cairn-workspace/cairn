@@ -263,7 +263,7 @@ test('this computer’s runner opens first on browser, remote runners default to
   await expect(panel(page)).not.toContainText('不可用');
 });
 
-test('a page on no runner of its own (a phone) opens on the Coordinator’s runner and draws its detail', async ({
+test('a page on no runner of its own opens on the Coordinator’s runner and draws its detail', async ({
   page,
 }) => {
   await ownerRunners(page, null);
@@ -398,37 +398,6 @@ test('a runner coming online lights its mark up instead of switching it', async 
       }),
   );
   expect(new Set(colors).size).toBeGreaterThan(2);
-});
-
-test('on the phone the 电脑 tab names every runner and its state, opening on the Coordinator’s runner', async ({
-  page,
-}) => {
-  await mockLive(
-    page,
-    {
-      threads: [THREAD],
-      messages: [],
-      machines: [
-        { id: 'm-local', name: 'Ian’s Mac mini', kind: 'local', online: false, lastSeenAt: 1000 },
-        { id: 'm-remote', name: 'tw-dev', kind: 'remote', online: true },
-        { id: 'm-other-offline', name: 'mbp', kind: 'remote', online: false },
-      ],
-    },
-    (path, _route, json) => {
-      if (path === '/api/instance') {
-        return json({ instance: { id: 't1', name: '团队', defaultMachineId: 'm-remote' }, singleUser: true });
-      }
-      return undefined;
-    },
-  );
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app');
-  await page.getByRole('navigation', { name: '对话和面板分区' }).getByRole('link', { name: '电脑' }).click();
-  await expect(rows(page)).toHaveCount(3);
-  await expect(rows(page).filter({ hasText: 'tw-dev' })).toHaveAttribute('aria-current', 'true');
-  await expect(rows(page).filter({ hasText: 'Ian’s Mac mini' })).toContainText('离线');
-  await expect(rows(page).filter({ hasText: 'mbp' })).toContainText('离线');
-  await expect(rows(page).filter({ hasText: 'tw-dev' })).not.toContainText('离线');
 });
 
 test('runner switcher rows render distinct OS logo icons with subtle online/offline status styling', async ({

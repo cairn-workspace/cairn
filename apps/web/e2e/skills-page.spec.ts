@@ -193,11 +193,10 @@ test('search keeps the skills whose name or description matches, and says when n
   await expect(rows).toHaveCount(3);
 });
 
-// An open skill always has a way back to the list (owner 12-11): the ← 技能 button at every width and, on a wide
-// window, 技能 in the path, also after leaving for another settings section and coming back.
+// An open skill always has a way back to the list (owner 12-11): the ← 技能 button and 技能 in the path, also after leaving for another settings section and coming back.
 for (const [width, height] of [
   [1440, 900],
-  [390, 844],
+  [800, 900],
 ] as const) {
   test(`an open skill keeps its way back to the list at ${width}px, also after another section`, async ({
     page,
@@ -214,7 +213,7 @@ for (const [width, height] of [
     await section('mcp').click();
     await section('skills').click();
     await expect(settings.getByTestId('skill-detail-view')).toBeVisible();
-    if (width >= 768) await expect(pathLink).toHaveText('技能');
+    await expect(pathLink).toHaveText('技能');
     await expect(back).toBeVisible();
 
     await back.click();

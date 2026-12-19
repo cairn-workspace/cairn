@@ -87,8 +87,8 @@ test('dark: the off switch thumb stands at least 3:1 from the off track', async 
   expect(value).toBeGreaterThanOrEqual(3);
 });
 
-test.describe('at phone width on a touch device', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+test.describe('on a touch device', () => {
+  test.use({ viewport: { width: 800, height: 844 }, hasTouch: true, isMobile: true });
 
   test('dialog foot buttons reach the 44px touch target (#5202)', async ({ page }) => {
     await page.goto('/app/resources/mcp-servers?scenario=mcp-manage-needs-auth');

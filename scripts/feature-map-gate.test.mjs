@@ -68,7 +68,6 @@ test('scans apps/web/e2e specs and maps verified e2e coverage without feature-ma
   for (const [fid, expectedSpec] of [
     ['token-usage', 'apps/web/e2e/usage-page.spec.ts'],
     ['machine-enrollment', 'apps/web/e2e/token-gate-enroll-poll.spec.ts'],
-    ['mobile-web', 'apps/web/e2e/mobile-narrow.spec.ts'],
     ['push-notifications', 'apps/web/e2e/push-device-switch.spec.ts'],
     ['git-hosting', 'apps/web/e2e/project-new-github.spec.ts'],
     ['design-surface', 'apps/web/e2e/design-scale.spec.ts'],

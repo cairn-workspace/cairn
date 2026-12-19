@@ -310,7 +310,7 @@ test('at desktop width a started task picks its model in the composer through th
   await expect(pill).toHaveAccessibleName('这个对话的模型：Claude Opus 5');
 });
 
-test('a pending task without a session allows specifying a model on desktop and mobile', async ({
+test('a pending task without a session allows specifying a model on desktop and at the 800px minimum', async ({
   page,
 }) => {
   const server = await mount(page);
@@ -327,7 +327,7 @@ test('a pending task without a session allows specifying a model on desktop and 
   expect(server.pendingModelPuts[0]).toMatchObject({ model: OTHER_MODEL });
   await expect(chip).toContainText('Claude Opus 5');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await expect(chip).toBeVisible();
   await chip.click();
   const sheet = page.getByTestId('composer-model-picker');
@@ -387,36 +387,4 @@ test('a stop that stopped nothing says what the turn is doing, and a failed stop
   await input.press('Escape');
   await expect(page.getByText('停止失败，请重试。')).toBeVisible();
   expect(server.stops).toBe(3);
-});
-
-test('at phone width a task composer offers the Coordinator composer controls, its model row included', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const server = await mount(page);
-  await page.goto('/app');
-  const coordinator = await controlsOf(page, coordinatorBlock(page));
-  expect(coordinator).toEqual({
-    plus: 1,
-    meter: 0,
-    send: 1,
-    stop: 0,
-    menu: { rows: ['添加附件', 'composer-model-row'], disabled: [], meter: true },
-  });
-
-  await openTask(page);
-  const task = taskBlock(page);
-  expect(await controlsOf(page, task)).toEqual({
-    ...coordinator,
-    send: 0,
-    stop: 1,
-  });
-
-  await task.getByTestId('composer-plus').click();
-  await page.getByRole('menu', { name: '更多' }).getByTestId('composer-model-row').click();
-  const picker = page.getByTestId('composer-model-picker');
-  await expect(picker).toBeVisible();
-  await picker.getByTestId('model-option').filter({ hasText: 'Claude Opus 5' }).click();
-  await expect.poll(() => server.modelPuts.length).toBe(1);
-  expect(server.modelPuts[0]).toMatchObject({ model: OTHER_MODEL });
 });

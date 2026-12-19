@@ -9,7 +9,7 @@ const providers = [
 const passing = { status: 'ok', failure: null, reason: null, detail: null, httpStatus: null, latencyMs: 317 };
 const failing = { status: 'failed', failure: 'upstream', reason: 'upstream', detail: null, httpStatus: null, latencyMs: null };
 
-for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [800, 'light'], [800, 'dark']] as const) {
   test(`model chip matrix (${width}, ${colorScheme})`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

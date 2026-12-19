@@ -249,8 +249,8 @@ test('removing a Devin sign-in that Cairn cannot sign out says it stays signed i
   );
 });
 
-test('at 390 px every login step fits the screen', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800 px every login step fits the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   const server = accountsServer();
   await startAdd(page, server);
   await stepLogin(page, server, 'L1', {
@@ -259,6 +259,6 @@ test('at 390 px every login step fits the screen', async ({ page }) => {
     userCode: 'WXYZ-1234',
   });
   const box = await dialog(page).boundingBox();
-  expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 390).toBe(true);
+  expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 800).toBe(true);
   await expect(dialog(page).getByTestId('account-login-copy-url')).toBeVisible();
 });

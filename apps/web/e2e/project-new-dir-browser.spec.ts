@@ -337,10 +337,10 @@ test('list view first: repos in the last folder, a pasted path, then the pick sh
   await expect(list.getByRole('button', { name: /elsewhere/ })).toBeVisible();
 });
 
-test('at 390px the folder browser fits the screen and the page does not scroll sideways', async ({
+test('at 800px the folder browser fits the screen and the page does not scroll sideways', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await stubBoot(page);
   await stubPick(page);
   await stubFsList(page);
@@ -348,6 +348,6 @@ test('at 390px the folder browser fits the screen and the page does not scroll s
   await page.getByRole('button', { name: '浏览' }).click();
   const box = await page.getByRole('dialog', DIALOG).boundingBox();
   expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(800);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800);
 });

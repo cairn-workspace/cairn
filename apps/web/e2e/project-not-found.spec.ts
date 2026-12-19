@@ -160,8 +160,8 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('at 390px the page fits without horizontal overflow', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800px the page fits without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await page.goto('/app?scenario=home-c&project=cairn-old-with-a-very-long-identifier-that-keeps-going');
   await expect(notFound(page)).toBeVisible();
   const overflow = await page.evaluate(
@@ -170,5 +170,5 @@ test('at 390px the page fits without horizontal overflow', async ({ page }) => {
   expect(overflow).toBe(0);
   const box = await notFound(page).getByRole('button', { name: 'Open the Coordinator' }).boundingBox();
   expect(box).not.toBeNull();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(800);
 });

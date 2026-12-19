@@ -141,11 +141,11 @@ test('a stale learned skill says how long it has been unused and when it archive
   await expect(row(page, 'release-checklist')).toContainText('已锁定');
 });
 
-test('on a phone the unused line wraps beside the skill name instead of squeezing it out', async ({
+test('at 800px the unused line sits beside the skill name without squeezing it out', async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await stub(page);
   await page.goto(SKILLS);
   const stale = row(page, 'deploy-notes');

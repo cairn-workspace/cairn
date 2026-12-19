@@ -4,7 +4,7 @@ The computers panel (`board/machines-panel.tsx`). The menu-bar tray is the nativ
 
 ## Entry
 
-The computers live in the drawer's `电脑` tab (`board/machines-panel.tsx` `ComputersTab`); the sidebar footer carries no computers link. On the phone `电脑` is a tab of the bottom bar (C13) and opens the same tab; each runner's row tells its state, as on the desktop.
+The computers live in the drawer's `电脑` tab (`board/machines-panel.tsx` `ComputersTab`); the sidebar footer carries no computers link. Each runner's row tells its state, as on the desktop.
 
 ## Panel
 

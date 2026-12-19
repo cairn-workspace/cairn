@@ -221,20 +221,11 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
 
 const memoryPanel = (page: Page) => page.getByTestId('memory-side-panel');
 
-/** Team memory is the drawer's 记忆 tab (on the phone a tab of the bottom bar). */
 async function openMemoryPanel(page: Page) {
   const drawer = page.locator('aside.side-panel');
-  const narrow = (page.viewportSize()?.width ?? 1440) < 640;
-  if (narrow) {
-    await page
-      .getByRole('navigation', { name: '对话和面板分区' })
-      .getByRole('link', { name: '记忆' })
-      .click();
-  } else {
-    await expect(page.getByTestId('drawer-toggle')).toBeVisible();
-    if ((await drawer.count()) === 0) await page.getByTestId('drawer-toggle').click();
-    await drawer.getByTestId('drawer-tab-memory').click();
-  }
+  await expect(page.getByTestId('drawer-toggle')).toBeVisible();
+  if ((await drawer.count()) === 0) await page.getByTestId('drawer-toggle').click();
+  await drawer.getByTestId('drawer-tab-memory').click();
   await expect(memoryPanel(page)).toBeVisible();
 }
 
@@ -412,35 +403,6 @@ test('a memory file written in Markdown reads as text: plain summary, numbered s
   await expect(dialog.locator('dd').nth(1)).toHaveText('发布检查清单');
   await expect(dialog.locator('dd ol > li')).toHaveText(['rebase 后跑 preflight。', '盯 CI 到绿。']);
   await expect(dialog.locator('dd code')).toHaveText('preflight');
-});
-
-test('on a phone the detail head keeps the file name and its scope line whole, its actions behind one button', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const checklist = row(
-    'm-checklist',
-    'release-checklist.md',
-    '# 发布检查清单\n\n1. rebase 后跑 `preflight`。\n',
-    null,
-    NOV_8 - DAY,
-    'searchable',
-  );
-  await openMemory(page, { memories: [...MEMORIES, checklist] });
-  await memoryRow(page, 'release-checklist.md').click();
-  const head = page.getByRole('dialog', { name: 'release-checklist.md' }).getByTestId('dialog-head');
-  const lineCount = (text: string) =>
-    head.getByText(text, { exact: true }).evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
-    });
-  expect(await lineCount('release-checklist.md')).toBe(1);
-  expect(await lineCount('团队 · 可检索 · 不自动注入')).toBe(1);
-  const actions = head.locator('[data-slot="dialog-head-action"]').getByRole('button');
-  await expect(actions).toHaveCount(1);
-  await expect(actions).toHaveAccessibleName('更多操作');
-  await expect(actions).toHaveText('');
 });
 
 test('a searchable memory says it is not injected automatically', async ({ page }) => {
@@ -656,29 +618,6 @@ test('a project with no memory still shows its instructions and one empty line',
   await expect(list.getByRole('textbox', { name: '项目说明' })).toBeVisible();
   await expect(list.getByText('Coordinator 尚未在这个项目里记录笔记。')).toBeVisible();
   await expect(list.getByRole('heading')).toHaveText(['项目说明', '自动记忆']);
-});
-
-test('on a phone each row is two lines and nothing scrolls sideways', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openMemory(page);
-  const verify = memoryRow(page, '验证命令');
-  await expect(verify).toBeVisible();
-  const lines = await verify.evaluate((el) => {
-    const [title, summary, date] = ['memory-title', 'memory-summary', 'memory-date'].map((id) =>
-      el.querySelector(`[data-slot="${id}"]`)?.getBoundingClientRect(),
-    );
-    return {
-      titleTop: title?.top,
-      dateTop: date?.top,
-      summaryTop: summary?.top,
-      titleBottom: title?.bottom,
-    };
-  });
-  expect(Math.abs((lines.titleTop ?? 0) - (lines.dateTop ?? 99))).toBeLessThan(4);
-  expect(lines.summaryTop ?? 0).toBeGreaterThanOrEqual(lines.titleBottom ?? 99);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await settled(page);
-  await evidenceShot(page, 'memory-list-phone.png');
 });
 
 for (const last of [false, true]) {

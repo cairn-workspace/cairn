@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { stubNotification } from './helpers.js';
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark']) {
     test(`retired bot stays absent and Cairn notifications work at ${width}px in ${theme}`, async ({ page }) => {
       const botRequests: string[] = [];

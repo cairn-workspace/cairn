@@ -700,9 +700,9 @@ test('a connecting runner says 正在连接 in its status and in its frame, neve
   await expect(panel(page)).not.toContainText('正在启动');
 });
 
-// At 390 the name row keeps the switch and the … menu whole; the status line gives way first and never shows cut.
-test('at 390 the name row keeps the switch and the menu whole and lets the status go first', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+// At 800 the name row keeps the switch and the … menu whole; the status line gives way first and never shows cut.
+test('at 800 the name row keeps the switch and the menu whole and lets the status go first', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await mockLive(
     page,
     {

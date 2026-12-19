@@ -250,28 +250,4 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(title).toHaveCount(0);
     await expect(sidePanel.getByRole('tab')).toHaveCount(3);
   });
-
-  test('works cleanly in dark mode and narrow 390px phone tabs without horizontal overflow', async ({
-    page,
-  }) => {
-    const env = setupMock(page);
-    await env.install();
-    await page.addInitScript(() => {
-      localStorage.setItem('cairn.locale', 'zh');
-      localStorage.setItem('cairn-theme', 'dark');
-    });
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/app');
-    await expect(page.getByTestId('home-c')).toBeVisible();
-    await page
-      .getByRole('navigation', { name: '对话和面板分区' })
-      .locator('a[href*="pane=tasks"]')
-      .click();
-    await expect(page.locator('aside.side-panel')).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(overflow).toBe(false);
-  });
 });

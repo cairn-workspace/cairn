@@ -165,24 +165,3 @@ test('the Coordinator conversation notes a switch the server reports', async ({ 
   await page.goto('/app');
   await expect(page.getByText('omarchy 的 Claude 个人 额度用完，已自动切换到 工作')).toBeVisible();
 });
-
-test('at 390 px a runner drills into its accounts and back', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const server = accountsServer();
-  await mountAccounts(page, server);
-  await page.goto('/app');
-  await page.getByRole('button', { name: '展开侧边栏' }).click();
-  await switcher(page).click();
-  await page.getByTestId(`place-option-${OMARCHY.id}`).click();
-  await expect(page.getByTestId('place-back')).toContainText('omarchy');
-  await expect(item(page, 'claude', 'work')).toBeVisible();
-  const menu = page.getByTestId('sidebar-place-menu');
-  const box = await menu.boundingBox();
-  expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 390).toBe(true);
-  await page.getByTestId('place-back').click();
-  await expect(page.getByTestId(`place-option-${MINI.id}`)).toBeVisible();
-  await page.getByTestId(`place-option-${OMARCHY.id}`).click();
-  await item(page, 'claude', 'work').click();
-  await expect(menu).toHaveCount(0);
-  expect(callsTo(server, 'PUT', '/claude/active').map((call) => call.body)).toEqual([{ accountId: 'work' }]);
-});

@@ -131,12 +131,12 @@ export function checkMonkeyInvariants(snapshot, { maxLoadingMs = 15_000 } = {}) 
   }
   if (
     typeof snapshot.viewportWidth === 'number' &&
-    snapshot.viewportWidth <= 390 &&
+    snapshot.viewportWidth <= 800 &&
     typeof snapshot.scrollWidth === 'number' &&
     snapshot.scrollWidth > snapshot.viewportWidth
   ) {
     violations.push({
-      invariant: 'no_overflow_390px',
+      invariant: 'no_overflow_800px',
       detail: `horizontal overflow at ${snapshot.viewportWidth}px (scrollWidth=${snapshot.scrollWidth})`,
     });
   }
@@ -165,7 +165,7 @@ export async function runInvariantMonkey({
     'open_board',
     'open_settings',
     'send_unicode_probe',
-    'switch_viewport_390',
+    'switch_viewport_800',
     'reload_current_route',
   ];
   const violations = [];

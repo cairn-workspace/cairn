@@ -65,7 +65,7 @@ test.use({ timezoneId: 'Asia/Shanghai' });
 for (const theme of ['light', 'dark'] as const) {
   for (const viewport of [
     { name: 'desktop', width: 1440, height: 900 },
-    { name: 'mobile', width: 390, height: 900 },
+    { name: 'minimum', width: 800, height: 900 },
   ] as const) {
     test(`OpenCode shows real email identity and runtime authState (${theme}, ${viewport.name})`, async ({
       page,

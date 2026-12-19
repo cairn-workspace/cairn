@@ -793,7 +793,7 @@ test('a second Mac joining a set-up team sees the permission step alone; a Mac a
   await expect(other.getByTestId('first-run-setup')).toHaveCount(0);
 });
 
-test('the 3-directory onboarding fits cleanly in light, dark, and 390px mobile without horizontal overflow', async ({ browser }) => {
+test('the 3-directory onboarding fits cleanly in light, dark, and 800px without horizontal overflow', async ({ browser }) => {
   const noOverflow = async (page: Page) => {
     const dims = await page.evaluate(() => ({
       scroll: document.documentElement.scrollWidth,
@@ -875,12 +875,12 @@ test('the 3-directory onboarding fits cleanly in light, dark, and 390px mobile w
       await desktop.close();
     }
 
-    const mobile = await browser.newContext({
-      viewport: { width: 390, height: 844 },
+    const narrow = await browser.newContext({
+      viewport: { width: 800, height: 844 },
       colorScheme: scheme,
       locale: 'zh-CN',
     });
-    const mp = await mobile.newPage();
+    const mp = await narrow.newPage();
     try {
       await open(mp, world);
       if (scheme === 'light') {
@@ -888,14 +888,14 @@ test('the 3-directory onboarding fits cleanly in light, dark, and 390px mobile w
       }
       await expect(mp.getByTestId('first-run-provider-directories')).toBeVisible();
       await noOverflow(mp);
-      await evidenceShot(mp, `root-390-${scheme}.png`);
+      await evidenceShot(mp, `root-800-${scheme}.png`);
 
       await mp.getByTestId('first-run-dir-ollama').click();
       await expect(mp.getByTestId('custom-probe-status')).toContainText('已读取 2 个模型');
       await noOverflow(mp);
-      await evidenceShot(mp, `ollama-390-${scheme}.png`);
+      await evidenceShot(mp, `ollama-800-${scheme}.png`);
     } finally {
-      await mobile.close();
+      await narrow.close();
     }
   }
 });

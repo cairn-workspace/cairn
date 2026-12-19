@@ -123,20 +123,15 @@ test('selected row keeps its selection capsule under hover', async ({ page }) =>
 });
 
 for (const locale of ['zh', 'en']) {
-  for (const layout of ['expanded', 'rail', 'phone']) {
+  for (const layout of ['expanded', 'rail']) {
     test(`navigation names match page titles: ${locale} ${layout}`, async ({ page }) => {
       const home = 'Coordinator';
       await page.addInitScript(({ locale, layout }) => {
         localStorage.setItem('cairn.locale', locale);
         localStorage.setItem('cairn.sidebar-collapsed', layout === 'rail' ? '1' : '0');
       }, { locale, layout });
-      if (layout === 'phone') await page.setViewportSize({ width: 390, height: 844 });
-      const reveal = async () => {
-        if (layout === 'phone') await page.getByRole('button', { name: locale === 'zh' ? '展开侧边栏' : 'Expand sidebar' }).click();
-      };
       await page.goto('/app?scenario=home-c');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(home);
-      await reveal();
       const sidebar = page.locator('.board-sidebar');
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(home));
       // The folded rail lends its toolbar to the sheet's title row (direction A).
@@ -152,12 +147,10 @@ for (const locale of ['zh', 'en']) {
       await project.click();
       await expect(page).toHaveURL(/\/app\?scenario=home-c&project=/);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName.trim());
-      await reveal();
       await expect(sidebar.locator('[aria-current="page"]')).toHaveCount(1);
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(projectName.trim()));
       await sidebar.locator('[data-slot="sidebar-nav-row"]').filter({ hasText: home }).or(sidebar.getByRole('button', { name: home, exact: true })).first().click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(home);
-      await reveal();
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(home));
     });
   }

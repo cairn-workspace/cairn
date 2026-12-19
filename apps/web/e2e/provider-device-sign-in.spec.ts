@@ -258,11 +258,11 @@ test('provider removal shows an error on refusal and success after confirmation'
 
 const evidenceDir = process.env.PROVIDER_EVIDENCE_DIR;
 if (evidenceDir !== undefined) {
-  for (const width of [1440, 390]) for (const theme of ['light', 'dark'] as const) {
+  for (const width of [1440, 800]) for (const theme of ['light', 'dark'] as const) {
     test(`provider fixture screenshots at ${width}px in ${theme}`, async ({ page, context }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
       const capture = async (state: string) => {
         await page.evaluate(() => document.fonts.ready);
@@ -470,10 +470,10 @@ test('a refused clipboard never shows Copied and says the copy failed', async ({
   await expect(dialog.getByTestId('sign-in-copy')).toHaveText('复制');
 });
 
-test('at 390 px the sign-in view fits the window with the code and both buttons visible', async ({
+test('at 800 px the sign-in view fits the window with the code and both buttons visible', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await serve(page, CODEX, device());
   const picker = await openPicker(page);
   await picker.locator('[data-preset-id="openai-codex"]').click();
@@ -481,14 +481,14 @@ test('at 390 px the sign-in view fits the window with the code and both buttons 
   await expect(dialog.getByTestId('sign-in-code')).toHaveText('WXYZ-0001');
   const box = await dialog.boundingBox();
   expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(800);
   await expect(dialog.getByTestId('device-sign-in-open')).toBeInViewport();
   await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeInViewport();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800);
 });
 
 test.describe('on a touch screen', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 800, height: 844 } });
 
   test('the code row keeps the height of its loading placeholder', async ({ page }) => {
     const server = device({ startDelayMs: 600 });

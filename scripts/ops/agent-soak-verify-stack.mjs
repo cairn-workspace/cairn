@@ -1440,7 +1440,7 @@ export async function runVerifyStackSoakSession({
           threadId: effectiveThreadId,
         });
         const viewport =
-          step % 7 === 0 ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+          step % 7 === 0 ? { width: 800, height: 900 } : { width: 1440, height: 900 };
         await page.setViewportSize(viewport);
         const surface = await inspectPageSurface(
           page,

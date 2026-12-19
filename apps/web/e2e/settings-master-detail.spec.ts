@@ -226,10 +226,10 @@ test('machines show compact list rows with anomaly/offline states, drill down on
   await expect(settings(page).getByTestId('provider-row')).toHaveCount(0);
 });
 
-test('at 375px the rows keep name, status and controls inside the panel and nothing scrolls sideways', async ({
+test('at 800px the rows keep name, status and controls inside the panel and nothing scrolls sideways', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
+  await page.setViewportSize({ width: 800, height: 800 });
   await page.goto(`${MACHINES}&machine=md-old-laptop`);
   await expect(items(page)).toHaveCount(3);
   await expect(detail(page)).toHaveCount(0);

@@ -32,6 +32,11 @@ const CONTENTS = {
   PreviewCardContent: 'PreviewCard',
 };
 
+const FROZEN_PHONE_SURFACES = new Set([
+  'board/app-sidebar.tsx:AppSidebar/Dialog',
+  'chief/composer-model-chip.tsx:ModelPicker/Dialog',
+]);
+
 // The primitives themselves and the /design.html style guide are not product screens.
 const skipFile = (rel) =>
   rel.includes('.test.') || rel.startsWith('design/') || rel.startsWith('components/ui/');
@@ -121,7 +126,11 @@ export function deriveSurfaces(src = WEB_SRC) {
       });
     }
   }
-  return { surfaces, routes: deriveRoutes(src, comps), wrappers: [...wrappers].sort() };
+  return {
+    surfaces: surfaces.filter((surface) => !FROZEN_PHONE_SURFACES.has(surface.id)),
+    routes: deriveRoutes(src, comps),
+    wrappers: [...wrappers].sort(),
+  };
 }
 
 function stringConsts(src) {

@@ -313,58 +313,6 @@ test('thread-scoped HTML artifact keeps PageArtifact viewport switcher and versi
   await expect(frame.getByRole('heading', { name: '会话页面第一版' })).toBeVisible();
 });
 
-test('mobile 390px hides redundant viewport toggles so the filename is not squeezed', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { panel, frame } = await openFile(page, 'pricing.html', LANDING);
-  await expect(frame.getByRole('heading', { name: 'Cairn 定价' })).toBeVisible();
-  await expect(panel.getByTestId('design-viewport-desktop')).toBeHidden();
-  await expect(panel.getByTestId('design-viewport-tablet')).toBeHidden();
-  await expect(panel.getByTestId('design-viewport-mobile')).toBeHidden();
-  const name = panel.getByTestId('artifact-name');
-  await expect(name).toBeVisible();
-  const nameBox = await name.boundingBox();
-  if (nameBox === null) throw new Error('missing artifact-name');
-  expect(nameBox.width).toBeGreaterThan(80);
-});
-
-test('mobile 390px artifact header 对话 tab is never covered by narrow-menu and stays tappable', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { panel } = await openFile(page, 'pricing.html', LANDING);
-  const chatTab = panel.getByTestId('artifact-focus-chat');
-  await expect(chatTab).toBeVisible();
-  const chatBox = await chatTab.boundingBox();
-  if (chatBox === null) throw new Error('missing artifact-focus-chat');
-
-  const menu = page.getByTestId('narrow-menu');
-  if (await menu.isVisible()) {
-    const menuBox = await menu.boundingBox();
-    if (menuBox !== null) {
-      const overlapX =
-        Math.min(chatBox.x + chatBox.width, menuBox.x + menuBox.width) -
-        Math.max(chatBox.x, menuBox.x);
-      const overlapY =
-        Math.min(chatBox.y + chatBox.height, menuBox.y + menuBox.height) -
-        Math.max(chatBox.y, menuBox.y);
-      expect(Math.max(0, overlapX) * Math.max(0, overlapY)).toBe(0);
-    }
-  }
-
-  const hitTestId = await page.evaluate(
-    ({ x, y }) => {
-      const el = document.elementFromPoint(x, y);
-      return el?.closest('[data-testid]')?.getAttribute('data-testid') ?? null;
-    },
-    { x: chatBox.x + chatBox.width / 2, y: chatBox.y + chatBox.height / 2 },
-  );
-  expect(hitTestId).toBe('artifact-focus-chat');
-
-  await chatTab.click();
-  await expect(panel).toBeHidden();
-  await expect(page.getByTestId('home-c')).toBeVisible();
-});
-
 test('unversioned HTML slide deck scales 1920x1080 slides and handles fullscreen keyboard navigation', async ({
   page,
 }) => {

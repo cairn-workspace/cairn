@@ -9,7 +9,7 @@ const WIDTH = Number(process.env.S290_WIDTH ?? 1440);
 test.use({
   colorScheme: SCHEME,
   timezoneId: 'Asia/Shanghai',
-  viewport: { width: WIDTH, height: WIDTH < 500 ? 844 : 900 },
+  viewport: { width: WIDTH, height: 900 },
 });
 
 const NOW = Date.now();

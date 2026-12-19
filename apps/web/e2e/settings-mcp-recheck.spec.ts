@@ -8,7 +8,7 @@ const WIDTH = Number(process.env.MCP_RECHECK_WIDTH ?? 1440);
 
 test.use({
   colorScheme: SCHEME,
-  viewport: { width: WIDTH, height: WIDTH < 500 ? 812 : 732 },
+  viewport: { width: WIDTH, height: 732 },
 });
 
 const NOW = Date.now();

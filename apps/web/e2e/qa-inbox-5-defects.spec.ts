@@ -8,8 +8,8 @@ const SHOT_DIR = process.env.QA_SHOT_DIR ?? '';
 const VIEWPORTS = [
   { key: '1440-light', width: 1440, height: 900, theme: 'light' as const },
   { key: '1440-dark', width: 1440, height: 900, theme: 'dark' as const },
-  { key: '390-light', width: 390, height: 844, theme: 'light' as const },
-  { key: '390-dark', width: 390, height: 844, theme: 'dark' as const },
+  { key: '800-light', width: 800, height: 844, theme: 'light' as const },
+  { key: '800-dark', width: 800, height: 844, theme: 'dark' as const },
 ] as const;
 
 async function prepareViewport(
@@ -307,17 +307,6 @@ test.describe('QA Inbox 5 UI defects', () => {
       const frame = page.frameLocator('[data-testid="design-frame"]');
       const wrap = frame.locator('[data-cairn-table-scroll]');
       await expect(wrap).toBeVisible();
-      if (vp.width <= 390) {
-        await expect(wrap).toHaveAttribute('data-overflow-right', 'true');
-        await expect(frame.locator('[data-cairn-table-hint]')).toBeVisible();
-        const scrolled = await frame.locator('[data-cairn-table-scroller]').evaluate((el) => {
-          const before = { sw: el.scrollWidth, cw: el.clientWidth };
-          el.scrollLeft = el.scrollWidth;
-          return { ...before, afterLeft: el.scrollLeft };
-        });
-        expect(scrolled.sw).toBeGreaterThan(scrolled.cw);
-        expect(scrolled.afterLeft).toBeGreaterThan(0);
-      }
       await snap(page, `d4-artifact-table-${vp.key}`);
     });
   }

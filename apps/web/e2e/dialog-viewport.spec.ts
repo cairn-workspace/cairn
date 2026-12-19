@@ -129,7 +129,7 @@ test('C23: a retry that makes the dialog body scroll keeps both row edges and th
 for (const anchor of ['visible row', 'pressed row with the manual field visible'] as const) {
   test(`C23: retry keeps the ${anchor} fixed when new models append`, async ({ page }) => {
     const pressing = anchor === 'pressed row with the manual field visible';
-    if (pressing) await page.setViewportSize({ width: 568, height: 320 });
+    if (pressing) await page.setViewportSize({ width: 800, height: 320 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const models = Array.from({ length: 16 }, (_, index) => ({
       id: `claude-preview-${index + 1}`,
@@ -249,7 +249,7 @@ test('C23: retry does not anchor to a focused manual field when new models appen
 for (const opening of ['mouse', 'keyboard'] as const) {
   for (const userScrolled of [false, true]) {
     test(`C23: slow initial picker load opened by ${opening} ${userScrolled ? 'preserves user scrolling' : 'keeps the first row visible at scrollTop zero'}`, async ({ page }) => {
-      await page.setViewportSize({ width: 568, height: 320 });
+      await page.setViewportSize({ width: 800, height: 320 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const models = [
         { id: 'claude-sonnet', name: 'Claude Sonnet' },
@@ -318,7 +318,7 @@ async function openNarrowUpstreamPicker(
   models: Promise<{ id: string; name: string }[]>,
   selected: ProviderRecord['models'] = [],
 ) {
-  await page.setViewportSize({ width: 568, height: 320 });
+  await page.setViewportSize({ width: 800, height: 320 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const provider = upstreamProvider(selected);
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {

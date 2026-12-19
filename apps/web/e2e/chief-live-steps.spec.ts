@@ -19,10 +19,9 @@ test('the working row shows the animated Cairn logo loader with concise live sta
   await expect(stream.getByRole('button', { name: 'View steps' })).toHaveCount(0);
   await expect(stream.getByTestId('chief-live-notice')).toHaveCount(0);
   await expect(stream.getByTestId('chief-turn-tools')).toHaveCount(0);
-  // The channel glyph in the header carries the running state, the same at every width.
   const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
   await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
 });
 

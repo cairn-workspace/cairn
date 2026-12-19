@@ -1,6 +1,6 @@
 ---
 name: ui-inventory-cairn
-description: Interface inventory of the Cairn web app — capture every Dialog, Sheet, Popover and route at 1440/390 light/dark, DOM-audit and grade each. Use when asked to inventory, screenshot or grade all screens, or when a screen is missing from an inventory.
+description: Interface inventory of the Cairn web app — capture every Dialog, Sheet, Popover and route at 1440/800 light/dark, DOM-audit and grade each. Use when asked to inventory, screenshot or grade all screens, or when a screen is missing from an inventory.
 ---
 
 # ui-inventory-cairn
@@ -9,7 +9,7 @@ The screen list is derived from code (`scripts/surfaces.mjs`: every Dialog / She
 
 1. Build the fixture bundle and serve it:
    `pnpm --filter @cairn/web exec vite build --mode fixture --outDir <scratch>/dist --emptyOutDir`, then `pnpm --filter @cairn/web exec vite preview --outDir <scratch>/dist --host 127.0.0.1 --port <free> --strictPort`.
-2. Capture: `node scripts/capture.mjs --out <dir> --base http://127.0.0.1:<port> --dist <scratch>/dist [--only id,id]`. It shoots every recipe in `scripts/recipes.mjs` at the four variants, runs `scripts/dom-audit.js` on the screen's root, merges `results.json`, and ends with the coverage check. Done when it exits 0. An OUTDATED line names a shot older than a source file that draws it (the screens its recipe covers and the page its URL opens): shoot that recipe again on the current build. An UNSHOT line names a variant the recipe did not reach (a phone opens the sidebar from `narrow-menu`, for one): fix the recipe for that size, or give the recipe `variants` when the screen exists at one size only.
+2. Capture: `node scripts/capture.mjs --out <dir> --base http://127.0.0.1:<port> --dist <scratch>/dist [--only id,id]`. It shoots every recipe in `scripts/recipes.mjs` at the four variants, runs `scripts/dom-audit.js` on the screen's root, merges `results.json`, and ends with the coverage check. Done when it exits 0. An OUTDATED line names a shot older than a source file that draws it (the screens its recipe covers and the page its URL opens): shoot that recipe again on the current build. An UNSHOT line names a variant the recipe did not reach: fix the recipe for that size, or give the recipe `variants` when the screen exists at one size only.
 3. Each MISSING id gets a recipe, by the shortest real path:
    - fixture `?scenario=` plus clicks, hover or text selection (`dragSelect`);
    - `before` for `page.route` mocks of one endpoint (pattern: `apps/web/e2e/*`);

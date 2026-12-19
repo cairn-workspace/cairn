@@ -148,46 +148,6 @@ test('a provider folds its other models behind one row that opens them in place'
   await expect(modelPill(page)).toContainText('Claude Opus 4.5（R3 网关）');
 });
 
-test.describe('phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-  test('the plus menu carries a model row that opens a bottom sheet with provider tabs', async ({
-    page,
-  }) => {
-    await page.goto('/app?scenario=home-c-models');
-    await expect(page.getByTestId('composer-model-chip')).toHaveCount(0);
-    await page.locator('[data-testid="composer-plus"]:visible').click();
-    const row = page.getByTestId('composer-model-row');
-    await expect(row).toContainText('模型');
-    await expect(row).toContainText('Claude Sonnet 5（R3 网关）');
-    await row.click();
-    const sheet = page.getByTestId('composer-model-picker');
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByTestId('model-follow')).toContainText('跟随项目默认');
-    const tabs = sheet.getByRole('tab');
-    await expect(tabs).toHaveCount(SETTINGS_ORDER.length);
-    const relay = sheet.locator('[data-provider-key="provider:prov-relay"]');
-    await expect(relay).toHaveAttribute('aria-selected', 'true');
-    await expect(relay).toBeInViewport();
-    await expect
-      .poll(async () => {
-        const box = await sheet.boundingBox();
-        return box === null ? null : [box.x, box.width, box.y + box.height];
-      })
-      .toEqual([0, 390, 844]);
-    const tabBox = await tabs.first().boundingBox();
-    const modelBox = await sheet.getByTestId('model-option').first().boundingBox();
-    expect(modelBox!.y).toBeGreaterThan(tabBox!.y + tabBox!.height - 1);
-    expect(modelBox!.height).toBeGreaterThanOrEqual(44);
-    await sheet.locator('[data-provider-key="account:claude"]').click();
-    await sheet.getByTestId('model-option').first().click();
-    await expect(sheet).toHaveCount(0);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
-  });
-});
-
 test('opened before the model list arrives, the picker shows it loading, then opens on the provider holding the pinned model', async ({
   page,
 }) => {

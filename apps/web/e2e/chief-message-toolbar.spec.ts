@@ -21,7 +21,7 @@ const COMPACT_WIDTH = 768;
 const PHASE = process.env.MSG_TOOLBAR_SHOT_PHASE ?? 'after';
 
 async function openConversation(page: Page, width: number, scheme: 'light' | 'dark') {
-  await page.setViewportSize({ width, height: width <= 420 ? 844 : 900 });
+  await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: scheme });
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), scheme);
   const now = Date.now();
@@ -109,7 +109,7 @@ async function dragSelectBubble(page: Page, bubble: Locator) {
   await page.mouse.up();
 }
 
-for (const width of [1440, COMPACT_WIDTH, 390] as const) {
+for (const width of [1440, COMPACT_WIDTH] as const) {
   test(`owner and Coordinator meta rows carry the same time and copy and no reply button (${width}px)`, async ({
     page,
   }) => {
@@ -117,14 +117,6 @@ for (const width of [1440, COMPACT_WIDTH, 390] as const) {
     const userRow = rowOf(stream, USER_MSG);
     const assistantRow = rowOf(stream, ASSISTANT_MSG);
     await expect(stream.getByTestId('chief-msg-reply')).toHaveCount(0);
-    if (width === 390) {
-      await bubbleIn(assistantRow).hover();
-      await expect(
-        stream.locator('[data-slot="message-meta"]'),
-        '390px: no hover meta row; a press opens the message menu instead',
-      ).toHaveCount(0);
-      return;
-    }
     const userMeta = metaIn(userRow);
     await bubbleIn(userRow).scrollIntoViewIfNeeded();
     await bubbleIn(userRow).hover();
@@ -271,14 +263,6 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   }
 }
-
-test('390px: no horizontal scroll and no hover meta row on either side', async ({ page }) => {
-  const { stream } = await openConversation(page, 390, 'light');
-  await bubbleIn(rowOf(stream, USER_MSG)).hover();
-  await expect(stream.locator('[data-slot="message-meta"]')).toHaveCount(0);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow, 'R1: no horizontal scroll at 390px').toBeLessThanOrEqual(0);
-});
 
 test('the meta sits beside its bubble and takes no line, so the turn gap is 16px (C3)', async ({
   page,

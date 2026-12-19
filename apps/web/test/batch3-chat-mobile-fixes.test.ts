@@ -41,40 +41,6 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
     expect(threadReply).toContain('rounded-full');
   });
 
-  test('P0-08: 390px mobile drawer initialFocus, touch drag hold guard, hidden resize handle, slim tabs, and opaque topbar', () => {
-    const appSidebar = readSrc('src/board/app-sidebar.tsx');
-    expect(appSidebar).toContain('initialFocus={drawerRef}');
-    expect(appSidebar).toContain('inDrawer');
-
-    const sidebar = readSrc('src/board/sidebar.tsx');
-    expect(sidebar).toContain('TOUCH_DRAG_HOLD_MS');
-    expect(sidebar).toContain('{!inDrawer && (');
-    expect(sidebar).toContain('disabled={inDrawer}');
-
-    const phoneTabs = readSrc('src/board/phone-tabs.tsx');
-    expect(phoneTabs).toContain('h-13');
-    expect(phoneTabs).not.toContain('h-16.5');
-    expect(phoneTabs).toContain('rounded-(--radius-card)');
-
-    const narrowChrome = readSrc('src/board/narrow-chrome.tsx');
-    expect(narrowChrome).toContain('bg-popover px-3');
-    expect(narrowChrome).not.toContain('bg-popover/90');
-  });
-
-  test('P0-09: mobile BrowserPane back exit, viewport height, takeover availability, and neutral placeholder surface', () => {
-    const home = readSrc('src/board/home-c.tsx');
-    expect(home).toContain('data-testid="browser-pane-mobile-head"');
-    expect(home).toContain('data-testid="browser-pane-back"');
-
-    const pane = readSrc('src/board/browser-pane.tsx');
-    expect(pane).toContain('max-sm:min-h-[60dvh]');
-    expect(pane).toContain('pointer-coarse:h-10');
-    expect(pane).toContain('return true;');
-
-    const liveView = readSrc('src/board/browser-live-view.tsx');
-    expect(liveView).toContain("drawn ? 'bg-(--screen-letterbox)' : 'bg-group'");
-  });
-
   test('P0-10: TokenGate dark Clerk sync, vertical scroll container, BrandGlyph, and SearchPanel ARIA + loading + row-0 highlight', () => {
     const gate = readSrc('src/overlay/token-gate.tsx');
     expect(gate).toContain('clerkAppearance()');

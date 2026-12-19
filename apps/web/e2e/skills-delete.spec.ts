@@ -215,34 +215,3 @@ test('when the system Trash refuses the copy, the user is told where it actually
     page.locator('[data-sonner-toast]').filter({ hasText: '/Users/me/cairn/trash/deploy' }),
   ).toBeVisible();
 });
-
-test('390px dark: the row menu, the confirm and both of its buttons stay usable', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await stubBoot(page);
-  const longName = 'deploy-pipeline-with-a-very-long-name-indeed';
-  await stubSkills(page, [
-    { id: longName, teamId: 'team-1', name: longName, description: '部署流程手册和一段较长的说明文字' },
-  ]);
-  await page.goto(SKILLS);
-
-  const trigger = page.getByTestId('skill-row-menu').first();
-  await expect(trigger).toBeInViewport();
-
-  const dialog = await openDelete(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.delete-confirm-title')).toHaveText('删除技能？');
-  const cancel = dialog.getByRole('button', { name: '取消' });
-  const confirm = dialog.getByRole('button', { name: '删除' });
-  await expect(confirm).toBeInViewport();
-  await expect(cancel).toBeInViewport();
-  const cancelBox = await cancel.boundingBox();
-  const confirmBox = await confirm.boundingBox();
-  expect(Math.abs((cancelBox?.y ?? 0) - (confirmBox?.y ?? 1))).toBeLessThan(8);
-  const dialogBox = await dialog.boundingBox();
-  expect(dialogBox?.width ?? 0).toBeLessThanOrEqual(390);
-  const summary = dialog.locator('.delete-confirm-summary');
-  await expect(summary).toContainText(longName);
-  const clipped = await summary.evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(clipped).toBeLessThanOrEqual(1);
-});

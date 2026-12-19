@@ -279,7 +279,6 @@ test('a project sets its 合并方式, sent as written, and clearing it returns 
 for (const locale of ['en', 'zh'] as const) {
   for (const size of [
     { name: '1440 desktop', width: 1440, height: 900, drawer: null, docked: true },
-    { name: '390 phone', width: 390, height: 844, drawer: null, docked: false },
     { name: '1920 desktop, 350 px drawer', width: 1920, height: 1080, drawer: 350, docked: true },
     { name: '1024 tablet, 350 px drawer', width: 1024, height: 900, drawer: 350, docked: false },
   ]) {

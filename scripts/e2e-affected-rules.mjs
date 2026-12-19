@@ -29,7 +29,6 @@ const BOARD = [
   'live-project-name',
   'shadcn-primitives',
   'storage-unavailable',
-  'mobile-narrow',
   'chief-home-',
   'skill-learning',
   'chief-project-pick',
@@ -67,7 +66,6 @@ const SIDEBAR = [
   'registry-focus-ring',
   'shadcn-primitives',
   'storage-unavailable',
-  'mobile-narrow',
 ];
 const SIDEBAR_BESIDE_PANEL = [
   'chief-home-side-chat',
@@ -130,7 +128,6 @@ const DETAIL = [
   'spec-flow',
   'thinking-row-truncate',
   'hotkeys-ready',
-  'mobile-narrow',
   'task-panel',
   'start-task-echo',
   'thread-route-override',
@@ -156,7 +153,6 @@ const CHIEF = [
   'shadcn-primitives',
   'storage-unavailable',
   'hotkeys-ready',
-  'mobile-narrow',
   'task-panel',
   'card-corner-clipping',
   'usage-popover-icons',
@@ -216,7 +212,6 @@ const OVERLAYS = [
   'live-agent-model-line',
   'live-project-name',
   'shadcn-primitives',
-  'mobile-narrow',
 ];
 const PAGES = [
   'menu-keys',
@@ -229,7 +224,6 @@ const PAGES = [
   'accent-typo',
   'page-scroll',
   'registry-focus-ring',
-  'mobile-narrow',
   'task-panel',
   'no-layout-shift',
   'loading-ux-and-zero-reload',

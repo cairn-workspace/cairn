@@ -860,10 +860,6 @@ export function generateFeatureMap(cwd) {
       'apps/web/e2e/token-gate-enroll-poll.spec.ts',
       'apps/web/e2e/machine-tailnet-add.spec.ts',
     ],
-    'mobile-web': [
-      'apps/web/test/mobile-shell-polish.test.ts',
-      'apps/web/e2e/mobile-narrow.spec.ts',
-    ],
     'push-notifications': [
       'apps/server/test/push.test.ts',
       'apps/server/test/push-outcomes.test.ts',
@@ -961,7 +957,6 @@ export function generateFeatureMap(cwd) {
       'scripts/ops/ship-cairn-task.mjs',
       'scripts/ops/integrate-slice.mjs',
     ],
-    'mobile-web': ['apps/web/src/App.tsx', 'apps/web/src/styles/shadcn.css'],
     'needs-you': [
       'apps/server/src/services/owner-state.ts',
       'apps/server/src/services/todo-read.ts',

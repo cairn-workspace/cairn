@@ -185,7 +185,7 @@ const SCENARIOS: readonly ScenarioDef[] = [
 async function captureScenario(
   page: Page,
   scenario: ScenarioDef,
-  width: 1440 | 390,
+  width: 1440 | 800,
   theme: 'light' | 'dark',
   tag: string,
 ) {
@@ -243,7 +243,7 @@ async function captureScenario(
 
 test('capture all s186 real changes panel screenshots', async ({ page }) => {
   test.setTimeout(180_000);
-  const widths: readonly (1440 | 390)[] = [1440, 390];
+  const widths: readonly (1440 | 800)[] = [1440, 800];
   const themes: readonly ('light' | 'dark')[] = ['light', 'dark'];
 
   for (const scenario of SCENARIOS) {

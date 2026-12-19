@@ -414,7 +414,7 @@ test('Scheme A unifies historical HTML, failed latest HTML fallback, extensionle
   await page.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await expect
     .poll(() =>
       page.evaluate(() => ({

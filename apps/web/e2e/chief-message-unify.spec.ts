@@ -178,31 +178,3 @@ test.describe('desktop', () => {
     expect(sans.font).not.toContain('sourceSerif4');
   });
 });
-
-test.describe('touch', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  for (const text of ['CI 为什么挂了', '失败在 pnpm install']) {
-    test(`a long press on "${text}" opens the time, copy and select text`, async ({ page, context }) => {
-      const stream = await open(page);
-      const bubble = bubbleOf(stream, text);
-      await bubble.scrollIntoViewIfNeeded();
-      await expect(metaOf(bubble)).toBeHidden();
-      const box = (await bubble.boundingBox())!;
-      const cdp = await context.newCDPSession(page);
-      const point = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
-      await page.waitForTimeout(700);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      const menu = page.getByRole('menu');
-      await expect(menu.locator('time')).toBeVisible();
-      await expect(menu.getByRole('menuitem')).toHaveText(['复制', '选择文字']);
-    });
-  }
-
-  test('consecutive bubbles join into a group on the phone too', async ({ page }) => {
-    const stream = await open(page);
-    await expectGroup(stream, ['失败在 pnpm install', 'lockfile 没有', '要我现在提交'], 'left');
-    await expectGroup(stream, ['半小时后再说', '先看看测试'], 'right');
-  });
-});

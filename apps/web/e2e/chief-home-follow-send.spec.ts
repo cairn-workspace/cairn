@@ -252,40 +252,6 @@ test('scrolling up stops following, and the jump button resumes it', async ({ pa
   await expect(jump).toHaveAttribute('data-active', 'true');
 });
 
-test.describe('touch', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('a drag back into history that starts on a reply stops following', async ({ page }) => {
-    const history = await sendAtBottom(page);
-    await landReply(page, history, paragraph(0));
-    await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
-    const cdp = await page.context().newCDPSession(page);
-    const touch = (type: string, x = 0, y = 0) =>
-      cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
-      });
-    const pinned = await row(page, 'stay pinned').boundingBox();
-    if (pinned === null) throw new Error('the sent message is not laid out');
-    await touch('touchStart', pinned.x + 10, pinned.y + pinned.height / 2);
-    await touch('touchEnd');
-    const reply = messageOf(page, paragraph(0).trim()).getByTestId('chief-reply-bubble').first();
-    const box = await reply.boundingBox();
-    if (box === null) throw new Error('landed reply is not laid out');
-    const x = box.x + 40;
-    const y = box.y + 8;
-    await touch('touchStart', x, y);
-    for (let step = 1; step <= 18; step++) await touch('touchMove', x, y + step * 40);
-    await touch('touchEnd');
-    await expect.poll(() => gapToBottom(page)).toBeGreaterThan(100);
-    await heightSettled(page);
-    const parked = await gapToBottom(page);
-    for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
-    await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
-    await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
-  });
-});
-
 test('a scroll up that lands after a reply row re-renders stays where the reader put it', async ({
   page,
 }) => {
@@ -328,15 +294,11 @@ test('a scroll up that lands after a reply row re-renders stays where the reader
   await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
 });
 
-for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-light'] as const) {
+for (const activation of ['click', 'Enter', 'Space', 'reduced-motion'] as const) {
   test(`jump to latest is instant with ${activation} through a long lazy history`, async ({
     page,
   }) => {
     if (activation === 'reduced-motion') await page.emulateMedia({ reducedMotion: 'reduce' });
-    if (activation === 'phone-light') {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.emulateMedia({ colorScheme: 'light' });
-    }
     const history = historyOf(100);
     for (const [index, message] of history.entries()) {
       message.content = `${index === 99 ? 'Latest delivery report' : `Delivery review ${index}`}\n\n${'The deployment checks passed and the change is ready for review. '.repeat((index % 7) + 1)}`;
@@ -356,10 +318,6 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
         return row(page, 'Delivery review 0').count();
       })
       .toBe(1);
-    if (activation === 'phone-light') {
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    }
     await body.evaluate((node) => {
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
       node.scrollTop = 0;
@@ -460,13 +418,8 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
     expect(landed).toBeGreaterThanOrEqual(0);
     expect(measurement.frames.slice(landed).every((frame) => frame.gap <= 2)).toBe(true);
     expect(hidden).toBeGreaterThanOrEqual(0);
-    if (activation === 'phone-light') {
-      expect(landed).toBeLessThanOrEqual(1);
-      expect(hidden).toBeLessThanOrEqual(1);
-    } else {
-      expect(measurement.frames[landed]?.t).toBeLessThanOrEqual(150);
-      expect(measurement.frames[hidden]?.t).toBeLessThanOrEqual(150);
-    }
+    expect(measurement.frames[landed]?.t).toBeLessThanOrEqual(150);
+    expect(measurement.frames[hidden]?.t).toBeLessThanOrEqual(150);
     expect(measurement.latestVisible).toBe(true);
     expect(resting.property === 'none' || resting.duration.split(',').every((v) => parseFloat(v) === 0)).toBe(true);
     await page.waitForTimeout(250);
@@ -500,7 +453,7 @@ for (const reduced of [false, true]) {
   });
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`a cold send stays measured through confirmation at ${width}px in ${colorScheme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
@@ -567,10 +520,10 @@ for (const width of [1440, 390]) {
   }
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   test(`a settled reply retires typing after missed completion events at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.emulateMedia({ colorScheme: width === 390 ? 'light' : 'dark' });
+    await page.emulateMedia({ colorScheme: width === 800 ? 'light' : 'dark' });
     await page.clock.install();
     const history = [{ id: 'question', role: 'user', content: 'Test the reply', createdAt: Date.now() }];
     const answer = { id: 'answer', role: 'assistant', content: 'The reply is working.', createdAt: Date.now() + 1 };
@@ -602,7 +555,7 @@ for (const width of [1440, 390]) {
 
 for (const { width, colorScheme } of [
   { width: 1440, colorScheme: 'dark' as const },
-  { width: 390, colorScheme: 'light' as const },
+  { width: 800, colorScheme: 'light' as const },
 ]) {
   test(`sending stays flicker-free through POST confirmation, streaming, and seg-0 tool seal at ${width}px in ${colorScheme}`, async ({
     page,
@@ -904,7 +857,7 @@ const LONG_ANCHOR_REPLY = Array.from(
 for (const { width, colorScheme } of [
   { width: 1440, colorScheme: 'dark' as const },
   { width: 1440, colorScheme: 'light' as const },
-  { width: 390, colorScheme: 'light' as const },
+  { width: 800, colorScheme: 'light' as const },
 ]) {
   test(`Sent message and waiting indicator stay bottom-anchored above composer without top-jump blank space at ${width}px in ${colorScheme}`, async ({
     page,

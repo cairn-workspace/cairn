@@ -15,8 +15,8 @@ import { allScreens, WEB_SRC } from './surfaces.mjs';
 export const SUFFIX = {
   '1440-light': '',
   '1440-dark': '--1440-dark',
-  '390-light': '--390-light',
-  '390-dark': '--390-dark',
+  '800-light': '--800-light',
+  '800-dark': '--800-dark',
 };
 
 export function checkCoverage(dir, { src = WEB_SRC, recipes = RECIPES } = {}) {

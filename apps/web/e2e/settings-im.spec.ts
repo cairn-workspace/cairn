@@ -69,53 +69,6 @@ test('IM: a connected Slack workspace is one row, and deleting it asks first', a
   await expect.poll(() => deletes.length).toBe(1);
 });
 
-test.describe('IM InfoTip on touch device at 390px', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('tapping InfoTip opens the tooltip beside the single heading and Escape closes it with no overflow', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-    await page.route('{http,https}://*/api/**', (route, request) =>
-      request.method() === 'GET'
-        ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
-        : route.fallback(),
-    );
-    await page.route('{http,https}://*/api/instance', (route) =>
-      route.fulfill({
-        json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
-      }),
-    );
-    await page.route('{http,https}://*/api/user/me', (route) =>
-      route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
-    );
-    await page.route('{http,https}://*/api/teams/team-1/machines', (route) => route.fulfill({ json: [] }));
-    await page.route('{http,https}://*/api/teams/team-1/im/connections', (route) =>
-      route.fulfill({ json: { connections: [] } }),
-    );
-    await page.route('{http,https}://*/api/teams/team-1/im/pairing-requests', (route) =>
-      route.fulfill({ json: { requests: [] } }),
-    );
-
-    const why = 'Connect Slack or WeChat and talk to the Coordinator from your phone.';
-    await page.goto('/app/settings/im');
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings.getByTestId('settings-head')).toHaveText('Chat apps');
-    await expect(settings.getByRole('heading', { name: 'Chat apps', exact: true })).toHaveCount(1);
-    const infoButton = settings.getByRole('button', { name: why });
-    await expect(infoButton).toBeVisible();
-    await expect(page.getByText(why)).toHaveCount(0);
-    await infoButton.tap();
-    await expect(page.getByText(why)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByText(why)).toHaveCount(0);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(overflow).toBe(false);
-  });
-});
-
 test('IM: im-platforms keeps single heading and InfoTip across loading and error states', async ({
   page,
 }) => {
@@ -350,8 +303,8 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   expect(deletes).toEqual([]);
 });
 
-test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('IM pairing banner pops up on /app, enforces arm delay, and fits 800px', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
   await page.route('{http,https}://*/api/**', (route, request) =>
     request.method() === 'GET'

@@ -19,11 +19,11 @@ const IM_TURN: Row[] = [
 ];
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`an IM turn shows both sides with its channel marker · ${width} · ${theme}`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
       await mockLive(page, { threads: [THREAD], messages: IM_TURN });
       await page.goto('/app');
@@ -71,9 +71,9 @@ const IM_RUN: Row[] = [
   },
 ];
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   test(`a same-channel run is marked once, under its last bubble · ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.setViewportSize({ width, height: 900 });
     await mockLive(page, { threads: [THREAD], messages: IM_RUN });
     await page.goto('/app');
 
@@ -101,11 +101,11 @@ const IMAGE_ONLY_WECHAT_TURN: Row[] = [
 ];
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`an image-only IM turn shows its channel marker underneath the attachment · ${width} · ${theme}`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
       await mockLive(page, { threads: [THREAD], messages: IMAGE_ONLY_WECHAT_TURN }, (path, route) => {
         if (path.startsWith('/api/attachments/')) return route.fulfill({ status: 404, body: '' });

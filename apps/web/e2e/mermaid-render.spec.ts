@@ -13,7 +13,7 @@ function peleScripts(page: Page): string[] {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`mermaid fences in chat render as diagrams (${scheme}, ${width}px)`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width, height: 900 });

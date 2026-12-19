@@ -337,41 +337,6 @@ test('the group menu renames a group and ungroups its projects', async ({ page }
   ]);
 });
 
-test.describe('on a touch screen', () => {
-  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
-
-  test('group headers and project rows in the drawer are 44px touch targets that do not overlap', async ({ page }) => {
-    await open(page, [PROJECT, project('proj-3', 'site', { group: 'Side' })]);
-    await page.getByRole('button', { name: '展开侧边栏' }).click();
-    const header = groupHeaders(page).filter({ hasText: 'Side' });
-    await expect(header).toBeVisible();
-    await page
-      .getByRole('dialog')
-      .evaluate((el) =>
-        Promise.all(el.getAnimations({ subtree: true }).filter((animation) => animation.timeline === document.timeline).map((animation) => animation.finished)),
-      );
-    const boxes = await page.locator('aside.board-sidebar').evaluate((aside) => {
-      const rect = (node: Element | null) => {
-        const box = node!.getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, width: box.width };
-      };
-      const row = [...aside.querySelectorAll('[data-slot="sidebar-project-row"]')].find(
-        (node) => node.querySelector('span[title="cairn"]') !== null,
-      )!;
-      return {
-        header: rect(aside.querySelector('[data-testid="project-group-header"]')),
-        row: rect(row),
-        name: rect(row.querySelector('span[title]')),
-      };
-    });
-    expect(boxes.header.height).toBeGreaterThanOrEqual(44);
-    expect(boxes.row.height).toBeGreaterThanOrEqual(44);
-    expect(boxes.header.bottom <= boxes.row.top || boxes.row.bottom <= boxes.header.top).toBe(true);
-    expect(boxes.name.left).toBeGreaterThanOrEqual(boxes.row.left);
-    expect(boxes.name.right).toBeLessThanOrEqual(boxes.row.right);
-  });
-});
-
 test('a project that arrives from elsewhere grows into the sidebar; the ones there at load do not @motion', async ({
   page,
 }) => {

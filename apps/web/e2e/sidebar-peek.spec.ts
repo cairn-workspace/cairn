@@ -136,13 +136,3 @@ test.describe('wide screens', () => {
     await expectRail(page);
   });
 });
-
-test.describe('narrower screens keep their layout', () => {
-  test('at 390px the drawer trigger stays and no rail docks', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript((key) => localStorage.setItem(key, '1'), COLLAPSED);
-    await page.goto(`${HOME}&pane=tasks`);
-    await expect(page.getByRole('button', { name: '展开侧边栏' }).first()).toBeVisible();
-    await expect(page.locator('.board-shell > .board-sidebar')).toHaveCount(0);
-  });
-});

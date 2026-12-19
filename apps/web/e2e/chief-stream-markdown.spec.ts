@@ -526,7 +526,7 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     // The channel glyph in the header carries the running state, the same at every width.
     const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
     await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 800, height: 844 });
     await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
     await expect(coordinator.getByText('ls -la')).toHaveCount(0);
   });

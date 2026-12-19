@@ -388,63 +388,6 @@ test('C40: editable composer and quote textarea retain visible native ::selectio
   ).toBeGreaterThan(200);
 });
 
-test('C40: 390px narrow viewport keeps consistent selection highlight without sideways overflow', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const reply = await openSeededChat(page, 'light');
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-  expect(overflow).toBe(false);
-
-  const bubble = reply.locator('[data-slot="reply-bubble"]').first();
-  await bubble.scrollIntoViewIfNeeded();
-  const bBox = await bubble.boundingBox();
-  if (bBox === null) throw new Error('missing mobile bubble');
-  const clip: BoxRect = {
-    x: 0,
-    y: Math.max(0, Math.floor(bBox.y - 8)),
-    width: 390,
-    height: Math.ceil(bBox.height + 16),
-  };
-  const restPng = await paintedFramePng(page, clip);
-  const span = await bubble.evaluate((el) => {
-    const p1 = el.querySelector('p');
-    if (p1 === null) throw new Error('missing p1');
-    const w = document.createTreeWalker(p1, NodeFilter.SHOW_TEXT);
-    let first: Node | null = null;
-    let last: Node | null = null;
-    for (let n = w.nextNode(); n !== null; n = w.nextNode()) {
-      if ((n.textContent ?? '').trim().length > 0) {
-        if (first === null) first = n;
-        last = n;
-      }
-    }
-    if (first === null || last === null) throw new Error('missing text');
-    const r1 = document.createRange();
-    r1.setStart(first, 0);
-    r1.setEnd(first, 2);
-    const b1 = r1.getBoundingClientRect();
-    const r2 = document.createRange();
-    const len = (last.textContent ?? '').length;
-    r2.setStart(last, Math.max(0, len - 2));
-    r2.setEnd(last, len);
-    const b2 = r2.getBoundingClientRect();
-    return { x0: b1.left + 2, y0: b1.top + b1.height / 2, x1: b2.right - 2, y1: b2.top + b2.height / 2 };
-  });
-
-  await page.mouse.move(span.x0, span.y0);
-  await page.mouse.down();
-  await page.mouse.move(span.x1, span.y1, { steps: 10 });
-  const dragPng = await paintedFramePng(page, clip);
-  await page.mouse.up();
-  await expect(page.getByTestId('selection-quote-box')).toBeVisible();
-  const afterPng = await paintedFramePng(page, clip);
-
-  expect(maskIoU(restPng, dragPng, afterPng, clip, bBox)).toBeGreaterThan(0.98);
-});
-
 async function installWKWebViewStyleShim(page: Page) {
   await page.addInitScript(() => {
     const rawGetComputedStyle = window.getComputedStyle.bind(window);

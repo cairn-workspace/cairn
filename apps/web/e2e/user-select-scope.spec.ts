@@ -165,24 +165,3 @@ test('C40: desktop settings dialog chrome is unselectable', async ({ page }) => 
   const selected = await page.evaluate(() => (window.getSelection()?.toString() ?? '').trim());
   expect(selected).toBe('');
 });
-
-test('C40: mobile chat chrome and bottom tabs stay unselectable while message bubbles remain selectable', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app?scenario=home-c');
-  await expect(page.getByTestId('chief-stream')).toBeVisible();
-
-  const tabBar = page.getByRole('navigation').last();
-  expect(await computedUserSelect(tabBar)).toBe('none');
-  expect(await dragAcross(page, page.getByTestId('chief-bubble'))).toContain('cairn');
-
-  await clearSelection(page);
-  await page.keyboard.press('ControlOrMeta+a');
-  const selected = await page.evaluate(() => (window.getSelection()?.toString() ?? '').trim());
-  expect(selected).not.toContain('对话');
-  expect(selected).not.toContain('详情');
-  expect(selected).not.toContain('电脑');
-  expect(selected).not.toContain('记忆');
-  expect(selected).not.toContain('给 Coordinator 发消息');
-});

@@ -123,11 +123,11 @@ test('navigates message hits via keyboard arrows and Enter and surfaces missing-
   await expect(page).not.toHaveURL(/msg=/);
 });
 
-test('message search panel fits 390px without overflow and passes WCAG 2.2 AA in light and dark', async ({
+test('message search panel fits 800px without overflow and passes WCAG 2.2 AA in light and dark', async ({
   page,
 }) => {
   await installLiveSearch(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await page.goto('/app');
   await pressAndExpect(page, 'Meta+k', panel(page));
   await field(page).fill('再加');

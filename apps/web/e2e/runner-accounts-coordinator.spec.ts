@@ -119,7 +119,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390] as const) {
+  for (const width of [1440, 800] as const) {
     test(`s284 Antigravity 4-window parity and Codex email dedup at ${width}px (${theme})`, async ({
       page,
     }) => {

@@ -383,39 +383,6 @@ test.describe('desktop shell', () => {
     await failure.getByRole('button', { name: '重试' }).click();
     expect((await calls(page)).remoteRetry).toBe(1);
   });
-
-  test('remote update toast leaves the phone shell without a bottom bar on 390px', async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await fakeBridge(page, {
-      phase: 'old-server',
-      serverVersion: null,
-      serverCommit: null,
-      appVersion: '0.43.0',
-      targetVersion: '0.43.0',
-      updaterState: 'unsupported',
-      percent: null,
-      reason: 'no-updater',
-    });
-    await page.goto('/app?scenario=board-inbox');
-
-    await expect(page.getByTestId('remote-update-bar')).toHaveCount(0);
-    const toast = page.locator('[data-sonner-toast]').first();
-    await expect(toast).toContainText('这台远程主机版本较旧');
-    await expect(page.locator('[data-slot="phone-tabs"]')).toBeVisible();
-    await expect(page.locator('[data-testid="home-c"] .chief-composer')).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(overflow).toBe(false);
-
-    const shot = testInfo.outputPath('remote-update-toast-390.png');
-    await page.screenshot({ path: shot });
-    await testInfo.attach('remote-update-toast-390', { path: shot, contentType: 'image/png' });
-    await toast.getByRole('button', { name: '重新检查' }).click();
-    expect((await calls(page)).remoteRetry).toBe(1);
-  });
 });
 
 test('in the browser the footer shows the user account and has no update button', async ({ page }) => {

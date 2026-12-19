@@ -59,20 +59,3 @@ test('a toast lands over the main column, clear of the sidebar and the composer'
   expect(page.viewportSize()!.width - (box.x + box.width)).toBeCloseTo(16, 0);
   await expect(toast.locator('[data-close-button]')).toBeVisible();
 });
-
-test('at phone width a toast lands below the menu button and clear of the composer', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mockWorld(page, HISTORY);
-  await page.goto('/app');
-  await raiseToast(page);
-  const toast = page.locator('[data-sonner-toast]').first();
-  await expect(toast).toBeVisible();
-  await page.waitForTimeout(500);
-  const box = (await toast.boundingBox())!;
-  const composerBox = (await page.getByTestId('home-c').locator('.chief-composer').boundingBox())!;
-  const menu = (await page.getByTestId('narrow-menu').boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(menu.y + menu.height);
-  expect(box.y + box.height).toBeLessThanOrEqual(composerBox.y);
-});

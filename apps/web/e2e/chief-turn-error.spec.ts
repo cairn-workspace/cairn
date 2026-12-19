@@ -306,7 +306,7 @@ test('a turn that failed shows only its marker: no thinking and no second failur
   // The channel glyph in the header reads idle at every width: the failed turn's marker is the only failure notice.
   const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
   await expect(glyph).toHaveAttribute('data-chief-mark', 'idle');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await expect(glyph).toHaveAttribute('data-chief-mark', 'idle');
 });
 
@@ -554,7 +554,7 @@ test('an outdated built-in Claude Code says so in English, offers only Update Ca
     .toEqual(['check', 'install']);
 });
 
-for (const width of [1440, 390]) {
+for (const width of [1440]) {
   test(`the docked failure card reads left to right, never cuts its reason and keeps its actions inside it at ${width}px`, async ({
     page,
   }) => {
@@ -588,28 +588,19 @@ for (const width of [1440, 390]) {
       await expectRowsEndAtColumnEdge([...controls, card.getByTestId('failure-marker-detail')], label),
       'the actions and Details share one row',
     ).toBe(1);
-    if (width === 1440) {
-      for (const box of boxes) {
-        expect(
-          Math.abs(box.y + box.height / 2 - titleMiddle),
-          'at desktop width each action shares the title row',
-        ).toBeLessThanOrEqual(1);
-        expect(box.x, 'the actions sit right of the title').toBeGreaterThanOrEqual(
-          titleBox.x + titleBox.width,
-        );
-      }
+    for (const box of boxes) {
       expect(
-        whyBox.width,
-        'the reason spans the full text column under the title row',
-      ).toBeGreaterThanOrEqual(titleBox.width);
-    } else {
-      for (const box of boxes) {
-        expect(box.y, 'at phone width the actions drop under the title').toBeGreaterThanOrEqual(
-          titleBox.y + titleBox.height,
-        );
-        expect(box.y + box.height, 'and stay above the reason').toBeLessThanOrEqual(whyBox.y);
-      }
+        Math.abs(box.y + box.height / 2 - titleMiddle),
+        'at desktop width each action shares the title row',
+      ).toBeLessThanOrEqual(1);
+      expect(box.x, 'the actions sit right of the title').toBeGreaterThanOrEqual(
+        titleBox.x + titleBox.width,
+      );
     }
+    expect(
+      whyBox.width,
+      'the reason spans the full text column under the title row',
+    ).toBeGreaterThanOrEqual(titleBox.width);
     const glyphs = {
       'the tone icon': card.locator('svg').first(),
       'the dismiss X': card.getByTestId('chief-turn-error-card-dismiss'),
@@ -642,43 +633,6 @@ for (const width of [1440, 390]) {
       .toBeGreaterThanOrEqual((await label.boundingBox())!.width * 0.95);
   });
 }
-
-test('buttons too wide for one row wrap onto right-aligned rows under the title at 390px in English', async ({
-  page,
-}) => {
-  await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
-  await page.setViewportSize({ width: 390, height: 800 });
-  await open(page, [
-    { id: 'm1', role: 'user', content: 'hello', createdAt: 10 },
-    failure('m2', 11, TIMEOUT),
-  ]);
-  const card = page.getByTestId('chief-turn-error-card');
-  await expect(card).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const buttons = [
-    card.getByTestId('chief-turn-retry'),
-    card.getByRole('link'),
-    card.getByTestId('failure-marker-detail'),
-  ];
-  const titleBox = (await card.getByTestId('chief-turn-error-title').boundingBox())!;
-  const why = card.getByTestId('chief-turn-error-why');
-  for (const button of buttons) {
-    const box = (await button.boundingBox())!;
-    expect(box.y, 'the buttons sit under the title').toBeGreaterThanOrEqual(
-      titleBox.y + titleBox.height,
-    );
-    expect(box.y + box.height, 'and above the reason').toBeLessThanOrEqual(
-      (await why.boundingBox())!.y,
-    );
-  }
-  expect(
-    await expectRowsEndAtColumnEdge(buttons, why),
-    'the buttons need more than one row here',
-  ).toBeGreaterThan(1);
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  ).toBe(true);
-});
 
 test('the outage notice keeps its title on one line and drops three model buttons under it at 1440px', async ({
   page,
@@ -731,27 +685,7 @@ test('the outage notice keeps its title on one line and drops three model button
   await expectButtonsUnderOneLineTitle(page, card, await choices.all());
 });
 
-test('the queue-wait notice keeps its title on one line and drops its button under it at 390px', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await mockLive(page, {
-    threads: [
-      {
-        ...THREAD,
-        activeRun: { phase: 'chief' },
-        turnQueue: { position: 1, waitingFor: null, blocked: { kind: 'no-computer', missing: [] } },
-      },
-    ],
-    messages: [{ id: 'm1', role: 'user', content: '你好', createdAt: 10 }],
-  } as Parameters<typeof mockLive>[1]);
-  await page.goto('/app');
-  const card = page.getByTestId('chief-queue-wait-card');
-  await expect(card).toContainText('Coordinator 的电脑尚未就绪');
-  await expectButtonsUnderOneLineTitle(page, card, [card.getByRole('link', { name: '打开电脑' })]);
-});
-
-for (const width of [1024, 390]) {
+for (const width of [1024]) {
   test.describe(`on a ${width}px touch screen`, () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width, height: 800 } });
 

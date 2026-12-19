@@ -1,5 +1,4 @@
 import { expect, type Page, test } from '@playwright/test';
-import { evidenceShot } from './evidence';
 
 const TEAM = { id: 't1', name: '团队' };
 const USER = { id: 'u1', displayName: 'ian', avatarUrl: null };
@@ -182,18 +181,6 @@ async function mockLive(page: Page, opts: { projects?: typeof PROJECTS } = {}) {
   return state;
 }
 
-async function shot(page: Page, name: string) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
-  await evidenceShot(page, name);
-}
-
 const homeInput = (page: Page) => page.getByTestId('home-c').getByTestId('chief-composer-input');
 
 test.describe('the home sends to the project it is filtered to (#2531)', () => {
@@ -227,15 +214,5 @@ test.describe('the home sends to the project it is filtered to (#2531)', () => {
         clientMessageId: expect.any(String),
         tz: expect.any(String),
       });
-  });
-
-  test('phone width keeps the composer on screen', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await mockLive(page);
-    await page.goto('/app?project=proj-2&chat=1');
-    await expect(homeInput(page)).toBeInViewport();
-    const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(width).toBeLessThanOrEqual(390);
-    await shot(page, 'home-project-phone.png');
   });
 });

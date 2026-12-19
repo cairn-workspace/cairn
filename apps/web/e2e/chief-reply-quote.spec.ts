@@ -261,7 +261,7 @@ test.describe('many staged quotes', () => {
   );
   const wire = `${blocks.join('\n')}\n\n整体没问题`;
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`at ${width}px a withdrawn message with ten quotes restores them as items that scroll inside the card`, async ({
       page,
     }) => {

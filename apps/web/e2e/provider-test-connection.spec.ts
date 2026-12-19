@@ -76,7 +76,7 @@ test('an OAuth provider shows the same pick and test buttons', async ({ page }) 
   await expect(editor(page).getByRole('button', { name: '测试 small-model' })).toBeVisible();
 });
 
-for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [800, 'light'], [800, 'dark']] as const) {
   test(`model chip actions sit together without shrinking their targets (${width}, ${colorScheme})`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 820 });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

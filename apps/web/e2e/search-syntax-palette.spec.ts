@@ -170,35 +170,35 @@ test('the empty palette lists only places that land somewhere distinct', async (
   await expect(page).not.toHaveURL(/\/app\/(team|account)/);
 });
 
-test('at 390px the palette stays inside the viewport with chips and help open', async ({
+test('at 800px the palette stays inside the viewport with chips and help open', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await openPalette(page);
   await field(page).fill('is:failed project:cairn cost:lots ');
   await panel(page).getByRole('button', { name: 'Syntax' }).click();
   const box = await panel(page).boundingBox();
   expect(box?.x).toBeGreaterThanOrEqual(0);
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(800);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
-  await evidencePanelShot(page, 'palette-phone.png', panel(page));
+  await evidencePanelShot(page, 'palette-800.png', panel(page));
 });
 
-test('a long filter value remains removable inside a phone viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('a long filter value remains removable inside an 800px window', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await openPalette(page);
   const query = `project:${'a'.repeat(160)} `;
   await field(page).fill(query);
   const chip = chips(page);
   await expect(chip).toBeVisible();
   const box = await chip.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(800);
   const remove = chip.getByRole('button');
   const removeBox = await remove.boundingBox();
-  expect((removeBox?.x ?? 0) + (removeBox?.width ?? 0)).toBeLessThanOrEqual(390);
+  expect((removeBox?.x ?? 0) + (removeBox?.width ?? 0)).toBeLessThanOrEqual(800);
   const problemOverflow = await panel(page).getByTestId('chip-problems').evaluate(
     (node) => node.scrollWidth - node.clientWidth,
   );

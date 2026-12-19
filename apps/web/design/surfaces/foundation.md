@@ -11,7 +11,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | Id | Rule | Check |
 |---|---|---|
 | C1 | One fact, one wording: a status comes from one selector and is not restated differently elsewhere on the page. | H |
-| C3 | Secondary controls reveal on hover, focus or proximity and take zero layout space when hidden (reachable via press menu or visible trigger on touch/`<=640px`); hover meta sits outside its bubble without shifting or covering text. | M `e2e/chief-message-toolbar.spec.ts` |
+| C3 | Secondary controls reveal on hover, focus or proximity and take zero layout space when hidden (reachable via press menu or visible trigger on touch); hover meta sits outside its bubble without shifting or covering text. | M `e2e/chief-message-toolbar.spec.ts` |
 | C4 | Every icon-only control has a visible tooltip and an accessible name. | M `e2e/a11y-axe-sweep.spec.ts`: hover shows a tooltip and icon buttons carry an accessible name |
 | C5 | No raw error text reaches the user: map it to a plain sentence saying what to do next; raw text lives in a tooltip or details. | H |
 | C7 | A disabled control says why next to it. | H |

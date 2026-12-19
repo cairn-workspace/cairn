@@ -1631,7 +1631,7 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
     expect(mock.counts.get('/api/teams/t1/chief/threads') ?? 0).toBe(0);
   });
 
-  test('T3.3 full 8-tab Settings tour across desktop and mobile has zero overflow, zero errors, zero reloads, and zero opacity-0 swap flashes', async ({
+  test('T3.3 full 8-tab Settings tour has zero overflow, zero errors, zero reloads, and zero opacity-0 swap flashes', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -1678,22 +1678,6 @@ test.describe('Tier 3: Settings cross-feature combinations', () => {
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(/\/app$/);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/app/settings/account');
-    await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await expect(dialog.getByTestId('settings-tabs')).toBeVisible({ timeout: 15_000 });
-
-    for (const slug of SETTINGS_SECTIONS) {
-      await settingsNavItem(page, slug).click();
-      await expect(settingsNavItem(page, slug)).toHaveAttribute('aria-current', 'page');
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow, `mobile overflow on ${slug}`).toBeLessThanOrEqual(1);
-    }
-
-    await dialog.getByRole('button', { name: '关闭设置' }).click();
-    await expect(dialog).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

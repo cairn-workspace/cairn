@@ -133,24 +133,3 @@ test('live: the 记忆 tab shows the team memory of the open conversation', asyn
   await expect(page.getByTestId('memory-side-panel')).toBeVisible();
   await expect(page.getByTestId('memory-side-panel')).toContainText('m-3');
 });
-
-test.describe('on the phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('the 详情 rows are touch height and the bottom bar ends in 记忆', async ({ page }) => {
-    await page.goto(COORDINATOR);
-    await expect(page.getByTestId('details-links').locator('[data-slot="drawer-row"]')).toHaveCount(2);
-    const heights = await page
-      .getByTestId('details-links')
-      .locator('[data-slot="drawer-row"]')
-      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-    expect(new Set(heights)).toEqual(new Set([44]));
-    await expect(page.getByRole('navigation', { name: '对话和面板分区' }).getByRole('link')).toHaveText([
-      '对话',
-      /详情/,
-      '电脑',
-      '记忆',
-    ]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  });
-});

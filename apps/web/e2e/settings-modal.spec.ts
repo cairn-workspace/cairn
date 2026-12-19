@@ -115,16 +115,6 @@ test('groups follow the design: top account, models & execution, connections, se
   expect(order).not.toContain('appearance');
 });
 
-test('phone: full screen with the title row and a section tab strip', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/app/settings?${FLEET}`);
-  await expect(settings(page)).toBeVisible();
-  // The sheet scales in; measure the frame it settles on.
-  await expect.poll(() => settings(page).boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
-  await expect(page.getByTestId('settings-tabs')).toBeVisible();
-  await expect(settings(page).getByTestId('settings-head')).toHaveText('账号');
-});
-
 test('the machines nav row carries the online count as its description, not as a visible badge', async ({
   page,
 }) => {

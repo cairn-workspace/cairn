@@ -397,30 +397,22 @@ test('dismissed quota banner stays hidden across reload race, probeAt bumps, cou
   await expect(banner).not.toContainText('pi 额度用完');
 });
 
-test.describe('phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-  test('narrow quota notice fits without horizontal overflow and Escape closes picker without dismissing banner', async ({
-    page,
-  }) => {
-    const probeAt = Date.now() + 2 * 3_600_000;
-    await setupLiveQuotaMock(page, {
-      todos: [1, 2, 3, 4].map((index) => makePiQuotaTodo(index, probeAt)),
-    });
-    await page.goto('/app');
-
-    const banner = page.locator('[data-quota-banner]');
-    await expect(banner).toBeVisible();
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
-
-    await page.getByTestId('quota-notice-switch-model').click();
-    const picker = page.getByTestId('quota-notice-switch-model-picker');
-    await expect(picker).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(picker).toHaveCount(0);
-    await expect(banner).toBeVisible();
+test('Escape closes the quota notice model picker without dismissing the banner', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
+  const probeAt = Date.now() + 2 * 3_600_000;
+  await setupLiveQuotaMock(page, {
+    todos: [1, 2, 3, 4].map((index) => makePiQuotaTodo(index, probeAt)),
   });
+  await page.goto('/app');
+
+  const banner = page.locator('[data-quota-banner]');
+  await expect(banner).toBeVisible();
+
+  await page.getByTestId('quota-notice-switch-model').click();
+  const picker = page.getByTestId('quota-notice-switch-model-picker');
+  await expect(picker).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(banner).toBeVisible();
 });

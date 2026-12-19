@@ -228,15 +228,15 @@ test('a vendor no runner has says it is not installed yet', async ({ page }) => 
   await expect(page.getByTestId('account-vendor-empty')).toContainText('尚未在执行机上安装 Devin');
 });
 
-test('at 390 px the accounts page fits the width with every row readable', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800 px the accounts page fits the width with every row readable', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await mountAccounts(page, accountsServer());
   await page.goto(PAGE);
   await expect(row(page, OMARCHY.id, 'work')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   const box = await row(page, OMARCHY.id, 'work').boundingBox();
-  expect(box?.width ?? 0).toBeLessThanOrEqual(390);
+  expect(box?.width ?? 0).toBeLessThanOrEqual(800);
   await expect(row(page, OMARCHY.id, 'work')).toContainText('剩 55%');
 });
 

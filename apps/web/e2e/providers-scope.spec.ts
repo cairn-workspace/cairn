@@ -81,23 +81,6 @@ test('empty team: the subscription vendors still list, API key lists none, and �
   await expect(page.getByRole('dialog', { name: '添加服务商' })).toBeVisible();
 });
 
-test('phone width: the list sits above the editor and nothing overflows sideways', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(FLEET);
-  const list = await page.getByTestId('provider-list').boundingBox();
-  const panel = await editor(page).boundingBox();
-  expect(list).not.toBeNull();
-  expect(panel).not.toBeNull();
-  if (list === null || panel === null) return;
-  expect(panel.y).toBeGreaterThanOrEqual(list.y + list.height - 1);
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-});
-
 test('live: provider edits send the agreed requests and touch no Runner', async ({ page }) => {
   const calls: string[] = [];
   let provider = {

@@ -117,34 +117,6 @@ describe('desktop disabled and no-model composer plus button', () => {
       }),
     ).toBe(true);
   });
-
-  test('keeps the mobile plus button only when attachments or the model row are available', () => {
-    expect(
-      composerPlusVisible({
-        editable: false,
-        hasAttachment: false,
-        narrow: true,
-        hasModelRow: true,
-      }),
-    ).toBe(true);
-    expect(
-      composerPlusVisible({
-        editable: true,
-        hasAttachment: true,
-        narrow: true,
-        hasModelRow: true,
-        noModel: true,
-      }),
-    ).toBe(true);
-    expect(
-      composerPlusVisible({
-        editable: false,
-        hasAttachment: false,
-        narrow: true,
-        hasModelRow: false,
-      }),
-    ).toBe(false);
-  });
 });
 
 describe('first-run frame holding before setupDecision resolves', () => {

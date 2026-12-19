@@ -184,8 +184,8 @@ test('steered worker messages hide internal attachment markers, keep inline code
   await expect(page.getByTestId('task-stream-title')).toContainText('排查并修复派发通知状态图标不一致');
 });
 
-test('steered worker messages wrap cleanly with zero horizontal overflow at 390px', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('steered worker messages wrap cleanly with zero horizontal overflow at 800px', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   const view = await mountWorkerApp(page);
 
   await expect(view.getByText('[Owner attachments from this message]')).toHaveCount(0);

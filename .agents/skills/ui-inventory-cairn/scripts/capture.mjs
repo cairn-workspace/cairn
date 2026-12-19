@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Captures every recipe in recipes.mjs at 1440 and 390, light and dark, runs the DOM audit on
+// Captures every recipe in recipes.mjs at 1440 and 800, light and dark, runs the DOM audit on
 // the surface root, writes <out>/results.json, then runs the coverage check.
-//   node capture.mjs --out <dir> --base <fixture url> --dist <built web dist> [--only a,b] [--variants 1440-light,390-dark]
+//   node capture.mjs --out <dir> --base <fixture url> --dist <built web dist> [--only a,b] [--variants 1440-light,800-dark]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,8 +28,8 @@ const AUDIT = readFileSync(new URL('./dom-audit.js', import.meta.url), 'utf8');
 export const VARIANTS = [
   { key: '1440-light', suffix: '', width: 1440, height: 900, theme: 'light', touch: false },
   { key: '1440-dark', suffix: '--1440-dark', width: 1440, height: 900, theme: 'dark', touch: false },
-  { key: '390-light', suffix: '--390-light', width: 390, height: 844, theme: 'light', touch: true },
-  { key: '390-dark', suffix: '--390-dark', width: 390, height: 844, theme: 'dark', touch: true },
+  { key: '800-light', suffix: '--800-light', width: 800, height: 900, theme: 'light', touch: false },
+  { key: '800-dark', suffix: '--800-dark', width: 800, height: 900, theme: 'dark', touch: false },
 ];
 const variants = args.variants
   ? VARIANTS.filter((v) => args.variants.split(',').includes(v.key))

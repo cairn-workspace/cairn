@@ -26,7 +26,7 @@ const PROVIDERS = [
 }));
 const fingerprintOf = (id: string) => PROVIDERS.find((record) => record.id === id)!.configurationFingerprint;
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark'] as const) {
     test(`A3 R1 V29: every provider status at once, fixture screenshots (${width}px, ${theme})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1100 });

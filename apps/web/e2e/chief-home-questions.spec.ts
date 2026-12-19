@@ -348,10 +348,10 @@ test('each card keeps its own written answer while the tasks panel moves between
   await expectDraft(composer).toBe('');
 });
 
-test('at 375px each card sits in the conversation where it was asked, inside the window, with the composer whole below', async ({
+test('at 800px each card sits in the conversation where it was asked, inside the window, with the composer whole below', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 375, height: 667 });
+  await page.setViewportSize({ width: 800, height: 667 });
   const history = Array.from({ length: 14 }, (_, n) => ({
     id: `hist-${n}`,
     role: n % 2 === 0 ? 'user' : 'assistant',
@@ -374,7 +374,7 @@ test('at 375px each card sits in the conversation where it was asked, inside the
     await expect(card.getByTestId('chief-question-option-0-0')).toBeInViewport({ ratio: 1 });
     const box = (await card.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    expect(box.x + box.width).toBeLessThanOrEqual(800);
   }
   const handles = await Promise.all(
     [page.getByText('History message 13'), cardA(page), cardB(page), page.getByText('The final message')].map(
@@ -416,7 +416,7 @@ const LONG = {
 
 for (const size of [
   { name: '1440 desktop', width: 1440, height: 900 },
-  { name: '375px phone', width: 375, height: 667 },
+  { name: '800px desktop minimum', width: 800, height: 667 },
 ]) {
   test(`six long options with descriptions: every row and the text row are reachable in the conversation while the composer stays in view (${size.name})`, async ({
     page,
@@ -447,7 +447,7 @@ for (const size of [
 
 for (const size of [
   { name: '1440 desktop', width: 1440, height: 900 },
-  { name: '390px phone', width: 390, height: 844 },
+  { name: '800px desktop minimum', width: 800, height: 844 },
 ]) {
   test(`the option list stops above the card's bottom edge, and scrolled to the end the last option and the answer row sit whole inside it (${size.name})`, async ({
     page,
@@ -704,8 +704,7 @@ test('a multi-step request: a row moves on, multi-select rows check, the text ro
 
 for (const locale of ['zh', 'en'] as const) {
   for (const size of [
-    { name: '320px phone', width: 320, height: 640 },
-    { name: '375px phone', width: 375, height: 667 },
+    { name: '800px desktop minimum', width: 800, height: 667 },
     { name: '1440 desktop', width: 1440, height: 900 },
   ]) {
     test(`nothing in the question or composer overflows or is clipped (${locale}, ${size.name}, 6 long options)`, async ({
@@ -902,7 +901,7 @@ const VERY_LONG = {
 
 for (const size of [
   { name: '1440 desktop', url: '/app?chief=chief-home', width: 1440, height: 900 },
-  { name: '375px phone', url: '/app?chief=chief-home', width: 375, height: 667 },
+  { name: '800px desktop minimum', url: '/app?chief=chief-home', width: 800, height: 667 },
 ]) {
   test(`a very long prompt wraps in the card and keeps the rows and the text row send working (${size.name})`, async ({
     page,
@@ -1185,7 +1184,7 @@ const SCHEME_A_QUESTIONS = [
 
 for (const vp of [
   { name: '1440px', width: 1440, height: 900 },
-  { name: '390px', width: 390, height: 760 },
+  { name: '800px', width: 800, height: 760 },
 ]) {
   for (const theme of ['light', 'dark'] as const) {
     test(`Scheme A multi-question receipts collapse 任务已结束 and merge answers cleanly (${vp.name}, ${theme})`, async ({
@@ -1309,7 +1308,7 @@ test('multi-question pending card step tabs allow direct jump and mark completed
 
 for (const vp of [
   { name: '1440px', width: 1440, height: 900 },
-  { name: '390px', width: 390, height: 760 },
+  { name: '800px', width: 800, height: 760 },
 ]) {
   for (const theme of ['light', 'dark'] as const) {
     test(`sending an unrelated message closes a pending multi-question AskUser card with 因新消息关闭 and never 已在对话里回复 (${vp.name}, ${theme})`, async ({
@@ -1578,7 +1577,7 @@ test('QuestionCard supports paste, drag-drop highlight, rejects non-images, show
 
 for (const vp of [
   { name: '1440px', width: 1440, height: 900, theme: 'dark' as const },
-  { name: '390px', width: 390, height: 844, theme: 'light' as const },
+  { name: '800px', width: 800, height: 844, theme: 'light' as const },
 ]) {
   test(`multi-step question isolates step images, retains drafts on submit failure, and fits without overflow (${vp.name}, ${vp.theme})`, async ({
     page,

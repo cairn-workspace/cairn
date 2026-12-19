@@ -117,15 +117,6 @@ test('an archived project opens read-only and unarchiving brings the composer ba
   await expect(block.getByRole('textbox')).toHaveCount(1);
 });
 
-test('the phone drawer carries the archived section', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open(page);
-  await page.getByRole('button', { name: '展开侧边栏' }).first().click();
-  const drawer = page.getByRole('dialog');
-  await drawer.getByTestId('sidebar-archived-toggle').click();
-  await expect(drawer.locator('[data-slot="sidebar-project-row"][data-archived]')).toHaveCount(2);
-});
-
 test('archived rows carry a plate-less 16px Archive glyph and no way to delete', async ({ page }) => {
   await open(page);
   await toggle(page).click();

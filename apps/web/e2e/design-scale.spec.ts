@@ -214,8 +214,8 @@ test('the toolbar 新建 is a pill beside the pill search field and sort button'
   await expectPill(page.getByRole('button', { name: /排序/ }));
 });
 
-test.describe('on a touch screen at 390', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+test.describe('on a touch screen at 800', () => {
+  test.use({ viewport: { width: 800, height: 844 }, hasTouch: true, isMobile: true });
 
   /** The track keeps its 32px pill (inset in its header row when it sits in one), and each option still answers a 44px
    *  tap (A8). */

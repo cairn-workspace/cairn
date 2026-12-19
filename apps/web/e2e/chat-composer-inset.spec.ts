@@ -24,7 +24,7 @@ const SURFACES: Surface[] = [
 
 const VIEWPORTS = [
   { name: 'desktop 1440x900', width: 1440, height: 900 },
-  { name: 'mobile 375x812', width: 375, height: 812 },
+  { name: 'desktop minimum 800x812', width: 800, height: 812 },
 ];
 
 async function open(page: Page, surface: Surface, activeAfterSend = false) {

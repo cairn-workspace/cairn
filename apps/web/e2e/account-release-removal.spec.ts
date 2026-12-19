@@ -13,7 +13,7 @@ test.afterAll(async () => {
 });
 
 for (const theme of ['light', 'dark']) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`account settings without releases at ${width}px in ${theme}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);

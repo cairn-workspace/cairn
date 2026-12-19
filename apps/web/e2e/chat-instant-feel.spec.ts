@@ -3,7 +3,7 @@ import { mockLive, THREAD, toolRow } from './chief-home-mock.js';
 
 const command = `git diff -- ${'long-unbroken-command'.repeat(80)}`;
 
-for (const width of [1440, 375]) {
+for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark'] as const) {
     test(`${width} ${theme}: conversation contains long inline code and isolates scrolling`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -62,7 +62,7 @@ for (const width of [1440, 375]) {
 
 for (const theme of ['light', 'dark']) {
   test(`gallery ${theme}: shared trace feedback stays flat and immediate`, async ({ page }) => {
-    await page.goto(`/design.html?only=step-kinds&theme=${theme}&w=375`);
+    await page.goto(`/design.html?only=step-kinds&theme=${theme}&w=800`);
     const row = page.locator('[data-trace-card] button').first();
     await row.hover();
     await expect(row).toHaveCSS('transition-duration', '0s');

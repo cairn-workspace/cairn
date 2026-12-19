@@ -27,14 +27,14 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
+The single entry for UI work. Scope: the desktop app and the browser on a desktop, 800px and up (the Tauri window's minimum). The phone layout at 640px and below is frozen: neither designed for nor accepted. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 
 | Surface | Rules & spec | Reference products | Owns |
 |---|---|---|---|
 | Foundation | `apps/web/design/surfaces/foundation.md` | — | direction, colors, type, spacing, icons, brand, copy, a11y, dark |
-| Coordinator chat | `apps/web/design/surfaces/conversation.md` | Claude.ai, Claude Duet | home shell, channel glyph, channels, bubbles, composer, trace, questions, approvals, narrow |
+| Coordinator chat | `apps/web/design/surfaces/conversation.md` | Claude.ai, Claude Duet | home shell, channel glyph, channels, bubbles, composer, trace, questions, approvals |
 | Tasks & thread | `apps/web/design/surfaces/tasks.md` | t3code, Amp | Tasks panel, task thread panel, task detail, engine run |
 | Sidebar & shell | `apps/web/design/surfaces/sidebar.md` | t3code, Amp, Linear, Rex | sidebar list, rows, top row, archived section, rail, shell |
 | Settings & models | `apps/web/design/surfaces/settings.md` | Amp, t3code | settings list, forms, segmented controls, routing, pickers, diagnostics |
@@ -52,8 +52,8 @@ A row stays only while it changes output. Its check names the test that carries 
 | Id | Rule | Check |
 |---|---|---|
 | P2 | A change to a main surface is built in the real app and shown as real rendered before/after screenshots (P7). When the layout direction is open, build each direction on its own branch in the real app, screenshot each, and the owner picks; delete the other branches. Small changes (a button, wording, spacing) are built directly. | H |
-| P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 390px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 390px. | H |
-| P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 390px in light and dark, never by computed styles or source reading alone. | H |
+| P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 800px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 800px. | H |
+| P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 800px in light and dark, never by computed styles or source reading alone. | H |
 | P8 | When a visual or motion effect is hard to optimize by words alone, parameterize its variables and expose an interactive GUI tuner in preview / `/design.html` (never shipping dev sliders in production UI) so the owner can dial parameters directly or describe exact knobs. | H |
 
 ## Which component to use

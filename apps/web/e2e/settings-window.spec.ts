@@ -196,24 +196,3 @@ test('the old appearance link lands on the account page, whose 颜色主题 row 
   await settings(page).getByRole('radio', { name: '浅色' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
-
-test('phone: a scrollable tab strip switches sections inside a full-screen modal', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/app/settings?${FLEET}`);
-  await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('settings-content')).toBeVisible();
-  await navItem(page, 'routing').click();
-  await expect(navItem(page, 'routing')).toHaveAttribute('aria-current', 'page');
-  await expect(settings(page).getByTestId('provider-instance').first()).toBeVisible();
-  const strip = page.getByTestId('settings-tabs');
-  const scrolls = await strip.evaluate((el) => el.scrollWidth > el.clientWidth);
-  expect(scrolls).toBe(true);
-  await settings(page).getByRole('button', { name: '关闭设置' }).click();
-  await expect(settings(page)).toHaveCount(0);
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-});

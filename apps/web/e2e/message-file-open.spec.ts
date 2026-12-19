@@ -447,22 +447,6 @@ for (const surface of SURFACES) {
       await expect.poll(() => w.calls.at(-1)).toMatchObject({ message: 'c-second', body: { path: 'second.md' } });
       expect(w.calls.every((call) => call.conversation === surface.conversation)).toBe(true);
     });
-
-    test('at 390px the file fills the screen as the panel does there, and long lines stay inside it', async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 800 });
-      const longName = 'docs/quarterly-adoption-report-for-new-installations-2026-11-28-final-final.md';
-      const w = await world(page, surface.seed([reply('reply', `Saved the write-up as ${longName}`, 10)]));
-      w.answer.current = () => ok(`${'x'.repeat(400)}\n${Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n')}\n`);
-      await page.goto(surface.url);
-      await link(page, longName).click();
-      const panel = preview(page, longName);
-      await expect(fileView(panel)).toContainText('line 79');
-      await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(390);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      await page.getByTestId('artifact-focus-chat').click();
-      await expect(panel).toBeHidden();
-      await expect(page.getByTestId('chief-composer-input')).toBeVisible();
-    });
   });
 }
 

@@ -10,8 +10,8 @@ export const GRADE = { ok: '完成', minor: '完成 · 小问题', raw: '毛坯'
 const VARIANT_SUFFIX = {
   '1440-light': '',
   '1440-dark': '--1440-dark',
-  '390-light': '--390-light',
-  '390-dark': '--390-dark',
+  '800-light': '--800-light',
+  '800-dark': '--800-dark',
 };
 const esc = (s) =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -82,7 +82,7 @@ export function inventoryTable(rows) {
     .map((g) => {
       const list = rows.filter((r) => r.group === g);
       return `<h3>${esc(g)}（${list.filter((r) => r.grade !== 'dup').length}）</h3>
-  <table class="inv"><thead><tr><th>界面</th><th>评级</th><th>具体问题</th><th>截图（1440 浅 / 深 · 390 浅 / 深）</th></tr></thead><tbody>
+  <table class="inv"><thead><tr><th>界面</th><th>评级</th><th>具体问题</th><th>截图（1440 浅 / 深 · 800 浅 / 深）</th></tr></thead><tbody>
   ${list
     .map(
       (r) =>

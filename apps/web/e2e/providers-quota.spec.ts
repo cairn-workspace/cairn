@@ -72,10 +72,10 @@ test('live detail hides the quota section when its reset arrives', async ({ page
   await expect(editor(page)).not.toContainText('Cairn 记录');
 });
 
-test('switch during read on a narrow dark screen without showing loading fallback card', async ({
+test('switch during read on a dark screen at the desktop minimum without showing loading fallback card', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 812 });
+  await page.setViewportSize({ width: 800, height: 812 });
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
   const { promise, resolve } = Promise.withResolvers<void>();
   await open(page, { slow: promise });
@@ -86,7 +86,7 @@ test('switch during read on a narrow dark screen without showing loading fallbac
   resolve();
   await expect(quota(page)).toHaveCount(0);
   await expect(editor(page)).not.toContainText(/正在读取额度|0 次运行|2 次运行/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800);
 });
 
 test('old server returns successful but unrecognized quota data', async ({ page }) => {

@@ -181,10 +181,10 @@ test('the Up next and Done folds list their own entries, and Schedules list unde
 // C10 (apps/web/design/surfaces/tasks.md): a row that stands for work shows its state and its age. In every section,
 // folds open, each row shows its square mark (state) and, on the title's line, how long it has been in that state: a
 // compact age (20m, 3h, 2d) or, once done, the day it finished.
-test('C10: every task row shows its state and its age, at 1440 and at 390', async ({ page }) => {
+test('C10: every task row shows its state and its age, at 1440 and at 800', async ({ page }) => {
   for (const viewport of [
     { width: 1440, height: 900 },
-    { width: 390, height: 844 },
+    { width: 800, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
     await page.goto(`${HOME}&pane=tasks`);
@@ -747,8 +747,8 @@ test('bare tab=scheduled URL syncs pane=tasks&tab=scheduled and survives drawer 
   await expect(drawer.getByTestId('schedule-new')).toBeVisible();
 });
 
-test('at phone width the panel overlays without horizontal overflow', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800px the panel overlays without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await page.goto(`${HOME}&pane=tasks`);
   await expect(panel(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(
@@ -1182,7 +1182,7 @@ test('related DAG tasks cluster below their parent and clicking a relation link 
   const linkHeight = await childLink.evaluate((el) => el.getBoundingClientRect().height);
   expect(linkHeight).toBeGreaterThanOrEqual(24);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth <= window.innerWidth,
   );
@@ -1244,7 +1244,7 @@ test('a task title with no spaces wraps inside the drawer instead of running off
   const title = 'VeryLongUnbrokenIdentifier_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const task = taskEntry({ id: 'todo-unbroken', title, phase: 'todo', latestBuildId: null, oarSessionId: null, section: 'up_next' });
   await mockLive(page, { threads: [THREAD], messages: [], tasks: [task], todos: [task] });
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/app?pane=tasks&task=todo-unbroken');
     const heading = page.getByTestId('task-stream-waiting').locator('h2');
@@ -1394,7 +1394,7 @@ test('on wide desktop an opened task docks in the middle beside stationary Detai
   await expect(detailsDrawer.getByRole('tab')).toHaveCount(3);
 });
 
-test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich metadata, warm switching, scroll dismiss, dark reduced-motion and 390px safety', async ({
+test('TaskRow reuses compact TaskHoverCard positioned left of drawer with rich metadata, warm switching, scroll dismiss, and dark reduced-motion', async ({
   page,
 }) => {
   const now = Date.now();
@@ -1751,51 +1751,4 @@ test('rapidly sweeping and scrolling across task rows never leaves blank shells 
     return w.__hoverAnomalies ?? [];
   });
   expect(anomalies).toEqual([]);
-});
-
-test.describe('mobile 390px TaskRow touch safety', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('tapping a task row on 390px touch opens the task without horizontal overflow or stuck hover card', async ({
-    page,
-  }) => {
-    const now = Date.now();
-    const runTask = taskEntry({
-      id: 'todo-mobile-touch',
-      seqNum: 91,
-      title: '移动端点击任务行不溢出且不残留悬停卡片',
-      phase: 'building',
-      phaseAt: now - 60_000,
-      section: 'working',
-      execution: {
-        runtime: 'antigravity',
-        modelId: 'gemini-pro-orchestrator-neon',
-        provider: 'antigravity',
-        machineId: 'm-mac',
-      },
-    });
-    await mockLive(page, {
-      threads: [THREAD],
-      messages: [],
-      tasks: [runTask],
-      todos: [runTask],
-      machines: [
-        {
-          id: 'm-mac',
-          name: 'Ian’s Mac mini',
-          online: true,
-          capabilities: { osPlatform: 'darwin', arch: 'arm64', computerName: 'Ian’s Mac mini' },
-        },
-      ],
-    });
-    await page.goto('/app?pane=tasks');
-    const row = panel(page).locator('[data-slot="task-row"]').filter({ hasText: runTask.title });
-    await expect(row).toBeVisible();
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    ).toBe(0);
-    await row.tap();
-    await expect(page.getByTestId('task-stream-view')).toBeVisible();
-    await expect(page.getByTestId('task-row-hover-card')).toHaveCount(0);
-  });
 });

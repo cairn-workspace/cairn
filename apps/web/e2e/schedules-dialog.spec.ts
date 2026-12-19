@@ -279,22 +279,3 @@ test('the long notes sit behind info tips: precheck, on-the-hour lateness and th
   await pickFrequency(page, dialog, 'Webhook');
   await expect(dialog.locator('[data-settings-label="Webhook 地址"]').getByRole('button', { name: '外部请求打到这个地址就运行一次。' })).toBeVisible();
 });
-
-test.describe('on a 390px phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  for (const label of ['每天', '单次', '自定义 Cron', 'Webhook']) {
-    test(`${label}: the dialog fits the screen and every row label keeps one line`, async ({ page }) => {
-      await setup(page);
-      const dialog = await openNew(page);
-      if (label !== '每天') await pickFrequency(page, dialog, label);
-      expect((await dialog.boundingBox())?.width).toBe(358);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-      const labels = dialog.locator('[data-slot="card"] [data-settings-label] > span:first-child > span:first-child > span:first-child');
-      for (const box of await labels.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height))) {
-        expect(box).toBeLessThanOrEqual(24);
-      }
-      await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
-    });
-  }
-});

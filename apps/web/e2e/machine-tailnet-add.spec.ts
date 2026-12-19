@@ -452,8 +452,8 @@ test('rapid repeated start creates one job and the final selection stays stable'
   await expect(dialog.getByTestId('tailnet-peer-linux-node')).toHaveCount(0);
 });
 
-test('390px light and dark layouts have no horizontal scroll', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('800px light and dark layouts have no horizontal scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await stubStack(page, {
     peers: [
       peer({ name: 'linux-box-with-a-very-long-hyphenated-name-that-must-truncate.test' }),

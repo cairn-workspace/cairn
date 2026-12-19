@@ -117,7 +117,7 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
     await expect(page.getByText('正在连接…')).toHaveCount(0);
   });
 
-  test('slow uncached loads (>200ms) show shape-matched skeletons across desktop light/dark and 390px mobile without blank panels', async ({
+  test('slow uncached loads (>200ms) show shape-matched skeletons across desktop light/dark and the 800px desktop minimum without blank panels', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -145,7 +145,7 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
     await expect(page.getByText('正在连接…')).toHaveCount(0);
     await expect(page.getByTestId('project-loading').locator('[data-slot="skeleton"]').first()).toBeVisible();
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 800, height: 844 });
     await page.goto('/app/usage');
     await expect(page.getByTestId('usage-skeleton').locator('[data-slot="skeleton"]').first()).toBeVisible();
   });

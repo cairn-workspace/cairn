@@ -273,39 +273,6 @@ test.describe('fluid motion system', () => {
     await expect(panel).not.toHaveAttribute('data-resizing');
   });
 
-  test('phone tabs glide cleanly at 390px in light & dark with zero horizontal overflow', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      await page.goto('/app?scenario=home-c');
-      await page.evaluate((v) => {
-        sessionStorage.clear();
-        localStorage.setItem('cairn-theme', v);
-      }, scheme);
-      await page.reload();
-
-      const indicator = page.locator('[data-slot="phone-tabs-indicator"]');
-      await expect(indicator).toBeVisible();
-      const before = await indicator.evaluate((el) => ({
-        transform: getComputedStyle(el).transform,
-        timing: getComputedStyle(el).transitionTimingFunction,
-      }));
-      expect(before.timing).toBe(MOTION_OUT_STRONG);
-
-      await page.getByRole('link', { name: /详情/ }).click();
-      await expect
-        .poll(() => indicator.evaluate((el) => getComputedStyle(el).transform))
-        .not.toBe(before.transform);
-
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow).toBe(0);
-    }
-  });
-
   test('V24: under reduced motion every transition is instant and the sidebar and drawer move at once', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     // Every element and pseudo-element, so a transition added later without its own guard is caught too.
@@ -324,19 +291,10 @@ test.describe('fluid motion system', () => {
         return hits;
       });
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/app?scenario=home-c');
-    await expect(page.locator('[data-slot="phone-tabs-indicator"]')).toBeVisible();
-    expect(await moving()).toEqual([]);
-
-    await page.goto('/app?scenario=sidebar-ref');
-    await page.getByRole('button', { name: '展开侧边栏' }).click();
-    await expect(page.locator('[data-slot="disclosure"]').first()).toHaveCount(1);
-    expect(await moving()).toEqual([]);
-
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=home-c');
     await expect(page.getByTestId('drawer-toggle')).toBeVisible();
+    expect(await moving()).toEqual([]);
     const sidebarWidth = () => page.locator('.board-sidebar').evaluate((el) => el.getBoundingClientRect().width);
     const before = await sidebarWidth();
     await page.getByTestId('sidebar-toggle').click();

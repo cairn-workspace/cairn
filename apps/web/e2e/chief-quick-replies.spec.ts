@@ -51,33 +51,6 @@ function state(over: Partial<MockState> = {}): MockState {
   return { threads: [THREAD], messages: [...TURN], todos: [], ...over };
 }
 
-for (const count of [1, 2, 3]) {
-  test(`keeps ${count} short suggestions inside the phone conversation`, async ({ page }) => {
-    const replies = ['举个具体例子', '缓存多久过期', '怎么验证命中'].slice(0, count);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await mockLive(page, state({
-      messages: TURN.map((row) => row.id === 'quick-replies-s1'
-        ? { ...row, content: JSON.stringify({ kind: 'quick_replies', stepId: 's1', replies }) }
-        : row),
-    }));
-    await page.goto('/app');
-    await expect(chips(page)).toHaveText(replies);
-    await waitForQuickReplyLayout(page);
-    await page.evaluate(() => document.fonts.ready);
-    await expect
-      .poll(() =>
-        chips(page).evaluateAll((els) =>
-          els.map((el) => {
-            const box = el.getBoundingClientRect();
-            return { height: box.height, inside: box.left >= 0 && box.right <= 390 };
-          }),
-        ),
-      )
-      .toEqual(replies.map(() => ({ height: 28, inside: true })));
-    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  });
-}
-
 test('shows the latest reply suggestions under the reply as filled, keyboard-reachable capsules', async ({
   page,
 }) => {
@@ -146,10 +119,10 @@ test('hovering or focusing a chip previews its text in the empty composer and le
   await expect(placeholder).toHaveText(before ?? '');
 });
 
-test('long legacy suggestions stay on one line and preview and send their full text on a phone', async ({ page }) => {
+test('long legacy suggestions stay on one line and preview and send their full text', async ({ page }) => {
   const text =
     '先给我一份具体的执行计划，列清楚每个步骤要改动的文件、对应的验证方法和可能的风险，暂时不要修改代码，等我确认范围之后再继续。';
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   const sent = await mockLive(
     page,
     state({
@@ -170,7 +143,7 @@ test('long legacy suggestions stay on one line and preview and send their full t
   }));
   expect(size.height).toBe(26);
   expect(size.contentHeight).toBeLessThanOrEqual(size.height);
-  expect(size.right).toBeLessThanOrEqual(390);
+  expect(size.right).toBeLessThanOrEqual(800);
   const label = chips(page).first().locator('span');
   expect(await label.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
   expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');

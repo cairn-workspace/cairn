@@ -141,10 +141,6 @@ describe('P0-02 destructive fills and WCAG AA contrast fixes', () => {
       contrastRatio(cssHex(rootBlock, 'text-on-accent'), cssHex(rootBlock, 'card-button')),
     ).toBeGreaterThanOrEqual(4.5);
 
-    const phoneTabBar = readFileSync(join(SRC, 'components/shell/phone-tab-bar.tsx'), 'utf8');
-    expect(phoneTabBar).toContain('bg-(--card-button)');
-    expect(phoneTabBar).not.toContain('bg-pebble-waiting');
-
     const signInView = readFileSync(join(SRC, 'components/sign-in-view.tsx'), 'utf8');
     expect(signInView).not.toContain('opacity-40');
 

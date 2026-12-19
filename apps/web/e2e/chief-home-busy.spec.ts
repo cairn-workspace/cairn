@@ -298,21 +298,6 @@ test.describe('chief unavailable (T4)', () => {
     await expect(home.getByTestId('chief-queued-message')).toHaveCount(1);
   });
 
-  test('phone width: the outage card shows its whole reason and stays inside the screen', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await mockLive(page, outageState());
-    await page.goto('/app');
-    const banner = page.getByTestId('chief-outage');
-    await expect(banner).toContainText('任务照常运行');
-    await expect(banner.getByTestId('info-tip')).toHaveCount(0);
-    const box = (await banner.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(390);
-    await evidenceShot(page, 'outage-phone.png');
-    const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(width).toBeLessThanOrEqual(390);
-  });
-
   test('a stored backup-model reply still says which model answered', async ({
     page,
   }) => {
@@ -1053,15 +1038,15 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     await capture('02-streamed-with-activity-1440-dark.png');
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 800, height: 844 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    await capture('03-streamed-with-activity-390-dark.png');
+    await capture('03-streamed-with-activity-800-dark.png');
 
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
     await page.emulateMedia({ colorScheme: 'light' });
-    await capture('04-streamed-with-activity-390-light.png');
+    await capture('04-streamed-with-activity-800-light.png');
 
     await page.setViewportSize({ width: 1440, height: 900 });
     const input = root.getByTestId('chief-composer-input');

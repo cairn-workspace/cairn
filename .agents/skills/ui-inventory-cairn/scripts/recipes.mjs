@@ -16,11 +16,6 @@ const click = async (loc) => {
   await loc.page().waitForTimeout(400);
 };
 
-// Below 640px the sidebar lives behind the top bar's menu button.
-const openSidebar = async (p, { variant }) => {
-  if (variant.width < 500) await click(tid(p, 'narrow-menu'));
-};
-
 // The 2026-12-11 inventory (1440 light): [group, id, name, url, root, steps].
 const FIRST = [
 
@@ -73,8 +68,8 @@ const FIRST = [
   ['确认框', 'confirm-rotate-webhook', '轮换 Webhook 地址', '/app?scenario=r3-93&pane=tasks&tab=scheduled', '[role=alertdialog]', async (p) => { await click(p.locator('[data-slot=schedule-row]').filter({ hasText: '把部署结果同步到看板' }).first()); await click(tid(p, 'schedule-webhook-rotate')); }],
   ['其他对话框', 'cmdk', '⌘K 搜索', '/app?scenario=05', DLG],
   ['其他对话框', 'cmdk-query', '⌘K 搜索 · 有输入', '/app?scenario=05b', DLG],
-  ['其他对话框', 'feedback', '反馈问题', '/app?scenario=home-c', DLG, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-feedback')); }],
-  ['其他对话框', 'guide', '快捷键与工作台指南', '/app?scenario=home-c', DLG, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-docs')); }],
+  ['其他对话框', 'feedback', '反馈问题', '/app?scenario=home-c', DLG, async (p) => { await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-feedback')); }],
+  ['其他对话框', 'guide', '快捷键与工作台指南', '/app?scenario=home-c', DLG, async (p) => { await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-docs')); }],
   ['其他对话框', 'code-expand', '代码块展开', '/app?scenario=chief-code', DLG, async (p) => { const blk = p.locator('pre').first(); await blk.hover(); await click(tid(p, 'md-code-expand')); }],
   ['其他对话框', 'rename-task', '重命名任务', '/app?scenario=home-c&pane=tasks', DLG, async (p) => { await click(tid(p, 'task-row-menu-button')); await click(p.getByRole('menuitem', { name: /重命名/ }).first()); }],
   ['其他对话框', 'new-group', '新建分组', '/app?scenario=sidebar-ref', DLG, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-group')); await click(tid(p, 'sidebar-project-group-new')); }],
@@ -85,8 +80,8 @@ const FIRST = [
   ['选择器', 'schedule-task-picker', '定时 · 任务筛选器', '/app?scenario=home-c&pane=tasks&tab=scheduled', '[role=listbox]', async (p) => { await click(tid(p, 'schedule-new')); await click(p.getByRole('combobox', { name: '任务' })); }],
   ['选择器', 'routing-model-picker', '路由 · 模型选择器', '/app/settings/routing?scenario=routing-settings&tab=routing', '[role=listbox]', async (p) => { await click(p.locator('[data-testid=routing-rule-new-coordinator] .routing-rule-model-select').first()); }],
   ['选择器', 'frequent-add', '常用模型 · 添加', '/app/settings/routing?scenario=routing-settings&tab=routing', '[role=listbox]', async (p) => { await click(tid(p, 'frequent-models-add')); }],
-  ['选择器', 'runner-switcher', '切换执行机菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-place-switcher')); }],
-  ['选择器', 'account-popover', '账号浮层', '/app?scenario=home-c', POP, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); }],
+  ['选择器', 'runner-switcher', '切换执行机菜单', '/app?scenario=sidebar-ref', MENU, async (p) => { await click(tid(p, 'sidebar-place-switcher')); }],
+  ['选择器', 'account-popover', '账号浮层', '/app?scenario=home-c', POP, async (p) => { await click(tid(p, 'sidebar-account')); }],
   ['选择器', 'project-menu', '侧栏项目 ••• 菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); }],
   ['选择器', 'project-menu-icon', '侧栏项目 ••• 菜单 › 图标', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-icon')); }],
   ['选择器', 'project-menu-group', '侧栏项目 ••• 菜单 › 分组', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openProjectMenu(p, ctx); await click(tid(p, 'sidebar-project-group')); }],
@@ -205,18 +200,6 @@ const NEXT = [
       await click(p.getByTestId('selection-quote'));
     },
     covers: [],
-  },
-  {
-    group: '外壳',
-    id: 'narrow-drawer',
-    name: '手机侧栏抽屉',
-    url: '/app?scenario=home-c',
-    root: '[data-slot=dialog-content]',
-    variants: ['390-light', '390-dark'],
-    steps: async (p) => {
-      await click(tid(p, 'narrow-menu'));
-    },
-    covers: [S('board/app-sidebar.tsx', 'AppSidebar', 'Dialog')],
   },
   {
     group: '确认框',
@@ -374,18 +357,14 @@ async function taskSession(p) {
   });
 }
 
-// A drawer section: the phone's bottom tab, or the drawer tab on a wide screen.
+// A drawer section: its tab in the drawer.
 async function openDrawerTab(p, section) {
   await p.waitForTimeout(500);
-  if ((await p.getByTestId(`phone-tab-${section}`).count()) > 0) await click(tid(p, `phone-tab-${section}`));
-  else {
-    if ((await p.getByTestId(`drawer-tab-${section}`).count()) === 0) await click(tid(p, 'drawer-toggle'));
-    await click(tid(p, `drawer-tab-${section}`));
-  }
+  if ((await p.getByTestId(`drawer-tab-${section}`).count()) === 0) await click(tid(p, 'drawer-toggle'));
+  await click(tid(p, `drawer-tab-${section}`));
 }
 
-async function openProjectMenu(p, ctx) {
-  await openSidebar(p, ctx);
+async function openProjectMenu(p) {
   const row = p.locator('[data-testid^=sidebar-project-row], [data-slot=sidebar-project-row]').first();
   await row.hover();
   await click(tid(p, 'sidebar-project-menu'));
@@ -583,18 +562,13 @@ const LIVE = [
     covers: [] },
   { group: '更换主机', id: 'host-change-account', name: '更换主机 · 从账号菜单（远程主机上）', url: '/app?scenario=06', root: DLG,
     init: desktopShell('remote-studio'),
-    steps: async (p, { variant }) => {
-      if (variant.width < 500) await click(tid(p, 'narrow-menu'));
+    steps: async (p) => {
       await click(tid(p, 'sidebar-account'));
       await click(tid(p, 'account-host-change'));
     },
     covers: [] },
 
   // 其余没被 12-11 截到的界面
-  { group: '选择器', id: 'model-sheet', name: '模型选择（手机底部弹层）', url: '/app?scenario=home-c-models', root: '[data-testid=composer-model-picker]',
-    variants: ['390-light', '390-dark'],
-    steps: async (p) => { await click(tid(p, 'composer-plus')); await click(tid(p, 'composer-model-row')); },
-    covers: [S('chief/composer-model-chip.tsx', 'ModelPicker', 'Dialog')] },
   // A task keeps the model it started on: its head shows the model's mark, named by the tooltip, with no picker.
   { group: '选择器', id: 'task-model', name: '任务的模型（抽屉标题栏）', live: 'installed', url: (c) => `/app?pane=tasks&task=${c.todoId}`, root: '[data-testid=task-stream-view]',
     variants: ['1440-light', '1440-dark'], before: taskSession,

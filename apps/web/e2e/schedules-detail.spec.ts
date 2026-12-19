@@ -88,12 +88,7 @@ async function expandEnded(page: Page) {
 }
 async function visit(page: Page, ended = false) {
   await page.goto(SCHEDULES);
-  // The desktop drawer marks its 详情 tab; a phone marks the same section in its bottom bar (C13).
-  if ((page.viewportSize()?.width ?? 1440) < 640) {
-    await expect(page.getByTestId('phone-tab-tasks')).toHaveAttribute('aria-current', 'page');
-  } else {
-    await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
-  }
+  await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page)).toBeVisible();
   if (ended) await expandEnded(page);
   await expect(scheduleRow(page)).toBeVisible();
@@ -357,7 +352,7 @@ test('Escape returns keyboard focus to the schedule row', async ({ page }) => {
 });
 
 for (const theme of ['light', 'dark'] as const) {
- for (const width of [390, 1440]) {
+ for (const width of [800, 1440]) {
   test(`the editor is accessible at ${width}px (${theme})`, async ({ page }) => {
     await setup(page);
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -434,24 +429,4 @@ test('ended one-time schedules fold into a collapsed 已结束 group with plain 
   await expect(commit).toHaveAttribute('title', /^git commit failed/);
   await expect(page.locator('[data-slot="schedule-row"]').first()).toContainText('Nightly release checks');
   await expect(page.getByText(/Task archived/)).toHaveCount(0);
-});
-
-test.describe('on a touch phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('the cron row keeps its label on one line beside the field, inside the card, and the title keeps its line', async ({ page }) => {
-    await setup(page);
-    await open(page);
-    await pickFrequency(page, 'Custom cron');
-    const title = await editor(page).getByRole('heading', { name: 'Nightly release checks' }).boundingBox();
-    expect(title?.height ?? 0).toBeGreaterThanOrEqual(16);
-    const card = await editor(page).locator('[data-slot="card"]').boundingBox();
-    const label = await editor(page).locator('[data-settings-label="Cron expression"]').getByText('Cron expression', { exact: true }).boundingBox();
-    const field = await editor(page).getByRole('textbox', { name: 'Cron expression' }).boundingBox();
-    expect(card && label && field).toBeTruthy();
-    if (!card || !label || !field) return;
-    expect(label.height).toBeLessThanOrEqual(24);
-    expect(label.x + label.width).toBeLessThan(field.x);
-    expect(field.x + field.width).toBeLessThanOrEqual(card.x + card.width);
-  });
 });

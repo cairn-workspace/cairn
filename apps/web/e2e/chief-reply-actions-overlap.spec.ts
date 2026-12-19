@@ -77,7 +77,7 @@ async function boxOf(locator: Locator) {
 
 
 async function openRun(page: Page, width: number, scheme: 'light' | 'dark') {
-  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme: scheme });
   await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), scheme);
   // Anchor to midday UTC so consecutive messages 6 minutes apart never straddle a local/UTC midnight day divider.
@@ -164,81 +164,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.mouse.move(0, 0);
     await evidenceShot(page, `chief-reply-run-${scheme}-1440.png`);
   });
-
-  test(`at 390px a Coordinator reply shows no copy button and a press opens copy or select text (${scheme})`, async ({
-    page,
-  }) => {
-    const stream = await openRun(page, 390, scheme);
-    const reply = stream.locator(`[data-reply-source="${MIDDLE}"]`);
-    await reply.scrollIntoViewIfNeeded();
-    await reply.locator('[data-slot="reply-block"]').first().hover();
-    expect(await visibleCopies(page), 'no reply copy button at 390px').toBe(0);
-    for (const { id } of RUN) {
-      await expect(
-        stream
-          .locator(`[data-reply-source="${id}"]`)
-          .locator('xpath=ancestor::*[@data-slot="message"][1]')
-          .getByTestId('message-copy'),
-        `${id}: no copy control rendered at all`,
-      ).toHaveCount(0);
-      expect(await boundaryInk(stream.locator(`[data-reply-source="${id}"]`))).toEqual({
-        bar: 0,
-        hairline: 0,
-      });
-    }
-    await expect(stream.getByTestId('chief-time-divider')).toHaveCount(0);
-
-    await reply.locator('[data-slot="reply-block"]').first().click({ button: 'right' });
-    const menu = page.getByRole('menu');
-    await expect(menu.getByTestId('msg-stamp'), 'the press menu opens with the time').toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText(['复制', '选择文字']);
-    await evidenceShot(page, `chief-reply-press-menu-${scheme}-390.png`);
-    await menu.getByRole('menuitem', { name: '选择文字' }).click();
-    await expect(menu).toHaveCount(0);
-    await expect
-      .poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ''))
-      .toContain('第一，package.json 里升级了一个依赖');
-
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    expect(overflow, 'R1: no horizontal scroll at 390px').toBeLessThanOrEqual(0);
-  });
 }
-
-test.describe('touch', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
-  test('a long press on a Coordinator reply opens exactly copy and select text, and copy copies the whole reply', async ({
-    page,
-    context,
-  }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    const stream = await openRun(page, 390, 'light');
-    const reply = stream.locator(`[data-reply-source="${MIDDLE}"]`);
-    await reply.scrollIntoViewIfNeeded();
-    await expect(
-      reply.locator('xpath=ancestor::*[@data-slot="message"][1]').getByTestId('message-copy'),
-    ).toHaveCount(0);
-    await reply.locator('[data-slot="reply-block"]').first().tap();
-    await expect(page.getByRole('menu'), 'a tap opens nothing').toHaveCount(0);
-    expect(await visibleCopies(page), 'a tap reveals no copy row').toBe(0);
-
-    const box = await boxOf(reply.locator('[data-slot="reply-block"]').first());
-    const cdp = await context.newCDPSession(page);
-    const point = [{ x: box.x + 40, y: box.y + 10 }];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
-    await page.waitForTimeout(700);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['复制', '选择文字']);
-    for (const item of await menu.getByRole('menuitem').all()) {
-      const itemBox = await boxOf(item);
-      expect(itemBox.height, 'A1: touch target >= 44px').toBeGreaterThanOrEqual(44);
-    }
-    await menu.getByRole('menuitem', { name: '复制' }).click();
-    await expect(page.getByText('已复制')).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(RUN[2].content);
-  });
-});
 
 async function isHittableCopy(tools: Locator): Promise<boolean> {
   return tools.getByTestId('message-copy').evaluate((el) => {

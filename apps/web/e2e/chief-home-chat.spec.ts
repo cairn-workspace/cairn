@@ -181,17 +181,6 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     );
   });
 
-  test('phone width: the chat fills the screen and the composer stays on screen', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await mockLive(page, { threads: [THREAD], messages: HISTORY });
-    await page.goto('/app');
-    const composer = page.getByTestId('home-c').locator('.chief-composer');
-    await expect(composer).toBeInViewport();
-    const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(width).toBeLessThanOrEqual(390);
-    await evidenceShot(page, 'home-chat-phone.png');
-  });
-
   test('switching from a project back to the Coordinator lands at the newest message', async ({
     page,
   }) => {

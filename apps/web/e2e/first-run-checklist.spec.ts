@@ -379,10 +379,10 @@ test('submitting on a read-only no-model composer gives visible actionable feedb
   await expect(page).toHaveURL(/\/app\/settings\/routing/);
 });
 
-test('submitting when only the Coordinator model pick is missing tells the user to pick one and works at 390px and in English', async ({
+test('submitting when only the Coordinator model pick is missing tells the user to pick one and works at 800px and in English', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await open(page, { ...fresh(), connections: [SUBSCRIPTION], machines: [ONLINE] }, true);
   await expect(page.getByTestId('chief-composer-input')).toHaveAttribute('aria-readonly', 'true');
 

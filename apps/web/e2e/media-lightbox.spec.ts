@@ -279,7 +279,7 @@ test('a sent video opens in the same overlay and plays with the browser’s own 
   await expect(box).toHaveCount(0);
 });
 
-test('a video fills the window at 1440 and 390, and its controls step aside while the owner watches', async ({ page }) => {
+test('a video fills the window at 1440 and 800, and its controls step aside while the owner watches', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('about:blank');
   const clip = await recordClip(page);
@@ -297,7 +297,7 @@ test('a video fills the window at 1440 and 390, and its controls step aside whil
   // The 320×180 clip is scaled up to the window, and its own controls run the width of the picture, not the window's.
   for (const [width, height] of [
     [1440, 900],
-    [390, 844],
+    [800, 600],
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect
@@ -569,21 +569,21 @@ test('an audio file a reply names plays in the overlay', async ({ page }) => {
   await expect(panel(page)).toHaveCount(0);
 });
 
-test('at 390px the overlay fills the screen and its controls stay on it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800px the overlay fills the screen and its controls stay on it', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
   await world(page, [sent('m9', '![shot.png](attachment:team-files/att-shot.png)\nlook')], {
     '/api/attachments/att-shot': svg,
   });
   await page.goto('/app');
   await tile(page, 'shot.png').click();
   const box = lightbox(page);
-  expect(await box.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+  expect(await box.boundingBox()).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   const image = box.getByTestId('media-lightbox-image');
   await expect.poll(() => naturalWidth(image)).toBe(1600);
   await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(300);
-  expectFills(await image.boundingBox(), 390, 844);
+  expectFills(await image.boundingBox(), 800, 600);
   const tools = await box.getByTestId('media-lightbox-tools').boundingBox();
-  expect((tools?.x ?? -1) >= 0 && (tools?.x ?? 0) + (tools?.width ?? 0) <= 390).toBe(true);
+  expect((tools?.x ?? -1) >= 0 && (tools?.x ?? 0) + (tools?.width ?? 0) <= 800).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
@@ -802,11 +802,11 @@ test('composer attachment strip previews stay isolated from conversation history
   await expect(box.getByTestId('media-lightbox-counter')).toHaveText('1 / 2');
 });
 
-test.describe('touch swipe at 390px', () => {
+test.describe('touch swipe at 800px', () => {
   test.use({ hasTouch: true });
 
   test('horizontal touch swipe switches fitted images and yields to pan when zoomed', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 800, height: 600 });
     await world(page, [sent('m9', '![one.png](attachment:team-files/att-one.png)\n![two.png](attachment:team-files/att-two.png)\nlook')], {
       '/api/attachments/att-one': svg,
       '/api/attachments/att-two': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
@@ -819,7 +819,7 @@ test.describe('touch swipe at 390px', () => {
     const prevRect = await box.getByTestId('media-lightbox-prev').boundingBox();
     const nextRect = await box.getByTestId('media-lightbox-next').boundingBox();
     expect((prevRect?.x ?? -1) >= 0).toBe(true);
-    expect((nextRect?.x ?? 0) + (nextRect?.width ?? 0) <= 390).toBe(true);
+    expect((nextRect?.x ?? 0) + (nextRect?.width ?? 0) <= 800).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     const swipe = async (dx: number) => {

@@ -314,8 +314,8 @@ export async function runRealPlaywrightMonkey({ repoRoot, stack, seed = 18501, s
               timeout: 25_000,
             });
             await page.waitForTimeout(450);
-          } else if (action === 'switch_viewport_390') {
-            await page.setViewportSize({ width: 390, height: 844 });
+          } else if (action === 'switch_viewport_800') {
+            await page.setViewportSize({ width: 800, height: 900 });
             if (!page.url().startsWith(stack.webOrigin)) {
               await page.goto(`${stack.webOrigin}/app`, {
                 waitUntil: 'domcontentloaded',

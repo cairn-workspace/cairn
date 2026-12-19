@@ -805,10 +805,10 @@ test('remote access: the empty state does not point at a switch that is not on t
   await expect(empty).not.toContainText('开关');
 });
 
-test('S6: narrow 390px Model routing wraps cleanly without clipping and empty FrequentModels renders unboxed', async ({
+test('S6: 800px Model routing wraps cleanly without clipping and empty FrequentModels renders unboxed', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await page.goto('/app/settings/routing?scenario=01&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   const empty = settings.getByTestId('frequent-models-empty');
@@ -1053,14 +1053,14 @@ test('import by provider lists the Settings providers, counts only addable model
   await expect(card.getByTestId('frequent-model-row')).toHaveCount(2);
 });
 
-test('the add-model picker renders cleanly at 1440px and 390px in light and dark modes without horizontal overflow', async ({
+test('the add-model picker renders cleanly at 1440px and 800px in light and dark modes without horizontal overflow', async ({
   page,
 }) => {
   const combos = [
     { width: 1440, height: 900, colorScheme: 'light' as const },
     { width: 1440, height: 900, colorScheme: 'dark' as const },
-    { width: 390, height: 844, colorScheme: 'light' as const },
-    { width: 390, height: 844, colorScheme: 'dark' as const },
+    { width: 800, height: 844, colorScheme: 'light' as const },
+    { width: 800, height: 844, colorScheme: 'dark' as const },
   ];
   for (const combo of combos) {
     await page.setViewportSize({ width: combo.width, height: combo.height });
@@ -1088,10 +1088,10 @@ test('the add-model picker renders cleanly at 1440px and 390px in light and dark
 });
 
 
-test('a long Doubao catalog scrolls inside the mobile sheet with search and provider still visible', async ({
+test('a long Doubao catalog scrolls inside the model browser with search and provider still visible', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 600 });
   const models = Array.from({ length: 21 }, (_, i) => ({ id: String(i), name: `Doubao ${i}` }));
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources')

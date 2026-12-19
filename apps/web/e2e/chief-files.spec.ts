@@ -442,50 +442,6 @@ test('a failed drop upload leaves an error tile and a toast, and keeps the draft
   await expectDraft(input).toBe('这段话要留着');
 });
 
-test('the artifact panel fills the phone screen and switches to the chat', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(TEXT_DEEP_LINK);
-  const panel = page.getByTestId('artifact-panel');
-  await expect(panel).toBeVisible();
-  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(390);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await expect(page.getByTestId('chief-composer-input')).toBeHidden();
-  await page.getByTestId('artifact-focus-chat').click();
-  await expect(panel).toBeHidden();
-  await expect(page.getByTestId('chief-composer-input')).toBeVisible();
-  await page.getByTestId('artifact-focus-artifact').click();
-  await panel.getByTestId('artifact-close').click();
-  await expect(panel).toHaveCount(0);
-});
-
-test('on a phone, opening a document from the chat always shows the artifact panel', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const message = '![plan.md](attachment:team-files/att-plan.md)\n![notes.txt](attachment:team-files/att-notes.txt)\n看看';
-  await mockLive(
-    page,
-    { threads: [THREAD], messages: [...HISTORY, { id: 'm9', role: 'user', content: message, createdAt: 40 }] },
-    (path, route) => (path.startsWith('/api/attachments/') ? route.fulfill({ status: 404, body: '' }) : undefined),
-  );
-  await page.goto('/app');
-  const tiles = page.getByTestId('chief-sent-attachment');
-  const panel = page.getByTestId('artifact-panel');
-  const selected = panel.getByTestId('artifact-name');
-  const openFromChat = async (name: string) => {
-    await tiles.getByRole('button', { name, exact: true }).first().click();
-    await expect(panel).toBeVisible();
-    await expect(selected).toHaveAttribute('data-name', name);
-    await page.getByTestId('artifact-focus-chat').click();
-    await expect(panel).toBeHidden();
-  };
-  await openFromChat('plan.md');
-  await openFromChat('notes.txt');
-  await openFromChat('notes.txt');
-});
-
 test('a live file downloads through the endpoint that names the file', async ({ page }) => {
   await mockLive(page, { threads: [], messages: HISTORY }, (path, route) =>
     path === '/api/attachments/att-notes'

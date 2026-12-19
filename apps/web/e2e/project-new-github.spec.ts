@@ -374,7 +374,7 @@ test('12. device sign-in: auth button shows a code, completion offers the App in
   await expect(page.locator('#prj-new-name')).toHaveValue('alpha');
 });
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   test(`12b. the device step keeps github.com/login/device on one line and does not repeat its title, width=${width}`, async ({
     page,
   }) => {

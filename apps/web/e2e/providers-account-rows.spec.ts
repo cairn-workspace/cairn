@@ -24,7 +24,7 @@ const quotaProvider = (id: string, label: string, createdAt: number) => ({
 
 for (const theme of ['light', 'dark'] as const) {
   for (const locale of ['zh', 'en'] as const) {
-    test(`R1: long quota names never clip remaining values or reset times at 390px (${theme}, ${locale})`, async ({
+    test(`R1: long quota names never clip remaining values or reset times at 800px (${theme}, ${locale})`, async ({
       page,
     }) => {
       const now = Date.now();
@@ -32,7 +32,7 @@ for (const theme of ['light', 'dark'] as const) {
         'seven_day_enterprise_international_design_and_engineering_workspace_sonnet_limit';
       const windowLabel =
         'Seven day enterprise international design and engineering workspace sonnet limit';
-      await page.setViewportSize({ width: 390, height: 900 });
+      await page.setViewportSize({ width: 800, height: 900 });
       await page.addInitScript(
         ({ theme, locale }) => {
           localStorage.setItem('cairn-theme', theme);
@@ -121,7 +121,7 @@ for (const theme of ['light', 'dark'] as const) {
           geometry.right + 1,
         );
         expect(geometry.left, 'R1: numbers stay inside the viewport').toBeGreaterThanOrEqual(0);
-        expect(geometry.right, 'R1: numbers stay inside the viewport').toBeLessThanOrEqual(390);
+        expect(geometry.right, 'R1: numbers stay inside the viewport').toBeLessThanOrEqual(800);
       }
       const resetBox = await reset.boundingBox();
       if (resetBox === null) throw new Error('R1: the reset time must have measurable geometry');
@@ -135,15 +135,15 @@ for (const theme of ['light', 'dark'] as const) {
       ).toBeLessThanOrEqual(resetBox.x);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
-        'R1: no horizontal scroll at 390px',
-      ).toBeLessThanOrEqual(390);
+        'R1: no horizontal scroll at 800px',
+      ).toBeLessThanOrEqual(800);
     });
   }
 }
 
 for (const theme of ['light', 'dark'] as const) {
   for (const locale of ['zh', 'en'] as const) {
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 800]) {
       test(`C1 R1: quota tracks and readings share columns with mixed resets (${theme}, ${locale}, ${width}px)`, async ({ page }) => {
         const now = Date.now();
         await page.setViewportSize({ width, height: 900 });
@@ -203,7 +203,7 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 800]) {
   for (const accountLine of [true, false]) {
     test(`OAuth and API-key provider rows share one height ${accountLine ? 'with' : 'without'} an account line (${width}px)`, async ({
       page,

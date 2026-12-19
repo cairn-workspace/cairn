@@ -94,14 +94,6 @@ describe('UI Redesign v2 structural invariants', () => {
     }
   });
 
-  test('D2 keeps the 390px PhoneTabs exactly as main has them', () => {
-    const phoneTabs = readWeb('src/board/phone-tabs.tsx');
-    expect(phoneTabs).toContain('h-13');
-    expect(phoneTabs).toContain('rounded-(--radius-card)');
-    expect(phoneTabs).toContain('NARROW_FLOAT_CLS');
-    expect(phoneTabs).toContain('bg-popover shadow-(--popover-edge)');
-  });
-
   test('I2 unifies sidebar, trunk/prose and tasks drawer onto translucent squircle glyphs', () => {
     const appCss = readWeb('src/styles/app.css');
     expect(appCss).toContain('.i2-badge-plate');

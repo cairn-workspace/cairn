@@ -105,22 +105,6 @@ test('every option shows its description under its label, and the first is tagge
   ).toHaveText('Docs only, low risk');
 });
 
-test('on a phone the card sits in the conversation inside the window, and Skip takes it away with an undo', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  await openWithQuestion(page);
-  await expect(page.getByTestId('chief-composer-block').getByTestId('chief-question')).toHaveCount(0);
-  const block = page.getByTestId('chief-stream').getByTestId('chief-question');
-  await expect(block.getByTestId('chief-question-text')).toBeVisible();
-  await expect(block.getByTestId('chief-question-option-0-0')).toBeInViewport({ ratio: 1 });
-  await expect(block.getByTestId('chief-question-pager')).toHaveCount(0);
-  const card = (await block.boundingBox())!;
-  expect(card.x).toBeGreaterThanOrEqual(0);
-  expect(card.x + card.width).toBeLessThanOrEqual(375);
-  await block.getByTestId('chief-question-skip').click();
-  await expect(page.getByTestId('chief-question')).toHaveCount(0);
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Question skipped' })).toBeVisible();
-});
-
 test('a single question has no progress bar', async ({ page }) => {
   await openWithQuestion(page);
   await expect(page.getByTestId('chief-question-position')).toHaveCount(0);

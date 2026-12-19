@@ -207,18 +207,18 @@ test('the divider and summary dialog read in dark mode', async ({ page }) => {
   await expect(page.getByTestId('compaction-dialog-summary')).toBeVisible();
 });
 
-test('at 390px the divider and summary dialog fit without horizontal overflow', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('at 800px the divider and summary dialog fit without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   const home = await open(page);
   const divider = home.getByTestId('chief-compaction-divider');
   await expect(divider).toBeVisible();
   const box = await divider.boundingBox();
-  expect(box?.width ?? 0).toBeLessThanOrEqual(390);
+  expect(box?.width ?? 0).toBeLessThanOrEqual(800);
 
   await home.getByTestId('chief-compaction-open').click();
   await expect(page.getByTestId('compaction-dialog-summary')).toBeVisible();
   const dialogBox = await page.getByRole('dialog').boundingBox();
-  expect(dialogBox?.width ?? 0).toBeLessThanOrEqual(390);
+  expect(dialogBox?.width ?? 0).toBeLessThanOrEqual(800);
   const overflows = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflows).toBe(false);
 });

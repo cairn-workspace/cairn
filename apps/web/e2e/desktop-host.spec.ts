@@ -451,10 +451,10 @@ test('a host saved over plain http is refused with the same line, and nothing re
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
 });
 
-test('at 390px the 更换主机 list fits the dialog: a long address truncates and nothing scrolls sideways', async ({
+test('at 800px the 更换主机 list fits the dialog: a long address truncates and nothing scrolls sideways', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 800, height: 844 });
   await fakeShell(page, { activeId: 'local' });
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();

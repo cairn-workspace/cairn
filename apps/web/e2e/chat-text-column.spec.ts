@@ -77,7 +77,7 @@ function lineLefts(rects: { left: number; top: number; width: number }[]): numbe
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 800]) {
     test(`C56: bubble text, typing bubble and composer text share one 16px line and lists hang (${scheme}, ${width}px)`, async ({
       page,
     }) => {
