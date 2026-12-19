@@ -34,6 +34,7 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import { isSupersededWorkerSession } from './superseded-session.js';
 import { getTodo } from './todo-read.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -363,9 +364,11 @@ async function releaseOne(
   state: 'resumed' | 'switched',
 ): Promise<boolean> {
   const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
+  const current = readControl(deps, control.sessionId);
+  if (current?.state !== 'waiting') return false;
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
-  if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return false;
+  if (row.status !== 'rate_limited' && row.status !== 'parked_offline') return false;
   if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) {
     markSession(deps, control.sessionId, 'parked_offline');
     return false;
@@ -388,7 +391,7 @@ async function releaseOne(
     );
     return false;
   }
-  settleControl(deps, { ...control, state, updatedAt: nowMs() });
+  settleControl(deps, { ...current, state, updatedAt: nowMs() });
   return true;
 }
 
@@ -413,6 +416,7 @@ export async function sweepQuotaWaitSteps(
     if (
       sessionData === undefined ||
       isEndedOarSessionStatus(sessionData.status) ||
+      isSupersededWorkerSession(deps.db, control.sessionId) ||
       linkedTodo?.archivedAt != null ||
       (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
     ) {

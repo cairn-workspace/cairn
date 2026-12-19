@@ -884,6 +884,14 @@ async function syncOarWorkerTodoStatusInner(
     .get();
   const targetEpoch = sessionRow.runEpoch ?? dbSession?.runEpoch;
   const records = await workerRecords(deps, sessionRow.id);
+  const currentEpoch = deps.db
+    .select({ runEpoch: session.runEpoch })
+    .from(session)
+    .where(eq(session.id, sessionRow.id))
+    .get()?.runEpoch;
+  if (targetEpoch !== undefined && currentEpoch !== undefined && currentEpoch > targetEpoch) {
+    return getTodo(deps, record.id);
+  }
   const latestRecord = getTodo(deps, record.id);
   if (
     latestRecord === null ||

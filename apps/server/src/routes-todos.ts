@@ -292,6 +292,7 @@ export function createTodoRoutes(ctx: AppContext) {
       const id = c.req.param('id');
       const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
       assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      stopActiveStepsForArchive(svc, id, { actor: 'system', reason: 'task deleted' });
       if (!deleteTodo(svc, id)) throw notFound(`todo ${id}`);
       return c.body(null, 204);
     });

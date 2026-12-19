@@ -40,6 +40,7 @@ import {
   workerRunModel,
 } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+import { isSupersededWorkerSession } from './superseded-session.js';
 import { getTodo } from './todo-read.js';
 
 export const oarHandoffRequestSchema = z.object({
@@ -471,6 +472,9 @@ export async function handoffOarSession(
       409,
       `Handoff requires a rate_limited session; this session is ${row.status}.`,
     );
+  const replacedMessage = 'A newer run of this task replaced this session; handoff aborted.';
+  if (isSupersededWorkerSession(deps.db, input.sessionId))
+    throw new HttpError(409, replacedMessage);
   const metadata = deps.store.readSessionMetadata(input.sessionId);
   const linkedTodoRow = linkedTodoOf(deps, input.sessionId);
   if (input.model !== undefined && input.model !== null) {
@@ -555,6 +559,9 @@ export async function handoffOarSession(
         .run();
       if (claimed.changes !== 1) {
         throw new HttpError(409, 'OAR session is no longer rate_limited; handoff aborted.');
+      }
+      if (isSupersededWorkerSession(deps.db, input.sessionId)) {
+        throw new HttpError(409, replacedMessage);
       }
       const freshTodo =
         linkedTodoRow === undefined

@@ -96,6 +96,7 @@ import {
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
+import { isSupersededWorkerSession } from './superseded-session.js';
 import {
   listAvailableTopModels,
   listLiveModelCatalog,
@@ -2710,7 +2711,8 @@ export async function resumeQuotaParkedWorker(
     row.status === 'completed' ||
     row.status === 'failed' ||
     row.status === 'disposed' ||
-    row.status === 'interrupted'
+    row.status === 'interrupted' ||
+    isSupersededWorkerSession(deps.db, row.id)
   ) {
     return null;
   }
@@ -3876,6 +3878,10 @@ async function resumeSettledSessionWithFollowup(
   let claimLost = false;
   deps.db.transaction(
     () => {
+      if (isSupersededWorkerSession(deps.db, fresh.id)) {
+        claimLost = true;
+        return;
+      }
       const claimed = deps.db
         .update(session)
         .set({

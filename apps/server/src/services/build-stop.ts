@@ -1,6 +1,6 @@
 import type { OarSessionStatus, StepKind } from '@cairn/shared';
 import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
-import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, session, todo, todoRun } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
@@ -27,6 +27,7 @@ import {
 } from './queued-send.js';
 import { cancelQuotaWaitControl } from './quota-classifier.js';
 import { automaticRetryOwed } from './retry-policy.js';
+import { supersededSessionCondition } from './superseded-session.js';
 import { setTodoPhase } from './todos.js';
 
 export { hasLeftExecution, landReservedPhase, releaseUnissuedMergeAdmission, settleAfterStopPhase };
@@ -119,7 +120,7 @@ export function retireSupersededWorkerSessions(
   deps: Pick<BuildDeps, 'db' | 'hub' | 'convHub'> & OarSessionControlDeps,
 ): string[] {
   const superseded = deps.db
-    .selectDistinct({
+    .select({
       id: session.id,
       teamId: session.teamId,
       machineId: session.machineId,
@@ -127,14 +128,11 @@ export function retireSupersededWorkerSessions(
       runEpoch: session.runEpoch,
     })
     .from(session)
-    .innerJoin(todoRun, eq(todoRun.runId, session.id))
-    .innerJoin(todo, eq(todo.id, todoRun.todoId))
     .where(
       and(
         eq(session.kind, 'worker'),
         notInArray(session.status, [...ENDED_OAR_SESSION_STATUSES, 'stopping']),
-        sql`${todo.latestBuildId} IS NOT ${session.id}`,
-        sql`NOT EXISTS (SELECT 1 FROM ${todo} AS current WHERE current.latestBuildId = ${session.id})`,
+        supersededSessionCondition,
       ),
     )
     .all();
@@ -336,6 +334,14 @@ export function stopActiveStepsForArchive(
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!todoRow) return;
   stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true });
+  const sessionIds = deps.db
+    .select({ id: todoRun.runId })
+    .from(todoRun)
+    .where(eq(todoRun.todoId, todoId))
+    .all()
+    .map((run) => run.id);
+  if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
+  cancelPendingOarSessionFollowups(deps.db, sessionIds);
 }
 
 function prepareStopFor(
