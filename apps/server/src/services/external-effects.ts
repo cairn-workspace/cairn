@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, lte, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { externalEffect } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -285,6 +285,10 @@ export async function drainEffects(
   }
 }
 
+function claimFenceGuard(fence: number | null) {
+  return fence === null ? isNull(externalEffect.claimFence) : eq(externalEffect.claimFence, fence);
+}
+
 export async function settleEffectRow(
   db: Db,
   registry: EffectKindRegistry,
@@ -297,17 +301,21 @@ export async function settleEffectRow(
   const def = registry.get(row.kind);
   if (def?.policy === 'probe' && def.probe !== undefined) {
     const verdict = await def.probe(row).catch((): EffectProbeVerdict => ({ verdict: 'unknown' }));
+    const fg = claimFenceGuard(row.claimFence);
     if (verdict.verdict === 'delivered') {
-      db.update(externalEffect)
-        .set({ state: 'delivered', receipt: verdict.receipt ?? null, updatedAt: nowMs() })
-        .where(
-          and(
-            eq(externalEffect.id, row.id),
-            inArray(externalEffect.state, ['interrupted', 'sending']),
-          ),
-        )
-        .run();
-      noteEffectHealth(db, row.kind, true);
+      const updated =
+        db
+          .update(externalEffect)
+          .set({ state: 'delivered', receipt: verdict.receipt ?? null, updatedAt: nowMs() })
+          .where(
+            and(
+              eq(externalEffect.id, row.id),
+              inArray(externalEffect.state, ['interrupted', 'sending']),
+              fg,
+            ),
+          )
+          .run().changes > 0;
+      if (updated) noteEffectHealth(db, row.kind, true);
     } else if (verdict.verdict === 'unsent') {
       db.update(externalEffect)
         .set({ state: 'pending', dueAt: now, updatedAt: nowMs() })
@@ -315,6 +323,7 @@ export async function settleEffectRow(
           and(
             eq(externalEffect.id, row.id),
             inArray(externalEffect.state, ['interrupted', 'sending']),
+            fg,
           ),
         )
         .run();
@@ -322,7 +331,13 @@ export async function settleEffectRow(
   } else if (def?.policy === 'replay-safe' && staleSending) {
     db.update(externalEffect)
       .set({ state: 'pending', dueAt: now, updatedAt: nowMs() })
-      .where(and(eq(externalEffect.id, row.id), eq(externalEffect.state, 'sending')))
+      .where(
+        and(
+          eq(externalEffect.id, row.id),
+          eq(externalEffect.state, 'sending'),
+          claimFenceGuard(row.claimFence),
+        ),
+      )
       .run();
   }
   return effectRow(db, row.id) ?? row;
@@ -347,6 +362,7 @@ export async function reconcileEffects(
   for (const row of stale) {
     if (!registry.has(row.kind)) continue;
     const settled = await settleEffectRow(db, registry, row, now);
+    if (settled.claimFence !== row.claimFence) continue;
     if (settled.state === 'delivered') {
       tally.probed += 1;
       continue;
@@ -356,11 +372,19 @@ export async function reconcileEffects(
       continue;
     }
     if (settled.state === 'sending') {
-      db.update(externalEffect)
-        .set({ state: 'interrupted', updatedAt: nowMs() })
-        .where(and(eq(externalEffect.id, row.id), eq(externalEffect.state, 'sending')))
-        .run();
-      tally.interrupted += 1;
+      const updated =
+        db
+          .update(externalEffect)
+          .set({ state: 'interrupted', updatedAt: nowMs() })
+          .where(
+            and(
+              eq(externalEffect.id, row.id),
+              eq(externalEffect.state, 'sending'),
+              claimFenceGuard(row.claimFence),
+            ),
+          )
+          .run().changes > 0;
+      if (updated) tally.interrupted += 1;
     }
   }
   const pending = db.select().from(externalEffect).where(eq(externalEffect.state, 'pending')).all();
