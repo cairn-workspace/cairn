@@ -719,6 +719,19 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
 
 export const MANUAL_TRIGGER_KEY_PREFIX = 'manual:';
 
+export function clearManualTriggerKey(
+  deps: ScheduleDeps,
+  id: string,
+  triggerKey: string | null | undefined,
+): void {
+  if (triggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) !== true) return;
+  deps.db
+    .update(schedule)
+    .set({ lastTriggerKey: null })
+    .where(and(eq(schedule.id, id), eq(schedule.lastTriggerKey, triggerKey)))
+    .run();
+}
+
 /**
  * `runScheduleNow` marks one pending manual fire with a `manual:` trigger key.
  * Rows that predate the key being consumed on fire still carry it and would
@@ -1027,6 +1040,7 @@ export function applyMissedRunWindow(deps: ScheduleDeps, row: ScheduleRow, now: 
     })
     .where(eq(schedule.id, row.id))
     .run();
+  clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
   updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
   return true;
 }

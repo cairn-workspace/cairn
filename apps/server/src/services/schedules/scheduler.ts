@@ -70,6 +70,7 @@ import { createDueRunner, type DueClock } from './due-events.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   assertWorkerScheduleInterval,
+  clearManualTriggerKey,
   computeNextRunAt,
   dueSchedules,
   formatScheduleFailureNotice,
@@ -118,6 +119,7 @@ export function applyMisfireCoalescing(
     })
     .where(eq(schedule.id, row.id))
     .run();
+  clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
   updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
   notifyScheduleClock(deps.db);
   return true;
@@ -264,14 +266,7 @@ export function createScheduler(
     });
     // A manual: key arms exactly one run-now fire. Consume it here so the next
     // periodic fire is classified as a schedule fire instead of a duplicate.
-    const manualKey = row.lastTriggerKey;
-    if (manualKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true) {
-      deps.db
-        .update(schedule)
-        .set({ lastTriggerKey: null })
-        .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, manualKey)))
-        .run();
-    }
+    clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
     if (admission.decision === 'skip') {
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
       else if (row.kind === 'once' || triggerKind === 'timeout') {
