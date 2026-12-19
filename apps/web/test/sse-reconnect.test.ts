@@ -229,4 +229,62 @@ describe('openFastReconnectSse', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchCalls).toBe(1);
   });
+
+  test('preserves custom event name and multi-line data when CRLF is split across chunks (#5737)', async () => {
+    const frames: SseFrame[] = [];
+    const fetchMock: typeof fetch = vi.fn(async () =>
+      new Response(
+        sseStream(
+          ['event: custom_update\r', '', '\ndata: {"step":1}\r', '\ndata: {"step":2}\r\n\r\n'],
+          true,
+        ),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      ),
+    );
+
+    const handle = openFastReconnectSse({
+      url: '/api/chief/stream',
+      fetchImpl: fetchMock,
+      windowTarget: null,
+      documentTarget: null,
+      onEvent: (frame) => frames.push(frame),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toEqual([{ event: 'custom_update', data: '{"step":1}\n{"step":2}' }]);
+
+    handle.close();
+  });
+
+  test('handles split CRLF frame boundaries and standalone CR delimiters', async () => {
+    const frames: SseFrame[] = [];
+    const fetchMock: typeof fetch = vi.fn(async () =>
+      new Response(
+        sseStream(['event: first\r\ndata: a\r\n\r', '\nevent: second\rdata: b\r\r'], true),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      ),
+    );
+
+    const handle = openFastReconnectSse({
+      url: '/api/chief/stream',
+      fetchImpl: fetchMock,
+      windowTarget: null,
+      documentTarget: null,
+      onEvent: (frame) => frames.push(frame),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toEqual([
+      { event: 'first', data: 'a' },
+      { event: 'second', data: 'b' },
+    ]);
+
+    handle.close();
+  });
 });

@@ -131,21 +131,41 @@ async function readSseStream(
     }
   };
 
+  const drainLines = (): void => {
+    let newlineIdx = buffer.indexOf('\n');
+    while (newlineIdx !== -1) {
+      const line = buffer.slice(0, newlineIdx);
+      buffer = buffer.slice(newlineIdx + 1);
+      processLine(line);
+      newlineIdx = buffer.indexOf('\n');
+    }
+  };
+
+  let pendingCr = false;
+
   try {
     for (;;) {
       if (signal.aborted) break;
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (;;) {
-        const match = /\r\n|\r|\n/.exec(buffer);
-        if (!match) break;
-        const line = buffer.slice(0, match.index);
-        buffer = buffer.slice(match.index + match[0].length);
-        processLine(line);
+      let text = decoder.decode(value, { stream: true });
+      if (text.length === 0) continue;
+      if (pendingCr) {
+        if (text.startsWith('\n')) text = text.slice(1);
+        pendingCr = false;
       }
+      if (text.endsWith('\r')) {
+        pendingCr = true;
+      }
+      buffer += text.replace(/\r\n?/g, '\n');
+      drainLines();
     }
-    buffer += decoder.decode();
+    let tail = decoder.decode();
+    if (pendingCr && tail.startsWith('\n')) {
+      tail = tail.slice(1);
+    }
+    buffer += tail.replace(/\r\n?/g, '\n');
+    drainLines();
     if (buffer.length > 0) {
       processLine(buffer);
     }
