@@ -10,6 +10,10 @@ import { installDom } from './mini-dom.js';
 
 afterEach(() => vi.restoreAllMocks());
 
+function mountRoot(host: ReturnType<typeof installDom>['host']) {
+  return createRoot(host as unknown as HTMLElement);
+}
+
 it('a missing attachment stays failed when its chat row remounts instead of loading again', async () => {
   const { host } = installDom();
   vi.spyOn(liveData, 'useLiveData').mockReturnValue({
@@ -30,7 +34,7 @@ it('a missing attachment stays failed when its chat row remounts instead of load
   }
   const tree = (showRow: boolean) =>
     h(QueryClientProvider, { client }, h(MemoryRouter, null, showRow ? h(Row) : null));
-  const root = createRoot(host as unknown as HTMLElement);
+  const root = mountRoot(host);
 
   flushSync(() => root.render(tree(true)));
   await vi.waitFor(() => expect(seen.at(-1)).toBe('failed'));
@@ -69,7 +73,7 @@ it('reuses cached attachment text across bare and extension keys without refetch
     secondError = files.text.isError;
     return null;
   }
-  const root = createRoot(host as unknown as HTMLElement);
+  const root = mountRoot(host);
   flushSync(() =>
     root.render(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(First)))),
   );
