@@ -11,11 +11,13 @@ export function FeedbackDialog({
   onClose,
   route,
   errorSummary,
+  returnFocusTo,
 }: {
   open: boolean;
   onClose: () => void;
   route?: string;
   errorSummary?: string;
+  returnFocusTo?: HTMLElement;
 }) {
   const { t } = useI18n();
   const submit = useSubmitFeedback();
@@ -54,6 +56,7 @@ export function FeedbackDialog({
       subtitle={t('自动附带系统平台、当前页面与脱敏状态，不会上传密钥或代码。')}
       onClose={close}
       busy={pending}
+      {...(returnFocusTo !== undefined ? { returnFocusTo } : {})}
       footer={
         <>
           <Button variant="secondary" className={DIALOG_BUTTON} onClick={close} disabled={pending}>
