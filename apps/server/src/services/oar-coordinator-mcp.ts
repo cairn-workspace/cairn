@@ -20,6 +20,7 @@ import {
   imPlatformOfTranscriptRow,
   isChiefConversationId,
   latestGitReceipt,
+  neutralizeIssueAttachmentTokens,
   PLACEHOLDER_TITLE_FALLBACK,
   parseAttachmentTokenLines,
   type RouteOverride,
@@ -27,6 +28,7 @@ import {
   renderTaskText,
   type SecretBox,
   SLICE1_ACTIONS,
+  type TaskDecision,
   type TaskRequest,
   type TaskSegment,
   type TodoRecord,
@@ -94,6 +96,11 @@ import {
   describeStopOutcome,
   sanitizeDisplayMachineName,
 } from './coordinator-tool-summary.js';
+import {
+  type DispatchOrigin,
+  hasSubstantiveSegmentContent,
+  inheritTodoRequestState,
+} from './dispatch-request-lineage.js';
 import { type ConversationStreamHub, TeamStreamHub } from './events.js';
 import { machineRowDisplayName } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -113,7 +120,7 @@ import type { VapidKeys } from './push.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import { startOarSessionShip } from './task-ship.js';
-import { getTodo } from './todo-read.js';
+import { getTodo, getTodoRow } from './todo-read.js';
 import { createAutonomousTodo, setTodoArchived } from './todos.js';
 import { listLiveModelCatalog, resolveTopModelRef, validateLiveModelRef } from './top-models.js';
 import { turnProvenance } from './turn-provenance.js';
@@ -478,76 +485,81 @@ function extractChiefMessageText(content: unknown, fallback: string): string {
   return fallback;
 }
 
-function resolveDispatchTodoOrigin(
-  deps: CoordinatorMcpDeps,
-  fallbackText: string,
-): {
-  readonly turnOrigin: 'typed' | 'woken';
-  readonly request?: TaskRequest;
-} {
+function resolveDispatchTodoOrigin(deps: CoordinatorMcpDeps, fallbackText: string): DispatchOrigin {
   const threadId = deps.threadId;
   if (!threadId) return { turnOrigin: 'typed' };
 
-  const pickLatest = <
-    T extends {
-      readonly ownerMessageIds: readonly string[];
-      readonly createdAt: number;
-    },
-  >(
-    items: readonly T[],
-  ): T | undefined => {
-    let best: T | undefined;
-    for (const item of items) {
-      if (!best || item.createdAt >= best.createdAt) {
-        best = item;
-      }
+  let ownerMessageIds: string[];
+  if (deps.turnOwnerMessageIds !== undefined) {
+    ownerMessageIds = [...deps.turnOwnerMessageIds()];
+    if (ownerMessageIds.length === 0) {
+      return { turnOrigin: 'typed' };
     }
-    return best;
-  };
-
-  const live = liveCoordinatorInputs(deps.db, threadId);
-  let matchedInput:
-    | {
+  } else {
+    const pickLatest = <
+      T extends {
         readonly ownerMessageIds: readonly string[];
         readonly createdAt: number;
+      },
+    >(
+      items: readonly T[],
+    ): T | undefined => {
+      let best: T | undefined;
+      for (const item of items) {
+        if (!best || item.createdAt >= best.createdAt) {
+          best = item;
+        }
       }
-    | undefined;
+      return best;
+    };
 
-  if (live.length > 0) {
-    const activeWithOwner = live
-      .filter((entry) => entry.active && entry.input.ownerMessageIds.length > 0)
-      .map((entry) => entry.input);
-    matchedInput =
-      pickLatest(activeWithOwner) ??
-      pickLatest(
-        live.filter((entry) => entry.input.ownerMessageIds.length > 0).map((entry) => entry.input),
+    const live = liveCoordinatorInputs(deps.db, threadId);
+    let matchedInput:
+      | {
+          readonly ownerMessageIds: readonly string[];
+          readonly createdAt: number;
+        }
+      | undefined;
+
+    if (live.length > 0) {
+      const hasActive = live.some((entry) => entry.active);
+      const activeWithOwner = live
+        .filter((entry) => entry.active && entry.input.ownerMessageIds.length > 0)
+        .map((entry) => entry.input);
+      matchedInput = hasActive
+        ? pickLatest(activeWithOwner)
+        : pickLatest(
+            live
+              .filter((entry) => entry.input.ownerMessageIds.length > 0)
+              .map((entry) => entry.input),
+          );
+    } else {
+      const rows = deps.db
+        .select({
+          ownerMessageIds: coordinatorInput.ownerMessageIds,
+          content: coordinatorInput.content,
+          createdAt: coordinatorInput.createdAt,
+          state: coordinatorInput.state,
+        })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all();
+      matchedInput = pickLatest(
+        rows.filter(
+          (row) =>
+            (row.state === 'pending' || row.state === 'consumed') &&
+            row.ownerMessageIds.length > 0 &&
+            (turnProvenance(row.content)?.startsWith('im:') ?? false),
+        ),
       );
-  } else {
-    const rows = deps.db
-      .select({
-        ownerMessageIds: coordinatorInput.ownerMessageIds,
-        content: coordinatorInput.content,
-        createdAt: coordinatorInput.createdAt,
-        state: coordinatorInput.state,
-      })
-      .from(coordinatorInput)
-      .where(eq(coordinatorInput.threadId, threadId))
-      .all();
-    matchedInput = pickLatest(
-      rows.filter(
-        (row) =>
-          (row.state === 'pending' || row.state === 'consumed') &&
-          row.ownerMessageIds.length > 0 &&
-          (turnProvenance(row.content)?.startsWith('im:') ?? false),
-      ),
-    );
-  }
+    }
 
-  if (!matchedInput || matchedInput.ownerMessageIds.length === 0) {
-    return { turnOrigin: 'typed' };
-  }
+    if (!matchedInput || matchedInput.ownerMessageIds.length === 0) {
+      return { turnOrigin: 'typed' };
+    }
 
-  const ownerMessageIds = [...matchedInput.ownerMessageIds];
+    ownerMessageIds = [...matchedInput.ownerMessageIds];
+  }
   const transcriptRows = deps.db
     .select({
       id: chiefMessage.id,
@@ -765,6 +777,30 @@ export function supersedePriorFailedTodos(
     if (args.explicitSourceTodoId && candidate.id === args.explicitSourceTodoId) return true;
     return normalizedTitle.length > 0 && normalizeRetryTitle(candidate.title) === normalizedTitle;
   });
+  if (
+    args.explicitSourceTodoId &&
+    args.explicitSourceTodoId !== args.newTodoId &&
+    !matched.some((candidate) => candidate.id === args.explicitSourceTodoId)
+  ) {
+    const explicitPrior = deps.db
+      .select()
+      .from(todo)
+      .where(
+        and(
+          eq(todo.id, args.explicitSourceTodoId),
+          eq(todo.teamId, deps.teamId),
+          isNull(todo.archivedAt),
+          isNull(todo.supersededBy),
+        ),
+      )
+      .get();
+    if (
+      explicitPrior !== undefined &&
+      (explicitPrior.phase === 'failed' || explicitPrior.phase === 'stopped')
+    ) {
+      matched.push(explicitPrior);
+    }
+  }
   if (matched.length === 0) return [];
 
   const resolvedUser = resolveCoordinatorUser(deps as CoordinatorMcpDeps);
@@ -793,10 +829,13 @@ function linkWorkerTodoAndWatch(
     readonly title: string | undefined;
     readonly projectId: string | null | undefined;
     readonly parked?: boolean | undefined;
-    readonly origin?: ReturnType<typeof resolveDispatchTodoOrigin> | undefined;
+    readonly origin?: DispatchOrigin | undefined;
+    readonly sourceTodoId?: string | undefined;
     readonly supersedesTodoId?: string | undefined;
     readonly targetTodoId?: string | undefined;
     readonly routeOverrideUpdate?: RouteOverride | undefined;
+    readonly inheritedDecisions?: readonly TaskDecision[] | undefined;
+    readonly inheritedUserSpecAttachmentIds?: readonly string[] | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -873,6 +912,9 @@ function linkWorkerTodoAndWatch(
       ownerId: deps.user?.id ?? null,
       turnOrigin: origin.turnOrigin,
       ...(origin.request !== undefined ? { request: origin.request } : {}),
+      ...(args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
+        ? { userSpecAttachmentIds: [...args.inheritedUserSpecAttachmentIds] }
+        : {}),
       output: projectRow.repoKind === null ? 'info' : 'code',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
@@ -891,6 +933,9 @@ function linkWorkerTodoAndWatch(
       ...(args.routeOverrideUpdate !== undefined
         ? { routeOverride: args.routeOverrideUpdate }
         : {}),
+      ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
+        ? { decisions: [...args.inheritedDecisions] }
+        : {}),
       v: created.v + 1,
     })
     .where(eq(todo.id, created.id))
@@ -901,10 +946,11 @@ function linkWorkerTodoAndWatch(
     title,
     explicitSourceTodoId: args.supersedesTodoId ?? null,
   });
-  if (supersededIds.length > 0) {
+  const linkedSourceTodoId = args.sourceTodoId ?? supersededIds[0];
+  if (linkedSourceTodoId !== undefined) {
     deps.db
       .update(todo)
-      .set({ sourceTodo: supersededIds[0] })
+      .set({ sourceTodo: linkedSourceTodoId })
       .where(and(eq(todo.id, created.id), isNull(todo.sourceTodo)))
       .run();
   }
@@ -940,7 +986,15 @@ function linkWorkerTodoAndWatch(
 
 function recordTodoWithoutStarting(
   deps: CoordinatorMcpDeps,
-  args: { prompt: string; title: string | undefined; projectId: string | undefined },
+  args: {
+    prompt: string;
+    title: string | undefined;
+    projectId: string | undefined;
+    origin?: DispatchOrigin | undefined;
+    sourceTodoId?: string | undefined;
+    decisions?: readonly TaskDecision[] | undefined;
+    userSpecAttachmentIds?: readonly string[] | undefined;
+  },
 ) {
   const rawProjectId = args.projectId ?? deps.projectId ?? undefined;
   const projectRow =
@@ -956,7 +1010,7 @@ function recordTodoWithoutStarting(
   }
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();
-  const origin = resolveDispatchTodoOrigin(deps, args.prompt);
+  const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
@@ -969,6 +1023,9 @@ function recordTodoWithoutStarting(
       ownerId: deps.user?.id ?? null,
       turnOrigin: origin.turnOrigin,
       ...(origin.request !== undefined ? { request: origin.request } : {}),
+      ...(args.userSpecAttachmentIds && args.userSpecAttachmentIds.length > 0
+        ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
+        : {}),
       output: projectRow.repoKind === null ? 'info' : 'code',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
@@ -976,6 +1033,21 @@ function recordTodoWithoutStarting(
         : {}),
     },
   );
+  if (
+    args.sourceTodoId !== undefined ||
+    (args.decisions !== undefined && args.decisions.length > 0)
+  ) {
+    deps.db
+      .update(todo)
+      .set({
+        ...(args.sourceTodoId !== undefined ? { sourceTodo: args.sourceTodoId } : {}),
+        ...(args.decisions !== undefined && args.decisions.length > 0
+          ? { decisions: [...args.decisions] }
+          : {}),
+      })
+      .where(eq(todo.id, created.id))
+      .run();
+  }
   const link = safeTaskLink(created);
   return {
     ok: true,
@@ -1238,7 +1310,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       turnDispatches.calls = new Map();
     }
     const key = JSON.stringify(
-      ['prompt', 'briefing', 'projectId', 'todoId', 'model', 'machineId', 'accountId']
+      [
+        'prompt',
+        'briefing',
+        'projectId',
+        'todoId',
+        'sourceTodoId',
+        'supersedesTodoId',
+        'model',
+        'machineId',
+        'accountId',
+      ]
         .map((name) => str(args, name) ?? null)
         .concat(args.start === false ? ['record'] : []),
     );
@@ -1309,7 +1391,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           prompt: {
             type: 'string',
             description:
-              'Task goal (ONLY used outside a user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker.',
+              'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
           },
           projectId: {
             type: 'string',
@@ -1340,11 +1422,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           todoId: {
             type: 'string',
             description:
-              'Optional existing todo ID to dispatch in place (e.g. from an orchestration request `todo:<id>`). Reuses that todo instead of creating a duplicate, and inherits its projectId and pinned machineId/model unless explicitly overridden.',
+              'Optional existing todo ID to dispatch in place (e.g. from an orchestration request `todo:<id>`). Reuses that todo instead of creating a duplicate, and automatically inherits its original requirement, prior briefing, owner decisions, attachments, projectId, and pinned machineId/model unless explicitly overridden.',
+          },
+          sourceTodoId: {
+            type: 'string',
+            description:
+              'Optional prior todo ID that this new task hands off from, continues, or splits. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
           },
           supersedesTodoId: {
             type: 'string',
-            description: 'Optional prior failed todo ID that this dispatch retries and supersedes.',
+            description:
+              'Optional prior failed or stopped todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
           },
           start: {
             type: 'boolean',
@@ -1361,24 +1449,103 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const rawBriefing = str(args, 'briefing');
         const title = str(args, 'title');
         const targetTodoId = str(args, 'todoId');
-        const targetTodo =
-          targetTodoId !== undefined
-            ? getTodo({ db: deps.db, user: resolveCoordinatorUser(deps) }, targetTodoId)
-            : null;
+        const sourceTodoId = str(args, 'sourceTodoId');
+        const supersedesTodoId = str(args, 'supersedesTodoId');
+        if (
+          targetTodoId !== undefined &&
+          (sourceTodoId !== undefined || supersedesTodoId !== undefined)
+        ) {
+          throw new HttpError(
+            400,
+            'pass todoId to dispatch in place, or sourceTodoId/supersedesTodoId to create a new task from a prior todo, not both',
+          );
+        }
+        if (
+          sourceTodoId !== undefined &&
+          supersedesTodoId !== undefined &&
+          sourceTodoId !== supersedesTodoId
+        ) {
+          throw new HttpError(
+            400,
+            'sourceTodoId and supersedesTodoId must match when both are provided',
+          );
+        }
+        const targetTodoRow =
+          targetTodoId !== undefined ? (getTodoRow({ db: deps.db }, targetTodoId) ?? null) : null;
         if (targetTodoId !== undefined) {
-          if (!targetTodo || targetTodo.teamId !== deps.teamId) {
+          if (!targetTodoRow || targetTodoRow.teamId !== deps.teamId) {
             throw notFound(`todo ${targetTodoId}`);
           }
-          if (targetTodo.archivedAt != null) {
+          if (targetTodoRow.archivedAt != null) {
             throw taskArchived();
           }
         }
+        const lineageTodoId = sourceTodoId ?? supersedesTodoId;
+        const lineageTodoRow =
+          lineageTodoId !== undefined ? (getTodoRow({ db: deps.db }, lineageTodoId) ?? null) : null;
+        if (
+          lineageTodoId !== undefined &&
+          (!lineageTodoRow || lineageTodoRow.teamId !== deps.teamId)
+        ) {
+          throw notFound(`todo ${lineageTodoId}`);
+        }
         if (args.start === false) {
-          if (targetTodo !== null) {
+          if (targetTodoRow !== null) {
             throw new HttpError(
               400,
               'start: false records a new task; this todo already exists. Call dispatch_task with its todoId and no start flag to run it.',
             );
+          }
+          if (supersedesTodoId !== undefined) {
+            throw new HttpError(
+              400,
+              'start: false records a task without starting it; use sourceTodoId instead of supersedesTodoId.',
+            );
+          }
+          if (lineageTodoRow !== null) {
+            const turnOrigin = resolveDispatchTodoOrigin(
+              deps,
+              rawPrompt ?? rawBriefing ?? lineageTodoRow.spec ?? lineageTodoRow.title ?? '',
+            );
+            const resolved = inheritTodoRequestState(
+              { db: deps.db, store: deps.store, teamId: deps.teamId },
+              lineageTodoRow,
+              { rawPrompt, rawBriefing, turnOrigin },
+            );
+            return recordTodoWithoutStarting(deps, {
+              prompt: resolved.storedPrompt,
+              title: title ?? lineageTodoRow.title,
+              projectId: str(args, 'projectId') ?? lineageTodoRow.projectId,
+              origin: resolved.origin,
+              sourceTodoId: lineageTodoRow.id,
+              decisions: resolved.inheritedDecisions,
+              userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
+            });
+          }
+          const turnOrigin = resolveDispatchTodoOrigin(
+            deps,
+            rawPrompt ?? rawBriefing ?? title ?? '',
+          );
+          const turnRequest = turnOrigin.request;
+          const substantiveTurnRequest = turnRequest?.segments.some((seg) =>
+            hasSubstantiveSegmentContent(seg, deps.teamId),
+          )
+            ? turnRequest
+            : undefined;
+          if (substantiveTurnRequest !== undefined) {
+            const mergedOrigin: DispatchOrigin =
+              rawBriefing !== undefined
+                ? {
+                    ...turnOrigin,
+                    request: { ...substantiveTurnRequest, briefing: rawBriefing },
+                  }
+                : turnOrigin;
+            return recordTodoWithoutStarting(deps, {
+              prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
+              title,
+              projectId: str(args, 'projectId'),
+              origin: mergedOrigin,
+            });
           }
           const recordPrompt = rawPrompt ?? rawBriefing;
           if (recordPrompt === undefined) {
@@ -1388,23 +1555,27 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             prompt: recordPrompt,
             title,
             projectId: str(args, 'projectId'),
+            origin: { turnOrigin: turnOrigin.turnOrigin },
           });
         }
         const rawProjectId =
-          str(args, 'projectId') ?? targetTodo?.projectId ?? deps.projectId ?? undefined;
+          str(args, 'projectId') ??
+          targetTodoRow?.projectId ??
+          lineageTodoRow?.projectId ??
+          deps.projectId ??
+          undefined;
         const resolvedProject =
           rawProjectId !== undefined
             ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
             : undefined;
         const projectId = resolvedProject?.id ?? rawProjectId;
         const explicitMachineId = str(args, 'machineId');
-        const machineId = explicitMachineId ?? targetTodo?.routeOverride?.machineId;
+        const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
         const modelArg = str(args, 'model');
         const accountId = str(args, 'accountId');
         const rawHelperPolicy = str(args, 'helperPolicy');
         const helperPolicy =
           rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
-        const supersedesTodoId = str(args, 'supersedesTodoId');
         const clientMessageId = str(args, 'clientMessageId');
         const parsedModel =
           modelArg !== undefined
@@ -1441,10 +1612,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           throw new HttpError(400, `Unknown or invalid model: ${modelArg}.${suffix}`);
         }
         const inheritedModel =
-          parsedModel === null && targetTodo?.routeOverride?.model !== undefined
+          parsedModel === null && targetTodoRow?.routeOverride?.model !== undefined
             ? {
-                provider: targetTodo.routeOverride.model.provider,
-                modelId: targetTodo.routeOverride.model.modelId,
+                provider: targetTodoRow.routeOverride.model.provider,
+                modelId: targetTodoRow.routeOverride.model.modelId,
               }
             : null;
         if (inheritedModel !== null) {
@@ -1470,40 +1641,90 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           }
         }
         const effectiveRouteModel = parsedModel ?? inheritedModel;
-        const requiredCapabilities = targetTodo?.routeOverride?.requiredCapabilities;
+        const requiredCapabilities =
+          targetTodoRow?.routeOverride?.requiredCapabilities ??
+          lineageTodoRow?.routeOverride?.requiredCapabilities;
+        const effectiveTitle = title ?? lineageTodoRow?.title;
         const startedAt = nowMs();
-        const originFallback = rawPrompt ?? rawBriefing ?? targetTodo?.spec ?? title ?? '';
-        const origin = resolveDispatchTodoOrigin(deps, originFallback);
-        const finalOrigin =
-          origin.request !== undefined && rawBriefing !== undefined
-            ? { ...origin, request: { ...origin.request, briefing: rawBriefing } }
-            : origin;
+        const originTodoRow = targetTodoRow ?? lineageTodoRow;
+        const originFallback =
+          rawPrompt ?? rawBriefing ?? originTodoRow?.spec ?? effectiveTitle ?? '';
+        const turnOrigin = resolveDispatchTodoOrigin(deps, originFallback);
 
+        let finalOrigin: DispatchOrigin;
         let workerPrompt: string;
         let storedPrompt: string;
-        if (finalOrigin.request !== undefined) {
-          workerPrompt = renderForwardedWorkerPrompt(finalOrigin.request);
-          storedPrompt = renderTaskText(finalOrigin.request);
-        } else if (rawPrompt !== undefined) {
+        let ownerAttachmentTexts: readonly string[];
+        let inheritedAttachmentIds: readonly string[] = [];
+        let inheritedDecisions: readonly TaskDecision[] = [];
+        let inheritedUserSpecAttachmentIds: readonly string[] = [];
+
+        const turnRequest = turnOrigin.request;
+        const substantiveTurnRequest = turnRequest?.segments.some((seg) =>
+          hasSubstantiveSegmentContent(seg, deps.teamId),
+        )
+          ? turnRequest
+          : undefined;
+        if (originTodoRow !== null) {
+          const resolved = inheritTodoRequestState(
+            { db: deps.db, store: deps.store, teamId: deps.teamId },
+            originTodoRow,
+            { rawPrompt, rawBriefing, turnOrigin },
+          );
+          finalOrigin = resolved.origin;
+          workerPrompt = resolved.workerPrompt;
+          storedPrompt = resolved.storedPrompt;
+          ownerAttachmentTexts = resolved.ownerAttachmentTexts;
+          inheritedAttachmentIds = resolved.inheritedAttachmentIds;
+          inheritedDecisions = resolved.inheritedDecisions;
+          inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
+        } else if (substantiveTurnRequest !== undefined) {
+          finalOrigin =
+            rawBriefing !== undefined
+              ? { ...turnOrigin, request: { ...substantiveTurnRequest, briefing: rawBriefing } }
+              : turnOrigin;
+          const request = finalOrigin.request ?? substantiveTurnRequest;
+          workerPrompt = renderForwardedWorkerPrompt(request);
+          storedPrompt = renderTaskText(request);
+          ownerAttachmentTexts = request.segments
+            .filter((seg) => seg.author === 'owner' && seg.source.kind !== 'answer')
+            .map((seg) => seg.text);
+        } else if (turnRequest !== undefined) {
+          if (rawPrompt === undefined) {
+            throw new HttpError(
+              400,
+              'The current owner message contains no task requirement. To hand off, retry, or continue an existing task, pass sourceTodoId, supersedesTodoId, or todoId so the server inherits its original requirement automatically; otherwise pass prompt for a brand-new task.',
+            );
+          }
+          finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
           workerPrompt =
             rawBriefing !== undefined
-              ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${rawBriefing}\n[End of Coordinator briefing]`
+              ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
               : rawPrompt;
           storedPrompt = rawPrompt;
+          ownerAttachmentTexts = [];
         } else {
-          const direct = rawBriefing ?? (targetTodo?.spec?.trim() ? targetTodo.spec : undefined);
-          if (!direct) throw new HttpError(400, 'dispatch_task requires prompt');
-          workerPrompt = direct;
-          storedPrompt = direct;
+          if (rawPrompt === undefined) {
+            throw new HttpError(
+              400,
+              'dispatch_task requires prompt when there is no owner message in this turn; to hand off, retry, or continue an existing task, pass sourceTodoId, supersedesTodoId, or todoId.',
+            );
+          }
+          finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
+          workerPrompt =
+            rawBriefing !== undefined
+              ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
+              : rawPrompt;
+          storedPrompt = rawPrompt;
+          ownerAttachmentTexts = [];
         }
 
-        const ownerAttachmentTexts = [
-          ...(finalOrigin.request?.segments
-            .filter((seg) => seg.author === 'owner' && seg.source.kind !== 'answer')
-            .map((seg) => seg.text) ?? []),
-          ...(targetTodo?.spec ? [targetTodo.spec] : []),
+        const grantAttachmentIds = [
+          ...new Set([
+            ...threadAuthorizedAttachmentIdsInText(deps, workerPrompt),
+            ...inheritedAttachmentIds,
+          ]),
         ];
-        const threadOwnerAttachmentIds = threadAuthorizedAttachmentIdsInText(deps, workerPrompt);
 
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt: workerPrompt,
@@ -1518,16 +1739,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           // The Coordinator's prompt is model-authored: it never authorizes attachments.
           grantPromptAttachments: false,
           ...(ownerAttachmentTexts.length > 0
-            ? { grantAttachmentTexts: ownerAttachmentTexts }
+            ? { grantAttachmentTexts: [...ownerAttachmentTexts] }
             : {}),
-          ...(threadOwnerAttachmentIds.length > 0
-            ? { grantAttachmentIds: threadOwnerAttachmentIds }
-            : {}),
+          ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
         });
         const routeOverrideUpdate: RouteOverride | undefined =
           explicitMachineId !== undefined || parsedModel !== null
             ? {
-                ...(targetTodo?.routeOverride ?? {}),
+                ...(targetTodoRow?.routeOverride ?? {}),
                 ...(explicitMachineId !== undefined && dispatched.machineId !== null
                   ? { machineId: dispatched.machineId }
                   : {}),
@@ -1545,13 +1764,16 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
           prompt: storedPrompt,
-          title,
+          title: effectiveTitle,
           projectId,
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
           origin: finalOrigin,
+          ...(lineageTodoRow !== null ? { sourceTodoId: lineageTodoRow.id } : {}),
           ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
           ...(targetTodoId !== undefined ? { targetTodoId } : {}),
           ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
+          ...(inheritedDecisions.length > 0 ? { inheritedDecisions } : {}),
+          ...(inheritedUserSpecAttachmentIds.length > 0 ? { inheritedUserSpecAttachmentIds } : {}),
         });
         const todoResult =
           linkedTodo !== null
@@ -1588,6 +1810,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                     ...(rawBriefing !== undefined ? { briefing: rawBriefing } : {}),
                     projectId: linkedTodo.projectId,
                     ...(machineId !== undefined ? { machineId } : {}),
+                    ...(sourceTodoId !== undefined ? { sourceTodoId } : {}),
+                    ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
                   },
                   result: {
                     ...todoResult,

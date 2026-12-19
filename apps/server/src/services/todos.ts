@@ -48,7 +48,7 @@ import {
 import { retireTodoDeliverables } from './machine-deliverables.js';
 import { notifyTodo } from './notifications.js';
 import { reconcileOwners } from './owner.js';
-import { assertPhaseTransition, canManualMovePhase } from './phase.js';
+import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { isPersonalSpace } from './project-scope.js';
 import { retireTodoPushState } from './push.js';
 import { cancelQuotaWaitControl, TERMINAL_QUOTA_PHASES } from './quota-classifier.js';
@@ -598,7 +598,13 @@ export function settleSplitOnDone(deps: TodoDeps, childId: string): void {
   const child = getRow(deps, childId);
   if (child === undefined || child.sourceTodo === null) return;
   const parent = getRow(deps, child.sourceTodo);
-  if (parent === undefined || parent.phase === 'done') return;
+  if (
+    parent === undefined ||
+    parent.archivedAt !== null ||
+    parent.phase === 'done' ||
+    !canTransitionPhase(parent.phase, 'done')
+  )
+    return;
   const children = childrenOfTodo(db, parent.id);
   if (children.length === 0) return;
   if (!children.every((c) => c.phase === 'done')) return;

@@ -55,7 +55,7 @@ describe('neutral handoff text helpers', () => {
       expect(budget).toBeGreaterThanOrEqual(HANDOFF_SECTION_BUDGETS[i]?.min ?? 0);
       expect(budget).toBeLessThanOrEqual(HANDOFF_SECTION_BUDGETS[i]?.max ?? 0);
     });
-    expect(budgets[0]).toBe(600);
+    expect(budgets[0]).toBe(HANDOFF_SECTION_BUDGETS[0].max);
   });
 
   test('historyExcerpt keeps both ends and names the pointer', () => {
