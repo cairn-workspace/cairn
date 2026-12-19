@@ -1,5 +1,4 @@
 import {
-  appendDecisionsNote,
   fenceIssueText,
   type HarnessRuntime,
   isIssueSourcedTask,
@@ -26,6 +25,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { requireOfferedModel } from './conversation-model.js';
 import { saveTaskModel } from './conversation-model-store.js';
+import { appendTaskDecisionsOnce } from './dispatch-request-lineage.js';
 import type { TeamStreamHub } from './events.js';
 import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './handoff-text.js';
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
@@ -198,12 +198,8 @@ async function collectHandoffFacts(
     todoFallbackGoal ||
     payloadText(firstUser?.payload)?.trim() ||
     '(no goal recorded)';
-  if (
-    linkedTodoRow !== undefined &&
-    linkedTodoRow.decisions.length > 0 &&
-    !rawGoal.includes('[cairn task decisions:')
-  ) {
-    rawGoal = appendDecisionsNote(rawGoal, linkedTodoRow.decisions);
+  if (linkedTodoRow !== undefined) {
+    rawGoal = appendTaskDecisionsOnce(rawGoal, linkedTodoRow.decisions);
   }
   const goal = historyExcerpt(rawGoal, 6_000, 'goal clipped');
   const stepLines: string[] = [];

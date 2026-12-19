@@ -170,7 +170,7 @@ export function inheritTodoRequestState(
   };
 
   const renderedWorkerPrompt = renderForwardedWorkerPrompt(request);
-  const workerPrompt = appendDecisionsNote(renderedWorkerPrompt, originTodo.decisions);
+  const workerPrompt = appendTaskDecisionsOnce(renderedWorkerPrompt, originTodo.decisions);
   const storedPrompt = renderTaskText(request);
 
   const ownerAttachmentTexts: string[] = [];
@@ -217,4 +217,13 @@ export function inheritTodoRequestState(
     inheritedDecisions: originTodo.decisions,
     inheritedUserSpecAttachmentIds: originTodo.userSpecAttachmentIds,
   };
+}
+
+export function appendTaskDecisionsOnce(
+  prompt: string,
+  decisions: readonly TaskDecision[] | undefined,
+): string {
+  if (decisions === undefined || decisions.length === 0) return prompt;
+  if (prompt.includes('[cairn task decisions:')) return prompt;
+  return appendDecisionsNote(prompt, decisions);
 }

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ISSUE_FENCE_OPEN, type TaskDecision } from '@cairn/shared';
+import { ISSUE_FENCE_OPEN, TASK_BRIEFING_MAX_CHARS, type TaskDecision } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -20,6 +20,10 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import {
+  appendTaskDecisionsOnce,
+  mergeCoordinatorBriefings,
+} from '../src/services/dispatch-request-lineage.js';
 import { imChatOfTodo } from '../src/services/im/task-origin.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
@@ -833,5 +837,28 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     expect(summarized.brief).toContain('保持老接口兼容一个月。');
     expect(summarized.brief).not.toContain(SECRET);
     expect(summarized.brief).toContain('Short summary without original goal.');
+  });
+
+  test('appendTaskDecisionsOnce is idempotent and mergeCoordinatorBriefings enforces budget safely', () => {
+    const decisions: TaskDecision[] = [
+      {
+        requestId: 'req-1',
+        question: 'Keep old API?',
+        answer: 'Yes, for 30 days.',
+        by: 'person',
+        at: 1,
+      },
+    ];
+    expect(appendTaskDecisionsOnce('base prompt', undefined)).toBe('base prompt');
+    expect(appendTaskDecisionsOnce('base prompt', [])).toBe('base prompt');
+    const once = appendTaskDecisionsOnce('base prompt', decisions);
+    expect(once).toContain('[cairn task decisions:');
+    expect(once).toContain('Yes, for 30 days.');
+    expect(appendTaskDecisionsOnce(once, decisions)).toBe(once);
+
+    const nextWithRoom = 'x'.repeat(TASK_BRIEFING_MAX_CHARS - 4);
+    expect(mergeCoordinatorBriefings('a  b', nextWithRoom)).toBe(`a\n\n${nextWithRoom}`);
+    const nextTight = 'x'.repeat(TASK_BRIEFING_MAX_CHARS - 3);
+    expect(mergeCoordinatorBriefings('\uD83D\uDE00', nextTight)).toBe(nextTight);
   });
 });
