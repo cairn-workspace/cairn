@@ -189,12 +189,13 @@ export async function setMachineVendorActiveAccount(
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
   }
-  const row = await changeAccountsOnRunner(
-    ctx,
-    requireActiveMachine(ctx, input.teamId, input.machineId),
-    { type: 'machine.account.set_active', vendor: input.vendor, accountId: input.accountId },
-  );
-  noteManualAccountSelection(input.teamId, row.id, input.vendor);
+  const target = requireActiveMachine(ctx, input.teamId, input.machineId);
+  noteManualAccountSelection(input.teamId, target.id, input.vendor);
+  const row = await changeAccountsOnRunner(ctx, target, {
+    type: 'machine.account.set_active',
+    vendor: input.vendor,
+    accountId: input.accountId,
+  });
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
@@ -654,13 +655,13 @@ export async function deleteMachineVendorAccount(
   const removed = parseStoredCapabilities(before.capabilities)?.accounts?.[
     input.vendor
   ]?.accounts.find((account) => account.id === input.accountId);
+  noteManualAccountSelection(input.teamId, before.id, input.vendor);
   const row = await changeAccountsOnRunner(ctx, before, {
     type: 'machine.account.delete',
     vendor: input.vendor,
     accountId: input.accountId,
     ...(input.everywhere ? { everywhere: true as const } : {}),
   });
-  noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
