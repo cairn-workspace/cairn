@@ -12,6 +12,7 @@ export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 
 const STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const ZOOM_EPSILON = 0.001;
 
 export function clampZoom(scale: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
@@ -24,8 +25,8 @@ export function fillZoom(stageWidth: number, inset: number, naturalWidth: number
 }
 
 export function stepZoom(current: number, direction: 1 | -1): number {
-  if (direction > 0) return STEPS.find((step) => step > current + 0.001) ?? MAX_ZOOM;
-  return [...STEPS].reverse().find((step) => step < current - 0.001) ?? MIN_ZOOM;
+  if (direction > 0) return STEPS.find((step) => step > current + ZOOM_EPSILON) ?? MAX_ZOOM;
+  return [...STEPS].reverse().find((step) => step < current - ZOOM_EPSILON) ?? MIN_ZOOM;
 }
 
 export function nextPinchZoom(current: number, deltaY: number, deltaMode: number): number {
@@ -174,6 +175,8 @@ export function ZoomControl({
 }) {
   const { t } = useI18n();
   const scale = zoom === 'fit' ? fitScale : zoom;
+  const atMinZoom = scale <= MIN_ZOOM + ZOOM_EPSILON;
+  const atMaxZoom = scale >= MAX_ZOOM - ZOOM_EPSILON;
   return (
     <div data-testid="artifact-zoom" className="flex items-center gap-0.5 @max-[340px]:hidden">
       <IconTooltip
@@ -184,6 +187,7 @@ export function ZoomControl({
             variant="ghost"
             size="icon-sm"
             data-testid="artifact-zoom-out"
+            disabled={atMinZoom}
             aria-keyshortcuts={keys ? 'Meta+Minus Control+Minus' : undefined}
             onClick={() => onChange(stepZoom(scale, -1))}
             className={`${TOOL_BUTTON} w-7 px-0`}
@@ -211,6 +215,7 @@ export function ZoomControl({
             variant="ghost"
             size="icon-sm"
             data-testid="artifact-zoom-in"
+            disabled={atMaxZoom}
             aria-keyshortcuts={keys ? 'Meta+Equal Control+Equal' : undefined}
             onClick={() => onChange(stepZoom(scale, 1))}
             className={`${TOOL_BUTTON} w-7 px-0`}
