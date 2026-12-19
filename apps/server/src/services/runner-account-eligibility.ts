@@ -71,11 +71,8 @@ export function isRunnerVendorAccountUsable(
   now: number,
   scope: AccountQuotaScope,
 ): boolean {
-  const group = quotaGroupOfModel(scope.vendor, scope.model);
-  if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
-  if (entry.state !== 'signed-in' && !limitedStateElapsed(entry, scope, now)) return false;
-  if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
-  return !hasExhaustedQuotaWindowFor(entry, scope, now);
+  if (isRunnerVendorAccountQuotaBlocked(entry, now, scope)) return false;
+  return entry.state === 'signed-in' || limitedStateElapsed(entry, scope, now);
 }
 
 export function isRunnerVendorAccountSwitchDestination(
