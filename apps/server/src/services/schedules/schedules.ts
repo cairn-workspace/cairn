@@ -800,10 +800,11 @@ export function updateNextRunAtIfUnmoved(
   id: string,
   expected: number | null,
   nextRunAt: number | null,
-): void {
-  deps.db
+  opts?: { disable?: boolean },
+): boolean {
+  const result = deps.db
     .update(schedule)
-    .set({ nextRunAt })
+    .set({ nextRunAt, ...(opts?.disable ? { enabled: false } : {}) })
     .where(
       and(
         eq(schedule.id, id),
@@ -813,6 +814,7 @@ export function updateNextRunAtIfUnmoved(
     )
     .run();
   notifyScheduleClock(deps.db, deps);
+  return result.changes > 0;
 }
 
 export function pauseSchedule(
