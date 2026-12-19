@@ -171,15 +171,23 @@ export function readIncrementalJsonlRecords(
  * Per-`cairnSessionId` exclusive GUI ⇄ TUI handoff state machine:
  * `OAR_ACTIVE -> HANDOFF_DRAINING -> TUI_ACTIVE -> OAR_ACTIVE`.
  */
+interface HandoffSessionEntry {
+  record: HandoffSessionRecord;
+  drainToken: number | null;
+  drainedReady: boolean;
+  completing: Promise<{ syncedCount: number; nextByteOffset: number; state: 'OAR_ACTIVE' }> | null;
+}
+
 export class GuiTuiHandoffCoordinator {
-  private readonly sessions = new Map<string, HandoffSessionRecord>();
+  private readonly sessions = new Map<string, HandoffSessionEntry>();
+  private nextDrainToken = 0;
 
   getState(cairnSessionId: string): GuiTuiHandoffState {
-    return this.sessions.get(cairnSessionId)?.state ?? 'OAR_ACTIVE';
+    return this.sessions.get(cairnSessionId)?.record.state ?? 'OAR_ACTIVE';
   }
 
   getLaunchSpec(cairnSessionId: string): TuiLaunchSpec | null {
-    return this.sessions.get(cairnSessionId)?.launchSpec ?? null;
+    return this.sessions.get(cairnSessionId)?.record.launchSpec ?? null;
   }
 
   isComposerLocked(cairnSessionId: string): boolean {
@@ -202,38 +210,47 @@ export class GuiTuiHandoffCoordinator {
     if (current !== 'OAR_ACTIVE') {
       return { ok: false, state: current, reason: `cannot_begin_from_${current}` };
     }
+    const token = ++this.nextDrainToken;
+    const entry: HandoffSessionEntry = {
+      record: { cairnSessionId, state: 'HANDOFF_DRAINING', launchSpec: null },
+      drainToken: token,
+      drainedReady: false,
+      completing: null,
+    };
+    this.sessions.set(cairnSessionId, entry);
 
-    this.sessions.set(cairnSessionId, {
-      cairnSessionId,
-      state: 'HANDOFF_DRAINING',
-      launchSpec: null,
-    });
+    const rollbackIfOwned = () => {
+      const live = this.sessions.get(cairnSessionId);
+      if (live === entry && live.drainToken === token && live.record.state === 'HANDOFF_DRAINING') {
+        this.sessions.set(cairnSessionId, {
+          record: { cairnSessionId, state: 'OAR_ACTIVE', launchSpec: null },
+          drainToken: null,
+          drainedReady: false,
+          completing: null,
+        });
+      }
+    };
 
     try {
-      if (opts.isTurnActive()) {
-        await opts.drainTurn?.();
-      }
+      if (opts.isTurnActive()) await opts.drainTurn?.();
       if (opts.isTurnActive()) {
         const confirmed = (await opts.confirmAbort?.()) ?? false;
         if (!confirmed) {
-          this.sessions.set(cairnSessionId, {
-            cairnSessionId,
-            state: 'OAR_ACTIVE',
-            launchSpec: null,
-          });
+          rollbackIfOwned();
           return { ok: false, state: 'OAR_ACTIVE', reason: 'aborted_by_user' };
         }
         await opts.abortTurn?.();
       }
     } catch (err) {
-      this.sessions.set(cairnSessionId, {
-        cairnSessionId,
-        state: 'OAR_ACTIVE',
-        launchSpec: null,
-      });
+      rollbackIfOwned();
       throw err;
     }
 
+    const live = this.sessions.get(cairnSessionId);
+    if (live === entry && live.drainToken === token && live.record.state === 'HANDOFF_DRAINING') {
+      live.drainedReady = true;
+      live.drainToken = null;
+    }
     return { ok: true, state: 'HANDOFF_DRAINING' };
   }
 
@@ -248,9 +265,15 @@ export class GuiTuiHandoffCoordinator {
       transcriptPath?: string;
     },
   ): TuiLaunchSpec {
-    const current = this.getState(cairnSessionId);
+    const entry = this.sessions.get(cairnSessionId);
+    const current = entry?.record.state ?? 'OAR_ACTIVE';
     if (current !== 'HANDOFF_DRAINING') {
       throw new Error(`Cannot activate TUI for ${cairnSessionId} from state ${current}`);
+    }
+    if (!entry?.drainedReady) {
+      throw new Error(
+        `Cannot activate TUI for ${cairnSessionId} while handoff drain is still in progress`,
+      );
     }
     const cmd = buildTuiResumeCommand({
       runtime: params.runtime,
@@ -271,47 +294,55 @@ export class GuiTuiHandoffCoordinator {
       startByteOffset,
     };
     this.sessions.set(cairnSessionId, {
-      cairnSessionId,
-      state: 'TUI_ACTIVE',
-      launchSpec,
+      record: { cairnSessionId, state: 'TUI_ACTIVE', launchSpec },
+      drainToken: null,
+      drainedReady: false,
+      completing: null,
     });
     return launchSpec;
   }
 
   async completeTuiHandoff(
     cairnSessionId: string,
-    params: {
-      pump: OarStreamRecordPump;
-    },
+    params: { pump: OarStreamRecordPump },
   ): Promise<{ syncedCount: number; nextByteOffset: number; state: 'OAR_ACTIVE' }> {
-    const rec = this.sessions.get(cairnSessionId);
-    if (rec?.state !== 'TUI_ACTIVE') {
+    const entry = this.sessions.get(cairnSessionId);
+    if (entry?.completing != null) return entry.completing;
+    if (entry?.record.state !== 'TUI_ACTIVE') {
       throw new Error(
-        `Cannot complete TUI handoff for ${cairnSessionId} from state ${rec?.state ?? 'OAR_ACTIVE'}`,
+        `Cannot complete TUI handoff for ${cairnSessionId} from state ${entry?.record.state ?? 'OAR_ACTIVE'}`,
       );
     }
-
-    let syncedCount = 0;
-    let nextByteOffset = rec.launchSpec?.startByteOffset ?? 0;
-    if (rec.launchSpec?.transcriptPath) {
-      const sync = readIncrementalJsonlRecords(
-        rec.launchSpec.transcriptPath,
-        rec.launchSpec.startByteOffset,
-      );
-      nextByteOffset = sync.nextByteOffset;
-      if (sync.records.length > 0) {
-        params.pump.enqueue(sync.records);
-        await params.pump.waitForIdle();
-        syncedCount = sync.records.length;
+    const launchSpec = entry.record.launchSpec;
+    const run = (async () => {
+      let syncedCount = 0;
+      let nextByteOffset = launchSpec?.startByteOffset ?? 0;
+      if (launchSpec?.transcriptPath) {
+        const sync = readIncrementalJsonlRecords(
+          launchSpec.transcriptPath,
+          launchSpec.startByteOffset,
+        );
+        nextByteOffset = sync.nextByteOffset;
+        if (sync.records.length > 0) {
+          params.pump.enqueue(sync.records);
+          launchSpec.startByteOffset = nextByteOffset;
+          await params.pump.waitForIdle();
+          syncedCount = sync.records.length;
+        }
       }
+      this.sessions.set(cairnSessionId, {
+        record: { cairnSessionId, state: 'OAR_ACTIVE', launchSpec: null },
+        drainToken: null,
+        drainedReady: false,
+        completing: null,
+      });
+      return { syncedCount, nextByteOffset, state: 'OAR_ACTIVE' as const };
+    })();
+    entry.completing = run;
+    try {
+      return await run;
+    } finally {
+      if (this.sessions.get(cairnSessionId) === entry) entry.completing = null;
     }
-
-    this.sessions.set(cairnSessionId, {
-      cairnSessionId,
-      state: 'OAR_ACTIVE',
-      launchSpec: null,
-    });
-
-    return { syncedCount, nextByteOffset, state: 'OAR_ACTIVE' };
   }
 }
