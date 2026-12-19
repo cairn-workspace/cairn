@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -22,7 +22,7 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
 import { createApp } from '../src/app.js';
 import type { AppContext } from '../src/context.js';
-import { type Db, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
+import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
   build as buildTable,
@@ -1044,4 +1044,19 @@ export function runnerConfirmingAccountChanges(
     });
   });
   return { frames, release };
+}
+
+export function migrationsBefore(dir: string, tag: string): string {
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'));
+  const entries = journal.entries as { tag: string }[];
+  const cut = entries.findIndex((entry) => entry.tag === tag);
+  if (cut <= 0) throw new Error(`no migration tagged ${tag}`);
+  const kept = entries.slice(0, cut);
+  const prior = join(dir, 'prior');
+  mkdirSync(join(prior, 'meta'), { recursive: true });
+  writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: kept }));
+  for (const entry of kept) {
+    copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
+  }
+  return prior;
 }

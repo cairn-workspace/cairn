@@ -14,7 +14,6 @@ import {
   devinUsable,
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
-  hasDevinStaticProvider,
   missingCapabilityItems,
   providerHasServerApiKey,
   runnerCannotConnect,
@@ -114,7 +113,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(runtimes).toEqual(['pi', 'claude-code', 'codex', 'kimi']);
   });
 
-  test('runnerVendorSignedIn evaluates capabilities.accounts: a paused account is still signed in; limited and devinStaticKeyed rules', () => {
+  test('runnerVendorSignedIn evaluates capabilities.accounts: a paused account is still signed in, a limited one too, a signed-out one is not', () => {
     const caps = (extra: Partial<MachineCapabilities>): MachineCapabilities => ({
       mcpServers: [],
       skills: [],
@@ -182,7 +181,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
           }),
         },
         'codex',
-        { devinStaticKeyed: true },
       ),
     ).toBe(false);
 
@@ -199,26 +197,8 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
           }),
         },
         'devin',
-        { devinStaticKeyed: false },
       ),
     ).toBe(false);
-
-    expect(
-      runnerVendorSignedIn(
-        {
-          capabilities: caps({
-            accounts: {
-              devin: {
-                activeAccountId: null,
-                accounts: [{ id: 'd1', label: 'D1', state: 'signed-out', paused: false }],
-              },
-            },
-          }),
-        },
-        'devin',
-        { devinStaticKeyed: true },
-      ),
-    ).toBe(true);
   });
 
   test('runnerVendorSignedIn evaluates capabilities.runtimes inventory and legacy fallbacks', () => {
@@ -287,21 +267,8 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
           }),
         },
         'devin',
-        { devinStaticKeyed: false },
       ),
     ).toBe(false);
-
-    expect(
-      runnerVendorSignedIn(
-        {
-          capabilities: caps({
-            runtimes: [rt('devin', 'available', 'logged_out')],
-          }),
-        },
-        'devin',
-        { devinStaticKeyed: true },
-      ),
-    ).toBe(true);
 
     expect(
       runnerVendorSignedIn(
@@ -311,7 +278,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
           }),
         },
         'claude',
-        { devinStaticKeyed: true },
       ),
     ).toBe(false);
 
@@ -369,15 +335,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(
       runnerVendorSignedIn({ capabilities: caps({ devin: { installed: true } }) }, 'kimi'),
     ).toBe(false);
-    expect(
-      runnerVendorSignedIn({ capabilities: caps({}) }, 'devin', { devinStaticKeyed: true }),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn({ capabilities: caps({}) }, 'devin', { devinStaticKeyed: false }),
-    ).toBe(false);
-    expect(
-      runnerVendorSignedIn({ capabilities: caps({}) }, 'kimi', { devinStaticKeyed: true }),
-    ).toBe(false);
+    expect(runnerVendorSignedIn({ capabilities: caps({}) }, 'devin')).toBe(false);
 
     const claudeReport = (overrides: Partial<ClaudeCodeReport>): ClaudeCodeReport => ({
       installed: true,
@@ -412,7 +370,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(runnerVendorSignedIn({ claudeCodeReport: null }, 'claude')).toBe(false);
   });
 
-  test('harnessRuntimeForProvider, providerHasServerApiKey, and hasDevinStaticProvider handle aliases and empty keys', () => {
+  test('harnessRuntimeForProvider and providerHasServerApiKey handle aliases and empty keys', () => {
     const s = bootServer();
     try {
       expect(harnessRuntimeForProvider('claude-code')).toBe('claude');
@@ -420,27 +378,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
       expect(providerHasServerApiKey(s.db, s.team.id, '')).toBe(false);
       expect(providerHasServerApiKey(s.db, s.team.id, null)).toBe(false);
       expect(providerHasServerApiKey(s.db, s.team.id, undefined)).toBe(false);
-      expect(hasDevinStaticProvider(s.db, s.team.id)).toBe(false);
-
-      const now = Date.now();
-      s.db
-        .insert(providerTable)
-        .values({
-          id: 'prov-de-devin-static',
-          teamId: s.team.id,
-          providerId: 'devin',
-          label: 'Devin',
-          api: 'openai-completions',
-          baseUrl: 'https://api.example.invalid/v1',
-          apiKeyCipher: 'encrypted-devin-key',
-          compat: {},
-          models: [],
-          createdBy: s.user.id,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      expect(hasDevinStaticProvider(s.db, s.team.id)).toBe(true);
     } finally {
       s.dispose();
     }
@@ -570,7 +507,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         })
         .where(eq(machine.id, devinMachineId))
         .run();
-      expect(devinUsable(s.db, s.team.id)).toBe(true);
+      expect(devinUsable(s.db, s.team.id)).toBe(false);
 
       const agMachineId = insertMachine(s, { name: 'ag-box' });
       s.db

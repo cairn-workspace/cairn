@@ -47,7 +47,6 @@ import { notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { safeParseJson } from '../lib/safe-json.js';
 import {
-  hasDevinStaticProvider,
   runnerVendorSignedIn,
   stepRuntimeFor,
   workerToolsRefusal,
@@ -216,48 +215,31 @@ function withKnownThinkingLevels(
 export function listDevinSources(
   db: Db,
   teamId: string,
-  opts?: {
-    machines?: readonly MachineRow[];
-    provisionable?: boolean;
-    migratedModels?: readonly ProviderModel[];
-  },
+  opts?: { machines?: readonly MachineRow[] },
 ): ModelSourcesEnvelope['sources'] {
-  const provisionable = opts?.provisionable ?? hasDevinStaticProvider(db, teamId);
-  const migratedModels =
-    opts?.migratedModels ??
-    db
-      .select({ models: provider.models })
-      .from(provider)
-      .where(and(eq(provider.teamId, teamId), eq(provider.providerId, 'devin')))
-      .get()?.models ??
-    [];
-  const machines = (opts?.machines ?? listActiveTeamMachines(db, teamId)).filter((row) => {
-    const devin = row.capabilities?.devin;
-    return devin?.installed === true || (provisionable && devin !== undefined);
-  });
+  const machines = (opts?.machines ?? listActiveTeamMachines(db, teamId)).filter(
+    (row) => row.capabilities?.devin?.installed === true,
+  );
   const allReported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
-  const catalogOf = (own: readonly ProviderModel[], installed: boolean) => {
-    const merged = withKnownThinkingLevels(uniqueModels(own.length > 0 ? own : migratedModels), [
-      ...allReported,
-      ...DEFAULT_DEVIN_MODELS,
-    ]).map((model) => {
-      if (model.thinkingLevels !== undefined) return model;
-      const inferred = devinInferredThinking(model.id);
-      return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
-    });
-    return devinCatalogFamilies(
-      merged.length === 0 && provisionable && !installed ? DEFAULT_DEVIN_MODELS : merged,
+  const catalogOf = (own: readonly ProviderModel[]) =>
+    devinCatalogFamilies(
+      withKnownThinkingLevels(uniqueModels(own), [...allReported, ...DEFAULT_DEVIN_MODELS]).map(
+        (model) => {
+          if (model.thinkingLevels !== undefined) return model;
+          const inferred = devinInferredThinking(model.id);
+          return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
+        },
+      ),
     );
-  };
   return machines.map((row) => ({
     runtime: 'devin' as const,
     installed: row.capabilities?.devin?.installed === true,
     hostname: row.name,
     machineId: row.id,
-    models: catalogOf(
-      row.capabilities?.devin?.models ?? [],
-      row.capabilities?.devin?.installed === true,
-    ).map((model) => ({ ...model, name: normalizeModelDisplayName(model.id, model.name) })),
+    models: catalogOf(row.capabilities?.devin?.models ?? []).map((model) => ({
+      ...model,
+      name: normalizeModelDisplayName(model.id, model.name),
+    })),
     ...(row.capabilities?.devin?.version !== undefined
       ? { version: row.capabilities.devin.version }
       : {}),
@@ -413,13 +395,6 @@ export function getModelSources(
       .orderBy(asc(provider.createdAt), sql`rowid`)
       .all();
   const allProviders = providerRows.map(toProviderRecord);
-  const devinStaticKeyed = providerRows.some(
-    (row) => row.providerId === 'devin' && row.apiKeyCipher !== null,
-  );
-  const devinMigratedModels = providerRows.find((row) => row.providerId === 'devin')?.models ?? [];
-  const devinProviderKeys = allProviders
-    .filter((p) => p.providerId === 'devin')
-    .map((p) => `provider:${p.id}`);
   const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
   const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
   const piSources = [
@@ -482,7 +457,7 @@ export function getModelSources(
     const key = providerKeys.get(source);
     if (key !== undefined) return [key];
     if (source.runtime === 'acp' && source.provider !== undefined) return [source.provider];
-    return source.runtime === 'devin' ? devinProviderKeys : [];
+    return [];
   };
   const runnable = (source: ModelSource): boolean => {
     if (source.runtime === 'pi') {
@@ -491,14 +466,11 @@ export function getModelSources(
     const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
     if (row === undefined) return false;
     if (source.runtime === 'acp') return row.online;
-    if (source.runtime === 'devin') {
-      if (!source.installed && !devinStaticKeyed) return false;
-      return runnerVendorSignedIn(row, 'devin', { devinStaticKeyed });
-    }
     if (!source.installed) return false;
+    if (source.runtime === 'devin') return runnerVendorSignedIn(row, 'devin');
     const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
     const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
-    if (runnerVendorSignedIn(row, invRuntimeId, { devinStaticKeyed })) {
+    if (runnerVendorSignedIn(row, invRuntimeId)) {
       return true;
     }
     if (invEntry !== undefined) {
@@ -507,11 +479,7 @@ export function getModelSources(
     return false;
   };
   const claudeSources = listClaudeCodeSources(deps.db, teamId, machines);
-  const devinSources = listDevinSources(deps.db, teamId, {
-    machines,
-    provisionable: devinStaticKeyed,
-    migratedModels: devinMigratedModels,
-  });
+  const devinSources = listDevinSources(deps.db, teamId, { machines });
   const antigravitySources = listAntigravitySources(deps.db, teamId, machines);
   const acpSources = listAcpSources(deps.db, teamId, machines);
   const emittedKeys = new Set<string>();

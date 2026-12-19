@@ -24,7 +24,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
     for (const dir of tempDirs.splice(0)) releaseTestTempDir(dir);
   });
 
-  it('migrates static GEMINI_API_KEY and Devin token rows into provider and drops the 3 subscription tables', () => {
+  it('migrates the static GEMINI_API_KEY into a provider, drops the 3 subscription tables, and leaves no Devin token', () => {
     expect(DB_TABLES).not.toContain('claude_subscription');
     expect(DB_TABLES).not.toContain('devin_subscription');
     expect(DB_TABLES).not.toContain('antigravity_subscription');
@@ -115,9 +115,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
       expect(google?.apiKey).toBe('AIzaSyTestGeminiKey1234567890');
       expect(google?.row.api).toBe('google-generative-ai');
 
-      const devin = openProviderKey({ db, box }, 'team-1', 'devin');
-      expect(devin?.apiKey).toBe('cog_test_devin_static_token_123');
-      expect(devin?.row.label).toBe('Devin Pro');
+      expect(openProviderKey({ db, box }, 'team-1', 'devin')).toBeNull();
     } finally {
       sqlite.close();
     }

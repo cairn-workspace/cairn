@@ -227,8 +227,8 @@ describe('getModelSources (service layer, aggregated per machine)', () => {
   });
 });
 
-describe('managed-runtime sources follow the subscription, not a transient install flag', () => {
-  test('devin: a machine that reports installed:false under an active subscription still lists swe-2', () => {
+describe('managed-runtime sources follow what the runner reports', () => {
+  test('devin: a Devin key the team still holds from the retired paste path lists nothing on a runner without Devin', () => {
     const s = bootServer();
     insertDevinSubscription(s);
     insertMachine(s, {
@@ -240,22 +240,11 @@ describe('managed-runtime sources follow the subscription, not a transient insta
       },
     });
     const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
-    expect(modelSourcesEnvelopeSchema.safeParse(env).success).toBe(true);
-    const devin = env.sources.find((src) => src.runtime === 'devin');
-    expect(devin).toBeDefined();
-    expect(devin?.installed).toBe(false);
-    expect(devin?.hostname).toBe('exec-devin');
-    const swe2 = devin?.models.find((m) => m.id === 'swe-2');
-    expect(swe2).toMatchObject({
-      id: 'swe-2',
-      name: 'SWE-2',
-      thinkingLevels: ['medium', 'high', 'max'],
-      thinkingDefault: 'high',
-    });
+    expect(env.sources.some((src) => src.runtime === 'devin')).toBe(false);
     s.dispose();
   });
 
-  test('devin: installed:false without a subscription keeps the source hidden', () => {
+  test('devin: installed:false keeps the source hidden', () => {
     const s = bootServer();
     insertMachine(s, {
       name: 'exec-devin',
@@ -270,9 +259,8 @@ describe('managed-runtime sources follow the subscription, not a transient insta
     s.dispose();
   });
 
-  test('devin: a machine whose daemon predates managed devin (no devin block) stays hidden under a subscription', () => {
+  test('devin: a machine whose daemon predates managed devin (no devin block) stays hidden', () => {
     const s = bootServer();
-    insertDevinSubscription(s);
     insertMachine(s, {
       name: 'exec-legacy',
       capabilities: { mcpServers: [], skills: [] },
@@ -549,7 +537,6 @@ describe('thinking levels per model', () => {
     const s = bootServer();
     try {
       await postProvider(s);
-      insertDevinSubscription(s);
       insertMachine(s, {
         name: 'machine-a',
         claudeCodeReport: report('host-a', [{ id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' }]),

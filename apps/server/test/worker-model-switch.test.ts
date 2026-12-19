@@ -349,7 +349,7 @@ describe('worker model switching regressions', () => {
     });
   });
 
-  test('PUT /api/todos/:id/model accepts runnable static-key Devin source even when installed is false', async () => {
+  test('PUT /api/todos/:id/model refuses Devin on a runner without it, even when the team still holds a retired Devin key', async () => {
     const s = bootServer();
     const machineId = insertMachine(s, { name: 'wm-devin-static' });
     s.db
@@ -393,6 +393,6 @@ describe('worker model switching regressions', () => {
         model: { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: null },
       }),
     });
-    expect(put.status).toBe(200);
+    expect(put.status).toBe(400);
   });
 });

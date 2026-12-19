@@ -118,56 +118,28 @@ export function runnerCannotConnect(
   return sandboxBlocksTls && runsLegacyMacSandbox(capabilities);
 }
 
-export function hasDevinStaticProvider(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  providers?: readonly ProviderEligibilityRow[],
-): boolean {
-  if (providers !== undefined) {
-    return providers.some((row) => row.providerId === 'devin' && row.apiKeyCipher !== null);
-  }
-  return (
-    db
-      .select({ id: provider.id })
-      .from(provider)
-      .where(
-        and(
-          eq(provider.teamId, teamId),
-          eq(provider.providerId, 'devin'),
-          isNotNull(provider.apiKeyCipher),
-        ),
-      )
-      .get() !== undefined
-  );
-}
-
 export function runnerVendorSignedIn(
   machineRow: {
     claudeCodeReport?: ClaudeCodeReport | null;
     capabilities?: MachineCapabilities | null;
   },
   vendor: HarnessRuntime | AccountVendor | MachineRuntime,
-  opts?: { devinStaticKeyed?: boolean },
 ): boolean {
   const harness = toHarnessRuntime(vendor);
   const accountVendor = accountVendorOfHarnessRuntime(vendor);
   if (accountVendor !== null) {
     const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
     if (vendorAccounts !== undefined) {
-      const signedIn = vendorAccounts.accounts.some(
+      return vendorAccounts.accounts.some(
         (entry) => entry.state === 'signed-in' || entry.state === 'limited',
       );
-      if (signedIn) return true;
-      return accountVendor === 'devin' && opts?.devinStaticKeyed === true;
     }
   }
   if (harness !== null) {
     const invEntry = machineRow.capabilities?.runtimes?.find((entry) => entry.runtime === harness);
     if (invEntry !== undefined) {
       if (invEntry.installState === 'available' && invEntry.authState === 'logged_in') return true;
-      if (invEntry.authState === 'logged_out') {
-        return harness === 'devin' && opts?.devinStaticKeyed === true;
-      }
+      if (invEntry.authState === 'logged_out') return false;
     }
   }
   if (harness === 'claude') {
@@ -186,7 +158,7 @@ export function runnerVendorSignedIn(
     return machineRow.capabilities?.antigravity?.authenticated === true;
   }
   if (harness === 'devin') {
-    return opts?.devinStaticKeyed === true || machineRow.capabilities?.devin?.installed === true;
+    return machineRow.capabilities?.devin?.installed === true;
   }
   if (harness === 'acp') {
     return (
@@ -245,7 +217,6 @@ export function devinUsable(
     readonly providers?: readonly ProviderEligibilityRow[];
   },
 ): boolean {
-  const devinStaticKeyed = hasDevinStaticProvider(db, teamId, snapshot?.providers);
   const rows =
     snapshot?.machines !== undefined
       ? snapshot.machines.filter((row) => row.online === true && row.retiredAt === null)
@@ -260,10 +231,7 @@ export function devinUsable(
           )
           .all();
   return rows.some(
-    (row) =>
-      (machineRuntimeAvailable(row, 'devin') ||
-        (devinStaticKeyed && row.capabilities?.devin !== undefined)) &&
-      runnerVendorSignedIn(row, 'devin', { devinStaticKeyed }),
+    (row) => machineRuntimeAvailable(row, 'devin') && runnerVendorSignedIn(row, 'devin'),
   );
 }
 

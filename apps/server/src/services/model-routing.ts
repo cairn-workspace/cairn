@@ -1,6 +1,5 @@
 import {
   canonicalClaudeModels,
-  DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
@@ -9,7 +8,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, provider } from '../db/schema.js';
-import { hasDevinStaticProvider, runnerVendorSignedIn } from './dispatch-eligibility.js';
+import { runnerVendorSignedIn } from './dispatch-eligibility.js';
 
 const CLAUDE_ROUTING_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -73,27 +72,19 @@ export function getModelRouting(
     }
   }
 
-  const devinStaticKeyed = hasDevinStaticProvider(db, teamId, providers);
-  const devinProviderRow = providers.find((row) => row.providerId === 'devin');
-  if (devinStaticKeyed || machines.some((m) => m.capabilities?.devin?.installed)) {
-    const models = (
-      devinProviderRow && devinProviderRow.models.length > 0
-        ? devinProviderRow.models
-        : devinStaticKeyed
-          ? DEFAULT_DEVIN_MODELS
-          : devinCatalogFamilies(machines.flatMap((m) => m.capabilities?.devin?.models ?? []))
+  if (machines.some((m) => m.capabilities?.devin?.installed)) {
+    const models = devinCatalogFamilies(
+      machines.flatMap((m) => m.capabilities?.devin?.models ?? []),
     )
       .map((model) => model.id)
       .filter((id) => id !== '');
     if (models.length > 0) {
       connections.push({
-        id: devinProviderRow?.id ?? 'devin:runners',
+        id: 'devin:runners',
         vendor: 'devin',
         kind: 'subscription',
         models,
-        available:
-          devinStaticKeyed ||
-          machines.some((m) => runnerVendorSignedIn(m, 'devin', { devinStaticKeyed })),
+        available: machines.some((m) => runnerVendorSignedIn(m, 'devin')),
       });
     }
   }

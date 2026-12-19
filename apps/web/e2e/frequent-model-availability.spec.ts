@@ -34,8 +34,12 @@ test.beforeAll(async () => {
       capabilities: {
         mcpServers: [],
         skills: [],
-        devin: { installed: false },
+        devin: { installed: true, models: [{ id: 'swe-2-high', name: 'SWE-2' }] },
         accounts: {
+          devin: {
+            activeAccountId: 'e2e-devin',
+            accounts: [{ id: 'e2e-devin', label: 'e2e devin', state: 'signed-in', paused: false }],
+          },
           claude: {
             activeAccountId: 'e2e-claude',
             accounts: [
@@ -57,19 +61,6 @@ test.beforeAll(async () => {
     },
   });
   expect(presence.status()).toBe(200);
-
-  const created = await api.post(`/api/teams/${teamId}/providers`, {
-    headers: { origin: server.base },
-    data: {
-      providerId: 'devin',
-      label: 'e2e devin',
-      baseUrl: 'https://api.cognition.ai/v1',
-      api: 'openai-completions',
-      apiKey: 'e2e-devin-static-token',
-      models: [{ id: 'swe-2-high', name: 'SWE-2' }],
-    },
-  });
-  expect(created.status()).toBe(201);
 
   const put = await api.put(`/api/teams/${teamId}/top-models`, {
     headers: { origin: server.base },

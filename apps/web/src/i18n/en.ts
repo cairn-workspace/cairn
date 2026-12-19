@@ -958,8 +958,8 @@ export const EN: Record<string, string> = {
     'Queued: Claude is rate limited on the Runner; this continues once the limit lifts',
   '排队中：团队暂无可用的 Claude 订阅——在终端运行 claude setup-token，把 token 添加到「设置 → 模型」':
     'Queued: the team has no usable Claude subscription. Run claude setup-token in a terminal and add the token under Settings → Model',
-  '排队中：团队暂无可用的 Devin 订阅——在已登录 Devin 的电脑上运行 cat ~/.local/share/devin/credentials.toml，把完整输出添加到「设置 → 模型」':
-    'Queued: the team has no usable Devin subscription. Run cat ~/.local/share/devin/credentials.toml on a computer signed in to Devin and add the whole output under Settings → Model',
+  '排队中：没有已登录 Devin 的执行机——在「设置 → 模型 → Devin 订阅」里添加账号':
+    'Queued: no runner is signed in to Devin. Add an account under Settings → Model → Devin subscription',
   '排队中：{machine} 上未检测到 {runtime}，安装后重启执行机':
     'Queued: {machine} has not detected {runtime}. Install it, then restart the Runner',
   '排队中：{machine} 无法使用这一步的模型——在「设置 → 模型」中更换模型':

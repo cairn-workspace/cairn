@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import { getModelSources } from '../src/services/providers.js';
-import { bootServer, insertDevinSubscription, insertMachine } from './helpers.js';
+import { bootServer, insertMachine } from './helpers.js';
 
 function seed(capabilities: MachineCapabilities) {
   const db = openMemoryDb();
@@ -55,10 +55,9 @@ describe('model lists only carry what the account can run', () => {
   });
 });
 
-describe('devin under a server-keyed subscription', () => {
-  it('lists what an installed runner reports and the built-in catalog only for an uninstalled one', () => {
+describe('devin lists what each runner reports', () => {
+  it('an installed runner lists its own models, and a runner without Devin lists nothing', () => {
     const s = bootServer();
-    insertDevinSubscription(s);
     insertMachine(s, {
       name: 'free-account',
       capabilities: {
@@ -82,7 +81,7 @@ describe('devin under a server-keyed subscription', () => {
       sources.find((src) => src.hostname === host)?.models.map((m) => m.id);
     expect(idsOf('free-account')).toEqual(['swe-1-6-slow']);
     expect(idsOf('no-models')).toEqual([]);
-    expect(idsOf('uninstalled')).toContain('swe-2');
+    expect(idsOf('uninstalled')).toBeUndefined();
     s.dispose();
   });
 });

@@ -99,7 +99,6 @@ import {
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
-import { openProviderKey } from './services/providers.js';
 import { acceptRunnerAccountChange } from './services/runner-account-changes.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
@@ -439,12 +438,6 @@ export function createMachineRoutes(ctx: AppContext) {
               'failed to drain queued OAR follow-ups on presence',
             );
           }
-          let openDevin: ReturnType<typeof openProviderKey> = null;
-          try {
-            openDevin = openProviderKey({ db: ctx.db, box: ctx.secretBox }, row.teamId, 'devin');
-          } catch {
-            openDevin = null;
-          }
           const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, row.teamId);
           const syncRevision = computeSyncRevision(
             { db: ctx.db, box: ctx.secretBox, skillsDir: ctx.skillsDir },
@@ -452,7 +445,6 @@ export function createMachineRoutes(ctx: AppContext) {
           );
           return c.json({
             ok: true as const,
-            ...(openDevin?.apiKey ? { installDevin: true } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
             ...(Object.keys(desiredHarnessVersions).length > 0 ? { desiredHarnessVersions } : {}),

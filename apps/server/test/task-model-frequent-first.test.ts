@@ -1,16 +1,21 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
+import { migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { taskModel } from '../src/services/conversation-model.js';
 import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
 import { listRoutingSettings } from '../src/services/routing-rules.js';
 import { writeTopModels } from '../src/services/top-models.js';
-import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  migrationsBefore,
+  postProject,
+  seedRoute,
+  type TestServer,
+} from './helpers.js';
 
 const DELETE_ROUTES_TAG = '0346_delete_task_review_routes';
 const disposables: Array<() => void> = [];
@@ -39,21 +44,6 @@ function seedKeyedProvider(s: TestServer, providerId: string, modelId: string): 
       updatedAt: 1,
     })
     .run();
-}
-
-function migrationsBefore(dir: string, tag: string): string {
-  const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'));
-  const entries = journal.entries as { tag: string }[];
-  const cut = entries.findIndex((entry) => entry.tag === tag);
-  expect(cut).toBeGreaterThan(0);
-  const kept = entries.slice(0, cut);
-  const prior = join(dir, 'prior');
-  mkdirSync(join(prior, 'meta'), { recursive: true });
-  writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: kept }));
-  for (const entry of kept) {
-    copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
-  }
-  return prior;
 }
 
 describe('a task with no model of its own runs on the first 常用模型', () => {
