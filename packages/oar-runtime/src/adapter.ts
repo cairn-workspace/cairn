@@ -1136,7 +1136,14 @@ export async function runOarWorkerSession(
     if (pump?.failure !== undefined) return;
     // The lifecycle stamps epoch/globalSeq while active; records that trail a disposal still
     // go straight to the pump so nothing accepted by the server is dropped.
-    if (lifecycle?.phase === 'active') lifecycle.enqueue(parts);
+    if (lifecycle?.phase === 'active') {
+      pump?.enqueueStamped(
+        lifecycle
+          .enqueue(parts)
+          .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload })),
+      );
+      return;
+    }
     pump?.enqueue(parts);
   };
 
@@ -1300,18 +1307,18 @@ export async function runOarWorkerSession(
 
   const ensurePump = (initialPending?: readonly StreamRecordInput[]): OarStreamRecordPump => {
     if (pump !== undefined) return pump;
+    const owner = lifecycle;
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
-      runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-      initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+      runEpoch: owner?.runEpoch ?? input.runEpoch,
+      ...(owner !== undefined ? { allocateOarSeq: () => owner.takeOarSeq() } : {}),
       ...(initialPending !== undefined && initialPending.length > 0 ? { initialPending } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {
           // Durable immediately: the server accepted these records, so a restart must not
           // replay them from a stale watermark.
           const lastRecord = appendInput.records.at(-1);
-          const ackedNextOarSeq = lastRecord ? lastRecord.oarSeq + 1 : undefined;
-          lifecycle?.ack(response.lastGlobalSeq, ackedNextOarSeq);
+          if (lastRecord !== undefined) owner?.ackThroughOarSeq(lastRecord.oarSeq);
           return response;
         }),
       ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
@@ -1508,9 +1515,11 @@ export async function runOarWorkerSession(
     const initialEpoch = binding?.initialEpoch ?? input.runEpoch;
     const restoresSameEpoch =
       persistedState !== undefined && persistedState.runEpoch === initialEpoch;
-    const restoredUnacked = restoresSameEpoch
-      ? (binding?.unackedBuffer ?? unackedBufferFor?.(input.sessionId) ?? [])
-      : (binding?.unackedBuffer ?? []);
+    const restoredUnacked =
+      binding?.unackedBuffer ??
+      (unackedBufferFor?.(input.sessionId) ?? []).filter(
+        (record) => record.runEpoch === initialEpoch,
+      );
 
     const isNewEpochAfterDisposed =
       persistedState !== undefined &&
@@ -2053,15 +2062,21 @@ export async function runOarWorkerSession(
     }
     // A warm session that ended by keepalive or stop was already reported `completed` at its
     // last turn end; closing it must not fire a second completion.
-    await reportStatusWithRetry(
-      options.reportStatus,
-      {
-        sessionId: input.sessionId,
-        status: warmEnded && failureOverride === undefined ? 'disposed' : terminalStatus,
-        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-      },
-      options,
-    );
+    try {
+      await reportStatusWithRetry(
+        options.reportStatus,
+        {
+          sessionId: input.sessionId,
+          status: warmEnded && failureOverride === undefined ? 'disposed' : terminalStatus,
+          runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+        },
+        options,
+      );
+    } catch (error) {
+      // The server refused the session for good (closed, stale epoch): no replay can land.
+      if (isTerminalOarAppendError(error)) lifecycle?.discardUnacked();
+      throw error;
+    }
     lifecycle?.discardUnacked();
     return {
       status: terminalStatus,

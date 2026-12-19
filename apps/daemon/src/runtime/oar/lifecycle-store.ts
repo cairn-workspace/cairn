@@ -19,7 +19,8 @@ export interface OarLifecycleStore {
 }
 
 const LEGACY_SPOOL_SUFFIX = '.unacked.json';
-const LEGACY_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SPOOL_SUFFIX = '.unacked.jsonl';
+const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const COMPACT_SLACK_LINES = 64;
 
 function snapshotPath(directory: string, sessionId: string): string {
@@ -27,14 +28,14 @@ function snapshotPath(directory: string, sessionId: string): string {
 }
 
 function spoolPath(directory: string, sessionId: string): string {
-  return join(directory, `worker-${encodeURIComponent(sessionId)}.unacked.jsonl`);
+  return join(directory, `worker-${encodeURIComponent(sessionId)}${SPOOL_SUFFIX}`);
 }
 
 function legacySpoolPath(directory: string, sessionId: string): string {
   return join(directory, `worker-${encodeURIComponent(sessionId)}${LEGACY_SPOOL_SUFFIX}`);
 }
 
-function sweepLegacySpools(directory: string, now: number): void {
+function sweepOrphanSpools(directory: string, now: number): void {
   let names: string[];
   try {
     names = readdirSync(directory);
@@ -42,10 +43,10 @@ function sweepLegacySpools(directory: string, now: number): void {
     return;
   }
   for (const name of names) {
-    if (!name.endsWith(LEGACY_SPOOL_SUFFIX)) continue;
+    if (!name.endsWith(LEGACY_SPOOL_SUFFIX) && !name.endsWith(SPOOL_SUFFIX)) continue;
     const path = join(directory, name);
     try {
-      if (now - statSync(path).mtimeMs > LEGACY_SPOOL_MAX_AGE_MS) rmSync(path, { force: true });
+      if (now - statSync(path).mtimeMs > ORPHAN_SPOOL_MAX_AGE_MS) rmSync(path, { force: true });
     } catch {}
   }
 }
@@ -89,7 +90,7 @@ function isBufferedRecord(value: unknown): value is OarBufferedRecord {
  */
 export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
   const directory = join(homeDir, 'oar', 'lifecycle');
-  sweepLegacySpools(directory, Date.now());
+  sweepOrphanSpools(directory, Date.now());
   const spoolLines = new Map<string, number>();
   let directoryReady = false;
   const ensureDirOnce = (): void => {

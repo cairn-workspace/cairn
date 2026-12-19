@@ -116,7 +116,7 @@ describe('OAR session lifecycle', () => {
     expect(lifecycle.phase).toBe('disposed');
   });
 
-  test('dispose -> resume replays only records above the ack watermark and syncs ackedNextOarSeq', async () => {
+  test('dispose -> resume replays only records above the ack watermark and never reuses an oarSeq the pump took for trailing frames', async () => {
     const fake = createFakeClock();
     const { handle } = createHandle('native-9');
     const lifecycle = new OarWorkerLifecycle({
@@ -129,7 +129,8 @@ describe('OAR session lifecycle', () => {
 
     lifecycle.enqueue([part(1)]);
     lifecycle.enqueue([part(2)]);
-    lifecycle.ack(1, 5);
+    for (let trailing = 0; trailing < 3; trailing += 1) lifecycle.takeOarSeq();
+    lifecycle.ack(1);
     expect(lifecycle.enqueue([part(3)])).toMatchObject([{ oarSeq: 5, globalSeq: 3, runEpoch: 1 }]);
 
     lifecycle.enterWarmIdle();

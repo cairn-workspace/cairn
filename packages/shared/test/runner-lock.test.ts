@@ -36,6 +36,21 @@ describe('the per-home runner lock', () => {
     expect(runnerAlreadyServingMessage(process.ppid)).toContain(String(process.ppid));
   });
 
+  test.skipIf(process.platform !== 'linux' && process.platform !== 'darwin')(
+    'a pid recycled by an unrelated process after a crash does not hold the lock',
+    () => {
+      const dir = home();
+      writeFileSync(
+        join(dir, 'runner.lock'),
+        JSON.stringify({ pid: process.ppid, startToken: 'a-previous-boot:1' }),
+      );
+
+      expect(runnerLockHeldByOther(dir)).toBeNull();
+      expect(acquireRunnerLock(dir)).toEqual({ acquired: true });
+      expect(readRunnerLockPid(dir)).toBe(process.pid);
+    },
+  );
+
   test('a stale lock is reclaimed', () => {
     const dir = home();
     writeFileSync(join(dir, 'runner.lock'), JSON.stringify({ pid: 2_147_483_647 }));

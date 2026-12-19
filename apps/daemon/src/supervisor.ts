@@ -166,6 +166,14 @@ export function isAlive(pid: number): boolean {
   }
 }
 
+export async function waitForOtherRunnerToExit(
+  home: string,
+  isStopping: () => boolean,
+  pollMs = 1_000,
+): Promise<void> {
+  while (!isStopping() && runnerLockHeldByOther(home) !== null) await sleep(pollMs);
+}
+
 export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
   assertNoTokenInArgv(opts.runnerArgv);
   const paths = statePaths(opts.home);
@@ -198,9 +206,11 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
     const servingPid = runnerLockHeldByOther(opts.home);
     if (servingPid !== null) {
       logger.supervisor(
-        `another runner (pid ${servingPid}) already serves this computer — supervisor stopping`,
+        `another runner (pid ${servingPid}) serves this computer — waiting for it to exit`,
       );
-      break;
+      await waitForOtherRunnerToExit(opts.home, () => stopping);
+      backoff = 1_000;
+      continue;
     }
     logger.supervisor(`runner exited (code ${exitCode ?? 'signal'}) — restarting in ${backoff}ms`);
     await sleep(backoff);

@@ -163,9 +163,14 @@ export class OarWorkerLifecycle {
     this.nextGlobalSeq =
       Math.max(this.ackedGlobalSeq, ...this.buffer.map((record) => record.globalSeq)) + 1;
     this.unackedSpool?.trim(this.buffer);
-    // Prefer the persisted high-water mark: after every record in an epoch has been acked
-    // the buffer is empty, so deriving from it alone would restart oarSeq at 0.
-    this.nextOarSeq = options.initialNextOarSeq ?? this.nextOarSeqFor(this.currentEpoch);
+    // After every record in an epoch has been acked the buffer is empty, so the persisted
+    // high-water mark is what keeps oarSeq from restarting at 0.
+    // The snapshot is only written on ack and phase changes, so records spooled since then hold
+    // higher oarSeqs than it remembers: never hand one out again.
+    this.nextOarSeq = Math.max(
+      options.initialNextOarSeq ?? 0,
+      this.nextOarSeqFor(this.currentEpoch),
+    );
 
     this.lifecyclePhase = options.initialState ?? 'active';
     if (this.lifecyclePhase === 'disposed') {
@@ -279,10 +284,9 @@ export class OarWorkerLifecycle {
       const record: OarBufferedRecord = {
         ...part,
         runEpoch: this.currentEpoch,
-        oarSeq: this.nextOarSeq,
+        oarSeq: this.takeOarSeq(),
         globalSeq: this.nextGlobalSeq,
       };
-      this.nextOarSeq += 1;
       this.nextGlobalSeq += 1;
       return record;
     });
@@ -291,22 +295,38 @@ export class OarWorkerLifecycle {
     return assigned;
   }
 
+  /** The single source of epoch-local oarSeqs: the spool, the pump and the server all key on it. */
+  takeOarSeq(): number {
+    const oarSeq = this.nextOarSeq;
+    this.nextOarSeq += 1;
+    return oarSeq;
+  }
+
+  /**
+   * The server accepted every record up to `oarSeq`. Acks by the runner's own key: the server's
+   * global sequence also counts server-owned records and says nothing about which of ours landed.
+   */
+  ackThroughOarSeq(oarSeq: number): void {
+    let acked = this.ackedGlobalSeq;
+    for (const record of this.buffer) {
+      if (record.oarSeq <= oarSeq && record.globalSeq > acked) acked = record.globalSeq;
+    }
+    this.ack(acked);
+  }
+
   /** Advance the durable watermark and drop every record at or below it from the buffer. */
-  ack(lastAckedGlobalSeq: number, ackedNextOarSeq?: number): void {
+  ack(lastAckedGlobalSeq: number): void {
     if (lastAckedGlobalSeq < this.ackedGlobalSeq) {
       throw new Error(
         `ack watermark regressed from ${this.ackedGlobalSeq} to ${lastAckedGlobalSeq}`,
       );
     }
     this.ackedGlobalSeq = lastAckedGlobalSeq;
-    // Trailing frames flushed after entering disposed still advance server-side oarSeq;
-    // keeping persisted nextOarSeq in sync preserves the epoch-local count invariant.
-    if (ackedNextOarSeq !== undefined && ackedNextOarSeq > this.nextOarSeq) {
-      this.nextOarSeq = ackedNextOarSeq;
-    }
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
-    this.unackedSpool?.trim(this.buffer);
+    // Snapshot first: a crash before the trim leaves acked lines in the spool that the
+    // snapshot's watermark filters out on reload; the other order would lose the watermark.
     this.persist?.(this.snapshot());
+    this.unackedSpool?.trim(this.buffer);
   }
 
   discardUnacked(): void {

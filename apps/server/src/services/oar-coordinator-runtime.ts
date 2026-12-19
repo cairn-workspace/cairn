@@ -688,19 +688,25 @@ export async function openCoordinatorOarSession(
   const pump = new OarStreamRecordPump({
     sessionId: opts.sessionId,
     runEpoch: lifecycle.runEpoch,
-    initialOarSeq: lifecycle.snapshot().nextOarSeq,
+    allocateOarSeq: () => lifecycle.takeOarSeq(),
     append: (appendInput) =>
       host.append(appendInput).then((response) => {
         const lastRecord = appendInput.records.at(-1);
-        const ackedNextOarSeq = lastRecord ? lastRecord.oarSeq + 1 : undefined;
-        lifecycle.ack(response.lastGlobalSeq, ackedNextOarSeq);
+        if (lastRecord !== undefined) lifecycle.ackThroughOarSeq(lastRecord.oarSeq);
         return response;
       }),
   });
 
   const enqueueParts = (parts: readonly OarStreamRecordPart[]): void => {
     if (parts.length === 0) return;
-    if (lifecycle.phase === 'active') lifecycle.enqueue(parts);
+    if (lifecycle.phase === 'active') {
+      pump.enqueueStamped(
+        lifecycle
+          .enqueue(parts)
+          .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload })),
+      );
+      return;
+    }
     pump.enqueue(parts);
   };
 

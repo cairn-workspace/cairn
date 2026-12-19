@@ -1274,7 +1274,6 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(snapshots.at(-1)).toMatchObject({
       phase: 'disposed',
       nextOarSeq: records.length,
-      lastAckedGlobalSeq: records.length,
     });
   });
 

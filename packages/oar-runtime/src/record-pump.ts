@@ -62,6 +62,8 @@ export interface OarStreamRecordPumpOptions {
   readonly runEpoch: number;
   readonly append: OarAppendRecords;
   readonly initialOarSeq?: number;
+  /** Replaces the pump's own counter when another component (the lifecycle) owns oarSeqs. */
+  readonly allocateOarSeq?: () => number;
   /** Unacked records to replay first, already stamped with their original oarSeq. */
   readonly initialPending?: readonly StreamRecordInput[];
   readonly batchSize?: number;
@@ -109,7 +111,15 @@ export class OarStreamRecordPump {
 
   enqueue(parts: readonly OarStreamRecordPart[]): void {
     if (parts.length === 0 || this.terminalError !== undefined) return;
-    const records = parts.map((part) => ({ ...part, oarSeq: this.nextOarSeq++ }));
+    const allocate = this.options.allocateOarSeq ?? (() => this.nextOarSeq++);
+    const records = parts.map((part) => ({ ...part, oarSeq: allocate() }));
+    this.pending.push(...records);
+    this.scheduleKick();
+  }
+
+  /** Queue records whose oarSeq was already allocated (and spooled) by the lifecycle. */
+  enqueueStamped(records: readonly StreamRecordInput[]): void {
+    if (records.length === 0 || this.terminalError !== undefined) return;
     this.pending.push(...records);
     this.scheduleKick();
   }

@@ -138,4 +138,76 @@ describe('OAR unacked spool', () => {
     options.unackedSpoolFor('old').trim([]);
     expect(spoolFiles(home)).toEqual([]);
   });
+
+  test('a spool whose session never ended is swept after a day, a fresh one is kept', () => {
+    const home = tempHome();
+    const orphan = newLifecycle(home, 'orphan');
+    orphan.lifecycle.enqueue([chatty(1)]);
+    const live = newLifecycle(home, 'live');
+    live.lifecycle.enqueue([chatty(1)]);
+    const dir = join(home, 'oar', 'lifecycle');
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+    utimesSync(join(dir, 'worker-orphan.unacked.jsonl'), twoDaysAgo, twoDaysAgo);
+
+    createOarLifecycleStore(home);
+
+    expect(spoolFiles(home)).toEqual(['worker-live.unacked.jsonl']);
+  });
+
+  test('a crash between the ack and the spool trim hands the restart the acked watermark and oarSeq', () => {
+    const home = tempHome();
+    const store = createOarLifecycleStore(home);
+    let killed = false;
+    const failing = new OarWorkerLifecycle({
+      sessionId: 'crashy',
+      handle: { nativeSessionId: 'native-1', dispose: async () => {} },
+      persist: store.persist,
+      unackedSpool: {
+        ...store.unackedSpoolFor('crashy'),
+        trim: (remaining) => {
+          if (killed) throw new Error('killed before the trim');
+          store.unackedSpoolFor('crashy').trim(remaining);
+        },
+      },
+    });
+    failing.enqueue([chatty(1), chatty(2)]);
+    killed = true;
+    expect(() => failing.ack(2)).toThrow('killed before the trim');
+
+    const restarted = createOarLifecycleStore(home);
+    const state = restarted.persistedStateFor('crashy');
+    expect(state).toMatchObject({ lastAckedGlobalSeq: 2, nextOarSeq: 2 });
+    const second = new OarWorkerLifecycle({
+      sessionId: 'crashy',
+      handle: { nativeSessionId: 'native-1', dispose: async () => {} },
+      initialLastAckedGlobalSeq: state?.lastAckedGlobalSeq ?? 0,
+      initialNextOarSeq: state?.nextOarSeq ?? 0,
+      unackedBuffer: restarted.unackedBufferFor('crashy'),
+    });
+    expect(second.unackedBuffer).toEqual([]);
+    expect(second.enqueue([chatty(3)])[0]?.oarSeq).toBe(2);
+  });
+
+  test('a restart never reuses an oarSeq that is still in the spool', () => {
+    const home = tempHome();
+    const first = newLifecycle(home, 'stale-snapshot');
+    first.lifecycle.enqueue([chatty(1), chatty(2), chatty(3)]);
+    first.lifecycle.ack(3);
+    first.lifecycle.enqueue([chatty(4), chatty(5)]);
+
+    const restarted = createOarLifecycleStore(home);
+    const state = restarted.persistedStateFor('stale-snapshot');
+    const second = new OarWorkerLifecycle({
+      sessionId: 'stale-snapshot',
+      handle: { nativeSessionId: 'native-1', dispose: async () => {} },
+      initialLastAckedGlobalSeq: state?.lastAckedGlobalSeq ?? 0,
+      initialNextOarSeq: state?.nextOarSeq ?? 0,
+      unackedBuffer: restarted.unackedBufferFor('stale-snapshot'),
+      unackedSpool: restarted.unackedSpoolFor('stale-snapshot'),
+    });
+    second.enqueue([chatty(6)]);
+
+    const oarSeqs = restarted.unackedBufferFor('stale-snapshot').map((record) => record.oarSeq);
+    expect(oarSeqs).toEqual([3, 4, 5]);
+  });
 });

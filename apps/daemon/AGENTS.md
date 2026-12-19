@@ -111,3 +111,10 @@ The UI and server should not invent divergent meanings for these actions. If a c
 - Runtime tests should use recorded/fake harnesses in unit tests and real provider smoke only in explicitly marked integration paths.
 
 Spawn node only through `nodeExecPath()` (`@cairn/shared/node-exec-path`), never the raw Node exec-path property: a package-manager upgrade deletes the versioned binary the process resolved to. `packages/shared/test/no-raw-exec-path.test.ts` enforces it.
+
+## Worker stream durability
+
+- The OAR lifecycle (`takeOarSeq`) is the only allocator of epoch-local oarSeqs; the record pump and the unacked spool both take theirs from it, and a restart resumes above every oarSeq still in the spool.
+- Acks go by the runner's own key (`ackThroughOarSeq`); the server's global sequence also counts server-owned records and never selects what to drop.
+- A spool belongs to its epoch, not to the snapshot: a restart replays the spool's records for the dispatched epoch even before the first ack.
+- The runner lock names the holder's pid and start token; a pid the OS recycled is not a holder. The supervisor waits for a live holder to exit instead of stopping.
