@@ -4,7 +4,12 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { type BoundGitCredentials, type CommitIdentity, RETRY_PARKED_MARK } from '@cairn/shared';
+import {
+  type BoundGitCredentials,
+  BRAND,
+  type CommitIdentity,
+  RETRY_PARKED_MARK,
+} from '@cairn/shared';
 import {
   commitEnv,
   GIT_NET_RETRY_DELAYS_MS,
@@ -122,6 +127,20 @@ const NET_TIMEOUT_MS = 480_000;
 
 const BRANCH_SCAN_SKEW_MS = 2_000;
 const BRANCH_SCAN_MAX_REVS = 20;
+
+export const PUBLISHED_BRANCH_REF_PREFIX = 'refs/cairn/published/';
+export const TASK_BRANCH_PREFIX = 'cairn/task-';
+
+export function isTaskOwnedBranch(branch: string): boolean {
+  return (
+    (branch.startsWith(TASK_BRANCH_PREFIX) && branch.length > TASK_BRANCH_PREFIX.length) ||
+    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length)
+  );
+}
+
+export function publishedBranchRef(branch: string): string {
+  return `${PUBLISHED_BRANCH_REF_PREFIX}${branch}`;
+}
 
 export async function landGitSquash(input: {
   dir: string;
@@ -402,6 +421,23 @@ export const gitPrim = {
     return Number.isNaN(n) ? 0 : n;
   },
 
+  async readPublishedTip(dir: string, branch: string): Promise<string | null> {
+    if (!isTaskOwnedBranch(branch)) return null;
+    return this.resolveRef(dir, publishedBranchRef(branch));
+  },
+
+  async recordPublishedTip(dir: string, branch: string, sha: string): Promise<void> {
+    if (!isTaskOwnedBranch(branch)) return;
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) return;
+    const ref = publishedBranchRef(branch);
+    const valid = await runGit(['check-ref-format', ref], {
+      cwd: dir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (valid.code !== 0) return;
+    await runGitOk(['update-ref', ref, sha], { cwd: dir, timeoutMs: META_TIMEOUT_MS });
+  },
+
   async isPublishedBranchStale(
     repoDir: string,
     branch: string,
@@ -409,6 +445,18 @@ export const gitPrim = {
     defaultBranch: string,
   ): Promise<boolean> {
     const branchRef = `refs/heads/${branch}`;
+    const [localTip, publishedLease] = await Promise.all([
+      this.resolveRef(repoDir, branchRef),
+      this.readPublishedTip(repoDir, branch),
+    ]);
+    if (
+      publishedLease !== null &&
+      localTip !== null &&
+      localTip !== remoteTip &&
+      publishedLease === remoteTip
+    ) {
+      return true;
+    }
     const cherry = await runGit(['cherry', '--end-of-options', branchRef, remoteTip], {
       cwd: repoDir,
       timeoutMs: META_TIMEOUT_MS,
@@ -834,7 +882,10 @@ export const gitPrim = {
     };
     try {
       const result = await attemptPush();
-      if (result.code === 0) return;
+      if (result.code === 0) {
+        if (local !== null) await this.recordPublishedTip(dir, branch, local);
+        return;
+      }
       const output = attemptOutput(result);
       if (traceShowsHookRejection()) throw new GitPushHookError(output);
       const rejection = attemptFailure(result);
@@ -897,8 +948,32 @@ export const gitPrim = {
           })
         ).code === 0
       ) {
+        await this.recordPublishedTip(dir, branch, remote);
         onAlreadyContained?.(local, remote);
         return;
+      }
+      const lease = await this.readPublishedTip(dir, branch);
+      if (lease !== null && lease === remote) {
+        const leased = await runGit(
+          [
+            'push',
+            `--force-with-lease=${branchRef}:${lease}`,
+            '--end-of-options',
+            'origin',
+            `${branchRef}:${branchRef}`,
+          ],
+          {
+            cwd: dir,
+            env: { ...env, GIT_TRACE2_EVENT: traceFile },
+            timeoutMs: NET_TIMEOUT_MS,
+          },
+        );
+        if (leased.code === 0) {
+          await this.recordPublishedTip(dir, branch, local);
+          return;
+        }
+        if (traceShowsHookRejection()) throw new GitPushHookError(attemptOutput(leased));
+        throw attemptFailure(leased);
       }
       const synced = await rebaseBranchOntoPublishedTip(dir, branch, remote, {
         ...env,
@@ -914,6 +989,7 @@ export const gitPrim = {
         if (traceShowsHookRejection()) throw new GitPushHookError(attemptOutput(retry));
         throw attemptFailure(retry);
       }
+      await this.recordPublishedTip(dir, branch, synced.head);
       if (synced.head === remote) onAlreadyContained?.(synced.head, remote);
     } finally {
       rmSync(traceDir, { recursive: true, force: true });

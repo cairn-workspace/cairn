@@ -15,11 +15,12 @@ import {
   type TaskShip,
   taskCommitSubject,
 } from '@cairn/shared';
-import { machineGitEnv } from '@cairn/shared/git';
+import { isPushRejectedNoFastForward, machineGitEnv } from '@cairn/shared/git';
 import {
   commitEnv,
   gitFailureMessage,
   gitPrim,
+  isTaskOwnedBranch,
   landGitSquash,
   runGit,
   runGitOk,
@@ -57,15 +58,43 @@ function missingRepository(message: string): boolean {
 
 async function pushBranchNoForce(cwd: string, branch: string): Promise<void> {
   const ref = `refs/heads/${branch}`;
+  const local = await gitPrim.resolveRef(cwd, ref);
   await withGitNetRetries(async () => {
     const result = await runGit(['push', '--no-force', 'origin', `${ref}:${ref}`], {
       cwd,
       env: machineGitEnv(),
       timeoutMs: PUSH_TIMEOUT_MS,
     });
-    if (result.code !== 0) {
-      throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
+    if (result.code === 0) {
+      if (local !== null) await gitPrim.recordPublishedTip(cwd, branch, local);
+      return;
     }
+    const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
+    if (local !== null && isTaskOwnedBranch(branch) && isPushRejectedNoFastForward(output)) {
+      const lease = await gitPrim.readPublishedTip(cwd, branch);
+      if (lease !== null && lease !== local) {
+        const leased = await runGit(
+          [
+            'push',
+            `--force-with-lease=${ref}:${lease}`,
+            '--end-of-options',
+            'origin',
+            `${ref}:${ref}`,
+          ],
+          {
+            cwd,
+            env: machineGitEnv(),
+            timeoutMs: PUSH_TIMEOUT_MS,
+          },
+        );
+        if (leased.code === 0) {
+          await gitPrim.recordPublishedTip(cwd, branch, local);
+          return;
+        }
+        throw new Error(gitFailureMessage('push', leased, PUSH_TIMEOUT_MS));
+      }
+    }
+    throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
   });
 }
 

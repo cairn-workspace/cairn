@@ -386,6 +386,7 @@ export class WorkspaceManager implements WorktreeOps {
             if (!landed) throw new RemoteBranchDivergedError(branch);
             const switched = await runGit(['checkout', '-B', branch, remoteTip], { cwd: convDir });
             if (switched.code !== 0) throw new RemoteBranchDivergedError(branch);
+            await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
             this.logger.workspace(
               `Reused worktree returned to ${branch} from published tip ${remoteTip} (local work already on ${defaultBranch})`,
             );
@@ -414,9 +415,18 @@ export class WorkspaceManager implements WorktreeOps {
                   `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with origin/${branch} — a previous attempt advanced the published branch and the work left in this workspace cannot be replayed onto it (${synced.error}). Reconcile ${branch} by hand, then retry the task.`,
                 );
               }
+              await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
               this.logger.workspace(
                 `Reused worktree rebased onto the published tip (origin/${branch} moved +${remoteAhead})`,
               );
+            }
+          } else if ((await gitPrim.readPublishedTip(baseRepoDir, branch)) === null) {
+            const remoteCurrent = await gitPrim.resolveRef(
+              baseRepoDir,
+              `refs/remotes/origin/${branch}`,
+            );
+            if (remoteCurrent !== null) {
+              await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteCurrent);
             }
           }
         }
@@ -464,6 +474,10 @@ export class WorkspaceManager implements WorktreeOps {
       if (localHas && !keepLocalBranch) await gitPrim.branchDelete(baseRepoDir, branch);
       const base = keepLocalBranch ? null : publishedRef;
       await gitPrim.worktreeAdd(baseRepoDir, branch, convDir, base);
+      if (remoteHas && !keepLocalBranch) {
+        const remoteTip = await gitPrim.resolveRef(baseRepoDir, `refs/remotes/origin/${branch}`);
+        if (remoteTip !== null) await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
+      }
       this.logger.workspace(
         `Worktree added (${branch} from ${base ?? `local ${branch}, ahead of ${publishedRef}`})`,
       );
@@ -951,6 +965,12 @@ export class WorkspaceManager implements WorktreeOps {
         `Local ${branch} work already landed on ${defaultBranch}; rebuilding from ${publishedRef}`,
       );
       return false;
+    }
+    if (
+      publishedRef === `origin/${branch}` &&
+      (await gitPrim.isPublishedBranchStale(baseRepoDir, branch, publishedTip, defaultBranch))
+    ) {
+      return true;
     }
     throw new Error(
       `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with ${publishedRef} — the local task branch (${localTip}) and the published branch (${publishedTip}) both hold commits the other lacks; nothing was deleted. Reconcile ${branch} by hand, then retry the task.`,
