@@ -479,7 +479,7 @@ jobs:
           fi
           EXISTING_MANIFEST="$existing_manifest" SIG_NAME="$sig_name" UPDATER_ASSET="$updater_asset" TAG="$tag" node --input-type=module -e '
             import fs from "node:fs";
-            import { buildPlatformManifest, mergePlatformIntoManifest } from "./scripts/ops/desktop-preview-decide.mjs";
+            import { buildPlatformManifest, mergePlatformIntoManifest } from "./scripts/ops/release/desktop-preview-decide.mjs";
             const sig = fs.readFileSync(`release-assets/${process.env.SIG_NAME}`, "utf8").trim();
             const existing = fs.existsSync(process.env.EXISTING_MANIFEST)
               ? JSON.parse(fs.readFileSync(process.env.EXISTING_MANIFEST, "utf8"))

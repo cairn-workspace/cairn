@@ -11,7 +11,7 @@ Restart=always
 RestartSec=2
 TimeoutStopSec=900
 # Must exceed SHUTDOWN_TURN_DRAIN_MS (600000ms) so systemd does not kill the
-# server mid-drain. See apps/server/src/services/shutdown-sequence.ts.
+# server mid-drain. See apps/server/src/services/system/shutdown-sequence.ts.
 KillSignal=SIGTERM
 UMask=0077
 

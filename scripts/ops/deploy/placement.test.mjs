@@ -430,7 +430,7 @@ test('findRunawayTestRunners flags orphaned or >30m vitest/playwright runners wi
         pid: 105,
         ppid: 1,
         etimes: 99999,
-        cmd: 'node /home/xmon/deploy-build/scripts/ops/placement.mjs --check-alarm',
+        cmd: 'node /home/xmon/deploy-build/scripts/ops/deploy/placement.mjs --check-alarm',
       },
     ],
     maxAgeSec: 1800,

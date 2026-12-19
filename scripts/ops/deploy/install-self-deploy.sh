@@ -21,7 +21,7 @@ done
 [ -n "$ENV_FILE" ] || usage
 [ -f "$ENV_FILE" ] || { echo "missing env file $ENV_FILE" >&2; exit 2; }
 case "$ENV_FILE" in *[[:space:]]*) echo "systemd EnvironmentFile paths cannot contain whitespace" >&2; exit 2 ;; esac
-[ -f "$HOME/deploy-build/scripts/ops/deploy-watch.sh" ] || {
+[ -f "$HOME/deploy-build/scripts/ops/deploy/deploy-watch.sh" ] || {
   echo "$HOME/deploy-build does not contain scripts/ops/deploy/deploy-watch.sh" >&2
   exit 2
 }
@@ -36,7 +36,7 @@ Description=Cairn self-deployment watcher
 Type=oneshot
 UMask=0077
 EnvironmentFile=$ENV_FILE
-ExecStart=/bin/bash %h/deploy-build/scripts/ops/deploy-watch.sh
+ExecStart=/bin/bash %h/deploy-build/scripts/ops/deploy/deploy-watch.sh
 EOF2
 cat >"$UNIT_DIR/cairn-self-deploy.timer" <<EOF2
 [Unit]

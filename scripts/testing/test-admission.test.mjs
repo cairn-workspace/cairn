@@ -344,7 +344,7 @@ syncBuiltinESMExports();
       '-e',
       `
 import assert from 'node:assert/strict';
-import { acquireSlot } from './scripts/heavy-slots.mjs';
+import { acquireSlot } from './scripts/testing/heavy-slots.mjs';
 const lease = await acquireSlot({ wait: false });
 assert.equal(lease?.owner, 1);
 lease.release();

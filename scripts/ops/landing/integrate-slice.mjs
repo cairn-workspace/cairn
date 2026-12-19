@@ -178,12 +178,12 @@ function withWorktreeNodeModules(worktreeDir, fn) {
 
 function runChangedAreaE2e({ worktreeDir, baseSha, slice, evidenceDir, dryRun = false }) {
   const heavyScript = resolveScriptPath('CAIRN_HEAVY_SCRIPT', [
-    path.join(worktreeDir, 'scripts', 'ops', 'heavy.sh'),
+    path.join(worktreeDir, 'scripts', 'ops', 'landing', 'heavy.sh'),
     path.join(OPS_DIR, 'heavy.sh'),
   ]);
   const e2eScript = resolveScriptPath('CAIRN_E2E_SCRIPT', [
-    path.join(worktreeDir, 'scripts', 'e2e-affected.mjs'),
-    path.join(OPS_DIR, '..', 'e2e-affected.mjs'),
+    path.join(worktreeDir, 'scripts', 'testing', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, '..', '..', 'testing', 'e2e-affected.mjs'),
   ]);
 
   const env = {
@@ -233,8 +233,8 @@ function runS175Gates({ worktreeDir, baseSha, evidenceDir }) {
     };
   }
   const s175Script = resolveScriptPath('CAIRN_S175_GATES_SCRIPT', [
-    path.join(worktreeDir, 'scripts', 'ops', 'run-s175-gates.mjs'),
-    path.join(OPS_DIR, 'run-s175-gates.mjs'),
+    path.join(worktreeDir, 'scripts', 'ops', 'quality', 'run-s175-gates.mjs'),
+    path.join(OPS_DIR, '..', 'quality', 'run-s175-gates.mjs'),
   ]);
   if (!fs.existsSync(s175Script)) {
     return {
@@ -469,7 +469,7 @@ function verifyGithubActionsGate({
   required,
 }) {
   const ghScript = resolveScriptPath('CAIRN_GITHUB_CI_EVIDENCE_SCRIPT', [
-    path.join(branchWorktree, 'scripts', 'ops', 'github-ci-evidence.mjs'),
+    path.join(branchWorktree, 'scripts', 'ops', 'landing', 'github-ci-evidence.mjs'),
     path.join(OPS_DIR, 'github-ci-evidence.mjs'),
   ]);
   if (!fs.existsSync(ghScript)) {

@@ -39,7 +39,7 @@ runs:
         : > "$validated"
         if compgen -G "$debs/*.deb" > /dev/null; then
           sudo apt-get update
-          node "$GITHUB_WORKSPACE/scripts/ops/verify-debs.mjs" "$debs" > "$validated" || true
+          node "$GITHUB_WORKSPACE/scripts/ops/release/verify-debs.mjs" "$debs" > "$validated" || true
           while IFS= read -r deb; do
             if [ -n "$deb" ]; then sudo cp "$deb" /var/cache/apt/archives/; fi
           done < "$validated"

@@ -7,7 +7,7 @@ Type=oneshot
 WorkingDirectory=-%h/cairn-eval/repo
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStartPre=%h/cairn-eval/eval-checkout.sh
-ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/self-use-scorecard.mjs --sync-issues
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/verify/self-use-scorecard.mjs --sync-issues
 TimeoutStartSec=10min
 UMask=0077
 Nice=10

@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=/home/xmon/deploy-build
 Environment=PLACEMENT_NOTIFY=1
-ExecStart=/usr/bin/env node /home/xmon/deploy-build/scripts/ops/placement.mjs --check-alarm --notify
+ExecStart=/usr/bin/env node /home/xmon/deploy-build/scripts/ops/deploy/placement.mjs --check-alarm --notify
 TimeoutStartSec=30
 Nice=10
 

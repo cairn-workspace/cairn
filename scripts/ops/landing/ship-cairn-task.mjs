@@ -167,13 +167,13 @@ function resolveScriptPath(envVar, worktreeRelative, opsFallback) {
 function buildIntegrateEnv(evidenceDir, worktreeDir) {
   const heavyScript = resolveScriptPath(
     'CAIRN_HEAVY_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'ops', 'heavy.sh'),
+    path.join(worktreeDir, 'scripts', 'ops', 'landing', 'heavy.sh'),
     path.join(OPS_DIR, 'heavy.sh'),
   );
   const e2eScript = resolveScriptPath(
     'CAIRN_E2E_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'e2e-affected.mjs'),
-    path.join(OPS_DIR, '..', 'e2e-affected.mjs'),
+    path.join(worktreeDir, 'scripts', 'testing', 'e2e-affected.mjs'),
+    path.join(OPS_DIR, '..', '..', 'testing', 'e2e-affected.mjs'),
   );
   const env = {
     ...process.env,

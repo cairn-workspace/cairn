@@ -1165,8 +1165,8 @@ test('deploy reads MIN_SUPPORTED_RUNNER_PROTOCOL from runner-protocol.ts when ma
 test('the self-deploy timer runs the watcher right away when the user manager restarts', () => {
   const home = makeTestTempDir('install-self-deploy-');
   try {
-    mkdirSync(join(home, 'deploy-build', 'scripts', 'ops'), { recursive: true });
-    writeFileSync(join(home, 'deploy-build', 'scripts', 'ops', 'deploy-watch.sh'), '');
+    mkdirSync(join(home, 'deploy-build', 'scripts', 'ops', 'deploy'), { recursive: true });
+    writeFileSync(join(home, 'deploy-build', 'scripts', 'ops', 'deploy', 'deploy-watch.sh'), '');
     writeFileSync(join(home, 'deploy.env'), '');
     execFileSync('bash', [INSTALL, '--env-file', join(home, 'deploy.env'), '--no-load'], {
       encoding: 'utf8',

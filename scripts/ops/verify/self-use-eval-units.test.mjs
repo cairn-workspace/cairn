@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
 
-const dir = join(import.meta.dirname, 'systemd');
+const dir = join(import.meta.dirname, '..', '..', '..', 'infra', 'systemd');
 const checkoutScript = join(import.meta.dirname, 'eval-checkout.sh');
 const installerPath = join(import.meta.dirname, 'install-self-use-eval.sh');
 const srtSettingsPath = join(import.meta.dirname, 'self-use-srt-settings.json');

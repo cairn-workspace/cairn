@@ -9,7 +9,7 @@ WorkingDirectory=-%h/cairn-eval/repo
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=TMPDIR=%h/.cache/ctl
 ExecStartPre=%h/cairn-eval/eval-checkout.sh
-ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/desktop-idle-cost.mjs
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/release/desktop-idle-cost.mjs
 TimeoutStartSec=100min
 MemoryMax=4G
 UMask=0077

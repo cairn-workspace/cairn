@@ -518,7 +518,7 @@ async function runMailMcpImport() {
 }
 
 function makeScratchDir() {
-  const scratchScript = join(ROOT, 'scripts', 'ops', 'scratch-root.mjs');
+  const scratchScript = join(ROOT, 'scripts', 'ops', 'landing', 'scratch-root.mjs');
   if (existsSync(scratchScript)) {
     try {
       const p = execFileSync(process.execPath, [scratchScript, 'new', 's212-soak'], {
@@ -581,7 +581,7 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
   try {
     await step('install_and_gatekeeper', '安装包与 Gatekeeper / 干净目录安装检查', async () => {
       if (!skipPack) {
-        const res = spawnSync('sh', [join(ROOT, 'scripts', 'pack-smoke.sh')], {
+        const res = spawnSync('sh', [join(ROOT, 'scripts', 'release', 'pack-smoke.sh')], {
           cwd: ROOT,
           env: { ...process.env, NO_COLOR: '1' },
           encoding: 'utf8',

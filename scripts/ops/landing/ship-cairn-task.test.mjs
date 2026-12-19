@@ -639,8 +639,11 @@ describe('ship-cairn-task single-trunk main workflow', () => {
 
   it('resolves default scripts/testing/e2e-affected.mjs, scripts/ops/landing/heavy.sh, and local worktree without hardcoded integrate checkout', () => {
     const repoRoot = path.resolve(OPS_DIR, '..', '..', '..');
-    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'e2e-affected.mjs')), true);
-    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'ops', 'heavy.sh')), true);
+    assert.equal(
+      fs.existsSync(path.join(repoRoot, 'scripts', 'testing', 'e2e-affected.mjs')),
+      true,
+    );
+    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'ops', 'landing', 'heavy.sh')), true);
 
     const rootDir = makeTempDir('cairn-ship-default-paths-');
     try {
@@ -651,8 +654,10 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       git(cloneDir, ['checkout', '-b', 'cairn/task-default-paths']);
 
       const logFile = path.join(rootDir, 'default-invocations.jsonl');
-      const opsDir = path.join(cloneDir, 'scripts', 'ops');
+      const opsDir = path.join(cloneDir, 'scripts', 'ops', 'landing');
+      const testingDir = path.join(cloneDir, 'scripts', 'testing');
       fs.mkdirSync(opsDir, { recursive: true });
+      fs.mkdirSync(testingDir, { recursive: true });
       fs.writeFileSync(
         path.join(opsDir, 'heavy.sh'),
         [
@@ -665,7 +670,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         { mode: 0o755 },
       );
       fs.writeFileSync(
-        path.join(cloneDir, 'scripts', 'e2e-affected.mjs'),
+        path.join(testingDir, 'e2e-affected.mjs'),
         [
           "import fs from 'node:fs';",
           `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'e2e', script: 'scripts/testing/e2e-affected.mjs' }) + '\\n', 'utf8');`,
