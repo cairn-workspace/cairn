@@ -1,12 +1,22 @@
 import { IN_PROGRESS_PHASES } from '@cairn/shared';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
 import { oarSessionFollowup, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { type OarWorkerTodoSyncDeps, syncOarWorkerTodoStatus } from './oar-worker-todo-sync.js';
 
 export const STRANDED_WAKE_WINDOW_MS = 60 * 60_000;
 
-const repairedRuns = new Set<string>();
+const repairedRunsByDb = new WeakMap<Db, Set<string>>();
+
+function repairedRunsOf(db: Db): Set<string> {
+  let runs = repairedRunsByDb.get(db);
+  if (runs === undefined) {
+    runs = new Set();
+    repairedRunsByDb.set(db, runs);
+  }
+  return runs;
+}
 
 const ENDED_STATUSES = ['completed', 'failed', 'disposed', 'interrupted'] as const;
 
@@ -38,6 +48,7 @@ export async function repairStrandedWorkerTodos(
   let repaired = 0;
   for (const row of stranded) {
     const runKey = `${row.id}:${row.runEpoch}`;
+    const repairedRuns = repairedRunsOf(deps.db);
     if (repairedRuns.has(runKey)) continue;
     repairedRuns.add(runKey);
     const { endedAt, status, ...sessionRow } = row;
