@@ -291,7 +291,7 @@ test('an account signed in on two runners is one row; rename and remove reach bo
   await page.getByTestId('account-remove-from').hover();
   await page.getByTestId('account-remove').click();
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
-  await expect(confirm).toContainText('omarchy、buildbox 上的 Codex 账号会退出登录，登录目录一并删除。');
+  await expect(confirm).toContainText('omarchy、buildbox 上的 Codex 会退出登录。');
   await expect(confirm).toContainText('它是当前账号，移除后 omarchy、buildbox 将没有可用的 Codex 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
   await expect(page.getByTestId('account-row')).toHaveCount(0);

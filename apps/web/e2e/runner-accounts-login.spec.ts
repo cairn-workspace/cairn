@@ -162,7 +162,14 @@ function codebuddyOn(server: AccountsServer, machineId: string, signedInAs: stri
       : {
           activeAccountId: 'cb',
           accounts: [
-            { id: 'cb', label: 'CodeBuddy', identity: signedInAs, state: 'signed-in', paused: false },
+            {
+              id: 'cb',
+              label: 'CodeBuddy',
+              identity: signedInAs,
+              state: 'signed-in',
+              hostLogin: true,
+              paused: false,
+            },
           ],
         };
   machine.capabilities = { ...machine.capabilities, accounts };
@@ -198,6 +205,48 @@ test('with CodeBuddy signed in on its only runner, the dialog says why it adds n
   await expect(add).toContainText('omarchy 已登录 CodeBuddy，一台执行机只能登录一个 CodeBuddy 账号。');
   await expect(add.getByTestId('account-login-start')).toBeDisabled();
   expect(callsTo(server, 'POST', '/codebuddy/login')).toHaveLength(0);
+});
+
+test('removing CodeBuddy says it signs CodeBuddy out on that runner, terminal included', async ({ page }) => {
+  const server = accountsServer();
+  codebuddyOn(server, OMARCHY.id, 'cbowner');
+  await mountAccounts(page, server);
+  await page.goto(CODEBUDDY_PAGE);
+
+  await page.getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await expect(confirm).toContainText(
+    'omarchy 上的 CodeBuddy 会退出登录。在 omarchy 终端里使用的 CodeBuddy 也会一起退出。',
+  );
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect.poll(() => callsTo(server, 'DELETE', '/codebuddy/cb')).toHaveLength(1);
+});
+
+test('removing a Devin sign-in that Cairn cannot sign out says it stays signed in there', async ({ page }) => {
+  const server = accountsServer();
+  const machine = server.machines.find((m) => m.id === OMARCHY.id);
+  if (machine === undefined) throw new Error('no omarchy');
+  machine.capabilities = {
+    ...machine.capabilities,
+    accounts: {
+      ...(machine.capabilities?.accounts ?? {}),
+      devin: {
+        activeAccountId: 'dv',
+        accounts: [
+          { id: 'dv', label: 'Devin', identity: 'dev@example.com', state: 'signed-in', hostLogin: true, paused: false },
+        ],
+      },
+    },
+  };
+  await mountAccounts(page, server);
+  await page.goto('/app/settings/routing?item=account%3Adevin');
+
+  await page.getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  await expect(page.getByRole('alertdialog', { name: '移除账号' })).toContainText(
+    'Cairn 不再在 omarchy 上使用它，omarchy 上 Devin 自己的登录保持不变。',
+  );
 });
 
 test('at 390 px every login step fits the screen', async ({ page }) => {

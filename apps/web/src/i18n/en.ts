@@ -3175,8 +3175,11 @@ export const EN: Record<string, string> = {
   '{hosts} 冷却至 {time}': 'Cooling on {hosts} until {time}',
   '{hosts} 当前使用': 'In use on {hosts}',
   '{hosts} 已暂停': 'Paused on {hosts}',
-  '{host} 上的 {vendor} 账号会退出登录，登录目录一并删除。':
-    'The {vendor} account on {host} is signed out and its sign-in folder is deleted.',
+  '{host} 上的 {vendor} 会退出登录。': '{vendor} is signed out on {host}.',
+  '在 {host} 终端里使用的 {vendor} 也会一起退出。':
+    '{vendor} in the terminal on {host} is signed out too.',
+  'Cairn 不再在 {host} 上使用它，{host} 上 {vendor} 自己的登录保持不变。':
+    'Cairn stops using it on {host}; {vendor} itself remains signed in there.',
   '{host} 上还有 {n} 个 {vendor} 任务在用 {prev}。重启后，任务在 {next} 上接着原来的对话继续；正在工作的任务会中断当前这一步。':
     '{vendor} on {host}: {n#1 task is|# tasks are} still using {prev}. After a restart they continue the same conversation on {next}; a task that is working loses its current step.',
   '{host} 的 {vendor} {from} 额度用完，已自动切换到 {to}':

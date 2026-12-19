@@ -34,6 +34,17 @@ export function accountVendorSignsInOncePerRunner(vendor: AccountVendor): boolea
   return ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
 }
 
+export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
+  'claude',
+  'codex',
+  'antigravity',
+  'codebuddy',
+];
+
+export function accountVendorSignsOutOnRemoval(vendor: AccountVendor): boolean {
+  return ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT.includes(vendor);
+}
+
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
 

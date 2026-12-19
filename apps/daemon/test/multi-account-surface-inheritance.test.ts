@@ -418,7 +418,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       expect(mcpAfterA).not.toContain('demo-mcp');
       seededA.verifyPreserved();
 
-      expect(mgr.deleteAccount(vendor, 'acct_a')).toBe(true);
+      expect(await mgr.deleteAccount(vendor, 'acct_a')).toBe(true);
       expect(existsSync(acctADir)).toBe(false);
 
       expect(

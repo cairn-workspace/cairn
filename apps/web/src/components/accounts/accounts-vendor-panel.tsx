@@ -3,6 +3,7 @@ import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountNeedsSignIn,
+  accountVendorSignsOutOnRemoval,
   type ProviderRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -796,34 +797,46 @@ function AccountRowMenu({
 
 function removalConsequence(
   { identity, only }: Removal,
-  vendor: string,
+  vendorId: AccountVendor,
   hosts: readonly AccountHost[],
   t: TFunc,
 ): string {
+  const vendor = VENDOR_MARKS[vendorId].name;
+  const keepsOwnLogin = (place: AccountPlace) =>
+    place.account.hostLogin === true && !accountVendorSignsOutOnRemoval(vendorId);
   if (only !== null) {
+    const host = hostShortName(only.host, hosts);
     const others = identity.places.filter((place) => place.host.id !== only.host.id);
     const next = only.slot.accounts.find((row) => row.id !== only.account.id);
     const current = only.slot.activeAccountId === only.account.id;
     return [
-      t('只移除 {host} 上的登录，{others} 上的不受影响。', {
-        host: hostShortName(only.host, hosts),
-        others: hostNames(others, hosts, t),
-      }),
+      keepsOwnLogin(only)
+        ? t('Cairn 不再在 {host} 上使用它，{host} 上 {vendor} 自己的登录保持不变。', {
+            host,
+            vendor,
+          })
+        : t('只移除 {host} 上的登录，{others} 上的不受影响。', {
+            host,
+            others: hostNames(others, hosts, t),
+          }),
+      only.account.hostLogin === true && !keepsOwnLogin(only)
+        ? t('在 {host} 终端里使用的 {vendor} 也会一起退出。', { host, vendor })
+        : '',
       !current
         ? ''
         : next === undefined
-          ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', {
-              host: hostShortName(only.host, hosts),
-              vendor,
-            })
+          ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', { host, vendor })
           : t('它是当前账号，移除后 {host} 自动改用 {next}。', {
-              host: hostShortName(only.host, hosts),
+              host,
               next: accountName(next, t),
             }),
     ].join('');
   }
   const online = identity.places.filter((place) => place.host.online);
   const offline = identity.places.filter((place) => !place.host.online);
+  const signedOut = online.filter((place) => !keepsOwnLogin(place));
+  const signedOutWithTerminal = signedOut.filter((place) => place.account.hostLogin === true);
+  const kept = online.filter(keepsOwnLogin);
   const hostsByNext = new Map<string | null, AccountPlace[]>();
   for (const place of online) {
     if (place.slot.activeAccountId !== place.account.id) continue;
@@ -832,10 +845,19 @@ function removalConsequence(
     hostsByNext.set(key, [...(hostsByNext.get(key) ?? []), place]);
   }
   return [
-    online.length === 0
+    signedOut.length === 0
       ? ''
-      : t('{host} 上的 {vendor} 账号会退出登录，登录目录一并删除。', {
-          host: hostNames(online, hosts, t),
+      : t('{host} 上的 {vendor} 会退出登录。', { host: hostNames(signedOut, hosts, t), vendor }),
+    signedOutWithTerminal.length === 0
+      ? ''
+      : t('在 {host} 终端里使用的 {vendor} 也会一起退出。', {
+          host: hostNames(signedOutWithTerminal, hosts, t),
+          vendor,
+        }),
+    kept.length === 0
+      ? ''
+      : t('Cairn 不再在 {host} 上使用它，{host} 上 {vendor} 自己的登录保持不变。', {
+          host: hostNames(kept, hosts, t),
           vendor,
         }),
     ...[...hostsByNext].map(([next, places]) =>
@@ -1225,7 +1247,9 @@ export function AccountVendorDetail({
         }
         ariaLabel={t('移除账号')}
         name={target === null ? '' : accountName(target.identity.lead.account, t)}
-        consequence={target === null ? '' : removalConsequence(target, name, accountHosts.hosts, t)}
+        consequence={
+          target === null ? '' : removalConsequence(target, vendor, accountHosts.hosts, t)
+        }
         confirmLabel={t('移除')}
         open={target !== null}
         onClose={() => setRemoving(null)}

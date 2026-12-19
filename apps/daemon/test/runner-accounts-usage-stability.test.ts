@@ -496,7 +496,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
 
     clock += 30_000;
     const t3 = clock;
-    mgr.deleteAccount('claude', 'acct_1');
+    await mgr.deleteAccount('claude', 'acct_1');
     mgr.ensureAccount('claude', 'acct_1', 'Claude 1 Recreated');
     const snap3 = await mgr.snapshot();
     expect(snap3.claude?.accounts.find((a) => a.id === 'acct_1')?.usage?.updatedAt).toBe(t3);
@@ -521,7 +521,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     const inFlightProbe = mgr.probeAccount('claude', meta1);
     await claudeProbeStarted.promise;
 
-    mgr.deleteAccount('claude', 'acct_1');
+    await mgr.deleteAccount('claude', 'acct_1');
     claudeGate.resolve();
     const staleEntry = await inFlightProbe;
     expect(staleEntry.usage?.updatedAt).toBe(t5);
@@ -794,9 +794,9 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     const afterStaleUnavail = await mgr.probeAccount('claude', metaUnavail);
     expect(afterStaleUnavail.usage?.updatedAt).toBe(1_700_005_210_000);
 
-    mgr.deleteAccount('claude', 'acct_usage');
-    mgr.deleteAccount('claude', 'acct_models');
-    mgr.deleteAccount('claude', 'acct_unavail');
+    await mgr.deleteAccount('claude', 'acct_usage');
+    await mgr.deleteAccount('claude', 'acct_models');
+    await mgr.deleteAccount('claude', 'acct_unavail');
     mgr.ensureAccount('claude', 'acct_snap', 'Snap');
 
     clock = 1_700_009_000_000;
@@ -993,7 +993,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     gate = null;
     gateStarted = null;
 
-    mgr.deleteAccount('claude', 'acct_1');
+    await mgr.deleteAccount('claude', 'acct_1');
     mgr.ensureAccount('claude', 'acct_1', 'default');
 
     staleDeletedGate.resolve();

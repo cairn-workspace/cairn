@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe('s119 RunnerAccountsManager', () => {
-  it('manages explicit accounts without a system default slot and persists state.json with 0600', () => {
+  it('manages explicit accounts without a system default slot and persists state.json with 0600', async () => {
     const home = makeTempHome();
     const mgr = new RunnerAccountsManager({ home });
     expect(mgr.listVendorAccounts('codex')).toEqual([]);
@@ -54,7 +54,7 @@ describe('s119 RunnerAccountsManager', () => {
     expect(mode).toBe(0o600);
 
     // Reload from disk preserves order & accounts
-    const reloaded = new RunnerAccountsManager({ home });
+    const reloaded = new RunnerAccountsManager({ home, disableHostProbes: true });
     const list = reloaded.listVendorAccounts('codex');
     expect(list.map((a) => a.id)).toEqual(['work', 'personal']);
     expect(list[0]?.label).toBe('Work Codex');
@@ -70,9 +70,9 @@ describe('s119 RunnerAccountsManager', () => {
     expect(reloaded.activeAccountId('codex')).toBe('work');
 
     // Deleting active account promotes the next managed account, then null when none remain
-    expect(reloaded.deleteAccount('codex', 'work')).toBe(true);
+    expect(await reloaded.deleteAccount('codex', 'work')).toBe(true);
     expect(reloaded.activeAccountId('codex')).toBe('personal');
-    expect(reloaded.deleteAccount('codex', 'personal')).toBe(true);
+    expect(await reloaded.deleteAccount('codex', 'personal')).toBe(true);
     expect(reloaded.activeAccountId('codex')).toBeNull();
     expect(reloaded.listVendorAccounts('codex')).toEqual([]);
   });

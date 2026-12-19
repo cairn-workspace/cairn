@@ -106,12 +106,12 @@ describe('a login the owner also uses in his terminal', () => {
     expect(existsSync(join(home, 'accounts', 'claude', id, '.credentials.json'))).toBe(false);
   });
 
-  it('comes back with one click on Add account after the owner removed it', async () => {
+  it('a removed host login that Cairn could not sign out comes back with one click on Add account', async () => {
     const vendor = vendorWhoseRefreshInvalidatesEveryOtherCopy(userHome);
     vendor.seedHostLogin();
     const mgr = new RunnerAccountsManager({ home, runtimes: { claude: vendor.runtime as never } });
     await mgr.snapshot();
-    mgr.deleteAccount('claude', mgr.listVendorAccounts('claude')[0]?.id ?? '');
+    await mgr.deleteAccount('claude', mgr.listVendorAccounts('claude')[0]?.id ?? '');
     expect(mgr.listVendorAccounts('claude')).toEqual([]);
     expect((await mgr.snapshot()).claude?.accounts).toEqual([]);
 

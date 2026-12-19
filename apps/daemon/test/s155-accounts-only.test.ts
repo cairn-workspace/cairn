@@ -64,18 +64,18 @@ describe('s155 accounts-only without system default', () => {
     expect(mgr.activeAccountId('claude')).toBeNull();
   });
 
-  it('deletes the active account by promoting the next managed account, then null when last is removed', () => {
+  it('deletes the active account by promoting the next managed account, then null when last is removed', async () => {
     const home = makeTempDir('s155-delete-');
-    const mgr = new RunnerAccountsManager({ home });
+    const mgr = new RunnerAccountsManager({ home, disableHostProbes: true });
     mgr.ensureAccount('claude', 'acct_1', 'first@example.com');
     mgr.ensureAccount('claude', 'acct_2', 'second@example.com');
     expect(mgr.activeAccountId('claude')).toBe('acct_1');
 
-    expect(mgr.deleteAccount('claude', 'acct_1')).toBe(true);
+    expect(await mgr.deleteAccount('claude', 'acct_1')).toBe(true);
     expect(mgr.activeAccountId('claude')).toBe('acct_2');
     expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual(['acct_2']);
 
-    expect(mgr.deleteAccount('claude', 'acct_2')).toBe(true);
+    expect(await mgr.deleteAccount('claude', 'acct_2')).toBe(true);
     expect(mgr.activeAccountId('claude')).toBeNull();
     expect(mgr.listVendorAccounts('claude')).toEqual([]);
     expect(mgr.resolveLaunchEnv('claude')).toBeNull();
@@ -133,7 +133,7 @@ describe('s155 accounts-only without system default', () => {
       expect(mgr.resolveLaunchEnv('codex')?.env).toEqual({});
 
       // Deleting the imported account does NOT re-import native CLI login on next check
-      mgr.deleteAccount('codex', accounts[0]!.id);
+      await mgr.deleteAccount('codex', accounts[0]!.id);
       await mgr.importNativeCliLoginIfNeeded('codex', {
         kind: 'available',
         via: 'executable',
@@ -183,7 +183,7 @@ describe('s155 accounts-only without system default', () => {
     expect(adopted).toHaveLength(1);
     expect(adopted[0]?.label).toBe('ultra@example.com');
 
-    mgr2.deleteAccount('antigravity', adopted[0]!.id);
+    await mgr2.deleteAccount('antigravity', adopted[0]!.id);
     const mgr3 = new RunnerAccountsManager({
       home,
       runtimes: { antigravity: makeFakeAgyRuntime() as never },

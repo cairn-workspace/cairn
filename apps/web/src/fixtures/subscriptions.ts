@@ -93,7 +93,8 @@ const ANTIGRAVITY = (id: string, email: string, used: number) =>
     },
   });
 
-const CODEBUDDY = (id: string) => account({ id, label: 'CodeBuddy', state: 'signed-in' });
+const CODEBUDDY = (id: string) =>
+  account({ id, label: 'CodeBuddy', state: 'signed-in', hostLogin: true });
 
 const EMPTY = { activeAccountId: null, accounts: [] };
 
@@ -101,7 +102,7 @@ const TW_DEV_ACCOUNTS: MachineAccountsCapabilities = {
   claude: {
     activeAccountId: 'acct-tw-cc-1',
     accounts: [
-      CLAUDE_OUTLOOK('signed-in'),
+      { ...CLAUDE_OUTLOOK('signed-in'), hostLogin: true },
       account({
         id: 'acct-tw-cc-2',
         label: 'backup@company.com',
@@ -122,7 +123,7 @@ const TW_DEV_ACCOUNTS: MachineAccountsCapabilities = {
   codex: { activeAccountId: 'acct-tw-cx-1', accounts: [CODEX_PLUS('acct-tw-cx-1', 34)] },
   devin: {
     activeAccountId: 'acct-tw-dv-1',
-    accounts: [STATIC_DEVIN('signed-out'), DEVIN_QQ('acct-tw-dv-1')],
+    accounts: [STATIC_DEVIN('signed-out'), { ...DEVIN_QQ('acct-tw-dv-1'), hostLogin: true }],
   },
   opencode: EMPTY,
   antigravity: {

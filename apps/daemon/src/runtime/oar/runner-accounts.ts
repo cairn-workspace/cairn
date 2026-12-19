@@ -41,6 +41,7 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
   accountVendorSignsInOncePerRunner,
+  accountVendorSignsOutOnRemoval,
   everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
@@ -72,7 +73,7 @@ import {
 } from './account-sync-material.js';
 import type { SessionlessRuntime } from './sessionless.js';
 
-export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
+export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
 
 export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
 export type RunnerAccountVendor = OarRunnerAccountVendor;
@@ -125,6 +126,7 @@ export interface RunnerAccountsManagerOptions {
 }
 
 const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
+const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
 
 function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
   return (
@@ -561,6 +563,7 @@ export class RunnerAccountsManager {
   private readonly now: () => number;
   private readonly changeListeners = new Set<() => void>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
+  private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly lastProbedStates = new Map<string, AccountState>();
   private readonly lastLoggedStates = new Map<string, AccountState>();
@@ -775,25 +778,91 @@ export class RunnerAccountsManager {
     }
   }
 
-  deleteAccount(vendor: RunnerAccountVendor, accountId: string): boolean {
-    const cur = this.vendors[vendor];
-    if (cur.accounts[accountId] === undefined) return false;
-    const { [accountId]: _removed, ...restAccounts } = cur.accounts;
-    const nextOrder = cur.order.filter((id) => id !== accountId);
-    const nextActive =
-      cur.activeAccountId === accountId ? (nextOrder[0] ?? null) : cur.activeAccountId;
+  async deleteAccount(vendor: RunnerAccountVendor, accountId: string): Promise<boolean> {
+    const before = this.vendors[vendor];
+    const meta = before.accounts[accountId];
+    if (meta === undefined) return false;
+    const cliEnv = this.accountCliEnv(vendor, accountId);
+    const sharedLogin = Object.keys(this.syncedTokenEnv(vendor, accountId)).length > 0;
+    const { [accountId]: _removed, ...restAccounts } = before.accounts;
+    const nextOrder = before.order.filter((id) => id !== accountId);
     this.vendors[vendor] = {
-      ...cur,
-      activeAccountId: nextActive,
+      ...before,
+      activeAccountId:
+        before.activeAccountId === accountId ? (nextOrder[0] ?? null) : before.activeAccountId,
       order: nextOrder,
       accounts: restAccounts,
       systemLoginDismissed: true,
     };
-    removeAccountDirInsideStore(this.home, vendor, accountId);
-    this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
     this.notifyChange();
+
+    const signingOut = sharedLogin
+      ? Promise.resolve({ kind: 'not-signed-out-here' as const })
+      : this.signOutAccount(vendor, cliEnv);
+    this.pendingSignOuts.set(vendor, signingOut);
+    const signOut = await signingOut.finally(() => {
+      if (this.pendingSignOuts.get(vendor) === signingOut) this.pendingSignOuts.delete(vendor);
+    });
+    const signInOutlivesDir = meta.system === true || accountVendorSignsInOncePerRunner(vendor);
+    if (signOut.kind === 'failed' && signInOutlivesDir) {
+      const latest = this.vendors[vendor];
+      const order = [...latest.order];
+      order.splice(Math.min(before.order.indexOf(accountId), order.length), 0, accountId);
+      this.vendors[vendor] = {
+        ...latest,
+        activeAccountId:
+          before.activeAccountId === accountId || latest.activeAccountId === null
+            ? accountId
+            : latest.activeAccountId,
+        order,
+        accounts: { ...latest.accounts, [accountId]: meta },
+        systemLoginDismissed: before.systemLoginDismissed,
+      };
+      this.saveState();
+      this.notifyChange();
+      throw new Error(
+        `${ACCOUNT_VENDOR_NAMES[vendor]} is still signed in on this runner, so the account stays: ${signOut.detail}`,
+      );
+    }
+    removeAccountDirInsideStore(this.home, vendor, accountId);
+    this.resetAccountProbeCache(vendor, accountId);
     return true;
+  }
+
+  private async signOutAccount(
+    vendor: RunnerAccountVendor,
+    env: Record<string, string>,
+  ): Promise<{ kind: 'signed-out' | 'not-signed-out-here' } | { kind: 'failed'; detail: string }> {
+    const runtime = this.runtimes[vendor];
+    const logout = runtime.logout;
+    const installation = runtime.installation;
+    if (
+      this.disableHostProbes ||
+      !accountVendorSignsOutOnRemoval(vendor) ||
+      logout === undefined ||
+      installation === undefined
+    ) {
+      return { kind: 'not-signed-out-here' };
+    }
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    const inst = await withTimeout(
+      installation.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+      this.probeTimeoutMs,
+      null,
+    );
+    if (!isAvailableInstallationSnapshot(inst)) return { kind: 'not-signed-out-here' };
+    const result = await withTimeout(
+      logout.call(runtime, inst, { env, timeoutMs: ACCOUNT_LOGOUT_TIMEOUT_MS }),
+      ACCOUNT_LOGOUT_TIMEOUT_MS + this.probeTimeoutMs,
+      null,
+    );
+    if (result?.kind === 'logged_out') return { kind: 'signed-out' };
+    if (result?.kind === 'unsupported') return { kind: 'not-signed-out-here' };
+    return {
+      kind: 'failed',
+      detail: result?.detail ?? result?.reason ?? 'its logout did not answer',
+    };
   }
 
   resolveLaunchEnv(
@@ -1045,6 +1114,13 @@ export class RunnerAccountsManager {
     this.resetAccountProbeCache(vendor, accountId);
   }
 
+  private accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return {
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
+      ...this.accountProbeEnv(vendor, accountId),
+    };
+  }
+
   async probeAccount(
     vendor: RunnerAccountVendor,
     meta: StoredAccountMeta,
@@ -1057,11 +1133,7 @@ export class RunnerAccountsManager {
     const isCurrentProbe = (): boolean =>
       (this.accountGenerations.get(accountKey) ?? 0) === startGen;
     const runtime = this.runtimes[vendor];
-    const extraEnv = this.accountProbeEnv(vendor, meta.id);
-    const probeEnv: Record<string, string> = {
-      ...baseVendorProbeEnv(vendor, process.env, this.platform),
-      ...extraEnv,
-    };
+    const probeEnv = this.accountCliEnv(vendor, meta.id);
 
     const installFn = runtime.installation;
     let inst = this.disableHostProbes ? null : installation;
@@ -1453,6 +1525,9 @@ export class RunnerAccountsManager {
       label: resolvedLabel,
       ...(identity !== undefined ? { identity } : {}),
       state,
+      ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
+        ? { hostLogin: true as const }
+        : {}),
       ...(plan !== undefined ? { plan } : {}),
       ...(usage !== undefined ? { usage } : {}),
       paused: meta.paused,
@@ -1464,6 +1539,7 @@ export class RunnerAccountsManager {
 
   async startLogin(opts: StartRunnerLoginOptions): Promise<void> {
     const { loginId, vendor, label, onEvent } = opts;
+    await this.pendingSignOuts.get(vendor);
     const emit = async (ev: MachineAccountLoginEventBody): Promise<void> => {
       try {
         await onEvent(ev);
@@ -1572,11 +1648,7 @@ export class RunnerAccountsManager {
       return;
     }
 
-    const extraEnv = this.accountProbeEnv(vendor, targetAccountId);
-    const loginEnv: Record<string, string> = {
-      ...baseVendorProbeEnv(vendor, process.env, this.platform),
-      ...extraEnv,
-    };
+    const loginEnv = this.accountCliEnv(vendor, targetAccountId);
 
     const controller = new AbortController();
     const entry: ActiveLoginEntry = { controller };

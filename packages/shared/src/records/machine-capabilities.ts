@@ -407,6 +407,7 @@ export const machineAccountEntrySchema = z.object({
   label: z.string().min(1).max(120),
   identity: z.string().min(1).max(200).optional(),
   state: accountStateSchema,
+  hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
   paused: z.boolean(),

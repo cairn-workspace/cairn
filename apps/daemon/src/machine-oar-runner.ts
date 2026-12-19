@@ -1742,7 +1742,7 @@ export async function connectOarMachineRunner(
     onAccountDelete: async (event) => {
       if (!isRunnerAccountVendor(event.vendor)) return;
       try {
-        accounts.deleteAccount(event.vendor, event.accountId);
+        await accounts.deleteAccount(event.vendor, event.accountId);
       } catch (error) {
         options.logger.machine(`account delete failed: ${messageOf(error)}`);
       } finally {

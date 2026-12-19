@@ -16190,6 +16190,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             },
                             "type": "object",
                           },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
+                          },
                           "id": {
                             "maxLength": 64,
                             "minLength": 1,
@@ -16433,6 +16437,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
                           },
                           "id": {
                             "maxLength": 64,
@@ -16678,6 +16686,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             },
                             "type": "object",
                           },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
+                          },
                           "id": {
                             "maxLength": 64,
                             "minLength": 1,
@@ -16921,6 +16933,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
                           },
                           "id": {
                             "maxLength": 64,
@@ -17166,6 +17182,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             },
                             "type": "object",
                           },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
+                          },
                           "id": {
                             "maxLength": 64,
                             "minLength": 1,
@@ -17409,6 +17429,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
                           },
                           "id": {
                             "maxLength": 64,
@@ -17654,6 +17678,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             },
                             "type": "object",
                           },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
+                          },
                           "id": {
                             "maxLength": 64,
                             "minLength": 1,
@@ -17897,6 +17925,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
                           },
                           "id": {
                             "maxLength": 64,

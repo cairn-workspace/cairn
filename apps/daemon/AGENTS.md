@@ -69,6 +69,8 @@ Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist sol
 
 A synced account (`account-sync-agent.ts`) shares one credential across runners: a copied Devin or OpenCode login is the same credential on every runner, and synced Claude runners launch with the one setup-token the authorizing runner keeps in `share-token`, apart from that runner's own login. Removing a synced account from one runner deletes only that runner's copy and never signs out or revokes the shared credential; `apps/daemon/test/account-sync-agent.test.ts` (removing a synced account from one runner) holds this for every vendor `ACCOUNT_COPY_MODE` copies, with fake vendors whose logout revokes what it finds stored.
 
+Removing any other account first runs the vendor's own logout (the OAR runtime's `logout` hook) with that account's environment, so a host sign-in does not outlive its row. `ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT` in `packages/shared` is the source the web confirm text reads; `apps/daemon/test/account-removal-signs-out.test.ts` holds it equal to the runtimes that have a logout, minus the vendors whose login is copied between runners. A sign-out that fails keeps the account when its sign-in lives outside the account directory (a host login, or CodeBuddy).
+
 ## Agent runtimes
 
 Cairn has two agent roles with different runtime needs.
