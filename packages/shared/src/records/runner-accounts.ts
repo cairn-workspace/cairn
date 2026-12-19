@@ -79,6 +79,7 @@ export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
   codebuddy: 'sign-in',
   xai: 'sign-in',
   copilot: 'sign-in',
+  doubao: 'sign-in',
 };
 
 export const ACCOUNT_COPY_TARGET_STATES = ['waiting', 'copying', 'completed', 'failed'] as const;

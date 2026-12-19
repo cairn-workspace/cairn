@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LogoutOptions, LogoutResult } from '@botiverse/oar';
 import { codebuddyRuntime } from '@botiverse/oar';
-import { accountDirFor, accountProbeEnvFor, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
+import { accountDirFor, accountProbeEnvFor } from '@cairn/oar-runtime';
 import {
   ACCOUNT_COPY_MODE,
   accountVendorSignsInOncePerRunner,
@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { CLAUDE_SYNC_TOKEN_FILE } from '../src/runtime/oar/account-sync-material.js';
 import {
+  defaultRunnerAccountRuntime,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   RunnerAccountsManager,
@@ -281,7 +282,7 @@ describe('removing an account', () => {
     '%s signs out on removal exactly when its runtime has a logout and its login is not copied between runners',
     (vendor) => {
       expect(accountVendorSignsOutOnRemoval(vendor)).toBe(
-        typeof resolveOarHarnessRuntime(vendor).logout === 'function' &&
+        typeof defaultRunnerAccountRuntime(vendor).logout === 'function' &&
           ACCOUNT_COPY_MODE[vendor] !== 'copy',
       );
     },

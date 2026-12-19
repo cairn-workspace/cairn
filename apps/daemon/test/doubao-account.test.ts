@@ -30,8 +30,13 @@ if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
   exit 4
 fi
 if [ "$1" = "login" ]; then
+  if [ -f "$d/login.pid" ] && kill -0 "$(cat "$d/login.pid")" 2>/dev/null; then
+    echo 'conflict: 已有扫码登录在进行' >&2
+    exit 1
+  fi
   echo $$ > "$d/login.pid"
-  echo "QR_IMAGE=$d/qrcode.png"
+  cp "$d/qr-source.png" "$d/qrcode-$$.png"
+  echo "QR_IMAGE=$d/qrcode-$$.png"
   echo "请使用豆包移动端扫码并在手机上确认；按 Ctrl+C 可取消"
   while [ ! -f "$d/scanned" ]; do sleep 0.05; done
   touch "$d/signed-in"
@@ -96,7 +101,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'doubao-account-'));
   home = join(dir, 'cairn-home');
   mkdirSync(home);
-  writeFileSync(join(dir, 'qrcode.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
+  writeFileSync(join(dir, 'qr-source.png'), Buffer.from(TINY_PNG_BASE64, 'base64'));
   savedPath = process.env.PATH;
   savedFakeDir = process.env.FAKE_DOUBAO_DIR;
   process.env.FAKE_DOUBAO_DIR = dir;
@@ -165,6 +170,42 @@ describe('Doubao as a runner account vendor', () => {
     expect(events.at(-1)?.state).toBe('cancelled');
     await waitFor(() => !alive(pid), 'login process exit');
     expect(manager.listVendorAccounts('doubao')).toEqual([]);
+  });
+
+  it('a new sign-in replaces one left unfinished, so a closed window never blocks the next scan', async () => {
+    installFake();
+    const manager = newManager();
+    const abandoned: MachineAccountLoginEventBody[] = [];
+    const first = manager.startLogin({
+      loginId: 'login-a',
+      vendor: 'doubao',
+      onEvent: (event) => {
+        abandoned.push(event);
+      },
+    });
+    await waitFor(() => abandoned.some((event) => event.state === 'scan'), 'first scan');
+    const firstPid = Number(readFileSync(join(dir, 'login.pid'), 'utf8').trim());
+
+    const events: MachineAccountLoginEventBody[] = [];
+    const next = manager.startLogin({
+      loginId: 'login-b',
+      vendor: 'doubao',
+      onEvent: (event) => {
+        events.push(event);
+      },
+    });
+    await waitFor(
+      () => events.some((event) => event.state === 'scan' || event.state === 'failed'),
+      'second scan',
+    );
+    expect(events.map((event) => event.state)).toEqual(['starting', 'scan']);
+    await first;
+    expect(abandoned.at(-1)?.state).toBe('cancelled');
+    expect(alive(firstPid)).toBe(false);
+
+    writeFileSync(join(dir, 'scanned'), '');
+    await next;
+    expect(events.at(-1)?.state).toBe('completed');
   });
 
   it('logout signs the runner out and the next status reads logged out', async () => {

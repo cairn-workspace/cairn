@@ -72,7 +72,7 @@ import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
 
-function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
+export function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
   if (vendor === 'doubao') return doubaoAccountRuntime;
   return resolveOarHarnessRuntime(
     vendor as OarManagedHarnessRuntime,
@@ -531,7 +531,9 @@ export interface StartRunnerLoginOptions {
 }
 
 interface ActiveLoginEntry {
+  readonly vendor: RunnerAccountVendor;
   readonly controller: AbortController;
+  readonly ended: Promise<void>;
   submitCode?: (code: string) => void;
   rejectCode?: (err: Error) => void;
 }
@@ -1660,8 +1662,16 @@ export class RunnerAccountsManager {
 
     const loginEnv = this.accountCliEnv(vendor, targetAccountId);
 
+    const unfinished = [...this.activeLogins].filter(([, active]) => active.vendor === vendor);
+    for (const [unfinishedId] of unfinished) this.cancelLogin(unfinishedId);
+    await Promise.all(unfinished.map(([, active]) => active.ended));
+
     const controller = new AbortController();
-    const entry: ActiveLoginEntry = { controller };
+    let endLogin = () => {};
+    const ended = new Promise<void>((resolve) => {
+      endLogin = resolve;
+    });
+    const entry: ActiveLoginEntry = { vendor, controller, ended };
     this.activeLogins.set(loginId, entry);
 
     let lastUrl: string | undefined;
@@ -1793,6 +1803,7 @@ export class RunnerAccountsManager {
       }
     } finally {
       this.activeLogins.delete(loginId);
+      endLogin();
     }
   }
 
