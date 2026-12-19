@@ -166,6 +166,7 @@ export function mergeConflictOf(db: Db, sessionId: string): SessionMergeConflict
 export async function testMerge(
   deps: TestMergeDeps,
   target: MergeTarget,
+  options?: { expectedShipId?: string | undefined },
 ): Promise<TestMergeResult> {
   if (deps.testMergeHub === undefined) return { kind: 'unknown' };
   const outcome = await requestWorkspaceTestMerge(
@@ -173,6 +174,11 @@ export async function testMerge(
     { teamId: target.teamId, machineId: target.machineId, workspace: target.workspace },
     { baseBranch: target.baseBranch, source: target.source },
   );
+  if (
+    options?.expectedShipId !== undefined &&
+    deps.store.readSessionMetadata(target.sessionId)?.pendingShip?.shipId !== options.expectedShipId
+  )
+    return { kind: 'unknown' };
   const current = mergeConflictOf(deps.db, target.sessionId);
   if (current?.state === 'handing_back' || current?.state === 'stuck') return { kind: 'unknown' };
   if (outcome.status === 'clean' || outcome.status === 'contained') {
