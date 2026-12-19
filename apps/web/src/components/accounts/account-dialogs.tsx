@@ -5,7 +5,7 @@ import {
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { CircleAlert, CircleCheck, Copy, ExternalLink } from 'lucide-react';
+import { CircleAlert, CircleCheck } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useLiveData } from '../../api/provider.js';
@@ -18,7 +18,6 @@ import {
   useAccountLogin,
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
-import { copyTextWithFeedback } from '../../lib/clipboard.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { NoticeDetailToggle, RawError } from '../chat/notice-line.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../form-layout.js';
@@ -36,7 +35,9 @@ import {
   useAccountDialog,
   useSwitchAccount,
 } from './account-actions.js';
+import { AccountCopyDialog } from './account-copy-dialog.js';
 import { HostLabel } from './account-parts.js';
+import { UrlBox } from './account-url-box.js';
 import { hostShortName, listedVendors, VENDOR_MARKS } from './account-vendors.js';
 
 /** Renders whichever account dialog is open. Mounted once at the app root and once inside Settings, whichever is on top. */
@@ -50,6 +51,8 @@ export function AccountDialogsHost() {
         dialog={dialog}
       />
     );
+  if (dialog.kind === 'copy')
+    return <AccountCopyDialog key={`${dialog.vendor}:${dialog.identityKey}`} dialog={dialog} />;
   return <SwitchPromptDialog key={`${dialog.hostId}:${dialog.next}`} dialog={dialog} />;
 }
 
@@ -623,51 +626,6 @@ function Waiting({ text }: { text: string }) {
       <RingSpinner aria-hidden className="size-4 flex-none" />
       <span role="status" className="min-w-0 flex-1 text-ui text-content-secondary">
         {text}
-      </span>
-    </div>
-  );
-}
-
-function UrlBox({ url }: { url: string }) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-(--radius-control) bg-muted py-1.5 pr-1.5 pl-3">
-      <code
-        data-testid="account-login-url"
-        title={url}
-        translate="no"
-        className="min-w-0 flex-1 basis-40 truncate font-mono text-ui text-foreground"
-      >
-        {url}
-      </code>
-      <span className="ml-auto flex flex-none items-center gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="account-login-copy-url"
-          className="pointer-coarse:h-11"
-          onClick={() =>
-            copyTextWithFeedback(
-              url,
-              () => setCopied(true),
-              (error) => toastError(t('复制失败，请重试。'), error),
-            )
-          }
-        >
-          <Copy aria-hidden data-icon="inline-start" />
-          {copied ? t('已复制') : t('复制链接')}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="account-login-open"
-          className="pointer-coarse:h-11"
-          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
-        >
-          <ExternalLink aria-hidden data-icon="inline-start" />
-          {t('打开')}
-        </Button>
       </span>
     </div>
   );

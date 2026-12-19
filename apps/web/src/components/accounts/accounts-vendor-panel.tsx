@@ -44,6 +44,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
 import { Input } from '../ui/input.js';
@@ -51,6 +54,7 @@ import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js'
 import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
+import { canOfferCopy } from './account-copy-dialog.js';
 import { HostLabel } from './account-parts.js';
 import { accountStateWord, UsageBar, UsageWindows, useResetClock } from './account-usage.js';
 import {
@@ -241,12 +245,17 @@ function PlaceLine({
   );
 }
 
+interface Removal {
+  identity: AccountIdentity;
+  only: AccountPlace | null;
+}
+
 interface RowProps {
   vendor: AccountVendor;
   identity: AccountIdentity;
   hosts: readonly AccountHost[];
   automatic: boolean;
-  onRemove: (identity: AccountIdentity) => void;
+  onRemove: (removal: Removal) => void;
   grip: ReactNode;
   bind: SortableItemBind;
   onPromotePrimary?: () => void;
@@ -267,6 +276,7 @@ function AccountRow({
 }: RowProps) {
   const { t } = useI18n();
   const calls = useAccountCalls();
+  const { live: liveData } = useLiveData();
   const switchAccount = useSwitchAccount();
   const clock = useResetClock();
   const [renaming, setRenaming] = useState(false);
@@ -383,6 +393,7 @@ function AccountRow({
       calls.patch(place.host.id, vendor, place.account.id, { paused: paused.length === 0 }),
     ).catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
   const reloginTargets = online.filter((place) => needsSignIn(place.account));
+  const offerCopy = !liveData && canOfferCopy(identity, hosts, vendor);
   return (
     <div
       ref={bind.rowRef}
@@ -459,28 +470,44 @@ function AccountRow({
                 reloginTargets.length === 1 ? relogin(reloginTargets[0] as AccountPlace) : undefined
               }
               onTogglePause={togglePause}
-              onRemove={() => onRemove(identity)}
+              onRemove={(only) => onRemove({ identity, only })}
             />
           </span>
         </div>
-        {(working.length > 0 || note !== '' || usage !== null) && (
+        {(working.length > 0 || note !== '' || usage !== null || offerCopy) && (
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <span
-              data-testid="account-hosts"
-              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              {note !== '' && (
-                <span
-                  data-testid="account-identity-note"
-                  className="min-w-0 truncate text-caption text-content-secondary"
-                  title={note}
+            <span className="flex min-w-0 flex-col items-start gap-1">
+              <span
+                data-testid="account-hosts"
+                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+              >
+                {note !== '' && (
+                  <span
+                    data-testid="account-identity-note"
+                    className="min-w-0 truncate text-caption text-content-secondary"
+                    title={note}
+                  >
+                    {note}
+                  </span>
+                )}
+                {working.map((place) => (
+                  <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
+                ))}
+              </span>
+              {offerCopy && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  data-testid="account-copy-open"
+                  className="relative -ml-1.5 text-content-secondary hover:text-foreground"
+                  onClick={() =>
+                    openAccountDialog({ kind: 'copy', vendor, identityKey: identity.key })
+                  }
                 >
-                  {note}
-                </span>
+                  <Plus aria-hidden data-icon="inline-start" />
+                  {t('添加到其他执行机')}
+                </Button>
               )}
-              {working.map((place) => (
-                <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
-              ))}
             </span>
             {usage !== null && (
               <span className="relative ml-auto flex max-w-full flex-none items-center">
@@ -589,10 +616,11 @@ function AccountRowMenu({
   onRename: () => void;
   onRelogin?: () => void;
   onTogglePause: () => void;
-  onRemove: () => void;
+  onRemove: (only: AccountPlace | null) => void;
 }) {
   const { t } = useI18n();
   const off = places.every((place) => !place.host.online);
+  const removable = places.filter((place) => place.host.online);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -637,25 +665,76 @@ function AccountRowMenu({
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          disabled={off}
-          variant="destructive"
-          data-testid="account-remove"
-          onClick={onRemove}
-        >
-          {t('移除…')}
-        </DropdownMenuItem>
+        {removable.length < 2 ? (
+          <DropdownMenuItem
+            disabled={off}
+            variant="destructive"
+            data-testid="account-remove"
+            onClick={() => onRemove(null)}
+          >
+            {t('移除…')}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-testid="account-remove-from" className="text-destructive">
+              {t('移除')}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56" data-testid="account-remove-menu">
+              {removable.map((place) => (
+                <DropdownMenuItem
+                  key={place.host.id}
+                  variant="destructive"
+                  data-testid="account-remove-one"
+                  data-host-id={place.host.id}
+                  onClick={() => onRemove(place)}
+                >
+                  {t('从 {host} 移除…', { host: hostShortName(place.host, hosts) })}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                data-testid="account-remove"
+                onClick={() => onRemove(null)}
+              >
+                {t('从全部执行机移除…')}
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 function removalConsequence(
-  identity: AccountIdentity,
+  { identity, only }: Removal,
   vendor: string,
   hosts: readonly AccountHost[],
   t: TFunc,
 ): string {
+  if (only !== null) {
+    const others = identity.places.filter((place) => place.host.id !== only.host.id);
+    const next = only.slot.accounts.find((row) => row.id !== only.account.id);
+    const current = only.slot.activeAccountId === only.account.id;
+    return [
+      t('只移除 {host} 上的登录，登录目录一并删除；{others} 上的不受影响。', {
+        host: hostShortName(only.host, hosts),
+        others: hostNames(others, hosts, t),
+      }),
+      !current
+        ? ''
+        : next === undefined
+          ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', {
+              host: hostShortName(only.host, hosts),
+              vendor,
+            })
+          : t('它是当前账号，移除后 {host} 自动改用 {next}。', {
+              host: hostShortName(only.host, hosts),
+              next: accountName(next, t),
+            }),
+    ].join('');
+  }
   const online = identity.places.filter((place) => place.host.online);
   const offline = identity.places.filter((place) => !place.host.online);
   const hostsByNext = new Map<string | null, AccountPlace[]>();
@@ -720,7 +799,7 @@ export function AccountVendorDetail({
   const settings = useAccountSwitchSettings();
   const [confirmingSwitch, setConfirmingSwitch] = useState(false);
   const { order: globalOrder, setOrder: setGlobalOrder } = useGlobalPriorityOrder(vendor);
-  const [removing, setRemoving] = useState<AccountIdentity | null>(null);
+  const [removing, setRemoving] = useState<Removal | null>(null);
 
   const saveSwitch = (body: Parameters<typeof patchAccountSwitchSettings>[2]) => {
     if (live && teamId === undefined) return;
@@ -1052,7 +1131,7 @@ export function AccountVendorDetail({
       <DeleteConfirm
         title={t('移除账号？')}
         ariaLabel={t('移除账号')}
-        name={target === null ? '' : accountName(target.lead.account, t)}
+        name={target === null ? '' : accountName(target.identity.lead.account, t)}
         consequence={target === null ? '' : removalConsequence(target, name, accountHosts.hosts, t)}
         confirmLabel={t('移除')}
         open={target !== null}
@@ -1060,11 +1139,23 @@ export function AccountVendorDetail({
         onConfirm={() => {
           setRemoving(null);
           if (target === null) return;
-          const online = target.places.filter((place) => place.host.online);
+          const name = accountName(target.identity.lead.account, t);
+          const places =
+            target.only === null
+              ? target.identity.places.filter((place) => place.host.online)
+              : [target.only];
           Promise.all(
-            online.map((place) => calls.remove(place.host.id, vendor, place.account.id)),
+            places.map((place) => calls.remove(place.host.id, vendor, place.account.id)),
           ).then(
-            () => toastSuccess(t('已移除 {name}', { name: accountName(target.lead.account, t) })),
+            () =>
+              toastSuccess(
+                target.only === null
+                  ? t('已移除 {name}', { name })
+                  : t('已从 {host} 移除 {name}', {
+                      host: hostShortName(target.only.host, accountHosts.hosts),
+                      name,
+                    }),
+              ),
             (error: unknown) => toastError(t('未能移除账号，请重试。'), error),
           );
         }}

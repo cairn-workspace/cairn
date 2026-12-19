@@ -1,4 +1,5 @@
 import type { TeamRoutingSettings } from '@cairn/shared';
+import { accountCopyScenario } from './account-copy.js';
 import {
   accountsDefault,
   accountsEmpty,
@@ -400,6 +401,7 @@ const scenarios = {
   'providers-empty': providersEmpty,
   'multi-account': accountsMultiHarnessDemo,
   subscriptions: subscriptionsOverview,
+  'account-copy': accountCopyScenario,
   'model-routing': accountsDefault,
   'model-routing-empty': accountsEmpty,
   'model-routing-no-runner': accountsNoRunner,

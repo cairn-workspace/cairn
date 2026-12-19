@@ -1,4 +1,5 @@
 import {
+  type AccountCopyFailure,
   DEFAULT_DEVIN_MODELS,
   type MachineAccountsCapabilities,
   type ModelSource,
@@ -15,6 +16,7 @@ export interface AccountsContent {
   routing: ModelRouting;
   serverAccounts?: MachineAccountsCapabilities;
   automaticAccountSwitching?: boolean;
+  copyFailures?: Record<string, AccountCopyFailure>;
 }
 
 const NOW = r7(13, 14);

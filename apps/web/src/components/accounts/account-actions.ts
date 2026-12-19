@@ -21,6 +21,11 @@ export type AccountDialog =
       reloginAccountId?: string;
     }
   | {
+      kind: 'copy';
+      vendor: AccountVendor;
+      identityKey: string;
+    }
+  | {
       kind: 'switch-prompt';
       hostId: string;
       hostName: string;

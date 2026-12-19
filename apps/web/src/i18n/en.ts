@@ -3451,4 +3451,38 @@ export const EN: Record<string, string> = {
   '单个问题最多附带 {max} 张图片': 'At most {max#1 image|# images} per question',
   '已选 {n} 项 · {m} 张图': '{n} selected · {m#1 image|# images}',
   '已附 {m} 张图': '{m#1 image|# images} attached',
+  添加到其他执行机: 'Add to other runners',
+  '未安装 {cli}': '{cli} not installed',
+  '这台执行机的 Cairn 版本过旧，更新后请重试':
+    'Cairn on this runner is too old; update it, then retry',
+  '执行机离线，未能添加': 'The runner is offline, so it was not added',
+  '{host} 上的登录已失效，请先重新登录':
+    'The sign-in on {host} has expired; sign in there again first',
+  添加后登录检查未通过: 'The sign-in check after adding did not pass',
+  '从 {host} 复制登录，不用重新登录': 'Copies the sign-in from {host}; no new sign-in needed',
+  '在浏览器里授权一次，选中的执行机都能用':
+    'Authorize once in the browser and every chosen runner can use it',
+  '{vendor} 的登录不能复制，需要在那台执行机上登录':
+    "A {vendor} sign-in can't be copied; sign in on that runner",
+  '在这台设备上打开这个页面并授权。': 'Open this page on this device and authorize.',
+  '授权后页面会显示一段代码，粘贴到这里。':
+    'After you authorize, the page shows a code. Paste it here.',
+  '正在添加到 {n} 台执行机': 'Adding to {n#1 runner|# runners}',
+  '已添加到 {n} 台执行机': 'Added to {n#1 runner|# runners}',
+  '已添加到 {host}': 'Added to {host}',
+  未能添加: 'Not added',
+  '已添加到 {n} 台，{m} 台未能添加': 'Added to {n}; {m} not added',
+  '正在添加…': 'Adding…',
+  '未能开始添加，请重试。': 'Could not start adding. Please retry.',
+  授权并添加: 'Authorize and add',
+  '授权并添加到 {n} 台': 'Authorize and add to {n}',
+  '添加到 {n} 台执行机': 'Add to {n#1 runner|# runners}',
+  '授权 {vendor}': 'Authorize {vendor}',
+  '未能重试，请稍后重试。': 'Could not retry. Please try again later.',
+  '重试 {n} 台': 'Retry {n}',
+  '从 {host} 移除…': 'Remove from {host}…',
+  '从全部执行机移除…': 'Remove from every runner…',
+  '只移除 {host} 上的登录，登录目录一并删除；{others} 上的不受影响。':
+    'Only the sign-in on {host} is removed, along with its folder; {others} stay as they are.',
+  '已从 {host} 移除 {name}': 'Removed {name} from {host}',
 };

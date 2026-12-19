@@ -37,6 +37,36 @@ export function accountVendorSignsInOncePerRunner(vendor: AccountVendor): boolea
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
 
+/**
+ * How a signed-in account reaches another runner: `copy` sends its login file (the vendor allows copying it and the
+ * token does not rotate), `authorize-once` mints one long-lived token after one browser approval and sends it to every
+ * chosen runner, `sign-in` has the owner sign in on that runner because a copied login would rotate away.
+ */
+export const ACCOUNT_COPY_MODES = ['copy', 'authorize-once', 'sign-in'] as const;
+export type AccountCopyMode = (typeof ACCOUNT_COPY_MODES)[number];
+
+export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
+  claude: 'authorize-once',
+  codex: 'sign-in',
+  devin: 'copy',
+  opencode: 'copy',
+  antigravity: 'sign-in',
+  codebuddy: 'sign-in',
+  xai: 'sign-in',
+  copilot: 'sign-in',
+};
+
+export const ACCOUNT_COPY_TARGET_STATES = ['copying', 'completed', 'failed'] as const;
+export type AccountCopyTargetState = (typeof ACCOUNT_COPY_TARGET_STATES)[number];
+
+export const ACCOUNT_COPY_FAILURES = [
+  'runner-outdated',
+  'offline',
+  'source-signed-out',
+  'check-failed',
+] as const;
+export type AccountCopyFailure = (typeof ACCOUNT_COPY_FAILURES)[number];
+
 /** Each vendor's product name, the same in every language. */
 export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   claude: 'Claude',
