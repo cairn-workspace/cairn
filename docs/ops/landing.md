@@ -12,6 +12,8 @@
 
 A flaky red preflight is rerun by running `node scripts/ops/preflight.mjs --wait` again on the same head: it reruns the failed jobs of that SHA's existing ci run instead of pushing, and `push-queue` refuses any commit that changes no files, so never add an empty "rerun" commit.
 
+`preflight` and `push-queue` rebase any merge commit out of the range above `origin/main` before judging or landing a head, so `main` stays linear; if that rebase conflicts they refuse and say to rebase in the lane.
+
 A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
 
 ## Cairn task commits

@@ -151,6 +151,30 @@ export function unownedCommits(commits) {
   return commits.filter((commit) => ownerOf(commit.body) === null).map((commit) => commit.sha);
 }
 
+export function linearizeOntoUpstream({
+  upstream = 'origin/main',
+  prefix = '[push-queue]',
+  cwd,
+} = {}) {
+  const execOpts = cwd ? { encoding: 'utf8', cwd } : { encoding: 'utf8' };
+  const spawnOpts = cwd ? { stdio: 'inherit', cwd } : { stdio: 'inherit' };
+  const git = (args) => execFileSync('git', args, execOpts).trim();
+  const mergeCount = Number(git(['rev-list', '--merges', '--count', `${upstream}..HEAD`]));
+  if (mergeCount === 0) return { ok: true, rebased: false, sha: git(['rev-parse', 'HEAD']) };
+  console.log(
+    `${prefix} ${mergeCount} merge commit(s) between ${upstream} and HEAD; rebasing so main stays linear`,
+  );
+  const rebase = spawnSync('git', ['rebase', upstream], spawnOpts);
+  if (rebase.status !== 0) {
+    spawnSync('git', ['rebase', '--abort'], spawnOpts);
+    return { ok: false, rebased: false, sha: git(['rev-parse', 'HEAD']) };
+  }
+  return { ok: true, rebased: true, sha: git(['rev-parse', 'HEAD']) };
+}
+
+export const LINEARIZE_REFUSAL =
+  'not pushed: this branch contains merge commits that cannot be replayed onto origin/main without conflicts, and main stays linear. Run git rebase origin/main, resolve the files, git rebase --continue, then node scripts/ops/preflight.mjs --wait and node scripts/ops/push-queue.mjs again.';
+
 export function stampCommand(lane) {
   return `git log -1 --format=%B | grep -Eq '^(Amp-Thread-ID|Lane):' || git commit -q --amend --allow-empty --no-edit --trailer 'Lane: ${lane}'`;
 }
@@ -173,10 +197,6 @@ export function stampUnownedCommits({
       return { sha, body };
     });
   if (unownedCommits(commits).length === 0) {
-    return { ok: true, stamped: false, sha: git(['rev-parse', 'HEAD']) };
-  }
-  const mergeCount = Number(git(['rev-list', '--merges', '--count', `${upstream}..HEAD`]));
-  if (mergeCount > 0) {
     return { ok: true, stamped: false, sha: git(['rev-parse', 'HEAD']) };
   }
   console.log(`${prefix} stamping the commits that have no owner trailer with Lane: ${lane}`);
@@ -411,6 +431,10 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       process.exit(1);
     }
     fetchMain();
+    if (!linearizeOntoUpstream({ prefix: '[push-queue]' }).ok) {
+      console.error(`[push-queue] ${LINEARIZE_REFUSAL}`);
+      process.exit(1);
+    }
     const stamped = stampUnownedCommits({ lane, prefix: '[push-queue]' });
     if (!stamped.ok) {
       console.error(

@@ -44,6 +44,7 @@ import {
   isCheckLagRefusal,
   isTransientGitNetworkError,
   laneName,
+  linearizeOntoUpstream,
   localLane,
   machineLaneId,
   missingGreenContexts,
@@ -2240,8 +2241,8 @@ test('no ops script waits on a run with gh run watch, which refetches annotation
   assert.deepEqual(offenders, []);
 });
 
-test('stampUnownedCommits preserves merge-containing history without rebasing or rewriting SHAs', () => {
-  const dir = makeTestTempDir('stamp-merge-');
+function withMergeRepo(body) {
+  const dir = makeTestTempDir('linearize-');
   const bare = join(dir, 'origin.git');
   const work = join(dir, 'work');
   const env = {
@@ -2253,35 +2254,76 @@ test('stampUnownedCommits preserves merge-containing history without rebasing or
   };
   try {
     const git = (args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', env }).trim();
+    const commitFile = (name, text, message) => {
+      writeFileSync(join(work, name), text);
+      git(['add', name]);
+      git(['commit', '-qm', message]);
+    };
     execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
-    execFileSync('git', ['clone', bare, work], { encoding: 'utf8' });
-    writeFileSync(join(work, 'base.txt'), 'base\n');
-    git(['add', 'base.txt']);
-    git(['commit', '-qm', 'chore: base']);
+    execFileSync('git', ['clone', '-q', bare, work], { encoding: 'utf8' });
+    commitFile('base.txt', 'base\n', 'chore: base');
     git(['push', '-qu', 'origin', 'main']);
-
-    git(['checkout', '-qb', 'side']);
-    writeFileSync(join(work, 'side.txt'), 'side\n');
-    git(['add', 'side.txt']);
-    git(['commit', '-qm', 'feat: side']);
-
-    git(['checkout', '-q', 'main']);
-    writeFileSync(join(work, 'main.txt'), 'main\n');
-    git(['add', 'main.txt']);
-    git(['commit', '-qm', 'feat: main']);
-    git(['merge', '--no-ff', '-q', '-m', 'Merge side into main', 'side']);
-
-    const headBefore = git(['rev-parse', 'HEAD']);
-    const result = stampUnownedCommits({
-      lane: 'm-12345678/wt',
-      upstream: 'origin/main',
-      cwd: work,
-    });
-    assert.deepEqual(result, { ok: true, stamped: false, sha: headBefore });
-    assert.equal(git(['rev-parse', 'HEAD']), headBefore);
+    body({ git, commitFile, work });
   } finally {
     releaseTestTempDir(dir);
   }
+}
+
+test('linearizeOntoUpstream rebases a task that merged main into itself so no merge commit reaches main', () => {
+  withMergeRepo(({ git, commitFile, work }) => {
+    git(['checkout', '-qb', 'task']);
+    commitFile('task.txt', 'task\n', 'feat: task');
+    git(['checkout', '-q', 'main']);
+    commitFile('main.txt', 'main\n', 'feat: main');
+    git(['push', '-q', 'origin', 'main']);
+    git(['checkout', '-q', 'task']);
+    git(['merge', '--no-ff', '-q', '-m', 'Merge main into task', 'main']);
+    commitFile('task2.txt', 'task2\n', 'feat: task follow-up');
+    const treeBefore = git(['rev-parse', 'HEAD^{tree}']);
+    assert.equal(git(['rev-list', '--merges', '--count', 'origin/main..HEAD']), '1');
+
+    const result = linearizeOntoUpstream({ upstream: 'origin/main', cwd: work });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.rebased, true);
+    assert.equal(git(['rev-list', '--merges', '--count', 'origin/main..HEAD']), '0');
+    assert.equal(git(['rev-list', '--count', 'origin/main..HEAD']), '2');
+    assert.equal(git(['rev-parse', 'HEAD^{tree}']), treeBefore);
+  });
+});
+
+test('linearizeOntoUpstream leaves a linear branch untouched', () => {
+  withMergeRepo(({ git, commitFile, work }) => {
+    commitFile('a.txt', 'a\n', 'feat: a');
+    const head = git(['rev-parse', 'HEAD']);
+    assert.deepEqual(linearizeOntoUpstream({ upstream: 'origin/main', cwd: work }), {
+      ok: true,
+      rebased: false,
+      sha: head,
+    });
+  });
+});
+
+test('linearizeOntoUpstream refuses and restores the branch when the merge cannot be replayed', () => {
+  withMergeRepo(({ git, commitFile, work }) => {
+    git(['checkout', '-qb', 'task']);
+    commitFile('base.txt', 'task\n', 'feat: task edits base');
+    git(['checkout', '-q', 'main']);
+    commitFile('base.txt', 'main\n', 'feat: main edits base');
+    git(['push', '-q', 'origin', 'main']);
+    git(['checkout', '-q', 'task']);
+    spawnSync('git', ['merge', '--no-ff', '-q', 'main'], { cwd: work });
+    writeFileSync(join(work, 'base.txt'), 'resolved\n');
+    git(['add', 'base.txt']);
+    git(['commit', '-qm', 'Merge main into task']);
+    const head = git(['rev-parse', 'HEAD']);
+
+    const result = linearizeOntoUpstream({ upstream: 'origin/main', cwd: work });
+
+    assert.equal(result.ok, false);
+    assert.equal(git(['rev-parse', 'HEAD']), head);
+    assert.equal(git(['status', '--porcelain']), '');
+  });
 });
 
 test('main changing scripts/ops after preflight started: the rebased head reruns the ops landing tests before landing', () => {

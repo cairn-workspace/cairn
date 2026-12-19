@@ -14,7 +14,14 @@ import {
   PREFLIGHT_CONTROL_HINT,
   recordRunStart,
 } from './preflight-run-state.mjs';
-import { localLane, parsePreflightArgs, preflightRef, stampUnownedCommits } from './push-queue.mjs';
+import {
+  LINEARIZE_REFUSAL,
+  linearizeOntoUpstream,
+  localLane,
+  parsePreflightArgs,
+  preflightRef,
+  stampUnownedCommits,
+} from './push-queue.mjs';
 import { pollRunToCompletion } from './run-poll.mjs';
 
 export { parsePreflightArgs };
@@ -543,6 +550,10 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         '[preflight] could not fetch origin/main, so the gate cannot compare this HEAD with the current main; nothing was judged or pushed. Run preflight again unchanged once GitHub answers.',
       );
       process.exit(HOST_UNREACHABLE);
+    }
+    if (!linearizeOntoUpstream({ prefix: '[preflight]' }).ok) {
+      console.error(`[preflight] ${LINEARIZE_REFUSAL}`);
+      process.exit(1);
     }
     const migrations = repairMigrations({ cwd: root });
     if (migrations.conflicts) {

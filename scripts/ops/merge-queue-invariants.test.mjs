@@ -54,6 +54,18 @@ test('safety invariant: push-queue runs the whole-repo gates on a rebased head b
   assert.doesNotMatch(pushQueue, /refuseIfOpsScriptsStale/);
 });
 
+test('safety invariant: preflight and push-queue linearize merge commits before judging or landing a head', () => {
+  const pushQueue = read('scripts/ops/push-queue.mjs');
+  const preflight = read('scripts/ops/preflight.mjs');
+  const loop = pushQueue.slice(pushQueue.indexOf('fetchMain();\n    if (!linearizeOntoUpstream'));
+  assert.ok(loop.indexOf('linearizeOntoUpstream') < loop.indexOf('stampUnownedCommits'));
+  assert.ok(loop.indexOf('stampUnownedCommits') < loop.indexOf('checkRunsOf(head)'));
+  assert.match(preflight, /linearizeOntoUpstream\(\{ prefix: '\[preflight\]' \}\)/);
+  assert.ok(
+    preflight.indexOf('linearizeOntoUpstream({') < preflight.indexOf('repairMigrations({ cwd'),
+  );
+});
+
 test('safety invariant: main-guard reruns once, then names the owner for fix-forward and never reverts', () => {
   const guard = read('.github/workflows/main-guard.yml');
   assert.match(guard, /workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
