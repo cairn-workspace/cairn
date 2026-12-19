@@ -66,6 +66,7 @@ export function RouteDialog({
       bare
       title={title}
       onClose={(details) => {
+        if (details?.reason === 'outside-press' && !lightDismiss) return;
         if (details?.reason === 'escape-key') {
           if (hasFloatingLayerAbove(bodyRef.current?.closest('[role="dialog"]') ?? null)) {
             cancelDialogEscape(details);
