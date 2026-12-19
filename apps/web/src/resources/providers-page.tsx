@@ -11,7 +11,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   type ProvidersEnvelope,
   useApiMutations,
@@ -19,6 +19,7 @@ import {
   useProviders,
   useSaveProviderOrder,
 } from '../api/hooks.js';
+import { toModelOptions } from '../api/mappers.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
@@ -28,9 +29,15 @@ import {
   AccountVendorDetail,
   accountVendorItem,
 } from '../components/accounts/accounts-vendor-panel.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
-import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
+import {
+  ProviderEditorHead,
+  type ProviderItem,
+  ProviderPanel,
+} from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
+import { SettingsCard } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -40,7 +47,8 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import type { AddProviderView } from './add-provider-flow.js';
-import { listedProviders, type TeamListing } from './listed-providers.js';
+import { COORDINATOR_ROUTING_HREF } from './hrefs.js';
+import { listedProviders, subscriptionKey, type TeamListing } from './listed-providers.js';
 import {
   applyListResponse,
   initialProviderRefresh,
@@ -57,6 +65,7 @@ import {
   TeamProviderEditor,
 } from './provider-editors.js';
 import { providerRowStatus, teamProviderStatusView } from './subscription-detail.js';
+import { thinkingLevelLabel } from './thinking-level-select.js';
 
 const loadAddProviderFlow = () =>
   import('./add-provider-flow.js').then((m) => ({ default: m.AddProviderFlow }));
@@ -425,7 +434,12 @@ export function ProvidersSection() {
   };
   const accountHosts = useAccountHosts();
   const resetClock = useResetClock();
-  const listed = listedProviders({ hosts: accountHosts.hosts, providers, order });
+  const listed = listedProviders({
+    hosts: accountHosts.hosts,
+    providers,
+    order,
+    acpSources: sources,
+  });
   const entries = teamEntries(
     listed.teams,
     deadModelIds(sources),
@@ -434,17 +448,68 @@ export function ProvidersSection() {
     actionsFor,
     t,
   );
-  const vendorEntries = listed.vendors.map((listing) => ({
-    item: accountVendorItem(listing, accountHosts, t, (ts) => resetClock(ts, now)),
-    editor: (
-      <AccountVendorDetail
-        vendor={listing.vendor}
-        accountHosts={accountHosts}
-        providers={providers}
-        onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
-      />
-    ),
-  }));
+  const vendorEntries = listed.subscriptions.map((listing): Entry => {
+    if (listing.kind === 'acp') {
+      const { name, Mark, provider } = listing;
+      const models = toModelOptions(sources.filter((s) => s.provider === provider));
+      const count = t('{count} 个模型', { count: models.length });
+      return {
+        item: {
+          id: subscriptionKey(listing),
+          name,
+          Mark,
+          secondary: count,
+          statusLabel: t('可用'),
+          statusGlyph: 'ok',
+          tone: 'ok',
+        },
+        editor: (
+          <div className="flex min-w-0 flex-col gap-4">
+            <ProviderEditorHead
+              Mark={Mark}
+              name={name}
+              kind={[t('订阅'), count]}
+              aside={
+                <Link className="text-ui text-link hover:underline" to={COORDINATOR_ROUTING_HREF}>
+                  {t('路由与常用')}
+                </Link>
+              }
+            />
+            <SettingsCard>
+              {models.map((model) => (
+                <div
+                  key={model.modelId}
+                  data-testid="subscription-model"
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 text-ui"
+                >
+                  <ModelIdentity model={{ ...model, catalogName: model.modelName }} />
+                  {model.thinkingLevels?.length ? (
+                    <span className="text-caption text-content-secondary">
+                      {t('思考强度')} ·{' '}
+                      {model.thinkingLevels
+                        .map((level) => thinkingLevelLabel(level, undefined, t))
+                        .join(' / ')}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </SettingsCard>
+          </div>
+        ),
+      };
+    }
+    return {
+      item: accountVendorItem(listing, accountHosts, t, (ts) => resetClock(ts, now)),
+      editor: (
+        <AccountVendorDetail
+          vendor={listing.vendor}
+          accountHosts={accountHosts}
+          providers={providers}
+          onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
+        />
+      ),
+    };
+  });
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const reorderProviders = (nextProviderIds: string[]) => {
     const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;

@@ -8,6 +8,7 @@ import {
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
+import { DOUBAO_PROVIDER } from '../components/model-select-core.js';
 import type {
   ScheduleRecord as DisplaySchedule,
   MachineRow,
@@ -172,7 +173,8 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
     }
   }
   const options: ModelOption[] = [];
-  const seen = new Set<string>();
+  const positions = new Map<string, number>();
+  const ownThinking = new Set<string>();
   for (const source of sources) {
     const provider = source.provider ?? source.runtime;
     const providerLabel =
@@ -185,8 +187,13 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
     for (const m of source.models) {
       if (m.id === '') continue;
       const key = keyOf(source, m.id);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const hasOwnThinking = (m.thinkingLevels?.length ?? 0) > 0;
+      const position = positions.get(key) ?? options.length;
+      const prior = options[position];
+      if (prior && (provider !== DOUBAO_PROVIDER || ownThinking.has(key) || !hasOwnThinking))
+        continue;
+      positions.set(key, position);
+      if (hasOwnThinking) ownThinking.add(key);
       const lv = livenessByKey.get(key);
       const thinking = thinkingOf(m);
       if (thinking.thinkingLevels === undefined) {
@@ -198,7 +205,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
           }
         }
       }
-      options.push({
+      options[position] = {
         runtime: source.runtime,
         provider,
         providerLabel,
@@ -208,7 +215,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),
         ...thinking,
-      });
+      };
     }
   }
   return options;
