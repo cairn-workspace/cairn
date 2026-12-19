@@ -142,6 +142,73 @@ describe('provider input validation', () => {
       expect(res.status, JSON.stringify(patch)).toBe(400);
     }
   });
+
+  test('POST and PATCH reject oversized providerId, label, baseUrl, and apiKey', async () => {
+    const s = world();
+    const longBaseUrl = `https://relay.example.com/${'a'.repeat(2025)}`;
+    const maxBaseUrl = `https://relay.example.com/${'a'.repeat(2022)}`;
+
+    const oversizedPosts = [
+      {
+        providerId: 'p'.repeat(129),
+        label: 'Valid',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+      },
+      {
+        providerId: 'valid-id',
+        label: 'l'.repeat(121),
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+      },
+      {
+        providerId: 'valid-id',
+        label: 'Valid',
+        baseUrl: longBaseUrl,
+        api: 'openai-completions',
+      },
+      {
+        providerId: 'valid-id',
+        label: 'Valid',
+        baseUrl: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        apiKey: 'k'.repeat(4097),
+      },
+    ];
+    for (const body of oversizedPosts) {
+      const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, body);
+      expect(res.status, JSON.stringify(Object.keys(body))).toBe(400);
+    }
+
+    const boundaryCreate = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, {
+      providerId: 'p'.repeat(128),
+      label: 'l'.repeat(120),
+      baseUrl: maxBaseUrl,
+      api: 'openai-completions',
+      apiKey: 'k'.repeat(4096),
+      models: [{ id: 'gpt-4o-mini', name: 'gpt-4o-mini' }],
+    });
+    expect(boundaryCreate.status).toBe(201);
+
+    const id = addProvider(s, 'patch-length-target');
+    for (const patch of [
+      { providerId: 'p'.repeat(129) },
+      { label: 'l'.repeat(121) },
+      { baseUrl: longBaseUrl },
+      { apiKey: 'k'.repeat(4097) },
+    ]) {
+      const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/providers/${id}`, patch);
+      expect(res.status, JSON.stringify(Object.keys(patch))).toBe(400);
+    }
+
+    const boundaryPatch = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/providers/${id}`, {
+      providerId: 'q'.repeat(128),
+      label: 'm'.repeat(120),
+      baseUrl: maxBaseUrl,
+      apiKey: 'k'.repeat(4096),
+    });
+    expect(boundaryPatch.status).toBe(200);
+  });
 });
 
 describe('DELETE provider cleans up dangling references', () => {
