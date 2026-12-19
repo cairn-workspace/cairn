@@ -38,6 +38,7 @@ export interface QueryResultArgs {
   readonly endLine?: number;
   readonly contains?: string;
   readonly caseSensitive?: boolean;
+  readonly offset?: number;
 }
 
 export class McpResultGateError extends Error {
@@ -61,13 +62,13 @@ export interface QueryResultToolDescriptor {
  */
 export function utf8SliceByBytes(text: string, maxBytes: number): string {
   if (maxBytes <= 0) return '';
-  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
-  const buf = Buffer.from(text, 'utf8').subarray(0, maxBytes);
-  let decoded = buf.toString('utf8');
-  while (decoded.endsWith('\uFFFD')) {
-    decoded = decoded.slice(0, -1);
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) {
+    end -= 1;
   }
-  return decoded;
+  return buf.subarray(0, end).toString('utf8');
 }
 
 function summarizePrimitiveOrCollection(value: unknown, depth: number, maxDepth: number): unknown {
@@ -136,25 +137,140 @@ function formatQueryOutput(value: unknown): string {
   }
 }
 
-function capQueryOutput(resultId: string, text: string, maxResultBytes: number): string {
-  const totalBytes = Buffer.byteLength(text, 'utf8');
-  if (totalBytes <= maxResultBytes) return text;
-  const overhead = 256;
-  const sampleBudget = Math.max(64, maxResultBytes - overhead);
-  const envelope = {
+const JMESPATH_SLICE_RE = /^(.+)\[\s*-?\d*\s*:\s*-?\d*(?:\s*:\s*-?\d*)?\s*\]$/;
+const JMESPATH_ROOT_KEY_RE = /^([A-Za-z_][A-Za-z0-9_]*)(?:$|\.|\[)/;
+const QUERY_BREAKER_THRESHOLD = 3;
+
+function buildTruncatedQueryEnvelope(
+  resultId: string,
+  maxResultBytes: number,
+  totalBytes: number,
+  baseOffset: number,
+  sample: string,
+): {
+  readonly truncated: true;
+  readonly resultId: string;
+  readonly totalBytes: number;
+  readonly offset: number;
+  readonly nextOffset: number;
+  readonly sample: string;
+  readonly hint: string;
+} {
+  const nextOffset = baseOffset + sample.length;
+  return {
     truncated: true,
     resultId,
     totalBytes,
-    sample: utf8SliceByBytes(text, sampleBudget),
-    hint: `Query output exceeded ${maxResultBytes} bytes; narrow your jmespath or line range.`,
+    offset: baseOffset,
+    nextOffset,
+    sample,
+    hint: `Query output exceeded ${maxResultBytes} bytes; call ${QUERY_RESULT_TOOL_NAME} with resultId "${resultId}" and offset ${nextOffset} (keeping the same jmespath/filters) to read the next chunk.`,
   };
-  let serialized = JSON.stringify(envelope);
+}
+
+function capQueryOutput(
+  resultId: string,
+  text: string,
+  maxResultBytes: number,
+  baseOffset = 0,
+  totalFilteredBytes = Buffer.byteLength(text, 'utf8'),
+): string {
+  const remainingBytes = Buffer.byteLength(text, 'utf8');
+  if (remainingBytes <= maxResultBytes) return text;
+  const maxNextOffsetDigits = String(baseOffset + text.length).length;
+  const skeleton = JSON.stringify({
+    ...buildTruncatedQueryEnvelope(resultId, maxResultBytes, totalFilteredBytes, baseOffset, ''),
+    nextOffset: Number('9'.repeat(maxNextOffsetDigits)),
+  });
+  const sampleByteBudget = Math.max(16, maxResultBytes - Buffer.byteLength(skeleton, 'utf8') - 24);
+  let sample = utf8SliceByBytes(text, sampleByteBudget);
+  let serialized = JSON.stringify(
+    buildTruncatedQueryEnvelope(resultId, maxResultBytes, totalFilteredBytes, baseOffset, sample),
+  );
   if (Buffer.byteLength(serialized, 'utf8') > maxResultBytes) {
-    const excess = Buffer.byteLength(serialized, 'utf8') - maxResultBytes;
-    envelope.sample = utf8SliceByBytes(envelope.sample, Math.max(0, sampleBudget - excess - 16));
-    serialized = JSON.stringify(envelope);
+    let lo = 0;
+    let hi = sample.length;
+    let best = '';
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      let safeMid = mid;
+      if (safeMid > 0 && safeMid < sample.length) {
+        const code = sample.charCodeAt(safeMid);
+        const prev = sample.charCodeAt(safeMid - 1);
+        if (prev >= 0xd800 && prev <= 0xdbff && code >= 0xdc00 && code <= 0xdfff) {
+          safeMid -= 1;
+        }
+      }
+      const candidate = sample.slice(0, safeMid);
+      const attempt = JSON.stringify(
+        buildTruncatedQueryEnvelope(
+          resultId,
+          maxResultBytes,
+          totalFilteredBytes,
+          baseOffset,
+          candidate,
+        ),
+      );
+      if (Buffer.byteLength(attempt, 'utf8') <= maxResultBytes) {
+        best = candidate;
+        serialized = attempt;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    sample = best;
+    serialized = JSON.stringify(
+      buildTruncatedQueryEnvelope(resultId, maxResultBytes, totalFilteredBytes, baseOffset, sample),
+    );
   }
   return serialized;
+}
+
+function jmespathNullDiagnostic(
+  resultId: string,
+  expr: string,
+  parsedJson: unknown,
+): string | null {
+  const trimmed = expr.trim();
+  const sliceMatch = JMESPATH_SLICE_RE.exec(trimmed);
+  if (sliceMatch?.[1] !== undefined) {
+    const baseExpr = sliceMatch[1].trim();
+    try {
+      const baseVal = jmespathSearch(baseExpr, parsedJson as never);
+      if (typeof baseVal === 'string') {
+        return `jmespath "${trimmed}" evaluated to null because JMESPath [start:end] only slices arrays, not strings ("${baseExpr}" is a string of ${Buffer.byteLength(baseVal, 'utf8')} bytes). Call ${QUERY_RESULT_TOOL_NAME} with { resultId: "${resultId}", jmespath: ${JSON.stringify(baseExpr)}, offset: 0 } to read it in chunks.`;
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (parsedJson !== null && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+    const keyMatch = JMESPATH_ROOT_KEY_RE.exec(trimmed);
+    const rootKey = keyMatch?.[1];
+    if (rootKey !== undefined && !Object.hasOwn(parsedJson, rootKey)) {
+      const available = Object.keys(parsedJson as Record<string, unknown>).slice(0, 15);
+      return `jmespath "${trimmed}" evaluated to null because key "${rootKey}" does not exist. Available top-level keys: ${available.join(', ')}.`;
+    }
+  }
+  return null;
+}
+
+function suggestFieldRecipe(resultId: string, entry: StoredMcpResult): string {
+  if (entry.format !== 'json') {
+    return `{ resultId: "${resultId}", startLine: 1, offset: 0 }`;
+  }
+  if (
+    entry.parsedJson !== null &&
+    typeof entry.parsedJson === 'object' &&
+    !Array.isArray(entry.parsedJson)
+  ) {
+    const firstKey = Object.keys(entry.parsedJson as Record<string, unknown>)[0];
+    if (firstKey !== undefined) {
+      return `{ resultId: "${resultId}", jmespath: ${JSON.stringify(firstKey)}, offset: 0 }`;
+    }
+  }
+  return `{ resultId: "${resultId}", offset: 0 }`;
 }
 
 /**
@@ -167,6 +283,10 @@ export class McpResultGate {
   readonly maxSampleBytes: number;
 
   private readonly entries = new Map<string, StoredMcpResult>();
+  private readonly queryState = new Map<
+    string,
+    { streak: number; lastKey: string | null; lastWasNull: boolean }
+  >();
   private currentCacheBytes = 0;
 
   constructor(options: McpResultGateOptions = {}) {
@@ -268,9 +388,43 @@ export class McpResultGate {
       throw new McpResultGateError(`unknown or evicted resultId: ${resultId}`);
     }
 
+    const state = this.queryState.get(resultId) ?? {
+      streak: 0,
+      lastKey: null,
+      lastWasNull: false,
+    };
+    const progressKey = JSON.stringify([
+      args.jmespath ?? '',
+      args.startLine ?? null,
+      args.endLine ?? null,
+      args.contains ?? '',
+      args.caseSensitive ?? false,
+      args.offset ?? 0,
+    ]);
+    const tripBreaker = (cause: string): never => {
+      const shapeSummary = JSON.stringify(
+        summarizeResultShape(entry.text, entry.parsedJson, entry.format),
+      );
+      const recipe = suggestFieldRecipe(resultId, entry);
+      throw new McpResultGateError(
+        `[circuit_breaker] Stopped after ${state.streak} consecutive futile ${QUERY_RESULT_TOOL_NAME} calls on ${resultId} (${entry.format}, ${entry.bytes} bytes, shape: ${shapeSummary}). Last issue: ${cause}. Try ${recipe} or move on without repeating the failing query.`,
+      );
+    };
+    const recordFailure = (message: string): never => {
+      state.streak += 1;
+      state.lastWasNull = true;
+      state.lastKey = progressKey;
+      this.queryState.set(resultId, state);
+      if (state.streak >= QUERY_BREAKER_THRESHOLD) {
+        tripBreaker(message);
+      }
+      throw new McpResultGateError(message);
+    };
+
+    let targetText = entry.text;
     if (args.jmespath !== undefined && args.jmespath.trim() !== '') {
       if (entry.format !== 'json') {
-        throw new McpResultGateError(
+        recordFailure(
           `result ${resultId} is text, not JSON; use startLine/endLine/contains instead of jmespath`,
         );
       }
@@ -280,25 +434,75 @@ export class McpResultGate {
       } catch (error) {
         const message =
           error instanceof JMESPathError || error instanceof Error ? error.message : String(error);
-        throw new McpResultGateError(`invalid jmespath expression: ${message}`);
+        recordFailure(`invalid jmespath expression: ${message}`);
       }
-      return capQueryOutput(resultId, formatQueryOutput(queried), this.maxResultBytes);
+      if (queried === null || queried === undefined) {
+        const diagnostic = jmespathNullDiagnostic(resultId, args.jmespath, entry.parsedJson);
+        if (diagnostic !== null) {
+          recordFailure(diagnostic);
+        }
+      }
+      targetText = formatQueryOutput(queried);
     }
 
-    let lines = entry.text.split(/\r?\n/);
-    if (args.startLine !== undefined || args.endLine !== undefined) {
-      const start = Math.max(1, Math.floor(args.startLine ?? 1));
-      const end = Math.max(start, Math.floor(args.endLine ?? lines.length));
-      lines = lines.slice(start - 1, end);
+    let filteredText = targetText;
+    if (
+      args.startLine !== undefined ||
+      args.endLine !== undefined ||
+      (args.contains !== undefined && args.contains !== '')
+    ) {
+      let lines = targetText.split(/\r?\n/);
+      if (args.startLine !== undefined || args.endLine !== undefined) {
+        const start = Math.max(1, Math.floor(args.startLine ?? 1));
+        const end = Math.max(start, Math.floor(args.endLine ?? lines.length));
+        lines = lines.slice(start - 1, end);
+      }
+      if (args.contains !== undefined && args.contains !== '') {
+        const needle = args.caseSensitive === true ? args.contains : args.contains.toLowerCase();
+        lines = lines.filter((line) => {
+          const haystack = args.caseSensitive === true ? line : line.toLowerCase();
+          return haystack.includes(needle);
+        });
+      }
+      filteredText = lines.join('\n');
     }
-    if (args.contains !== undefined && args.contains !== '') {
-      const needle = args.caseSensitive === true ? args.contains : args.contains.toLowerCase();
-      lines = lines.filter((line) => {
-        const haystack = args.caseSensitive === true ? line : line.toLowerCase();
-        return haystack.includes(needle);
-      });
+
+    const rawOffset = args.offset !== undefined ? Math.max(0, Math.floor(args.offset)) : 0;
+    let safeOffset = Math.min(rawOffset, filteredText.length);
+    if (safeOffset > 0 && safeOffset < filteredText.length) {
+      const code = filteredText.charCodeAt(safeOffset);
+      const prev = filteredText.charCodeAt(safeOffset - 1);
+      if (prev >= 0xd800 && prev <= 0xdbff && code >= 0xdc00 && code <= 0xdfff) {
+        safeOffset -= 1;
+      }
     }
-    return capQueryOutput(resultId, lines.join('\n'), this.maxResultBytes);
+    const remainingText = safeOffset >= filteredText.length ? '' : filteredText.slice(safeOffset);
+    const totalFilteredBytes = Buffer.byteLength(filteredText, 'utf8');
+    const output = capQueryOutput(
+      resultId,
+      remainingText,
+      this.maxResultBytes,
+      safeOffset,
+      totalFilteredBytes,
+    );
+
+    const isNullOutput = output === 'null';
+    if (progressKey === state.lastKey) {
+      state.streak += 1;
+    } else if (isNullOutput && state.lastWasNull) {
+      state.streak += 1;
+    } else if (isNullOutput) {
+      state.streak = 1;
+    } else {
+      state.streak = 0;
+    }
+    state.lastKey = progressKey;
+    state.lastWasNull = isNullOutput;
+    this.queryState.set(resultId, state);
+    if (state.streak >= QUERY_BREAKER_THRESHOLD) {
+      tripBreaker(isNullOutput ? 'query evaluated to null' : 'repeated identical query parameters');
+    }
+    return output;
   }
 
   private store(entry: StoredMcpResult): boolean {
@@ -309,12 +513,14 @@ export class McpResultGate {
     if (existing !== undefined) {
       this.currentCacheBytes -= existing.bytes;
       this.entries.delete(entry.resultId);
+      this.queryState.delete(entry.resultId);
     }
     while (this.currentCacheBytes + entry.bytes > this.maxCacheBytes && this.entries.size > 0) {
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey === undefined) break;
       const oldest = this.entries.get(oldestKey);
       this.entries.delete(oldestKey);
+      this.queryState.delete(oldestKey);
       if (oldest !== undefined) {
         this.currentCacheBytes -= oldest.bytes;
       }
@@ -328,7 +534,7 @@ export class McpResultGate {
 export const QUERY_RESULT_TOOL_DESCRIPTOR: QueryResultToolDescriptor = {
   name: QUERY_RESULT_TOOL_NAME,
   description:
-    'Inspect or filter a truncated MCP tool result by resultId using JMESPath (for JSON) or line/substring filters.',
+    'Inspect or filter a truncated MCP tool result by resultId using JMESPath (for JSON), line/substring filters, and offset chunking.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -355,6 +561,11 @@ export const QUERY_RESULT_TOOL_DESCRIPTOR: QueryResultToolDescriptor = {
       caseSensitive: {
         type: 'boolean',
         description: 'Whether contains matching is case-sensitive (default false).',
+      },
+      offset: {
+        type: 'number',
+        description:
+          'Optional 0-based character offset returned as nextOffset to read subsequent chunks.',
       },
     },
     required: ['resultId'],

@@ -8,7 +8,10 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, provider } from '../db/schema.js';
+import { nowMs } from '../lib/ids.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { runnerVendorSignedIn } from './dispatch-eligibility.js';
+import { runnerHasUsableVendorAccount } from './runner-account-eligibility.js';
 
 const CLAUDE_ROUTING_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -36,6 +39,28 @@ export function getModelRouting(
       .all();
   const providers =
     snapshot?.providers ?? db.select().from(provider).where(eq(provider.teamId, teamId)).all();
+  const now = nowMs();
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled({ db }, teamId);
+  const usableConnectionModels = (
+    row: typeof machine.$inferSelect,
+    vendor: 'claude' | 'antigravity',
+    models: readonly string[],
+  ): { models: string[]; quotaAvailable: boolean } => {
+    if (row.capabilities?.accounts?.[vendor] === undefined) {
+      return { models: [...models], quotaAvailable: true };
+    }
+    const usable = models.filter(
+      (modelId) =>
+        runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+          switchesAccounts,
+          model: modelId,
+          now,
+        }) !== false,
+    );
+    return usable.length > 0
+      ? { models: usable, quotaAvailable: true }
+      : { models: [...models], quotaAvailable: false };
+  };
 
   for (const row of machines) {
     const liveClaude = row.capabilities?.runtimes?.find((entry) => entry.runtime === 'claude');
@@ -44,15 +69,17 @@ export function getModelRouting(
         ? liveClaude.installState === 'available'
         : row.claudeCodeReport?.installed
     ) {
+      const models =
+        liveClaude !== undefined
+          ? canonicalClaudeModels(liveClaude.models ?? []).map((model) => model.id)
+          : CLAUDE_ROUTING_MODELS;
+      const routed = usableConnectionModels(row, 'claude', models);
       connections.push({
         id: `claude:${row.id}`,
         vendor: 'anthropic',
         kind: 'subscription',
-        models:
-          liveClaude !== undefined
-            ? canonicalClaudeModels(liveClaude.models ?? []).map((model) => model.id)
-            : CLAUDE_ROUTING_MODELS,
-        available: runnerVendorSignedIn(row, 'claude'),
+        models: routed.models,
+        available: runnerVendorSignedIn(row, 'claude') && routed.quotaAvailable,
       });
     }
     if (row.capabilities?.antigravity?.installed) {
@@ -61,12 +88,13 @@ export function getModelRouting(
         .map((model) => model.id)
         .filter((id) => id !== '' && !isInternalAntigravityModelId(id));
       if (models.length > 0) {
+        const routed = usableConnectionModels(row, 'antigravity', models);
         connections.push({
           id: `antigravity:${row.id}`,
           vendor: 'antigravity',
           kind: 'subscription',
-          models,
-          available: runnerVendorSignedIn(row, 'antigravity'),
+          models: routed.models,
+          available: runnerVendorSignedIn(row, 'antigravity') && routed.quotaAvailable,
         });
       }
     }

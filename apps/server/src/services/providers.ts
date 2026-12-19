@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import {
+  type AccountVendor,
   accountVendorOfHarnessRuntime,
   acpProviderId,
   canonicalClaudeModels,
@@ -10,6 +11,7 @@ import {
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   devinInferredThinking,
+  type HarnessRuntime,
   isDeprecatedPresetModel,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceModel,
@@ -46,6 +48,7 @@ import {
 import { notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { safeParseJson } from '../lib/safe-json.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import {
   runnerVendorSignedIn,
   stepRuntimeFor,
@@ -74,6 +77,7 @@ import {
   toProviderRecord,
 } from './provider-store.js';
 import { clearProviderUsageCache } from './provider-usage.js';
+import { runnerHasUsableVendorAccount } from './runner-account-eligibility.js';
 import { activeServerPiProviders } from './server-host-accounts.js';
 
 export {
@@ -129,7 +133,7 @@ export function getProvidersEnvelope(
   };
 }
 
-function listActiveTeamMachines(db: Db, teamId: string): MachineRow[] {
+export function listActiveTeamMachines(db: Db, teamId: string): MachineRow[] {
   return db
     .select()
     .from(machine)
@@ -459,6 +463,33 @@ export function getModelSources(
     if (source.runtime === 'acp' && source.provider !== undefined) return [source.provider];
     return [];
   };
+  const now = nowMs();
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled({ db: deps.db }, teamId);
+  const sourceHasUsableQuota = (
+    row: MachineRow,
+    runtimeOrVendor: HarnessRuntime | ModelSourceRuntime | AccountVendor,
+    models: readonly ModelSourceModel[],
+  ): boolean | null => {
+    const vendor = accountVendorOfHarnessRuntime(runtimeOrVendor);
+    if (vendor === null) return null;
+    if (models.length === 0) {
+      return runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        now,
+      });
+    }
+    let sawAccountInventory = false;
+    for (const model of models) {
+      const usable = runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        model: model.id,
+        now,
+      });
+      if (usable === true) return true;
+      if (usable === false) sawAccountInventory = true;
+    }
+    return sawAccountInventory ? false : null;
+  };
   const runnable = (source: ModelSource): boolean => {
     if (source.runtime === 'pi') {
       return source.provider === undefined || stepRuntimeFor(source.provider) === 'pi';
@@ -467,8 +498,12 @@ export function getModelSources(
     if (row === undefined) return false;
     if (source.runtime === 'acp') return row.online;
     if (!source.installed) return false;
-    if (source.runtime === 'devin') return runnerVendorSignedIn(row, 'devin');
+    if (source.runtime === 'devin') {
+      if (sourceHasUsableQuota(row, 'devin', source.models) === false) return false;
+      return runnerVendorSignedIn(row, 'devin');
+    }
     const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
+    if (sourceHasUsableQuota(row, invRuntimeId, source.models) === false) return false;
     const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
     if (runnerVendorSignedIn(row, invRuntimeId)) {
       return true;
@@ -543,7 +578,7 @@ export function getModelSources(
         ? { plan: acct.plan.trim() }
         : {}),
       state: acct.state,
-      quotaAvailable: (acct.usage?.windows.length ?? 0) > 0,
+      quotaAvailable: sourceHasUsableQuota(row, vendor, source.models) === true,
     };
   };
   return {

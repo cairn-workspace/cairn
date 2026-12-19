@@ -8,9 +8,11 @@ import {
   listMemoryVersions,
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryScope,
+  memoryLineHash,
   memoryScopeRoot,
   memorySnapshotContent,
   memoryTombstoneVersion,
+  protectedMemoryLineHashes,
   readMemoryDocument,
   splitMemoryLines,
   updateMemoryProtection,
@@ -390,28 +392,52 @@ export function rotateMemoryFileIfNeededSync(
     relPath: string;
     maxBytes: number;
     keepBytes?: number;
+    maxLines?: number;
+    keepLines?: number;
     now?: number;
   },
 ): { rotated: boolean; trimmedBytes: number } {
   const keepBytes = input.keepBytes ?? Math.floor(input.maxBytes * 0.6);
+  const keepLines =
+    input.keepLines ??
+    (input.maxLines !== undefined ? Math.max(1, Math.floor(input.maxLines * 0.75)) : undefined);
   const now = input.now ?? nowMs();
   const current = readMemoryDocument(deps.dataDir, input.scope, input.relPath);
   if (current === null) return { rotated: false, trimmedBytes: 0 };
+  const rawLines = current.content.split(/\r?\n/);
+  const lines =
+    rawLines.length > 1 && rawLines[rawLines.length - 1] === '' ? rawLines.slice(0, -1) : rawLines;
   const totalBytes = Buffer.byteLength(current.content, 'utf8');
-  if (totalBytes <= input.maxBytes) return { rotated: false, trimmedBytes: 0 };
+  const overBytes = totalBytes > input.maxBytes;
+  const overLines = input.maxLines !== undefined && lines.length > input.maxLines;
+  if (!overBytes && !overLines) return { rotated: false, trimmedBytes: 0 };
 
-  const lines = current.content.split(/\r?\n/);
-  let cutIndex = 0;
+  const protectedHashes = protectedMemoryLineHashes(
+    memoryScopeRoot(deps.dataDir, input.scope),
+    input.relPath,
+  );
+  const trimmedLines: string[] = [];
+  const keptLines: string[] = [];
   let remainingBytes = totalBytes;
-  while (cutIndex < lines.length - 1 && remainingBytes > keepBytes) {
-    const lineBytes = Buffer.byteLength(`${lines[cutIndex] ?? ''}\n`, 'utf8');
-    remainingBytes -= lineBytes;
-    cutIndex += 1;
+  let remainingLines = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    const lineBytes = Buffer.byteLength(`${line}\n`, 'utf8');
+    const needsTrim =
+      remainingBytes > keepBytes || (keepLines !== undefined && remainingLines > keepLines);
+    const isProtected = protectedHashes.has(memoryLineHash(line));
+    if (i < lines.length - 1 && needsTrim && !isProtected) {
+      trimmedLines.push(line);
+      remainingBytes -= lineBytes;
+      remainingLines -= 1;
+    } else {
+      keptLines.push(line);
+    }
   }
-  if (cutIndex === 0) return { rotated: false, trimmedBytes: 0 };
+  if (trimmedLines.length === 0) return { rotated: false, trimmedBytes: 0 };
 
-  const trimmedContent = lines.slice(0, cutIndex).join('\n').trim();
-  const keptContent = `${lines.slice(cutIndex).join('\n').replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}\n`;
+  const trimmedContent = trimmedLines.join('\n').trim();
+  const keptContent = `${keptLines.join('\n').replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}\n`;
   appendToRemovedTrash(deps, input.scope, input.relPath, trimmedContent, now);
   writeMemoryDocumentAtomic(deps, {
     scope: input.scope,
@@ -433,6 +459,8 @@ export async function rotateMemoryFileIfNeeded(
     relPath: string;
     maxBytes: number;
     keepBytes?: number;
+    maxLines?: number;
+    keepLines?: number;
     now?: number;
   },
 ): Promise<{ rotated: boolean; trimmedBytes: number }> {

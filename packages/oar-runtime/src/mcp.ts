@@ -349,6 +349,64 @@ class UnixSocketServerTransport implements Transport {
   }
 }
 
+function parseQueryResultArgs(raw: Readonly<Record<string, unknown>>): QueryResultArgs {
+  const { resultId, jmespath, startLine, endLine, contains, caseSensitive, offset } = raw;
+  if (typeof resultId !== 'string' || resultId.trim() === '') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "resultId" must be a non-empty string',
+    );
+  }
+  if (jmespath !== undefined && typeof jmespath !== 'string') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "jmespath" must be a string',
+    );
+  }
+  if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "startLine" must be a finite number',
+    );
+  }
+  if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "endLine" must be a finite number',
+    );
+  }
+  if (contains !== undefined && typeof contains !== 'string') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "contains" must be a string',
+    );
+  }
+  if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "caseSensitive" must be a boolean',
+    );
+  }
+  if (
+    offset !== undefined &&
+    (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0)
+  ) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Invalid arguments for query_result: "offset" must be a non-negative finite number',
+    );
+  }
+  return {
+    resultId,
+    ...(jmespath !== undefined ? { jmespath } : {}),
+    ...(startLine !== undefined ? { startLine } : {}),
+    ...(endLine !== undefined ? { endLine } : {}),
+    ...(contains !== undefined ? { contains } : {}),
+    ...(caseSensitive !== undefined ? { caseSensitive } : {}),
+    ...(offset !== undefined ? { offset } : {}),
+  };
+}
+
 function createSessionMcpServer(
   serverName: string,
   getTools: () => readonly HostToolDefinition[],
@@ -425,54 +483,6 @@ function createSessionMcpServer(
     }),
   }));
 
-  const parseQueryResultArgs = (raw: Readonly<Record<string, unknown>>): QueryResultArgs => {
-    const { resultId, jmespath, startLine, endLine, contains, caseSensitive } = raw;
-    if (typeof resultId !== 'string' || resultId.trim() === '') {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "resultId" must be a non-empty string',
-      );
-    }
-    if (jmespath !== undefined && typeof jmespath !== 'string') {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "jmespath" must be a string',
-      );
-    }
-    if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "startLine" must be a finite number',
-      );
-    }
-    if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "endLine" must be a finite number',
-      );
-    }
-    if (contains !== undefined && typeof contains !== 'string') {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "contains" must be a string',
-      );
-    }
-    if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Invalid arguments for query_result: "caseSensitive" must be a boolean',
-      );
-    }
-    return {
-      resultId,
-      ...(jmespath !== undefined ? { jmespath } : {}),
-      ...(startLine !== undefined ? { startLine } : {}),
-      ...(endLine !== undefined ? { endLine } : {}),
-      ...(contains !== undefined ? { contains } : {}),
-      ...(caseSensitive !== undefined ? { caseSensitive } : {}),
-    };
-  };
-
   const executeHostTool = async (
     name: string,
     rawArguments: unknown,
@@ -517,7 +527,8 @@ function createSessionMcpServer(
       const output = await tool.invoke(validated.arguments);
       const passthrough = passthroughContent(output);
       if (passthrough !== null) return { content: passthrough };
-      const gated = resultGate.gate(tool.name, toolText(output));
+      const text = toolText(output);
+      const gated = resultGate.gate(tool.name, text);
       return { content: [{ type: 'text', text: gated.text }] };
     } catch (error) {
       if (error instanceof ProtocolError) throw error;
@@ -581,54 +592,6 @@ function createSessionMcpServer(
   return server;
 }
 
-function parseQueryResultArgsForBridge(raw: Readonly<Record<string, unknown>>): QueryResultArgs {
-  const { resultId, jmespath, startLine, endLine, contains, caseSensitive } = raw;
-  if (typeof resultId !== 'string' || resultId.trim() === '') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "resultId" must be a non-empty string',
-    );
-  }
-  if (jmespath !== undefined && typeof jmespath !== 'string') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "jmespath" must be a string',
-    );
-  }
-  if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "startLine" must be a finite number',
-    );
-  }
-  if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "endLine" must be a finite number',
-    );
-  }
-  if (contains !== undefined && typeof contains !== 'string') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "contains" must be a string',
-    );
-  }
-  if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "caseSensitive" must be a boolean',
-    );
-  }
-  return {
-    resultId,
-    ...(jmespath !== undefined ? { jmespath } : {}),
-    ...(startLine !== undefined ? { startLine } : {}),
-    ...(endLine !== undefined ? { endLine } : {}),
-    ...(contains !== undefined ? { contains } : {}),
-    ...(caseSensitive !== undefined ? { caseSensitive } : {}),
-  };
-}
-
 /**
  * Opens an in-process HTTP MCP host-tools bridge backed by `@botiverse/oar/mcp` `serveMcpTools`.
  * Eliminates the `cairn mcp-bridge` subprocess hop for runtimes that accept 127.0.0.1 HTTP MCP
@@ -682,7 +645,8 @@ export async function startHttpHostToolsBridge(
           const output = await tool.invoke(validated.arguments);
           const passthrough = passthroughContent(output);
           if (passthrough !== null) return { content: passthrough };
-          const gated = resultGate.gate(tool.name, toolText(output));
+          const text = toolText(output);
+          const gated = resultGate.gate(tool.name, text);
           return gated.text;
         } catch (error) {
           return {
@@ -708,7 +672,7 @@ export async function startHttpHostToolsBridge(
           return { content: [{ type: 'text', text: validated.message }], isError: true };
         }
         try {
-          const queryArgs = parseQueryResultArgsForBridge(validated.arguments);
+          const queryArgs = parseQueryResultArgs(validated.arguments);
           return resultGate.query(queryArgs);
         } catch (error) {
           if (error instanceof McpResultGateError || error instanceof ProtocolError) {

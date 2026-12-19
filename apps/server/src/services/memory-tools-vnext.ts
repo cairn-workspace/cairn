@@ -17,6 +17,7 @@ import {
   deleteMemoryDocument,
   listMemoryScope,
   MEMORY_INDEX_MAX_BYTES,
+  MEMORY_INDEX_MAX_LINES,
   memoryVersions,
   purgeExpiredRemovedMemorySync,
   readMemoryDocument,
@@ -58,16 +59,23 @@ const memoryWriteParamsSchema = z.object({
 type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
+export const MEMORY_TOPIC_MAX_BYTES = 64 * 1024;
+export const MEMORY_READ_PAGE_JSON_BUDGET_BYTES = 7_200;
+const MEMORY_LINE_BREAK_GLOBAL_RE = /\r\n|[\r\n\u2028\u2029]/g;
 
 interface MemoryCursor {
   readonly offset: number;
-  /** Set by read pages so every page comes from the same file version. */
+  readonly charOffset?: number;
   readonly version?: string;
 }
 
-function encodeCursor(offset: number, version?: string): string {
+function encodeCursor(offset: number, version?: string, charOffset?: number): string {
   return `${CURSOR_PREFIX}${Buffer.from(
-    JSON.stringify({ offset, ...(version !== undefined ? { version } : {}) }),
+    JSON.stringify({
+      offset,
+      ...(charOffset !== undefined ? { charOffset } : {}),
+      ...(version !== undefined ? { version } : {}),
+    }),
     'utf8',
   ).toString('base64url')}`;
 }
@@ -80,18 +88,24 @@ function decodeCursor(cursor: string | undefined): MemoryCursor {
       Buffer.from(cursor.slice(CURSOR_PREFIX.length), 'base64url').toString('utf8'),
     ) as {
       offset?: unknown;
+      charOffset?: unknown;
       version?: unknown;
     };
     if (
       typeof parsed.offset !== 'number' ||
       parsed.offset < 0 ||
       !Number.isInteger(parsed.offset) ||
+      (parsed.charOffset !== undefined &&
+        (typeof parsed.charOffset !== 'number' ||
+          parsed.charOffset < 0 ||
+          !Number.isInteger(parsed.charOffset))) ||
       (parsed.version !== undefined && typeof parsed.version !== 'string')
     ) {
       throw new Error('bad cursor');
     }
     return {
       offset: parsed.offset,
+      ...(typeof parsed.charOffset === 'number' ? { charOffset: parsed.charOffset } : {}),
       ...(typeof parsed.version === 'string' ? { version: parsed.version } : {}),
     };
   } catch {
@@ -99,19 +113,106 @@ function decodeCursor(cursor: string | undefined): MemoryCursor {
   }
 }
 
+function countLineBreaks(text: string, from: number, to: number): number {
+  if (to <= from) return 0;
+  MEMORY_LINE_BREAK_GLOBAL_RE.lastIndex = from;
+  let count = 0;
+  while (true) {
+    const match = MEMORY_LINE_BREAK_GLOBAL_RE.exec(text);
+    if (match === null || match.index >= to) break;
+    count += 1;
+  }
+  return count;
+}
+
+function lineOffsetToCharPos(content: string, lineOffset: number): number {
+  if (lineOffset <= 0) return 0;
+  MEMORY_LINE_BREAK_GLOBAL_RE.lastIndex = 0;
+  let seen = 0;
+  while (true) {
+    const match = MEMORY_LINE_BREAK_GLOBAL_RE.exec(content);
+    if (match === null) return content.length;
+    seen += 1;
+    if (seen === lineOffset) return match.index + match[0].length;
+  }
+}
+
+function safeSliceEnd(text: string, start: number, candidateEnd: number): number {
+  let end = Math.min(text.length, Math.max(start + 1, candidateEnd));
+  if (end < text.length) {
+    const code = text.charCodeAt(end);
+    const prev = text.charCodeAt(end - 1);
+    if (prev >= 0xd800 && prev <= 0xdbff && code >= 0xdc00 && code <= 0xdfff) {
+      end = end - 1 > start ? end - 1 : Math.min(text.length, end + 1);
+    }
+  }
+  return end;
+}
+
+function sliceMemoryReadPage(
+  content: string,
+  startPos: number,
+  maxLinesPerPage: number,
+  maxContentJsonBytes: number,
+): { readonly content: string; readonly endPos: number } {
+  if (startPos >= content.length) {
+    return { content: '', endPos: content.length };
+  }
+  let pos = startPos;
+  let lastGoodPos = startPos;
+  let linesTaken = 0;
+  let accumulatedBodyBytes = 0;
+  while (pos < content.length && linesTaken < maxLinesPerPage) {
+    MEMORY_LINE_BREAK_GLOBAL_RE.lastIndex = pos;
+    const match = MEMORY_LINE_BREAK_GLOBAL_RE.exec(content);
+    const nextPos = match !== null ? match.index + match[0].length : content.length;
+    const segmentJsonBytes =
+      Buffer.byteLength(JSON.stringify(content.slice(pos, nextPos)), 'utf8') - 2;
+    if (accumulatedBodyBytes + segmentJsonBytes + 2 <= maxContentJsonBytes) {
+      accumulatedBodyBytes += segmentJsonBytes;
+      lastGoodPos = nextPos;
+      pos = nextPos;
+      linesTaken += 1;
+      continue;
+    }
+    if (lastGoodPos > startPos) break;
+    let lo = startPos + 1;
+    let hi = nextPos;
+    let best = safeSliceEnd(content, startPos, startPos + 1);
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const safeMid = safeSliceEnd(content, startPos, mid);
+      const candidateBytes = Buffer.byteLength(
+        JSON.stringify(content.slice(startPos, safeMid)),
+        'utf8',
+      );
+      if (candidateBytes <= maxContentJsonBytes) {
+        best = safeMid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    lastGoodPos = best;
+    break;
+  }
+  return {
+    content: content.slice(startPos, lastGoodPos),
+    endPos: lastGoodPos,
+  };
+}
+
+function logicalMemoryLineCount(content: string): number {
+  if (content === '') return 0;
+  const raw = content.split(/\r?\n/);
+  return raw.length > 1 && raw[raw.length - 1] === '' ? raw.length - 1 : raw.length;
+}
+
 function resolveScope(deps: MemoryToolDeps, projectId?: string | null): MemoryScope {
   return {
     teamId: deps.teamId,
     projectId: projectId === undefined ? (deps.projectId ?? null) : projectId,
   };
-}
-
-function lineRefs(content: string): { ref: string; line: number; text: string }[] {
-  return splitMemoryLines(content).map((text, index) => ({
-    ref: memoryLineRef(index + 1, text),
-    line: index + 1,
-    text,
-  }));
 }
 
 function snippetFor(content: string, query: string): { snippet: string; refs: string[] } {
@@ -219,7 +320,7 @@ export function executeMemorySearchTool(
   if (input.action === 'read') {
     const file = readMemoryDocument(deps.dataDir, scope, relPath);
     if (file === null) throw new HttpError(404, `memory file ${relPath}`);
-    if (offset > 0 && cursor.version === undefined) {
+    if ((offset > 0 || (cursor.charOffset ?? 0) > 0) && cursor.version === undefined) {
       throw new HttpError(400, 'invalid memory read cursor; start the read again');
     }
     if (cursor.version !== undefined && cursor.version !== file.sha256) {
@@ -228,19 +329,53 @@ export function executeMemorySearchTool(
         `stale memory read for ${relPath}; the file changed between pages (read ${cursor.version}, current ${file.sha256}); read it again from the start`,
       );
     }
-    const refs = lineRefs(file.content);
-    const pageRefs = refs.slice(offset, offset + Math.min(400, Math.max(1, limit * 20)));
-    const selectedLines = pageRefs.map((row) => row.text).join('\n');
+    const startPos =
+      cursor.charOffset !== undefined
+        ? Math.min(cursor.charOffset, file.content.length)
+        : lineOffsetToCharPos(file.content, offset);
+    const totalLines = splitMemoryLines(file.content).length;
+    const maxLinesPerPage = Math.min(400, Math.max(1, limit * 20));
+    const envelopeTemplateBytes = Buffer.byteLength(
+      JSON.stringify({
+        action: 'read',
+        ...fileResult(file),
+        content: '',
+        startLine: 1,
+        endLine: totalLines,
+        totalLines,
+        nextCursor: `${CURSOR_PREFIX}${'a'.repeat(180)}`,
+      }),
+      'utf8',
+    );
+    const maxContentJsonBytes = Math.max(
+      1024,
+      MEMORY_READ_PAGE_JSON_BUDGET_BYTES - envelopeTemplateBytes,
+    );
+    const sliced = sliceMemoryReadPage(
+      file.content,
+      startPos,
+      maxLinesPerPage,
+      maxContentJsonBytes,
+    );
+    const startLine = countLineBreaks(file.content, 0, startPos) + 1;
+    const trimmedBreakEnd =
+      sliced.endPos > startPos && /\r|\n|\u2028|\u2029/.test(file.content[sliced.endPos - 1] ?? '')
+        ? sliced.endPos - 1
+        : sliced.endPos;
+    const endLine =
+      sliced.endPos <= startPos
+        ? startLine
+        : startLine + countLineBreaks(file.content, startPos, trimmedBreakEnd);
+    const hasMore = sliced.endPos < file.content.length;
+    const nextLineOffset = countLineBreaks(file.content, 0, sliced.endPos);
     return {
       action: 'read',
       ...fileResult(file),
-      content: offset === 0 && pageRefs.length === refs.length ? file.content : selectedLines,
-      lineRefs: pageRefs.map(({ ref, line, text }) => ({ ref, line, text: text.slice(0, 240) })),
-      nextCursor:
-        offset + pageRefs.length < refs.length
-          ? encodeCursor(offset + pageRefs.length, file.sha256)
-          : null,
-      totalLines: refs.length,
+      content: sliced.content,
+      startLine,
+      endLine,
+      nextCursor: hasMore ? encodeCursor(nextLineOffset, file.sha256, sliced.endPos) : null,
+      totalLines,
     };
   }
   const versions = memoryVersions(deps, scope, relPath);
@@ -318,17 +453,22 @@ function finalizeWriteResult(
       scope,
       relPath: 'MEMORY.md',
       maxBytes: MEMORY_INDEX_MAX_BYTES,
+      maxLines: MEMORY_INDEX_MAX_LINES,
     });
     purgeExpiredRemovedMemorySync(deps, { scope });
-    if (rotated.rotated) {
-      const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
-      return {
-        ...writeResult(result),
-        version: current?.sha256 ?? result.document.sha256,
-        rotated: true,
-        trimmedBytes: rotated.trimmedBytes,
-      };
-    }
+    const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md') ?? result.document;
+    const liveBytes = Buffer.byteLength(current.content, 'utf8');
+    const liveLines = logicalMemoryLineCount(current.content);
+    const overLimitWarning =
+      liveBytes > MEMORY_INDEX_MAX_BYTES || liveLines > MEMORY_INDEX_MAX_LINES
+        ? `MEMORY.md exceeds session load limits (${MEMORY_INDEX_MAX_LINES} lines / ${MEMORY_INDEX_MAX_BYTES} bytes); lines past the limit are omitted at session start—move detailed notes into memory/<topic>.md files.`
+        : undefined;
+    return {
+      ...writeResult(result),
+      version: current.sha256,
+      ...(rotated.rotated ? { rotated: true, trimmedBytes: rotated.trimmedBytes } : {}),
+      ...(overLimitWarning !== undefined ? { warning: overLimitWarning } : {}),
+    };
   }
   return writeResult(result);
 }
@@ -407,6 +547,12 @@ export function executeMemoryWriteTool(
   if (input.op === 'create_file') {
     if (current !== null) throw new HttpError(409, `memory file ${relPath} already exists`);
     if (input.text === undefined) throw new HttpError(400, 'create_file requires text');
+    if (relPath !== 'MEMORY.md' && Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
+      throw new HttpError(
+        400,
+        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
+      );
+    }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
       relPath,
@@ -493,6 +639,12 @@ export function executeMemoryWriteTool(
       content = appended(current.content, input.text);
     } else {
       throw new HttpError(400, `${input.op} requires text or oldText and newText`);
+    }
+    if (relPath !== 'MEMORY.md' && Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
+      throw new HttpError(
+        400,
+        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
+      );
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,

@@ -64,8 +64,21 @@ export function waitsInMergeQueue(todoPhase: string, archived: boolean): boolean
   return !archived && !(IN_PROGRESS_PHASES as readonly string[]).includes(todoPhase);
 }
 
+const ENDED_MERGE_PHASES: ReadonlySet<string> = new Set(['done', 'stopped', 'closed']);
+const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
+
+export function shippingCanProgress(entry: MergeQueueEntry): boolean {
+  return (
+    !entry.archived &&
+    !ENDED_MERGE_PHASES.has(entry.todoPhase) &&
+    !DEAD_SHIPPING_STATUSES.has(entry.status)
+  );
+}
+
 export function inLine(entry: MergeQueueEntry): boolean {
-  return entry.ship.state === 'shipping' || waitsInMergeQueue(entry.todoPhase, entry.archived);
+  return entry.ship.state === 'shipping'
+    ? shippingCanProgress(entry)
+    : waitsInMergeQueue(entry.todoPhase, entry.archived);
 }
 
 export function leaveMergeQueue(deps: { db: Db; store: OarStreamStore }, sessionId: string): void {

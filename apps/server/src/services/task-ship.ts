@@ -30,6 +30,7 @@ import {
   isMerging,
   type MergeQueueEntry,
   mergeQueueEntries,
+  shippingCanProgress,
 } from './merge-queue.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { type OarWorkerDispatchDeps, relayOarWorkerInput } from './oar-worker-dispatch.js';
@@ -349,7 +350,11 @@ export async function startOarSessionShip(
 export function advanceMergeQueues(deps: OarWorkerDispatchDeps): void {
   const projectIds = new Set(
     mergeQueueEntries(deps.db, deps.teamId)
-      .filter((entry) => entry.ship.state === 'queued')
+      .filter(
+        (entry) =>
+          entry.ship.state === 'queued' ||
+          (entry.ship.state === 'shipping' && !shippingCanProgress(entry)),
+      )
       .map((entry) => entry.projectId),
   );
   for (const projectId of projectIds) advanceMergeQueue(deps, projectId);
@@ -370,7 +375,10 @@ function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void
     entry.machineId !== null && deps.machineHub.isConnected(entry.machineId);
   const waiting: MergeQueueEntry[] = [];
   for (const entry of entries) {
-    if (entry.ship.state !== 'queued') continue;
+    if (entry.ship.state === 'shipping') {
+      if (!shippingCanProgress(entry)) settleStoppedMerge(deps, entry.sessionId);
+      continue;
+    }
     if (!inLine(entry) || sessionIsBusy(deps, entry.sessionId, entry.status)) {
       endMerge(deps, entry.sessionId);
     } else waiting.push(entry);
@@ -379,7 +387,10 @@ function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void
     entries
       .filter(
         (entry) =>
-          entry.ship.state === 'shipping' && entry.status !== 'rate_limited' && connected(entry),
+          entry.ship.state === 'shipping' &&
+          shippingCanProgress(entry) &&
+          entry.status !== 'rate_limited' &&
+          connected(entry),
       )
       .map((entry) => entry.target),
   );
@@ -509,13 +520,13 @@ export async function continueMergeAfterCatchUp(
 
 const SHIP_TURN_STOPPED = '合并回合被中止';
 
-export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId: string): void {
+function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boolean {
   const row = deps.db
     .select({ ship: session.ship, runEpoch: session.runEpoch })
     .from(session)
     .where(eq(session.id, sessionId))
     .get();
-  if (row?.ship == null || !isMerging(row.ship)) return;
+  if (row?.ship == null || !isMerging(row.ship)) return false;
   const stage = mergeConflictOf(deps.db, sessionId)?.state;
   if (row.ship.state === 'shipping' && stage !== 'handing_back' && stage !== 'caught_up') {
     const settled = settleOarSessionShipIfPending({
@@ -540,7 +551,13 @@ export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId:
     clearMainCatchUp(deps, sessionId);
     endMerge(deps, sessionId);
   }
-  advanceMergeQueueOfSession(deps, sessionId);
+  return true;
+}
+
+export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId: string): void {
+  if (settleStoppedMerge(deps, sessionId)) {
+    advanceMergeQueueOfSession(deps, sessionId);
+  }
 }
 
 export function settleOarSessionShipIfPending(input: {

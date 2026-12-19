@@ -49,6 +49,8 @@ User files, generated artifacts and task outputs are binary/data artifacts. Stor
 
 Coordinator memory is product data with retention and privacy implications. Keep memory entries inspectable in the UI, scoped to the correct project/team context, and out of worker prompts unless deliberately injected by the context-building path. Memory writes are not a bypass around user intent: a worker should not silently mutate long-term memory as a side effect of code execution.
 
+All memory reads and writes stay closed-loop under the 8 KB MCP transport gate without bypasses: `memory_search` read pages budget serialized JSON below 8 KB with lossless byte/line cursors; `memory_write` exposes atomic `append` and `patch` alongside post-write index rotation enforcing both 200 lines and 25 KB while preserving protected owner lines and capping topic files at 64 KB (`memory-files-and-memory-tools-vnext-roundtrip.test.ts`).
+
 ## External effects
 
 Git pushes, PR edits, messages, emails, webhook calls and deployment actions are external effects. Record enough local state to make retries idempotent and user-visible. Prefer explicit user/system action records over hidden fire-and-forget calls.
@@ -74,6 +76,8 @@ Do not represent waiting states by overloading running. The UI and notification 
 
 A task has a project/repository context and may prefer or require a machine/runtime. Routing should use registered machine capabilities and current availability. If no suitable machine exists, say so explicitly.
 
+Runner quota eligibility via `runnerHasUsableVendorAccount` is the single source of truth across dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog`: runners whose managed account inventory has exhausted a model quota group report that model unavailable/non-runnable before selection (`merge-queue-and-stop-task-recovery.test.ts`).
+
 ## Workspace and git outcome
 
 Code tasks normally use isolated runner workspaces/worktrees. Completion may produce commits, diffs, files, reports or external actions. The result must be inspectable before merge unless the user explicitly chose an automatic path. Local merge helpers and push/PR behavior are part of the product, not incidental shell commands.
@@ -82,7 +86,7 @@ Code tasks normally use isolated runner workspaces/worktrees. Completion may pro
 
 Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue/preflight contracts rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
 
-A project merges one task at a time per target branch. The line is every task whose current run (`latestBuildId`) has its session's `ship` `queued` or `shipping`, ordered in `merge-queue.ts`; `task-ship.ts` starts and ends merges. A merge that can no longer progress ends there and the next task starts: every server-side stop, archive, dispose or retire of the session calls `endMergeOfStoppedSession`; a ship or catch-up prompt that cannot be relayed ends it (`endMergeIfNotRelayed`); the catch-up turn is the epoch its catch-up follow-up landed in (`isCatchUpTurn`). `merge-queue.test.ts` locks this.
+A project merges one task at a time per target branch. The line is every task whose current run (`latestBuildId`) has its session's `ship` `queued` or `shipping`, ordered in `merge-queue.ts`; `task-ship.ts` starts and ends merges. A merge that can no longer progress ends there and the next task starts: every server-side stop, archive, dispose or retire of the session calls `endMergeOfStoppedSession`; `advanceMergeQueues` sweeps any `shipping` entry that fails `shippingCanProgress` (archived, settled, `needs_attention` or `interrupted`) through `settleStoppedMerge`; a ship or catch-up prompt that cannot be relayed ends it (`endMergeIfNotRelayed`); the catch-up turn is the epoch its catch-up follow-up landed in (`isCatchUpTurn`). `merge-queue.test.ts` and `merge-queue-and-stop-task-recovery.test.ts` lock this.
 
 ## Follow-up and retries
 
@@ -161,6 +165,7 @@ Remote OAuth flows should use the existing relay/callback design so a headless s
 - Host-shell, browser-control and computer-control tools are high privilege; they must stay behind the runner host-permission path.
 - Tool names and schemas are contracts. Renaming or deleting one requires checking all callers, tests and docs.
 - A tool that performs an external effect must validate input at the server boundary and make the effect visible in product state where practical.
+- Every 8 KB gated MCP output supports orthogonal JMESPath, line/substring, and character `offset`/`nextOffset` chunking with diagnostic errors and a 3-strike futility circuit breaker (`mcp-result-gate-jmespath-lines.test.ts`).
 
 ## Debugging
 

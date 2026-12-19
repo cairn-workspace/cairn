@@ -2,6 +2,7 @@ import {
   type AccountVendor,
   activeQuotaHoldUntil,
   type MachineAccountEntry,
+  type MachineCapabilities,
   type MachineVendorAccounts,
   quotaGroupOfModel,
   quotaWindowMetersModel,
@@ -104,4 +105,31 @@ export function resolveNextRunnerVendorAccount(
     }
   }
   return null;
+}
+
+export function runnerHasUsableVendorAccount(
+  accountsMap: MachineCapabilities['accounts'] | undefined,
+  vendor: AccountVendor,
+  options: {
+    readonly switchesAccounts: boolean;
+    readonly model?: string | undefined;
+    readonly now: number;
+  },
+): boolean | null {
+  if (accountsMap === undefined) return null;
+  const vendorState = accountsMap[vendor];
+  if (vendorState === undefined) return null;
+  const active = vendorState.accounts.find((entry) => entry.id === vendorState.activeAccountId);
+  if (active === undefined || (active.state !== 'signed-in' && active.state !== 'limited')) {
+    return false;
+  }
+  const scope: AccountQuotaScope = { vendor, model: options.model };
+  if (isRunnerVendorAccountUsable(active, options.now, scope)) return true;
+  if (
+    options.switchesAccounts &&
+    resolveNextRunnerVendorAccount(vendorState, active.id, options.now, scope) !== null
+  ) {
+    return true;
+  }
+  return false;
 }

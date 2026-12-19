@@ -117,9 +117,10 @@ import {
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import type { VapidKeys } from './push.js';
+import { isEndedOarSessionStatus } from './queued-send.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
-import { startOarSessionShip } from './task-ship.js';
+import { endMergeOfStoppedSession, startOarSessionShip } from './task-ship.js';
 import { getTodo, getTodoRow } from './todo-read.js';
 import { createAutonomousTodo, setTodoArchived } from './todos.js';
 import { listLiveModelCatalog, resolveTopModelRef, validateLiveModelRef } from './top-models.js';
@@ -137,8 +138,7 @@ export function resolveCairnOarMcpBridgeScript(): string {
 
 export interface MemorySearchInput {
   readonly teamId: string;
-  /** `read` returns one file's full content and version from the same read. */
-  readonly action?: 'search' | 'read';
+  readonly action?: 'search' | 'read' | 'list' | 'versions';
   readonly query?: string;
   readonly path?: string;
   readonly cursor?: string;
@@ -148,10 +148,12 @@ export interface MemorySearchInput {
 
 export interface MemoryWriteInput {
   readonly teamId: string;
-  readonly action: 'create' | 'update' | 'delete' | 'write';
+  readonly action: 'create' | 'update' | 'delete' | 'write' | 'append' | 'patch';
   readonly path?: string;
   readonly title?: string;
   readonly content?: string;
+  readonly oldText?: string;
+  readonly newText?: string;
   readonly projectId?: string | null;
   /** The `version` returned by the read that the write is based on. */
   readonly baseVersion?: string;
@@ -333,6 +335,54 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
         actor: 'coordinator',
         projectId,
         ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+      });
+    }
+    if (input.action === 'append') {
+      const text = input.content ?? input.newText;
+      if (relPath === 'MEMORY.md') {
+        return executeMemoryWriteTool(toolDeps, {
+          op: 'append_index',
+          ...(text !== undefined ? { text } : {}),
+          ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+          actor: 'coordinator',
+          projectId,
+        });
+      }
+      if (current === null && input.baseVersion === undefined) {
+        return executeMemoryWriteTool(toolDeps, {
+          op: 'create_file',
+          path: relPath,
+          text: text ?? '',
+          actor: 'coordinator',
+          projectId,
+        });
+      }
+      return executeMemoryWriteTool(toolDeps, {
+        op: 'append',
+        path: relPath,
+        ...(text !== undefined ? { text } : {}),
+        ...(input.baseVersion !== undefined
+          ? { baseVersion: input.baseVersion }
+          : current !== null
+            ? { baseVersion: current.sha256 }
+            : {}),
+        actor: 'coordinator',
+        projectId,
+      });
+    }
+    if (input.action === 'patch' || (input.action === 'update' && input.oldText !== undefined)) {
+      return executeMemoryWriteTool(toolDeps, {
+        op: 'replace',
+        path: relPath,
+        ...(input.oldText !== undefined ? { oldText: input.oldText } : {}),
+        ...(input.newText !== undefined
+          ? { newText: input.newText }
+          : input.content !== undefined
+            ? { newText: input.content }
+            : {}),
+        ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+        actor: 'coordinator',
+        projectId,
       });
     }
     if (input.action === 'create' || (current === null && input.baseVersion === undefined)) {
@@ -2008,7 +2058,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'stop_task',
-      description: 'Stop/cancel a running OAR Worker session cleanly.',
+      description:
+        'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_todos.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2038,17 +2089,29 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           row,
           reason,
         );
+        if (isEndedOarSessionStatus(stopped.status)) {
+          endMergeOfStoppedSession(dispatchDeps, row.id);
+        }
+        const linkedTodoRow = deps.db
+          .select({ phase: todo.phase })
+          .from(todo)
+          .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, row.id)))
+          .get();
         const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
+        const summary =
+          isEndedOarSessionStatus(stopped.status) && linkedTodoRow?.phase === 'waiting_merge'
+            ? 'The worker already finished and the task has unmerged commits waiting for confirmation; call archive_todos to close it without merging, or ship_task to merge it.'
+            : describeStopOutcome({
+                status: stopped.status,
+                delivered: stopped.delivered,
+              });
         return {
           ok: true,
           sessionId: row.id,
           ...(linkedTask ?? {}),
           delivered: stopped.delivered,
           status: stopped.status,
-          summary: describeStopOutcome({
-            status: stopped.status,
-            delivered: stopped.delivered,
-          }),
+          summary,
         };
       },
     },
@@ -2329,11 +2392,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'memory_search',
       description:
-        'Search team or project Markdown memory. With action "read", pass a path to get that file\'s content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
+        'Search, list, inspect versions of, or page-read team/project Markdown memory. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['search', 'read'] },
+          action: { type: 'string', enum: ['search', 'read', 'list', 'versions'] },
           query: { type: 'string' },
           path: { type: 'string' },
           cursor: { type: 'string' },
@@ -2344,7 +2407,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const action = str(args, 'action') === 'read' ? 'read' : 'search';
+        const rawAction = str(args, 'action');
+        const action: MemorySearchInput['action'] =
+          rawAction === 'read' || rawAction === 'list' || rawAction === 'versions'
+            ? rawAction
+            : 'search';
         const query = typeof args.query === 'string' ? args.query : undefined;
         const path = str(args, 'path');
         const cursor = str(args, 'cursor');
@@ -2364,14 +2431,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'memory_write',
       description:
-        'Atomically write, update, or delete team/project Markdown memory. Before updating an existing file, read it with memory_search action "read" and pass that response\'s version as baseVersion; write content from the same response, never from an older copy. A stale base is refused; read the file again and redo the change.',
+        'Atomically append, patch, create, update, or delete team/project Markdown memory. Prefer action "append" (with content) to add a new rule to MEMORY.md or a topic file without reading or rewriting the whole file, and action "patch" (with oldText, newText, and baseVersion from memory_search) for targeted edits; reserve update/write for full-file rewrites. A stale baseVersion or dropped protected line is refused.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['create', 'update', 'delete', 'write'] },
+          action: {
+            type: 'string',
+            enum: ['append', 'patch', 'create', 'update', 'delete', 'write'],
+          },
           path: { type: 'string' },
           title: { type: 'string' },
           content: { type: 'string' },
+          oldText: { type: 'string' },
+          newText: { type: 'string' },
           projectId: { type: 'string' },
           baseVersion: { type: 'string' },
         },
@@ -2384,6 +2456,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const path = str(args, 'path');
         const title = str(args, 'title');
         const content = typeof args.content === 'string' ? args.content : undefined;
+        const oldText = typeof args.oldText === 'string' ? args.oldText : undefined;
+        const newText = typeof args.newText === 'string' ? args.newText : undefined;
         const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
         const baseVersion = str(args, 'baseVersion');
         return memoryWrite({
@@ -2393,6 +2467,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(path !== undefined ? { path } : {}),
           ...(title !== undefined ? { title } : {}),
           ...(content !== undefined ? { content } : {}),
+          ...(oldText !== undefined ? { oldText } : {}),
+          ...(newText !== undefined ? { newText } : {}),
           ...(baseVersion !== undefined ? { baseVersion } : {}),
         });
       },

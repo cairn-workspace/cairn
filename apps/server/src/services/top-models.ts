@@ -1,5 +1,6 @@
 import {
   AGENT_FAVORITE_LIST_CORRUPT,
+  accountVendorOfHarnessRuntime,
   devinSweVariant,
   devinWireModelAtEffort,
   type TopModel,
@@ -11,11 +12,14 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { machine, provider, teamTopModels } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { machineRowDisplayName } from './machine-display.js';
 import { getModelLiveness } from './model-liveness.js';
-import { getModelSources } from './providers.js';
+import { getModelSources, listActiveTeamMachines } from './providers.js';
 import { providerRefusal } from './routing-rules.js';
+import { runnerHasUsableVendorAccount } from './runner-account-eligibility.js';
 
 type FavoriteStore = Pick<Db, 'select' | 'insert'>;
 
@@ -232,6 +236,9 @@ export function listLiveModelCatalog(
   const filterMachineId = resolveMachineFilterId(db, teamId, opts.machineId);
   const runnableOnly = opts.runnableOnly ?? false;
   const envelope = getModelSources({ db }, teamId);
+  const machinesById = new Map(listActiveTeamMachines(db, teamId).map((row) => [row.id, row]));
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled({ db }, teamId);
+  const now = nowMs();
   const seenRefs = new Set<string>();
   const flatModels: string[] = [];
   const sources: LiveModelCatalogSource[] = [];
@@ -255,19 +262,53 @@ export function listLiveModelCatalog(
     ) {
       continue;
     }
-    if (runnableOnly && !src.runnable) continue;
+    const machineRow = src.machineId !== undefined ? machinesById.get(src.machineId) : undefined;
+    const isMachineDispatchable =
+      machineRow === undefined || (machineRow.online && machineRow.acceptsAutoDispatch);
+    if (runnableOnly && (!src.runnable || !isMachineDispatchable)) continue;
 
-    const models: Array<{ ref: string; id: string; name: string }> = [];
+    const vendor = accountVendorOfHarnessRuntime(src.runtime);
+    const isModelQuotaUsable = (wireId: string): boolean =>
+      vendor === null ||
+      machineRow === undefined ||
+      runnerHasUsableVendorAccount(machineRow.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        model: wireId,
+        now,
+      }) !== false;
+
+    const allModels: Array<{ ref: string; id: string; name: string }> = [];
+    const usableModels: Array<{ ref: string; id: string; name: string }> = [];
     const reportedIds = srcRuntime === 'devin' ? reportedDevinIds(db, src.machineId) : [];
     for (const m of src.models) {
       if (!m.id) continue;
       const wireId = srcRuntime === 'devin' ? launchableDevinWireId(m.id, reportedIds) : m.id;
       if (wireId === null) continue;
       const ref = `${srcProvider}/${wireId}`;
-      models.push({ ref, id: wireId, name: m.name || wireId });
-      if (!seenRefs.has(ref)) {
-        seenRefs.add(ref);
-        flatModels.push(ref);
+      const entry = { ref, id: wireId, name: m.name || wireId };
+      allModels.push(entry);
+      if (isModelQuotaUsable(wireId)) {
+        usableModels.push(entry);
+      }
+    }
+    const models =
+      runnableOnly ||
+      (usableModels.length > 0 &&
+        vendor !== null &&
+        machineRow?.capabilities?.accounts?.[vendor] !== undefined)
+        ? usableModels
+        : allModels;
+    const sourceRunnable =
+      src.runnable === true &&
+      isMachineDispatchable &&
+      (allModels.length === 0 ? isModelQuotaUsable('') : usableModels.length > 0);
+    if (runnableOnly && (!sourceRunnable || (allModels.length > 0 && models.length === 0))) {
+      continue;
+    }
+    for (const m of models) {
+      if (!seenRefs.has(m.ref)) {
+        seenRefs.add(m.ref);
+        flatModels.push(m.ref);
       }
     }
     sources.push({
@@ -276,7 +317,7 @@ export function listLiveModelCatalog(
       ...(src.providerLabel !== undefined ? { providerLabel: src.providerLabel } : {}),
       ...(src.machineId !== undefined ? { machineId: src.machineId } : {}),
       ...(src.hostname !== undefined ? { hostname: src.hostname } : {}),
-      runnable: src.runnable === true,
+      runnable: sourceRunnable,
       models,
     });
   }

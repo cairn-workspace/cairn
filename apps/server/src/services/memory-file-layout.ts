@@ -725,7 +725,7 @@ function normalizedMemoryLine(line: string): string {
   return line.replace(/\s+/g, ' ').trim();
 }
 
-function memoryLineHash(line: string): string {
+export function memoryLineHash(line: string): string {
   return sha256Text(normalizedMemoryLine(line)).slice(0, 8);
 }
 
