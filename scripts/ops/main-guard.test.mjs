@@ -5,6 +5,7 @@ import {
   descendantRuns,
   failedJobNames,
   guardDecision,
+  isFullE2ePass,
   ownerNote,
   passedJobNames,
   pickBaseline,
@@ -15,6 +16,8 @@ const commit = (sha, lane) => ({
   subject: `fix: change ${sha}`,
   body: `fix: change ${sha}\n\nLane: ${lane}\n`,
 });
+
+const fullE2eJobs = Array.from({ length: 8 }, (_, idx) => `browser-tests (e2e, ${idx + 1}, 8)`);
 
 test('a first red attempt on main is rerun before anything is reverted', () => {
   assert.deepEqual(
@@ -87,7 +90,7 @@ test('a later run that never executed the failed job leaves the breakage open', 
     failed: ['browser-tests (perf)'],
     baselineFailed: [],
     suspects: [commit('a', 'm-1/lane')],
-    passedLater: passedJobNames(laterRun),
+    passedLaterRuns: [passedJobNames(laterRun)],
   });
   assert.equal(decision.action, 'fix-forward');
   assert.deepEqual(decision.jobs, ['browser-tests (perf)']);
@@ -112,7 +115,7 @@ test('a later run that executed the failed job and passed clears it', () => {
       failed: ['browser-tests (perf)'],
       baselineFailed: [],
       suspects: [commit('a', 'm-1/lane')],
-      passedLater: passedJobNames(laterRun),
+      passedLaterRuns: [passedJobNames(laterRun)],
     }),
     { action: 'fixed' },
   );
@@ -126,9 +129,52 @@ test('only the jobs no later run passed stay open for fix-forward', () => {
       failed: ['browser-tests (perf)', 'browser-tests (e2e, 3, 4)'],
       baselineFailed: [],
       suspects,
-      passedLater: ['browser-tests (perf)'],
+      passedLaterRuns: [['browser-tests (perf)']],
     }),
     { action: 'fix-forward', jobs: ['browser-tests (e2e, 3, 4)'], suspects },
+  );
+});
+
+test('a matching affected e2e shard name does not clear an e2e failure', () => {
+  const suspects = [commit('a', 'm-1/lane')];
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['browser-tests (e2e, 1, 1)'],
+      baselineFailed: [],
+      suspects,
+      passedLaterRuns: [['browser-tests (e2e, 1, 1)', 'check']],
+    }),
+    { action: 'fix-forward', jobs: ['browser-tests (e2e, 1, 1)'], suspects },
+  );
+});
+
+test('a full eight-shard e2e pass in one later run clears any broken e2e shard', () => {
+  assert.equal(isFullE2ePass(fullE2eJobs), true);
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['browser-tests (e2e, 2, 2)'],
+      baselineFailed: [],
+      suspects: [commit('a', 'm-1/lane')],
+      passedLaterRuns: [fullE2eJobs],
+    }),
+    { action: 'fixed' },
+  );
+});
+
+test('partial or split full-e2e shards across runs do not clear an e2e failure', () => {
+  const suspects = [commit('a', 'm-1/lane')];
+  assert.equal(isFullE2ePass(fullE2eJobs.slice(0, 7)), false);
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['browser-tests (e2e, 2, 2)'],
+      baselineFailed: [],
+      suspects,
+      passedLaterRuns: [fullE2eJobs.slice(0, 7), ['browser-tests (e2e, 8, 8)']],
+    }),
+    { action: 'fix-forward', jobs: ['browser-tests (e2e, 2, 2)'], suspects },
   );
 });
 

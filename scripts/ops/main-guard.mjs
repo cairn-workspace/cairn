@@ -5,6 +5,8 @@ import { realpathSync } from 'node:fs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
+export const FULL_E2E_SHARDS = 8;
+const E2E_SHARD_RE = /^browser-tests \(e2e, (\d+), (\d+)\)$/;
 const RED_JOB = new Set(['failure', 'timed_out']);
 export function failedJobNames(jobs) {
   return [
@@ -40,11 +42,27 @@ export function passedJobNames(jobs) {
   return [...new Set(jobs.filter((job) => job.conclusion === 'success').map((job) => job.name))];
 }
 
-export function guardDecision({ attempt, failed, baselineFailed, suspects, passedLater = [] }) {
+export function isFullE2ePass(jobNames) {
+  const passed = new Set();
+  for (const name of jobNames) {
+    const match = E2E_SHARD_RE.exec(name);
+    if (!match) continue;
+    const shard = Number(match[1]);
+    const total = Number(match[2]);
+    if (total === FULL_E2E_SHARDS && shard >= 1 && shard <= FULL_E2E_SHARDS) passed.add(shard);
+  }
+  return passed.size === FULL_E2E_SHARDS;
+}
+
+function isJobCleared(name, passedLaterRuns) {
+  if (E2E_SHARD_RE.test(name)) return passedLaterRuns.some((runJobs) => isFullE2ePass(runJobs));
+  return passedLaterRuns.some((runJobs) => runJobs.includes(name));
+}
+
+export function guardDecision({ attempt, failed, baselineFailed, suspects, passedLaterRuns = [] }) {
   if (failed.length === 0) return { action: 'none' };
   if (attempt < 2) return { action: 'rerun' };
-  const cleared = new Set(passedLater);
-  const open = failed.filter((name) => !cleared.has(name));
+  const open = failed.filter((name) => !isJobCleared(name, passedLaterRuns));
   if (open.length === 0) return { action: 'fixed' };
   const known = new Set(baselineFailed);
   const jobs = open.filter((name) => !known.has(name));
@@ -140,12 +158,11 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
       const [sha, authorName, authorEmail, body] = entry.split('\x1f');
       return { sha, subject: body.split('\n')[0], body, authorName, authorEmail };
     });
-  const passedLater = new Set();
+  const passedLaterRuns = [];
   if (attempt >= 2) {
     for (const run of descendantRuns(mainRuns, { redSha, isAncestor })) {
-      for (const name of passedJobNames(jobsOf(repo, run.id, run.run_attempt ?? 1)))
-        passedLater.add(name);
-      if (failed.every((name) => passedLater.has(name))) break;
+      passedLaterRuns.push(passedJobNames(jobsOf(repo, run.id, run.run_attempt ?? 1)));
+      if (failed.every((name) => isJobCleared(name, passedLaterRuns))) break;
     }
   }
   const decision = guardDecision({
@@ -153,7 +170,7 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     failed,
     baselineFailed,
     suspects,
-    passedLater: [...passedLater],
+    passedLaterRuns,
   });
   console.log(`[main-guard] ${redSha.slice(0, 9)} attempt ${attempt}: ${decision.action}`);
 
@@ -175,7 +192,9 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     let pulls = [];
     try {
       pulls = ghJson([`repos/${repo}/commits/${commit.sha}/pulls`]);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.log(`::warning::could not look up PRs for ${commit.sha.slice(0, 9)}: ${msg}`);
       pulls = [];
     }
     commit.owner = deriveOwner({ ...commit, pulls });

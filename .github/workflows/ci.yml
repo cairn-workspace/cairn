@@ -6,6 +6,7 @@ on:
   push:
     branches: [main, 'preflight/**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -39,6 +40,7 @@ jobs:
         id: classify
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           base_ref=""
@@ -80,7 +82,9 @@ jobs:
               e2e_tier=affected
             fi
           fi
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$has_code" = "true" ]; then
+          if [ "${IS_DRAFT:-false}" = "true" ]; then
+            e2e_tier=none
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ "$has_code" = "true" ]; then
             e2e_tier=full
           fi
 
@@ -389,9 +393,16 @@ jobs:
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
           E2E_TIER: ${{ needs.changes.outputs.e2e-tier }}
           EVENT_NAME: ${{ github.event_name }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           [ "$CHANGES_RESULT" = success ]
-          case "$EVENT_NAME/$HAS_CODE/$E2E_TIER" in pull_request/true/full | pull_request/false/* | push/*/*) ;; *) exit 1 ;; esac
+          case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
+            pull_request/true/false/full | pull_request/false/*/* | push/*/*/*) ;;
+            *)
+              echo "::error::code pull requests must be non-draft and pass full eight-shard e2e (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
+              exit 1
+              ;;
+          esac
           [ "$VERIFY_CORE_RESULT" = success ]
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac

@@ -74,7 +74,10 @@ test('safety invariant: main-guard reruns once, then names the owner for fix-for
   assert.match(script, /rerun-failed-jobs/);
   assert.match(script, /fix-forward/);
   assert.doesNotMatch(script, /buildRevert/);
-  assert.match(script, /passedLater/);
+  assert.match(guard, /pull-requests:\s*read/);
+  assert.match(script, /passedLaterRuns/);
+  assert.match(script, /isFullE2ePass/);
+  assert.match(script, /::warning::could not look up PRs/);
   assert.doesNotMatch(script, /fixedSince/);
   assert.match(script, /NO OWNER COULD BE DERIVED/);
   assert.doesNotMatch(guard, /push-queue/);
@@ -155,20 +158,18 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
-test('merge invariant: every code pull request runs the full eight-shard web e2e, drafts included, and check refuses anything less', () => {
+test('merge invariant: code pull requests run full eight-shard web e2e after ready_for_review, and check refuses drafts or partial e2e', () => {
   const ci = read('.github/workflows/ci.yml');
-  assert.doesNotMatch(ci, /IS_DRAFT|pull_request\.draft/, 'a draft pull request must not skip e2e');
   assert.match(
     ci,
-    /if \[ "\$EVENT_NAME" = "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
-    'pull_request events with code changes always classify as the full e2e tier',
+    /pull_request:\n\s+types:\s*\[opened, synchronize, reopened, ready_for_review\]/,
+  );
+  assert.match(
+    ci,
+    /elif \[ "\$EVENT_NAME" = "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
   );
   const checkBlock = ci.split('\n  check:')[1] ?? '';
-  assert.match(
-    checkBlock,
-    /case "\$EVENT_NAME\/\$HAS_CODE\/\$E2E_TIER" in pull_request\/true\/full \| pull_request\/false\/\* \| push\/\*\/\*\) ;; \*\) exit 1 ;; esac/,
-    'check fails a code pull request whose e2e tier is not full',
-  );
+  assert.match(checkBlock, /pull_request\/true\/false\/full/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {

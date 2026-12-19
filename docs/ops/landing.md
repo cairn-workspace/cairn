@@ -26,7 +26,7 @@ A preflight verdict belongs to the base it ran on, as in GitHub merge queue and 
 
 ## Pull requests
 
-Pull requests (the `qa-fix/*` pipeline opens them and merges with the owner's token) merge under the same `green-main` ruleset: only `check` is required. `ci` therefore classifies every `pull_request` event that touches code as the full e2e tier (eight `browser-tests` shards), drafts included, and `check` fails a code pull request whose tier is not full. A pull request that was green as a draft stays green on the same SHA only if e2e already ran.
+Pull requests (`qa-fix/*`) merge under `green-main` with `strict_required_status_checks_policy: true` (PRs must be up-to-date with `main` before merging) and `check` required. `ci` triggers on `opened`, `synchronize`, `reopened`, and `ready_for_review`: draft PRs skip the 8-shard web e2e to conserve runner capacity, and `check` fails any code pull request that is still a draft or did not pass the full eight-shard web e2e (`e2e-tier=full`).
 
 ## Reuse after a clean rebase
 
@@ -34,7 +34,7 @@ When a lane is rebased but every commit keeps the same patch-id, subject and aut
 
 ## Main guard
 
-`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run, already fixed (a later main run on a descendant SHA ran the same failed job by name and it passed; a green run that never ran that job clears nothing), or consists only of prior guard reverts, it stops. Otherwise it attempts one revert commit for the newly failing range, preflights it and lands it through `push-queue`. Conflicting reverts are reported on the implicated commits rather than forced.
+`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run or already fixed (a later main run on a descendant SHA passed the same failed job — or, for any broken `browser-tests (e2e, ...)` shard, passed all eight `browser-tests (e2e, 1..8, 8)` shards in one run; a green run that never ran that job clears nothing), it stops. Otherwise it posts fix-forward comments on the suspect commits and stops short of reverting.
 
 Every fix-forward comment names an owner derived from the breaking commit: Lane/Amp trailer, else the PR head branch and author (`commits/<sha>/pulls`), else the commit author. When none exists the comment and the job log say `NO OWNER COULD BE DERIVED` and the job annotates an error.
 
