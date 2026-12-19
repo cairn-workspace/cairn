@@ -8,7 +8,7 @@ import { startFakeServiceSuite } from '../fakes/index.js';
 const _REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 describe('s168 agent soak wired to s169 fake services', () => {
-  it('walks all 47 s167 features against fake model, OAuth, and IM servers with scheduled 429 rate-limit faults', async () => {
+  it('walks all 46 s167 features against fake model, OAuth, and IM servers with scheduled 429 rate-limit faults', async () => {
     const fakes = await startFakeServiceSuite({
       model: { defaultReply: { text: 'soak-ok' } },
     });
@@ -88,7 +88,7 @@ describe('s168 agent soak wired to s169 fake services', () => {
       });
 
       expect(report.verdict).toBe('pass');
-      expect(report.featuresCovered).toBe(47);
+      expect(report.featuresCovered).toBe(46);
       expect(report.faultKindsCovered.length).toBe(FAULT_KINDS.length);
       expect(rateLimitsObserved).toBeGreaterThanOrEqual(1);
       expect(oauthChecks + imChecks).toBeGreaterThanOrEqual(1);

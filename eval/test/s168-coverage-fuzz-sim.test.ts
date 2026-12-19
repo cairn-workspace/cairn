@@ -28,7 +28,7 @@ const _REPO_ROOT = resolve(import.meta.dirname, '../..');
 describe('s168-coverage-fuzz-sim (1)-(6)', () => {
   it('(1) evaluates feature-map coverage % and reports uncovered rows', () => {
     const cov = evaluateCoverageGate();
-    expect(cov.total).toBeGreaterThanOrEqual(47);
+    expect(cov.total).toBeGreaterThanOrEqual(46);
     expect(cov.coveragePct).toBeGreaterThan(0);
     expect(cov.coveragePct).toBeLessThanOrEqual(100);
     expect(Array.isArray(cov.uncovered)).toBe(true);

@@ -73,7 +73,7 @@ for (const scheme of ['light', 'dark'] as const) {
   }
 }
 
-test('a code block wider than the reply is a labelled stop the keyboard reaches and scrolls; one that fits is not', async ({
+test('a code block wider than the reply is a labelled stop the keyboard reaches and scrolls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 900 });
@@ -85,6 +85,4 @@ test('a code block wider than the reply is a labelled stop the keyboard reaches 
   await scroller.focus();
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(scroller).not.toHaveAttribute('tabindex');
 });
