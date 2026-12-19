@@ -276,12 +276,20 @@ export async function moveMachineVendorSessions(
       const activeAccount = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor]
         ?.activeAccountId;
       if (typeof activeAccount === 'string' && activeAccount !== '') {
-        await switchOarSessionAccount(ctx, {
-          teamId: input.teamId,
-          sessionId: s.id,
-          accountId: activeAccount,
-        });
-        moved.push(sessionId);
+        try {
+          const switched = await switchOarSessionAccount(ctx, {
+            teamId: input.teamId,
+            sessionId: s.id,
+            accountId: activeAccount,
+          });
+          if (switched.restarted) {
+            moved.push(sessionId);
+          } else {
+            skipped.push(sessionId);
+          }
+        } catch {
+          skipped.push(sessionId);
+        }
         continue;
       }
     }
@@ -424,7 +432,12 @@ export async function switchOarSessionAccount(
       accountId: targetAccountId,
     });
     if (row.status === 'rate_limited') {
-      await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId: row.id });
+      try {
+        await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId: row.id });
+      } catch (error) {
+        dispatchDeps.store.writeSessionMetadata(row.id, priorMeta ?? {});
+        throw error;
+      }
       const resumed = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
       return {
         ok: true as const,
