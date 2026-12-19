@@ -98,7 +98,7 @@ import { SecretRequestCard } from './secret-request-card.js';
 import { SentAttachments } from './sent-attachments.js';
 import { TakeoverCard } from './takeover-card.js';
 import { type ChannelMirror, chiefStreamRowKey, type GroupedRow } from './thread-activity.js';
-import { CardFailureContext, turnErrorDetail } from './turn-failure.js';
+import { CardFailureContext, TurnRoleContext, turnErrorDetail } from './turn-failure.js';
 
 function runAttr(joinsPrev: boolean, joinsNext: boolean): BubbleRun | undefined {
   if (joinsPrev && joinsNext) return 'middle';
@@ -680,6 +680,7 @@ function useResolvedTurnMachines(ids: readonly string[] | undefined): string | u
 function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'error' }> }) {
   const { t } = useI18n();
   const cardFailure = useContext(CardFailureContext);
+  const role = useContext(TurnRoleContext);
   if (!chiefRowShows(item, cardFailure)) return null;
   return (
     <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
@@ -688,7 +689,9 @@ function ErrorStreamRow({ item }: { item: Extract<GroupedRow['item'], { kind: 'e
         testId="chief-turn-error"
         tone="danger"
         detail={
-          item.error === undefined ? { lines: [], raw: item.text } : turnErrorDetail(item.error, t)
+          item.error === undefined
+            ? { lines: [], raw: item.text }
+            : turnErrorDetail(item.error, t, role)
         }
         detailTestId="chief-turn-error-raw"
       />

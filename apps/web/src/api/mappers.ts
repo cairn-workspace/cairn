@@ -480,7 +480,14 @@ export interface TurnErrorCopy {
   actions: TurnFailureAction[];
 }
 
-export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorCopy {
+export type TurnRole = 'coordinator' | 'worker';
+
+export function turnErrorCopy(
+  error: TurnErrorFacts,
+  onMac: boolean,
+  role: TurnRole = 'coordinator',
+): TurnErrorCopy {
+  const isWorker = role === 'worker';
   const kind = turnErrorKind(error.message, error.failureCode);
   const named = error.provider !== undefined;
   const vars: Record<string, string> = {
@@ -507,10 +514,16 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
       return copy(
         '模型响应超时',
         (error.elapsedMs ?? 0) < 60_000
-          ? '模型没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。'
+          ? isWorker
+            ? '模型没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。'
+            : '模型没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。'
           : named && error.model !== undefined
-            ? '{model}（{provider}）{minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。'
-            : '模型 {minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。',
+            ? isWorker
+              ? '{model}（{provider}）{minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。'
+              : '{model}（{provider}）{minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。'
+            : isWorker
+              ? '模型 {minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为这个任务更换模型。'
+              : '模型 {minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。',
         ['retry', 'swap'],
       );
     case 'connect':
@@ -534,19 +547,25 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
     case 'quota':
       return copy(
         named ? '{provider} 的额度用完了' : '模型额度用完了',
-        '这个账号的额度已用完。请充值或等待额度恢复后重试，或为 Coordinator 更换模型。',
+        isWorker
+          ? '这个账号的额度已用完。请充值或等待额度恢复后重试，或为这个任务更换模型。'
+          : '这个账号的额度已用完。请充值或等待额度恢复后重试，或为 Coordinator 更换模型。',
         ['swap', 'retry'],
       );
     case 'busy':
       return copy(
         named ? '{provider} 当前繁忙' : '服务商当前繁忙',
-        '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。',
+        isWorker
+          ? '这与你的设置无关。稍后重试，或为这个任务更换模型。'
+          : '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。',
         ['retry', 'swap'],
       );
     case 'model':
       return copy(
         error.model !== undefined ? '{model} 不可用' : '这个模型不可用',
-        '服务商已下线这个模型，或这个账号无法使用它。请为 Coordinator 更换一个可用的模型。',
+        isWorker
+          ? '服务商已下线这个模型，或这个账号无法使用它。请为这个任务更换一个可用的模型。'
+          : '服务商已下线这个模型，或这个账号无法使用它。请为 Coordinator 更换一个可用的模型。',
         ['swap'],
       );
     case 'context':
@@ -558,19 +577,25 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
     case 'provider':
       return copy(
         named ? '{provider} 这次出错了' : '服务商返回了错误',
-        '服务商返回了错误，本轮未完成。请稍后重试；频繁出现时，请为 Coordinator 更换模型。',
+        isWorker
+          ? '服务商返回了错误，本轮未完成。请稍后重试；频繁出现时，请为这个任务更换模型。'
+          : '服务商返回了错误，本轮未完成。请稍后重试；频繁出现时，请为 Coordinator 更换模型。',
         ['retry', 'swap'],
       );
     case 'no-model':
       return copy(
-        'Coordinator 暂无可用的模型',
-        'Coordinator 的模型没有选，或者它的服务商已经删掉了。选一个模型后再重试。',
+        isWorker ? '当前任务暂无可用的模型' : 'Coordinator 暂无可用的模型',
+        isWorker
+          ? '这个任务的模型没有选，或者对应的服务商已经删掉了。选一个模型后再重试。'
+          : 'Coordinator 的模型没有选，或者它的服务商已经删掉了。选一个模型后再重试。',
         ['pick', 'retry'],
       );
     case 'runtime-no-model':
       return copy(
         '运行环境没有可用模型',
-        '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为 Coordinator 换一个模型后重试。',
+        isWorker
+          ? '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为这个任务换一个模型后重试。'
+          : '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为 Coordinator 换一个模型后重试。',
         ['swap', 'retry'],
       );
     case 'mcp-startup':
@@ -595,7 +620,9 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
     case 'turn-limit':
       return copy(
         '这一轮的步数用完了',
-        'Coordinator 连续执行了很多步仍未完成，已暂停。点击「继续」让它继续执行。',
+        isWorker
+          ? '这个任务连续执行了很多步仍未完成，已暂停。点击「继续」让它继续执行。'
+          : 'Coordinator 连续执行了很多步仍未完成，已暂停。点击「继续」让它继续执行。',
         ['continue'],
       );
     case 'disk':

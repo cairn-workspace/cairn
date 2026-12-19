@@ -700,6 +700,7 @@ export function WorkerConversationView({
     <ChiefScrollProvider>
       <ChiefConversation
         disclosure="steps"
+        turnRole="worker"
         stepStreamStatus={badge}
         streamKey={`worker:${sessionId}`}
         chief={chief}
