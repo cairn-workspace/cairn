@@ -3247,6 +3247,7 @@ export const EN: Record<string, string> = {
   '未能切换到 {next}': 'Could not switch to {next}',
   '未能切换到 {next}，仍用 {prev}': 'Could not switch to {next}; still using {prev}',
   '未能取消登录，请重试。': 'Sign-in was not cancelled. Try again.',
+  '未能取消授权，请重试。': 'Authorization was not cancelled. Try again.',
   未能登录: 'Sign-in failed',
   '未能移除账号，请重试。': 'The account was not removed. Try again.',
   '某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。':

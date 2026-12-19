@@ -81,6 +81,7 @@ import {
   zodQuery,
 } from './routes-helpers.js';
 import {
+  cancelAccountSyncAuthorization,
   listAccountSyncs,
   patchAccountSync,
   retryAccountSync,
@@ -933,6 +934,11 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(submitAccountSyncCodeBodySchema, await jsonBody(c), 'body');
       return c.json(submitAccountSyncCode(ctx, teamId, c.req.param('syncId'), body.code));
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/cancel', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(cancelAccountSyncAuthorization(ctx, teamId, c.req.param('syncId')));
     })
 
     .post('/api/teams/:id/machines/:mid/clean-broken-symlinks', (c) => {

@@ -804,6 +804,28 @@ export function useAccountCalls() {
       }
       return Promise.resolve({ ok: true as const });
     },
+    cancelSyncAuthorization: (syncId: string) => {
+      if (live)
+        return api
+          .post<{ ok: true }>(`${syncsPath(team)}/${encodeURIComponent(syncId)}/cancel`)
+          .then(async (result) => {
+            await client.invalidateQueries({ queryKey: accountSyncsKey(team) });
+            return result;
+          });
+      const sync = fixtureState.syncs[syncId];
+      if (sync?.authorize !== undefined) {
+        const { authorize: _authorize, ...rest } = sync;
+        setFixtureSync({
+          ...rest,
+          targets: rest.targets.map((target) =>
+            target.state === 'copying'
+              ? { hostId: target.hostId, state: 'failed', failure: 'needs-authorize' }
+              : target,
+          ),
+        });
+      }
+      return Promise.resolve({ ok: true as const });
+    },
     retrySync: (
       syncId: string,
       hostIds: readonly string[],

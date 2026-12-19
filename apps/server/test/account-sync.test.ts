@@ -406,6 +406,46 @@ describe('account sync to other runners', () => {
     ).toHaveLength(1);
   });
 
+  test('cancelling the Claude authorization stops it on the source and the runners ask for it again', async () => {
+    const s = boot();
+    const source = runner(s, 'src', caps('claude', [signedIn('cl_a', 'me@example.com')]));
+    const target = runner(s, 'tgt', caps('claude', []));
+    await startSync(s, {
+      vendor: 'claude',
+      sourceMachineId: source.id,
+      accountId: 'cl_a',
+      targetMachineIds: [target.id],
+      auto: true,
+    });
+    await settle();
+    const start = source.events.find((ev) => ev.type === 'machine.account.sync.authorize.start');
+    const authorizeId =
+      start?.type === 'machine.account.sync.authorize.start' ? start.authorizeId : '';
+    await source.post({
+      kind: 'authorize-url',
+      authorizeId,
+      url: 'https://claude.ai/oauth/authorize?code=true&state=abc',
+    });
+
+    const syncId = (await syncs(s))[0]?.id;
+    const cancel = await s.app.request(`/api/teams/${s.team.id}/account-syncs/${syncId}/cancel`, {
+      method: 'POST',
+      headers: owner,
+    });
+    expect(cancel.status).toBe(200);
+    expect(source.events.at(-1)).toEqual({
+      type: 'machine.account.sync.authorize.cancel',
+      authorizeId,
+    });
+    const [after] = await syncs(s);
+    expect(after?.authorize).toBeUndefined();
+    expect(after?.targets).toEqual([
+      { hostId: target.id, state: 'failed', failure: 'needs-authorize' },
+    ]);
+    expect((await source.post({ kind: 'authorized', authorizeId })).status).toBe(404);
+    expect(prepares(target)).toBe(0);
+  });
+
   test('a Claude runner that joins before anyone authorized needs authorization', async () => {
     const s = boot();
     const source = runner(s, 'src', caps('claude', [signedIn('cl_a', 'me@example.com')]));

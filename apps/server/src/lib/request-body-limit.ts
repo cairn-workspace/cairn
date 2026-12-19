@@ -29,6 +29,7 @@ function budgetOf(c: Context): number {
     case '/api/teams/:id/account-syncs/:syncId':
     case '/api/teams/:id/account-syncs/:syncId/retry':
     case '/api/teams/:id/account-syncs/:syncId/code':
+    case '/api/teams/:id/account-syncs/:syncId/cancel':
     case '/api/machine/accounts/login/event':
     case '/api/teams/:id/machines/:mid/accounts/:vendor/login':
     case '/api/teams/:id/machines/:mid/accounts/logins/:loginId/code':

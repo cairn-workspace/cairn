@@ -446,8 +446,22 @@ export function AccountSyncDialog({
   const vendorName = VENDOR_MARKS[vendor].name;
   const mode = ACCOUNT_COPY_MODE[vendor];
   const subtitle = subtitleOf(mode, vendorName, sourceName, t);
+  const authorizing = sync?.authorize !== undefined ? sync : null;
+  const cancelAuthorize = () => {
+    if (authorizing !== null)
+      calls
+        .cancelSyncAuthorization(authorizing.id)
+        .catch((error: unknown) => toastError(t('未能取消授权，请重试。'), error));
+    close();
+  };
   const shell = (title: string, step: string, footer: ReactNode, body: ReactNode) => (
-    <DialogShell title={title} subtitle={subtitle} size="m" onClose={close} footer={footer}>
+    <DialogShell
+      title={title}
+      subtitle={subtitle}
+      size="m"
+      onClose={authorizing === null ? close : cancelAuthorize}
+      footer={footer}
+    >
       <div
         data-testid="account-sync"
         data-mode={mode}
@@ -531,6 +545,16 @@ export function AccountSyncDialog({
 
   if (sync.authorize !== undefined) {
     const url = sync.authorize.url;
+    const cancelButton = (
+      <Button
+        variant="secondary"
+        className={DIALOG_BUTTON}
+        data-testid="account-sync-cancel"
+        onClick={cancelAuthorize}
+      >
+        {t('取消授权')}
+      </Button>
+    );
     const submit = () => {
       if (code.trim() === '' || url === undefined) return;
       setSubmittedFor(url);
@@ -543,7 +567,7 @@ export function AccountSyncDialog({
       return shell(
         t('授权 {vendor}', { vendor: vendorName }),
         'authorize-wait',
-        closeButton(t('取消')),
+        cancelButton,
         <Waiting
           text={
             url === undefined
@@ -556,7 +580,7 @@ export function AccountSyncDialog({
       t('授权 {vendor}', { vendor: vendorName }),
       'authorize',
       <>
-        {closeButton(t('取消'))}
+        {cancelButton}
         <Button
           variant="primary"
           className={DIALOG_BUTTON}

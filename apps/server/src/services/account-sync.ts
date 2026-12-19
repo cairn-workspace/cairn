@@ -537,6 +537,21 @@ export function submitAccountSyncCode(
   return { ok: true };
 }
 
+export function cancelAccountSyncAuthorization(
+  deps: AccountSyncDeps,
+  teamId: string,
+  syncId: string,
+): { ok: true } {
+  const row = requireTeamSync(deps.db, teamId, syncId);
+  const book = bookOf(deps);
+  const authorization = authorizationOf(book, syncId);
+  if (authorization !== undefined) {
+    endAuthorization(deps, book, authorization, 'needs-authorize');
+    publish(deps, row.teamId);
+  }
+  return { ok: true };
+}
+
 export function noteAccountRemovedFromRunner(
   deps: AccountSyncDeps,
   teamId: string,
