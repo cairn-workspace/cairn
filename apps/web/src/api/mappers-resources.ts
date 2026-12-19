@@ -1,5 +1,4 @@
 import {
-  type MachineRecord,
   type McpServerRecord,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
@@ -8,6 +7,7 @@ import {
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
+import { DOUBAO_PROVIDER } from '../components/model-select-core.js';
 import type {
   ScheduleRecord as DisplaySchedule,
   MachineRow,
@@ -147,7 +147,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
     }
   }
   const options: ModelOption[] = [];
-  const seen = new Set<string>();
+  const positions = new Map<string, number>();
   for (const source of sources) {
     const provider = source.provider ?? source.runtime;
     const providerLabel =
@@ -160,10 +160,16 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
     for (const m of source.models) {
       if (m.id === '') continue;
       const key = keyOf(source, m.id);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const position = positions.get(key) ?? options.length;
+      const prior = options[position];
+      if (
+        prior &&
+        (provider !== DOUBAO_PROVIDER || prior.thinkingLevels?.length || !m.thinkingLevels?.length)
+      )
+        continue;
+      positions.set(key, position);
       const lv = livenessByKey.get(key);
-      options.push({
+      options[position] = {
         runtime: source.runtime,
         provider,
         providerLabel,
@@ -173,7 +179,7 @@ export function toModelOptions(all: ModelSource[]): ModelOption[] {
         ...(lv !== undefined && lv !== 'unknown' ? { liveness: lv } : {}),
         ...(m.updateRequired !== undefined ? { updateRequired: m.updateRequired } : {}),
         ...thinkingOf(m),
-      });
+      };
     }
   }
   return options;

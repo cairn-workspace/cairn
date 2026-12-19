@@ -1,6 +1,7 @@
 import {
   type AccountVendor,
   acpAgentIdFromProvider,
+  DOUBAO_ACP_AGENT_ID,
   type ModelSource,
   orderByKeys,
   type ProviderRecord,
@@ -65,6 +66,10 @@ export function acpListing(source: ModelSource): AcpListing {
   };
 }
 
+export function subscriptionKey(item: VendorListing | AcpListing) {
+  return item.kind === 'vendor' ? item.key : `account:${item.provider}`;
+}
+
 export function listedProviders({
   hosts,
   providers,
@@ -75,7 +80,7 @@ export function listedProviders({
   providers: readonly ProviderRecord[];
   order: readonly string[] | null;
   acpSources?: readonly ModelSource[];
-}): { vendors: VendorListing[]; teams: TeamListing[]; acps: AcpListing[] } {
+}) {
   const keyOf = (listing: Listing) => [listing.key];
   const acpMap = new Map<string, AcpListing>();
   for (const source of acpSources) {
@@ -83,10 +88,18 @@ export function listedProviders({
     const item = acpListing(source);
     if (!acpMap.has(item.provider)) acpMap.set(item.provider, item);
   }
+  const vendors = orderByKeys(listedVendors(hosts).map(vendorListing), keyOf, order);
+  const acps = orderByKeys([...acpMap.values()], keyOf, order);
+  const subscriptions = orderByKeys(
+    [...vendors, ...acps.filter((item) => item.agentId === DOUBAO_ACP_AGENT_ID)],
+    (item) => [subscriptionKey(item)],
+    order,
+  );
   return {
-    vendors: orderByKeys(listedVendors(hosts).map(vendorListing), keyOf, order),
+    vendors,
+    subscriptions,
     teams: orderByKeys(providers.map(teamListing), keyOf, order),
-    acps: orderByKeys([...acpMap.values()], keyOf, order),
+    acps,
   };
 }
 
@@ -123,14 +136,18 @@ export function useListedProviders(): { providers: ListedProvider[]; loading: bo
   const allSources = live
     ? (sourcesQ.data?.sources ?? [])
     : (fixture.resources?.providerSources ?? []);
-  const { vendors, teams, acps } = listedProviders({
+  const { subscriptions, teams, acps } = listedProviders({
     hosts,
     providers: live ? (providersQ.data?.providers ?? []) : (fixture.resources?.providers ?? []),
     order: live ? (providersQ.data?.order ?? null) : (fixture.resources?.providerOrder ?? null),
     acpSources: allSources.filter((s) => s.runtime === 'acp'),
   });
   return {
-    providers: [...vendors, ...teams, ...acps],
+    providers: [
+      ...subscriptions,
+      ...teams,
+      ...acps.filter((item) => item.agentId !== DOUBAO_ACP_AGENT_ID),
+    ],
     loading: live && (providersQ.isPending || query.isPending || sourcesQ.isPending),
   };
 }

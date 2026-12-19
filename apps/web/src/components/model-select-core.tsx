@@ -3,10 +3,14 @@ import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   acpAgentIdFromProvider,
+  acpProviderId,
+  DOUBAO_ACP_AGENT_ID,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceRuntime,
 } from '@cairn/shared';
 import type { ModelOption } from '../fixtures/records.js';
+
+export const DOUBAO_PROVIDER = acpProviderId(DOUBAO_ACP_AGENT_ID);
 
 export const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
   JSON.stringify([option.provider, option.modelId]);

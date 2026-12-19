@@ -1,7 +1,7 @@
 import type { TeamRoutingSettings } from '@cairn/shared';
 import { useMemo } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
-import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
+import { useModelSources, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import {
   issueRepair,
@@ -12,7 +12,6 @@ import {
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
-import { listedVendors } from '../components/accounts/account-vendors.js';
 import { SettingsSegmented } from '../components/settings-list.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -20,6 +19,7 @@ import { PageShell, useEmbeddedShellActive } from '../pages/shell.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { legacyAccountsSearch, opensLegacyAccounts } from '../settings/settings-redirect.js';
 import { MODEL_ROUTING_HREF } from './hrefs.js';
+import { listedProviders } from './listed-providers.js';
 import { ProvidersSection } from './providers-page.js';
 import { ModelRulesSection } from './routing-settings-page.js';
 import { useRuleFix } from './rule-repair.js';
@@ -57,14 +57,11 @@ function RoutingContent() {
   const routingQ = useModelRouting(teamId, live, active);
   const settingsQ = useRoutingSettings(teamId, live);
   const sourcesQ = useModelSources(teamId, live);
-  const projectsQ = useProjects(teamId, live);
 
   const providers = live
     ? (providersQ.data?.providers ?? EMPTY_LIST)
     : (fixture.resources?.providers ?? EMPTY_LIST);
   const { hosts: accountHosts } = useAccountHosts();
-  const accountVendors = listedVendors(accountHosts).length;
-  const providerCount = accountVendors + providers.length;
 
   const routing: ModelRouting | undefined = live
     ? Array.isArray(routingQ.data?.connections)
@@ -80,25 +77,11 @@ function RoutingContent() {
   const rawSources = live
     ? (sourcesQ.data?.sources ?? EMPTY_LIST)
     : (fixture.resources?.providerSources ?? EMPTY_LIST);
+  const providerCount =
+    providers.length +
+    listedProviders({ hosts: accountHosts, providers, order: null, acpSources: rawSources })
+      .subscriptions.length;
   const options = useMemo(() => toModelOptions(rawSources), [rawSources]);
-  const projects = projectsQ.data ?? EMPTY_LIST;
-  const projectChoices = useMemo(
-    () =>
-      projects.flatMap((project) => {
-        const choice = project.modelOverrides?.coordinator;
-        return choice == null
-          ? []
-          : [
-              {
-                id: `${project.id}:coordinator`,
-                projectId: project.id,
-                name: `${project.name} · Coordinator`,
-                choice,
-              },
-            ];
-      }),
-    [projects],
-  );
   const fixer = useRuleFix();
 
   const switchTab = (next: ModelRoutingTab) => {
