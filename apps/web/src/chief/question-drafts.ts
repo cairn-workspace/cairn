@@ -1,6 +1,6 @@
 export type QuestionDraft =
-  | { kind: 'choices'; picked: string[]; other: boolean; otherText: string }
-  | { kind: 'text'; value: string };
+  | { kind: 'choices'; picked: string[]; other: boolean; otherText: string; attachments?: string[] }
+  | { kind: 'text'; value: string; attachments?: string[] };
 
 export type QuestionDraftRecord = {
   drafts: QuestionDraft[];
@@ -50,11 +50,28 @@ export function emptyQuestionDrafts(questions: readonly QuestionPrompt[]): Quest
   );
 }
 
+export function draftAttachmentsOf(draft: QuestionDraft | undefined): string[] {
+  return draft?.attachments ?? [];
+}
+
+export function withDraftAttachments(
+  draft: QuestionDraft,
+  attachments: readonly string[],
+): QuestionDraft {
+  const next = attachments.filter((token) => token.trim() !== '');
+  if (next.length === 0) {
+    const { attachments: _drop, ...rest } = draft;
+    return rest;
+  }
+  return { ...draft, attachments: next };
+}
+
 export function questionDraftComplete(
   draft: QuestionDraft | undefined,
   question: QuestionPrompt | undefined,
 ): boolean {
   if (draft === undefined || question === undefined) return false;
+  if (draftAttachmentsOf(draft).length > 0) return true;
   if (draft.kind === 'text') return draft.value.trim() !== '';
   return draft.picked.length >= 1 || (draft.other && draft.otherText.trim() !== '');
 }

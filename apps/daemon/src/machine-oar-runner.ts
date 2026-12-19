@@ -18,7 +18,6 @@ import {
   type MachineWorkspaceDisk,
   machineCapabilitiesSchema,
   normalizeManagedUpdateRuntime,
-  OAR_HARNESS_CATALOG,
   type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -33,6 +32,7 @@ import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-
 import {
   applyVerifiedHarnessMetadata,
   reconcileDesiredHarnesses,
+  resolveManagedHarnessBinaryPath,
   type VerifiedHarnessRecord,
 } from './backend/harness-reconcile.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
@@ -704,12 +704,7 @@ export async function connectOarMachineRunner(
     if (harnessReconcileInFlight) return;
     harnessReconcileInFlight = true;
     void reconcileDesiredHarnesses(desired, {
-      resolveBinaryPath: (runtime) => {
-        const cli = OAR_HARNESS_CATALOG[runtime]?.cliCommand;
-        if (!cli) return null;
-        const managedBin = join(options.paths.home, 'runtimes', runtime, 'current', 'bin', cli);
-        return existsSync(managedBin) ? managedBin : null;
-      },
+      resolveBinaryPath: (runtime) => resolveManagedHarnessBinaryPath(options.paths.home, runtime),
       installRuntime: async (runtime) => {
         const outcome = await installManagedRuntime(runtime);
         return { ok: outcome.ok, ...(outcome.error !== undefined ? { error: outcome.error } : {}) };

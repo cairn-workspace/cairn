@@ -1388,3 +1388,266 @@ for (const vp of [
     });
   }
 }
+
+async function paintQuestionPng(page: Page, label: string): Promise<Buffer> {
+  const b64 = await page.evaluate((tag) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 96;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) throw new Error('missing 2d context');
+    const grad = ctx.createLinearGradient(0, 0, 96, 64);
+    grad.addColorStop(0, '#3b82f6');
+    grad.addColorStop(1, '#10b981');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 96, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(tag, 10, 38);
+    const dataUrl = canvas.toDataURL('image/png');
+    return dataUrl.slice(dataUrl.indexOf(',') + 1);
+  }, label);
+  return Buffer.from(b64, 'base64');
+}
+
+function uploadStubRoute(
+  art: { png: Buffer },
+  opts: { failUpload?: () => boolean; answerFailOnce?: boolean } = {},
+) {
+  let seq = 0;
+  let answerAttempts = 0;
+  return (path: string, route: Route, json: (body: unknown, status?: number) => Promise<void>) => {
+    const method = route.request().method();
+    if (path === '/api/uploads/grant' && method === 'POST') {
+      seq += 1;
+      const body = route.request().postDataJSON() as { fileName?: string };
+      return json({
+        uploadUrl: '/api/uploads',
+        grant: `grant-q-${seq}`,
+        key: `t1/q-att-${seq}.png`,
+        attachmentId: `q-att-${seq}`,
+        fileName: body.fileName ?? 'image.png',
+      });
+    }
+    if (path === '/api/uploads/upload' && method === 'POST') {
+      if (opts.failUpload?.() === true) return json({ error: 'upload failed' }, 500);
+      return json({ id: `q-att-${seq}`, key: `t1/q-att-${seq}.png`, sizeBytes: art.png.length });
+    }
+    if (/^\/api\/attachments\/[^/]+$/.test(path) && method === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: art.png });
+    }
+    if (opts.answerFailOnce && /\/questions\/[^/]+\/answer$/.test(path) && method === 'POST') {
+      answerAttempts += 1;
+      if (answerAttempts === 1) return json({ error: 'temporary server failure' }, 500);
+    }
+    return undefined;
+  };
+}
+
+test('QuestionCard attaches image via file picker, submits image-only answer, and opens receipt image in MediaLightbox', async ({
+  page,
+}) => {
+  const answered: { path: string; body: unknown }[] = [];
+  const state = structuredClone(ONE);
+  const art = {
+    png: Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    ),
+  };
+  const uploader = uploadStubRoute(art);
+  const answer = answerRoute(state, answered);
+  await mockLive(page, state, (path, route, json) => answer(path, route, json) ?? uploader(path, route, json));
+  await page.goto('/app');
+
+  art.png = await paintQuestionPng(page, 'ASK');
+  const card = cardA(page);
+  await expect(card.getByTestId('chief-question-attach')).toBeVisible();
+  await card.getByTestId('chief-question-file-input').setInputFiles({
+    name: 'ref.png',
+    mimeType: 'image/png',
+    buffer: art.png,
+  });
+
+  const strip = card.getByTestId('chief-question-attachments');
+  await expect(strip.locator('img')).toHaveCount(1);
+  await expect(card.getByTestId('chief-question-submit')).toBeEnabled();
+  await card.getByTestId('chief-question-submit').click();
+
+  await expect.poll(() => answered.length).toBe(1);
+  expect(answered[0]?.body).toEqual({
+    answers: [{ header: A, attachments: ['![ref.png](attachment:t1/q-att-1.png)'] }],
+  });
+
+  const receipt = page.getByTestId('chief-stream').getByTestId('chief-question-receipt');
+  await expect(receipt).toHaveAttribute('data-variant', 'answer');
+  await expect(receipt).not.toContainText('已跳过');
+  await expect(receipt.getByTestId('question-receipt-attachments').locator('img')).toHaveCount(1);
+
+  await receipt.getByTestId('question-receipt-attachments').locator('button').first().click();
+  await expect(page.getByTestId('media-lightbox')).toBeVisible();
+  await expect(page.getByTestId('media-lightbox-image')).toBeVisible();
+  await page.getByTestId('media-lightbox-close').click();
+  await expect(page.getByTestId('media-lightbox')).toHaveCount(0);
+});
+
+test('QuestionCard supports paste, drag-drop highlight, rejects non-images, shows upload error tile, and excludes approval cards', async ({
+  page,
+}) => {
+  const art = {
+    png: Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    ),
+  };
+  let shouldFailUpload = false;
+  const uploader = uploadStubRoute(art, { failUpload: () => shouldFailUpload });
+  const state = {
+    threads: [THREAD],
+    messages: [
+      ...ONE.messages,
+      question(
+        'approval-email-1',
+        '审批',
+        '对外发送：mail.send\n收件人：lena@example.com\n正文：你好',
+        [{ label: '发送' }, { label: '不发' }],
+      ),
+    ],
+    todos: [],
+  };
+  await mockLive(page, state, (path, route, json) => uploader(path, route, json));
+  await page.goto('/app');
+
+  art.png = await paintQuestionPng(page, 'PASTE');
+  const card = cardA(page);
+  await card.getByTestId('chief-question-file-input').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('plain text'),
+  });
+  await expect(page.getByText('仅支持上传图片附件')).toBeVisible();
+  await expect(card.getByTestId('chief-question-attachments')).toHaveCount(0);
+
+  await card.evaluate((el, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, art.png.toString('base64'));
+  await expect(card.getByTestId('chief-question-attachments').locator('img')).toHaveCount(1);
+
+  await card.evaluate((el, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'drop.png', { type: 'image/png' }));
+    el.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, art.png.toString('base64'));
+  await expect(card).toHaveAttribute('data-drop-target', 'true');
+
+  await card.evaluate((el, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'drop.png', { type: 'image/png' }));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, art.png.toString('base64'));
+  await expect(card).not.toHaveAttribute('data-drop-target', 'true');
+  await expect(
+    card
+      .getByTestId('chief-question-attachments')
+      .locator('[data-slot="attachment-tile"][data-state="ready"] img'),
+  ).toHaveCount(2);
+
+  shouldFailUpload = true;
+  await card.getByTestId('chief-question-file-input').setInputFiles({
+    name: 'broken.png',
+    mimeType: 'image/png',
+    buffer: art.png,
+  });
+  const errTile = card
+    .getByTestId('chief-question-attachments')
+    .locator('[data-testid="attachment-pending"][data-state="error"]');
+  await expect(errTile).toHaveCount(1);
+  await errTile.locator('[data-slot="attachment-remove"]').click({ force: true });
+  await expect(errTile).toHaveCount(0);
+
+  const approvalCard = cardOf(page, 'approval-email-1');
+  await expect(approvalCard).toBeVisible();
+  await expect(approvalCard.getByTestId('chief-question-attach')).toHaveCount(0);
+  await expect(approvalCard.getByTestId('chief-question-file-input')).toHaveCount(0);
+});
+
+for (const vp of [
+  { name: '1440px', width: 1440, height: 900, theme: 'dark' as const },
+  { name: '390px', width: 390, height: 844, theme: 'light' as const },
+]) {
+  test(`multi-step question isolates step images, retains drafts on submit failure, and fits without overflow (${vp.name}, ${vp.theme})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.addInitScript((t) => localStorage.setItem('cairn-theme', t), vp.theme);
+    const answered: { path: string; body: unknown }[] = [];
+    const art = {
+      png: Buffer.from(
+        '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+        'hex',
+      ),
+    };
+    const state = {
+      threads: [THREAD],
+      messages: [
+        { id: 'u1', role: 'user', content: '确认设置页面细节', createdAt: 10 },
+        {
+          id: 'row-ask-multi-img',
+          role: 'assistant',
+          createdAt: 20,
+          content: JSON.stringify({
+            kind: 'ask_user_question',
+            requestId: 'ask-multi-img',
+            status: 'pending',
+            questions: SCHEME_A_QUESTIONS,
+            answers: null,
+          }),
+        },
+      ],
+      todos: [],
+    };
+    const uploader = uploadStubRoute(art, { answerFailOnce: true });
+    const answer = answerRoute(state, answered);
+    await mockLive(
+      page,
+      state,
+      (path, route, json) => uploader(path, route, json) ?? answer(path, route, json),
+    );
+    await page.goto('/app');
+
+    art.png = await paintQuestionPng(page, 'STEP0');
+    const card = cardOf(page, 'ask-multi-img');
+    await card.getByTestId('chief-question-file-input').setInputFiles({
+      name: 'step0.png',
+      mimeType: 'image/png',
+      buffer: art.png,
+    });
+    await expect(card.getByTestId('chief-question-attachments').locator('img')).toHaveCount(1);
+
+    await card.getByTestId('chief-question-step-1').click();
+    await expect(card.getByTestId('chief-question-attachments')).toHaveCount(0);
+    await card.getByTestId('chief-question-step-0').click();
+    await expect(card.getByTestId('chief-question-attachments').locator('img')).toHaveCount(1);
+
+    await card.getByTestId('chief-question-option-0-0').click();
+    await card.getByTestId('chief-question-option-1-0').click();
+    await card.getByTestId('chief-question-option-2-0').click();
+
+    await expect(card.getByTestId('chief-question-error')).toBeVisible();
+    await card.getByTestId('chief-question-step-0').click();
+    await expect(card.getByTestId('chief-question-attachments').locator('img')).toHaveCount(1);
+    await card.getByTestId('chief-question-step-2').click();
+    await card.getByTestId('chief-question-option-2-0').click();
+
+    await expect.poll(() => answered.length).toBe(1);
+    const receipt = page.getByTestId('chief-stream').getByTestId('chief-question-receipt');
+    await expect(receipt.getByTestId('question-receipt-attachments').locator('img')).toHaveCount(1);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+}

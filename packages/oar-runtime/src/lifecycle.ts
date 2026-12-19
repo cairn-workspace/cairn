@@ -74,6 +74,12 @@ export interface WorkerResumeResult {
   readonly replayed: readonly OarBufferedRecord[];
 }
 
+export interface OarUnackedSpool {
+  append(records: readonly OarBufferedRecord[]): void;
+  trim(remaining: readonly OarBufferedRecord[]): void;
+  discard(): void;
+}
+
 export interface OarWorkerLifecycleOptions {
   readonly sessionId: string;
   readonly handle: WorkerSessionHandle;
@@ -99,8 +105,7 @@ export interface OarWorkerLifecycleOptions {
   /** Reopens the persisted native session on resume when no handle is supplied. */
   readonly reopen?: (nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle;
   readonly persist?: (state: WorkerPersistedState) => void;
-  /** Persists the unacked record buffer so a restart can replay it without loss. */
-  readonly persistUnacked?: (records: readonly OarBufferedRecord[]) => void;
+  readonly unackedSpool?: OarUnackedSpool;
   readonly onTransition?: (transition: WorkerLifecycleTransition) => void;
 }
 
@@ -121,7 +126,7 @@ export class OarWorkerLifecycle {
     | ((nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle)
     | undefined;
   private readonly persist: ((state: WorkerPersistedState) => void) | undefined;
-  private readonly persistUnacked: ((records: readonly OarBufferedRecord[]) => void) | undefined;
+  private readonly unackedSpool: OarUnackedSpool | undefined;
   private readonly onTransition: ((transition: WorkerLifecycleTransition) => void) | undefined;
   private readonly sessionId: string;
   private nativeId: string;
@@ -147,7 +152,7 @@ export class OarWorkerLifecycle {
     this.cleanupDescendants = options.cleanupDescendants;
     this.reopen = options.reopen;
     this.persist = options.persist;
-    this.persistUnacked = options.persistUnacked;
+    this.unackedSpool = options.unackedSpool;
     this.onTransition = options.onTransition;
 
     this.currentEpoch = options.initialEpoch ?? 1;
@@ -157,6 +162,7 @@ export class OarWorkerLifecycle {
       .sort((a, b) => a.globalSeq - b.globalSeq);
     this.nextGlobalSeq =
       Math.max(this.ackedGlobalSeq, ...this.buffer.map((record) => record.globalSeq)) + 1;
+    this.unackedSpool?.trim(this.buffer);
     // Prefer the persisted high-water mark: after every record in an epoch has been acked
     // the buffer is empty, so deriving from it alone would restart oarSeq at 0.
     this.nextOarSeq = options.initialNextOarSeq ?? this.nextOarSeqFor(this.currentEpoch);
@@ -281,7 +287,7 @@ export class OarWorkerLifecycle {
       return record;
     });
     this.buffer.push(...assigned);
-    this.persistUnacked?.(this.buffer);
+    this.unackedSpool?.append(assigned);
     return assigned;
   }
 
@@ -299,10 +305,12 @@ export class OarWorkerLifecycle {
       this.nextOarSeq = ackedNextOarSeq;
     }
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
-    // Durable immediately: a crash after the server accepted these records must not
-    // replay them from a stale watermark on restart.
-    this.persistUnacked?.(this.buffer);
+    this.unackedSpool?.trim(this.buffer);
     this.persist?.(this.snapshot());
+  }
+
+  discardUnacked(): void {
+    this.unackedSpool?.discard();
   }
 
   /** The records still pending a server ack, in append order, for replay after resume. */

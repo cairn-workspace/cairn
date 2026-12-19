@@ -28,6 +28,8 @@ import {
   parsePreflightArgs,
   preflightCapacityDecision,
   preflightRun,
+  rerunFailedJobsArgs,
+  reuseRunForUnchangedTip,
   runFastGateBeforePush,
   upsertPreflightReason,
   waitForPreflightCapacity,
@@ -36,6 +38,7 @@ import {
   withPreflightAdmission,
 } from './preflight.mjs';
 import {
+  emptyCommitsAhead,
   failedGreenContexts,
   fetchCheckRuns,
   isCheckLagRefusal,
@@ -275,7 +278,9 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
     git(work, ['commit', '-m', 'add fast gate']);
     git(work, ['push', 'origin', 'main']);
     git(work, ['checkout', '-b', 'feature']);
-    git(work, ['commit', '--allow-empty', '-m', 'unowned change']);
+    writeFileSync(join(work, 'unowned.txt'), 'unowned\n');
+    git(work, ['add', 'unowned.txt']);
+    git(work, ['commit', '-m', 'unowned change']);
 
     const ghStub = join(bin, 'gh');
     writeFileSync(
@@ -292,7 +297,7 @@ const queries = { wait: 'workflows/ci.yml/runs?per_page=100', lookup: 'head_sha=
 const seen = process.env.HOME + '/.status-read';
 const secondStatusRead = during === 'watch' && apiArg && (require('node:fs').existsSync(seen) || (require('node:fs').writeFileSync(seen, ''), false));
 if (secondStatusRead || (queries[during] && args.some((a) => a.includes(queries[during])))) {
-  if (git('log', '-1', '--format=%s') !== 'during ' + during) git('commit', '-q', '--allow-empty', '-m', 'during ' + during);
+  if (git('log', '-1', '--format=%s') !== 'during ' + during) { require('node:fs').writeFileSync('during-' + during + '.txt', 'x'); git('add', 'during-' + during + '.txt'); git('commit', '-q', '-m', 'during ' + during); }
 }
 if (during === 'gate' && args.some((a) => a.includes('workflows/ci.yml/runs?per_page=100'))) {
   console.error('asked for a CI slot for a HEAD that had already moved');
@@ -308,7 +313,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     const pnpmStub = join(bin, 'pnpm');
     writeFileSync(
       pnpmStub,
-      '#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "gate test:changed" ]; then git commit -q --allow-empty -m "during gate"; fi\n',
+      '#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "gate test:changed" ]; then echo x > during-gate.txt && git add during-gate.txt && git commit -q -m "during gate"; fi\n',
     );
     chmodSync(pnpmStub, 0o755);
     const gitleaksStub = join(bin, 'gitleaks');
@@ -355,7 +360,9 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     const remoteSha = git(work, ['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0];
     assert.equal(remoteSha, headSha);
 
-    git(work, ['commit', '--allow-empty', '-m', 'unowned change after preflight']);
+    writeFileSync(join(work, 'unowned-after.txt'), 'unowned\n');
+    git(work, ['add', 'unowned-after.txt']);
+    git(work, ['commit', '-m', 'unowned change after preflight']);
     const remoteMain = () => git(work, ['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/)[0];
     const mainBefore = remoteMain();
     const queued = spawnSync(
@@ -406,7 +413,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     const gitStub = join(bin, 'git');
     writeFileSync(
       gitStub,
-      `#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "push push" ]; then '${realGit}' commit -q --allow-empty -m "during push"; fi\nexec '${realGit}' "$@"\n`,
+      `#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "push push" ]; then echo x > during-push.txt && '${realGit}' add during-push.txt && '${realGit}' commit -q -m "during push"; fi\nexec '${realGit}' "$@"\n`,
     );
     chmodSync(gitStub, 0o755);
     const movedAtPush = preflight({ STUB_COMMIT_DURING: 'push' }, [
@@ -2484,5 +2491,113 @@ test('the next preflight pushes after another machine deleted the lane ref it la
     assert.equal(r.laneRefOnOrigin().split(/\s+/)[0], r.git(['rev-parse', 'HEAD']));
   } finally {
     releaseTestTempDir(r.root);
+  }
+});
+
+const unchangedTipRun = (overrides = {}) => ({
+  id: 7,
+  path: '.github/workflows/ci.yml',
+  head_sha: 'S',
+  head_branch: 'preflight/mac/wt',
+  html_url: 'https://example/run/7',
+  status: 'completed',
+  conclusion: 'failure',
+  run_attempt: 1,
+  ...overrides,
+});
+
+const reuseOnUnchangedTip = (existing, readRuns = () => existing) => {
+  const requested = [];
+  const result = reuseRunForUnchangedTip({
+    existing,
+    sha: 'S',
+    ref: 'preflight/mac/wt',
+    requestRerun: (runId) => {
+      requested.push(runId);
+      return true;
+    },
+    readRuns,
+    sleep: () => {},
+    log: () => {},
+  });
+  return { result, requested };
+};
+
+test('same SHA with a red previous run requests a rerun of that run and returns the new attempt', () => {
+  const red = unchangedTipRun();
+  const rerun = unchangedTipRun({ status: 'queued', conclusion: null, run_attempt: 2 });
+  let reads = 0;
+  const { result, requested } = reuseOnUnchangedTip([red], () => {
+    reads += 1;
+    return reads === 1 ? [red] : [rerun];
+  });
+  assert.deepEqual(requested, [7]);
+  assert.deepEqual(result, { ok: true, run: rerun });
+  assert.deepEqual(rerunFailedJobsArgs('o/r', 7), [
+    'api',
+    '--method',
+    'POST',
+    'repos/o/r/actions/runs/7/rerun-failed-jobs',
+  ]);
+});
+
+test('same SHA with a green or running previous run reuses it and requests nothing', () => {
+  const green = unchangedTipRun({ conclusion: 'success' });
+  assert.deepEqual(reuseOnUnchangedTip([green]), {
+    result: { ok: true, run: green },
+    requested: [],
+  });
+  const running = unchangedTipRun({ status: 'in_progress', conclusion: null });
+  assert.deepEqual(reuseOnUnchangedTip([running]), {
+    result: { ok: true, run: running },
+    requested: [],
+  });
+});
+
+test('same SHA picks the newest run, and with no run for it the caller pushes as before', () => {
+  const older = unchangedTipRun({ id: 3, conclusion: 'success' });
+  const newer = unchangedTipRun({ id: 9, conclusion: 'failure' });
+  assert.deepEqual(
+    reuseOnUnchangedTip([older, newer], () => [{ ...newer, run_attempt: 2 }]).requested,
+    [9],
+  );
+  assert.deepEqual(reuseOnUnchangedTip([unchangedTipRun({ head_sha: 'other' })]), {
+    result: null,
+    requested: [],
+  });
+});
+
+test('a refused rerun request is reported instead of waiting for a run that never comes', () => {
+  const result = reuseRunForUnchangedTip({
+    existing: [unchangedTipRun()],
+    sha: 'S',
+    ref: 'preflight/mac/wt',
+    requestRerun: () => false,
+    readRuns: () => assert.fail('must not poll after a refused rerun'),
+    sleep: () => {},
+    log: () => {},
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /could not rerun/);
+});
+
+test('push-queue refuses a lane commit that changes no files', () => {
+  const root = makeTestTempDir('push-queue-empty-');
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@example.com');
+    git('config', 'user.name', 't');
+    writeFileSync(join(root, 'a.txt'), '1');
+    git('add', 'a.txt');
+    git('commit', '-qm', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    writeFileSync(join(root, 'a.txt'), '2');
+    git('commit', '-qam', 'real change');
+    assert.deepEqual(emptyCommitsAhead({ cwd: root }), []);
+    git('commit', '-q', '--allow-empty', '-m', 'chore: rerun preflight CI');
+    assert.deepEqual(emptyCommitsAhead({ cwd: root }), [git('rev-parse', 'HEAD')]);
+  } finally {
+    releaseTestTempDir(root);
   }
 });

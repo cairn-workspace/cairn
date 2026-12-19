@@ -33,6 +33,7 @@ export const VERIFIER_READONLY_TOOLS = VERIFIER_DISALLOWED_TOOLS;
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import {
   type OarBufferedRecord,
+  type OarUnackedSpool,
   OarWorkerLifecycle,
   type OarWorkerLifecycleOptions,
   type WorkerLifecycleClock,
@@ -633,8 +634,7 @@ export interface OarWorkerLifecycleAdapterOptions {
   readonly stateForSession?: (sessionId: string) => WorkerPersistedState | undefined;
   /** Durable unacked-record lookup paired with `stateForSession`. */
   readonly unackedBufferFor?: (sessionId: string) => readonly OarBufferedRecord[];
-  /** Persists the unacked record buffer so a restart can replay it without loss. */
-  readonly persistUnacked?: (sessionId: string, records: readonly OarBufferedRecord[]) => void;
+  readonly unackedSpoolFor?: (sessionId: string) => OarUnackedSpool;
   /** Durable snapshot captured before the daemon stopped; takes precedence over `stateForSession`. */
   readonly persistedState?: WorkerPersistedState;
   /** Epoch for a fresh (non-restored) run; defaults to the dispatched `runEpoch`. */
@@ -1497,7 +1497,7 @@ export async function runOarWorkerSession(
     const binding = options.lifecycle;
     // The adapter-level reopen/state lookup are context-bound; strip them before handing the
     // remaining options to the low-level lifecycle binder.
-    const { reopenSession, stateForSession, unackedBufferFor, persistUnacked, ...bindingOptions } =
+    const { reopenSession, stateForSession, unackedBufferFor, unackedSpoolFor, ...bindingOptions } =
       binding ?? {};
     // A daemon-wide adapter restores each session from its own durable snapshot; an explicit
     // `persistedState` still wins for callers that inject one directly.
@@ -1595,9 +1595,7 @@ export async function runOarWorkerSession(
       ...(persistedState !== undefined ? { persistedState } : {}),
       ...(coldFallbackForNewEpoch ? { initialNativeSessionId: openedSession.id } : {}),
       ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
-      ...(persistUnacked !== undefined
-        ? { persistUnacked: (records) => persistUnacked(input.sessionId, records) }
-        : {}),
+      ...(unackedSpoolFor !== undefined ? { unackedSpool: unackedSpoolFor(input.sessionId) } : {}),
       ...(persistedState !== undefined
         ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
         : {}),
@@ -2064,6 +2062,7 @@ export async function runOarWorkerSession(
       },
       options,
     );
+    lifecycle?.discardUnacked();
     return {
       status: terminalStatus,
       runtimeSessionId,

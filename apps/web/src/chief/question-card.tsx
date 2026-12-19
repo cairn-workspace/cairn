@@ -1,9 +1,20 @@
-import { type AskUserAnswer, stripAllRecommendations } from '@cairn/shared';
-import { cn } from 'cn';
-import { ArrowUp, Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import {
+  ASK_USER_ANSWER_MAX_ATTACHMENTS,
+  type AskUserAnswer,
+  attachmentExtOf,
+  IMAGE_ATTACHMENT_ACCEPT,
+  isImageAttachmentExt,
+  stripAllRecommendations,
+} from '@cairn/shared';
+import { cn } from 'cn';
+import { ArrowUp, Check, ChevronLeft, ChevronRight, ImagePlus, Pencil } from 'lucide-react';
+import {
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -11,24 +22,42 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { MediaGalleryScope, MediaItemScope } from '../board/artifact/media-gallery.js';
+import { mediaKindOf } from '../board/file-pane.js';
+import { FileTile } from '../board/file-tile.js';
+import { ComposerAttachmentTile } from '../components/composer-attachment-tile.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { toast } from '../components/ui/toaster.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
+import {
+  createPastedNameCounter,
+  filesFromClipboardData,
+  type PastedNameCounter,
+  type PendingAttachment,
+  parseAttachmentTokens,
+  pastedImageExt,
+  preparePastedFiles,
+  takeAttachmentErrorReason,
+} from '../overlay/attachment-paste.js';
+import { carriesFiles } from '../overlay/file-drop.js';
 import { ApprovalCard } from './approval-card.js';
 import { approvalCardOf, approvalChoiceLabel, isApprovalRequest } from './approval-card-model.js';
 import { SEND_BTN_CLS } from './composer-surface.js';
 import {
   applyQuestionPick,
+  draftAttachmentsOf,
   emptyQuestionDrafts,
   type QuestionDraft,
   questionDraftComplete,
   questionDraftStore,
   questionSubmitStore,
   replaceQuestionDraft,
+  withDraftAttachments,
 } from './question-drafts.js';
 import {
   type ChiefQuestionItem,
@@ -41,6 +70,7 @@ export interface QuestionCardProps {
   item: ChiefQuestionItem;
   onAnswer?: (input: { requestId: string; answers: AskUserAnswer[] }) => void;
   onCancel?: (requestId: string) => unknown;
+  onAttach?: ((files: File[]) => string[] | Promise<string[]>) | undefined;
   draftKey?: string;
   footer?: ReactNode;
   enter?: boolean;
@@ -212,10 +242,42 @@ function rowsOf(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('[data-dock-row]')];
 }
 
+function createPreviewUrl(file: File): string | null {
+  if (typeof URL.createObjectURL !== 'function') return null;
+  return URL.createObjectURL(file);
+}
+
+function revokePreviewUrl(url: string | null | undefined): void {
+  if (url != null && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function splitQuestionImageFiles(
+  rawFiles: readonly File[],
+  counter: PastedNameCounter,
+): { images: File[]; rejected: number } {
+  counter.begin(false);
+  try {
+    const prepared = preparePastedFiles(rawFiles, counter);
+    const images: File[] = [];
+    let rejected = 0;
+    for (const file of prepared) {
+      const ext = attachmentExtOf(file.name) || pastedImageExt(file.type) || '';
+      if (ext !== '' && isImageAttachmentExt(ext)) images.push(file);
+      else rejected += 1;
+    }
+    return { images, rejected };
+  } finally {
+    counter.end();
+  }
+}
+
 export function QuestionCard({
   item,
   onAnswer,
   onCancel,
+  onAttach,
   draftKey,
   footer,
   enter = false,
@@ -242,6 +304,263 @@ export function QuestionCard({
   const draft = drafts[step];
   const headId = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const [pendingByStep, setPendingByStep] = useState<Record<number, PendingAttachment[]>>({});
+  const pendingByStepRef = useRef(pendingByStep);
+  pendingByStepRef.current = pendingByStep;
+  const blobUrlsRef = useRef(new Map<string, string>());
+  const cancelledUploadIdsRef = useRef(new Set<string>());
+  const nameCounterRef = useRef<PastedNameCounter | null>(null);
+  if (nameCounterRef.current === null) nameCounterRef.current = createPastedNameCounter();
+  const uploadSeqRef = useRef(0);
+  const dragDepthRef = useRef(0);
+  const [dragging, setDragging] = useState(false);
+
+  const updatePendingForStep = useCallback(
+    (targetStep: number, updater: (prev: PendingAttachment[]) => PendingAttachment[]) => {
+      const prevMap = pendingByStepRef.current;
+      const current = prevMap[targetStep] ?? [];
+      const updated = updater(current);
+      const nextMap = { ...prevMap };
+      if (updated.length === 0) delete nextMap[targetStep];
+      else nextMap[targetStep] = updated;
+      pendingByStepRef.current = nextMap;
+      setPendingByStep(nextMap);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void item.requestId;
+    dragDepthRef.current = 0;
+    setDragging(false);
+    pendingByStepRef.current = {};
+    setPendingByStep({});
+  }, [item.requestId]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const reset = () => {
+      dragDepthRef.current = 0;
+      setDragging(false);
+    };
+    window.addEventListener('dragend', reset);
+    window.addEventListener('drop', reset);
+    return () => {
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', reset);
+    };
+  }, [dragging]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of blobUrlsRef.current.values()) {
+        revokePreviewUrl(url);
+      }
+      blobUrlsRef.current.clear();
+      for (const entries of Object.values(pendingByStepRef.current)) {
+        for (const entry of entries) {
+          revokePreviewUrl(entry.url);
+        }
+      }
+    };
+  }, []);
+
+  const canAttach = !approvalRequest && onAttach !== undefined;
+  const stepAttachments = draftAttachmentsOf(draft);
+  const stepAttachmentsRef = useRef(stepAttachments);
+  stepAttachmentsRef.current = stepAttachments;
+  const stepPending = pendingByStep[step] ?? [];
+  const stepUploading = stepPending.some((entry) => !entry.failed);
+  const anyUploading = Object.values(pendingByStep).some((list) =>
+    list.some((entry) => !entry.failed),
+  );
+  const hasStepAttachments = stepAttachments.length > 0;
+  const remainingSlots = Math.max(
+    0,
+    ASK_USER_ANSWER_MAX_ATTACHMENTS -
+      stepAttachments.length -
+      stepPending.filter((entry) => !entry.failed).length,
+  );
+
+  const getQuestionMedia = useCallback(() => {
+    return stepAttachmentsRef.current.flatMap((raw, idx) => {
+      const token = parseAttachmentTokens(raw)[0];
+      return token !== undefined && mediaKindOf(token) !== null
+        ? [{ ...token, scopeId: String(idx) }]
+        : [];
+    });
+  }, []);
+
+  const attachFiles = (rawFiles: readonly File[]) => {
+    if (!pending || !canAttach || rawFiles.length === 0) return;
+    const counter = nameCounterRef.current ?? createPastedNameCounter();
+    nameCounterRef.current = counter;
+    const { images, rejected } = splitQuestionImageFiles(rawFiles, counter);
+    if (rejected > 0) toast.error(t('仅支持上传图片附件'));
+    if (images.length === 0) return;
+
+    const targetStep = stepRef.current;
+    const settledCount = draftAttachmentsOf(draftsRef.current[targetStep]).length;
+    const activeCount = (pendingByStepRef.current[targetStep] ?? []).filter(
+      (entry) => !entry.failed,
+    ).length;
+    const remaining = Math.max(0, ASK_USER_ANSWER_MAX_ATTACHMENTS - settledCount - activeCount);
+    if (images.length > remaining) {
+      toast.error(t('单个问题最多附带 {max} 张图片', { max: ASK_USER_ANSWER_MAX_ATTACHMENTS }));
+    }
+    const accepted = images.slice(0, remaining);
+    if (accepted.length === 0) return;
+
+    for (const file of accepted) {
+      uploadSeqRef.current += 1;
+      const seq = uploadSeqRef.current;
+      const uid = `qatt-${seq}`;
+      const previewUrl = createPreviewUrl(file);
+      const entry: PendingAttachment = {
+        uid,
+        seq,
+        name: file.name,
+        mime: file.type,
+        size: file.size,
+        url: previewUrl,
+        failed: false,
+      };
+      updatePendingForStep(targetStep, (list) => [...list, entry]);
+
+      Promise.resolve(onAttach([file]))
+        .then((tokens) => {
+          if (cancelledUploadIdsRef.current.has(uid)) {
+            cancelledUploadIdsRef.current.delete(uid);
+            revokePreviewUrl(previewUrl);
+            return;
+          }
+          const token = tokens[0];
+          if (token === undefined || token.trim() === '') {
+            const reason = takeAttachmentErrorReason(file) ?? t('上传失败');
+            updatePendingForStep(targetStep, (list) =>
+              list.map((itemEntry) =>
+                itemEntry.uid === uid
+                  ? { ...itemEntry, failed: true, errorReason: reason }
+                  : itemEntry,
+              ),
+            );
+            return;
+          }
+          if (previewUrl !== null) blobUrlsRef.current.set(token, previewUrl);
+          updatePendingForStep(targetStep, (list) =>
+            list.filter((itemEntry) => itemEntry.uid !== uid),
+          );
+          const currentDraft = draftsRef.current[targetStep];
+          if (currentDraft === undefined) return;
+          const nextDraft = withDraftAttachments(currentDraft, [
+            ...draftAttachmentsOf(currentDraft),
+            token,
+          ]);
+          const nextDrafts = replaceQuestionDraft(draftsRef.current, targetStep, nextDraft);
+          draftsRef.current = nextDrafts;
+          commit(nextDrafts, stepRef.current);
+        })
+        .catch((err) => {
+          if (cancelledUploadIdsRef.current.has(uid)) {
+            cancelledUploadIdsRef.current.delete(uid);
+            revokePreviewUrl(previewUrl);
+            return;
+          }
+          const reason =
+            takeAttachmentErrorReason(file) ??
+            (err instanceof Error && err.message.trim() !== '' ? err.message : t('上传失败'));
+          updatePendingForStep(targetStep, (list) =>
+            list.map((itemEntry) =>
+              itemEntry.uid === uid
+                ? { ...itemEntry, failed: true, errorReason: reason }
+                : itemEntry,
+            ),
+          );
+        });
+    }
+  };
+
+  const removeSettledAttachment = (targetStep: number, index: number) => {
+    const currentDraft = draftsRef.current[targetStep];
+    if (currentDraft === undefined) return;
+    const current = draftAttachmentsOf(currentDraft);
+    const removed = current[index];
+    const next = current.filter((_, idx) => idx !== index);
+    if (removed !== undefined && !next.includes(removed)) {
+      const url = blobUrlsRef.current.get(removed);
+      if (url !== undefined) {
+        revokePreviewUrl(url);
+        blobUrlsRef.current.delete(removed);
+      }
+    }
+    const nextDrafts = replaceQuestionDraft(
+      draftsRef.current,
+      targetStep,
+      withDraftAttachments(currentDraft, next),
+    );
+    draftsRef.current = nextDrafts;
+    commit(nextDrafts, stepRef.current);
+  };
+
+  const removePendingAttachment = (targetStep: number, uid: string) => {
+    cancelledUploadIdsRef.current.add(uid);
+    const removed = (pendingByStepRef.current[targetStep] ?? []).find((entry) => entry.uid === uid);
+    revokePreviewUrl(removed?.url);
+    updatePendingForStep(targetStep, (list) => list.filter((entry) => entry.uid !== uid));
+  };
+
+  const onFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length > 0) attachFiles(files);
+  };
+
+  const onCardPaste = (event: ClipboardEvent<HTMLElement>) => {
+    if (!pending || !canAttach) return;
+    const files = filesFromClipboardData(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    attachFiles(files);
+  };
+
+  const onCardDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!pending || !canAttach || !carriesFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepthRef.current += 1;
+    setDragging(true);
+  };
+
+  const onCardDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!pending || !canAttach || !carriesFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const onCardDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!pending || !canAttach) return;
+    if (dragDepthRef.current === 0 && !carriesFiles(event.dataTransfer)) return;
+    event.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragging(false);
+  };
+
+  const onCardDrop = (event: DragEvent<HTMLElement>) => {
+    if (!pending || !canAttach || !carriesFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepthRef.current = 0;
+    setDragging(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 0) attachFiles(files);
+  };
 
   const stepComplete = questionDraftComplete(drafts[step], question);
   const completeIn = (source: QuestionDraft[]) =>
@@ -252,6 +571,11 @@ export function QuestionCard({
 
   const submitWith = (source: QuestionDraft[]) => {
     if (draftKey !== undefined && questionSubmitStore.get(draftKey).submitting) return;
+    if (
+      Object.values(pendingByStepRef.current).some((list) => list.some((entry) => !entry.failed))
+    ) {
+      return;
+    }
     if (!completeIn(source)) {
       const open = firstOpen(source);
       if (open >= 0) commit(source, open);
@@ -261,15 +585,20 @@ export function QuestionCard({
       requestId: item.requestId,
       answers: source.map((d, i) => {
         const header = questions[i]?.header ?? '';
-        if (d.kind === 'text') return { header, text: d.value.trim() };
+        const attachments = draftAttachmentsOf(d);
+        const att = attachments.length > 0 ? { attachments } : {};
+        if (d.kind === 'text') {
+          const text = d.value.trim();
+          return { header, ...(text !== '' ? { text } : {}), ...att };
+        }
         const choices = [...d.picked];
         if (d.other && d.otherText.trim() !== '') choices.push(d.otherText.trim());
-        return { header, choices };
+        return { header, ...(choices.length > 0 ? { choices } : {}), ...att };
       }),
     });
   };
 
-  const canAdvance = pending && stepComplete;
+  const canAdvance = pending && stepComplete && !stepUploading && !(last && anyUploading);
   const advance = () => {
     if (!canAdvance) return;
     if (last) {
@@ -293,26 +622,27 @@ export function QuestionCard({
       return;
     }
     commit(picked, step);
-    submitWith(picked);
+    if (!anyUploading) submitWith(picked);
   };
 
   const otherText =
     draft === undefined ? '' : draft.kind === 'text' ? draft.value : draft.otherText;
   const setOther = (text: string) => {
     if (draft === undefined || question === undefined) return;
-    if (draft.kind === 'text') {
-      commit(replaceQuestionDraft(drafts, step, { kind: 'text', value: text }), step);
-      return;
-    }
-    commit(
-      replaceQuestionDraft(drafts, step, {
-        kind: 'choices',
-        picked: question.multiSelect === true ? draft.picked : [],
-        other: text.trim() !== '',
-        otherText: text,
-      }),
-      step,
-    );
+    const attachments = draftAttachmentsOf(draft);
+    const next =
+      draft.kind === 'text'
+        ? withDraftAttachments({ kind: 'text', value: text }, attachments)
+        : withDraftAttachments(
+            {
+              kind: 'choices',
+              picked: question.multiSelect === true ? draft.picked : [],
+              other: text.trim() !== '',
+              otherText: text,
+            },
+            attachments,
+          );
+    commit(replaceQuestionDraft(drafts, step, next), step);
   };
 
   const skip = () => {
@@ -427,9 +757,19 @@ export function QuestionCard({
       data-testid="chief-question"
       data-request-id={item.requestId}
       data-multi={multi ? '' : undefined}
+      data-drop-target={dragging ? 'true' : undefined}
       aria-label={t('待回答的提问')}
       onKeyDown={onKeyDown}
-      className={cn(CARD_CLS, enter && 'dock-enter')}
+      onPaste={canAttach ? onCardPaste : undefined}
+      onDragEnter={canAttach ? onCardDragEnter : undefined}
+      onDragOver={canAttach ? onCardDragOver : undefined}
+      onDragLeave={canAttach ? onCardDragLeave : undefined}
+      onDrop={canAttach ? onCardDrop : undefined}
+      className={cn(
+        CARD_CLS,
+        enter && 'dock-enter',
+        dragging && 'ring-2 ring-(--focus-ring) border-(--focus-ring)',
+      )}
     >
       {questions.length > 1 && (
         <div
@@ -571,17 +911,95 @@ export function QuestionCard({
                 advance();
               }}
             />
-            {!multi && (typed ? go('chief-question-submit', canAdvance) : skipButton)}
+            <div className="flex flex-none items-center gap-1">
+              {canAttach && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    data-testid="chief-question-file-input"
+                    type="file"
+                    accept={IMAGE_ATTACHMENT_ACCEPT}
+                    multiple
+                    tabIndex={-1}
+                    className="hidden"
+                    onChange={onFileInputChange}
+                  />
+                  <IconTooltip
+                    label={t('添加图片')}
+                    trigger={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        data-testid="chief-question-attach"
+                        aria-label={t('添加图片')}
+                        disabled={disabled || remainingSlots <= 0}
+                        className={ICON_BTN_CLS}
+                        onClick={() => fileInputRef.current?.click()}
+                      />
+                    }
+                  >
+                    <ImagePlus className="size-4" strokeWidth={1.75} />
+                  </IconTooltip>
+                </>
+              )}
+              {!multi &&
+                (typed || hasStepAttachments || stepUploading
+                  ? go('chief-question-submit', canAdvance)
+                  : skipButton)}
+            </div>
           </div>
         </fieldset>
       </div>
+      {(stepAttachments.length > 0 || stepPending.length > 0) && (
+        <div
+          data-testid="chief-question-attachments"
+          role="status"
+          aria-label={t('图片附件')}
+          className="flex flex-none flex-wrap items-center gap-2 px-4 pt-1 pb-2.5"
+        >
+          <MediaGalleryScope mode="replace" getItems={getQuestionMedia}>
+            {stepAttachments.map((raw, idx) => {
+              const token = parseAttachmentTokens(raw)[0];
+              if (token === undefined) return null;
+              const previewSrc = blobUrlsRef.current.get(raw);
+              return (
+                <MediaItemScope key={`${raw}#${idx}`} scopeId={String(idx)}>
+                  <FileTile
+                    compact
+                    file={token}
+                    {...(previewSrc !== undefined ? { previewSrc } : {})}
+                    {...(pending ? { onRemove: () => removeSettledAttachment(step, idx) } : {})}
+                  />
+                </MediaItemScope>
+              );
+            })}
+            {stepPending.map((entry) => (
+              <ComposerAttachmentTile
+                key={entry.uid}
+                compact
+                testId="attachment-pending"
+                name={entry.name}
+                state={entry.failed ? 'error' : 'uploading'}
+                {...(entry.errorReason !== undefined ? { errorReason: entry.errorReason } : {})}
+                {...(entry.url !== null ? { imageSrc: entry.url } : {})}
+                {...(pending ? { onRemove: () => removePendingAttachment(step, entry.uid) } : {})}
+              />
+            ))}
+          </MediaGalleryScope>
+        </div>
+      )}
       {multi && (
         <div className="flex min-h-11 flex-none items-center gap-2 py-2 pr-3 pl-4">
           <span
             data-testid="chief-question-count"
             className="mr-auto text-ui text-content-secondary tabular-nums"
           >
-            {t('已选 {n} 个', { n: count })}
+            {stepAttachments.length === 0
+              ? t('已选 {n} 个', { n: count })
+              : count > 0
+                ? t('已选 {n} 项 · {m} 张图', { n: count, m: stepAttachments.length })
+                : t('已附 {m} 张图', { m: stepAttachments.length })}
           </span>
           {skipButton}
           {go('chief-question-submit', canAdvance)}

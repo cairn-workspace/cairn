@@ -10,6 +10,8 @@
 4. Watch the resulting `ci` run on `main`.
 5. Verify production read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
 
+A flaky red preflight is rerun by running `node scripts/ops/preflight.mjs --wait` again on the same head: it reruns the failed jobs of that SHA's existing ci run instead of pushing, and `push-queue` refuses any commit that changes no files, so never add an empty "rerun" commit.
+
 A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
 
 ## Cairn task commits

@@ -1,11 +1,15 @@
 import {
   ASK_PARK_MS,
+  ASK_USER_ANSWER_MAX_ATTACHMENTS,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
   type AskUserQuestion,
   type AskUserQuestionContent,
+  askUserAnswerAttachmentTokenSchema,
   askUserAnswerBodySchema,
   isChiefConversationId,
+  isImageAttachmentExt,
+  parseAttachmentTokenLines,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
   type UserRecord,
@@ -149,9 +153,28 @@ export async function holdForQuestion(
   }
 }
 
+export function assertAnswerAttachmentTeam(
+  teamId: string,
+  answers: readonly AskUserAnswer[],
+): void {
+  for (const answer of answers) {
+    for (const token of answer.attachments ?? []) {
+      const refs = parseAttachmentTokenLines(token.trim());
+      const ref = refs[0];
+      if (refs.length !== 1 || ref === undefined || !isImageAttachmentExt(ref.ext)) {
+        throw new HttpError(400, 'attachment must be a single image attachment token');
+      }
+      if (!ref.key.startsWith(`${teamId}/`)) {
+        throw new HttpError(403, 'attachment belongs to another team');
+      }
+    }
+  }
+}
+
 export function validateAnswers(
   content: AskUserQuestionContent,
   answers: AskUserAnswer[],
+  opts?: { allowAttachments?: boolean },
 ): AskUserAnswer[] {
   if (answers.length !== content.questions.length) {
     throw new HttpError(400, `expected ${content.questions.length} answers, got ${answers.length}`);
@@ -159,24 +182,51 @@ export function validateAnswers(
   return answers.map((answer, i) => {
     const question = content.questions[i];
     if (question === undefined) throw new HttpError(400, `answer ${i} has no matching question`);
+    const attachments = (answer.attachments ?? [])
+      .map((item) => item.trim())
+      .filter((item) => item !== '');
+    if (attachments.length > 0 && opts?.allowAttachments === false) {
+      throw new HttpError(400, `question ${i} does not accept attachments`);
+    }
+    if (attachments.length > ASK_USER_ANSWER_MAX_ATTACHMENTS) {
+      throw new HttpError(
+        400,
+        `question ${i}: at most ${ASK_USER_ANSWER_MAX_ATTACHMENTS} attachments`,
+      );
+    }
+    for (const token of attachments) {
+      if (!askUserAnswerAttachmentTokenSchema.safeParse(token).success) {
+        throw new HttpError(400, `question ${i}: invalid image attachment token`);
+      }
+    }
     const labels = question.options.map((o) => o.label);
     if (labels.length === 0) {
-      if (answer.choices !== undefined || (answer.text ?? '').trim() === '') {
+      const text = (answer.text ?? '').trim();
+      if (answer.choices !== undefined || (text === '' && attachments.length === 0)) {
         throw new HttpError(400, `question ${i} expects a non-empty text answer`);
       }
-      return { header: question.header, text: (answer.text ?? '').trim() };
+      return {
+        header: question.header,
+        ...(text !== '' ? { text } : {}),
+        ...(attachments.length > 0 ? { attachments } : {}),
+      };
     }
-    if (answer.text !== undefined || answer.choices === undefined || answer.choices.length === 0) {
+    const choices = answer.choices ?? [];
+    if (answer.text !== undefined || (choices.length === 0 && attachments.length === 0)) {
       throw new HttpError(400, `question ${i} expects choices`);
     }
-    if (answer.choices.length > 1 && question.multiSelect !== true) {
+    if (choices.length > 1 && question.multiSelect !== true) {
       throw new HttpError(400, `question ${i} is single-select`);
     }
-    const custom = answer.choices.filter((choice) => !labels.includes(choice));
+    const custom = choices.filter((choice) => !labels.includes(choice));
     if (custom.length > 1) {
       throw new HttpError(400, `question ${i}: at most one custom answer, got ${custom.length}`);
     }
-    return { header: question.header, choices: answer.choices };
+    return {
+      header: question.header,
+      ...(choices.length > 0 ? { choices } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
   });
 }
 

@@ -87,7 +87,7 @@ async function open(page: Page, world: World, path = '/app') {
           },
         },
       });
-    }, found.map(({ providerId, state }) => ({ providerId, state, label: providerId })));
+    }, found.map(({ providerId, state, label }) => ({ providerId, state, label: label ?? providerId })));
   }
   await mockLive(
     page,
@@ -118,6 +118,13 @@ async function open(page: Page, world: World, path = '/app') {
         world.deleted = [...(world.deleted ?? []), removed[1]];
         world.bound = liveCreated(world).length > 0;
         return route.fulfill({ status: 204 });
+      }
+      if (
+        p === '/api/teams/t1/machines/m1/accounts/antigravity/active' &&
+        route.request().method() === 'PUT'
+      ) {
+        world.patches.push({ use: 'account-active-antigravity', body: route.request().postDataJSON() });
+        return json({ ok: true, runningSessions: [] });
       }
       if (p === '/api/teams/t1/providers') {
         return json({
@@ -251,6 +258,75 @@ test('without a provider, step 1 lists the providers on the page, and Claude Pro
   await expect(page).toHaveURL(/\/app(\?|$)/);
   await picker.locator('[data-preset-id="claude-subscription"]').click();
   await expect(page.getByRole('dialog', { name: '添加 Claude 账号' })).toBeVisible();
+});
+
+test('the Add account picker auto-detects an existing subscription such as Antigravity on this computer', async ({
+  page,
+}) => {
+  const world: World = {
+    ...fresh(),
+    bound: false,
+    local: [{ providerId: 'antigravity', state: 'ready', label: 'Antigravity' }],
+  };
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  const group = picker.getByTestId('local-provider-found');
+  await expect(group).toBeVisible();
+  await expect(group.locator('legend')).toHaveText('在这台 Mac 上找到');
+  const row = group.getByTestId('local-provider-import-antigravity');
+  await expect(row).toContainText('Antigravity');
+  await row.click();
+  await expect.poll(() => world.created?.map((c) => c.providerId)).toEqual(['antigravity']);
+});
+
+test('the Add account picker detects a real runner-reported Antigravity subscription and can use it', async ({
+  page,
+}) => {
+  const world: World = {
+    ...fresh(),
+    bound: false,
+    machines: [
+      {
+        id: 'm1',
+        name: 'mac',
+        kind: 'local',
+        online: true,
+        enabledRuntimes: ['pi', 'claude-code', 'antigravity'],
+        capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: null,
+              accounts: [
+                {
+                  id: 'agy-1',
+                  label: 'Antigravity 订阅',
+                  identity: 'dev@example.com',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  const group = picker.getByTestId('detected-subscriptions');
+  await expect(group).toBeVisible();
+  await expect(group.locator('legend')).toHaveText('已检测到的订阅');
+  const row = group.getByTestId('detected-subscription-antigravity-agy-1');
+  await expect(row).toContainText('Antigravity');
+  await expect(row).toContainText('dev@example.com');
+  await expect(row).toContainText('mac');
+  await expect(row).toContainText('设为当前');
+  await evidenceShot(page, 'first-run-detected-subscription.png');
+  await row.click();
+  await expect(row).toContainText('当前');
+  await expect.poll(() => world.patches).toEqual([
+    { use: 'account-active-antigravity', body: { accountId: 'agy-1' } },
+  ]);
 });
 
 test('the provider list starts below the language switch', async ({ page }) => {

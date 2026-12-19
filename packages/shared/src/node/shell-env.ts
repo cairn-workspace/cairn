@@ -1,4 +1,4 @@
-import { delimiter } from 'node:path';
+import { delimiter, posix, win32 } from 'node:path';
 import { shellEnv } from 'shell-env';
 
 export const SHELL_ENV_RESOLVED_VAR = 'CAIRN_SHELL_ENV_RESOLVED';
@@ -179,12 +179,12 @@ export async function discoverShellEnvironment(
       if (!LOGIN_SHELL_ENV_SET.has(key) || typeof value !== 'string' || value.length === 0)
         continue;
       if (key === 'PATH') {
-        const cleaned = stripStaleOverlayPath(stripAppImagePrefix(value, appDir), delimiter);
+        const cleaned = stripStaleOverlayPath(stripAppImagePrefix(value, appDir), posix.delimiter);
         const inheritedClean = stripStaleOverlayPath(
           stripAppImagePrefix(inherited.PATH, appDir),
-          delimiter,
+          posix.delimiter,
         );
-        const merged = mergePath(cleaned, inheritedClean, delimiter);
+        const merged = mergePath(cleaned, inheritedClean, posix.delimiter);
         if (merged) patch.PATH = merged;
       } else if (inherited[key] === undefined || inherited[key] === '') {
         patch[key] = value;
@@ -199,13 +199,49 @@ export async function discoverShellEnvironment(
   }
 }
 
+export function readEnvValue(
+  env: Readonly<Record<string, string | null | undefined>>,
+  key: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  const direct = env[key];
+  if (typeof direct === 'string') return direct;
+  if (platform !== 'win32') return undefined;
+  const upper = key.toUpperCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v === 'string' && k.toUpperCase() === upper) return v;
+  }
+  return undefined;
+}
+
+export function hasEnvKey(
+  env: Readonly<Record<string, string | null | undefined>>,
+  key: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return readEnvValue(env, key, platform) !== undefined;
+}
+
 export async function applyLoginShellEnv(
   options: ApplyLoginShellEnvOptions = {},
 ): Promise<boolean> {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  if (typeof env.PATH === 'string') {
-    env.PATH = stripStaleOverlayPath(env.PATH, delimiter) ?? '';
+  const pathDelim = platform === 'win32' ? win32.delimiter : posix.delimiter;
+  if (platform === 'win32') {
+    const pathKeys = Object.keys(env).filter(
+      (key) => key.toUpperCase() === 'PATH' && typeof env[key] === 'string',
+    );
+    if (pathKeys.length > 0) {
+      const rawPath = typeof env.PATH === 'string' ? env.PATH : (env[pathKeys[0] ?? 'PATH'] ?? '');
+      const cleaned = stripStaleOverlayPath(rawPath, pathDelim) ?? '';
+      for (const key of pathKeys) {
+        delete env[key];
+      }
+      env.PATH = cleaned;
+    }
+  } else if (typeof env.PATH === 'string') {
+    env.PATH = stripStaleOverlayPath(env.PATH, pathDelim) ?? '';
   }
   if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') return false;
   if (env[SHELL_ENV_RESOLVED_VAR] === '1') return false;

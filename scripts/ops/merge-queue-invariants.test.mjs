@@ -34,6 +34,16 @@ test('safety invariant: push-queue lands only a green or patch-equivalent head, 
   assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
 });
 
+test('safety invariant: push-queue refuses commits that change no files, and preflight reruns instead of pushing the same SHA', () => {
+  const pushQueue = read('scripts/ops/push-queue.mjs');
+  assert.match(pushQueue, /emptyCommitsAhead\(\)/);
+  assert.ok(
+    pushQueue.indexOf('emptyCommitsAhead()') <
+      pushQueue.indexOf("spawnSync('git', ['rebase', 'origin/main']"),
+  );
+  assert.match(read('scripts/ops/preflight.mjs'), /rerun-failed-jobs/);
+});
+
 test('safety invariant: push-queue runs the whole-repo gates on a rebased head before marking it green by reuse', () => {
   const pushQueue = read('scripts/ops/push-queue.mjs');
   const gates = pushQueue.indexOf('runWholeRepoGates({');

@@ -122,41 +122,79 @@ export interface ActiveWorkspaceShipContext {
 
 const SHIP_OUTCOME_FILE = 'cairn-ship-outcome.json';
 const SHIP_DETAIL_TAIL_CHARS = 1200;
+const INTERRUPTED_SHIP_DETAIL = '合并指令被中断：它的进程已经退出，没有留下退出码。';
 const NO_SHIP_OUTCOME_DETAIL =
   '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。';
 
 interface CustomShipOutcome {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly at: number;
   readonly tail: string;
+}
+
+type CustomShipRecord =
+  | { readonly kind: 'running'; readonly pid: number; readonly at: number }
+  | { readonly kind: 'finished'; readonly outcome: CustomShipOutcome };
+
+const SHIP_SETTLE_POLL_MS = 1_000;
+
+async function readCustomShipRecord(
+  cwd: string,
+  startedAt: number,
+): Promise<CustomShipRecord | null> {
+  let record: { exitCode?: unknown; at?: unknown; tail?: unknown; state?: unknown; pid?: unknown };
+  try {
+    const gitDir = await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd });
+    record = JSON.parse(readFileSync(join(gitDir.trim(), SHIP_OUTCOME_FILE), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof record.at !== 'number' || record.at < startedAt) return null;
+  if (record.state === 'running' && typeof record.pid === 'number') {
+    return { kind: 'running', pid: record.pid, at: record.at };
+  }
+  if (typeof record.exitCode !== 'number') return null;
+  const tail = String(
+    redactSecrets(typeof record.tail === 'string' ? record.tail.trim() : '').value,
+  ).slice(-SHIP_DETAIL_TAIL_CHARS);
+  return { kind: 'finished', outcome: { exitCode: record.exitCode, at: record.at, tail } };
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 async function readCustomShipOutcome(
   cwd: string,
   startedAt: number,
 ): Promise<CustomShipOutcome | null> {
-  let outcome: { exitCode?: unknown; at?: unknown; tail?: unknown };
-  try {
-    const gitDir = await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd });
-    outcome = JSON.parse(readFileSync(join(gitDir.trim(), SHIP_OUTCOME_FILE), 'utf8'));
-  } catch {
-    return null;
+  const record = await readCustomShipRecord(cwd, startedAt);
+  return record?.kind === 'finished' ? record.outcome : null;
+}
+
+async function settleCustomShipOutcome(
+  cwd: string,
+  startedAt: number,
+): Promise<CustomShipOutcome | null> {
+  for (;;) {
+    const record = await readCustomShipRecord(cwd, startedAt);
+    if (record === null) return null;
+    if (record.kind === 'finished') return record.outcome;
+    if (!processAlive(record.pid)) {
+      return { exitCode: null, at: record.at, tail: '' };
+    }
+    await new Promise((resolve) => setTimeout(resolve, SHIP_SETTLE_POLL_MS));
   }
-  if (
-    typeof outcome.exitCode !== 'number' ||
-    typeof outcome.at !== 'number' ||
-    outcome.at < startedAt
-  ) {
-    return null;
-  }
-  const tail = String(
-    redactSecrets(typeof outcome.tail === 'string' ? outcome.tail.trim() : '').value,
-  ).slice(-SHIP_DETAIL_TAIL_CHARS);
-  return { exitCode: outcome.exitCode, at: outcome.at, tail };
 }
 
 function formatCustomShipDetail(outcome: CustomShipOutcome | null): string {
   if (outcome === null) return NO_SHIP_OUTCOME_DETAIL;
+  if (outcome.exitCode === null) return INTERRUPTED_SHIP_DETAIL;
   const head =
     outcome.exitCode === 0
       ? '合并指令退出码 0，但远端目标分支没有变化'
@@ -672,10 +710,10 @@ async function buildWorkspaceGitReceipt(input: {
 
     // 2. Remote / GitHub or custom shipInstruction: inspect actual remote branch movement.
     const { files } = await readFiles();
-    const afterRefs = await listRemoteHeadRefs(input.cwd);
     const customOutcome = input.ship.spec.customInstruction
-      ? await readCustomShipOutcome(input.cwd, input.ship.startedAt)
+      ? await settleCustomShipOutcome(input.cwd, input.ship.startedAt)
       : null;
+    const afterRefs = await listRemoteHeadRefs(input.cwd);
     const landed = await resolveRemoteShipLanding({
       cwd: input.cwd,
       taskBranch: input.branch,

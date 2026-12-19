@@ -5,6 +5,7 @@ import type {
 } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
+import { evidenceShot } from './evidence.js';
 
 const MODELS = [
   { id: 'glm-5.3', name: 'GLM-5.3' },
@@ -35,6 +36,8 @@ interface World {
   failedKey: boolean;
   gate: Promise<void> | null;
   open: (() => void) | null;
+  machines?: unknown[];
+  activated?: { accountId: string }[];
 }
 
 const FOUND: DesktopLocalProvider[] = [
@@ -73,6 +76,7 @@ function world(overrides: Partial<World> = {}): World {
     failedKey: false,
     gate: null,
     open: null,
+    activated: [],
     ...overrides,
   };
 }
@@ -114,7 +118,14 @@ async function open(page: Page, state: World) {
       },
     });
   }, state.found);
-  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+  await mockLive(page, { threads: [], messages: [], machines: state.machines ?? [] }, (path, route, json) => {
+    if (
+      path === '/api/teams/t1/machines/m1/accounts/antigravity/active' &&
+      route.request().method() === 'PUT'
+    ) {
+      state.activated?.push(route.request().postDataJSON() as { accountId: string });
+      return json({ ok: true, runningSessions: [] });
+    }
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
     if (path === '/api/teams/t1/providers') {
@@ -186,6 +197,74 @@ test('Add provider lists the found providers first and one click imports and tes
   dialog = await openAddProvider(page);
   await expect(dialog.getByTestId('local-provider-import-opencode-go')).toHaveCount(0);
   await expect(dialog.getByTestId('local-provider-import-deepseek')).toBeVisible();
+});
+
+test('Add provider auto-detects an existing subscription such as Antigravity on this computer', async ({
+  page,
+}) => {
+  const state = world({
+    found: [
+      {
+        providerId: 'antigravity',
+        label: 'Antigravity',
+        state: 'ready',
+        source: 'opencode',
+      },
+    ],
+  });
+  await open(page, state);
+  const dialog = await openAddProvider(page);
+  const group = dialog.locator('[data-testid="local-provider-found"]');
+  await expect(group).toBeVisible();
+  const row = group.getByTestId('local-provider-import-antigravity');
+  await expect(row).toContainText('Antigravity');
+  await row.click();
+  await expect.poll(() => state.imports).toEqual([['antigravity']]);
+  await expect(dialog).toBeHidden();
+});
+
+test('Add provider detects a real runner-reported Antigravity subscription and can use it', async ({
+  page,
+}) => {
+  const state = world({
+    machines: [
+      {
+        id: 'm1',
+        name: 'mac',
+        kind: 'local',
+        online: true,
+        enabledRuntimes: ['pi', 'claude-code', 'antigravity'],
+        capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: null,
+              accounts: [
+                {
+                  id: 'agy-1',
+                  label: 'Antigravity 订阅',
+                  identity: 'dev@example.com',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  });
+  await open(page, state);
+  const dialog = await openAddProvider(page);
+  const group = dialog.locator('[data-testid="detected-subscriptions"]');
+  await expect(group).toBeVisible();
+  const row = group.getByTestId('detected-subscription-antigravity-agy-1');
+  await expect(row).toContainText('Antigravity');
+  await expect(row).toContainText('dev@example.com');
+  await expect(row).toContainText('mac');
+  await evidenceShot(page, 'providers-detected-subscription.png');
+  await row.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => state.activated).toEqual([{ accountId: 'agy-1' }]);
 });
 
 test('an existing provider shows Update key, replaces it, and reports the real failure', async ({

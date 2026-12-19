@@ -646,7 +646,7 @@ export function askQuestionOfContent(content: unknown): {
     options: { label: string; description?: string; decision?: ApprovalDecision }[];
     multiSelect?: boolean;
   }[];
-  answers: { header: string; choices?: string[]; text?: string }[] | null;
+  answers: { header: string; choices?: string[]; text?: string; attachments?: string[] }[] | null;
   cancelKind?: AskUserCancelKind;
   cancelReason?: string;
   todoId?: string;

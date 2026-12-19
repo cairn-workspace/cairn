@@ -96,7 +96,7 @@ export interface BuildSteerOptions {
     next: number | null;
     triggered: boolean;
   };
-  answer?: QuestionAnswer;
+  answer?: QuestionAnswer & { grantText: string };
   beforeCommit?: () => void;
   replacing?: Replacement;
   sseClientMessageId?: string;

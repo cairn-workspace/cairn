@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -12,6 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
+import { chmodPosixSync } from '@cairn/shared/posix-fs';
 
 export interface AccountEnvOptions {
   readonly hostHome?: string;
@@ -20,7 +20,7 @@ export interface AccountEnvOptions {
 export function ensureDir0700(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
-    chmodSync(dir, 0o700);
+    chmodPosixSync(dir, 0o700);
   } catch {}
 }
 
@@ -49,14 +49,14 @@ function writePrivateFileIfChanged(filePath: string, content: string): void {
   } catch {}
   if (current === content) {
     try {
-      chmodSync(filePath, 0o600);
+      chmodPosixSync(filePath, 0o600);
     } catch {}
     return;
   }
   ensureDir0700(dirname(filePath));
   writeFileSync(filePath, content, { mode: 0o600 });
   try {
-    chmodSync(filePath, 0o600);
+    chmodPosixSync(filePath, 0o600);
   } catch {}
 }
 

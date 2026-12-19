@@ -14,6 +14,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import {
   createOarHarnessRegistry,
+  defaultRuntimeProbeTimeoutMs,
   ensureStandardCliPathsInEnv,
   probeAllManagedRuntimes,
 } from '@cairn/oar-runtime';
@@ -34,7 +35,7 @@ import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import {
-  acquireRunnerLock,
+  acquireRunnerLockWaiting,
   releaseRunnerLock,
   runnerAlreadyServingMessage,
 } from '@cairn/shared/runner-lock';
@@ -694,7 +695,7 @@ export function foregroundRunnerOptions(
         },
         probeRuntimes: () =>
           probeAllManagedRuntimes({
-            timeoutMs: 10_000,
+            timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
             envForRuntime: (runtimeId) =>
               isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
@@ -751,7 +752,7 @@ export function foregroundRunnerOptions(
             listOptions: async (): Promise<readonly HelperOptionItem[]> => {
               try {
                 const probed = await probeAllManagedRuntimes({
-                  timeoutMs: 5_000,
+                  timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
                   includeModels: true,
                   envForRuntime: (runtimeId) =>
                     isRunnerAccountVendor(runtimeId)
@@ -900,6 +901,7 @@ export { ensureDaemonShellEnv } from './shell-env.js';
 export interface ForegroundRunDeps {
   readonly connectRunner?: typeof connectOarMachineRunner;
   readonly exitProcess?: (code: number) => void;
+  readonly lockWaitMs?: number;
 }
 
 export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps): Promise<void> {
@@ -923,11 +925,14 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     stdout: process.env[DAEMON_LOG_REDIRECTED_ENV] !== '1',
   });
   ensurePrivateDir(paths.home);
-  const lock = acquireRunnerLock(config.home);
+  const lock = await acquireRunnerLockWaiting(config.home, {
+    timeoutMs: deps?.lockWaitMs ?? RUNNER_LOCK_WAIT_MS,
+  });
   if (!lock.acquired) {
     const message = runnerAlreadyServingMessage(lock.pid);
     process.stderr.write(`${message}\n`);
     logger.raw(message);
+    process.exitCode = 1;
     return;
   }
   try {
@@ -1008,6 +1013,8 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     releaseRunnerLock(config.home);
   }
 }
+
+const RUNNER_LOCK_WAIT_MS = 45_000;
 
 export function buildProgram(): Command {
   const program = new Command();
@@ -1443,7 +1450,10 @@ export async function main(argv: string[] = process.argv): Promise<void> {
 function isMainModule(): boolean {
   if (!process.argv[1]) return false;
   try {
-    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+    const entryUrl = pathToFileURL(realpathSync(process.argv[1])).href;
+    return process.platform === 'win32'
+      ? import.meta.url.toLowerCase() === entryUrl.toLowerCase()
+      : import.meta.url === entryUrl;
   } catch {
     return false;
   }

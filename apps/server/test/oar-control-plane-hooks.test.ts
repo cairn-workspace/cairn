@@ -4,11 +4,14 @@ import { chiefMessage, notification, project } from '../src/db/schema.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import {
   buildOarAppendSystemPrompt,
+  forwardOarApproval,
   forwardOarQuestion,
   OAR_LIFECYCLE_NOTIFICATION_TYPE,
   type OarLifecycleTarget,
   OarSystemPromptReplacementError,
+  oarQuestionOwnerAnswerTexts,
   routeOarLifecycleOutcome,
+  settleOarApproval,
 } from '../src/services/oar-control-plane-hooks.js';
 import {
   projectTurnContext,
@@ -24,6 +27,36 @@ function lifecycleTarget(teamId: string, id = 'task-1'): OarLifecycleTarget {
 }
 
 describe('OAR question forwarding', () => {
+  test('owner references include uploaded images but exclude predefined labels', () => {
+    const image = '![shot.png](attachment:team/shot.png)';
+    const label = 'Use attachment:team/option.png';
+    expect(
+      oarQuestionOwnerAnswerTexts({
+        questions: [{ options: [{ label }] }],
+        answers: [{ choices: [label], attachments: [image] }],
+      }),
+    ).toEqual([image]);
+  });
+
+  test('an attachment cannot settle an approval even with an approval choice', () => {
+    const s = bootServer();
+    const deps = { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user };
+    const card = forwardOarApproval(deps, {
+      teamId: s.team.id,
+      sessionId: 'approval',
+      record: { requestId: 'approve' },
+    });
+    const input = { threadId: card.threadId, requestId: card.cardId };
+    const answer = { header: 'Sensitive approval', choices: ['Approve'] };
+    expect(() =>
+      settleOarApproval(deps, {
+        ...input,
+        answers: [{ ...answer, attachments: [`![shot.png](attachment:${s.team.id}/shot.png)`] }],
+      }),
+    ).toThrow(/does not accept/);
+    expect(settleOarApproval(deps, { ...input, answers: [answer] }).approved).toBe(true);
+  });
+
   test('ask_user forwards straight to the owner thread as a pending question and notifies once', () => {
     const s = bootServer();
     const deps = { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user };

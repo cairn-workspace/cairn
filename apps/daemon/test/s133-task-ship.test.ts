@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit, runGitOk } from '../src/git.js';
@@ -991,6 +993,118 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
       });
       expect(receipt.ship?.detail).toContain('没有找到合并指令的执行结果');
       expect(receipt.ship?.detail).not.toContain('stale failure');
+    });
+  });
+
+  describe('a custom ship command that outlives the turn settles the verdict on its own completion', () => {
+    const SHIP_OUTCOME_MODULE = fileURLToPath(
+      new URL('../../../scripts/ops/ship-outcome.mjs', import.meta.url),
+    );
+
+    async function runBackgroundedShip(
+      sid: string,
+      childBody: (input: { exitCode: number; push: boolean }) => string,
+      outcome: { exitCode: number; push: boolean },
+    ): Promise<{ ship?: { state?: string; reason?: string; detail?: string } }> {
+      const { tmpRoot, home, workspacesRoot } = makeDirs();
+      const { mirrorDir } = await seedBareMirror(tmpRoot);
+      const workspace = {
+        repoKind: 'github',
+        projectId: `proj-bg-${sid}`,
+        cloneUrl: mirrorDir,
+        baseBranch: 'main',
+      };
+      const scriptPath = join(tmpRoot, `${sid}.mjs`);
+      fs.writeFileSync(scriptPath, childBody(outcome));
+      const { receipts } = await runFrames(
+        home,
+        workspacesRoot,
+        [
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Add a file',
+            workspace,
+            runEpoch: 1,
+            clientMessageId: `cm-${sid}`,
+            commitIdentity: IDENTITY,
+          },
+          {
+            type: 'oar.worker',
+            sessionId: sid,
+            runtime: 'antigravity',
+            prompt: 'Run the merge script',
+            workspace,
+            runEpoch: 2,
+            clientMessageId: `ship-${sid}`,
+            commitIdentity: IDENTITY,
+            ship: { shipId: `ship_${sid}`, targetBranch: 'main', customInstruction: true },
+          },
+        ],
+        async (event) => {
+          if (event.runEpoch === 1) {
+            fs.writeFileSync(join(event.cwd!, 'bg.txt'), 'bg\n');
+            return;
+          }
+          const gitDir = (
+            await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd: event.cwd! })
+          ).trim();
+          const child = spawn(process.execPath, [scriptPath, event.cwd!], {
+            detached: true,
+            stdio: 'ignore',
+          });
+          child.unref();
+          const deadline = Date.now() + 10_000;
+          while (!fs.existsSync(join(gitDir, 'cairn-ship-outcome.json'))) {
+            if (Date.now() > deadline) throw new Error('ship script never recorded its start');
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        },
+      );
+      return receipts.at(-1) as { ship?: { state?: string; reason?: string; detail?: string } };
+    }
+
+    const scriptBody = ({ exitCode, push }: { exitCode: number; push: boolean }) => `
+      import { spawnSync } from 'node:child_process';
+      import { recordShipOutcome, recordShipStarted } from ${JSON.stringify(SHIP_OUTCOME_MODULE)};
+      const cwd = process.argv[2];
+      recordShipStarted(cwd);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      ${push ? "spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/main'], { cwd });" : ''}
+      recordShipOutcome(cwd, { exitCode: ${exitCode}, output: 'gate said: ${exitCode === 0 ? 'ok' : 'comment-source-gate failed'}' });
+    `;
+
+    test('turn ends while the script runs, then it lands: shipped', async () => {
+      const receipt = await runBackgroundedShip('sess_bg_ok_000001', scriptBody, {
+        exitCode: 0,
+        push: true,
+      });
+      expect(receipt.ship?.state).toBe('shipped');
+    });
+
+    test('turn ends while the script runs, then it fails: failed with the gate output', async () => {
+      const receipt = await runBackgroundedShip('sess_bg_fail_00001', scriptBody, {
+        exitCode: 1,
+        push: false,
+      });
+      expect(receipt.ship?.state).toBe('failed');
+      expect(receipt.ship?.detail).toContain('合并指令退出码 1');
+      expect(receipt.ship?.detail).toContain('comment-source-gate failed');
+    });
+
+    test('the script process died without recording a result: failed as interrupted', async () => {
+      const receipt = await runBackgroundedShip(
+        'sess_bg_dead_000001',
+        () => `
+          import { recordShipStarted } from ${JSON.stringify(SHIP_OUTCOME_MODULE)};
+          recordShipStarted(process.argv[2]);
+          process.kill(process.pid, 'SIGKILL');
+        `,
+        { exitCode: 0, push: false },
+      );
+      expect(receipt.ship?.state).toBe('failed');
+      expect(receipt.ship?.detail).toContain('被中断');
     });
   });
 

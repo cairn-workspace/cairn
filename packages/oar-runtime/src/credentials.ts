@@ -1,22 +1,24 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
+import { readEnvValue } from '@cairn/shared/shell-env';
 
 function envDir(
   env: Readonly<Record<string, string | undefined>>,
   primary?: string,
   fallbacks?: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   if (primary) {
-    const val = env[primary]?.trim();
+    const val = readEnvValue(env, primary, platform)?.trim();
     if (val) return val;
   }
   if (fallbacks) {
     for (const key of fallbacks) {
-      const val = env[key]?.trim();
+      const val = readEnvValue(env, key, platform)?.trim();
       if (val) return val;
     }
   }
@@ -27,28 +29,31 @@ export function resolveCredentialStorePath(
   store: CredentialStore,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
   if (store.kind === 'keychain' || store.relativeTo === 'cwd') return null;
-  const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs);
+  const pathJoin = platform === 'win32' ? win32.join : join;
+  const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs, platform);
   const baseDir =
     fromEnv ??
     (store.defaultDirectory !== undefined
       ? store.defaultDirectory === '.'
         ? homeDir
-        : join(homeDir, store.defaultDirectory)
+        : pathJoin(homeDir, store.defaultDirectory)
       : null);
   if (baseDir === null) return null;
-  return store.path !== undefined ? join(baseDir, store.path) : baseDir;
+  return store.path !== undefined ? pathJoin(baseDir, store.path) : baseDir;
 }
 
 export function runtimeStorePaths(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const out: string[] = [];
   for (const store of runtime.credentials?.stores ?? []) {
-    const resolved = resolveCredentialStorePath(store, env, homeDir);
+    const resolved = resolveCredentialStorePath(store, env, homeDir, platform);
     if (resolved !== null) out.push(resolved);
   }
   return out;
@@ -58,10 +63,11 @@ export function runtimePrimaryStoreFile(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
   for (const store of runtime.credentials?.stores ?? []) {
     if (store.kind !== 'file' || store.relativeTo === 'cwd' || store.path === undefined) continue;
-    const resolved = resolveCredentialStorePath(store, env, homeDir);
+    const resolved = resolveCredentialStorePath(store, env, homeDir, platform);
     if (resolved !== null) return resolved;
   }
   return null;
@@ -71,12 +77,14 @@ export function runtimeDefaultHomeDir(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
+  const pathJoin = platform === 'win32' ? win32.join : join;
   for (const store of runtime.credentials?.stores ?? []) {
     if (store.kind === 'keychain' || store.relativeTo === 'cwd') continue;
     if (!store.defaultDirectory || store.defaultDirectory === '.') continue;
-    const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs);
-    return fromEnv ?? join(homeDir, store.defaultDirectory);
+    const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs, platform);
+    return fromEnv ?? pathJoin(homeDir, store.defaultDirectory);
   }
   return null;
 }

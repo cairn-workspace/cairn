@@ -24,6 +24,8 @@ The machine registry should expose enough truth for routing and UI:
 
 Runners connect outward to the server. Do not require inbound ports on user machines. The connection must handle reconnects, duplicate delivery and server restarts without losing externally visible task state.
 
+The unacked-record spool (`apps/daemon/src/runtime/oar/lifecycle-store.ts`) is append-only: per-event cost is proportional to the event, never to the buffer, so a long server outage cannot starve the event loop. The run's final status report removes the spool; the only other cleanup is the empty-buffer trim. A runner whose home lock is held waits for the holder to exit and, if it never does, exits non-zero so the service manager retries.
+
 Offline work is not running work. If the target machine is offline, the task should be visibly parked/queued rather than silently pretending progress.
 
 ## Workspaces
@@ -31,6 +33,8 @@ Offline work is not running work. If the target machine is offline, the task sho
 Repository execution happens in isolated worktrees or task-specific workspaces. The runner owns setup, cleanup, disk guards and branch naming. A workspace that may be referenced by downstream work must not be garbage-collected early.
 
 Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
+
+A custom ship command's verdict comes from the command itself, not from the end of the worker's turn. `scripts/ops/ship-outcome.mjs` writes a running marker (pid) into the git dir at start and the exit code at the end; the turn-end git receipt waits while that pid lives, then reports the recorded result (`s133-task-ship.test.ts`, "outlives the turn").
 
 ## Self-update and lifecycle
 

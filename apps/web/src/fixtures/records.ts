@@ -529,7 +529,9 @@ export type TranscriptItem =
         }[];
         multiSelect?: boolean;
       }[];
-      answers: { header: string; choices?: string[]; text?: string }[] | null;
+      answers:
+        | { header: string; choices?: string[]; text?: string; attachments?: string[] }[]
+        | null;
     }
   | {
       kind: 'review';
@@ -689,7 +691,9 @@ export type ChiefStreamItem =
         }[];
         multiSelect?: boolean;
       }[];
-      answers: { header: string; choices?: string[]; text?: string }[] | null;
+      answers:
+        | { header: string; choices?: string[]; text?: string; attachments?: string[] }[]
+        | null;
       cancelKind?: AskUserCancelKind;
       cancelReason?: string;
       todoId?: string;

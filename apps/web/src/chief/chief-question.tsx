@@ -1,5 +1,7 @@
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
 import { useArrivals } from '../components/growth.js';
+import { useI18n } from '../i18n/provider.js';
+import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { useOptionalChiefRoot } from './chief-root.js';
 import { QuestionReceipt } from './question-answered-line.js';
 import { QuestionCard } from './question-card.js';
@@ -49,6 +51,7 @@ function QuestionError({ draftKey }: { draftKey: string }) {
 }
 
 export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
+  const { t } = useI18n();
   const root = useOptionalChiefRoot();
   const shown = useShownQuestions();
   const arrived = useContext(ArrivedQuestionsContext);
@@ -66,6 +69,9 @@ export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
       onAnswer={(input) =>
         root?.surface.onAnswerQuestion?.({ ...input, threadId: request.conversationId })
       }
+      {...(root?.surface.onAnswerQuestion !== undefined
+        ? { onAttach: (files: File[]) => uploadMessageAttachments(files, t) }
+        : {})}
       {...(item.forwardedTodoId === undefined
         ? {
             onCancel: (requestId: string) =>

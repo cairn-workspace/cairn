@@ -41,6 +41,7 @@ import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { resolveLatestInlineHtml } from '../detail/inline-html-policy.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { readOarSessionRecord } from './api.js';
 import type {
   OarApprovalDisplay,
@@ -244,6 +245,9 @@ function chiefQuestionItem(
               header: answer.header ?? '',
               ...(answer.choices.length === 0 ? {} : { choices: answer.choices }),
               ...(answer.text === null ? {} : { text: answer.text }),
+              ...(answer.attachments === undefined || answer.attachments.length === 0
+                ? {}
+                : { attachments: [...answer.attachments] }),
             })),
     },
   };
@@ -597,6 +601,7 @@ function QuestionRow({
   onAnswer: OarStreamViewProps['onQuestionAnswer'];
   onCancel: OarStreamViewProps['onQuestionCancel'];
 }) {
+  const { t } = useI18n();
   const mapped = chiefQuestionItem(input, 'question');
   if (mapped === null) return null;
   const displayItem = input as OarQuestionDisplay;
@@ -622,6 +627,9 @@ function QuestionRow({
             onAnswer === undefined
               ? undefined
               : (answer) => onAnswer({ ...answer, item: displayItem })
+          }
+          onAttach={
+            onAnswer === undefined ? undefined : (files) => uploadMessageAttachments(files, t)
           }
           onCancel={
             onCancel === undefined

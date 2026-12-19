@@ -155,6 +155,37 @@ describe('coordinator attachment tool', () => {
     }
   });
 
+  it('only authorizes the owner image in an answered card, even when a choice refers to another image', () => {
+    const s = bootServer();
+    const threadId = 'card-images';
+    seedThread(s, threadId);
+    const label = `Option attachment:${s.team.id}/option.png`;
+    for (const answeredBy of ['person', 'coordinator']) {
+      seedMessage(
+        s,
+        threadId,
+        JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: `ask-${answeredBy}`,
+          status: 'answered',
+          answeredBy,
+          questions: [{ header: 'Screen', question: 'Which?', options: [{ label }] }],
+          answers: [
+            {
+              header: 'Screen',
+              choices: [label],
+              attachments: [`![shot.png](attachment:${s.team.id}/${answeredBy}.png)`],
+            },
+          ],
+        }),
+        { role: 'assistant' },
+      );
+    }
+    expect(ownerReferencedAttachmentIdsInThread(s.db, s.team.id, threadId)).toEqual(
+      new Set(['person']),
+    );
+  });
+
   it('rejects an attachment not referenced by a user message in the thread', async () => {
     const s = bootServer();
     const threadId = 'chief-test-thread-2';

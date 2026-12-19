@@ -1,6 +1,7 @@
 import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
 import {
   agentQuestionsClosedByMessage,
+  formatAskUserAnswerText,
   isChiefSideThreadId,
   redactPostContent,
 } from '@cairn/shared';
@@ -10,7 +11,11 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { pauseAutomationsOnHumanTakeover } from '../automation-pipeline.js';
 import { askQuestionContentOf } from '../chief-question-store.js';
-import { answerQuestion, answerQuestionsWith } from '../chief-questions.js';
+import {
+  answerQuestion,
+  answerQuestionsWith,
+  assertAnswerAttachmentTeam,
+} from '../chief-questions.js';
 import { existingCoordinatorThread } from '../chief-rows.js';
 import {
   type ChiefDeps,
@@ -263,6 +268,7 @@ export function answerChiefQuestion(
     answers: AskUserAnswer[];
   },
 ): AskUserQuestionContent {
+  assertAnswerAttachmentTeam(teamId, input.answers);
   const waiting = deps.db
     .select()
     .from(chiefMessage)
@@ -297,7 +303,7 @@ function enqueueResumedTurn(
 ): void {
   const lines = answered.questions.map((question, i) => {
     const reply = answered.answers?.[i];
-    const text = reply?.text ?? reply?.choices?.join('、') ?? '';
+    const text = formatAskUserAnswerText(reply, '、').replace(/\n/g, '\n  ');
     return `- ${question.header}：${question.question}\n  答复：${text}`;
   });
   enqueueChiefStep(deps, threadId, {
