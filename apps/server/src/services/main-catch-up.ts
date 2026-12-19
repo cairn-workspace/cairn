@@ -129,10 +129,9 @@ export function isCatchUpTurn(
   runEpoch: number | undefined,
 ): boolean {
   const conflict = mergeConflictOf(deps.db, sessionId);
+  if (conflict?.state !== 'handing_back' || runEpoch === undefined) return false;
   const shipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
-  if (conflict?.state !== 'handing_back' || shipId === undefined || runEpoch === undefined) {
-    return false;
-  }
+  if (shipId === undefined) return false;
   const catchUp = deps.db
     .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
     .from(oarSessionFollowup)
