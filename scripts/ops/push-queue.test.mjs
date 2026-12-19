@@ -2261,6 +2261,8 @@ function withMergeRepo(body) {
     };
     execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
     execFileSync('git', ['clone', '-q', bare, work], { encoding: 'utf8' });
+    git(['config', 'user.name', 'Test']);
+    git(['config', 'user.email', 'test@example.com']);
     commitFile('base.txt', 'base\n', 'chore: base');
     git(['push', '-qu', 'origin', 'main']);
     body({ git, commitFile, work });
