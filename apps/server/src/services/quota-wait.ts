@@ -251,7 +251,7 @@ export function applyOarQuotaWait(
     explicitResetsAt !== null
       ? explicitResetsAt
       : retryAfterMs !== null
-        ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
+        ? now + retryAfterMs
         : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
   const optedOut = prior?.state === 'waiting' && sameLane && prior.userOptedOut === true;
   const control: OarQuotaControl = {
@@ -362,6 +362,8 @@ async function releaseOne(
   control: OarQuotaControl,
   text: string,
   state: 'resumed' | 'switched',
+  now: number = nowMs(),
+  opts?: { alternateRunnerOnly?: boolean },
 ): Promise<boolean> {
   const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
   const current = readControl(deps, control.sessionId);
@@ -369,21 +371,52 @@ async function releaseOne(
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
   if (row.status !== 'rate_limited' && row.status !== 'parked_offline') return false;
-  if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) {
-    markSession(deps, control.sessionId, 'parked_offline');
-    return false;
-  }
   const dispatchDeps = deps.oarWorkers?.();
   if (dispatchDeps === undefined) return false;
-  if (row.status === 'parked_offline') markSession(deps, row.id, 'rate_limited');
   try {
-    const dispatched = await resumeQuotaParkedWorker(dispatchDeps, {
+    const outcome = await resumeQuotaParkedWorker(dispatchDeps, {
       sessionId: row.id,
       prompt: text,
       promptOrigin,
-      clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
+      clientMessageId: `quota-resume-${row.id}-${now}`,
+      now,
+      ...(opts?.alternateRunnerOnly ? { alternateRunnerOnly: true } : {}),
     });
-    if (dispatched === null) return false;
+    if (outcome.kind === 'resumed') {
+      settleControl(deps, { ...current, state, updatedAt: now });
+      return true;
+    }
+    if (outcome.kind === 'still_limited' && !opts?.alternateRunnerOnly) {
+      const nextProbeAt =
+        outcome.retryAt !== null && outcome.retryAt > now
+          ? outcome.retryAt
+          : now +
+            Math.min(
+              QUOTA_PROBE_BASE_MS * 2 ** Math.min(current.quota.attempts, 5),
+              QUOTA_PROBE_MAX_MS,
+            );
+      settleControl(deps, {
+        ...current,
+        quota: {
+          ...current.quota,
+          lastAt: now,
+          attempts: current.quota.attempts + 1,
+          probeAt: nextProbeAt,
+          userResumeAt: current.userOptedOut === true ? null : nextProbeAt,
+        },
+        updatedAt: now,
+      });
+      return false;
+    }
+    if (
+      outcome.kind === 'offline' &&
+      !opts?.alternateRunnerOnly &&
+      row.machineId !== null &&
+      deps.machineHub?.isConnected(row.machineId) !== true
+    ) {
+      markSession(deps, control.sessionId, 'parked_offline');
+    }
+    return false;
   } catch (err) {
     dispatchDeps.logger?.warn(
       { component: 'quota-wait', event: 'quota_resume_failed', sessionId: row.id, err },
@@ -391,8 +424,6 @@ async function releaseOne(
     );
     return false;
   }
-  settleControl(deps, { ...current, state, updatedAt: nowMs() });
-  return true;
 }
 
 export async function sweepQuotaWaitSteps(
@@ -425,9 +456,15 @@ export async function sweepQuotaWaitSteps(
     }
     if (control.userOptedOut === true) continue;
     const dueAt = control.quota.userResumeAt ?? control.quota.probeAt;
-    if (dueAt === null || dueAt === undefined || dueAt > now) continue;
     const text = `The ${control.quota.providerId} ${control.quota.kind} wait is over. Resume the work you paused for rate limiting; if it still fails, report the new error honestly.`;
-    if (await releaseOne(deps, control, text, 'resumed')) released += 1;
+    if (dueAt !== null && dueAt !== undefined && dueAt > now) {
+      if (await releaseOne(deps, control, text, 'resumed', now, { alternateRunnerOnly: true })) {
+        released += 1;
+      }
+      continue;
+    }
+    if (dueAt === null || dueAt === undefined) continue;
+    if (await releaseOne(deps, control, text, 'resumed', now)) released += 1;
   }
   return released;
 }
@@ -453,6 +490,7 @@ export async function releaseParkedSteps(
         control,
         `The owner switched this work away from ${control.quota.providerId}; continue with ${pickedText} or report clearly if the current runtime cannot switch.`,
         'switched',
+        nowMs(),
       )
     )
       released.push(id);

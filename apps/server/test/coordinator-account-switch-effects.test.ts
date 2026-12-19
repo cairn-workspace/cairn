@@ -496,4 +496,57 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       }).kind,
     ).toBe('exhausted');
   });
+
+  test('retireRunnerAccountOnQuota without spare account matches cooldown to explicit reset and skips patch when account id is empty', () => {
+    const s = boot(true);
+    const now = Date.now();
+    const machineId = seedLocalMachine(s, [account('acct-a')], 'acct-a');
+    const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
+    if (row === undefined) throw new Error('machine row missing');
+    const frames: MachineStreamEvent[] = [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
+        frames.push(frame);
+      }),
+    );
+    const resetsAt = now + 2 * HOUR_MS;
+
+    retireRunnerAccountOnQuota(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub },
+      {
+        machineRow: row,
+        caps: row.capabilities,
+        vendor: 'antigravity',
+        fromAccountId: 'acct-a',
+        nextAccount: null,
+        model: undefined,
+        resetsAt,
+        now,
+      },
+    );
+    expect(frames).toContainEqual(
+      expect.objectContaining({
+        type: 'machine.account.patch',
+        accountId: 'acct-a',
+        limitedUntil: resetsAt,
+        cooldownUntil: resetsAt,
+      }),
+    );
+
+    frames.length = 0;
+    retireRunnerAccountOnQuota(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub },
+      {
+        machineRow: row,
+        caps: row.capabilities,
+        vendor: 'antigravity',
+        fromAccountId: '',
+        nextAccount: null,
+        model: undefined,
+        resetsAt: null,
+        now,
+      },
+    );
+    expect(frames).toHaveLength(0);
+  });
 });

@@ -618,9 +618,108 @@ export function parseStoredCapabilities(raw: unknown): MachineCapabilities | nul
   return parseReportedCapabilities(raw) ?? null;
 }
 
+function maxFutureHold(
+  previous: number | undefined,
+  reported: number | undefined,
+  now: number,
+): number | undefined {
+  const prevFuture = typeof previous === 'number' && previous > now ? previous : undefined;
+  const repFuture = typeof reported === 'number' && reported > now ? reported : undefined;
+  if (prevFuture !== undefined && repFuture !== undefined) return Math.max(prevFuture, repFuture);
+  return prevFuture ?? repFuture;
+}
+
+function mergeGroupHolds(
+  previous: QuotaGroupHolds | undefined,
+  reported: QuotaGroupHolds | undefined,
+  now: number,
+): QuotaGroupHolds | undefined {
+  const next: QuotaGroupHolds = {};
+  for (const group of QUOTA_GROUPS) {
+    const prevHold = previous?.[group];
+    const repHold = reported?.[group];
+    const limitedUntil = maxFutureHold(prevHold?.limitedUntil, repHold?.limitedUntil, now);
+    const cooldownUntil = maxFutureHold(prevHold?.cooldownUntil, repHold?.cooldownUntil, now);
+    if (limitedUntil !== undefined || cooldownUntil !== undefined) {
+      next[group] = {
+        ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+        ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+      };
+    }
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function everyModelFamilyQuotaGroupHeld(
+  entry: Pick<MachineAccountEntry, 'limitedUntil' | 'groupHolds'>,
+  now: number,
+): boolean {
+  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return true;
+  return (
+    (entry.groupHolds?.gemini?.limitedUntil ?? 0) > now &&
+    (entry.groupHolds?.['3p']?.limitedUntil ?? 0) > now
+  );
+}
+
+function mergeReportedAccountEntry(
+  previous: MachineAccountEntry | undefined,
+  reported: MachineAccountEntry,
+  now: number,
+): MachineAccountEntry {
+  if (previous === undefined) return reported;
+  if (reported.state === 'signed-out' || reported.state === 'expired') return reported;
+  const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
+  const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
+  if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
+    return reported;
+  }
+  const limitedUntil = maxFutureHold(previous.limitedUntil, reported.limitedUntil, now);
+  const cooldownUntil = maxFutureHold(previous.cooldownUntil, reported.cooldownUntil, now);
+  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, now);
+  const {
+    limitedUntil: _prevLimited,
+    cooldownUntil: _prevCooldown,
+    groupHolds: _prevGroups,
+    ...base
+  } = reported;
+  const merged: MachineAccountEntry = {
+    ...base,
+    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...(groupHolds !== undefined ? { groupHolds } : {}),
+  };
+  if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
+    return { ...merged, state: 'limited' };
+  }
+  return merged;
+}
+
+function mergeReportedAccounts(
+  previous: MachineAccountsCapabilities | undefined,
+  reported: MachineAccountsCapabilities | undefined,
+  now: number,
+): MachineAccountsCapabilities | undefined {
+  if (previous === undefined || reported === undefined) return reported;
+  const next: MachineAccountsCapabilities = { ...reported };
+  for (const vendor of ACCOUNT_VENDORS) {
+    const repSlot = reported[vendor];
+    const prevSlot = previous[vendor];
+    if (repSlot === undefined || prevSlot === undefined) continue;
+    const prevById = new Map(prevSlot.accounts.map((entry) => [entry.id, entry]));
+    next[vendor] = {
+      ...repSlot,
+      accounts: repSlot.accounts.map((entry) =>
+        mergeReportedAccountEntry(prevById.get(entry.id), entry, now),
+      ),
+    };
+  }
+  return next;
+}
+
 export function mergeReportedCapabilities(
   previous: MachineCapabilities | null | undefined,
   reported: MachineCapabilities,
+  now: number = Date.now(),
 ): MachineCapabilities {
   let next = reported;
   if (next.osPlatform === undefined && previous?.osPlatform !== undefined) {
@@ -631,6 +730,11 @@ export function mergeReportedCapabilities(
   }
   if (next.accounts === undefined && previous?.accounts !== undefined) {
     next = { ...next, accounts: previous.accounts };
+  } else {
+    const mergedAccounts = mergeReportedAccounts(previous?.accounts, next.accounts, now);
+    if (mergedAccounts !== undefined) {
+      next = { ...next, accounts: mergedAccounts };
+    }
   }
   return next;
 }

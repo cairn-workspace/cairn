@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  accountVendorOfHarnessRuntime,
   askUserQuestionSchema,
   conversationModelBodySchema,
   type MachineOarWorkerControlAction,
@@ -22,6 +23,7 @@ import {
   oarSessionListResponseSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
+  quotaGroupOfModel,
   recordId,
   redactSecrets,
   type StreamRecord,
@@ -330,6 +332,7 @@ const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
  */
 function providerFailureEvidenceOf(
   payload: Record<string, unknown>,
+  now: number = nowMs(),
 ): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> {
   const credential = payload.credential;
   const status = typeof payload.status === 'number' ? payload.status : null;
@@ -354,15 +357,24 @@ function providerFailureEvidenceOf(
     isQuotaOrRateLimitError(payload)
       ? 'quota'
       : rawFailure;
+  const explicitResetsAt =
+    typeof payload.resetsAt === 'string' || typeof payload.resetsAt === 'number'
+      ? payload.resetsAt
+      : null;
+  const parsedResetsAt =
+    explicitResetsAt ??
+    quotaResetsAtOf(payload, now) ??
+    (typeof payload.retryAfterMs === 'number' &&
+    Number.isFinite(payload.retryAfterMs) &&
+    payload.retryAfterMs > 0
+      ? now + Math.trunc(payload.retryAfterMs)
+      : null);
   return {
     failure,
     credential: credential === 'missing' || credential === 'rejected' ? credential : null,
     status,
     reason,
-    resetsAt:
-      typeof payload.resetsAt === 'string' || typeof payload.resetsAt === 'number'
-        ? payload.resetsAt
-        : null,
+    resetsAt: parsedResetsAt,
     rateLimitType: typeof payload.rateLimitType === 'string' ? payload.rateLimitType : null,
     appealUrl: typeof payload.appealUrl === 'string' ? payload.appealUrl : null,
     verificationUrl: typeof payload.verificationUrl === 'string' ? payload.verificationUrl : null,
@@ -446,12 +458,29 @@ function recordWorkerFailure(
   evidence: Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'>,
 ): void {
   try {
+    const meta = oarStreamStoreOf(ctx).readSessionMetadata(row.id);
     const provider = workerProviderKey(ctx, row);
+    const vendor = accountVendorOfHarnessRuntime(row.runtime);
+    const quotaGroup = vendor !== null ? quotaGroupOfModel(vendor, meta?.model) : null;
+    const accountId = meta?.accountId?.trim() || undefined;
+    const enriched = {
+      ...evidence,
+      ...(row.machineId !== null ? { machineId: row.machineId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(quotaGroup !== null ? { quotaGroup } : {}),
+    };
     ctx.providerCredentialStateMachine.recordFailure({
       provider,
       credentialFingerprint: `${row.teamId}:${provider}`,
-      ...evidence,
+      ...enriched,
     });
+    if (row.machineId !== null) {
+      ctx.providerCredentialStateMachine.recordFailure({
+        provider,
+        credentialFingerprint: `${row.teamId}:${provider}:${row.machineId}`,
+        ...enriched,
+      });
+    }
   } catch (error) {
     ctx.logger?.warn(
       {
@@ -463,6 +492,16 @@ function recordWorkerFailure(
       'OAR worker provider state update failed',
     );
   }
+}
+
+function latestErrorPayloadOf(records: readonly StreamRecord[]): Record<string, unknown> {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind === 'error' && isPlainObject(record.payload)) {
+      return record.payload;
+    }
+  }
+  return {};
 }
 
 function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$inferSelect): void {
@@ -1556,6 +1595,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       (updated.status === 'failed' || updated.status === 'rate_limited')
     ) {
       recordWorkerProviderFailure(ctx, updated);
+      if (updated.status === 'rate_limited') {
+        const streamStore = oarStreamStoreOf(ctx);
+        holdAccountUntilQuotaReset(ctx, {
+          row: updated,
+          store: streamStore,
+          payload: latestErrorPayloadOf(streamStore.readAll(updated.id)),
+        });
+      }
     }
     if (
       updated.kind === 'worker' &&

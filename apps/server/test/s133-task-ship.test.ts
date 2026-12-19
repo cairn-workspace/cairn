@@ -1185,7 +1185,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         promptOrigin: SYSTEM_INPUT.quotaResumed,
         clientMessageId: 'quota-resume-test',
       });
-      expect(dispatched).toEqual({ runEpoch: 3 });
+      expect(dispatched).toEqual({ kind: 'resumed', runEpoch: 3 });
       expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
       expectShipLedgerAtEpoch(srv, shipId, 3);
     } finally {

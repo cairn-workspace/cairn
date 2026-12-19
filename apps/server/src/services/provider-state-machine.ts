@@ -18,6 +18,9 @@ export interface ProviderFailureEvidence {
   rateLimitType?: string | null;
   appealUrl?: string | null;
   verificationUrl?: string | null;
+  machineId?: string | null;
+  accountId?: string | null;
+  quotaGroup?: string | null;
 }
 
 export interface ProviderAccountUsageWindow {
@@ -66,6 +69,9 @@ function failureDetail(input: ProviderFailureEvidence): ProviderCredentialStateE
     ...(typeof input.status === 'number' ? { status: input.status } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
     ...(input.rateLimitType ? { rateLimitType: input.rateLimitType } : {}),
+    ...(input.machineId ? { machineId: input.machineId } : {}),
+    ...(input.accountId ? { accountId: input.accountId } : {}),
+    ...(input.quotaGroup ? { quotaGroup: input.quotaGroup } : {}),
   };
 }
 

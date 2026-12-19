@@ -4,6 +4,7 @@ import {
   isIssueSourcedTask,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
+  type RequiredCapabilities,
   recordId,
   redactSecrets,
   renderForwardedWorkerPrompt,
@@ -50,6 +51,7 @@ import { getTodo } from './todo-read.js';
 export const oarHandoffRequestSchema = z.object({
   /** Optional runner retarget (another configured runtime/profile); defaults to the session's runner. */
   machineId: recordId.optional(),
+  accountId: z.string().min(1).max(64).optional(),
   model: topModelSchema.nullable().optional(),
 });
 export type OarHandoffRequest = z.infer<typeof oarHandoffRequestSchema>;
@@ -346,21 +348,47 @@ function linkedProjectId(db: Db, sessionId: string): string | null {
 
 function selectHandoffRunner(
   deps: OarSessionHandoffDeps,
-  currentMachineId: string | null,
+  row: SessionRow,
+  projectId: string | null,
   targetRuntime: HarnessRuntime,
+  wireModel: string | undefined,
+  requiredCapabilities: RequiredCapabilities | null,
   runtimeChanged: boolean,
+  explicitAccountId?: string,
+  allowCurrentRateLimitedFallback = false,
 ) {
-  if (currentMachineId !== null) {
-    if (!runtimeChanged) {
-      return resolveOarWorkerRunner(deps, currentMachineId);
-    }
+  const placesWorkspace = (runner: typeof machine.$inferSelect) =>
+    sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
+  if (row.machineId !== null) {
     try {
-      return resolveOarWorkerRunner(deps, currentMachineId, { runtime: targetRuntime });
+      return resolveOarWorkerRunner(deps, row.machineId, {
+        runtime: targetRuntime,
+        model: wireModel,
+        requiredCapabilities,
+        ...(explicitAccountId !== undefined ? { explicitAccountId } : {}),
+      });
     } catch {
-      return resolveOarWorkerRunner(deps, undefined, { runtime: targetRuntime });
+      try {
+        return resolveOarWorkerRunner(deps, undefined, {
+          runtime: targetRuntime,
+          model: wireModel,
+          requiredCapabilities,
+          placesWorkspace,
+        });
+      } catch (fallbackError) {
+        if (allowCurrentRateLimitedFallback && !runtimeChanged && explicitAccountId === undefined) {
+          return resolveOarWorkerRunner(deps, row.machineId, { requiredCapabilities });
+        }
+        throw fallbackError;
+      }
     }
   }
-  return resolveOarWorkerRunner(deps, undefined, { runtime: targetRuntime });
+  return resolveOarWorkerRunner(deps, undefined, {
+    runtime: targetRuntime,
+    model: wireModel,
+    requiredCapabilities,
+    placesWorkspace,
+  });
 }
 
 type SessionRow = typeof session.$inferSelect;
@@ -481,7 +509,7 @@ export async function oarHandoffTargets(
  */
 export async function handoffOarSession(
   deps: OarSessionHandoffDeps,
-  input: { sessionId: string; machineId?: string; model?: TopModel | null },
+  input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },
 ): Promise<OarHandoffResponse> {
   const row = teamSession(deps, input.sessionId);
   if (row.kind !== 'worker')
@@ -500,15 +528,27 @@ export async function handoffOarSession(
     requireOfferedModel(deps.db, deps.teamId, input.model);
   }
   const route = handoffRoute(deps, row, metadata, linkedTodoRow, input.model);
+  const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
+  const requiredCapabilities = linkedTodoRow?.routeOverride?.requiredCapabilities ?? null;
   const runner =
     input.machineId !== undefined
       ? resolveOarWorkerRunner(deps, input.machineId, {
           runtime: route.runtime,
           model: route.wireModel,
-          requiredCapabilities: linkedTodoRow?.routeOverride?.requiredCapabilities ?? null,
+          requiredCapabilities,
+          ...(input.accountId !== undefined ? { explicitAccountId: input.accountId } : {}),
         })
-      : selectHandoffRunner(deps, row.machineId, route.runtime, route.runtimeChanged);
-  const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
+      : selectHandoffRunner(
+          deps,
+          row,
+          projectId,
+          route.runtime,
+          route.wireModel,
+          requiredCapabilities,
+          route.runtimeChanged,
+          input.accountId,
+          input.model === undefined,
+        );
   const movesRunner = runner.id !== row.machineId;
   if (movesRunner && sessionWorkspaceOnRunner(deps, row, projectId, runner.id) === 'unreachable') {
     throw new HttpError(
@@ -518,9 +558,11 @@ export async function handoffOarSession(
     );
   }
   const targetAccountId =
-    movesRunner || route.runtimeChanged
-      ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
-      : metadata?.accountId;
+    input.accountId !== undefined
+      ? input.accountId
+      : movesRunner || route.runtimeChanged
+        ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
+        : metadata?.accountId;
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
