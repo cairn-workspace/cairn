@@ -2,6 +2,7 @@ import {
   ACCOUNT_COPY_MODE,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
+  accountNeedsSignIn,
   type ProviderRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -75,7 +76,6 @@ import {
   activeAccountOf,
   headlineWindow,
   hostShortName,
-  needsSignIn,
   pickBlocked,
   planBadgeLabel,
   providerMatchesVendor,
@@ -96,7 +96,9 @@ const RUNNING_OPTIONS: { value: AccountSwitchRunningSessionsMode; label: string 
 const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
 
 const canSwitch = (rows: readonly VendorRow[]) =>
-  rows.some(({ slot }) => slot.accounts.filter((account) => !needsSignIn(account)).length > 1);
+  rows.some(
+    ({ slot }) => slot.accounts.filter((account) => !accountNeedsSignIn(account)).length > 1,
+  );
 
 export function accountVendorItem(
   { vendor, key, name, Mark }: VendorListing,
@@ -281,7 +283,7 @@ interface RowProps {
 }
 
 const pickableCount = (place: AccountPlace) =>
-  place.slot.accounts.filter((account) => !needsSignIn(account)).length;
+  place.slot.accounts.filter((account) => !accountNeedsSignIn(account)).length;
 
 function AccountRow({
   vendor,
@@ -295,7 +297,6 @@ function AccountRow({
 }: RowProps) {
   const { t } = useI18n();
   const calls = useAccountCalls();
-  const { live: liveData } = useLiveData();
   const sync = useAccountSyncFor(vendor, identity.key);
   const switchAccount = useSwitchAccount();
   const clock = useResetClock();
@@ -371,7 +372,7 @@ function AccountRow({
       </Tag>,
     );
   const note = accountIdentityNote(account);
-  const working = online.filter((place) => !needsSignIn(place.account));
+  const working = online.filter((place) => !accountNeedsSignIn(place.account));
   const syncing = (sync?.targets ?? []).filter((target) => target.state !== 'completed');
   const syncingHere = new Set(syncing.map((target) => target.hostId));
   const syncLines = syncing.flatMap((target) => {
@@ -392,11 +393,15 @@ function AccountRow({
         {...(target.state === 'failed'
           ? {
               action: {
-                label: t('重试'),
+                label: target.failure === 'needs-authorize' ? t('授权') : t('重试'),
                 testId: 'account-sync-retry-one',
                 onClick: () =>
                   void calls
                     .retrySync(sync.id, [target.hostId])
+                    .then(({ authorizing }) => {
+                      if (authorizing)
+                        openAccountDialog({ kind: 'sync', vendor, identityKey: identity.key });
+                    })
                     .catch((error: unknown) => toastError(t('未能重试，请稍后重试。'), error)),
               },
             }
@@ -418,7 +423,7 @@ function AccountRow({
         />,
       ];
     }
-    if (!needsSignIn(place.account)) return [];
+    if (!accountNeedsSignIn(place.account)) return [];
     return [
       <PlaceLine
         key={key}
@@ -430,7 +435,7 @@ function AccountRow({
       />,
     ];
   });
-  const usage = needsSignIn(account) ? null : account.state === 'unknown' ? (
+  const usage = accountNeedsSignIn(account) ? null : account.state === 'unknown' ? (
     <span className="text-caption text-content-secondary">{t('未检查')}</span>
   ) : (
     <UsageWindows vendor={vendor} account={account} />
@@ -445,9 +450,9 @@ function AccountRow({
     eachOnline((place) =>
       calls.patch(place.host.id, vendor, place.account.id, { paused: paused.length === 0 }),
     ).catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
-  const reloginTargets = online.filter((place) => needsSignIn(place.account));
-  const offerSync = !liveData && canOfferSync(identity, hosts, vendor, sync);
-  const autoSync = !liveData && sync?.auto === true && ACCOUNT_COPY_MODE[vendor] !== 'sign-in';
+  const reloginTargets = online.filter((place) => accountNeedsSignIn(place.account));
+  const offerSync = canOfferSync(identity, hosts, vendor, sync);
+  const autoSync = sync?.auto === true && ACCOUNT_COPY_MODE[vendor] !== 'sign-in';
   const stopAutoSync = () =>
     sync === null
       ? undefined

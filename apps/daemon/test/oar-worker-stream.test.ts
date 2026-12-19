@@ -1184,6 +1184,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountDelete: () => {
         handled.push('machine.account.delete');
       },
+      onAccountSync: (event) => {
+        handled.push(event.type);
+      },
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
       },
@@ -1332,6 +1335,41 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.account.delete',
         vendor: 'claude',
         accountId: 'acc-1',
+      },
+      'machine.account.sync.prepare': {
+        type: 'machine.account.sync.prepare',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+      },
+      'machine.account.sync.export': {
+        type: 'machine.account.sync.export',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+        accountId: 'acc-1',
+        targetMachineId: 'm2',
+        targetKey: 'K'.repeat(43),
+      },
+      'machine.account.sync.import': {
+        type: 'machine.account.sync.import',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+        accountId: 'acc-1',
+        sealed: { v: 1, epk: 'E'.repeat(43), nonce: 'N'.repeat(16), ct: 'C'.repeat(32) },
+      },
+      'machine.account.sync.authorize.start': {
+        type: 'machine.account.sync.authorize.start',
+        authorizeId: 'authorize_0123456789',
+        vendor: 'claude',
+        accountId: 'acc-1',
+      },
+      'machine.account.sync.authorize.code': {
+        type: 'machine.account.sync.authorize.code',
+        authorizeId: 'authorize_0123456789',
+        code: 'code-1',
+      },
+      'machine.account.sync.authorize.cancel': {
+        type: 'machine.account.sync.authorize.cancel',
+        authorizeId: 'authorize_0123456789',
       },
       'computer.clipboard': {
         type: 'computer.clipboard',

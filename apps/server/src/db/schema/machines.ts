@@ -1,4 +1,6 @@
 import type {
+  AccountSyncTarget,
+  AccountVendor,
   ClaudeCodeReport,
   ClaudeRateLimitWindow,
   ComputerCallState,
@@ -461,3 +463,24 @@ export const teamGlobalInstructions = sqliteTable('team_global_instructions', {
   conflicts: json<GlobalInstructionConflict[]>('conflicts').notNull().default(sql`'[]'`),
   forceApplyMachineIds: json<string[]>('forceApplyMachineIds').notNull().default(sql`'[]'`),
 });
+
+export const accountSync = sqliteTable(
+  'account_sync',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    vendor: text('vendor').$type<AccountVendor>().notNull(),
+    identityKey: text('identityKey').notNull(),
+    sourceMachineId: text('sourceMachineId').notNull(),
+    accountId: text('accountId').notNull(),
+    auto: bool('auto').notNull().default(false),
+    sourceHoldsToken: bool('sourceHoldsToken').notNull().default(false),
+    targets: json<AccountSyncTarget[]>('targets').notNull().default(sql`'[]'`),
+    excludedMachineIds: json<string[]>('excludedMachineIds').notNull().default(sql`'[]'`),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [uniqueIndex('account_sync_team_identity_idx').on(t.teamId, t.vendor, t.identityKey)],
+);

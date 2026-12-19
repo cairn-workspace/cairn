@@ -12,7 +12,7 @@ import type { QueryKey } from '@tanstack/react-query';
 export type StreamQueryEvent =
   | { type: 'todo'; teamId: string; doc: TodoRecord; previous?: TodoRecord | undefined }
   | {
-      type: 'notification' | 'computer.state' | 'chief.updated';
+      type: 'notification' | 'computer.state' | 'chief.updated' | 'account_sync';
       teamId: string;
     }
   | { type: 'machine_presence'; teamId: string; facets?: readonly string[] }
@@ -38,6 +38,7 @@ export type StreamQueryEvent =
 export type QueryEffect = 'cancel' | 'stale' | 'ignore';
 
 const reconciled = new Set([
+  'account-syncs',
   'projects',
   'todos',
   'todo',
@@ -229,6 +230,8 @@ export function streamEventQueryEffect(
       return machinePresenceEffect(kind, id, event.teamId, event.facets);
     case 'computer.state':
       return kind === 'computers' && id === event.teamId ? 'cancel' : 'ignore';
+    case 'account_sync':
+      return kind === 'account-syncs' && id === event.teamId ? 'cancel' : 'ignore';
     case 'chief.updated':
       return id === event.teamId &&
         (kind === 'chief' ||

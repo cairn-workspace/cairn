@@ -26,7 +26,6 @@ import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../ui/dialog-shell.js';
 import { Input } from '../ui/input.js';
-import { RingSpinner } from '../ui/ring-spinner.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import {
@@ -35,7 +34,7 @@ import {
   useAccountDialog,
   useSwitchAccount,
 } from './account-actions.js';
-import { HostLabel } from './account-parts.js';
+import { HostLabel, Waiting } from './account-parts.js';
 import { AccountSyncDialog } from './account-sync-dialog.js';
 import { UrlBox } from './account-url-box.js';
 import { hostShortName, listedVendors, VENDOR_MARKS } from './account-vendors.js';
@@ -617,17 +616,6 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
         {body}
       </div>
     </DialogShell>
-  );
-}
-
-function Waiting({ text }: { text: string }) {
-  return (
-    <div className="flex min-h-8 items-center gap-2">
-      <RingSpinner aria-hidden className="size-4 flex-none" />
-      <span role="status" className="min-w-0 flex-1 text-ui text-content-secondary">
-        {text}
-      </span>
-    </div>
   );
 }
 

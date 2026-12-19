@@ -56,6 +56,20 @@ import {
   quotaGroupHoldsSchema,
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
+import {
+  type AccountSyncBundle,
+  AccountSyncError,
+  type AccountSyncMaterial,
+  CLAUDE_SHARE_TOKEN_FILE,
+  CLAUDE_SYNC_TOKEN_FILE,
+  exportOpencodeAuth,
+  importOpencodeAuth,
+  isClaudeSyncToken,
+  isSyncableVendor,
+  SYNC_MATERIAL_OF,
+  type SyncableVendor,
+  writeSecretInsideAccount,
+} from './account-sync-material.js';
 import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
@@ -779,13 +793,201 @@ export class RunnerAccountsManager {
   private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
+      : {
+          ...accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
+          ...this.syncedTokenEnv(vendor, accountId),
+        };
   }
 
   private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
     return this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
-      : accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
+      : {
+          ...accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
+          ...this.syncedTokenEnv(vendor, accountId),
+        };
+  }
+
+  private readClaudeTokenFile(accountId: string, file: string): string | undefined {
+    try {
+      const token = readFileSync(
+        join(accountDirFor(this.home, 'claude', accountId), file),
+        'utf8',
+      ).trim();
+      return isClaudeSyncToken(token) ? token : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private syncedTokenEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    if (vendor !== 'claude') return {};
+    const token = this.readClaudeTokenFile(accountId, CLAUDE_SYNC_TOKEN_FILE);
+    return token === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: token };
+  }
+
+  keepClaudeShareToken(accountId: string, token: string): void {
+    if (!isClaudeSyncToken(token) || this.vendors.claude.accounts[accountId] === undefined) {
+      throw new AccountSyncError('source-signed-out');
+    }
+    const dir = this.syncAccountDir('claude', accountId);
+    writeSecretInsideAccount(dir, join(dir, CLAUDE_SHARE_TOKEN_FILE), `${token}\n`);
+  }
+
+  private syncAccountDir(vendor: RunnerAccountVendor, accountId: string): string {
+    if (!ACCOUNT_ID_PATTERN.test(accountId)) throw new AccountSyncError('check-failed');
+    const root = join(this.home, 'accounts', vendor);
+    const dir = accountDirFor(this.home, vendor, accountId);
+    ensureDir0700(root);
+    ensureDir0700(dir);
+    if (!realpathSync(dir).startsWith(`${realpathSync(root)}${sep}`)) {
+      throw new AccountSyncError('check-failed');
+    }
+    return dir;
+  }
+
+  async installedCommand(vendor: RunnerAccountVendor): Promise<string | null> {
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    const runtime = this.runtimes[vendor];
+    const installFn = runtime.installation;
+    if (typeof installFn !== 'function') return null;
+    const inst = await withTimeout(
+      singleFlightRuntimeProbe(runtime, 'installation', () =>
+        installFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+      ),
+      this.probeTimeoutMs,
+      null,
+    );
+    return isAvailableInstallationSnapshot(inst) && inst.via === 'executable' ? inst.command : null;
+  }
+
+  vendorEnvFor(vendor: RunnerAccountVendor): Record<string, string> {
+    return baseVendorProbeEnv(vendor, process.env, this.platform);
+  }
+
+  async exportForSync(vendor: RunnerAccountVendor, accountId: string): Promise<AccountSyncBundle> {
+    if (!isSyncableVendor(vendor)) throw new AccountSyncError('check-failed');
+    const meta = this.vendors[vendor].accounts[accountId];
+    if (meta === undefined) throw new AccountSyncError('source-signed-out');
+    const env = { ...this.vendorEnvFor(vendor), ...this.accountProbeEnv(vendor, accountId) };
+    const material = await this.readSyncMaterial(vendor, accountId, env);
+    return {
+      v: 1,
+      label: meta.label.slice(0, 120),
+      ...(meta.lastIdentity !== undefined ? { identity: meta.lastIdentity.slice(0, 200) } : {}),
+      material,
+    };
+  }
+
+  private async readSyncMaterial(
+    vendor: SyncableVendor,
+    accountId: string,
+    env: Record<string, string>,
+  ): Promise<AccountSyncMaterial> {
+    if (vendor === 'claude') {
+      const token =
+        this.readClaudeTokenFile(accountId, CLAUDE_SHARE_TOKEN_FILE) ??
+        this.readClaudeTokenFile(accountId, CLAUDE_SYNC_TOKEN_FILE);
+      if (token === undefined) throw new AccountSyncError('source-signed-out');
+      return { kind: 'claude-token', token };
+    }
+    if (vendor === 'devin') {
+      let toml: string;
+      try {
+        toml = readFileSync(devinCredentialsPathForEnv(env), 'utf8');
+      } catch {
+        throw new AccountSyncError('source-signed-out');
+      }
+      if (!holdsDevinCliKey(toml)) throw new AccountSyncError('source-signed-out');
+      return { kind: 'devin-credentials', toml };
+    }
+    const command = await this.installedCommand('opencode');
+    if (command === null) throw new AccountSyncError('source-signed-out');
+    return { kind: 'opencode-auth', export: await exportOpencodeAuth(command, env) };
+  }
+
+  async importFromSync(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    bundle: AccountSyncBundle,
+  ): Promise<void> {
+    if (!isSyncableVendor(vendor) || bundle.material.kind !== SYNC_MATERIAL_OF[vendor]) {
+      throw new AccountSyncError('check-failed');
+    }
+    if (!ACCOUNT_ID_PATTERN.test(accountId)) throw new AccountSyncError('check-failed');
+    const existing = this.vendors[vendor].accounts[accountId];
+    if (existing?.system === true) throw new AccountSyncError('check-failed');
+    const fresh = existing === undefined;
+    try {
+      const dir = this.syncAccountDir(vendor, accountId);
+      const env = accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
+      await this.writeSyncMaterial(vendor, dir, env, bundle.material);
+      if (fresh) {
+        const cur = this.vendors[vendor];
+        const meta: StoredAccountMeta = {
+          id: accountId,
+          label: bundle.label,
+          paused: false,
+          ...(bundle.identity !== undefined ? { lastIdentity: bundle.identity } : {}),
+        };
+        this.vendors[vendor] = {
+          ...cur,
+          activeAccountId: cur.activeAccountId ?? accountId,
+          order: [...cur.order, accountId],
+          accounts: { ...cur.accounts, [accountId]: meta },
+        };
+        this.saveState();
+      } else {
+        this.resetAccountProbeCache(vendor, accountId);
+      }
+      const meta = this.vendors[vendor].accounts[accountId];
+      if (meta === undefined) throw new AccountSyncError('check-failed');
+      const entry = await this.probeAccount(vendor, meta);
+      if (entry.state !== 'signed-in' && entry.state !== 'limited') {
+        throw new AccountSyncError('check-failed');
+      }
+    } catch (error) {
+      if (fresh) this.forgetSyncedAccount(vendor, accountId);
+      throw error instanceof AccountSyncError ? error : new AccountSyncError('check-failed');
+    }
+    this.onChange?.();
+  }
+
+  private async writeSyncMaterial(
+    vendor: SyncableVendor,
+    dir: string,
+    env: Record<string, string>,
+    material: AccountSyncMaterial,
+  ): Promise<void> {
+    if (material.kind === 'claude-token') {
+      writeSecretInsideAccount(dir, join(dir, CLAUDE_SYNC_TOKEN_FILE), `${material.token}\n`);
+      return;
+    }
+    if (material.kind === 'devin-credentials') {
+      writeSecretInsideAccount(dir, devinCredentialsPathForEnv(env), material.toml);
+      return;
+    }
+    const command = await this.installedCommand(vendor);
+    if (command === null) throw new AccountSyncError('check-failed');
+    await importOpencodeAuth(command, { ...this.vendorEnvFor(vendor), ...env }, material.export);
+  }
+
+  private forgetSyncedAccount(vendor: RunnerAccountVendor, accountId: string): void {
+    const cur = this.vendors[vendor];
+    if (cur.accounts[accountId] !== undefined) {
+      const { [accountId]: _dropped, ...accounts } = cur.accounts;
+      const order = cur.order.filter((id) => id !== accountId);
+      this.vendors[vendor] = {
+        ...cur,
+        accounts,
+        order,
+        activeAccountId:
+          cur.activeAccountId === accountId ? (order[0] ?? null) : cur.activeAccountId,
+      };
+      this.saveState();
+    }
+    removeAccountDirInsideStore(this.home, vendor, accountId);
+    this.resetAccountProbeCache(vendor, accountId);
   }
 
   async probeAccount(

@@ -64,6 +64,7 @@ export const ACCOUNT_COPY_FAILURES = [
   'offline',
   'source-signed-out',
   'check-failed',
+  'needs-authorize',
 ] as const;
 export type AccountCopyFailure = (typeof ACCOUNT_COPY_FAILURES)[number];
 
@@ -74,6 +75,11 @@ export const accountSyncTargetSchema = z.object({
 });
 export type AccountSyncTarget = z.infer<typeof accountSyncTargetSchema>;
 
+export const claudeAuthorizeUrlSchema = z
+  .string()
+  .max(4096)
+  .regex(/^https:\/\/claude\.ai\/oauth\/authorize\?[A-Za-z0-9\-._~%&=+:/?#]+$/);
+
 export const accountSyncSchema = z.object({
   id: z.string().min(1),
   vendor: accountVendorSchema,
@@ -81,7 +87,7 @@ export const accountSyncSchema = z.object({
   sourceHostId: z.string().min(1),
   accountId: z.string().min(1),
   auto: z.boolean(),
-  authorizeUrl: z.string().url().optional(),
+  authorize: z.object({ url: claudeAuthorizeUrlSchema.optional() }).optional(),
   targets: z.array(accountSyncTargetSchema),
 });
 export type AccountSync = z.infer<typeof accountSyncSchema>;

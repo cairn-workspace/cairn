@@ -19,6 +19,7 @@ import {
   mcpOAuthRelayCompleteBodySchema,
   nonBlankText,
   PHASE_VALUES,
+  patchAccountSyncBodySchema,
   patchMachineBodySchema,
   patchMcpConnectorBodySchema,
   patchProviderBodySchema,
@@ -30,15 +31,18 @@ import {
   refreshSkillBodySchema,
   registerSecretValue,
   resolveGlobalInstructionsConflictBodySchema,
+  retryAccountSyncBodySchema,
   type SecretListEntry,
   SKILL_ENTRY_FILE,
   secretRequestAnswerSchema,
   setSecretBodySchema,
   skillRecordSchema,
   startAccountLoginBodySchema,
+  startAccountSyncBodySchema,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
   submitAccountLoginCodeBodySchema,
+  submitAccountSyncCodeBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
   updateGlobalInstructionsBodySchema,
@@ -76,6 +80,13 @@ import {
   zodJson,
   zodQuery,
 } from './routes-helpers.js';
+import {
+  listAccountSyncs,
+  patchAccountSync,
+  retryAccountSync,
+  startAccountSync,
+  submitAccountSyncCode,
+} from './services/account-sync.js';
 import { getAcpRegistryService } from './services/acp-registry.js';
 import { listAutomationRuns } from './services/automation-pipeline.js';
 import { listTeamMachines, listTeamSkills, withSkillSource } from './services/bootstrap.js';
@@ -893,6 +904,35 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.json({
         accounts: await getMachineAccountsSnapshot(ctx, teamId, c.req.param('mid')),
       });
+    })
+
+    .get('/api/teams/:id/account-syncs', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json({ syncs: listAccountSyncs(ctx, teamId) });
+    })
+
+    .post('/api/teams/:id/account-syncs', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(startAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(startAccountSync(ctx, teamId, body), 202);
+    })
+
+    .patch('/api/teams/:id/account-syncs/:syncId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(patchAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(patchAccountSync(ctx, teamId, c.req.param('syncId'), body));
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/retry', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(retryAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(retryAccountSync(ctx, teamId, c.req.param('syncId'), body.machineIds), 202);
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/code', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(submitAccountSyncCodeBodySchema, await jsonBody(c), 'body');
+      return c.json(submitAccountSyncCode(ctx, teamId, c.req.param('syncId'), body.code));
     })
 
     .post('/api/teams/:id/machines/:mid/clean-broken-symlinks', (c) => {

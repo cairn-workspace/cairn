@@ -74,6 +74,8 @@ import {
 import { cleanupPiAgentDir } from './oar-runtime-env.js';
 import { PtySessionManager } from './pty/pty-session-manager.js';
 import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from './runtime/acp/config.js';
+import { createAccountSyncAgent } from './runtime/oar/account-sync-agent.js';
+import { startClaudeSetupToken } from './runtime/oar/claude-setup-token.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -701,6 +703,25 @@ export async function connectOarMachineRunner(
   const accountProber = createCachedAccountProber({
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
+  });
+  const accountSync = createAccountSyncAgent({
+    machineId: authenticated.machineId,
+    accounts,
+    report: (body) => authenticated.client.reportAccountSyncEvent(body, options.signal),
+    startSetupToken: async (events) => {
+      const command = await accounts.installedCommand('claude');
+      if (command === null) throw new Error('claude is not installed on this runner');
+      return startClaudeSetupToken(
+        command,
+        accounts.vendorEnvFor('claude'),
+        join(options.paths.home, 'accounts', 'claude'),
+        events,
+      );
+    },
+    onImported: () => {
+      accountProber.markDirty();
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
   });
 
   const stopPresenceTimer = (): void => {
@@ -1712,6 +1733,13 @@ export async function connectOarMachineRunner(
         options.logger.machine(`account order failed: ${messageOf(error)}`);
       } finally {
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountSync: async (event) => {
+      try {
+        await accountSync(event);
+      } catch (error) {
+        options.logger.machine(`account sync ${event.type} failed: ${messageOf(error)}`);
       }
     },
     onAccountDelete: async (event) => {

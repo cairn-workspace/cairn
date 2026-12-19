@@ -4,6 +4,7 @@ import {
   gitReceiptOfEpoch,
   isServerVersionNewer,
   machineAccountLoginEventBodySchema,
+  machineAccountSyncEventBodySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -48,6 +49,10 @@ import {
   oarWorkerTodoSyncDepsOf,
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
+import {
+  receiveMachineAccountSyncEvent,
+  reconcileAccountSyncsForRunner,
+} from './services/account-sync.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
 import { getTeamDesiredHarnessVersions } from './services/desired-harness-versions.js';
 import { activeTeamGithubRepos } from './services/git.js';
@@ -390,6 +395,7 @@ export function createMachineRoutes(ctx: AppContext) {
               online: true,
             }));
           }
+          if (admission !== 'ignore') reconcileAccountSyncsForRunner(ctx, row.id);
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =
@@ -773,6 +779,18 @@ export function createMachineRoutes(ctx: AppContext) {
             body,
           );
           if (!accepted) throw notFound('Account login session');
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/accounts/sync/event', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machineAccountSyncEventBodySchema, decoded ?? {}, 'body');
+          if (!receiveMachineAccountSyncEvent(ctx, row.id, body)) throw notFound('Account sync');
           return c.json({ ok: true as const });
         },
       );

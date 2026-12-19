@@ -204,6 +204,8 @@ export const accountSwitchEventSchema = z.object({
 });
 export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
+export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
+
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
@@ -215,6 +217,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   chiefUpdatedEventSchema,
   accountLoginEventSchema,
   accountSwitchEventSchema,
+  accountSyncEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
 ]);

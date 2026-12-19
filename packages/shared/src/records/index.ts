@@ -17,6 +17,7 @@ import { todoRecordSchema } from './todo.js';
 import { tokenUsageSchema } from './token-usage.js';
 import { userRecordSchema } from './user.js';
 
+export * from './account-sync.js';
 export * from './acp-config.js';
 export * from './agent.js';
 export * from './api-key.js';

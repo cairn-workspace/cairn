@@ -2395,6 +2395,13 @@
       "when": 1797617363132,
       "tag": "0349_todo_run",
       "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "6",
+      "when": 1797679156052,
+      "tag": "0350_account_sync",
+      "breakpoints": true
     }
   ]
 }

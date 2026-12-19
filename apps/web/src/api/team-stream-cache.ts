@@ -195,6 +195,7 @@ export function applyTeamStreamEvent(
     }
     case 'computer.state':
     case 'chief.updated':
+    case 'account_sync':
       void invalidateEventQueries(qc, { type: ev.type, teamId });
       break;
     case 'account_login': {

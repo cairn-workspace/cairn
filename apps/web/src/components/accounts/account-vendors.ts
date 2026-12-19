@@ -3,6 +3,7 @@ import {
   ACCOUNT_VENDORS,
   type AccountVendor,
   accountIdentityKey,
+  accountNeedsSignIn,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
@@ -172,7 +173,7 @@ export function accountIdentities(
     }
   }
   return [...byKey].map(([key, places]) => {
-    const usable = places.filter((place) => !needsSignIn(place.account));
+    const usable = places.filter((place) => !accountNeedsSignIn(place.account));
     const lead = usable.reduce<AccountPlace | undefined>(
       (best, place) => (best === undefined || usageAt(place) > usageAt(best) ? place : best),
       undefined,
@@ -197,7 +198,8 @@ export function vendorHosts(hosts: readonly AccountHost[], vendor: AccountVendor
 
 export type VendorRow = { host: AccountHost; slot: MachineVendorAccounts };
 
-const usableOn = ({ slot }: VendorRow) => slot.accounts.some((account) => !needsSignIn(account));
+const usableOn = ({ slot }: VendorRow) =>
+  slot.accounts.some((account) => !accountNeedsSignIn(account));
 
 export const signedInRows = (rows: readonly VendorRow[]) =>
   rows.filter((row) => row.host.online && usableOn(row));
@@ -221,16 +223,13 @@ export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntr
   return slot.accounts.find((account) => account.id === slot.activeAccountId) ?? null;
 }
 
-export const needsSignIn = (account: MachineAccountEntry) =>
-  account.state === 'signed-out' || account.state === 'expired';
-
 /** An account that waits on the owner: out of quota or needs sign-in. */
 export const accountNeedsYou = (_host: AccountHost, account: MachineAccountEntry) =>
-  account.state === 'limited' || needsSignIn(account);
+  account.state === 'limited' || accountNeedsSignIn(account);
 
 /** A host's accounts can change only while it is online; a signed-out or expired account cannot be made current. */
 export function pickBlocked(host: AccountHost, account: MachineAccountEntry): boolean {
-  return !host.online || needsSignIn(account);
+  return !host.online || accountNeedsSignIn(account);
 }
 
 export function visibleUsageWindows(

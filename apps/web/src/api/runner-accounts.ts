@@ -6,6 +6,7 @@ import {
   type AccountSync,
   type AccountVendor,
   accountIdentityKey,
+  accountSyncsResponseSchema,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   type MachineRecord,
@@ -293,18 +294,31 @@ function seedFixture(fixture: FixtureSet, baseHosts: readonly AccountHost[]) {
     );
 }
 
-export function useAccountSync(syncId: string | null): AccountSync | null {
+const accountSyncsKey = (teamId: string) => ['account-syncs', teamId] as const;
+const syncsPath = (teamId: string) => `/api/teams/${teamId}/account-syncs`;
+
+function useAccountSyncs(): readonly AccountSync[] {
+  const { live, teamId } = useLiveData();
   const overlay = useFixtureOverlay();
-  return syncId === null ? null : (overlay.syncs[syncId] ?? null);
+  const query = useQuery({
+    queryKey: accountSyncsKey(teamId ?? ''),
+    queryFn: async () => {
+      const body = await api.get<unknown>(syncsPath(teamId ?? ''));
+      return accountSyncsResponseSchema.safeParse(body).data?.syncs ?? [];
+    },
+    enabled: live && teamId !== undefined,
+  });
+  return live ? (query.data ?? []) : Object.values(overlay.syncs);
+}
+
+export function useAccountSync(syncId: string | null): AccountSync | null {
+  const syncs = useAccountSyncs();
+  return syncId === null ? null : (syncs.find((sync) => sync.id === syncId) ?? null);
 }
 
 export function useAccountSyncFor(vendor: AccountVendor, identityKey: string): AccountSync | null {
-  const overlay = useFixtureOverlay();
-  return (
-    Object.values(overlay.syncs).find(
-      (sync) => sync.vendor === vendor && sync.identityKey === identityKey,
-    ) ?? null
-  );
+  const syncs = useAccountSyncs();
+  return syncs.find((sync) => sync.vendor === vendor && sync.identityKey === identityKey) ?? null;
 }
 
 /** An OAR session's record: which host it runs on, and its account. */
@@ -557,6 +571,10 @@ function editCachedVendor(
   return () => client.setQueryData(key, before);
 }
 
+function refreshSyncs(client: QueryClient, teamId: string) {
+  void client.invalidateQueries({ queryKey: accountSyncsKey(teamId) });
+}
+
 function refreshHosts(client: QueryClient, teamId: string, hostId: string) {
   void client.invalidateQueries({
     queryKey: hostId === COORDINATOR_HOST_ID ? serverAccountsKey(teamId) : ['machines', teamId],
@@ -735,6 +753,19 @@ export function useAccountCalls() {
       targetHostIds: readonly string[],
       auto: boolean,
     ): Promise<{ syncId: string }> => {
+      if (live)
+        return api
+          .post<{ syncId: string }>(syncsPath(team), {
+            vendor,
+            sourceMachineId: source.hostId,
+            accountId: source.accountId,
+            targetMachineIds: targetHostIds,
+            auto,
+          })
+          .then((result) => {
+            refreshSyncs(client, team);
+            return result;
+          });
       const syncId = `sync_${vendor}_${source.identityKey.replace(/[^a-z0-9]/gi, '_')}`;
       const sync: AccountSync = {
         id: syncId,
@@ -746,32 +777,77 @@ export function useAccountCalls() {
         targets: targetHostIds.map((hostId) => ({ hostId, state: 'copying' })),
       };
       if (ACCOUNT_COPY_MODE[vendor] === 'authorize-once' && targetHostIds.length > 0) {
-        setFixtureSync({ ...sync, authorizeUrl: FIXTURE_AUTHORIZE_URL });
+        setFixtureSync({ ...sync, authorize: { url: FIXTURE_AUTHORIZE_URL } });
         return Promise.resolve({ syncId });
       }
       setFixtureSync({ ...sync, targets: [] });
       runFixtureCopy(baseHosts, failures, syncId, targetHostIds);
       return Promise.resolve({ syncId });
     },
-    submitSyncCode: (syncId: string, _code: string) => {
+    submitSyncCode: (syncId: string, code: string) => {
+      if (live)
+        return api.post<{ ok: true }>(`${syncsPath(team)}/${encodeURIComponent(syncId)}/code`, {
+          code,
+        });
       const sync = fixtureState.syncs[syncId];
       if (sync !== undefined) {
-        const { authorizeUrl: _url, ...rest } = sync;
+        const { authorize: _authorize, ...rest } = sync;
         setFixtureSync(rest);
         runFixtureCopy(
           baseHosts,
           failures,
           syncId,
-          rest.targets.map((target) => target.hostId),
+          rest.targets
+            .filter((target) => target.state === 'copying')
+            .map((target) => target.hostId),
         );
       }
       return Promise.resolve({ ok: true as const });
     },
-    retrySync: (syncId: string, hostIds: readonly string[]) => {
+    retrySync: (
+      syncId: string,
+      hostIds: readonly string[],
+    ): Promise<{ ok: true; authorizing: boolean }> => {
+      if (live)
+        return api
+          .post<{ ok: true; authorizing: boolean }>(
+            `${syncsPath(team)}/${encodeURIComponent(syncId)}/retry`,
+            { machineIds: hostIds },
+          )
+          .then(async (result) => {
+            await client.invalidateQueries({ queryKey: accountSyncsKey(team) });
+            return result;
+          });
+      const sync = fixtureState.syncs[syncId];
+      const needsAuthorize = sync?.targets.some(
+        (target) =>
+          hostIds.includes(target.hostId) &&
+          target.state === 'failed' &&
+          target.failure === 'needs-authorize',
+      );
+      if (sync !== undefined && needsAuthorize === true) {
+        setFixtureSync({
+          ...sync,
+          authorize: { url: FIXTURE_AUTHORIZE_URL },
+          targets: sync.targets.map((target) =>
+            hostIds.includes(target.hostId)
+              ? { hostId: target.hostId, state: 'copying' as const }
+              : target,
+          ),
+        });
+        return Promise.resolve({ ok: true as const, authorizing: true });
+      }
       runFixtureCopy(baseHosts, failures, syncId, hostIds);
-      return Promise.resolve({ ok: true as const });
+      return Promise.resolve({ ok: true as const, authorizing: false });
     },
     setSyncAuto: (syncId: string, auto: boolean) => {
+      if (live)
+        return api
+          .patch<{ ok: true }>(`${syncsPath(team)}/${encodeURIComponent(syncId)}`, { auto })
+          .then((result) => {
+            refreshSyncs(client, team);
+            return result;
+          });
       const sync = fixtureState.syncs[syncId];
       if (sync !== undefined) setFixtureSync({ ...sync, auto });
       return Promise.resolve({ ok: true as const });

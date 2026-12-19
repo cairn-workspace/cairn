@@ -2,6 +2,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   COMPUTER_ACK_HEADER,
   type MachineAccountLoginEventBody,
+  type MachineAccountSyncEventBody,
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
   type MachineBrowserSecretsResponse,
@@ -550,6 +551,16 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', '/api/machine/antigravity/verify', {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportAccountSyncEvent(
+    body: MachineAccountSyncEventBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', '/api/machine/accounts/sync/event', {
       body,
       ...(signal ? { signal } : {}),
     });

@@ -143,7 +143,9 @@ describe('a subscription account signed in on several runners', () => {
     const lines = (row ?? '').split('data-testid="account-place-line"').slice(1);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^ data-host-id="m-mba"/);
-    expect(text(lines[0])).toBe('MacBook Air 需要登录 · 重新登录');
+    const [line, syncEntry] = (lines[0] ?? '').split('data-testid="account-sync-open"');
+    expect(text(line)).toBe('MacBook Air 需要登录 · 重新登录');
+    expect(text(syncEntry)).toBe('同步到所有执行机');
     expect(count(lines[0], 'account-relogin')).toBe(1);
     expect(all(row, 'account-tag')).toEqual([]);
     expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);

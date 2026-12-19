@@ -12,6 +12,7 @@ import { CODE_PILL_CLS } from '../code-pill.js';
 import { MachineIcon, MachineName } from '../machine-label.js';
 import { engineMarkFor } from '../model-identity.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../settings-list.js';
+import { RingSpinner } from '../ui/ring-spinner.js';
 import { StatusChip, type StatusTone } from '../ui/status-chip.js';
 import { hostOsWord, hostShortName } from './account-vendors.js';
 
@@ -150,5 +151,16 @@ export function HostLabel({
       <span className="min-w-0 truncate">{name}</span>
       {os !== null && <span className="flex-none text-(--text-faint)">· {os}</span>}
     </span>
+  );
+}
+
+export function Waiting({ text }: { text: string }) {
+  return (
+    <div className="flex min-h-8 items-center gap-2">
+      <RingSpinner aria-hidden className="size-4 flex-none" />
+      <span role="status" className="min-w-0 flex-1 text-ui text-content-secondary">
+        {text}
+      </span>
+    </div>
   );
 }

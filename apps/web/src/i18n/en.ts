@@ -3492,4 +3492,7 @@ export const EN: Record<string, string> = {
   关闭自动同步: 'Turn off auto sync',
   新加的执行机会自动加上: 'Runners added later get it automatically',
   等来源执行机上线: 'Waiting for a runner with this account',
+  '正在 {host} 上启动授权…': 'Starting authorization on {host}…',
+  '正在 {host} 上完成授权…': 'Finishing authorization on {host}…',
+  需要授权: 'Needs authorization',
 };

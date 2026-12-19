@@ -40,6 +40,7 @@ import {
   stepFailureCodeSchema,
   stepFailureDetailSchema,
 } from '../task-failure.js';
+import { machineAccountSyncStreamEventSchemas } from './account-sync-wire.js';
 import { machineToolRelayBodySchema } from './chief-tools.js';
 import {
   CLAIM_PAYLOAD_VERSION,
@@ -849,6 +850,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     accountId: z.string().min(1).max(64),
   }),
   z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
+  ...machineAccountSyncStreamEventSchemas,
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 
@@ -1353,6 +1355,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/accounts/login/event',
     reason:
       '[design] unified runner account login relay lifecycle event correlated by loginId and scoped to the authenticated machine',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/accounts/sync/event',
+    reason:
+      '[design] Runner leg of an end-to-end sealed account sync, correlated by transferId or authorizeId and scoped to the authenticated machine',
   },
   {
     method: 'GET',

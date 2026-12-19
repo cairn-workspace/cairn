@@ -1,6 +1,7 @@
 import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
+  accountIdentityKey,
   accountVendorSchema,
   type MachineAccountsCapabilities,
   type MachineCapabilities,
@@ -11,6 +12,7 @@ import type { AppContext } from '../context.js';
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { noteAccountRemovedFromRunner } from './account-sync.js';
 import {
   accountVendorOfHarnessRuntime,
   noteManualAccountSelection,
@@ -579,6 +581,9 @@ export function deleteMachineVendorAccount(
     return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
   }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
+  const removed = parseStoredCapabilities(row.capabilities)?.accounts?.[
+    input.vendor
+  ]?.accounts.find((account) => account.id === input.accountId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.delete',
     vendor: input.vendor,
@@ -607,5 +612,14 @@ export function deleteMachineVendorAccount(
       },
     };
   });
+  if (removed !== undefined) {
+    noteAccountRemovedFromRunner(
+      ctx,
+      input.teamId,
+      row.id,
+      input.vendor,
+      accountIdentityKey(removed),
+    );
+  }
   return { ok: true };
 }

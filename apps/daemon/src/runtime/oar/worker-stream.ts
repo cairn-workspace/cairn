@@ -528,6 +528,11 @@ export class OarWorkerSessionDispatcher {
   }
 }
 
+export type MachineAccountSyncStreamEvent = Extract<
+  MachineStreamEvent,
+  { type: `machine.account.sync.${string}` }
+>;
+
 export interface OarWorkerComputerReceiver {
   dispatch(call: ComputerCall): Promise<void> | void;
 }
@@ -613,6 +618,7 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onAccountDelete?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
+  readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -725,6 +731,14 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.delete':
         runAsync(() => options.onAccountDelete?.(event));
+        return;
+      case 'machine.account.sync.prepare':
+      case 'machine.account.sync.export':
+      case 'machine.account.sync.import':
+      case 'machine.account.sync.authorize.start':
+      case 'machine.account.sync.authorize.code':
+      case 'machine.account.sync.authorize.cancel':
+        runAsync(() => options.onAccountSync?.(event));
         return;
       case 'oar.worker':
         options.dispatcher.enqueue(event);
@@ -857,6 +871,7 @@ export interface OarWorkerMachineStreamOptions {
   readonly onAccountDelete?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
+  readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   readonly onConnected?: () => void;
@@ -1023,6 +1038,7 @@ export function startOarWorkerMachineStream(
     ...(options.onAccountPatch !== undefined ? { onAccountPatch: options.onAccountPatch } : {}),
     ...(options.onAccountOrder !== undefined ? { onAccountOrder: options.onAccountOrder } : {}),
     ...(options.onAccountDelete !== undefined ? { onAccountDelete: options.onAccountDelete } : {}),
+    ...(options.onAccountSync !== undefined ? { onAccountSync: options.onAccountSync } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

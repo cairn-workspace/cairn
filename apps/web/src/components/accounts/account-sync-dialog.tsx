@@ -5,6 +5,8 @@ import {
   type AccountSync,
   type AccountSyncTarget,
   type AccountVendor,
+  accountNeedsSignIn,
+  accountSyncFit,
   OAR_HARNESS_CATALOG,
 } from '@cairn/shared';
 import { cn } from 'cn';
@@ -30,14 +32,13 @@ import { Input } from '../ui/input.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
 import { toastError } from '../ui/toaster.js';
 import { type AccountDialog, openAccountDialog } from './account-actions.js';
-import { HostLabel } from './account-parts.js';
+import { HostLabel, Waiting } from './account-parts.js';
 import { UrlBox } from './account-url-box.js';
 import {
   type AccountIdentity,
   accountIdentities,
   accountName,
   hostShortName,
-  needsSignIn,
   planBadgeLabel,
   VENDOR_MARKS,
   vendorHosts,
@@ -77,11 +78,9 @@ export function syncCandidates(
   return hosts
     .filter((host) => !isCoordinatorHost(host))
     .map((host): Candidate => {
-      const place = identity.places.find((row) => row.host.id === host.id);
-      if (place !== undefined && !needsSignIn(place.account)) return { host, fit: 'has' };
-      if (host.accounts[vendor] === undefined) return { host, fit: 'not-installed' };
-      if (!host.online) return { host, fit: 'offline' };
-      return { host, fit: place === undefined ? 'ready' : 'stale' };
+      const fit = accountSyncFit(host.accounts, vendor, identity.key);
+      if (fit === 'has' || fit === 'not-installed') return { host, fit };
+      return { host, fit: host.online ? fit : 'offline' };
     })
     .sort((a, b) => FIT_ORDER[a.fit] - FIT_ORDER[b.fit]);
 }
@@ -93,7 +92,7 @@ export function canOfferSync(
   sync: AccountSync | null,
 ): boolean {
   const source = identity.lead;
-  if (!source.host.online || needsSignIn(source.account) || isCoordinatorHost(source.host))
+  if (!source.host.online || accountNeedsSignIn(source.account) || isCoordinatorHost(source.host))
     return false;
   const candidates = syncCandidates(identity, hosts, vendor);
   if (ACCOUNT_COPY_MODE[vendor] === 'sign-in') return candidates.some((row) => takes(row.fit));
@@ -117,6 +116,7 @@ export function syncFailureWord(
   if (failure === 'offline') return t('执行机离线，未能同步');
   if (failure === 'source-signed-out')
     return t('{host} 上的登录已失效，请先重新登录', { host: source });
+  if (failure === 'needs-authorize') return t('需要授权');
   return t('同步后登录检查未通过');
 }
 
@@ -437,7 +437,9 @@ export function AccountSyncDialog({
   const [auto, setAuto] = useState(true);
   const [syncId, setSyncId] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  const sync = useAccountSync(syncId);
+  const [submittedFor, setSubmittedFor] = useState<string | null>(null);
+  const started = useAccountSync(syncId);
+  const sync = started ?? (existing?.authorize !== undefined ? existing : null);
   if (identity === null) return null;
   const source = identity.lead;
   const sourceName = hostShortName(source.host, hosts);
@@ -527,13 +529,29 @@ export function AccountSyncDialog({
     );
   }
 
-  if (sync.authorizeUrl !== undefined) {
+  if (sync.authorize !== undefined) {
+    const url = sync.authorize.url;
     const submit = () => {
-      if (code.trim() === '') return;
-      calls
-        .submitSyncCode(sync.id, code.trim())
-        .catch((error: unknown) => toastError(t('代码未能提交，请重试。'), error));
+      if (code.trim() === '' || url === undefined) return;
+      setSubmittedFor(url);
+      calls.submitSyncCode(sync.id, code.trim()).catch((error: unknown) => {
+        setSubmittedFor(null);
+        toastError(t('代码未能提交，请重试。'), error);
+      });
     };
+    if (url === undefined || submittedFor === url)
+      return shell(
+        t('授权 {vendor}', { vendor: vendorName }),
+        'authorize-wait',
+        closeButton(t('取消')),
+        <Waiting
+          text={
+            url === undefined
+              ? t('正在 {host} 上启动授权…', { host: sourceName })
+              : t('正在 {host} 上完成授权…', { host: sourceName })
+          }
+        />,
+      );
     return shell(
       t('授权 {vendor}', { vendor: vendorName }),
       'authorize',
@@ -549,7 +567,7 @@ export function AccountSyncDialog({
           {t('继续')}
         </Button>
       </>,
-      <AuthorizeStep url={sync.authorizeUrl} code={code} onCode={setCode} onSubmit={submit} />,
+      <AuthorizeStep url={url} code={code} onCode={setCode} onSubmit={submit} />,
     );
   }
 

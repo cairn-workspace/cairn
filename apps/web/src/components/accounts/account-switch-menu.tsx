@@ -1,4 +1,4 @@
-import type { AccountVendor, MachineAccountEntry } from '@cairn/shared';
+import { type AccountVendor, accountNeedsSignIn, type MachineAccountEntry } from '@cairn/shared';
 import { cn } from 'cn';
 import { Check, Plus } from 'lucide-react';
 import { Fragment } from 'react';
@@ -23,7 +23,6 @@ import {
   headlineWindow,
   hostNeedsYou,
   listedVendors,
-  needsSignIn,
   pickBlocked,
   strainedScopedPool,
   VENDOR_MARKS,
@@ -53,7 +52,7 @@ export function hostSummary(host: AccountHost, t: TFunc, now: number): string {
     const strained = strainedScopedPool(active);
     if (active.state === 'limited')
       facts.push({ rank: 0, text: t('{vendor} 额度用完', { vendor: name }) });
-    else if (needsSignIn(active))
+    else if (accountNeedsSignIn(active))
       facts.push({ rank: 1, text: t('{vendor} 需要登录', { vendor: name }) });
     else if (window !== null) {
       const left = leftPercent(window.usedPercent);
