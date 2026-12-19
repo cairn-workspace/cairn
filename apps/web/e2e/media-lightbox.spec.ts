@@ -902,3 +902,66 @@ test('prev/next navigation buttons fade out with top controls while idle and wak
   await expect(bar).toHaveCSS('opacity', '1');
   await expect(navs.nth(0)).toHaveCSS('opacity', '1');
 });
+
+test.describe('mobile 390x844 touch controls', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('keeps filename readable and enlarges toolbar and nav touch targets to at least 44px', async ({ page }) => {
+    await world(
+      page,
+      [
+        sent(
+          'm10',
+          '![sample-diagram.png](attachment:team-files/att-sample.png)\n![second-diagram.png](attachment:team-files/att-second.png)\nlook',
+        ),
+      ],
+      {
+        '/api/attachments/att-sample': svg,
+        '/api/attachments/att-second': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
+      },
+    );
+    await page.goto('/app');
+    await tile(page, 'sample-diagram.png').click();
+
+    const box = lightbox(page);
+    const name = box.getByTestId('media-lightbox-name');
+    const tools = box.getByTestId('media-lightbox-tools');
+    await expect(name).toHaveText('sample-diagram.png');
+
+    const nameBox = await name.boundingBox();
+    const toolsBox = await tools.boundingBox();
+    expect(nameBox).not.toBeNull();
+    expect(toolsBox).not.toBeNull();
+    expect(nameBox!.width).toBeGreaterThanOrEqual(120);
+    expect(
+      await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    expect(toolsBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
+    expect(toolsBox!.x).toBeGreaterThanOrEqual(0);
+    expect(toolsBox!.x + toolsBox!.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    for (const testId of [
+      'artifact-zoom-out',
+      'artifact-zoom-fit',
+      'artifact-zoom-in',
+      'media-lightbox-download',
+      'media-lightbox-close',
+      'media-lightbox-prev',
+      'media-lightbox-next',
+    ]) {
+      const rect = await box.getByTestId(testId).boundingBox();
+      expect(rect, `${testId} boundingBox`).not.toBeNull();
+      expect(rect!.width, `${testId} width`).toBeGreaterThanOrEqual(44);
+      expect(rect!.height, `${testId} height`).toBeGreaterThanOrEqual(44);
+    }
+
+    const fullscreenButton = box.getByTestId('media-lightbox-fullscreen');
+    if (await fullscreenButton.isVisible()) {
+      const rect = await fullscreenButton.boundingBox();
+      expect(rect).not.toBeNull();
+      expect(rect!.width).toBeGreaterThanOrEqual(44);
+      expect(rect!.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+});

@@ -186,7 +186,7 @@ export function ZoomControl({
             data-testid="artifact-zoom-out"
             aria-keyshortcuts={keys ? 'Meta+Minus Control+Minus' : undefined}
             onClick={() => onChange(stepZoom(scale, -1))}
-            className={`${TOOL_BUTTON} w-7 px-0`}
+            className={`${TOOL_BUTTON} w-7 px-0 pointer-coarse:size-11`}
           />
         }
       >
@@ -199,7 +199,7 @@ export function ZoomControl({
         aria-keyshortcuts={keys ? 'Meta+0 Control+0' : undefined}
         aria-pressed={zoom === 'fit'}
         onClick={() => onChange(zoom === 'fit' ? 1 : 'fit')}
-        className={`${TOOL_BUTTON} min-w-14 justify-center tabular-nums`}
+        className={`${TOOL_BUTTON} min-w-14 justify-center tabular-nums pointer-coarse:h-11`}
       >
         {zoom === 'fit' ? t('适应') : `${Math.round(scale * 100)}%`}
       </Button>
@@ -213,7 +213,7 @@ export function ZoomControl({
             data-testid="artifact-zoom-in"
             aria-keyshortcuts={keys ? 'Meta+Equal Control+Equal' : undefined}
             onClick={() => onChange(stepZoom(scale, 1))}
-            className={`${TOOL_BUTTON} w-7 px-0`}
+            className={`${TOOL_BUTTON} w-7 px-0 pointer-coarse:size-11`}
           />
         }
       >

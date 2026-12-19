@@ -410,12 +410,12 @@ function LightboxBody({
           data-slot="lightbox-controls"
           data-testid="media-lightbox-controls"
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left),var(--titlebar-inset-left))] text-content-secondary',
+            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left),var(--titlebar-inset-left))] text-content-secondary max-sm:flex-col max-sm:items-stretch max-sm:gap-2',
             fadeClass,
           )}
           {...controls.focusProps}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:w-full max-sm:flex-none">
             <DialogPrimitive.Title
               data-testid="media-lightbox-name"
               title={target.name}
@@ -448,7 +448,10 @@ function LightboxBody({
           </div>
           <div
             data-testid="media-lightbox-tools"
-            className={cn(PLATE, 'flex flex-none items-center gap-0.5 p-0.5')}
+            className={cn(
+              PLATE,
+              'flex flex-none items-center gap-0.5 p-0.5 max-sm:max-w-full max-sm:self-end',
+            )}
             {...controls.holdProps}
           >
             {kind === 'image' && problem === null && (
@@ -465,6 +468,7 @@ function LightboxBody({
                     data-testid="media-lightbox-fullscreen"
                     aria-pressed={presenting}
                     onClick={fullscreen}
+                    className="pointer-coarse:size-11"
                   />
                 }
               >
@@ -484,6 +488,7 @@ function LightboxBody({
                   size="icon-sm"
                   data-testid="media-lightbox-download"
                   aria-label={t('下载')}
+                  className="pointer-coarse:size-11"
                   render={<a href={downloadHref} download={downloadName} />}
                 />
               }
@@ -496,7 +501,9 @@ function LightboxBody({
               trigger={
                 <DialogPrimitive.Close
                   data-testid="media-lightbox-close"
-                  render={<Button variant="ghost" size="icon-sm" />}
+                  render={
+                    <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" />
+                  }
                 />
               }
             >
@@ -526,7 +533,7 @@ function LightboxBody({
                       aria-keyshortcuts="ArrowLeft"
                       disabled={!canPrev}
                       onClick={goPrev}
-                      className="disabled:opacity-40"
+                      className="disabled:opacity-40 pointer-coarse:size-11"
                     />
                   }
                 >
@@ -554,7 +561,7 @@ function LightboxBody({
                       aria-keyshortcuts="ArrowRight"
                       disabled={!canNext}
                       onClick={goNext}
-                      className="disabled:opacity-40"
+                      className="disabled:opacity-40 pointer-coarse:size-11"
                     />
                   }
                 >
