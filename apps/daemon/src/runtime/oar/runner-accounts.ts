@@ -306,6 +306,18 @@ function isHostLogin(
   return meta.lastIdentity === undefined && meta.label === ACCOUNT_VENDOR_NAMES[vendor];
 }
 
+const AUTH_REJECTION =
+  /\b(401|403)\b|unauthori[sz]ed|unauthenticated|not (logged|signed) in|(authentication|login|sign-?in) required|credentials? (were |was )?(rejected|revoked|invalid|expired)|(token|session) (is |was |has )?(expired|revoked|invalid)/i;
+
+function isAuthRejection(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let cur: unknown = error; cur instanceof Error && !seen.has(cur); cur = cur.cause) {
+    seen.add(cur);
+    if (AUTH_REJECTION.test(cur.message)) return true;
+  }
+  return false;
+}
+
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function unlinkSymlinksInsideDir(rootDir: string): void {
@@ -1037,7 +1049,9 @@ export class RunnerAccountsManager {
               timeoutMs: this.probeTimeoutMs,
             }),
           { scopeKey: `account:${meta.id}` },
-        ).catch(() => ({ kind: 'error' as const })),
+        ).catch((error: unknown) =>
+          isAuthRejection(error) ? { kind: 'unauthorized' as const } : null,
+        ),
         this.probeTimeoutMs,
         null,
       );
