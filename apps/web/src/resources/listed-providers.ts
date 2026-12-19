@@ -59,7 +59,7 @@ export function acpListing(source: ModelSource): AcpListing {
     kind: 'acp',
     key: provider,
     name: source.providerLabel ?? agentId,
-    Mark: engineMarkFor('acp'),
+    Mark: engineMarkFor(provider),
     provider,
     agentId,
   };

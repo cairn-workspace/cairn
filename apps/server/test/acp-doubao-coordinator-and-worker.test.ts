@@ -188,6 +188,36 @@ function seedChiefThread(s: TestServer, threadId: string, projectId: string | nu
 }
 
 describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () => {
+  test('keeps models unique to each online Doubao account and routes only to a matching machine', () => {
+    const s = bootServer({ claimHoldMs: 100 });
+    disposables.push(() => s.dispose());
+    const add = (name: string, online: boolean, ids: string[]) => {
+      const id = insertMachine(s, { name });
+      const capabilities = doubaoCapabilities();
+      const agent = capabilities.acp!.agents[0]!;
+      if (agent.status === 'available') agent.models = ids.map((id) => ({ id, name: id }));
+      s.db
+        .update(machineTable)
+        .set({ online, lastSeenAt: nowMs(), capabilities })
+        .where(eq(machineTable.id, id))
+        .run();
+      if (online) disposables.push(s.machineHub.subscribeMachine(s.team.id, id, () => {}));
+      return id;
+    };
+    const a = add('mac-a', true, ['9', '5', '4']);
+    const b = add('mac-b', true, ['9', 'seed-2-2-preview']);
+    add('offline', false, ['old']);
+    const options = taskModelCandidates({ db: s.db }, s.team.id).filter(
+      (m) => m.provider === 'acp:doubao',
+    );
+    expect.soft(options.map((m) => m.modelId).sort()).toEqual(['4', '5', '9', 'seed-2-2-preview']);
+    const deps = { db: s.db, machineHub: s.machineHub, teamId: s.team.id };
+    const target = { runtime: 'acp' as const, model: 'doubao/seed-2-2-preview' };
+    expect.soft(() => resolveOarWorkerRunner(deps, a, target)).toThrow(/seed-2-2-preview/);
+    expect(resolveOarWorkerRunner(deps, undefined, target).id).toBe(b);
+    expect(resolveOarWorkerRunner(deps, undefined, { ...target, model: 'doubao/4' }).id).toBe(a);
+  });
+
   test('surfaces Doubao ACP in model-sources, model-catalog, registry extraPresets, and targets available ACP runner for workers', async () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());

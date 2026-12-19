@@ -759,7 +759,8 @@ function runtimeUnsupportedReason(
   }
   if (runtime === 'acp') {
     const acpAgents = runner.capabilities?.acp?.agents ?? [];
-    const targetAgentId = parseAcpWireModel(model)?.agentId;
+    const target = parseAcpWireModel(model);
+    const targetAgentId = target?.agentId;
     if (targetAgentId !== undefined) {
       const matched = acpAgents.find((agent) => agent.id === targetAgentId);
       if (matched === undefined) {
@@ -767,6 +768,9 @@ function runtimeUnsupportedReason(
       }
       if (matched.status !== 'available') {
         return `Runner "${machineRowDisplayName(runner)}" ACP agent ${targetAgentId} is unavailable${matched.error ? `: ${matched.error}` : ''}.`;
+      }
+      if (target?.modelId !== undefined && !matched.models?.some((m) => m.id === target.modelId)) {
+        return `Runner "${machineRowDisplayName(runner)}" ACP agent ${targetAgentId} does not offer model ${target.modelId}.`;
       }
     } else if (acpAgents.length === 0 || acpAgents.every((agent) => agent.status !== 'available')) {
       return `Runner "${machineRowDisplayName(runner)}" has no available acp agent.`;

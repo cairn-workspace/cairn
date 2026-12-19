@@ -1087,3 +1087,41 @@ test('the add-model picker renders cleanly at 1440px and 390px in light and dark
   }
 });
 
+
+test('a long Doubao catalog scrolls inside the mobile sheet with search and provider still visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const models = Array.from({ length: 21 }, (_, i) => ({ id: String(i), name: `Doubao ${i}` }));
+  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+    if (path === '/api/teams/t1/model-sources')
+      return json({
+        sources: [
+          {
+            runtime: 'acp',
+            provider: 'acp:doubao',
+            providerLabel: '豆包 (Doubao)',
+            installed: true,
+            runnable: true,
+            hostname: 'mac',
+            models,
+          },
+        ],
+      });
+    return undefined;
+  });
+  await page.goto('/app/settings/routing?tab=routing');
+  await page.locator('.routing-rule-model-select').click();
+  const menu = page.getByTestId('model-browser');
+  const provider = providerNamed(menu, '豆包 (Doubao)');
+  await provider.click();
+  const rows = menu.getByTestId('model-option');
+  await expect(rows).toHaveCount(models.length);
+  const list = menu.getByTestId('model-list');
+  await list.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(rows.last()).toBeInViewport({ ratio: 0.95, timeout: 2000 });
+  await expect(menu.getByTestId('model-search')).toBeInViewport({ ratio: 0.95 });
+  await expect(provider).toBeInViewport({ ratio: 0.95 });
+});

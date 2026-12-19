@@ -566,7 +566,7 @@ function BrowserBody({
   const height = `${paneRem(providers, providerAction !== undefined)}rem`;
 
   return (
-    <fieldset
+    <section
       aria-label={label}
       data-testid="model-browser"
       data-column={searching ? 'search' : column}
@@ -627,6 +627,6 @@ function BrowserBody({
           {modelList}
         </div>
       )}
-    </fieldset>
+    </section>
   );
 }

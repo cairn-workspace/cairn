@@ -2,6 +2,14 @@ import type { SVGProps } from 'react';
 import { LOBEHUB_BRAND_FILLS } from '../icons/lobehub-brand-colors.js';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 
+export function DoubaoMark({ width = 16, height = 16, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" width={width} height={height} viewBox="0 0 24 24" {...props}>
+      <image href="/doubao.png" width="24" height="24" />
+    </svg>
+  );
+}
+
 export function PiMark({ width = 16, height = 16, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg

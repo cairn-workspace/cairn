@@ -1,4 +1,6 @@
 import {
+  acpProviderId,
+  DOUBAO_ACP_AGENT_ID,
   driftedHarnesses,
   type HarnessDriftEntry,
   type MachineCapabilities,
@@ -14,6 +16,7 @@ import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineIcon, MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
+import { SourceMark } from '../components/model-identity.js';
 import { RuntimeBrandIcon } from '../components/runtime-brand-icon.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
@@ -315,7 +318,9 @@ export function MachineRowView({
   const installedRuntimes = (capabilities?.runtimes ?? []).filter(
     (entry) => entry.installState === 'available',
   );
-  const acpCount = (capabilities?.acp?.agents ?? []).length;
+  const agents = capabilities?.acp?.agents ?? [];
+  const acpCount = agents.length;
+  const doubao = agents.find((agent) => agent.id === DOUBAO_ACP_AGENT_ID);
 
   const osName = machinePlatformLabel(machine);
   const hw = capabilities?.hardware;
@@ -461,8 +466,9 @@ export function MachineRowView({
               {acpCount > 0 && (
                 <span
                   data-testid="machine-acp-count"
-                  className="inline-flex items-center rounded-full bg-background/70 px-1.5 py-0.5 text-caption tabular-nums text-content-secondary dark:bg-(--surface-2)"
+                  className="inline-flex items-center gap-1 rounded-full bg-background/70 px-1.5 py-0.5 text-caption tabular-nums text-content-secondary dark:bg-(--surface-2)"
                 >
+                  {doubao && <SourceMark provider={acpProviderId(doubao.id)} />}
                   {t('{count} 个 ACP', { count: acpCount })}
                 </span>
               )}
