@@ -33,6 +33,7 @@ const LOGIN_REQUIRED_EXIT_CODE = 4;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const QR_PNG_MAX_BYTES = Math.floor((ACCOUNT_LOGIN_QR_PNG_BASE64_MAX / 4) * 3);
 const ERROR_CODE_LINE = /^([a-z][a-z0-9_]{2,40}):/;
+const USER_ID_LINE = /^用户 ID[：:]\s*(\d{1,32})$/;
 
 function doubaoCommand(): string {
   const preset = ACP_AUTO_DETECT_PRESETS.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
@@ -154,6 +155,14 @@ function errorCodeOf(output: string): string | undefined {
   return undefined;
 }
 
+function userIdOf(output: string): string | undefined {
+  for (const raw of output.split('\n')) {
+    const match = USER_ID_LINE.exec(raw.trim());
+    if (match?.[1] !== undefined) return match[1];
+  }
+  return undefined;
+}
+
 function failureDetail(action: string, outcome: CliOutcome): string {
   if (outcome.kind === 'timed_out') return `${action}超时`;
   if (outcome.kind === 'exited') {
@@ -193,7 +202,12 @@ async function authStatus(
   if (run === null) return { kind: 'unknown', detail: '豆包命令无法启动' };
   const outcome = await awaitCli(run, options?.timeoutMs ?? AUTH_STATUS_TIMEOUT_MS, undefined);
   if (outcome.kind === 'exited' && outcome.code === 0) {
-    return { kind: 'logged_in', source: 'doubao-cli' };
+    const userId = userIdOf(outcome.output);
+    return {
+      kind: 'logged_in',
+      source: 'doubao-cli',
+      ...(userId === undefined ? {} : { account: { accountId: userId } }),
+    };
   }
   if (
     outcome.kind === 'exited' &&

@@ -48,34 +48,11 @@ const SPECIMEN_PROVIDER: ProviderRecord = {
 };
 
 function ProviderPanelSpecimen() {
-  const { t } = useI18n();
   const [selected, setSelected] = useState('anthropic');
   const items: ProviderItem[] = [
-    {
-      id: 'anthropic',
-      name: 'Anthropic',
-      Mark: ClaudeMark,
-      statusLabel: t('未检查'),
-      tone: 'off',
-      statusGlyph: 'off',
-    },
-    {
-      id: 'relay',
-      name: 'Gateway',
-      Mark: Server,
-      statusLabel: t('已下架'),
-      tone: 'warn',
-      statusGlyph: 'warn',
-    },
-    {
-      id: 'claude-code',
-      name: 'Claude Code',
-      Mark: ClaudeMark,
-      version: '2.1.316',
-      statusLabel: t('未登录'),
-      tone: 'warn',
-      statusGlyph: 'warn',
-    },
+    { id: 'anthropic', name: 'Anthropic', Mark: ClaudeMark },
+    { id: 'relay', name: 'Gateway', Mark: Server },
+    { id: 'claude-code', name: 'Claude Code', Mark: ClaudeMark },
   ];
   return (
     <ProviderPanel

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import type { ProviderRecord } from '@cairn/shared';
 import { mockLive } from './chief-home-mock';
 
@@ -41,6 +42,7 @@ test('provider: 3 model chips overflow the body, submit pinned to the bottom and
   await page.getByTestId('routing-add-provider').click();
   const dialog = page.getByRole('dialog', { name: '添加服务商' });
   await expect(dialog).toBeVisible();
+  await enterDirectory(dialog, 'api-key');
 
   await expectBodyOverflows(dialog);
   await expectShellCapped(dialog);

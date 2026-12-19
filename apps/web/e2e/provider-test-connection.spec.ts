@@ -132,7 +132,6 @@ test('test all pops its result up from the button, never reflows the editor, and
   });
   await page.goto(PAGE);
   const modelsSection = editor(page).getByTestId('provider-models');
-  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const protocolField = editor(page).getByTestId('provider-protocol');
   await expect(protocolField).toBeVisible();
   await page.evaluate(() =>
@@ -227,10 +226,9 @@ test('editing the address drops results, including a test still running', async 
   });
   await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
-  await expect(row.getByRole('button').first()).toHaveAccessibleName(/未检查/);
+  await expect(row.getByRole('button').first()).toHaveAccessibleName(RECORD.label);
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');
-  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const address = editor(page).getByLabel('地址', { exact: true });
   await address.fill('https://new-gateway.example.invalid/v1');
   await address.press('Tab');
@@ -240,7 +238,7 @@ test('editing the address drops results, including a test still running', async 
   await finished;
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'none');
-  await expect(row.getByRole('button').first()).toHaveAccessibleName(/未检查/);
+  await expect(row.getByRole('button').first()).toHaveAccessibleName(RECORD.label);
 });
 
 test('a transport error reads as not finished', async ({ page }) => {
@@ -277,20 +275,17 @@ test('C1: a Cairn 429 retest keeps the last success and only the detail says not
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
-  await expect(row).toHaveAttribute('data-tone', 'ok');
   const started = Date.now();
   await page.keyboard.press('Escape');
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(page.getByTestId('model-test-detail')).toContainText('测试未完成');
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(tested).toBe(2);
-  await expect(row).toHaveAttribute('data-tone', 'ok');
-  await expect(row.getByRole('button').first()).toHaveAccessibleName(/可用/);
-  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
-  await expect(row).not.toContainText(/更新|新版|最近使用/);
+  await expect(row.getByRole('button').first()).toHaveAccessibleName(RECORD.label);
+  await expect(row).toHaveText(RECORD.label);
 });
 
-test('C1: save-and-test after a model change shows the provider failure in both row and detail', async ({ page }) => {
+test('C1: save-and-test after a model change shows the failure in the detail and keeps the row to the name', async ({ page }) => {
   let record = { ...RECORD, models: [RECORD.models[0]!] };
   const fingerprints: string[] = [];
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
@@ -316,7 +311,6 @@ test('C1: save-and-test after a model change shows the provider failure in both 
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
-  await expect(row).toHaveAttribute('data-tone', 'ok');
   await page.keyboard.press('Escape');
   await editor(page).getByRole('button', { name: '从上游选择' }).click();
   const picker = page.getByRole('dialog', { name: '从上游选择模型' });
@@ -325,9 +319,7 @@ test('C1: save-and-test after a model change shows the provider failure in both 
   await expect(page.getByTestId('model-test-detail')).toContainText('未通过 · 模型不存在');
   await expect(chip(page, 'large-model')).toHaveAttribute('data-check', 'failed');
   expect(fingerprints).toEqual([RECORD.configurationFingerprint, CHANGED_FINGERPRINT]);
-  await expect(row).toHaveAttribute('data-tone', 'fail');
-  await expect(row.getByRole('button').first()).toHaveAccessibleName(/模型不存在/);
-  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
+  await expect(row).toHaveText(RECORD.label);
   await expect(editor(page).getByTestId('provider-models-summary')).toContainText('2 个');
 });
 

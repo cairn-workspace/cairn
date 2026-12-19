@@ -2,7 +2,6 @@ import type { ModelSource, ProviderRecord, ProviderTestResult, TeamProviderTestR
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { ProviderPanel } from '../src/components/providers/provider-panel.js';
 import { ModelChip, ProviderDetailFrame } from '../src/components/providers/provider-detail-frame.js';
 import { Button } from '../src/components/ui/button.js';
 import {
@@ -16,10 +15,12 @@ import {
 import { DialogShell } from '../src/components/ui/dialog-shell.js';
 import { ProviderDetail } from '../src/resources/provider-detail.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
+import type { TeamProviderChecks } from '../src/resources/provider-check-state.js';
+import { teamProviderStatusView } from '../src/resources/subscription-detail.js';
 import { UpstreamModelPicker } from '../src/resources/upstream-model-picker.js';
 
 const hooks = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, changed: false }));
-const requests = vi.hoisted(() => ({ test: vi.fn(), patch: vi.fn(), refetch: vi.fn(), providers: [] as ProviderRecord[], sources: [] as ModelSource[], client: null as QueryClient | null }));
+const requests = vi.hoisted(() => ({ test: vi.fn(), patch: vi.fn(), refetch: vi.fn(), providers: [] as ProviderRecord[], sources: [] as ModelSource[], client: null as QueryClient | null, item: 'provider:prov-relay' }));
 
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
@@ -63,7 +64,7 @@ vi.mock('@tanstack/react-query', async (original) => ({
 }));
 vi.mock('react-router', () => ({
   Link: () => null,
-  useSearchParams: () => [new URLSearchParams({ item: 'provider:prov-relay' }), vi.fn()],
+  useSearchParams: () => [new URLSearchParams({ item: requests.item }), vi.fn()],
 }));
 vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, teamId: 't1' }) }));
 vi.mock('../src/api/hooks.js', () => ({
@@ -102,7 +103,7 @@ const FAILED: TeamProviderTestResult = {
 };
 
 it('keeps a native-auth provider with no check at not checked', () => {
-  expect(pageHarness().row()).toMatchObject({ tone: 'off', statusLabel: '未检查' });
+  expect(pageHarness().status()).toMatchObject({ tone: 'off', label: '未检查' });
 });
 
 it('keeps the result when an OAuth token refresh refetches the same configuration', async () => {
@@ -112,7 +113,7 @@ it('keeps the result when an OAuth token refresh refetches the same configuratio
     return FAILED;
   });
   await page.actions().test!('small-model');
-  expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' });
+  expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' });
 });
 
 it('does not apply a late result to a different configuration saved in the same millisecond', async () => {
@@ -126,7 +127,7 @@ it('does not apply a late result to a different configuration saved in the same 
   await page.actions().test!('small-model');
   release(FAILED);
   await pending;
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
 });
 
 function render<T>(slots: unknown[], component: () => T): T {
@@ -157,7 +158,7 @@ function propsOf<P>(tree: ReactNode, type: unknown): P[] {
     );
     const frameRows =
       node.type === ProviderDetailFrame && type === ModelChip
-        ? ((node.props as ComponentProps<typeof ProviderDetailFrame>).models.rows as P[])
+        ? (((node.props as ComponentProps<typeof ProviderDetailFrame>).models?.rows ?? []) as P[])
         : [];
     return [
       ...(node.type === type ? [node.props as P] : []),
@@ -180,8 +181,13 @@ function pageHarness() {
     tree: page,
     actions: () => keyDetail(page()).actions,
     editor: (): ComponentProps<typeof TeamProviderEditor> => keyDetail(page()),
-    row: () => propsOf<ComponentProps<typeof ProviderPanel>>(page(), ProviderPanel)[0]!.items[0]!,
-    rows: () => propsOf<ComponentProps<typeof ProviderPanel>>(page(), ProviderPanel)[0]!.items,
+    status: () => {
+      const tree = page();
+      const checks = slots.find((slot) => typeof slot === 'object' && slot !== null && RECORD.id in slot) as
+        | Record<string, TeamProviderChecks>
+        | undefined;
+      return teamProviderStatusView(keyDetail(tree).record, [], checks?.[RECORD.id], (key) => key);
+    },
     checks: () => slots.find((slot) => typeof slot === 'object' && slot !== null && RECORD.id in slot),
   };
 }
@@ -210,6 +216,7 @@ beforeEach(() => {
   requests.patch.mockReset();
   requests.refetch.mockReset().mockResolvedValue(null);
   requests.client = null;
+  requests.item = 'provider:prov-relay';
 });
 
 it.each([
@@ -221,12 +228,12 @@ it.each([
   const test = page.actions().test!;
   requests.test.mockResolvedValueOnce(OK).mockRejectedValueOnce(error);
   await expect(test('small-model')).resolves.toEqual(OK);
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
   const previous = page.checks();
   expect(previous).toEqual({ [RECORD.id]: { [RECORD.configurationFingerprint]: { 'small-model': OK } } });
   await expect(test('small-model')).rejects.toBe(error);
   expect(page.checks()).toBe(previous);
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
 });
 
 it('C1: save-and-test uses the server-tested fingerprint for both the row and the detail', async () => {
@@ -257,7 +264,7 @@ it('C1: save-and-test uses the server-tested fingerprint for both the row and th
   await vi.waitFor(() => expect(requests.test).toHaveBeenCalledWith({ id: RECORD.id, model: 'large-model' }));
   const detail = propsOf<ComponentProps<typeof ModelTestReport>>(editor(), ModelTestReport)[0]!;
   expect(detail.checks['large-model']).toMatchObject({ phase: 'done', result: tested });
-  expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' });
+  expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' });
   expect(page.checks()).toEqual({ [RECORD.id]: {
     [RECORD.configurationFingerprint]: { 'small-model': OK },
     [THIRD_FINGERPRINT]: { 'large-model': tested },
@@ -269,7 +276,7 @@ it('C1: stores an upstream rate-limit result instead of treating it as a rejecte
   const result: TeamProviderTestResult = { ...FAILED, failure: 'rate-limit', httpStatus: 429 };
   requests.test.mockResolvedValue(result);
   await page.actions().test!('small-model');
-  expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '限流' });
+  expect(page.status()).toMatchObject({ tone: 'fail', label: '限流' });
   expect(page.checks()).toEqual({ [RECORD.id]: { [RECORD.configurationFingerprint]: { 'small-model': result } } });
 });
 
@@ -293,7 +300,7 @@ it('C1: returns a completed test while its mismatched list refetch stalls and ga
     const page = pageHarness();
     requests.test.mockResolvedValueOnce(OK);
     await page.actions().test!('small-model');
-    expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+    expect(page.status()).toMatchObject({ tone: 'ok' });
     expect(fetchList).not.toHaveBeenCalled();
     expect(refetch).not.toHaveBeenCalled();
     const result = { ...FAILED, configurationFingerprint: OTHER_FINGERPRINT };
@@ -305,9 +312,9 @@ it('C1: returns a completed test while its mismatched list refetch stalls and ga
     let returned: ProviderTestResult | undefined;
     void pending.then((value) => { returned = value; });
     await vi.waitFor(() => expect(returned).toBe(result));
-    expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+    expect(page.status()).toMatchObject({ tone: 'ok' });
     finishRefetch();
-    await vi.waitFor(() => expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' }));
+    await vi.waitFor(() => expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' }));
     expect(refetch).toHaveBeenCalledExactlyOnceWith(undefined, { cancelRefetch: false });
     expect(fetchList).toHaveBeenCalledTimes(1);
   } finally {
@@ -329,7 +336,7 @@ it('C1: refetches for a late response without overwriting the current cached fin
   await pending;
   expect(requests.refetch).toHaveBeenCalledExactlyOnceWith(undefined, { cancelRefetch: false });
   expect(requests.providers[0]!.configurationFingerprint).toBe(OTHER_FINGERPRINT);
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
 });
 
 it('C1: never matches a test result to an older-server record with no fingerprint', async () => {
@@ -338,7 +345,7 @@ it('C1: never matches a test result to an older-server record with no fingerprin
   const page = pageHarness();
   requests.test.mockResolvedValueOnce(OK);
   await page.actions().test!('small-model');
-  expect(page.row()).toMatchObject({ tone: 'off', statusLabel: '未检查' });
+  expect(page.status()).toMatchObject({ tone: 'off', label: '未检查' });
   expect(requests.providers[0]).not.toHaveProperty('configurationFingerprint');
 });
 
@@ -355,13 +362,13 @@ it.each(['ok', 'failed'] as const)('C22: shows a legacy %s result only in the de
   finish(result);
   await vi.waitFor(() => expect(editor.report().checks['small-model']).toMatchObject({ phase: 'done', result }));
   expect(editor.report().report).toMatchObject({ open: true, ids: ['small-model'] });
-  expect(page.row()).toMatchObject({ tone: 'off', statusLabel: '未检查' });
+  expect(page.status()).toMatchObject({ tone: 'off', label: '未检查' });
   expect(requests.refetch).not.toHaveBeenCalled();
 });
 
 it('C1: hides an older-server result without a fingerprint without replacing a row check', async () => {
   const page = pageHarness();
-  const baseline = page.row();
+  const baseline = page.status();
   const editorSlots: unknown[] = [];
   const editor = () => {
     const props = page.editor();
@@ -383,14 +390,14 @@ it('C1: hides an older-server result without a fingerprint without replacing a r
     expect(detail.report).toBeNull();
   });
   expect(page.checks()).toBeUndefined();
-  expect(page.row()).toEqual(baseline);
+  expect(page.status()).toEqual(baseline);
   requests.test.mockResolvedValueOnce(OK);
   await page.actions().test!('small-model');
   const previous = page.checks();
   requests.test.mockResolvedValueOnce(legacy);
   await expect(page.actions().test!('small-model')).resolves.toBe(legacy);
   expect(page.checks()).toBe(previous);
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
 });
 
 it('C1 C23: keeps the detail result when a held mismatch refetch confirms the probed endpoint B', async () => {
@@ -418,7 +425,7 @@ it('C1 C23: keeps the detail result when a held mismatch refetch confirms the pr
     expect(editor.report().report).toBeNull();
     expect(requests.providers[0]!.configurationFingerprint).toBe(RECORD.configurationFingerprint);
     finishRefetch();
-    await vi.waitFor(() => expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' }));
+    await vi.waitFor(() => expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' }));
     expect(editor.report().checks['small-model']).toMatchObject({ phase: 'done', result });
     expect(editor.report().report).toMatchObject({ open: true, ids: ['small-model'] });
   } finally {
@@ -460,7 +467,7 @@ it('C1 C23: keeps a completed C check when the list first delivers intermediate 
   requests.providers = [{ ...RECORD, configurationFingerprint: THIRD_FINGERPRINT, updatedAt: 3 }];
   expect(editor.report().checks['small-model']).toMatchObject({ phase: 'done', result });
   expect(editor.report().report).toMatchObject({ ids: ['small-model'], open: true });
-  expect(page.row()).toMatchObject({ tone: 'fail' });
+  expect(page.status()).toMatchObject({ tone: 'fail' });
 });
 
 it('C1 C22: hides the pending A check and its late result after the cached fingerprint changes to B', async () => {
@@ -546,7 +553,7 @@ it('C1 C22: hides the old spinner but accepts a B result when the list learns B 
   finish(result);
   await vi.waitFor(() => expect(editor.report().checks['small-model']).toMatchObject({ phase: 'done', result }));
   expect(editor.report().report).toMatchObject({ open: true });
-  expect(page.row()).toMatchObject({ tone: 'fail' });
+  expect(page.status()).toMatchObject({ tone: 'fail' });
 });
 
 it.each([false, true])('C24: the next edit keeps another client model across queue reconciliation (queued=%s)', async (duringPending) => {
@@ -731,7 +738,7 @@ it.each([RECORD.configurationFingerprint, OTHER_FINGERPRINT].flatMap((configurat
   finish(result);
   await vi.waitFor(() => expect(editor.report().checks['large-model']).toMatchObject({ phase: 'done', result }));
   expect(editor.report().report).toMatchObject({ ids: ['large-model'], open: true });
-  expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' });
+  expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' });
 });
 
 it.each(['ok', 'failed', 'rejected'].flatMap((outcome) => [false, true].map((settled) => ({ outcome, settled }))))(
@@ -765,7 +772,7 @@ it.each(['ok', 'failed', 'rejected'].flatMap((outcome) => [false, true].map((set
       finishB(resultB);
       await vi.waitFor(() => expect(editor.report().checks['small-model']).toMatchObject({ phase: 'done', result: resultB }));
     }
-    expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+    expect(page.status()).toMatchObject({ tone: 'ok' });
   },
 );
 
@@ -835,9 +842,9 @@ it.each(['stale', 'intermediate', 'failed', 'superseded', 'target added mid-fetc
       const latest = scenario === 'superseded' ? 'd'.repeat(32) : THIRD_FINGERPRINT;
       lists[1]!.resolve({ ...RECORD, configurationFingerprint: latest, updatedAt: 3 });
       await vi.waitFor(() => expect(requests.providers[0]?.configurationFingerprint).toBe(latest));
-      expect(page.row()).toMatchObject(scenario === 'superseded'
-        ? { tone: 'off', statusLabel: '未检查' }
-        : { tone: 'ok', statusLabel: '可用' });
+      expect(page.status()).toMatchObject(scenario === 'superseded'
+        ? { tone: 'off', label: '未检查' }
+        : { tone: 'ok' });
       expect(fetchList).toHaveBeenCalledTimes(2);
     } finally {
       unsubscribe();
@@ -869,9 +876,9 @@ it('C1 C23: a list between two checks of the same configuration cannot swallow t
     expect(fetchList).toHaveBeenCalledTimes(1);
     lists[0]!({ ...RECORD, configurationFingerprint: THIRD_FINGERPRINT, updatedAt: 2 });
     await vi.waitFor(() => expect(fetchList).toHaveBeenCalledTimes(2));
-    expect(page.row()).toMatchObject({ tone: 'off', statusLabel: '未检查' });
+    expect(page.status()).toMatchObject({ tone: 'off', label: '未检查' });
     lists[1]!({ ...RECORD, configurationFingerprint: OTHER_FINGERPRINT, updatedAt: 3 });
-    await vi.waitFor(() => expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' }));
+    await vi.waitFor(() => expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' }));
     expect(fetchList).toHaveBeenCalledTimes(2);
   } finally {
     unsubscribe();
@@ -1054,11 +1061,10 @@ it('C1: retirement stays scoped to the provider whose catalog marked the model d
   const details = propsOf<ComponentProps<typeof ProviderDetail>>(page.tree(), ProviderDetail);
   expect(details).toHaveLength(1);
   expect(keyDetail(page.tree()).deadModels.has('shared-model')).toBe(true);
-  const rows = page.rows();
-  expect(rows[0]!.statusLabel).toContain('已下架');
-  expect(rows[0]!.tone).toBe('warn');
-  expect(rows[1]!.statusLabel).not.toContain('已下架');
-  expect(rows[1]!.tone).not.toBe('warn');
+  requests.item = `provider:${other.id}`;
+  const otherPage = pageHarness();
+  expect(keyDetail(otherPage.tree()).record.id).toBe(other.id);
+  expect(keyDetail(otherPage.tree()).deadModels.has('shared-model')).toBe(false);
 });
 
 it('C1: merges results by model and uses the latest arrival for each model on the same fingerprint', async () => {
@@ -1070,11 +1076,11 @@ it('C1: merges results by model and uses the latest arrival for each model on th
   requests.test.mockResolvedValueOnce(OK).mockResolvedValueOnce(OK);
   await page.actions().test!('small-model');
   await page.actions().test!('large-model');
-  expect(page.row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(page.status()).toMatchObject({ tone: 'ok' });
   release(FAILED);
   await pending;
   expect(page.checks()).toEqual({
     [RECORD.id]: { [RECORD.configurationFingerprint]: { 'small-model': FAILED, 'large-model': OK } },
   });
-  expect(page.row()).toMatchObject({ tone: 'fail', statusLabel: '模型不存在' });
+  expect(page.status()).toMatchObject({ tone: 'fail', label: '模型不存在' });
 });

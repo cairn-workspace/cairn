@@ -145,7 +145,7 @@ export function limitResetsAt(items: readonly OarStreamDisplayItem[]): number | 
 
 function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string, t: TFunc) {
   const account = host?.accounts[vendor]?.accounts.find((row) => row.id === id);
-  return account === undefined ? id : accountName(account, t);
+  return account === undefined ? id : accountName(vendor, account, t);
 }
 
 /** The conversation's marker rows for each finished account switch, at the time the switch happened. */

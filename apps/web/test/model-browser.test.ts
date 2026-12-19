@@ -77,9 +77,9 @@ function pickerProviders(html: string) {
 function settingsProviders(html: string) {
   return [
     ...html.matchAll(
-      /data-testid="provider-instance" data-instance-id="([^"]+)".*?p-px">(<svg.*?<\/svg>).*?title="([^"]*)"/g,
+      /data-testid="provider-instance" data-instance-id="([^"]+)".*?aria-label="([^"]*)".*?data-slot="settings-nav-icon"[^>]*>(<svg.*?<\/svg>)/g,
     ),
-  ].map((m) => ({ key: m[1], name: m[3], mark: stripClass(m[2] ?? '') }));
+  ].map((m) => ({ key: m[1], name: m[2], mark: stripClass(m[3] ?? '') }));
 }
 
 describe('the one model picker', () => {
@@ -95,9 +95,9 @@ describe('the one model picker', () => {
       'Devin',
       'OpenCode',
       'Antigravity',
+      'OpenCode Go',
       'CodeBuddy',
       'anthropic-ultra',
-      'OpenCode Go',
       'Devin 订阅',
     ]);
     expect(pickerProviders(renderPicker())).toEqual(settings);
@@ -144,8 +144,8 @@ describe('the one model picker', () => {
     expect(testIds(html, 'model-providers')).toBe(0);
     expect(textOf(html, 'model-option')).toEqual([
       'Claude Haiku 5.5Claude',
-      'Claude Haiku 5.5anthropic-ultra',
       'Claude Haiku 5.5OpenCode Go',
+      'Claude Haiku 5.5anthropic-ultra',
     ]);
   });
 

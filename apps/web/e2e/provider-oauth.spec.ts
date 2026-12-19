@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 
 const PROVIDERS = '/app/resources/providers?scenario=01';
 
@@ -7,6 +8,7 @@ async function openDialog(page: Page) {
   await page.getByTestId('routing-add-provider').click();
   const dialog = page.getByRole('dialog', { name: '添加服务商' });
   await expect(dialog).toBeVisible();
+  await enterDirectory(dialog, 'subscription');
   return dialog;
 }
 
@@ -21,6 +23,8 @@ test('the wired sign-ins (GitHub Copilot, ChatGPT device login) are offered with
   await expect(codex).toBeEnabled();
   await expect(dialog.getByText('暂未开通')).toHaveCount(0);
 
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await enterDirectory(dialog, 'api-key');
   await expect(dialog.locator('[data-preset-id]', { hasText: 'xAI' }).first()).not.toContainText(
     'SuperGrok',
   );

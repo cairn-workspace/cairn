@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 export interface LowContrast {
-  kind: 'text' | 'kbd' | 'disabled' | 'placeholder' | 'glyph';
+  kind: 'text' | 'kbd' | 'disabled' | 'placeholder';
   text: string;
   ratio: number;
   need: number;
@@ -65,7 +65,7 @@ export async function findLowContrast(page: Page, selector = 'body'): Promise<Lo
       const ratio = (hi + 0.05) / (lo + 0.05);
       const size = Number.parseFloat(style.fontSize);
       const large = size >= 24 || (Number(style.fontWeight) >= 700 && size >= 18.66);
-      const need = kind === 'disabled' || kind === 'glyph' || large ? 3 : 4.5;
+      const need = kind === 'disabled' || large ? 3 : 4.5;
       const key = `${kind}|${text}`;
       if (ratio < need && !seen.has(key)) {
         seen.add(key);
@@ -73,9 +73,6 @@ export async function findLowContrast(page: Page, selector = 'body'): Promise<Lo
       }
     };
 
-    for (const mark of root.querySelectorAll('[data-testid="provider-status-mark"][role="img"]')) {
-      check(mark, getComputedStyle(mark).color, 'glyph', mark.getAttribute('aria-label') ?? 'Provider status');
-    }
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent?.trim();

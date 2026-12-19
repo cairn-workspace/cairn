@@ -23,16 +23,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { cn } from 'cn';
-import {
-  CircleCheck,
-  CircleHelp,
-  CircleMinus,
-  CircleX,
-  Clock3,
-  GripVertical,
-  OctagonX,
-  TriangleAlert,
-} from 'lucide-react';
+import { GripVertical } from 'lucide-react';
 import type {
   ComponentType,
   CSSProperties,
@@ -48,6 +39,7 @@ import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { safeLocalStorage, safeSetItem } from '../../safe-storage.js';
 import { SettingsPanel } from '../settings-list.js';
+import { SIDEBAR_ICON, SIDEBAR_ROW } from '../shell/sidebar-project.js';
 import { Button } from '../ui/button.js';
 import { RingSpinner } from '../ui/ring-spinner.js';
 import { Separator } from '../ui/separator.js';
@@ -56,40 +48,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 export type ProviderMark = ComponentType<SVGProps<SVGSVGElement>>;
 
 export type ProviderTone = 'ok' | 'warn' | 'fail' | 'off';
-export type ProviderStatus = keyof typeof PROVIDER_STATUS;
-
-export const PROVIDER_STATUS = {
-  ok: { Icon: CircleCheck, tone: 'ok', label: '可用' },
-  warn: { Icon: TriangleAlert, tone: 'warn', label: '需要处理' },
-  fail: { Icon: OctagonX, tone: 'fail', label: '测试未通过' },
-  off: { Icon: CircleHelp, tone: 'off', label: '未检查' },
-  cooling: { Icon: Clock3, tone: 'off', label: '冷却中' },
-  exhausted: { Icon: CircleMinus, tone: 'off', label: '额度用尽' },
-  expired: { Icon: CircleX, tone: 'warn', label: '已过期' },
-} as const;
-
-export function isVisibleProviderStatus(glyph: ProviderStatus): boolean {
-  return glyph !== 'ok' && glyph !== 'off';
-}
 
 export interface ProviderItem {
   id: string;
   name: string;
-  secondary?: string | null;
   Mark: ProviderMark;
-  version?: string | null;
-  statusLabel: string;
-  statusGlyph: ProviderStatus;
-  tone: ProviderTone;
-  aside?: ReactNode;
 }
-
-const TONE_INK: Record<ProviderTone, string> = {
-  ok: 'text-running-text',
-  warn: 'text-tint-wait-ink',
-  fail: 'text-tint-fail-ink',
-  off: 'text-content-secondary',
-};
 
 export const TONE_DOT: Record<ProviderTone, string> = {
   ok: 'bg-running',
@@ -116,12 +80,10 @@ export function ProviderInstanceRow({
   selectProps,
   style,
   dragging = false,
-  grip,
 }: {
   item: ProviderItem;
   selected: boolean;
   onSelect: () => void;
-  grip?: ReactNode;
   rowRef?: (node: HTMLElement | null) => void;
   rowListeners?: DOMAttributes<HTMLDivElement>;
   selectRef?: Ref<HTMLButtonElement>;
@@ -129,10 +91,6 @@ export function ProviderInstanceRow({
   style?: CSSProperties;
   dragging?: boolean;
 }) {
-  const { t } = useI18n();
-  const { Icon: StatusIcon, tone, label } = PROVIDER_STATUS[item.statusGlyph];
-  const statusLabel = item.statusLabel || t(label);
-  const showStatusMark = isVisibleProviderStatus(item.statusGlyph);
   return (
     <div
       ref={rowRef}
@@ -140,78 +98,37 @@ export function ProviderInstanceRow({
       {...rowListeners}
       data-testid="provider-instance"
       data-instance-id={item.id}
-      data-tone={tone}
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-12 items-center gap-2 rounded-(--radius-control) px-2 py-1',
-        grip !== undefined && 'pl-0.5',
-        dragging
-          ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
-          : selected
-            ? 'bg-(--menu-hover)'
-            : 'hover:bg-sidebar-hover',
+        'relative flex flex-none rounded-full',
+        selected && 'bg-(--menu-hover)',
+        dragging && 'z-10',
       )}
     >
-      {grip}
       <Button
         ref={selectRef}
         variant="ghost"
         {...selectProps}
-        aria-label={[
-          item.name,
-          item.secondary ?? null,
-          item.version == null ? null : `v${item.version}`,
-          statusLabel,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        data-slot="settings-nav-row"
+        data-active={selected ? 'true' : undefined}
+        aria-label={item.name}
         onClick={onSelect}
-        className="h-auto min-h-9 min-w-0 flex-1 items-center justify-start gap-2 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
-      >
-        <span className="flex min-w-0 flex-1 items-center gap-2 p-px">
-          <item.Mark aria-hidden className="size-4 flex-none text-content-secondary" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span title={item.name} className="truncate text-ui font-medium text-foreground">
-                {item.name}
-              </span>
-              {item.version != null && (
-                <code className="flex-none text-caption text-content-secondary">
-                  v{item.version}
-                </code>
-              )}
-            </span>
-            {item.secondary != null && item.secondary !== '' && (
-              <span
-                data-testid="provider-secondary"
-                title={item.secondary}
-                className="truncate text-caption leading-4 text-content-secondary"
-              >
-                {item.secondary}
-              </span>
-            )}
-          </span>
-        </span>
-        {(item.aside !== undefined || showStatusMark) && (
-          <span className="flex flex-none flex-row items-center justify-end gap-1.5 self-stretch">
-            {item.aside}
-            {showStatusMark ? (
-              <span
-                data-testid="provider-status-mark"
-                data-status={item.statusGlyph}
-                role="img"
-                aria-label={statusLabel}
-                title={statusLabel}
-                className={cn('flex size-4 items-center justify-center', TONE_INK[tone])}
-              >
-                <StatusIcon aria-hidden className="size-4" />
-              </span>
-            ) : item.aside === undefined ? (
-              <span data-testid="provider-status-slot" aria-hidden className="size-4 flex-none" />
-            ) : null}
-          </span>
+        className={cn(
+          SIDEBAR_ROW,
+          'text-foreground',
+          dragging && 'cursor-grabbing bg-popover shadow-(--popover-edge)',
         )}
+      >
+        <span
+          data-slot="settings-nav-icon"
+          className={cn(SIDEBAR_ICON, "[&_svg:not([class*='size-'])]:size-4")}
+        >
+          <item.Mark aria-hidden />
+        </span>
+        <span title={item.name} className="min-w-0 flex-auto truncate text-left">
+          {item.name}
+        </span>
       </Button>
     </div>
   );
@@ -563,7 +480,6 @@ function SortableRows({
           item={item}
           selected={item.id === selectedId}
           onSelect={() => onSelect(item.id)}
-          grip={<SortableGrip dragging={bind.dragging} testId="provider-drag-grip" />}
           rowRef={bind.rowRef}
           rowListeners={bind.rowListeners}
           selectRef={bind.activatorRef}
@@ -576,7 +492,7 @@ function SortableRows({
   );
 }
 
-const LIST_CAPTION_CLS = 'm-0 px-2 pt-2 pb-1 text-caption font-medium text-content-secondary';
+const LIST_CAPTION_CLS = 'm-0 px-3 pt-0.5 pb-1 text-caption font-medium text-content-secondary';
 
 export const PROVIDER_PANE_WIDTH_DEFAULT = 264;
 export const PROVIDER_PANE_WIDTH_MIN = 204;
@@ -822,7 +738,7 @@ export function ProviderPanel({
             )}
           </div>
           {caption !== undefined && items.length > 0 && (
-            <p className={cn(LIST_CAPTION_CLS, 'pt-3')}>{caption}</p>
+            <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>
           )}
         </>
       )}
@@ -857,14 +773,14 @@ export function ProviderPanel({
           >
             <div
               data-testid="provider-list-scroll"
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5"
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2 pb-3"
             >
               {listInner}
             </div>
             {footer !== undefined && (
               <>
                 <Separator />
-                <div className="flex-none p-1.5">{footer}</div>
+                <div className="flex-none px-2 py-2">{footer}</div>
               </>
             )}
           </div>
@@ -887,7 +803,7 @@ export function ProviderPanel({
   return (
     <SettingsPanel header={header}>
       <div className="flex min-w-0 flex-col">
-        <div data-testid="provider-list" className="flex flex-col p-1.5">
+        <div data-testid="provider-list" className="flex flex-col px-2 pt-2 pb-3">
           {listInner}
           {footer !== undefined && <div className="pt-1.5">{footer}</div>}
         </div>

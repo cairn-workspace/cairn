@@ -5,7 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../src/api/client.js';
 import { type ApiMutations, type ProvidersEnvelope, useApiMutations, useProviders, useSaveProviderOrder } from '../src/api/hooks.js';
-import { providerRowStatus, teamProviderStatusView } from '../src/resources/subscription-detail.js';
+import { teamProviderStatusView } from '../src/resources/subscription-detail.js';
 
 const clients: QueryClient[] = [];
 const QUERY_KEY = ['providers', 't1'];
@@ -45,9 +45,9 @@ function setup() {
   const row = () => {
     const record = client.getQueryData<ProvidersEnvelope>(QUERY_KEY)!.providers[0]!;
     const t = (key: string) => key;
-    return providerRowStatus(teamProviderStatusView(record, [], {
+    return teamProviderStatusView(record, [], {
       [OK.configurationFingerprint]: { 'small-model': OK },
-    }, t), record.models, t);
+    }, t);
   };
   function ProvidersHarness() {
     useProviders('t1', false);
@@ -69,7 +69,7 @@ it.each([
   'C1 C24: a saved $change cannot inherit Available while the list GET is $fetchState',
   async ({ body, fetchState }) => {
     const { client, mutation, row } = setup();
-    expect(row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+    expect(row()).toMatchObject({ tone: 'ok' });
     let failGet!: (error: Error) => void;
     const get = vi.spyOn(api, 'get').mockImplementation(() => new Promise<ProvidersEnvelope>((_resolve, reject) => {
       failGet = reject;
@@ -97,7 +97,7 @@ it.each([
         failGet(new Error('List request failed'));
         await vi.waitFor(() => expect(client.getQueryState(QUERY_KEY)?.status).toBe('error'));
       }
-      expect(row()).toMatchObject({ tone: 'off', statusLabel: '未检查' });
+      expect(row()).toMatchObject({ tone: 'off', label: '未检查' });
       const expected = { ...ENVELOPE, providers: [saved, ENVELOPE.providers[1]] };
       expect(client.getQueryData(QUERY_KEY)).toEqual(expected);
       expect(atInvalidation).toEqual([expected]);
@@ -167,7 +167,7 @@ it('C1 C24: a failed save leaves the cached configuration and its passed check i
   vi.spyOn(api, 'patch').mockRejectedValueOnce(new Error('Save failed'));
   await expect(mutation.mutateAsync({ id: RECORD.id, body: { apiKey: 'fixture-replacement-key' } })).rejects.toThrow('Save failed');
   expect(client.getQueryData(QUERY_KEY)).toBe(ENVELOPE);
-  expect(row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(row()).toMatchObject({ tone: 'ok' });
   expect(invalidate).not.toHaveBeenCalled();
 });
 
@@ -177,5 +177,5 @@ it('C1: a successful rename keeps the passed check against the unchanged fingerp
   vi.spyOn(api, 'patch').mockResolvedValueOnce(saved);
   await mutation.mutateAsync({ id: RECORD.id, body: { label: saved.label } });
   expect(client.getQueryData<ProvidersEnvelope>(QUERY_KEY)?.providers[0]).toEqual(saved);
-  expect(row()).toMatchObject({ tone: 'ok', statusLabel: '可用' });
+  expect(row()).toMatchObject({ tone: 'ok' });
 });

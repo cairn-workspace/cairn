@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
 import { MACBOOK_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
+import { enterDirectory } from './provider-picker';
 import { accountsRoutes, accountsServer, emitTeam, mountAccounts, stepLogin } from './runner-accounts-fixture';
 
 const PAGE = '/app/settings/routing';
@@ -11,10 +12,12 @@ const ONE_PIXEL_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 async function frameOf(page: Page, id: string) {
-  await entry(page, id).getByRole('button').first().click();
+  const row = entry(page, id).getByRole('button').first();
+  const name = (await row.getAttribute('aria-label')) ?? '';
+  await row.click();
   await expect(page).toHaveURL(new RegExp(`item=${encodeURIComponent(id)}`));
   const frame = detail(page);
-  await expect(frame).toBeVisible();
+  await expect(frame.getByRole('heading', { level: 2 })).toHaveText(name);
   return frame.evaluate((root) =>
     ['provider-connection', 'provider-models', 'provider-models-summary'].map(
       (testId) => root.querySelectorAll(`[data-testid="${testId}"]`).length,
@@ -22,7 +25,7 @@ async function frameOf(page: Page, id: string) {
   );
 }
 
-test('the list holds only what was added, and a subscription, Doubao and an API key open one detail', async ({
+test('the list names only what was added, OpenCode Go under 订阅, and each opens one detail with no model list for a subscription', async ({
   page,
 }) => {
   await mountProdProviders(page, 'signed-in');
@@ -32,23 +35,20 @@ test('the list holds only what was added, and a subscription, Doubao and an API 
   await expect(entry(page, 'account:copilot')).toHaveCount(0);
   await expect(entry(page, 'account:acp:doubao')).toHaveCount(0);
   await expect(lead(page).locator('[data-instance-id="account:doubao"]')).toHaveCount(1);
-  await expect(entry(page, 'provider:p-opencode-go').getByTestId('provider-secondary')).toHaveText(
-    '订阅 · API key',
-  );
+  await expect(lead(page).locator('[data-instance-id="provider:p-opencode-go"]')).toHaveCount(1);
+  await expect(page.getByTestId('provider-instance')).toHaveText(['Antigravity', 'Claude', 'Codex', 'Devin', 'OpenCode', 'CodeBuddy', 'OpenCode Go', '豆包']);
 
-  for (const id of ['account:claude', 'account:doubao', 'provider:p-opencode-go'])
-    expect(await frameOf(page, id), id).toEqual([1, 1, 1]);
+  for (const id of ['account:claude', 'account:doubao'])
+    expect(await frameOf(page, id), id).toEqual([1, 0, 0]);
+  expect(await frameOf(page, 'provider:p-opencode-go')).toEqual([1, 1, 1]);
+  await expect(detail(page).getByTestId('provider-kind')).toHaveText('订阅');
 
   await frameOf(page, 'account:doubao');
   const doubao = page.locator(`[data-testid="account-row"][data-host-id="${MACBOOK_ID}"]`);
-  await expect(doubao.getByTestId('account-name')).toHaveText('未知账号');
+  await expect(doubao.getByTestId('account-name')).toHaveText('豆包 账号');
   await expect(doubao.getByTestId('account-current')).toHaveAttribute('aria-label', '当前使用');
-  await expect(detail(page)).not.toContainText('思考强度');
-  await expect(detail(page).getByRole('combobox')).toHaveCount(0);
-  const familyOf = (modelId: string) =>
-    detail(page).locator(`[data-model-id="${modelId}"] [data-slot="model-mark"]`);
-  await expect(familyOf('person-glm-5-4')).toHaveAttribute('data-model-family', 'zhipu');
-  await expect(familyOf('seed-2-2-preview')).toHaveAttribute('data-model-family', 'doubao');
+  await expect(detail(page)).not.toContainText('未知账号');
+  await expect(detail(page).locator('[data-model-id]')).toHaveCount(0);
 });
 
 test('with nothing added, the page says so and its one action opens 添加服务商', async ({ page }) => {
@@ -77,18 +77,16 @@ test('with only an API key added, the page opens that key', async ({ page }) => 
   await expect(detail(page)).toContainText('OpenCode Go');
 });
 
-test('an API key shows its quota beside the key, with protocol and address folded under 连接设置', async ({ page }) => {
+test('OpenCode Go shows its quota beside the key and no connection details, since its protocol and address are fixed', async ({ page }) => {
   await mountProdProviders(page);
   await page.goto(`${PAGE}?item=provider%3Ap-opencode-go`);
   const key = page.getByTestId('provider-key-row');
   await expect(key.getByTestId('provider-key-quota').getByTestId('account-usage-window')).toHaveCount(3);
   await expect(key.getByTestId('provider-key-quota')).toContainText('剩 59%');
   await expect(page.getByTestId('provider-protocol')).toHaveCount(0);
-  await key.getByRole('button', { name: /连接设置/ }).click();
-  await expect(page.getByTestId('provider-protocol')).toHaveText('OpenAI Chat Completions');
-  await expect(detail(page).getByLabel('地址', { exact: true })).toHaveValue(
-    'https://opencode.ai/inference/go/openai/v1',
-  );
+  await expect(detail(page).getByRole('button', { name: /连接设置/ })).toHaveCount(0);
+  await expect(detail(page).getByLabel('地址', { exact: true })).toHaveCount(0);
+  await expect(detail(page)).not.toContainText('opencode.ai/inference');
 });
 
 test('Doubao is added from 添加服务商 with a phone scan and then listed like any subscription', async ({ page }) => {
@@ -97,6 +95,7 @@ test('Doubao is added from 添加服务商 with a phone scan and then listed lik
   await expect(entry(page, 'account:doubao')).toHaveCount(0);
 
   await page.getByTestId('routing-add-provider').click();
+  await enterDirectory(page, 'subscription');
   await page.locator('[data-preset-id="doubao-subscription"]').click();
   const add = page.getByRole('dialog', { name: '添加 豆包 账号' });
   await add.getByTestId('account-login-start').click();

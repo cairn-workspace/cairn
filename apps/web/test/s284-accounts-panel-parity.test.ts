@@ -7,17 +7,14 @@ import { type AccountHost, COORDINATOR_HOST_ID } from '../src/api/runner-account
 import {
   headlineWindow,
   vendorHosts,
+  vendorSignInStatus,
   visibleUsageWindows,
   windowLabel,
 } from '../src/components/accounts/account-vendors.js';
-import {
-  AccountVendorDetail,
-  accountVendorItem,
-} from '../src/components/accounts/accounts-vendor-panel.js';
+import { AccountVendorDetail } from '../src/components/accounts/accounts-vendor-panel.js';
 import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
-import { vendorListing } from '../src/resources/listed-providers.js';
 
 const zhT: TFunc = (key, vars) => translate('zh', {}, key, vars);
 const enT: TFunc = (key, vars) => translate('en', EN, key, vars);
@@ -119,8 +116,7 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
 
     const codexRows = vendorHosts(hosts, 'codex');
     expect(codexRows.map((r) => r.host.id)).toEqual(['m1']);
-    const codexItem = accountVendorItem(vendorListing('codex'), { hosts, runnerCount: 1 }, zhT, () => '1h');
-    expect(codexItem.secondary).toBe('已在 1 台执行机上登录');
+    expect(vendorSignInStatus(codexRows, zhT)).toBe('已在 1 台执行机上登录');
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const xaiHtml = renderToStaticMarkup(
@@ -132,7 +128,6 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
             children: createElement(AccountVendorDetail, {
               vendor: 'xai',
               accountHosts: { hosts, runnerCount: 1 },
-              models: [],
             }),
           }),
         }),

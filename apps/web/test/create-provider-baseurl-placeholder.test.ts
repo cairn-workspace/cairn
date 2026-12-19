@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PROVIDER_PRESET_META } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import * as dialogModule from '../src/resources/create-provider-dialog.js';
+import * as dialogModule from '../src/resources/provider-base-url.js';
 
 const DIALOG_SOURCE = readFileSync(
   resolve(import.meta.dirname, '../src/resources/create-provider-dialog.tsx'),

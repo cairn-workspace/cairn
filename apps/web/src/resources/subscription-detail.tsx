@@ -1,14 +1,10 @@
 import {
-  type ModelSourceModel,
   PROVIDER_OAUTH_PRESET_IDS,
+  type ProviderFailure,
   type ProviderRecord,
   type RoutingConnection,
 } from '@cairn/shared';
-import {
-  PROVIDER_STATUS,
-  type ProviderItem,
-  type ProviderTone,
-} from '../components/providers/provider-panel.js';
+import type { ProviderTone } from '../components/providers/provider-panel.js';
 import type { TFunc } from '../i18n/translate.js';
 import { selectRowChecks, type TeamProviderChecks } from './provider-check-state.js';
 import { FAILURE_SHORT } from './provider-editors.js';
@@ -16,9 +12,10 @@ import { FAILURE_SHORT } from './provider-editors.js';
 interface SubscriptionStatusView {
   tone: ProviderTone;
   label: string | null;
-  reason: string | null;
-  statusGlyph?: ProviderItem['statusGlyph'];
+  attention: string | null;
 }
+
+const PROVIDER_WIDE_FAILURES: readonly (ProviderFailure | null)[] = ['auth', 'network', null];
 
 export function teamProviderStatusView(
   record: ProviderRecord,
@@ -31,19 +28,20 @@ export function teamProviderStatusView(
   const result = results.find((result) => result.status === 'failed');
   const oauth = (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(record.providerId);
   if (result?.status === 'failed') {
+    const label =
+      result.failure === 'auth' && oauth
+        ? t('未登录')
+        : result.failure === null
+          ? t('无法连接服务商')
+          : t(FAILURE_SHORT[result.failure]);
     return {
       tone: 'fail',
-      label:
-        result.failure === 'auth' && oauth
-          ? t('未登录')
-          : result.failure === null
-            ? t('无法连接服务商')
-            : t(FAILURE_SHORT[result.failure]),
-      reason: null,
+      label,
+      attention: PROVIDER_WIDE_FAILURES.includes(result.failure) ? label : null,
     };
   }
   if (results.some((result) => result.status === 'ok')) {
-    return { tone: 'ok', label: null, reason: null };
+    return { tone: 'ok', label: null, attention: null };
   }
   const owned = connections.filter((connection) => connection.id === record.id);
   if (
@@ -51,35 +49,8 @@ export function teamProviderStatusView(
     owned.length > 0 &&
     owned.every((connection) => !connection.available)
   ) {
-    return { tone: 'warn', label: oauth ? t('未登录') : t('填写 API key'), reason: null };
+    const label = oauth ? t('未登录') : t('填写 API key');
+    return { tone: 'warn', label, attention: label };
   }
-  return { tone: 'off', label: t('未检查'), reason: null };
-}
-
-export function providerRowStatus(
-  view: SubscriptionStatusView,
-  models: readonly ModelSourceModel[],
-  t: TFunc,
-): Pick<ProviderItem, 'tone' | 'statusLabel' | 'statusGlyph'> {
-  const retired = models.filter((model) => model.liveness === 'dead').length;
-  const outdated = models.filter((model) => model.updateRequired !== undefined).length;
-  const modelLabels = [
-    ...(retired === 0 ? [] : [`${t('已下架')} · ${t('{n} 个模型', { n: retired })}`]),
-    ...(outdated === 0 ? [] : [t('{n} 个模型需要新版 Cairn', { n: outdated })]),
-  ];
-  const statusGlyph =
-    view.statusGlyph ??
-    (view.tone === 'fail'
-      ? 'fail'
-      : models.length === 0 || modelLabels.length > 0
-        ? 'warn'
-        : view.tone);
-  const emptyWarning =
-    models.length === 0 && statusGlyph === 'warn' ? t(PROVIDER_STATUS.warn.label) : null;
-  const labels = new Set([view.label, emptyWarning, ...modelLabels].filter(Boolean));
-  return {
-    tone: PROVIDER_STATUS[statusGlyph].tone,
-    statusLabel: [...labels].join(' · ') || t(PROVIDER_STATUS[statusGlyph].label),
-    statusGlyph,
-  };
+  return { tone: 'off', label: t('未检查'), attention: null };
 }

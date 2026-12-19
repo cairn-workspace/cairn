@@ -10,7 +10,6 @@ function renderDirectories(
   locale: 'zh' | 'en',
   opts?: {
     accountStatus?: (vendor: string) => string;
-    directories?: boolean;
   },
 ) {
   return renderToStaticMarkup(
@@ -22,7 +21,6 @@ function renderDirectories(
         createElement(CreateProviderDialog, {
           open: true,
           inline: true,
-          directories: opts?.directories ?? true,
           oauthSignIn: true,
           onClose: () => undefined,
           accounts: {
@@ -67,12 +65,5 @@ describe('First-run onboarding 3-directory picker', () => {
     expect(html).toContain('API key');
     expect(html).toContain('Ollama');
     expect(html).toContain('Local custom endpoint');
-  });
-
-  it('keeps the flat provider picker when directories is not enabled', () => {
-    const html = renderDirectories('zh', { directories: false });
-    expect(html).not.toContain('data-testid="first-run-provider-directories"');
-    expect(html).toContain('data-preset-id="anthropic"');
-    expect(html).toContain('data-preset-id="claude-subscription"');
   });
 });

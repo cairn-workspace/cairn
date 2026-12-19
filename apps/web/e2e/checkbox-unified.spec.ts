@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import { evidenceShot } from './evidence';
 
 async function openProviderForm(page: Page) {
@@ -6,6 +7,7 @@ async function openProviderForm(page: Page) {
   await page.getByTestId('routing-add-provider').click();
   const dialog = page.getByRole('dialog', { name: '添加服务商' });
   await expect(dialog).toBeVisible();
+  await enterDirectory(dialog, 'api-key');
   await dialog.getByRole('button', { name: '自定义端点' }).click();
   await dialog.getByRole('button', { name: /连接设置/ }).click();
   await expect(dialog.locator('#dlg-provider-id')).toBeVisible();

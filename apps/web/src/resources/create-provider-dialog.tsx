@@ -22,7 +22,6 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { providerMatchesVendor, VENDOR_MARKS } from '../components/accounts/account-vendors.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { InfoTip } from '../components/info-tip.js';
 import type { FoundProviderImport } from '../components/providers/found-providers.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
@@ -41,13 +40,10 @@ import {
 import { useI18n } from '../i18n/provider.js';
 import { PlusSmall } from '../icons/index.js';
 import type { SignInParts } from './device-sign-in.js';
+import { BASE_URL_PLACEHOLDER, presetNeedsBaseUrlInput } from './provider-base-url.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
-import {
-  PROVIDER_PICKER_SECTIONS,
-  type ProviderPickerSection,
-  pickerSectionForGroup,
-} from './provider-picker-tiers.js';
+import { pickerSectionForGroup } from './provider-picker-tiers.js';
 import { ProviderPresetIcon, presetMarkOf } from './provider-preset-icon.js';
 import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 
@@ -64,18 +60,6 @@ export const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 export const PICKER_GROUP_HEAD_CLS =
   'px-2.5 pt-3 pb-1 text-caption font-medium text-content-secondary';
 
-const GROUP_LABEL: Record<ProviderPickerSection | 'custom', string> = {
-  subscription: '订阅',
-  vendor: '模型厂商',
-  custom: '自定义',
-};
-
-const GROUP_HINTS: Record<ProviderPickerSection | 'custom', string> = {
-  subscription: '包月套餐：用登录或套餐密钥连接',
-  vendor: '模型厂商直连或第三方平台 API',
-  custom: '自己的 OpenAI 兼容端点',
-};
-
 const API_OPTIONS: readonly { value: ProviderApi; label: string }[] = [
   { value: 'openai-completions', label: 'OpenAI Completions' },
   { value: 'openai-responses', label: 'OpenAI Responses' },
@@ -83,13 +67,6 @@ const API_OPTIONS: readonly { value: ProviderApi; label: string }[] = [
 ];
 
 const PRESET_LABELS = PROVIDER_PRESET_LABELS;
-
-const BASE_URL_PLACEHOLDER = /\{[A-Za-z_]+\}/;
-
-export function presetNeedsBaseUrlInput(defaultBaseUrl: string | undefined): boolean {
-  if (defaultBaseUrl === undefined || defaultBaseUrl.trim() === '') return true;
-  return BASE_URL_PLACEHOLDER.test(defaultBaseUrl);
-}
 
 function fnv1a32Hex(input: string): string {
   let hash = 0x811c9dc5;
@@ -199,32 +176,9 @@ function FoundMark({ providerId, label }: { providerId: string; label: string })
   return Mark === undefined ? label.slice(0, 1).toUpperCase() : <Mark width={16} height={16} />;
 }
 
-function GroupLegend({
-  group,
-  inline,
-}: {
-  group: ProviderPickerSection | 'custom';
-  inline: boolean;
-}) {
-  const { t } = useI18n();
-  return (
-    <legend className={PICKER_GROUP_HEAD_CLS}>
-      {inline ? (
-        t(GROUP_LABEL[group])
-      ) : (
-        <span className="inline-flex items-center gap-1">
-          {t(GROUP_LABEL[group])}
-          <InfoTip info={t(GROUP_HINTS[group])} />
-        </span>
-      )}
-    </legend>
-  );
-}
-
 interface CreateProviderDialogProps {
   open?: boolean;
   inline?: boolean;
-  directories?: boolean;
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
@@ -261,7 +215,6 @@ type PickerDirectory = 'root' | 'subscription' | 'api-key' | 'ollama';
 export function CreateProviderDialog({
   open,
   inline = false,
-  directories = false,
   testId,
   lead,
   found,
@@ -429,7 +382,7 @@ export function CreateProviderDialog({
   };
 
   const backFromForm = () => {
-    if (directories && directory === 'ollama') {
+    if (directory === 'ollama') {
       setDirectory('root');
     }
     setView('picker');
@@ -653,12 +606,14 @@ export function CreateProviderDialog({
       </Button>
     );
   };
+  const directoryTitle = directory === 'subscription' ? t('订阅') : t('API key');
+  const formTitle = directory === 'ollama' ? t('Ollama（本地自定义端点）') : t('添加服务商');
   const directoryCardCls =
     'h-auto min-h-18 w-full justify-start gap-3 rounded-(--radius-card) bg-group px-4 py-3 text-left font-normal whitespace-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
   const directoryIconCls =
     'flex size-9 flex-none items-center justify-center rounded-(--radius-control) bg-card text-foreground';
   const body =
-    view === 'picker' && directories && directory === 'root' ? (
+    view === 'picker' && directory === 'root' ? (
       <div className="flex flex-col gap-3">
         {lead}
         {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
@@ -734,30 +689,28 @@ export function CreateProviderDialog({
           </Button>
         </div>
       </div>
-    ) : view === 'picker' &&
-      directories &&
-      (directory === 'subscription' || directory === 'api-key') ? (
+    ) : view === 'picker' ? (
       <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-1">
-          <IconTooltip
-            label={t('返回')}
-            side="bottom"
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                data-testid="first-run-dir-back"
-                className="-ml-2 flex-none text-content-secondary"
-                onClick={backToDirectoryRoot}
-              />
-            }
-          >
-            <ArrowLeft aria-hidden />
-          </IconTooltip>
-          <span className={DIALOG_TITLE_CLS}>
-            {directory === 'subscription' ? t('订阅') : t('API key')}
-          </span>
-        </div>
+        {inline && (
+          <div className="flex items-center gap-1">
+            <IconTooltip
+              label={t('返回')}
+              side="bottom"
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  data-testid="first-run-dir-back"
+                  className="-ml-2 flex-none text-content-secondary"
+                  onClick={backToDirectoryRoot}
+                />
+              }
+            >
+              <ArrowLeft aria-hidden />
+            </IconTooltip>
+            <span className={DIALOG_TITLE_CLS}>{directoryTitle}</span>
+          </div>
+        )}
         <SearchField>
           <SearchInput
             aria-label={t('搜索服务商…')}
@@ -786,45 +739,19 @@ export function CreateProviderDialog({
                   {t('没有匹配的服务商')}
                 </p>
               )}
+              <Button
+                variant="ghost"
+                data-testid="provider-picker-custom"
+                className={PICKER_ROW_CLS}
+                onClick={() => enterForm(null)}
+              >
+                <span aria-hidden className={PICKER_TILE_CLS}>
+                  <PlusSmall />
+                </span>
+                {t('自定义端点')}
+              </Button>
             </>
           )}
-        </div>
-      </div>
-    ) : view === 'picker' ? (
-      <div className="flex flex-col gap-3">
-        {lead}
-        <SearchField>
-          <SearchInput
-            aria-label={t('搜索服务商…')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('搜索服务商…')}
-          />
-        </SearchField>
-        {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
-        <div className="flex flex-col">
-          {foundBlock}
-          {PROVIDER_PICKER_SECTIONS.map((section) => {
-            const sectionRows = rows.filter((row) => pickerSectionForGroup(row.group) === section);
-            const tiles = section === 'subscription' ? accountTiles : [];
-            if (sectionRows.length === 0 && tiles.length === 0) return null;
-            return (
-              <fieldset key={section} className={PICKER_GROUP_CLS}>
-                <GroupLegend group={section} inline={inline} />
-                {tiles.map(renderAccountTileRow)}
-                {sectionRows.map((row) => renderPresetRow(row))}
-              </fieldset>
-            );
-          })}
-          <fieldset className={PICKER_GROUP_CLS}>
-            <GroupLegend group="custom" inline={inline} />
-            <Button variant="ghost" className={PICKER_ROW_CLS} onClick={() => enterForm(null)}>
-              <span aria-hidden className={PICKER_TILE_CLS}>
-                <PlusSmall />
-              </span>
-              {t('自定义端点')}
-            </Button>
-          </fieldset>
         </div>
       </div>
     ) : (
@@ -846,11 +773,7 @@ export function CreateProviderDialog({
             >
               <ArrowLeft aria-hidden />
             </IconTooltip>
-            <span className={DIALOG_TITLE_CLS}>
-              {directories && directory === 'ollama'
-                ? t('Ollama（本地自定义端点）')
-                : t('添加服务商')}
-            </span>
+            <span className={DIALOG_TITLE_CLS}>{formTitle}</span>
           </div>
         )}
         {preset?.id === PROVIDER_XAI_PRESET.id && (
@@ -1015,7 +938,7 @@ export function CreateProviderDialog({
                 selected={modelIds}
                 onSelectedChange={setModelIds}
               />
-              {directories && directory === 'ollama' && (
+              {directory === 'ollama' && (
                 <div
                   data-testid="custom-probe-status"
                   data-phase={customProbe.phase}
@@ -1046,9 +969,7 @@ export function CreateProviderDialog({
         data-testid={testId}
         aria-label={
           signIn?.title ??
-          (directories && view === 'picker' && directory === 'root'
-            ? t('请选择接入方式')
-            : t('添加服务商'))
+          (view === 'picker' && directory === 'root' ? t('请选择接入方式') : t('添加服务商'))
         }
         className="flex flex-col gap-4"
       >
@@ -1063,7 +984,15 @@ export function CreateProviderDialog({
       open={open}
       busy={pending === true}
       onClose={signIn?.onCancel ?? onClose}
-      onBack={view === 'form' && signIn === null ? () => setView('picker') : undefined}
+      onBack={
+        signIn !== null
+          ? undefined
+          : view === 'form'
+            ? backFromForm
+            : directory === 'root'
+              ? undefined
+              : backToDirectoryRoot
+      }
       size={signIn !== null ? 's' : 'l'}
       footer={signIn?.footer ?? footer}
     >

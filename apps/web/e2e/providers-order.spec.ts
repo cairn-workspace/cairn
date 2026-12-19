@@ -92,22 +92,18 @@ test('small pointer jitter at a row boundary does not reverse the displaced row'
   await page.goto('/app/resources/providers');
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
-  await page.evaluate(() => {
-    const target = window as unknown as {
-      __dragOrderSamples: { firstTransform: string }[];
-      __dragOrderRecording: boolean;
-    };
-    target.__dragOrderSamples = [];
-    target.__dragOrderRecording = true;
+  const recorder = await page.evaluateHandle(() => {
+    const recording = { on: true, samples: [] as { firstTransform: string }[] };
     const tick = () => {
-      if (!target.__dragOrderRecording) return;
+      if (!recording.on) return;
       const first = document.querySelector('[data-instance-id="provider:p-c"]');
-      target.__dragOrderSamples.push({
+      recording.samples.push({
         firstTransform: first instanceof HTMLElement ? first.style.transform : '',
       });
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    return recording;
   });
 
   const first = await page.locator('[data-instance-id="provider:p-c"]').boundingBox();
@@ -132,16 +128,12 @@ test('small pointer jitter at a row boundary does not reverse the displaced row'
     await page.mouse.move(x, boundaryY + (i % 2 === 0 ? -2 : 2), { steps: 1 });
     await page.waitForTimeout(35);
   }
-  await page.evaluate(() => {
-    (window as unknown as { __dragOrderRecording: boolean }).__dragOrderRecording = false;
+  await recorder.evaluate((recording) => {
+    recording.on = false;
   });
   await page.mouse.up();
 
-  const samples = await page.evaluate(
-    () =>
-      (window as unknown as { __dragOrderSamples: { firstTransform: string }[] })
-        .__dragOrderSamples,
-  );
+  const samples = await recorder.evaluate((recording) => recording.samples);
   const displaced = samples.map((sample) =>
     /translate3d\(0px, [1-9]\d*px/.test(sample.firstTransform),
   );
@@ -198,7 +190,7 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
   expect(saved).toHaveLength(1);
 });
 
-test('A10: hovering or focusing a provider row adds no move buttons and leaves its status unobstructed', async ({
+test('A10: hovering or focusing a provider row adds no move buttons and keeps the row to its name', async ({
   page,
 }) => {
   const saved: string[][] = [];
@@ -213,12 +205,12 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves i
   await page.goto('/app/settings/routing');
 
   const row = page.locator('[data-instance-id="provider:p-empty"]');
-  await expect(row.getByTestId('provider-status-mark')).toBeVisible();
+  const name = await row.textContent();
 
   await row.hover();
   await expect(row.getByTestId('sortable-move-up')).toHaveCount(0);
   await expect(row.getByTestId('sortable-move-down')).toHaveCount(0);
-  await expect(row.getByTestId('provider-status-mark')).toBeVisible();
+  await expect(row).toHaveText(name ?? '');
   const overflow = await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
   expect(overflow).toBe(false);
 
@@ -283,9 +275,10 @@ test('A10: keyboard Space + arrow moves a subscription row', async ({ page }) =>
   const saved: string[][] = [];
   await mount(page, saved);
   await page.goto('/app/resources/providers');
-  await expect(
-    page.locator('[data-instance-id="account:claude"] [data-testid="provider-drag-grip"]'),
-  ).toHaveCount(1);
+  await expect(page.locator('[data-instance-id="account:claude"] button').first()).toHaveAttribute(
+    'aria-roledescription',
+    '可拖动排序',
+  );
 
   await page.locator('[data-instance-id="account:claude"] button').first().focus();
   await page.keyboard.press('Space');

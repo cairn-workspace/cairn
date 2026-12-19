@@ -5,7 +5,6 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   type ProviderRecord,
   type ProviderTestResult,
-  type RoutingConnection,
   type TeamProviderTestResult,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,26 +18,20 @@ import {
   useProviders,
   useSaveProviderOrder,
 } from '../api/hooks.js';
-import { toModelOptions } from '../api/mappers.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useAccountHosts } from '../api/runner-accounts.js';
 import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
-import { useResetClock } from '../components/accounts/account-usage.js';
-import { accountVendorItem } from '../components/accounts/accounts-vendor-panel.js';
 import { EmptyState } from '../components/empty-state.js';
-import { vendorOfOption } from '../components/model-select-core.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
-import type { TFunc } from '../i18n/translate.js';
 import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import type { AddProviderView } from './add-provider-flow.js';
 import { listedProviders, type TeamListing } from './listed-providers.js';
@@ -52,12 +45,8 @@ import {
   recordProviderResult,
 } from './provider-check-state.js';
 import { ProviderDetail, type ProviderDetailSource } from './provider-detail.js';
-import {
-  FAILURE_SENTENCE,
-  type ProviderEditActions,
-  providerStatusParts,
-} from './provider-editors.js';
-import { providerRowStatus, teamProviderStatusView } from './subscription-detail.js';
+import { FAILURE_SENTENCE, type ProviderEditActions } from './provider-editors.js';
+import { teamProviderStatusView } from './subscription-detail.js';
 
 const loadAddProviderFlow = () =>
   import('./add-provider-flow.js').then((m) => ({ default: m.AddProviderFlow }));
@@ -88,47 +77,21 @@ function deadModelIds(sources: readonly ModelSource[]): ReadonlyMap<string, Read
   return dead;
 }
 
-function vendorModels(options: readonly ModelOption[], vendor: AccountVendor): ModelOption[] {
-  const seen = new Set<string>();
-  return options.filter((option) => {
-    if (vendorOfOption(option) !== vendor || seen.has(option.modelId)) return false;
-    seen.add(option.modelId);
-    return true;
-  });
-}
-
 function teamEntries(
   listings: readonly TeamListing[],
   dead: ReadonlyMap<string, ReadonlySet<string>>,
-  connections: readonly RoutingConnection[],
-  checks: ProviderRowChecks,
   actionsFor: (record: ProviderRecord) => ProviderEditActions,
-  t: TFunc,
+  attentionOf: (record: ProviderRecord) => string | undefined,
 ): Entry[] {
   return listings.map(({ key, name, Mark, record }) => {
     const deadModels = dead.get(record.providerId) ?? NO_DEAD_MODELS;
-    const status = providerRowStatus(
-      teamProviderStatusView(record, connections, checks[record.id], t),
-      record.models.map((model) => ({
-        ...model,
-        liveness: deadModels.has(model.id) ? 'dead' : 'alive',
-      })),
-      t,
-    );
     return {
-      item: {
-        id: key,
-        name,
-        secondary: providerStatusParts(record)
-          .map((part) => t(part))
-          .join(' · '),
-        Mark,
-        ...status,
-      },
+      item: { id: key, name, Mark },
       source: {
         kind: 'key',
         record,
         deadModels,
+        attention: attentionOf(record),
         actions: actionsFor(record),
       },
     };
@@ -180,7 +143,6 @@ export function ProvidersSection() {
   const providers = live
     ? (providersQ.data?.providers ?? [])
     : (fixture.resources?.providers ?? []);
-  const now = live ? Date.now() : fixture.now;
   const fixtureAccounts = fixture.resources?.accounts;
 
   useEffect(() => {
@@ -431,11 +393,13 @@ export function ProvidersSection() {
     });
   };
   const accountHosts = useAccountHosts();
-  const resetClock = useResetClock();
   const listed = listedProviders({ hosts: accountHosts.hosts, providers, order });
   const [addedVendor, setAddedVendor] = useState<AccountVendor | null>(null);
   const addedListed =
-    addedVendor !== null && listed.vendors.some((listing) => listing.vendor === addedVendor);
+    addedVendor !== null &&
+    listed.subscriptions.some(
+      (listing) => listing.kind === 'vendor' && listing.vendor === addedVendor,
+    );
   useEffect(() => {
     if (!addedListed || addedVendor === null) return;
     setAddedVendor(null);
@@ -448,44 +412,52 @@ export function ProvidersSection() {
       { replace: true },
     );
   }, [addedListed, addedVendor, setSearchParams]);
-  const entries = teamEntries(
-    listed.teams,
-    deadModelIds(sources),
-    connections,
-    providerChecks,
-    actionsFor,
-    t,
-  );
-  const options = toModelOptions(sources);
-  const vendorEntries = listed.vendors.map(
-    (listing): Entry => ({
-      item: accountVendorItem(listing, accountHosts, t, (ts) => resetClock(ts, now)),
-      source: {
-        kind: 'subscription',
-        vendor: listing.vendor,
-        accountHosts,
-        providers,
-        models: vendorModels(options, listing.vendor),
-        onOpenProvider: (providerId) => setParams({ item: `provider:${providerId}` }),
-      },
-    }),
-  );
+  const attentionOf = (record: ProviderRecord) =>
+    teamProviderStatusView(record, connections, providerChecks[record.id], t).attention ??
+    undefined;
+  const dead = deadModelIds(sources);
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
-  const reorderProviders = (nextProviderIds: string[]) => {
-    const hasLeadOrder = order?.some((key) => key.startsWith('account:')) === true;
-    const leadOrder = accountsSettled
-      ? vendorEntries.map((entry) => entry.item.id)
-      : (order ?? []).filter((key) => key.startsWith('account:'));
-    reorder(hasLeadOrder ? [...leadOrder, ...nextProviderIds] : nextProviderIds);
-  };
-  const reorderVendors = (nextVendorIds: string[]) => {
-    const providerIds = entries.map((entry) => entry.item.id);
-    reorder(providerIds.length > 0 ? [...nextVendorIds, ...providerIds] : nextVendorIds);
-  };
+  const leadEntries = listed.subscriptions.flatMap((listing): Entry[] =>
+    listing.kind === 'team'
+      ? teamEntries([listing], dead, actionsFor, attentionOf)
+      : accountsSettled
+        ? [
+            {
+              item: { id: listing.key, name: listing.name, Mark: listing.Mark },
+              source: {
+                kind: 'subscription',
+                vendor: listing.vendor,
+                accountHosts,
+                providers,
+                onOpenProvider: (providerId) => setParams({ item: `provider:${providerId}` }),
+              },
+            },
+          ]
+        : [],
+  );
+  const entries = teamEntries(listed.keys, dead, actionsFor, attentionOf);
+  const leadIds = (ids: readonly string[]) =>
+    accountsSettled
+      ? ids
+      : [
+          ...(order ?? []).filter((key) => key.startsWith('account:') && !ids.includes(key)),
+          ...ids,
+        ];
+  const inLead = (key: string) =>
+    key.startsWith('account:') || listed.subscriptions.some((listing) => listing.key === key);
+  const reorderProviders = (nextProviderIds: string[]) =>
+    reorder(
+      order?.some(inLead) === true
+        ? [...leadIds(leadEntries.map((entry) => entry.item.id)), ...nextProviderIds]
+        : nextProviderIds,
+    );
+  const reorderVendors = (nextLeadIds: string[]) =>
+    reorder([...leadIds(nextLeadIds), ...entries.map((entry) => entry.item.id)]);
   const itemParam = searchParams.get('item');
   const selected =
-    [...(accountsSettled ? vendorEntries : []), ...entries].find((e) => e.item.id === itemParam) ??
-    (accountsSettled ? (vendorEntries[0] ?? entries[0]) : entries[0]);
+    [...leadEntries, ...entries].find((e) => e.item.id === itemParam) ??
+    leadEntries[0] ??
+    entries[0];
 
   return (
     <>
@@ -505,12 +477,8 @@ export function ProvidersSection() {
         <ProviderPanel
           fixedLayout
           items={entries.map((e) => e.item)}
-          {...(accountsSettled
-            ? {
-                lead: { caption: t('订阅'), items: vendorEntries.map((e) => e.item) },
-                caption: t('API key'),
-              }
-            : {})}
+          lead={{ caption: t('订阅'), items: leadEntries.map((e) => e.item) }}
+          caption={t('API key')}
           selectedId={selected?.item.id ?? null}
           onSelect={(id) => {
             setAddedVendor(null);

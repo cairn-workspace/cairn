@@ -4,6 +4,7 @@ import type {
   DesktopProviderImportResult,
 } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import { mockLive } from './chief-home-mock';
 import { evidenceShot } from './evidence.js';
 
@@ -159,9 +160,6 @@ async function openAddProvider(page: Page) {
   return dialog;
 }
 
-const statusOf = (page: Page, id: string) =>
-  page.locator(`[data-instance-id="provider:${id}"]`).getAttribute('data-tone');
-
 test('the Providers page shows no standing card for providers found on this Mac', async ({
   page,
 }) => {
@@ -191,8 +189,8 @@ test('Add provider lists the found providers first and one click imports and tes
   await group.getByTestId('local-provider-import-opencode-go').click();
   await expect.poll(() => state.imports).toEqual([['opencode-go']]);
   await expect(dialog).toBeHidden();
-  await expect.poll(() => statusOf(page, 'p-opencode-go')).toBe('ok');
-  expect(state.tests).toEqual([`p-opencode-go/${MODELS[0]?.id}`]);
+  await expect.poll(() => state.tests).toEqual([`p-opencode-go/${MODELS[0]?.id}`]);
+  await expect(page.getByTestId('provider-attention')).toHaveCount(0);
 
   dialog = await openAddProvider(page);
   await expect(dialog.getByTestId('local-provider-import-opencode-go')).toHaveCount(0);
@@ -256,6 +254,7 @@ test('Add provider says where a runner subscription is signed in and adds anothe
   await open(page, state);
   const dialog = await openAddProvider(page);
   await expect(dialog.getByTestId('detected-subscriptions')).toHaveCount(0);
+  await enterDirectory(dialog, 'subscription');
   const row = dialog.locator('[data-preset-id="antigravity-subscription"]');
   await expect(row).toContainText('Antigravity 订阅');
   await expect(row.getByTestId('subscription-tile-status')).toHaveText('已在 1 台执行机上登录');
@@ -280,9 +279,11 @@ test('an existing provider shows Update key, replaces it, and reports the real f
   await expect(row).toContainText('更新密钥');
   await row.click();
   await expect(dialog).toBeHidden();
-  await expect.poll(() => statusOf(page, 'p-anthropic-ultra')).toBe('fail');
   expect(state.imports).toEqual([['anthropic-ultra']]);
   await expect(page.getByText('API key 无效或没有这个模型的权限')).toBeVisible();
+  await page.locator('[data-instance-id="provider:p-anthropic-ultra"]').getByRole('button').first().click();
+  await expect(page.getByTestId('provider-attention')).toHaveText('API key 无效');
+  await expect(page.locator('[data-instance-id="provider:p-anthropic-ultra"]')).not.toContainText('API key 无效');
   dialog = await openAddProvider(page);
   await expect(dialog.getByTestId('local-provider-import-anthropic-ultra')).toHaveCount(0);
 });
@@ -316,8 +317,9 @@ test('the import row is disabled while the request is in flight', async ({ page 
 test('nothing found on this Mac leaves Add provider without the group', async ({ page }) => {
   await open(page, world({ found: [] }));
   const dialog = await openAddProvider(page);
-  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
   await expect(dialog.getByTestId('local-provider-found')).toHaveCount(0);
+  await enterDirectory(dialog, 'api-key');
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
 });
 
 test('a browser build with no local file access shows nothing', async ({ page }) => {
@@ -332,6 +334,7 @@ test('a browser build with no local file access shows nothing', async ({ page })
   await expect(page.getByTestId('provider-list-lead')).toBeVisible();
   await expect(page.getByTestId('local-provider-found')).toHaveCount(0);
   const dialog = await openAddProvider(page);
-  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
   await expect(dialog.getByTestId('local-provider-found')).toHaveCount(0);
+  await enterDirectory(dialog, 'api-key');
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
 });

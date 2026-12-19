@@ -80,8 +80,14 @@ export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'ident
   return label !== '' ? label : identity;
 }
 
-export function accountName(account: Pick<MachineAccountEntry, 'label' | 'identity'>, t: TFunc) {
-  return accountKnown(account) ? accountLabel(account) : t('未知账号');
+export function accountName(
+  vendor: AccountVendor,
+  account: Pick<MachineAccountEntry, 'label' | 'identity'>,
+  t: TFunc,
+) {
+  return accountKnown(account)
+    ? accountLabel(account)
+    : t('{vendor} 账号', { vendor: ACCOUNT_VENDOR_NAMES[vendor] });
 }
 
 export function accountIdentityNote(account: Pick<MachineAccountEntry, 'label' | 'identity'>) {

@@ -10,7 +10,6 @@ import {
   type ProviderFailure,
   type ProviderRecord,
   type ProviderTestResult,
-  SUBSCRIPTION_PRESET_IDS,
   type SubscriptionQuotaBalance,
   type SubscriptionQuotaWindow,
   type UpstreamModelsResult,
@@ -48,7 +47,8 @@ import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { providerMark } from './listed-providers.js';
+import { isSubscriptionProvider, providerMark } from './listed-providers.js';
+import { ownerTypedBaseUrl } from './provider-base-url.js';
 import {
   dropModelCheck,
   failureOf,
@@ -59,7 +59,6 @@ import {
   selectVisibleChecks,
   startModelChecks,
 } from './provider-check-state.js';
-import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { UpstreamModelPicker } from './upstream-model-picker.js';
 
 const PROTOCOL_LABELS: Record<ProviderApi, string> = {
@@ -73,15 +72,16 @@ const SIGN_IN_SUBSCRIPTION_IDS: readonly string[] = [PROVIDER_CODEX_PRESET.id];
 const isOAuthPreset = (providerId: string) =>
   (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(providerId);
 
+const isCustomEndpoint = (record: Pick<ProviderRecord, 'providerId'>) =>
+  !(PROVIDER_PRESET_IDS as readonly string[]).includes(record.providerId);
+
 export function providerStatusParts(record: ProviderRecord): string[] {
   const account = distinctAccountName(record.label, record.accountName);
-  const kind = isOAuthPreset(record.providerId)
+  const kind = isSubscriptionProvider(record)
     ? ['订阅']
-    : (SUBSCRIPTION_PRESET_IDS as readonly string[]).includes(record.providerId)
-      ? ['订阅', 'API key']
-      : (PROVIDER_PRESET_IDS as readonly string[]).includes(record.providerId)
-        ? ['API key']
-        : ['自定义端点'];
+    : isCustomEndpoint(record)
+      ? ['自定义端点']
+      : ['API key'];
   return account === null ? kind : [account, ...kind];
 }
 
@@ -179,14 +179,6 @@ function formatBalance(balance: SubscriptionQuotaBalance): string {
     return `${balance.total.toFixed(2)} ${balance.currency}`;
   }
 }
-
-const hostOf = (baseUrl: string) => {
-  try {
-    return new URL(baseUrl).host;
-  } catch {
-    return baseUrl;
-  }
-};
 
 export function CommitInput({
   label,
@@ -745,15 +737,16 @@ function modelsEndpoint(record: ProviderRecord): string {
 export function TeamProviderEditor({
   record,
   deadModels,
+  attention,
   actions,
 }: {
   record: ProviderRecord;
   deadModels: ReadonlySet<string>;
+  attention?: string | undefined;
   actions: ProviderEditActions;
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
-  const [connectionOpen, setConnectionOpen] = useState(false);
   const [picker, setPicker] = useState<{ opener?: HTMLButtonElement } | null>(null);
   const [models, setModels] = useState(record.models);
   const [savedModels, setSavedModels] = useState(record.models);
@@ -843,6 +836,7 @@ export function TeamProviderEditor({
         Mark: providerMark(record),
         name: record.label,
         status,
+        attention,
         ...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) }),
         aside: (
           <span className="flex items-center gap-2">
@@ -877,33 +871,33 @@ export function TeamProviderEditor({
                 <KeyQuota record={record} />
               </span>
             </div>
-            <ProviderConnectionDisclosure
-              summary={`${PROTOCOL_LABELS[record.api]} · ${hostOf(record.baseUrl)}`}
-              open={connectionOpen}
-              onOpenChange={setConnectionOpen}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-ui text-content-secondary">{t('协议')}</span>
-                <span
-                  data-testid="provider-protocol"
-                  className="min-w-0 truncate text-ui text-foreground"
-                >
-                  {PROTOCOL_LABELS[record.api]}
-                </span>
+            {ownerTypedBaseUrl(record) && (
+              <div data-testid="provider-endpoint" className="flex flex-col gap-3 pt-2 pl-6">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-ui text-content-secondary">{t('协议')}</span>
+                  <span
+                    data-testid="provider-protocol"
+                    className="min-w-0 truncate text-ui text-foreground"
+                  >
+                    {PROTOCOL_LABELS[record.api]}
+                  </span>
+                </div>
+                <Field label={t('地址')}>
+                  <CommitInput
+                    key={`base:${record.baseUrl}`}
+                    label={t('地址')}
+                    value={record.baseUrl}
+                    className="w-full font-mono sm:w-full"
+                    validate={(next) =>
+                      isValidProviderBaseUrl(next)
+                        ? null
+                        : t('请输入有效的 http:// 或 https:// 地址')
+                    }
+                    onCommit={(baseUrl) => fire({ baseUrl })}
+                  />
+                </Field>
               </div>
-              <Field label={t('地址')}>
-                <CommitInput
-                  key={`base:${record.baseUrl}`}
-                  label={t('地址')}
-                  value={record.baseUrl}
-                  className="w-full font-mono sm:w-full"
-                  validate={(next) =>
-                    isValidProviderBaseUrl(next) ? null : t('请输入有效的 http:// 或 https:// 地址')
-                  }
-                  onCommit={(baseUrl) => fire({ baseUrl })}
-                />
-              </Field>
-            </ProviderConnectionDisclosure>
+            )}
           </div>
         ),
       }}

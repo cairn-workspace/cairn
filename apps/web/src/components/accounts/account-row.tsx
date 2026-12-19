@@ -95,9 +95,15 @@ export function AccountPlaceLine({
   );
 }
 
-function AccountNameText({ account }: { account: MachineAccountEntry }) {
+function AccountNameText({
+  vendor,
+  account,
+}: {
+  vendor: AccountVendor;
+  account: MachineAccountEntry;
+}) {
   const { t } = useI18n();
-  const title = accountName(account, t);
+  const title = accountName(vendor, account, t);
   return (
     <span
       data-testid="account-name"
@@ -108,6 +114,15 @@ function AccountNameText({ account }: { account: MachineAccountEntry }) {
       )}
     >
       {title}
+    </span>
+  );
+}
+
+function AccountPlanText({ account }: { account: MachineAccountEntry }) {
+  const plan = planBadgeLabel(account.plan);
+  return plan === '' ? null : (
+    <span data-testid="account-plan" className="flex-none text-caption text-content-secondary">
+      {plan}
     </span>
   );
 }
@@ -136,7 +151,7 @@ export function AccountTitle({
   return (
     <span className="flex min-w-0 items-center gap-2">
       <Mark width={16} height={16} className="flex-none" />
-      <AccountNameText account={account} />
+      <AccountNameText vendor={vendor} account={account} />
       <AccountPlanBadge account={account} />
     </span>
   );
@@ -183,8 +198,6 @@ export function AccountLine({
   const note = accountIdentityNote(account);
   const showUsage = !accountNeedsSignIn(account) && account.state !== 'unknown';
   const currentLabel = typeof current === 'string' ? current : t('当前使用');
-  const working =
-    where?.places.filter((place) => place.host.online && !accountNeedsSignIn(place.account)) ?? [];
   const lines = (where?.places ?? []).flatMap((place) => {
     if (where === undefined) return [];
     const key = `${place.host.id}:${place.account.id}`;
@@ -217,13 +230,18 @@ export function AccountLine({
       />,
     ];
   });
+  const working = where?.places.filter(
+    (place) => place.host.online && !accountNeedsSignIn(place.account),
+  );
+  const plan = planBadgeLabel(account.plan);
+  const showDetail = plan !== '' || note !== '' || (working?.length ?? 0) > 0;
   return (
     <span
       data-testid="account-line"
       data-current={current === false ? undefined : 'true'}
-      className="grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1"
+      className="@container/account grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1"
     >
-      <span className="flex min-h-5 items-center justify-center self-stretch">
+      <span className="flex min-h-5 items-center justify-center">
         {current !== false && (
           <Check
             data-testid="account-current"
@@ -233,10 +251,19 @@ export function AccountLine({
           />
         )}
       </span>
-      <span className="flex min-w-0 items-center justify-between gap-2">
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          {name ?? <AccountNameText account={account} />}
-          <AccountPlanBadge account={account} />
+      <span
+        className={cn(
+          'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5',
+          aside !== undefined && '@min-[28rem]/account:grid-cols-[minmax(0,1fr)_auto_auto]',
+        )}
+      >
+        <span
+          className={cn(
+            'col-start-1 row-start-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5',
+            aside === undefined && 'col-span-2 @min-[28rem]/account:col-span-1',
+          )}
+        >
+          {name ?? <AccountNameText vendor={vendor} account={account} />}
           {word !== null && (
             <span
               data-testid="account-state"
@@ -253,35 +280,45 @@ export function AccountLine({
           )}
           {tags}
         </span>
-        {aside}
-      </span>
-      {(note !== '' || working.length > 0 || showUsage) && (
-        <span className="col-start-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <span
-            data-testid="account-hosts"
-            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-          >
-            {note !== '' && (
+        {(showDetail || showUsage) && (
+          <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 @min-[28rem]/account:contents">
+            {showDetail && (
               <span
-                data-testid="account-identity-note"
-                className="min-w-0 truncate text-caption text-content-secondary"
-                title={note}
+                data-testid="account-hosts"
+                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 @min-[28rem]/account:col-start-1 @min-[28rem]/account:row-start-2"
               >
-                {note}
+                <AccountPlanText account={account} />
+                {note !== '' && (
+                  <span
+                    data-testid="account-identity-note"
+                    className="min-w-0 truncate text-caption text-content-secondary"
+                    title={note}
+                  >
+                    {note}
+                  </span>
+                )}
+                {where !== undefined &&
+                  working?.map((place) => (
+                    <HostLabel key={place.host.id} host={place.host} hosts={where.hosts} />
+                  ))}
               </span>
             )}
-            {where !== undefined &&
-              working.map((place) => (
-                <HostLabel key={place.host.id} host={place.host} hosts={where.hosts} />
-              ))}
+            {showUsage && (
+              <span
+                data-testid="account-usage"
+                className="relative ml-auto flex max-w-full items-center @min-[28rem]/account:col-start-2 @min-[28rem]/account:row-span-2 @min-[28rem]/account:row-start-1 @min-[28rem]/account:self-center @min-[28rem]/account:justify-self-end"
+              >
+                <UsageWindows vendor={vendor} account={account} />
+              </span>
+            )}
           </span>
-          {showUsage && (
-            <span className="relative ml-auto flex max-w-full flex-none items-center">
-              <UsageWindows vendor={vendor} account={account} />
-            </span>
-          )}
-        </span>
-      )}
+        )}
+        {aside !== undefined && (
+          <span className="col-start-2 row-start-1 flex items-center justify-self-end @min-[28rem]/account:col-start-3 @min-[28rem]/account:row-span-2 @min-[28rem]/account:self-center">
+            {aside}
+          </span>
+        )}
+      </span>
       {lines.length + (where?.pending?.lines.length ?? 0) > 0 && (
         <span className="col-start-2 flex min-w-0 flex-col gap-1">
           {lines}

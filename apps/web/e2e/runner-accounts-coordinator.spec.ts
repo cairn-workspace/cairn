@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import {
   accountsServer,
   callsTo,
@@ -48,7 +49,8 @@ test('the Coordinator is an account host only where needed, and vendors with no 
   await expect(hostRows(page, 'server')).toHaveCount(0);
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
-  await expect(entry(page, 'codex')).toContainText('已在 1 台执行机上登录');
+  await expect(entry(page, 'codex')).toHaveText('Codex');
+  await expect(page.getByTestId('provider-kind')).toHaveText('已在 1 台执行机上登录');
   await expect(entry(page, 'xai')).toHaveCount(0);
   await expect(entry(page, 'copilot')).toHaveCount(0);
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
@@ -67,6 +69,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await page.goto('/app/settings/routing?item=account%3Acodex');
 
   await page.getByTestId('routing-add-provider').click();
+  await enterDirectory(page, 'subscription');
   await page.locator('[data-preset-id="xai-subscription"]').click();
   const add = dialog(page, '添加 xAI 账号');
   await expect(step(page)).toHaveAttribute('data-step', 'form');
@@ -100,7 +103,9 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await add.getByTestId('account-login-done').click();
 
   await expect(row(page, 'server', 'acct_1')).toHaveAttribute('data-active', 'true');
-  await expect(entry(page, 'xai')).toContainText('已在 Coordinator 上登录');
+  await expect(entry(page, 'xai')).toHaveText('xAI');
+  await expect(page).toHaveURL(/item=account%3Axai/);
+  await expect(page.getByTestId('provider-kind')).toHaveText('已在 Coordinator 上登录');
 
   // Removing the only Coordinator account warns that Coordinator will have no xAI account.
   await row(page, 'server', 'acct_1').getByTestId('account-more').click();

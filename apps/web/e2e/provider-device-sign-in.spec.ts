@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory, type PickerDirectory } from './provider-picker';
 import { mockLive } from './chief-home-mock';
 
 type PollReply = { status: number; body: unknown };
@@ -106,11 +107,12 @@ function signedIn(base: string) {
   };
 }
 
-async function openPicker(page: Page) {
+async function openPicker(page: Page, directory: PickerDirectory = 'subscription') {
   await page.goto('/app/settings/routing');
   await page.getByTestId('routing-add-provider').click();
   const picker = page.getByRole('dialog', { name: '添加服务商' });
   await expect(picker).toBeVisible();
+  await enterDirectory(picker, directory);
   return picker;
 }
 
@@ -390,7 +392,7 @@ test('xAI sign-in uses the same view and Cancel returns to the xAI form with its
 }) => {
   const server = device();
   await serve(page, XAI, server);
-  const picker = await openPicker(page);
+  const picker = await openPicker(page, 'api-key');
   await picker.locator('[data-preset-id="xai"]').click();
   await picker.locator('#dlg-provider-apikey').fill('xai-draft-key');
   await picker.getByRole('button', { name: '用 SuperGrok 或 X Premium 登录' }).click();
@@ -408,7 +410,7 @@ test('xAI sign-in uses the same view and Cancel returns to the xAI form with its
 test('a completed xAI sign-in closes the view', async ({ page }) => {
   const server = device({ nextPoll: [{ status: 200, body: { status: 'complete' } }] });
   await serve(page, XAI, server);
-  const picker = await openPicker(page);
+  const picker = await openPicker(page, 'api-key');
   await picker.locator('[data-preset-id="xai"]').click();
   await picker.getByRole('button', { name: '用 SuperGrok 或 X Premium 登录' }).click();
   await expect(page.getByRole('dialog', { name: '登录 xAI' })).toBeVisible();

@@ -20,21 +20,14 @@ import {
   useAccountSyncFor,
   useGlobalPriorityOrder,
 } from '../../api/runner-accounts.js';
-import type { ModelOption } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { describeError } from '../../lib/error-copy.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
-import type { VendorListing } from '../../resources/listed-providers.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { ProviderDetailFrame } from '../providers/provider-detail-frame.js';
-import {
-  type ProviderItem,
-  SortableGrip,
-  type SortableItemBind,
-  SortableList,
-} from '../providers/provider-panel.js';
+import { SortableGrip, type SortableItemBind, SortableList } from '../providers/provider-panel.js';
 import { SettingsSelectTrigger } from '../settings-list.js';
 import { ToggleSwitch } from '../toggle-switch.js';
 import { AlertDialogShell } from '../ui/alert-dialog-shell.js';
@@ -68,15 +61,12 @@ import {
   syncFailureWord,
   syncTargetWord,
 } from './account-sync-dialog.js';
-import { UsageBar, useResetClock } from './account-usage.js';
+import { useResetClock } from './account-usage.js';
 import {
   type AccountIdentity,
   type AccountPlace,
   accountIdentities,
   accountName,
-  accountNeedsYou,
-  activeAccountOf,
-  headlineWindow,
   hostShortName,
   pickBlocked,
   providerMatchesVendor,
@@ -96,47 +86,6 @@ const canSwitch = (rows: readonly VendorRow[]) =>
   rows.some(
     ({ slot }) => slot.accounts.filter((account) => !accountNeedsSignIn(account)).length > 1,
   );
-
-export function accountVendorItem(
-  { vendor, key, name, Mark }: VendorListing,
-  { hosts }: Pick<AccountHosts, 'hosts' | 'runnerCount'>,
-  t: TFunc,
-  clock: (ts: number) => string,
-): ProviderItem {
-  const rows = vendorHosts(hosts, vendor);
-  const shortName = (host: AccountHost) => hostShortName(host, hosts);
-  let attention: string | null = null;
-  let worst: number | null = null;
-  for (const { host, slot } of rows) {
-    if (!host.online) continue;
-    const active = activeAccountOf(slot);
-    if (active === null) continue;
-    if (attention === null && active.state === 'limited')
-      attention =
-        active.limitedUntil === undefined
-          ? t('{host} 额度用完', { host: shortName(host) })
-          : t('{host} 额度用完 · {time} 恢复', {
-              host: shortName(host),
-              time: clock(active.limitedUntil),
-            });
-    if (attention === null && active.state !== 'limited' && accountNeedsYou(host, active))
-      attention = t('{host} 需要登录', { host: shortName(host) });
-    const window = headlineWindow(active);
-    if (window !== null && (worst === null || window.usedPercent > worst))
-      worst = window.usedPercent;
-  }
-  const secondary = attention ?? vendorSignInStatus(rows, t);
-  return {
-    id: key,
-    name,
-    secondary,
-    Mark,
-    statusLabel: attention ?? '',
-    statusGlyph: attention === null ? 'ok' : 'warn',
-    tone: attention === null ? 'ok' : 'warn',
-    ...(worst === null ? {} : { aside: <UsageBar usedPercent={worst} className="w-11" /> }),
-  };
-}
 
 function RenameField({
   label,
@@ -215,7 +164,7 @@ function AccountRow({
   const isActive = (place: AccountPlace) => place.slot.activeAccountId === place.account.id;
   const active = places.some(isActive);
   const blocked = places.every((place) => pickBlocked(place.host, place.account));
-  const title = accountName(account, t);
+  const title = accountName(vendor, account, t);
   const relogin = (place: AccountPlace) => () =>
     openAccountDialog({
       kind: 'login',
@@ -652,7 +601,7 @@ function removalConsequence(
           ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', { host, vendor })
           : t('它是当前账号，移除后 {host} 自动改用 {next}。', {
               host,
-              next: accountName(next, t),
+              next: accountName(vendorId, next, t),
             }),
     ].join('');
   }
@@ -665,7 +614,7 @@ function removalConsequence(
   for (const place of online) {
     if (place.slot.activeAccountId !== place.account.id) continue;
     const next = place.slot.accounts.find((row) => row.id !== place.account.id);
-    const key = next === undefined ? null : accountName(next, t);
+    const key = next === undefined ? null : accountName(vendorId, next, t);
     hostsByNext.set(key, [...(hostsByNext.get(key) ?? []), place]);
   }
   return [
@@ -720,13 +669,11 @@ export function AccountVendorDetail({
   vendor,
   accountHosts,
   providers = [],
-  models,
   onOpenProvider,
 }: {
   vendor: AccountVendor;
   accountHosts: Pick<AccountHosts, 'hosts' | 'runnerCount'>;
   providers?: readonly ProviderRecord[];
-  models: readonly ModelOption[];
   onOpenProvider?: (providerId: string) => void;
 }) {
   const { t } = useI18n();
@@ -820,7 +767,7 @@ export function AccountVendorDetail({
     const rest = priorityEntries.filter((item) => item.key !== entry.key).map((item) => item.key);
     reorderGlobal([entry.key, ...rest]);
     if (entry.kind === 'account') {
-      const nextName = accountName(entry.identity.lead.account, t);
+      const nextName = accountName(vendor, entry.identity.lead.account, t);
       const targets = entry.identity.places.filter(
         (place) => !pickBlocked(place.host, place.account),
       );
@@ -953,7 +900,7 @@ export function AccountVendorDetail({
         getId={(entry) => entry.key}
         getName={(entry) =>
           entry.kind === 'account'
-            ? accountName(entry.identity.lead.account, t)
+            ? accountName(vendor, entry.identity.lead.account, t)
             : entry.provider.label
         }
         onReorder={reorderGlobal}
@@ -1015,18 +962,6 @@ export function AccountVendorDetail({
           </div>
         ),
       }}
-      models={{
-        rows: models.map((model) => ({
-          id: model.modelId,
-          provider: model.provider,
-          label: model.modelName,
-          dead: false,
-          check: undefined,
-          busy: false,
-        })),
-        summary: models.length === 0 ? null : t('{n} 个', { n: models.length }),
-        empty: t('没有模型'),
-      }}
       {...(canSwitch(rows) ? { footer } : {})}
     >
       {autoSwitchConfirmDialog}
@@ -1039,7 +974,7 @@ export function AccountVendorDetail({
               })
         }
         ariaLabel={t('移除账号')}
-        name={target === null ? '' : accountName(target.identity.lead.account, t)}
+        name={target === null ? '' : accountName(vendor, target.identity.lead.account, t)}
         consequence={
           target === null ? '' : removalConsequence(target, vendor, accountHosts.hosts, t)
         }
@@ -1059,7 +994,7 @@ export function AccountVendorDetail({
         }}
         onConfirm={() => {
           if (target === null || removingNow) return;
-          const name = accountName(target.identity.lead.account, t);
+          const name = accountName(vendor, target.identity.lead.account, t);
           const places =
             target.only === null
               ? target.identity.places.filter((place) => place.host.online)

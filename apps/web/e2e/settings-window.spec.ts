@@ -68,8 +68,7 @@ test('archived projects live in the sidebar only: settings has no Projects secti
 });
 
 test('Escape inside a text field is the field\'s; the window stays open', async ({ page }) => {
-  await page.goto(`/app/settings/routing?${FLEET}&item=provider:prov-anthropic`);
-  await settings(page).getByRole('button', { name: /连接设置/ }).click();
+  await page.goto(`/app/settings/routing?${FLEET}&item=provider:prov-relay`);
   const address = settings(page).getByLabel('地址');
   await address.fill('draft');
   await address.press('Escape');

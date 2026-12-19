@@ -6,8 +6,6 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type DragCollisionMemory,
-  isVisibleProviderStatus,
-  PROVIDER_STATUS,
   ProviderInstanceRow,
   SortableGrip,
   stabilizeClosestCollision,
@@ -29,7 +27,7 @@ afterEach(() => vi.restoreAllMocks());
 const NOW = Date.UTC(2026, 11, 2, 12);
 const t: TFunc = (source, vars) => translate('zh', {}, source, vars);
 
-function renderRow(statusGlyph: keyof typeof PROVIDER_STATUS) {
+function renderRow() {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
       initialLocale: 'zh',
@@ -39,12 +37,8 @@ function renderRow(statusGlyph: keyof typeof PROVIDER_STATUS) {
         createElement(ProviderInstanceRow, {
           item: {
             id: 'test-row',
-            name: 'Antigravity 订阅',
-            secondary: 'xmon235@gmail.com',
-            Mark: () => createElement('svg'),
-            statusLabel: PROVIDER_STATUS[statusGlyph].label,
-            statusGlyph,
-            tone: PROVIDER_STATUS[statusGlyph].tone,
+            name: 'Antigravity',
+            Mark: ({ className }) => createElement('svg', { 'data-testid': 'vendor-mark', className }),
           },
           selected: false,
           onSelect: () => undefined,
@@ -55,16 +49,14 @@ function renderRow(statusGlyph: keyof typeof PROVIDER_STATUS) {
 }
 
 describe('providers UI redesign invariants', () => {
-  it('hides status marks on ok and off rows while keeping actionable marks visible', () => {
-    expect(isVisibleProviderStatus('ok')).toBe(false);
-    expect(isVisibleProviderStatus('off')).toBe(false);
-    for (const glyph of ['warn', 'fail', 'cooling', 'exhausted', 'expired'] as const) {
-      expect(isVisibleProviderStatus(glyph)).toBe(true);
-      expect(renderRow(glyph)).toContain('data-testid="provider-status-mark"');
+  it('draws a list row as the settings nav row: the mark and the name, nothing else', () => {
+    const html = renderRow();
+    expect(html).toContain('data-slot="settings-nav-row"');
+    expect(html).toContain('data-testid="vendor-mark"');
+    expect(html).toContain('Antigravity');
+    for (const gone of ['provider-status-mark', 'provider-status-slot', 'provider-secondary', 'provider-drag-grip']) {
+      expect(html).not.toContain(`data-testid="${gone}"`);
     }
-    expect(renderRow('ok')).not.toContain('data-testid="provider-status-mark"');
-    expect(renderRow('off')).not.toContain('data-testid="provider-status-mark"');
-    expect(renderRow('ok')).toContain('xmon235@gmail.com');
   });
 
   it('holds the collision target through small boundary crossings before switching rows', () => {
@@ -180,10 +172,10 @@ describe('providers UI redesign invariants', () => {
     const listHtml = html.slice(0, html.indexOf('data-testid="routing-add-provider"'));
     expect(listHtml).not.toContain('data-testid="provider-subtitle"');
     expect(listHtml).not.toMatch(/(订阅|OAuth|自定义端点|API key) · \d+ 个模型/);
-    expect(listHtml).toContain('xmon235@gmail.com');
+    expect(listHtml).not.toContain('xmon235@gmail.com');
   });
 
-  it('keeps SortableGrip visible at rest and aligns aside badges inline on one row', () => {
+  it('keeps SortableGrip visible at rest', () => {
     const gripHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -196,31 +188,6 @@ describe('providers UI redesign invariants', () => {
     );
     expect(gripHtml).toContain('data-testid="provider-drag-grip"');
     expect(gripHtml).not.toContain('opacity-0');
-
-    const rowHtml = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(
-          TooltipProvider,
-          null,
-          createElement(ProviderInstanceRow, {
-            item: {
-              id: 'claude-exhausted',
-              name: 'Claude 订阅',
-              Mark: () => createElement('svg'),
-              statusLabel: '额度用尽',
-              statusGlyph: 'exhausted',
-              tone: 'off',
-              aside: createElement('span', { 'data-testid': 'aside-badge' }, '剩 0%'),
-            },
-            selected: false,
-            onSelect: () => undefined,
-          }),
-        ),
-      }),
-    );
-    expect(rowHtml).toContain('flex-row items-center');
-    expect(rowHtml).not.toContain('flex-col items-end');
   });
 
   it('shows a key quota as the vendor reports it, without Cairn 记录 / 近 24 小时', () => {
@@ -236,34 +203,6 @@ describe('providers UI redesign invariants', () => {
     expect(withWindow).toContain('剩 60%');
     expect(withWindow).not.toContain('Cairn 记录');
     expect(withWindow).not.toContain('近 24 小时');
-  });
-
-  it('centers vendor icon with two-line provider text instead of top-aligning with mt-0.5', () => {
-    const html = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(
-          TooltipProvider,
-          null,
-          createElement(ProviderInstanceRow, {
-            item: {
-              id: 'antigravity-1',
-              name: 'Antigravity 订阅',
-              secondary: 'xmon235@gmail.com',
-              statusGlyph: 'ok',
-              statusLabel: '',
-              tone: 'ok',
-              Mark: ({ className }) => createElement('svg', { 'data-testid': 'vendor-mark', className }),
-            },
-            selected: false,
-            onSelect: () => undefined,
-          }),
-        ),
-      }),
-    );
-    expect(html).toContain('flex min-w-0 flex-1 items-center gap-2 p-px');
-    expect(html).not.toContain('items-start gap-2 p-px');
-    expect(html).not.toContain('mt-0.5 size-4 flex-none');
   });
 
   it('gives ModelPicker and RoleRoutingMatrix room to avoid double-truncating Coordinator labels', () => {

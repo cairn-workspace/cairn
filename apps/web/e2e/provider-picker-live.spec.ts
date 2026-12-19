@@ -1,6 +1,7 @@
 import { ENV_VARS } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { bootLiveServer, type LiveServer } from './live-server';
+import { enterDirectory } from './provider-picker';
 
 
 test.describe.configure({ mode: 'serial' });
@@ -8,7 +9,8 @@ async function openPicker(page: Page, server: LiveServer) {
   await page.goto(`${server.base}/app/settings/routing`);
   await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '添加服务商' }).click();
   const picker = page.getByRole('dialog', { name: '添加服务商' });
-  await expect(picker.locator('[data-preset-id="anthropic"]')).toBeVisible();
+  await enterDirectory(picker, 'subscription');
+  await expect(picker.locator('[data-preset-id="openai-codex"]')).toBeVisible();
   return picker;
 }
 
@@ -55,9 +57,9 @@ test.describe('a server with a GitHub OAuth client', () => {
     await expect(picker.locator('[data-preset-id="openai-codex"]')).toBeVisible();
   });
 
-  test('the 订阅 group holds every monthly plan, sign-in or key', async ({ page }) => {
+  test('the 订阅 directory holds every monthly plan, sign-in or key', async ({ page }) => {
     const picker = await openPicker(page, server);
-    const group = picker.getByRole('group', { name: '订阅' });
+    const group = picker.getByTestId('first-run-dir-panel-subscription');
     const labels = (await group.locator('[data-preset-id]').allInnerTexts()).map((label) =>
       label.trim(),
     );

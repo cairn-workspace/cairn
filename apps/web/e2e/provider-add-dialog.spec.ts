@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { enterDirectory, type PickerDirectory } from './provider-picker';
 
 const PROVIDERS = '/app/resources/providers?scenario=01';
 const PROBE_VALUE = 'local-probe';
@@ -20,59 +21,47 @@ async function addTypedModel(page: Page, dialog: Locator, id: string) {
 
 async function openCustomForm(page: Page) {
   const dialog = await openPicker(page);
+  await enterDirectory(dialog, 'api-key');
   await dialog.getByRole('button', { name: '自定义端点' }).click();
   await dialog.getByRole('button', { name: /连接设置/ }).click();
   await expect(dialog.locator('#dlg-provider-id')).toBeVisible();
   return dialog;
 }
 
-async function enterPreset(page: Page, id: string) {
+async function enterPreset(page: Page, id: string, directory: PickerDirectory = 'api-key') {
   const dialog = await openPicker(page);
+  await enterDirectory(dialog, directory);
   await dialog.locator(`[data-preset-id="${id}"]`).click();
   return dialog;
 }
 
-test('topbar `新建` opens the picker: 43 rows (5 runner subscriptions, 38 presets), search, `自定义端点` entry, no dead submit', async ({
+async function openDirectory(page: Page, directory: PickerDirectory) {
+  const dialog = await openPicker(page);
+  await enterDirectory(dialog, directory);
+  return dialog;
+}
+
+test('添加服务商 opens on the onboarding page’s three directories, with no flat list and no dead submit', async ({
   page,
 }) => {
   const dialog = await openPicker(page);
   await expect(dialog).toHaveAccessibleName('添加服务商');
-  await expect(dialog.getByLabel('搜索服务商…')).toBeVisible();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
-  await expect(dialog.getByRole('button', { name: '自定义端点' })).toHaveText('自定义端点');
-  await expect(dialog.locator('[data-preset-id]').first()).toContainText('Claude 订阅');
+  const directories = dialog.getByTestId('first-run-provider-directories');
+  await expect(directories.getByRole('button')).toHaveCount(3);
+  for (const directory of ['subscription', 'api-key', 'ollama']) {
+    await expect(dialog.getByTestId(`first-run-dir-${directory}`)).toBeVisible();
+  }
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(0);
+  await expect(dialog.locator('fieldset')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '添加' })).toHaveCount(0);
 });
 
-test('search filters by display name and id, case-insensitive; empty query restores 43', async ({
+test('订阅 lists every plan, the runner sign-ins first; API key lists the vendors and ends with 自定义端点', async ({
   page,
 }) => {
-  const dialog = await openPicker(page);
-  const search = dialog.getByLabel('搜索服务商…');
-  await search.fill('deepseek');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(1);
-  await expect(dialog.locator('[data-preset-id]').first()).toContainText('DeepSeek');
-  await search.fill('MOONSHOT');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(2);
-  await search.fill('z-ai');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(2);
-  await search.fill('no-such-provider');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(0);
-  await search.fill('');
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
-});
-
-test('categories put every plan under 订阅, render 3 groups, and say what each group is in a tooltip', async ({
-  page,
-}) => {
-  const dialog = await openPicker(page);
-  const groups = dialog.locator('fieldset');
-  await expect(groups).toHaveCount(3);
-  await expect(dialog.getByRole('group', { name: '订阅' })).toBeVisible();
-  await expect(dialog.getByRole('group', { name: '模型厂商' })).toBeVisible();
-  await expect(dialog.getByRole('group', { name: '自定义' })).toBeVisible();
-
-  const subscriptions = dialog.getByRole('group', { name: '订阅' });
+  const dialog = await openDirectory(page, 'subscription');
+  await expect(dialog).toHaveAccessibleName('添加服务商');
+  await expect(dialog.locator('[data-preset-id]').first()).toContainText('Claude 订阅');
   for (const id of [
     'opencode-go',
     'opencode',
@@ -85,31 +74,47 @@ test('categories put every plan under 订阅, render 3 groups, and say what each
     'kimi-coding',
     'z-ai-coding-cn',
   ]) {
-    await expect(subscriptions.locator(`[data-preset-id="${id}"]`)).toHaveCount(1);
+    await expect(dialog.locator(`[data-preset-id="${id}"]`)).toHaveCount(1);
   }
   await expect(dialog.locator('[data-preset-id="opencode-go"]')).toContainText('OpenCode Go');
   await expect(dialog.locator('[data-preset-id="opencode"]')).toContainText('OpenCode Zen');
-  await expect(
-    dialog.getByRole('group', { name: '模型厂商' }).locator('[data-preset-id^="opencode"]'),
-  ).toHaveCount(0);
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '自定义端点' })).toHaveCount(0);
 
-  const hint = subscriptions.getByRole('button', { name: /包月套餐/ });
-  await hint.hover();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('包月套餐');
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await enterDirectory(dialog, 'api-key');
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toHaveCount(1);
+  await expect(dialog.locator('[data-preset-id^="opencode"]')).toHaveCount(0);
+  await expect(dialog.getByTestId('provider-picker-custom')).toHaveText('自定义端点');
+});
+
+test('search inside a directory filters by display name and id, case-insensitive', async ({ page }) => {
+  const dialog = await openDirectory(page, 'api-key');
+  const search = dialog.getByLabel('搜索服务商…');
+  const all = await dialog.locator('[data-preset-id]').count();
+  await search.fill('deepseek');
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(1);
+  await expect(dialog.locator('[data-preset-id]').first()).toContainText('DeepSeek');
+  await search.fill('MOONSHOT');
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(2);
+  await search.fill('no-such-provider');
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(0);
+  await expect(dialog.getByText('没有匹配的服务商')).toBeVisible();
+  await search.fill('');
+  await expect(dialog.locator('[data-preset-id]')).toHaveCount(all);
 });
 
 test('rows carry no badge; the wired sign-ins (GitHub Copilot, Codex device login) are offered', async ({
   page,
 }) => {
-  const dialog = await openPicker(page);
+  const dialog = await openDirectory(page, 'subscription');
   await expect(dialog.getByText('OAuth', { exact: true })).toHaveCount(0);
   await expect(dialog.locator('[data-preset-id]', { hasText: 'GitHub Copilot' })).toHaveCount(1);
-
   const codex = dialog.locator('[data-preset-id]', { hasText: 'ChatGPT 订阅' });
   await expect(codex).toBeEnabled();
   await expect(dialog.getByText('暂未开通')).toHaveCount(0);
-  const xai = dialog.locator('[data-preset-id="xai"]');
-  await expect(xai).toHaveCount(1);
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await enterDirectory(dialog, 'api-key');
   await expect(dialog.locator('[data-preset-id="xai"]')).toContainText('xAI');
   await expect(dialog.locator('[data-preset-id="google-vertex"]').getByText('VertexAI')).toHaveCount(
     0,
@@ -126,8 +131,11 @@ test('the back arrow sits in the dialog header, left of the title, and walks bac
   await expect(back).toBeVisible();
   await expect(dialog.getByRole('button', { name: '返回' })).toHaveCount(1);
   await back.click();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
   await expect(dialog.locator('#dlg-provider-apikey')).toHaveCount(0);
+  await back.click();
+  await expect(dialog.getByTestId('first-run-provider-directories')).toBeVisible();
+  await expect(back).toHaveCount(0);
 });
 
 test('a preset form is only 名称 and API 密钥; models come from the provider once the key is in', async ({
@@ -203,7 +211,7 @@ test('xAI keeps its SuperGrok alternative above the key field', async ({ page })
 test('`自定义端点` keeps the connection settings (collapsed) and the model editor', async ({
   page,
 }) => {
-  const dialog = await openPicker(page);
+  const dialog = await openDirectory(page, 'api-key');
   await dialog.getByRole('button', { name: '自定义端点' }).click();
   await expect(dialog.locator('#dlg-provider-label')).toBeVisible();
   await expect(dialog.locator('#dlg-provider-apikey')).toBeVisible();
@@ -221,7 +229,7 @@ test('`自定义端点` keeps the connection settings (collapsed) and the model 
   await expect(dialog.getByRole('button', { name: '添加', exact: true })).toBeDisabled();
 
   await dialog.getByRole('button', { name: '返回' }).click();
-  await expect(dialog.locator('[data-preset-id]')).toHaveCount(43);
+  await expect(dialog.getByTestId('provider-picker-custom')).toBeVisible();
   await expect(dialog.locator('#dlg-provider-id')).toHaveCount(0);
 });
 
@@ -278,7 +286,8 @@ test('fixture submit closes the dialog (accept law) and reopens a clean picker',
   await expect(page.getByRole('dialog', { name: '添加服务商' })).toBeHidden();
 
   const again = await openPicker(page);
-  await expect(again.locator('[data-preset-id]')).toHaveCount(43);
+  await expect(again.getByTestId('first-run-provider-directories')).toBeVisible();
+  await enterDirectory(again, 'api-key');
   await expect(again.getByLabel('搜索服务商…')).toHaveValue('');
   await again.getByRole('button', { name: '自定义端点' }).click();
   await expect(again.locator('#dlg-provider-label')).toHaveValue('');

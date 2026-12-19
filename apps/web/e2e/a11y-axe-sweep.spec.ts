@@ -95,14 +95,13 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 
-  test(`${theme}: the selected provider's secondary text meets AA contrast`, async ({ page }) => {
+  test(`${theme}: the selected provider's name meets AA contrast`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await page.goto('/app/settings/routing?scenario=model-routing&item=provider:prov-anthropic');
     const selected = page.locator('[data-instance-id][aria-current="true"]');
     await expect(selected).toHaveAttribute('data-instance-id', 'provider:prov-anthropic');
-    await expect(selected.getByTestId('provider-subtitle')).toHaveCount(0);
-    await expect(selected.getByTestId('provider-secondary')).toHaveText('API key');
-    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="provider-secondary"]')).toEqual([]);
+    await expect(selected).toHaveText('Anthropic');
+    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"]')).toEqual([]);
   });
 }
 

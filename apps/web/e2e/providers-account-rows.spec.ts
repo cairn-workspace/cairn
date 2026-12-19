@@ -206,7 +206,7 @@ for (const theme of ['light', 'dark'] as const) {
 
 for (const width of [1440, 800]) {
   for (const accountLine of [true, false]) {
-    test(`OAuth and API-key provider rows share one height ${accountLine ? 'with' : 'without'} an account line (${width}px)`, async ({
+    test(`OAuth and API-key provider rows share one height and show the name only, ${accountLine ? 'with' : 'without'} an account on record (${width}px)`, async ({
       page,
     }) => {
       const now = Date.now();
@@ -248,13 +248,9 @@ for (const width of [1440, 800]) {
       const rows = page.locator('[data-testid="provider-instance"][data-instance-id^="provider:"]');
       await expect(rows).toHaveCount(3);
       const row = (id: string) => page.locator(`[data-instance-id="provider:${id}"]`);
-      await expect(row('chatgpt').getByTestId('provider-secondary')).toHaveText(
-        accountLine ? 'owner@example.com · 订阅' : '订阅',
-      );
-      await expect(row('copilot').getByTestId('provider-secondary')).toHaveText(
-        accountLine ? 'owner@example.org · 订阅' : '订阅',
-      );
-      await expect(row('metered').getByTestId('provider-secondary')).toHaveText('API key');
+      await expect(row('chatgpt')).toHaveText('ChatGPT');
+      await expect(row('copilot')).toHaveText('GitHub Copilot');
+      await expect(row('metered')).toHaveText('Anthropic');
       // The settings dialog scales in; rows measured mid-scale differ in the fifth decimal.
       await page.evaluate(() =>
         Promise.all(

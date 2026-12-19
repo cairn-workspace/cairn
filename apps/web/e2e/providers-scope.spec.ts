@@ -32,7 +32,6 @@ test('provider rows open an editor; the selection lives in the URL and survives 
   await expect(page).toHaveURL(/item=provider%3Aprov-relay/);
   await expect(page).toHaveURL(/scenario=providers-fleet/);
   await expect(editor(page)).toContainText('OpenAI Chat Completions');
-  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   await expect(editor(page).getByLabel('地址')).toHaveValue('https://gateway.example.invalid/v1');
   const models = editor(page).getByTestId('provider-model');
   await expect(models).toHaveCount(3);
@@ -41,7 +40,7 @@ test('provider rows open an editor; the selection lives in the URL and survives 
     'dead',
   );
   await expect(models.filter({ hasText: 'claude-opus-4-5' })).toContainText('已下架');
-  await expect(instance(page, 'provider:prov-relay')).toHaveAttribute('data-tone', 'warn');
+  await expect(instance(page, 'provider:prov-relay')).toHaveText('R3 网关');
 
   await page.reload();
   await expect(instance(page, 'provider:prov-relay')).toHaveAttribute('aria-current', 'true');
@@ -58,7 +57,8 @@ test('OAuth providers show no API key action; key providers show replace credent
   await page.keyboard.press('Escape');
   await expect(editor(page).getByTestId('provider-test-all')).toBeVisible();
   await page.goto(`${FLEET}&item=provider%3Aprov-anthropic`);
-  await expect(editor(page)).toContainText('Anthropic Messages');
+  await expect(editor(page).getByTestId('provider-kind')).toHaveText('API key');
+  await expect(editor(page).getByTestId('provider-endpoint')).toHaveCount(0);
   await editor(page).getByTestId('provider-more-actions').click();
   await expect(page.getByRole('menu')).toContainText('更换凭据');
   await expect(page.getByTestId('key-replace-button')).toHaveCount(1);
@@ -90,7 +90,7 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
     id: 'p1',
     providerId: 'anthropic',
     label: 'Anthropic',
-    baseUrl: 'https://api.anthropic.com',
+    baseUrl: 'https://relay.example.invalid',
     api: 'anthropic-messages',
     authHeader: true,
     compat: { supportsDeveloperRole: false },
@@ -159,7 +159,6 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
   await name.press('Enter');
   await expect.poll(() => calls).toContain('PATCH p1 {"label":"Anthropic 主账号"}');
 
-  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const baseUrl = editor(page).getByLabel('地址');
   await baseUrl.fill('https://proxy.example.invalid');
   await baseUrl.blur();
@@ -207,7 +206,7 @@ test('live: a second model edit waits for the first and keeps its result', async
     id: 'p1',
     providerId: 'anthropic',
     label: 'Anthropic',
-    baseUrl: 'https://api.anthropic.com',
+    baseUrl: 'https://relay.example.invalid',
     api: 'anthropic-messages',
     authHeader: true,
     compat: { supportsDeveloperRole: false },
@@ -256,7 +255,7 @@ test('live: a finished save does not wipe a draft typed into another field', asy
     id: 'p1',
     providerId: 'anthropic',
     label: 'Anthropic',
-    baseUrl: 'https://api.anthropic.com',
+    baseUrl: 'https://relay.example.invalid',
     api: 'anthropic-messages',
     authHeader: true,
     compat: { supportsDeveloperRole: false },
@@ -284,7 +283,6 @@ test('live: a finished save does not wipe a draft typed into another field', asy
   const name = editor(page).getByTestId('provider-rename-input');
   await name.fill('Anthropic 主账号');
   await name.press('Enter');
-  await editor(page).getByRole('button', { name: /连接设置/ }).click();
   const baseUrl = editor(page).getByLabel('地址');
   await baseUrl.fill('https://proxy.example.invalid');
   release();

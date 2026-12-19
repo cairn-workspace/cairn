@@ -144,7 +144,6 @@ test('provider detail: the read-only protocol reads as a value, not as a greyed-
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=providers-fleet&item=provider%3Aprov-relay');
-  await settingsDialog(page).getByRole('button', { name: /连接设置/ }).click();
   const protocol = settingsDialog(page).getByTestId('provider-protocol');
   await expect(protocol).toBeVisible();
   const look = await protocol.evaluate((node) => {

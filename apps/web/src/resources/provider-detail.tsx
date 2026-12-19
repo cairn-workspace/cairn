@@ -1,7 +1,6 @@
 import type { AccountVendor, ProviderRecord } from '@cairn/shared';
 import type { AccountHosts } from '../api/runner-accounts.js';
 import { AccountVendorDetail } from '../components/accounts/accounts-vendor-panel.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { type ProviderEditActions, TeamProviderEditor } from './provider-editors.js';
 
 export type ProviderDetailSource =
@@ -10,13 +9,13 @@ export type ProviderDetailSource =
       readonly vendor: AccountVendor;
       readonly accountHosts: Pick<AccountHosts, 'hosts' | 'runnerCount'>;
       readonly providers: readonly ProviderRecord[];
-      readonly models: readonly ModelOption[];
       readonly onOpenProvider: (providerId: string) => void;
     }
   | {
       readonly kind: 'key';
       readonly record: ProviderRecord;
       readonly deadModels: ReadonlySet<string>;
+      readonly attention?: string | undefined;
       readonly actions: ProviderEditActions;
     };
 
@@ -29,7 +28,6 @@ export function ProviderDetail({ source }: { source: ProviderDetailSource }) {
           vendor={source.vendor}
           accountHosts={source.accountHosts}
           providers={source.providers}
-          models={source.models}
           onOpenProvider={source.onOpenProvider}
         />
       );
@@ -39,6 +37,7 @@ export function ProviderDetail({ source }: { source: ProviderDetailSource }) {
           key={source.record.id}
           record={source.record}
           deadModels={source.deadModels}
+          attention={source.attention}
           actions={source.actions}
         />
       );

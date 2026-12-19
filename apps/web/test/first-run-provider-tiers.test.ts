@@ -1,14 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import {
-  PROVIDER_PICKER_SECTIONS,
-  pickerSectionForGroup,
-} from '../src/resources/provider-picker-tiers.js';
+import { pickerSectionForGroup } from '../src/resources/provider-picker-tiers.js';
 
-describe('provider picker 3-group structure', () => {
-  test('exposes subscription and vendor sections and maps all preset groups into them', () => {
-    expect(PROVIDER_PICKER_SECTIONS).toEqual(['subscription', 'vendor']);
+describe('provider picker directories', () => {
+  test('files every preset group under the 订阅 or the API key directory', () => {
     expect(pickerSectionForGroup('subscription')).toBe('subscription');
     expect(pickerSectionForGroup('vendor')).toBe('vendor');
     expect(pickerSectionForGroup('cloud')).toBe('vendor');
@@ -16,14 +12,12 @@ describe('provider picker 3-group structure', () => {
     expect(pickerSectionForGroup('gateway')).toBe('vendor');
   });
 
-  test('renders only the 3 groups (订阅, 模型厂商, 自定义) without quick-start or Claude CLI prereq', () => {
+  test('carries no quick-start, Claude CLI prereq or per-group legend', () => {
     const dialogSrc = readFileSync(
       resolve(import.meta.dirname, '../src/resources/create-provider-dialog.tsx'),
       'utf8',
     );
-    expect(dialogSrc).toContain("subscription: '订阅'");
-    expect(dialogSrc).toContain("vendor: '模型厂商'");
-    expect(dialogSrc).toContain("custom: '自定义'");
+    expect(dialogSrc).not.toContain("vendor: '模型厂商'");
     expect(dialogSrc).not.toContain('cloud:');
     expect(dialogSrc).not.toContain('inference:');
     expect(dialogSrc).not.toContain('gateway:');

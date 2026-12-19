@@ -3,7 +3,9 @@ import {
   acpAgentIdFromProvider,
   type ModelSource,
   orderByKeys,
+  PROVIDER_OAUTH_PRESET_IDS,
   type ProviderRecord,
+  SUBSCRIPTION_PRESET_IDS,
 } from '@cairn/shared';
 import { Server } from 'lucide-react';
 import { useSearchParams } from 'react-router';
@@ -18,6 +20,10 @@ import type { ProviderMark } from '../components/providers/provider-panel.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { presetMarkOf } from './provider-preset-icon.js';
+
+export const isSubscriptionProvider = (record: Pick<ProviderRecord, 'providerId'>) =>
+  (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(record.providerId) ||
+  (SUBSCRIPTION_PRESET_IDS as readonly string[]).includes(record.providerId);
 
 export function providerMark(record: ProviderRecord): ProviderMark {
   const preset = presetMarkOf(record.providerId);
@@ -84,9 +90,18 @@ export function listedProviders({
     if (vendorOfOption({ runtime: 'acp', provider }) !== null || acpMap.has(provider)) continue;
     acpMap.set(provider, acpListing(source));
   }
+  const teams = providers.map(teamListing);
+  const subscriptions: Array<VendorListing | TeamListing> = [
+    ...listedVendors(hosts).map(vendorListing),
+    ...teams.filter((listing) => isSubscriptionProvider(listing.record)),
+  ];
   return {
-    vendors: orderByKeys(listedVendors(hosts).map(vendorListing), keyOf, order),
-    teams: orderByKeys(providers.map(teamListing), keyOf, order),
+    subscriptions: orderByKeys(subscriptions, keyOf, order),
+    keys: orderByKeys(
+      teams.filter((listing) => !isSubscriptionProvider(listing.record)),
+      keyOf,
+      order,
+    ),
     acps: orderByKeys([...acpMap.values()], keyOf, order),
   };
 }
@@ -124,14 +139,14 @@ export function useListedProviders(): { providers: ListedProvider[]; loading: bo
   const allSources = live
     ? (sourcesQ.data?.sources ?? [])
     : (fixture.resources?.providerSources ?? []);
-  const { vendors, teams, acps } = listedProviders({
+  const { subscriptions, keys, acps } = listedProviders({
     hosts,
     providers: live ? (providersQ.data?.providers ?? []) : (fixture.resources?.providers ?? []),
     order: live ? (providersQ.data?.order ?? null) : (fixture.resources?.providerOrder ?? null),
     acpSources: allSources.filter((s) => s.runtime === 'acp'),
   });
   return {
-    providers: [...vendors, ...teams, ...acps],
+    providers: [...subscriptions, ...keys, ...acps],
     loading: live && (providersQ.isPending || query.isPending || sourcesQ.isPending),
   };
 }

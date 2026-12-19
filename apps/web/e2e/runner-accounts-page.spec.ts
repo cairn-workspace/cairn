@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import { accountsServer, callsTo, MINI, mountAccounts, OMARCHY } from './runner-accounts-fixture';
 
 // Settings › 模型 › 服务商 › 订阅 (ian 12-12, Orca's model): one entry per vendor; its page lists each account once
@@ -20,10 +21,9 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
 
   await expect(page.getByText('订阅', { exact: true })).toBeVisible();
   const lead = page.getByTestId('provider-list-lead');
-  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('已在 1 台执行机上登录');
+  await expect(lead.locator('[data-instance-id="account:codex"]')).toHaveText('Codex');
   const entry = lead.locator('[data-instance-id="account:claude"]');
-  await expect(entry).toContainText('Claude');
-  await expect(entry).toContainText('额度用完');
+  await expect(entry).toHaveText('Claude');
 
   await expect(hostRows(page, OMARCHY.id)).toHaveCount(6);
   await expect(row(page, OMARCHY.id, 'personal')).toHaveAttribute('data-active', 'true');
@@ -216,6 +216,7 @@ test('a team record without the automatic setting shows no toggle', async ({ pag
 
 async function addSubscription(page: Page, tile: string) {
   await page.getByTestId('routing-add-provider').click();
+  await enterDirectory(page, 'subscription');
   await page.locator(`[data-preset-id="${tile}-subscription"]`).click();
   return page.getByTestId('account-login');
 }
@@ -311,7 +312,7 @@ test('an account signed in on two runners is one row; rename and remove reach bo
   await expect(page.getByTestId('account-row')).toHaveCount(1);
   await expect(
     page.getByTestId('provider-list-lead').locator('[data-instance-id="account:codex"]'),
-  ).toContainText('buildbox 需要登录');
+  ).toHaveText('Codex');
   const shared = row(page, OMARCHY.id, 'codex-main');
   const line = shared.getByTestId('account-place-line');
   await expect(line).toHaveAttribute('data-host-id', 'm-build');

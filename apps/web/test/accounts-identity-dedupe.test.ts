@@ -7,14 +7,10 @@ import { describe, expect, test } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
   AccountVendorDetail,
-  accountVendorItem,
 } from '../src/components/accounts/accounts-vendor-panel.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { type TFunc, translate } from '../src/i18n/translate.js';
-import { vendorListing } from '../src/resources/listed-providers.js';
 
-const zhT: TFunc = (key, vars) => translate('zh', {}, key, vars);
 const NOW = Date.UTC(2026, 11, 18, 4, 0);
 
 const codexOn = (id: string, updatedAt: number, usedPercent: number): MachineAccountEntry => ({
@@ -91,7 +87,6 @@ function render(vendor: AccountVendor, hosts: AccountHost[]): string {
             createElement(AccountVendorDetail, {
               vendor,
               accountHosts: { hosts, runnerCount: hosts.length },
-              models: [],
             }),
           ),
         }),
@@ -134,9 +129,7 @@ describe('a subscription account signed in on several runners', () => {
     expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);
     expect(text(row)).toContain('MacBook Air');
     expect(text(row)).not.toContain("xmon's");
-    expect(
-      accountVendorItem(vendorListing('codex'), { hosts: ownerHosts(), runnerCount: 2 }, zhT, () => '').secondary,
-    ).toBe('已在 2 台执行机上登录');
+    expect(text(/data-testid="provider-kind"[^>]*>(.*?)<\/span><\/span>/.exec(root)?.[1])).toBe('已在 2 台执行机上登录');
   });
 
   test('a runner that needs sign-in shows as a quiet line under the one row', () => {

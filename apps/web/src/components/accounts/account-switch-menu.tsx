@@ -70,7 +70,7 @@ export function hostSummary(host: AccountHost, t: TFunc, now: number): string {
                   poolLeft: leftPercent(strained.usedPercent),
                 }),
       });
-    } else facts.push({ rank: 5, text: `${name} ${accountName(active, t)}` });
+    } else facts.push({ rank: 5, text: `${name} ${accountName(vendor, active, t)}` });
   }
   return facts
     .sort((a, b) => a.rank - b.rank)

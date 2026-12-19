@@ -69,7 +69,7 @@ export function useSwitchAccount() {
     if (slot === undefined || slot.activeAccountId === accountId) return;
     const labelOf = (id: string) => {
       const account = slot.accounts.find((row) => row.id === id);
-      return account === undefined ? id : accountName(account, t);
+      return account === undefined ? id : accountName(vendor, account, t);
     };
     const prev = slot.activeAccountId === null ? '' : labelOf(slot.activeAccountId);
     const next = labelOf(accountId);

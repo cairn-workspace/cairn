@@ -25,7 +25,12 @@ const FAKE_DOUBAO = `#!/bin/sh
 d="$FAKE_DOUBAO_DIR"
 echo "$DOUBAO_CLI_NO_UPDATE_CHECK:$*" >> "$d/calls"
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
-  if [ -f "$d/signed-in" ]; then echo "logged_in"; exit 0; fi
+  if [ -f "$d/signed-in" ]; then
+    echo '登录成功，账号已通过验证'
+    echo '用户 ID：12345'
+    echo '设备 ID：67890'
+    exit 0
+  fi
   echo 'login_required: 当前未登录，请运行 \`doubao login\` 登录'
   exit 4
 fi
@@ -146,7 +151,7 @@ describe('Doubao as a runner account vendor', () => {
     const after = await manager.snapshot();
     const entries = after.doubao?.accounts ?? [];
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ state: 'signed-in', label: '豆包' });
+    expect(entries[0]).toMatchObject({ state: 'signed-in', label: '豆包', identity: 'ID 12345' });
     expect(readFileSync(join(dir, 'calls'), 'utf8')).toContain('1:login --qr=png');
   });
 
@@ -214,7 +219,10 @@ describe('Doubao as a runner account vendor', () => {
     const inst = await doubaoAccountRuntime.installation();
     if (inst.kind !== 'available') throw new Error('fake doubao not found');
     expect(inst).toMatchObject({ via: 'executable', command: join(dir, 'bin', 'doubao') });
-    expect(await doubaoAccountRuntime.authStatus(inst)).toMatchObject({ kind: 'logged_in' });
+    expect(await doubaoAccountRuntime.authStatus(inst)).toMatchObject({
+      kind: 'logged_in',
+      account: { accountId: '12345' },
+    });
 
     expect(await doubaoAccountRuntime.logout(inst, { env: {} })).toEqual({ kind: 'logged_out' });
     expect(existsSync(join(dir, 'signed-in'))).toBe(false);

@@ -76,12 +76,14 @@ function ProviderEditorHead({
   Mark,
   name,
   kind,
+  attention,
   version,
   aside,
   onRename,
 }: {
   Mark: ProviderMark;
   name: string;
+  attention?: string | undefined;
   /** The parts of the line under the name, joined by ` · `; a line wraps only after a dot, never inside a part. */
   kind: readonly string[];
   version?: string | null;
@@ -109,10 +111,21 @@ function ProviderEditorHead({
               {index > 0 && ' '}
               <span className="inline-block max-w-full">
                 {part}
-                {index < kind.length - 1 && ' ·'}
+                {(index < kind.length - 1 || attention !== undefined) && ' ·'}
               </span>
             </Fragment>
           ))}
+          {attention !== undefined && (
+            <>
+              {' '}
+              <span
+                data-testid="provider-attention"
+                className="inline-block max-w-full text-(--accent-text)"
+              >
+                {attention}
+              </span>
+            </>
+          )}
         </span>
       </div>
       {version != null && <code className="text-ui text-content-secondary">v{version}</code>}
@@ -242,11 +255,12 @@ export function ProviderDetailFrame({
     Mark: ProviderMark;
     name: string;
     status: readonly string[];
+    attention?: string | undefined;
     onRename?: (next: string) => unknown;
     aside?: ReactNode;
   };
   connection: { title: string; body: ReactNode };
-  models: {
+  models?: {
     rows: readonly ModelChipProps[];
     summary: string | null;
     empty: string;
@@ -264,6 +278,7 @@ export function ProviderDetailFrame({
           Mark={head.Mark}
           name={head.name}
           kind={head.status}
+          attention={head.attention}
           {...(head.onRename === undefined ? {} : { onRename: head.onRename })}
           aside={head.aside}
         />
@@ -277,34 +292,36 @@ export function ProviderDetailFrame({
           <h3 className={SETTINGS_SECTION_TITLE_CLS}>{connection.title}</h3>
           <div className="-mx-2 flex min-w-0 flex-col">{connection.body}</div>
         </section>
-        <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-            <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('模型')}</h3>
-            {models.summary !== null && (
-              <span
-                data-testid="provider-models-summary"
-                className="text-ui text-content-secondary"
-              >
-                {models.summary}
-              </span>
-            )}
-            {models.actions !== undefined && (
-              <span className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
-                {models.actions}
-              </span>
-            )}
-          </div>
-          {models.rows.length === 0 ? (
-            <p className="m-0 py-1 text-ui text-content-secondary">{models.empty}</p>
-          ) : (
-            <div>
-              {models.rows.map((row) => (
-                <ModelChip key={row.id} {...row} />
-              ))}
+        {models !== undefined && (
+          <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+              <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('模型')}</h3>
+              {models.summary !== null && (
+                <span
+                  data-testid="provider-models-summary"
+                  className="text-ui text-content-secondary"
+                >
+                  {models.summary}
+                </span>
+              )}
+              {models.actions !== undefined && (
+                <span className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
+                  {models.actions}
+                </span>
+              )}
             </div>
-          )}
-          {models.after}
-        </section>
+            {models.rows.length === 0 ? (
+              <p className="m-0 py-1 text-ui text-content-secondary">{models.empty}</p>
+            ) : (
+              <div>
+                {models.rows.map((row) => (
+                  <ModelChip key={row.id} {...row} />
+                ))}
+              </div>
+            )}
+            {models.after}
+          </section>
+        )}
       </div>
       {footer !== undefined && (
         <>

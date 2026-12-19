@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { enterDirectory } from './provider-picker';
 import { mockLive, THREAD } from './chief-home-mock.js';
 import { settleTransitions } from './helpers.js';
 
@@ -195,6 +196,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await themed(page, 'dark', PROVIDERS);
     await page.getByTestId('routing-add-provider').click();
     const dialog = page.getByRole('dialog', { name: '添加服务商' });
+    await enterDirectory(dialog, 'api-key');
     await dialog.getByRole('button', { name: '自定义端点' }).click();
     await dialog.getByRole('button', { name: /连接设置/ }).click();
     const checkbox = dialog.locator('[data-slot="checkbox"]');

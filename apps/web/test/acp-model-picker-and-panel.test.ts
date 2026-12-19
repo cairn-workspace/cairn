@@ -88,7 +88,7 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
     const [doubao] = toModelOptions([{ ...acpSource, provider: 'acp:doubao', providerLabel: '豆包 (Doubao)' }]);
     expect(modelGroupName(doubao!)).toBe('豆包');
 
-    const { vendors, teams, acps } = listedProviders({
+    const { subscriptions, keys, acps } = listedProviders({
       hosts: [],
       providers: [],
       order: null,
@@ -102,7 +102,7 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
       agentId: 'other-agent',
       name: 'Other Agent',
     });
-    const listed = [...vendors, ...teams, ...acps];
+    const listed = [...subscriptions, ...keys, ...acps];
     expect(listedKeyOf(option, listed)).toBe('acp:other-agent');
 
     const panes = browserProviders({
@@ -277,16 +277,16 @@ describe('Doubao subscription across Settings and pickers', () => {
     acpSources: [source, source],
   });
   test('Settings lists Doubao once an account is added, as a vendor like every other', () => {
-    expect(list.vendors.map((item) => item.key)).toEqual(['account:doubao']);
+    expect(list.subscriptions.map((item) => item.key)).toEqual(['account:doubao']);
     expect(list.acps).toEqual([]);
-    expect(renderToStaticMarkup(createElement(list.vendors[0]!.Mark))).toContain('doubao.png');
+    expect(renderToStaticMarkup(createElement(list.subscriptions[0]!.Mark))).toContain('doubao.png');
     const notAdded = listedProviders({
       hosts: [runner([])],
       providers: [],
       order: null,
       acpSources: [source],
     });
-    expect(notAdded.vendors).toEqual([]);
+    expect(notAdded.subscriptions).toEqual([]);
     expect(notAdded.acps).toEqual([]);
   });
   test('a Doubao model belongs to the Doubao vendor', () => {
@@ -297,7 +297,7 @@ describe('Doubao subscription across Settings and pickers', () => {
     const [pane] = browserProviders({
       options,
       pinned: [options[1]!],
-      listed: list.vendors,
+      listed: list.subscriptions,
       rowState: staleRowState(t),
     });
     expect(pane?.shown[0]?.label).toBe('GLM 5.4');

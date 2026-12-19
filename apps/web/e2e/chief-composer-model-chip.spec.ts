@@ -12,9 +12,9 @@ const SETTINGS_ORDER = [
   'account:opencode',
   'account:antigravity',
   'account:codebuddy',
+  'provider:prov-copilot',
   'provider:prov-anthropic',
   'provider:prov-relay',
-  'provider:prov-copilot',
 ];
 
 test('the composer pill opens on the provider holding the model; each provider lists its favourite models first', async ({

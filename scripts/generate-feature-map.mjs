@@ -877,7 +877,6 @@ export function generateFeatureMap(cwd) {
     'server-status': [
       'apps/server/test/app.test.ts',
       'apps/server/test/provider-health.test.ts',
-      'apps/web/e2e/providers-status-marks.spec.ts',
       'apps/web/e2e/live-server-reap.spec.ts',
     ],
     'tailnet-login': [

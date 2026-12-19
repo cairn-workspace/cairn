@@ -114,3 +114,29 @@ describe('every account renders through one account row', () => {
     ]);
   });
 });
+
+describe('the provider list names each provider and nothing else', () => {
+  test('a list row carries only an id, a name and a mark', () => {
+    const panel = sources.find((file) => file.rel === 'components/providers/provider-panel.tsx');
+    const body = /export interface ProviderItem \{([^}]*)\}/.exec(panel?.text ?? '')?.[1] ?? '';
+    const fields = [...body.matchAll(/^\s*(\w+)\??:/gm)].map((match) => match[1]);
+    expect(fields).toEqual(['id', 'name', 'Mark']);
+  });
+});
+
+describe('添加服务商 is the onboarding page’s three directories everywhere', () => {
+  test('one dialog draws the picker, reached only through the add flow', () => {
+    expect(holders(/<CreateProviderDialog\b/)).toEqual(['resources/add-provider-flow.tsx']);
+    expect(holders(/<AddProviderFlow\b/)).toEqual([
+      'board/first-run-setup.tsx',
+      'resources/providers-page.tsx',
+    ]);
+  });
+
+  test('the dialog has no second, flat picker to fall back to', () => {
+    const dialog = sources.find((file) => file.rel === 'resources/create-provider-dialog.tsx');
+    for (const bespoke of [/\bdirectories\s*(\?:|=|&&)/, /PROVIDER_PICKER_SECTIONS/, /GroupLegend/]) {
+      expect(bespoke.test(dialog?.text ?? ''), String(bespoke)).toBe(false);
+    }
+  });
+});

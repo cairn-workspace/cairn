@@ -114,7 +114,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(clampProviderPaneWidth(320, 600)).toBe(270);
   });
 
-  it('renders fixed split layout with left scroll, resize handle, visible drag grips, and editor scroll', () => {
+  it('renders fixed split layout with left scroll, resize handle, rows that drag by themselves, and editor scroll', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -129,11 +129,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                 {
                   id: 'provider:p1',
                   name: 'Google AI Studio',
-                  secondary: '按量计费',
                   Mark: () => createElement('svg'),
-                  statusLabel: '',
-                  statusGlyph: 'ok',
-                  tone: 'ok',
                 },
               ],
               lead: {
@@ -142,11 +138,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                   {
                     id: 'account:antigravity',
                     name: 'Antigravity',
-                    secondary: '已在 1 台执行机上登录',
                     Mark: () => createElement('svg'),
-                    statusLabel: '',
-                    statusGlyph: 'ok',
-                    tone: 'ok',
                   },
                 ],
               },
@@ -166,7 +158,8 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(html).toContain('data-testid="provider-list-scroll"');
     expect(html).toContain('data-testid="provider-pane-resize"');
     expect(html).toContain('aria-orientation="vertical"');
-    expect(html).toContain('data-testid="provider-drag-grip"');
+    expect(html).not.toContain('data-testid="provider-drag-grip"');
+    expect(html).toContain('aria-roledescription="可拖动排序"');
     expect(html).not.toContain('opacity-0');
     expect(html).not.toContain('shadow-(--e1)');
   });
@@ -187,7 +180,6 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                 vendor: 'antigravity',
                 accountHosts: { hosts: sampleHosts(), runnerCount: 1 },
                 providers: [sampleProvider()],
-                models: [],
                 onOpenProvider: () => undefined,
               }),
             ),

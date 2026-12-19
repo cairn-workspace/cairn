@@ -539,11 +539,17 @@ interface ActiveLoginEntry {
 }
 
 function namedAccountIdentity(
-  account: { displayName?: string; plan?: string } | undefined,
+  account: { displayName?: string; plan?: string; accountId?: string } | undefined,
 ): string | undefined {
   const name = account?.displayName?.trim();
-  if (name === undefined || name === '') return undefined;
-  return name.toLowerCase() === account?.plan?.trim().toLowerCase() ? undefined : name;
+  if (
+    name !== undefined &&
+    name !== '' &&
+    name.toLowerCase() !== account?.plan?.trim().toLowerCase()
+  )
+    return name;
+  const id = account?.accountId?.trim();
+  return id === undefined || id === '' ? undefined : `ID ${id}`;
 }
 
 function withoutLastIdentity<T extends { lastIdentity?: string }>(
@@ -1238,7 +1244,13 @@ export class RunnerAccountsManager {
       const a = auth as {
         kind: string;
         detail?: unknown;
-        account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
+        account?: {
+          email?: string;
+          displayName?: string;
+          accountId?: string;
+          plan?: string;
+          expiresAt?: string;
+        };
       };
       if (a.kind === 'logged_in') {
         state = 'signed-in';
@@ -1936,7 +1948,9 @@ export class RunnerAccountsManager {
       return { loggedIn: false };
     }
 
-    const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
+    const authAccount = (
+      auth as { account?: { email?: string; displayName?: string; accountId?: string } }
+    ).account;
     let identity =
       authAccount?.email?.trim() || namedAccountIdentity(authAccount)?.trim() || undefined;
     const accountUsageFn = runtime.accountUsage;

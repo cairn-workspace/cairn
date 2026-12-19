@@ -126,12 +126,12 @@ const DEVIN_RUNNER: AccountHost = {
     },
   },
 };
-const { vendors, teams } = listedProviders({
+const { subscriptions, keys } = listedProviders({
   hosts: [DEVIN_RUNNER],
   providers: [RELAY_A],
   order: null,
 });
-const LISTED = [...vendors, ...teams];
+const LISTED = [...subscriptions, ...keys];
 
 const providersOf = (addable: readonly ModelOption[]) =>
   browserProviders({
