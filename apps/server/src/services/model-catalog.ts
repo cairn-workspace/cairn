@@ -75,6 +75,15 @@ export function loadTeamModelCatalog(
     addModels(devinModels, row.capabilities?.devin?.models ?? []);
     addModels(antigravityModels, row.capabilities?.antigravity?.models ?? []);
     addModels(claudeModels, row.claudeCodeReport?.models ?? []);
+    for (const entry of row.capabilities?.runtimes ?? []) {
+      const models = entry.models ?? [];
+      if (models.length === 0) continue;
+      if (entry.runtime === 'devin') {
+        addModels(devinModels, models);
+      } else if (entry.runtime === 'antigravity') {
+        addModels(antigravityModels, models);
+      } else if (entry.runtime === 'claude') {
+        addModels(claudeModels, models);
       } else {
         let map = runtimeModels.get(entry.runtime);
         if (map === undefined) {

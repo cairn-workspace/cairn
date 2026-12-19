@@ -86,6 +86,7 @@ describe('one renderer draws every model', () => {
       'EngineMark',
       'ModelIdentity',
       'SourceMark',
+      'SubscriptionMark',
       'engineMarkFor',
       'engineRuntimeOf',
       'modelFamilyOf',
@@ -104,6 +105,9 @@ describe('one renderer draws every model', () => {
       'components/model-browser.tsx',
       'components/accounts/account-parts.tsx',
       'design/components-more.tsx',
+      'resources/listed-providers.ts',
+      'resources/machine-row.tsx',
+      'resources/runner-runtimes-panel.tsx',
     ]);
     const users = sourceFiles(SRC)
       .filter((path) => /\b(EngineMark|EngineLabel|engineMarkFor|SourceMark)\b/.test(readFileSync(path, 'utf8')))

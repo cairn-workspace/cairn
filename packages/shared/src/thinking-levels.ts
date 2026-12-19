@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { acpAgentIdFromProvider, formatAcpWireModel } from './oar-harnesses.js';
+import { acpAgentIdFromProvider, formatAcpWireModel } from './acp-wire.js';
 
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const thinkingLevelSchema = z.enum(THINKING_LEVELS);
