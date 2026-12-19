@@ -547,6 +547,10 @@ function withoutLastIdentity<T extends { lastIdentity?: string }>(
   return rest;
 }
 
+export class AccountStillSignedInError extends Error {
+  override readonly name = 'AccountStillSignedInError';
+}
+
 export class RunnerAccountsManager {
   private readonly home: string;
   private readonly hostHome: string | undefined;
@@ -778,12 +782,18 @@ export class RunnerAccountsManager {
     }
   }
 
-  async deleteAccount(vendor: RunnerAccountVendor, accountId: string): Promise<boolean> {
+  async deleteAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    scope: { readonly everywhere?: boolean } = {},
+  ): Promise<boolean> {
     const before = this.vendors[vendor];
     const meta = before.accounts[accountId];
     if (meta === undefined) return false;
     const cliEnv = this.accountCliEnv(vendor, accountId);
     const sharedLogin = Object.keys(this.syncedTokenEnv(vendor, accountId)).length > 0;
+    const hostLogin = meta.system === true || accountVendorSignsInOncePerRunner(vendor);
+    const signsOut = !sharedLogin && (hostLogin || scope.everywhere === true);
     const { [accountId]: _removed, ...restAccounts } = before.accounts;
     const nextOrder = before.order.filter((id) => id !== accountId);
     this.vendors[vendor] = {
@@ -797,15 +807,14 @@ export class RunnerAccountsManager {
     this.saveState();
     this.notifyChange();
 
-    const signingOut = sharedLogin
-      ? Promise.resolve({ kind: 'not-signed-out-here' as const })
-      : this.signOutAccount(vendor, cliEnv);
+    const signingOut = signsOut
+      ? this.signOutAccount(vendor, cliEnv)
+      : Promise.resolve({ kind: 'not-signed-out-here' as const });
     this.pendingSignOuts.set(vendor, signingOut);
     const signOut = await signingOut.finally(() => {
       if (this.pendingSignOuts.get(vendor) === signingOut) this.pendingSignOuts.delete(vendor);
     });
-    const signInOutlivesDir = meta.system === true || accountVendorSignsInOncePerRunner(vendor);
-    if (signOut.kind === 'failed' && signInOutlivesDir) {
+    if (signOut.kind === 'failed' && hostLogin) {
       const latest = this.vendors[vendor];
       const order = [...latest.order];
       order.splice(Math.min(before.order.indexOf(accountId), order.length), 0, accountId);
@@ -821,7 +830,7 @@ export class RunnerAccountsManager {
       };
       this.saveState();
       this.notifyChange();
-      throw new Error(
+      throw new AccountStillSignedInError(
         `${ACCOUNT_VENDOR_NAMES[vendor]} is still signed in on this runner, so the account stays: ${signOut.detail}`,
       );
     }

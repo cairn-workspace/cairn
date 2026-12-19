@@ -480,6 +480,8 @@ export function patchAccountSwitchSettings(
   );
 }
 
+export type AccountRemovalScope = 'this-runner' | 'everywhere';
+
 type VendorEdit = (slot: MachineVendorAccounts) => MachineVendorAccounts;
 
 /** Rewrites one host's accounts for one vendor in the query cache, so a change shows in the same frame (C24). */
@@ -551,6 +553,27 @@ function optimistic<T>(
   );
 }
 
+function confirmed<T>(
+  client: QueryClient,
+  teamId: string,
+  hostId: string,
+  vendor: AccountVendor,
+  edit: VendorEdit,
+  call: () => Promise<T>,
+): Promise<T> {
+  return call().then(
+    (value) => {
+      editCachedVendor(client, teamId, hostId, vendor, edit);
+      refreshHosts(client, teamId, hostId);
+      return value;
+    },
+    (error: unknown) => {
+      refreshHosts(client, teamId, hostId);
+      throw error;
+    },
+  );
+}
+
 const editAccount =
   (accountId: string, patch: Partial<MachineAccountEntry>): VendorEdit =>
   (slot) => ({
@@ -560,7 +583,6 @@ const editAccount =
     ),
   });
 
-/** The account calls of one team; each one shows its change at once and puts it back when the call fails. */
 export function useGlobalPriorityOrder(vendor: AccountVendor) {
   const overlay = useFixtureOverlay();
   const order = overlay.globalOrders[vendor] ?? null;
@@ -596,7 +618,7 @@ export function useAccountCalls() {
         }));
         return Promise.resolve({ ok: true as const, runningSessions: [] });
       }
-      return optimistic(
+      return confirmed(
         client,
         team,
         hostId,
@@ -650,7 +672,12 @@ export function useAccountCalls() {
         () => api.put<unknown>(`${base(team, hostId, vendor)}/order`, { accountIds }),
       );
     },
-    remove: (hostId: string, vendor: AccountVendor, accountId: string) => {
+    remove: (
+      hostId: string,
+      vendor: AccountVendor,
+      accountId: string,
+      scope: AccountRemovalScope,
+    ) => {
       if (!live) {
         editFixtureVendor(baseHosts, hostId, vendor, (slot) => {
           const remaining = slot.accounts.filter((account) => account.id !== accountId);
@@ -665,7 +692,7 @@ export function useAccountCalls() {
         });
         return Promise.resolve({ ok: true });
       }
-      return optimistic(
+      return confirmed(
         client,
         team,
         hostId,
@@ -681,7 +708,10 @@ export function useAccountCalls() {
                 : slot.activeAccountId,
           };
         },
-        () => api.del<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`),
+        () =>
+          api.del<unknown>(
+            `${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}${scope === 'everywhere' ? '?everywhere=1' : ''}`,
+          ),
       );
     },
     switchSessionAccount: async (sessionId: string, accountId: string) => {

@@ -6,6 +6,7 @@ import {
   BRAND,
   BROWSER_AUTH_HEADER,
   type MachineDoneBody,
+  type MachineStreamEvent,
   maskApiKey,
   type PolicyUse,
   type ProjectRepoKind,
@@ -48,6 +49,7 @@ import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import { createProvider } from '../src/services/providers.js';
 import type { VapidKeys } from '../src/services/push.js';
+import { acceptRunnerAccountChange } from '../src/services/runner-account-changes.js';
 import {
   type PiProviderAuthFactory,
   registerServerAccountsForDb,
@@ -1022,4 +1024,24 @@ export async function enrollConnectorRunner(
 
 export function queueConnectorStep(_s: TestServer, _projectId: string, _machineId: string): string {
   throw new Error('queueConnectorStep is retired: the legacy step table was dropped in stage 1B-2');
+}
+
+export function runnerConfirmingAccountChanges(
+  s: Pick<TestServer, 'machineHub' | 'team'>,
+  machineId: string,
+): { frames: MachineStreamEvent[]; release: () => void } {
+  const frames: MachineStreamEvent[] = [];
+  const release = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
+    frames.push(frame);
+    if (!('requestId' in frame) || typeof frame.requestId !== 'string') return;
+    if (!frame.type.startsWith('machine.account.')) return;
+    const requestId = frame.requestId;
+    queueMicrotask(() => {
+      acceptRunnerAccountChange(s.machineHub, machineId, requestId, {
+        connectionId: s.machineHub.connectionId(machineId) ?? '',
+        result: { status: 'done' },
+      });
+    });
+  });
+  return { frames, release };
 }

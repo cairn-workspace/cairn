@@ -78,6 +78,7 @@ export interface LoginState {
 export interface Call {
   method: string;
   path: string;
+  search: string;
   body: unknown;
 }
 
@@ -90,6 +91,8 @@ export interface AccountsServer {
   running: Record<string, RunningSession[]>;
   /** Status codes to answer with instead of success, by route name. */
   fail: Partial<Record<'active' | 'move' | 'patch' | 'order' | 'delete' | 'team' | 'login', number>>;
+  refuse: Partial<Record<'delete', { error: string; reason: string }>>;
+  hold: Partial<Record<'delete', Promise<void>>>;
   logins: Record<string, LoginState>;
   calls: Call[];
 }
@@ -201,6 +204,8 @@ export function accountsServer(over: Partial<AccountsServer> = {}): AccountsServ
     team: { accountSwitchRunningSessions: 'ask' },
     running: {},
     fail: {},
+    refuse: {},
+    hold: {},
     logins: {},
     calls: [],
     ...over,
@@ -224,9 +229,10 @@ export function accountsRoutes(
   const request = route.request();
   const method = request.method();
   const body = method === 'GET' ? undefined : (request.postDataJSON() as unknown);
+  const search = new URL(request.url()).search;
   if (path === '/api/instance') return json({ instance: { ...TEAM, ...server.team }, singleUser: true });
   if (path === '/api/teams/t1' && method === 'PATCH') {
-    server.calls.push({ method, path, body });
+    server.calls.push({ method, path, search, body });
     if (server.fail.team !== undefined) return json({ error: 'nope' }, server.fail.team);
     Object.assign(server.team, body);
     return json({ ...TEAM, ...server.team });
@@ -238,7 +244,7 @@ export function accountsRoutes(
   if (match === null) return undefined;
   const machineId = decodeURIComponent(match[1] ?? '');
   const rest = (match[2] ?? '').split('/').map(decodeURIComponent);
-  server.calls.push({ method, path, body });
+  server.calls.push({ method, path, search, body });
   if (rest[0] === 'logins') {
     const login = server.logins[rest[1] ?? ''];
     if (login === undefined) return json({ error: 'not found' }, 404);
@@ -282,12 +288,15 @@ export function accountsRoutes(
     return json({ ok: true });
   }
   if (method === 'DELETE') {
-    if (server.fail.delete !== undefined) return json({ error: 'boom' }, server.fail.delete);
-    slot.accounts = slot.accounts.filter((a) => a.id !== action);
-    if (slot.activeAccountId === action) {
-      slot.activeAccountId = slot.accounts[0]?.id ?? null;
-    }
-    return json({ ok: true });
+    return (server.hold.delete ?? Promise.resolve()).then(() => {
+      if (server.fail.delete !== undefined) return json({ error: 'boom' }, server.fail.delete);
+      if (server.refuse.delete !== undefined) return json(server.refuse.delete, 409);
+      slot.accounts = slot.accounts.filter((a) => a.id !== action);
+      if (slot.activeAccountId === action) {
+        slot.activeAccountId = slot.accounts[0]?.id ?? null;
+      }
+      return json({ ok: true });
+    });
   }
   return json({ error: 'unhandled' }, 404);
 }

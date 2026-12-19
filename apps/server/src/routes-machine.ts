@@ -3,6 +3,7 @@ import {
   gitReceiptDelivered,
   gitReceiptOfEpoch,
   isServerVersionNewer,
+  machineAccountChangeReplySchema,
   machineAccountLoginEventBodySchema,
   machineAccountSyncEventBodySchema,
   machineCredentialBindBodySchema,
@@ -99,6 +100,7 @@ import {
 } from './services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
 import { openProviderKey } from './services/providers.js';
+import { acceptRunnerAccountChange } from './services/runner-account-changes.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import {
@@ -767,6 +769,21 @@ export function createMachineRoutes(ctx: AppContext) {
     });
 
   const sub3 = new Hono()
+    .post('/api/machine/accounts/change/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineAccountChangeReplySchema, decoded, 'body');
+          if (!acceptRunnerAccountChange(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Account change request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
     .post('/api/machine/accounts/login/event', async (c) => {
       return executeMachineCommand(
         c,

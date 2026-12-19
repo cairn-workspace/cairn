@@ -629,6 +629,9 @@ export function mergeReportedCapabilities(
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };
   }
+  if (next.accounts === undefined && previous?.accounts !== undefined) {
+    next = { ...next, accounts: previous.accounts };
+  }
   return next;
 }
 

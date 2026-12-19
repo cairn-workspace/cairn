@@ -3243,6 +3243,16 @@ export const EN: Record<string, string> = {
     'Switched to {to}; the task restarted and continued the conversation',
   '已添加 {name}': 'Added {name}',
   '已移除 {name}': 'Removed {name}',
+  '正在移除…': 'Removing…',
+  '{host} 上未能移除：{reason}': 'Not removed on {host}: {reason}',
+  '未能移除，请重试。': 'Not removed. Try again.',
+  '这台执行机上的 Cairn 版本过旧，更新后再修改账号。':
+    'Cairn on this runner is too old; update it, then change its accounts.',
+  '执行机没有确认这次修改，账号保持原样，请稍后重试。':
+    'The runner did not confirm the change, so the account is unchanged. Try again later.',
+  '执行机上未能退出登录，账号保留。': 'The runner could not sign out, so the account stays.',
+  '执行机未能完成这次修改，账号保持原样。':
+    'The runner did not make the change, so the account is unchanged.',
   '已重新登录 {name}': 'Signed in to {name} again',
   开启自动切换: 'Turn on automatic switching',
   '开启自动切换？': 'Turn on automatic switching?',
@@ -3260,7 +3270,6 @@ export const EN: Record<string, string> = {
   '未能取消登录，请重试。': 'Sign-in was not cancelled. Try again.',
   '未能取消授权，请重试。': 'Authorization was not cancelled. Try again.',
   未能登录: 'Sign-in failed',
-  '未能移除账号，请重试。': 'The account was not removed. Try again.',
   '某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。':
     'When an account runs out of quota, Cairn moves to the next available account of the same provider on the same Runner: it waits for the current turn to end, restarts the task, and continues the conversation. Paused accounts, accounts in cooldown and accounts without quota are skipped.',
   '正在 {host} 上启动登录…': 'Starting sign-in on {host}…',

@@ -21,6 +21,7 @@ import {
   type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
+  type RunnerAccountChangeResult,
   type RunnerAutoUpdateReport,
   sleep,
 } from '@cairn/shared';
@@ -80,7 +81,12 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
-import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import {
+  AccountStillSignedInError,
+  isRunnerAccountVendor,
+  RunnerAccountsManager,
+  type RunnerAccountVendor,
+} from './runtime/oar/runner-accounts.js';
 import type { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
 import {
   type OarWorkerAdapterOptions,
@@ -234,44 +240,49 @@ export function createCachedAccountProber(options: {
   let accountsSnapshotCompleted = false;
   let accountsDirty = true;
   let refreshDueAt = Number.POSITIVE_INFINITY;
+  let changes = 0;
+  let cachedAtChange = -1;
+  const unchangedSinceCached = () => (cachedAtChange === changes ? cachedAccounts : undefined);
 
   return {
     markDirty() {
       accountsDirty = true;
+      changes += 1;
     },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
       if (now() >= refreshDueAt) accountsDirty = true;
       if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
-        return cachedAccounts;
+        return unchangedSinceCached();
       }
       if (accountsProbeInFlight === undefined) {
         accountsDirty = false;
+        const changeAtStart = changes;
         let timedOut = false;
-        const started = options
-          .snapshot()
-          .then((snap) => {
+        const started = options.snapshot().then(
+          (snap) => {
+            accountsProbeInFlight = undefined;
             cachedAccounts = snap;
+            cachedAtChange = changeAtStart;
             accountsSnapshotCompleted = true;
             refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
-            if (timedOut) onLateResolve?.();
-            return snap;
-          })
-          .catch((error: unknown) => {
+            if (timedOut || changeAtStart !== changes) onLateResolve?.();
+            return unchangedSinceCached();
+          },
+          (error: unknown) => {
+            accountsProbeInFlight = undefined;
             options.onError?.(error);
             accountsSnapshotCompleted = true;
             refreshDueAt = now() + (options.refreshMs ?? ACCOUNT_REFRESH_MS);
-            return cachedAccounts;
-          })
-          .finally(() => {
-            accountsProbeInFlight = undefined;
-          });
+            return unchangedSinceCached();
+          },
+        );
         accountsProbeInFlight = started;
         const withinGrace = await withGrace(started);
         if (withinGrace !== undefined) return withinGrace;
         timedOut = true;
-        return cachedAccounts;
+        return unchangedSinceCached();
       }
-      return (await withGrace(accountsProbeInFlight)) ?? cachedAccounts;
+      return (await withGrace(accountsProbeInFlight)) ?? unchangedSinceCached();
     },
   };
 }
@@ -705,6 +716,38 @@ export async function connectOarMachineRunner(
     accountProber.markDirty();
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
   });
+  const applyAccountChange = async (
+    event: { readonly vendor: string; readonly requestId?: string | undefined },
+    label: string,
+    apply: (vendor: RunnerAccountVendor) => boolean | undefined | Promise<void>,
+  ): Promise<void> => {
+    let result: RunnerAccountChangeResult;
+    try {
+      if (!isRunnerAccountVendor(event.vendor)) {
+        throw new Error(`${event.vendor} accounts are not kept on runners`);
+      }
+      result =
+        (await apply(event.vendor)) === false
+          ? { status: 'refused', refusal: 'not-applied', detail: 'No such account on this runner.' }
+          : { status: 'done' };
+    } catch (error) {
+      options.logger.machine(`account ${label} failed: ${messageOf(error)}`);
+      result = {
+        status: 'refused',
+        refusal: error instanceof AccountStillSignedInError ? 'still-signed-in' : 'not-applied',
+        detail: messageOf(error).slice(0, 500),
+      };
+    }
+    const connectionId = activeConnectionId;
+    if (connectionId === undefined) return;
+    void sendPresence(connectionId);
+    if (event.requestId === undefined) return;
+    await authenticated.client
+      .accountChangeReply(event.requestId, { connectionId, result }, options.signal)
+      .catch((error: unknown) => {
+        options.logger.machine(`account ${label} confirmation failed: ${messageOf(error)}`);
+      });
+  };
   const accountSync = createAccountSyncAgent({
     machineId: authenticated.machineId,
     accounts,
@@ -1696,42 +1739,24 @@ export async function connectOarMachineRunner(
     onPtyClose: async (event) => {
       await ptySessions.closeSession(event.sessionKey, 'server_requested');
     },
-    onAccountSetActive: async (event) => {
-      if (!isRunnerAccountVendor(event.vendor)) return;
-      try {
-        accounts.setActive(event.vendor, event.accountId);
-      } catch (error) {
-        options.logger.machine(`account set_active failed: ${messageOf(error)}`);
-      } finally {
-        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-      }
-    },
-    onAccountPatch: async (event) => {
-      if (!isRunnerAccountVendor(event.vendor)) return;
-      try {
-        accounts.patchAccount(event.vendor, event.accountId, {
+    onAccountSetActive: (event) =>
+      applyAccountChange(event, 'set_active', (vendor) =>
+        accounts.setActive(vendor, event.accountId),
+      ),
+    onAccountPatch: (event) =>
+      applyAccountChange(event, 'patch', (vendor) => {
+        accounts.patchAccount(vendor, event.accountId, {
           ...(event.label !== undefined ? { label: event.label } : {}),
           ...(event.paused !== undefined ? { paused: event.paused } : {}),
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
         });
-      } catch (error) {
-        options.logger.machine(`account patch failed: ${messageOf(error)}`);
-      } finally {
-        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-      }
-    },
-    onAccountOrder: async (event) => {
-      if (!isRunnerAccountVendor(event.vendor)) return;
-      try {
-        accounts.setOrder(event.vendor, event.accountIds);
-      } catch (error) {
-        options.logger.machine(`account order failed: ${messageOf(error)}`);
-      } finally {
-        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-      }
-    },
+      }),
+    onAccountOrder: (event) =>
+      applyAccountChange(event, 'order', (vendor) => {
+        accounts.setOrder(vendor, event.accountIds);
+      }),
     onAccountSync: async (event) => {
       try {
         await accountSync(event);
@@ -1739,16 +1764,12 @@ export async function connectOarMachineRunner(
         options.logger.machine(`account sync ${event.type} failed: ${messageOf(error)}`);
       }
     },
-    onAccountDelete: async (event) => {
-      if (!isRunnerAccountVendor(event.vendor)) return;
-      try {
-        await accounts.deleteAccount(event.vendor, event.accountId);
-      } catch (error) {
-        options.logger.machine(`account delete failed: ${messageOf(error)}`);
-      } finally {
-        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-      }
-    },
+    onAccountDelete: (event) =>
+      applyAccountChange(event, 'delete', async (vendor) => {
+        await accounts.deleteAccount(vendor, event.accountId, {
+          everywhere: event.everywhere === true,
+        });
+      }),
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
     onShutdown: () => {

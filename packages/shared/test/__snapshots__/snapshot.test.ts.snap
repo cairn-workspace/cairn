@@ -5093,6 +5093,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
         "type": {
           "const": "machine.account.set_active",
           "type": "string",
@@ -5166,6 +5170,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           ],
           "type": "string",
         },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
         "type": {
           "const": "machine.account.patch",
           "type": "string",
@@ -5203,6 +5211,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "maxItems": 32,
           "type": "array",
         },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
         "type": {
           "const": "machine.account.order",
           "type": "string",
@@ -5234,6 +5246,14 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "accountId": {
           "maxLength": 64,
           "minLength": 1,
+          "type": "string",
+        },
+        "everywhere": {
+          "const": true,
+          "type": "boolean",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
           "type": "string",
         },
         "type": {

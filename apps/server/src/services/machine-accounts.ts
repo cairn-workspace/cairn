@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_CHANGE_ERRORS,
+  ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountIdentityKey,
@@ -6,6 +8,7 @@ import {
   type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
+  runnerProtocolOf,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context.js';
@@ -27,6 +30,10 @@ import {
   runnerRef,
 } from './oar-worker-dispatch.js';
 import { oarHandoffDepsOf, oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
+import {
+  type RunnerAccountChangeEvent,
+  requestRunnerAccountChange,
+} from './runner-account-changes.js';
 import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
 export interface RunningVendorSession {
@@ -57,6 +64,42 @@ function requireActiveMachine(ctx: AppContext, teamId: string, machineId: string
     .get();
   if (!row) throw notFound(`machine ${machineId}`);
   return row;
+}
+
+async function changeAccountsOnRunner(
+  ctx: AppContext,
+  row: typeof machine.$inferSelect,
+  event: RunnerAccountChangeEvent,
+): Promise<typeof machine.$inferSelect> {
+  if (
+    runnerProtocolOf(parseStoredCapabilities(row.capabilities)) <
+    ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL
+  ) {
+    throw new HttpError(
+      409,
+      'Update Cairn on this runner before changing its accounts.',
+      ACCOUNT_CHANGE_ERRORS.runnerOutdated,
+    );
+  }
+  const outcome = await requestRunnerAccountChange(ctx.machineHub, row.id, event);
+  if (outcome.status === 'offline') throw new HttpError(409, 'Runner is offline.');
+  if (outcome.status === 'unconfirmed') {
+    throw new HttpError(
+      409,
+      'The runner did not confirm the change.',
+      ACCOUNT_CHANGE_ERRORS.unconfirmed,
+    );
+  }
+  if (outcome.status === 'refused') {
+    throw new HttpError(
+      409,
+      outcome.detail,
+      outcome.refusal === 'still-signed-in'
+        ? ACCOUNT_CHANGE_ERRORS.stillSignedIn
+        : ACCOUNT_CHANGE_ERRORS.notApplied,
+    );
+  }
+  return ctx.db.select().from(machine).where(eq(machine.id, row.id)).get() ?? row;
 }
 
 function updateStoredAccounts(
@@ -134,15 +177,11 @@ export async function setMachineVendorActiveAccount(
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
   }
-  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
-  const sent = ctx.machineHub.sendToMachine(row.id, {
-    type: 'machine.account.set_active',
-    vendor: input.vendor,
-    accountId: input.accountId,
-  });
-  if (!sent) {
-    throw new HttpError(409, 'Runner is offline.');
-  }
+  const row = await changeAccountsOnRunner(
+    ctx,
+    requireActiveMachine(ctx, input.teamId, input.machineId),
+    { type: 'machine.account.set_active', vendor: input.vendor, accountId: input.accountId },
+  );
   noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {
@@ -471,7 +510,7 @@ export async function switchOarSessionAccount(
   };
 }
 
-export function patchMachineVendorAccount(
+export async function patchMachineVendorAccount(
   ctx: AppContext,
   input: {
     teamId: string;
@@ -481,7 +520,7 @@ export function patchMachineVendorAccount(
     label?: string;
     paused?: boolean;
   },
-): { ok: true } {
+): Promise<{ ok: true }> {
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.patchAccount(input.teamId, input.vendor, input.accountId, {
@@ -489,15 +528,17 @@ export function patchMachineVendorAccount(
       ...(input.paused !== undefined ? { paused: input.paused } : {}),
     });
   }
-  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
-  const sent = ctx.machineHub.sendToMachine(row.id, {
-    type: 'machine.account.patch',
-    vendor: input.vendor,
-    accountId: input.accountId,
-    ...(input.label !== undefined ? { label: input.label } : {}),
-    ...(input.paused !== undefined ? { paused: input.paused } : {}),
-  });
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
+  const row = await changeAccountsOnRunner(
+    ctx,
+    requireActiveMachine(ctx, input.teamId, input.machineId),
+    {
+      type: 'machine.account.patch',
+      vendor: input.vendor,
+      accountId: input.accountId,
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.paused !== undefined ? { paused: input.paused } : {}),
+    },
+  );
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
@@ -524,7 +565,7 @@ export function patchMachineVendorAccount(
   return { ok: true };
 }
 
-export function reorderMachineVendorAccounts(
+export async function reorderMachineVendorAccounts(
   ctx: AppContext,
   input: {
     teamId: string;
@@ -532,18 +573,16 @@ export function reorderMachineVendorAccounts(
     vendor: AccountVendor;
     accountIds: readonly string[];
   },
-): { ok: true } {
+): Promise<{ ok: true }> {
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.setOrder(input.teamId, input.vendor, input.accountIds);
   }
-  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
-  const sent = ctx.machineHub.sendToMachine(row.id, {
-    type: 'machine.account.order',
-    vendor: input.vendor,
-    accountIds: [...input.accountIds],
-  });
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
+  const row = await changeAccountsOnRunner(
+    ctx,
+    requireActiveMachine(ctx, input.teamId, input.machineId),
+    { type: 'machine.account.order', vendor: input.vendor, accountIds: [...input.accountIds] },
+  );
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
@@ -572,24 +611,30 @@ export function reorderMachineVendorAccounts(
   return { ok: true };
 }
 
-export function deleteMachineVendorAccount(
+export async function deleteMachineVendorAccount(
   ctx: AppContext,
-  input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
-): { ok: true } {
+  input: {
+    teamId: string;
+    machineId: string;
+    vendor: AccountVendor;
+    accountId: string;
+    everywhere: boolean;
+  },
+): Promise<{ ok: true }> {
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
   }
-  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
-  const removed = parseStoredCapabilities(row.capabilities)?.accounts?.[
+  const before = requireActiveMachine(ctx, input.teamId, input.machineId);
+  const removed = parseStoredCapabilities(before.capabilities)?.accounts?.[
     input.vendor
   ]?.accounts.find((account) => account.id === input.accountId);
-  const sent = ctx.machineHub.sendToMachine(row.id, {
+  const row = await changeAccountsOnRunner(ctx, before, {
     type: 'machine.account.delete',
     vendor: input.vendor,
     accountId: input.accountId,
+    ...(input.everywhere ? { everywhere: true as const } : {}),
   });
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
   noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {

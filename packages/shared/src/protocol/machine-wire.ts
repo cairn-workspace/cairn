@@ -41,6 +41,7 @@ import {
   stepFailureCodeSchema,
   stepFailureDetailSchema,
 } from '../task-failure.js';
+import { accountChangeRequestIdSchema } from './account-change-wire.js';
 import { machineAccountSyncStreamEventSchemas } from './account-sync-wire.js';
 import { machineToolRelayBodySchema } from './chief-tools.js';
 import {
@@ -829,6 +830,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,
     accountId: z.string().min(1).max(64),
+    requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({
     type: z.literal('machine.account.patch'),
@@ -839,16 +841,20 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     limitedUntil: z.number().int().nonnegative().nullable().optional(),
     cooldownUntil: z.number().int().nonnegative().nullable().optional(),
     quotaGroup: quotaGroupSchema.optional(),
+    requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({
     type: z.literal('machine.account.order'),
     vendor: accountVendorSchema,
     accountIds: z.array(z.string().min(1).max(64)).max(32),
+    requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({
     type: z.literal('machine.account.delete'),
     vendor: accountVendorSchema,
     accountId: z.string().min(1).max(64),
+    everywhere: z.literal(true).optional(),
+    requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
   ...machineAccountSyncStreamEventSchemas,
@@ -1352,6 +1358,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/tool/{requestId}',
     reason: '[design] Correlated runner response for a machine tool call the server dispatched',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/accounts/change/{requestId}',
+    reason:
+      '[design] Correlated runner confirmation of an owner account change (switch, rename, pause, order, remove), so the owner sees it only once the runner applied it',
   },
   {
     method: 'POST',

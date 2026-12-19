@@ -1,8 +1,9 @@
-import type {
-  AccountSync,
-  MachineAccountEntry,
-  MachineCapabilities,
-  MachineStreamEvent,
+import {
+  type AccountSync,
+  type MachineAccountEntry,
+  type MachineCapabilities,
+  type MachineStreamEvent,
+  RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
@@ -30,7 +31,7 @@ function signedIn(id: string, identity: string): MachineAccountEntry {
 function caps(
   vendor: 'devin' | 'claude',
   accounts: MachineAccountEntry[],
-  protocol = 7,
+  protocol = RUNNER_PROTOCOL_VERSION,
 ): MachineCapabilities {
   return {
     mcpServers: [],
@@ -47,6 +48,7 @@ interface FakeRunner {
   readonly events: MachineStreamEvent[];
   post(body: Record<string, unknown>): Promise<Response>;
   presence(capabilities: MachineCapabilities): Promise<Response>;
+  confirm(requestId: string): Promise<Response>;
   reply: { asTarget: Reply; asHolder: Reply };
 }
 
@@ -69,6 +71,11 @@ function runner(s: TestServer, name: string, capabilities: MachineCapabilities):
     events: [],
     post: (body) => machineRequest('/api/machine/accounts/sync/event', body),
     presence: (capabilities) => machineRequest('/api/machine/presence', { capabilities }),
+    confirm: (requestId) =>
+      machineRequest(`/api/machine/accounts/change/${requestId}`, {
+        connectionId: s.machineHub.connectionId(id),
+        result: { status: 'done' },
+      }),
     reply: { asTarget: 'ok', asHolder: 'ok' },
   };
   const release = s.machineHub.subscribeMachine(s.team.id, id, (ev) => {
@@ -94,6 +101,8 @@ async function respond(fake: FakeRunner, ev: MachineStreamEvent): Promise<void> 
     );
   } else if (ev.type === 'machine.account.sync.import') {
     await fake.post({ kind: 'imported', transferId: ev.transferId });
+  } else if (ev.type === 'machine.account.delete' && ev.requestId !== undefined) {
+    await fake.confirm(ev.requestId);
   }
 }
 

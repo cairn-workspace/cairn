@@ -1,3 +1,4 @@
+export * from './account-change-wire.js';
 export * from './account-sync-wire.js';
 export * from './chief-tools.js';
 export * from './claim-payload.js';

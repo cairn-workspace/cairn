@@ -116,3 +116,36 @@ describe('cached account prober refreshes on its own', () => {
     expect(snapshot).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('cached account prober after an account change', () => {
+  test('a snapshot still running after a change never reports the accounts from before it', async () => {
+    const before = { devin: { activeAccountId: 'static-devin', accounts: [] } };
+    const after = { devin: { activeAccountId: null, accounts: [] } };
+    let finish!: (value: MachineCapabilities['accounts']) => void;
+    const snapshot = vi
+      .fn<() => Promise<MachineCapabilities['accounts']>>()
+      .mockResolvedValueOnce(before)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+    let graceExpires = false;
+    const prober = createCachedAccountProber({
+      snapshot,
+      withGrace: async (p) => (graceExpires ? undefined : await p),
+    });
+    expect(await prober.probe()).toEqual(before);
+
+    prober.markDirty();
+    graceExpires = true;
+    let reportedAgain = 0;
+    expect(await prober.probe(() => (reportedAgain += 1))).toBeUndefined();
+
+    finish(after);
+    await vi.waitFor(() => expect(reportedAgain).toBe(1));
+    graceExpires = false;
+    expect(await prober.probe()).toEqual(after);
+  });
+});

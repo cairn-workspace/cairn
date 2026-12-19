@@ -1,10 +1,14 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LogoutOptions, LogoutResult } from '@botiverse/oar';
 import { codebuddyRuntime } from '@botiverse/oar';
 import { accountDirFor, accountProbeEnvFor, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
-import { ACCOUNT_COPY_MODE, accountVendorSignsOutOnRemoval } from '@cairn/shared';
+import {
+  ACCOUNT_COPY_MODE,
+  accountVendorSignsInOncePerRunner,
+  accountVendorSignsOutOnRemoval,
+} from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { CLAUDE_SYNC_TOKEN_FILE } from '../src/runtime/oar/account-sync-material.js';
 import {
@@ -157,7 +161,7 @@ describe.skipIf(process.platform === 'win32')('removing a CodeBuddy account', ()
 
 describe('removing an account', () => {
   test.each(RUNNER_ACCOUNT_VENDORS.filter(accountVendorSignsOutOnRemoval))(
-    'signs %s out through its own logout, with that account sign-in',
+    'removed from every runner, %s signs out through its own logout, with that account sign-in',
     async (vendor) => {
       const home = tempDir();
       const logouts: LogoutOptions[] = [];
@@ -174,13 +178,68 @@ describe('removing an account', () => {
       });
       mgr.ensureAccount(vendor, 'acct_gone', 'Gone');
 
-      await mgr.deleteAccount(vendor, 'acct_gone');
+      await mgr.deleteAccount(vendor, 'acct_gone', { everywhere: true });
 
       expect(logouts).toHaveLength(1);
       expect(logouts[0]?.env).toMatchObject(accountProbeEnvFor(home, vendor, 'acct_gone'));
       expect(mgr.listVendorAccounts(vendor)).toEqual([]);
     },
   );
+
+  test.each(
+    RUNNER_ACCOUNT_VENDORS.filter(
+      (vendor) =>
+        accountVendorSignsOutOnRemoval(vendor) && !accountVendorSignsInOncePerRunner(vendor),
+    ),
+  )(
+    'removed from this runner only, the %s sign-in Cairn keeps for the account is deleted without a logout',
+    async (vendor) => {
+      const home = tempDir();
+      const logout = vi.fn(async (): Promise<LogoutResult> => ({ kind: 'logged_out' }));
+      const mgr = new RunnerAccountsManager({
+        home,
+        runtimes: onlyVendor(vendor, { ...NOT_INSTALLED, ...installed(vendor), logout }),
+      });
+      mgr.ensureAccount(vendor, 'acct_copy', 'me@example.com');
+
+      await mgr.deleteAccount(vendor, 'acct_copy');
+
+      expect(logout).not.toHaveBeenCalled();
+      expect(mgr.listVendorAccounts(vendor)).toEqual([]);
+      expect(existsSync(accountDirFor(home, vendor, 'acct_copy'))).toBe(false);
+    },
+  );
+
+  test('removed from this runner only, the terminal login Cairn imported still signs that runner out', async () => {
+    const home = tempDir();
+    mkdirSync(join(home, 'accounts'), { recursive: true });
+    writeFileSync(
+      join(home, 'accounts', 'state.json'),
+      JSON.stringify({
+        version: 1,
+        vendors: {
+          claude: {
+            activeAccountId: 'acct_host',
+            order: ['acct_host'],
+            accounts: {
+              acct_host: { id: 'acct_host', label: 'me@example.com', paused: false, system: true },
+            },
+            importedSystemLogin: true,
+          },
+        },
+      }),
+    );
+    const logout = vi.fn(async (): Promise<LogoutResult> => ({ kind: 'logged_out' }));
+    const mgr = new RunnerAccountsManager({
+      home,
+      runtimes: onlyVendor('claude', { ...NOT_INSTALLED, ...installed('claude'), logout }),
+    });
+
+    await mgr.deleteAccount('claude', 'acct_host');
+
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(mgr.listVendorAccounts('claude')).toEqual([]);
+  });
 
   test('a CodeBuddy sign-out that fails keeps the account, because the runner is still signed in', async () => {
     const mgr = new RunnerAccountsManager({

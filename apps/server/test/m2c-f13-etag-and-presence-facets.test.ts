@@ -7,7 +7,14 @@ import { conditionalGet } from '../src/lib/conditional-get.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
 import { patchMachineVendorAccount } from '../src/services/machine-accounts.js';
 import { markOffline, markPresence, normalizeAccountsForDiff } from '../src/services/machines.js';
-import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  postProject,
+  req,
+  runnerConfirmingAccountChanges,
+  type TestServer,
+} from './helpers.js';
 
 const ETAG_RE = /^W\/"[0-9a-f]{40}"$/;
 const cleanups: Array<() => void> = [];
@@ -417,8 +424,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       },
     };
     const machineId = insertMachine(s, { name: 'runner-facets', capabilities: baseCaps });
-    const unsubMachine = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
-    cleanups.push(unsubMachine);
+    cleanups.push(runnerConfirmingAccountChanges(s, machineId).release);
 
     const events = tapTeamPresence(s);
     const presenceEvents = () => events.filter((ev) => ev.type === 'machine_presence');
@@ -544,7 +550,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       facets: ['online', 'accounts', 'desktop'],
     });
 
-    patchMachineVendorAccount(s.ctx, {
+    await patchMachineVendorAccount(s.ctx, {
       teamId: s.team.id,
       machineId,
       vendor: 'codex',

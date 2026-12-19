@@ -1086,7 +1086,7 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(400, 'accountIds must be an array of strings');
       }
       return c.json(
-        reorderMachineVendorAccounts(ctx, {
+        await reorderMachineVendorAccounts(ctx, {
           teamId,
           machineId: c.req.param('mid'),
           vendor,
@@ -1106,7 +1106,7 @@ export function createResourceRoutes(ctx: AppContext) {
         throw new HttpError(400, 'paused must be a boolean');
       }
       return c.json(
-        patchMachineVendorAccount(ctx, {
+        await patchMachineVendorAccount(ctx, {
           teamId,
           machineId: c.req.param('mid'),
           vendor,
@@ -1117,15 +1117,16 @@ export function createResourceRoutes(ctx: AppContext) {
       );
     })
 
-    .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', (c) => {
+    .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
       return c.json(
-        deleteMachineVendorAccount(ctx, {
+        await deleteMachineVendorAccount(ctx, {
           teamId,
           machineId: c.req.param('mid'),
           vendor,
           accountId: c.req.param('accountId'),
+          everywhere: c.req.query('everywhere') === '1',
         }),
       );
     });

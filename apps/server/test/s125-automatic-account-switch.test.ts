@@ -1,3 +1,4 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -12,7 +13,12 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../src/services/runner-account-eligibility.js';
 import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  runnerConfirmingAccountChanges,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s125';
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
@@ -538,7 +544,7 @@ describe('s125 automatic account switching (Orca model)', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 6,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           accounts: {
             opencode: {
               activeAccountId: 'acct-1',
@@ -554,11 +560,9 @@ describe('s125 automatic account switching (Orca model)', () => {
       .where(eq(machineTable.id, machineId))
       .run();
 
-    const sentFrames: Array<Record<string, unknown>> = [];
-    const rel = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
-    });
-    disposables.push(rel);
+    const runner = runnerConfirmingAccountChanges(s, machineId);
+    const sentFrames = runner.frames as unknown as Array<Record<string, unknown>>;
+    disposables.push(runner.release);
 
     const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
       method: 'POST',

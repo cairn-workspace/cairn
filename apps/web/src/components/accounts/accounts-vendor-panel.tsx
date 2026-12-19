@@ -25,6 +25,7 @@ import {
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
+import { describeError } from '../../lib/error-copy.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import type { VendorListing } from '../../resources/listed-providers.js';
@@ -909,6 +910,12 @@ export function AccountVendorDetail({
   const [confirmingSwitch, setConfirmingSwitch] = useState(false);
   const { order: globalOrder, setOrder: setGlobalOrder } = useGlobalPriorityOrder(vendor);
   const [removing, setRemoving] = useState<Removal | null>(null);
+  const [removingNow, setRemovingNow] = useState(false);
+  const [removalRefusals, setRemovalRefusals] = useState<readonly string[]>([]);
+  const askRemoval = (next: Removal | null) => {
+    setRemovalRefusals([]);
+    setRemoving(next);
+  };
 
   const saveSwitch = (body: Parameters<typeof patchAccountSwitchSettings>[2]) => {
     if (live && teamId === undefined) return;
@@ -1220,7 +1227,7 @@ export function AccountVendorDetail({
                     hosts={accountHosts.hosts}
                     automatic={settings.automatic === true}
                     onPromotePrimary={() => promoteKeyToPrimary(entry)}
-                    onRemove={setRemoving}
+                    onRemove={askRemoval}
                     grip={<SortableGrip dragging={bind.dragging} testId="account-drag-grip" />}
                     bind={bind}
                   />
@@ -1250,31 +1257,67 @@ export function AccountVendorDetail({
         consequence={
           target === null ? '' : removalConsequence(target, vendor, accountHosts.hosts, t)
         }
-        confirmLabel={t('移除')}
+        confirmLabel={removingNow ? t('正在移除…') : t('移除')}
+        busy={removingNow}
+        pending={removingNow}
+        error={
+          removalRefusals.length > 0 && (
+            <p role="alert" className="m-0 mt-3 text-ui text-destructive">
+              {removalRefusals.join('')}
+            </p>
+          )
+        }
         open={target !== null}
-        onClose={() => setRemoving(null)}
+        onClose={() => {
+          if (!removingNow) askRemoval(null);
+        }}
         onConfirm={() => {
-          setRemoving(null);
-          if (target === null) return;
+          if (target === null || removingNow) return;
           const name = accountName(target.identity.lead.account, t);
           const places =
             target.only === null
               ? target.identity.places.filter((place) => place.host.online)
               : [target.only];
-          Promise.all(
-            places.map((place) => calls.remove(place.host.id, vendor, place.account.id)),
-          ).then(
-            () =>
-              toastSuccess(
-                target.only === null
-                  ? t('已移除 {name}', { name })
-                  : t('已从 {host} 移除 {name}', {
-                      host: hostShortName(target.only.host, accountHosts.hosts),
-                      name,
-                    }),
+          setRemovingNow(true);
+          setRemovalRefusals([]);
+          void Promise.allSettled(
+            places.map((place) =>
+              calls.remove(
+                place.host.id,
+                vendor,
+                place.account.id,
+                target.only === null ? 'everywhere' : 'this-runner',
               ),
-            (error: unknown) => toastError(t('未能移除账号，请重试。'), error),
-          );
+            ),
+          ).then((outcomes) => {
+            setRemovingNow(false);
+            const refusals = outcomes.flatMap((outcome, index) =>
+              outcome.status === 'fulfilled'
+                ? []
+                : [
+                    t('{host} 上未能移除：{reason}', {
+                      host: hostShortName(
+                        places[index]?.host ?? target.identity.lead.host,
+                        accountHosts.hosts,
+                      ),
+                      reason: describeError(outcome.reason, t) ?? t('未能移除，请重试。'),
+                    }),
+                  ],
+            );
+            if (refusals.length > 0) {
+              setRemovalRefusals(refusals);
+              return;
+            }
+            askRemoval(null);
+            toastSuccess(
+              target.only === null
+                ? t('已移除 {name}', { name })
+                : t('已从 {host} 移除 {name}', {
+                    host: hostShortName(target.only.host, accountHosts.hosts),
+                    name,
+                  }),
+            );
+          });
         }}
       />
     </div>

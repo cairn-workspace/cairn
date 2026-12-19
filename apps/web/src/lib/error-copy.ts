@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CHANGE_ERRORS,
   CHIEF_MESSAGE_MERGED,
   CHIEF_MESSAGE_READ,
   COORDINATOR_NOT_READY,
@@ -37,6 +38,10 @@ const REASON_COPY: Record<string, string> = {
   [CHIEF_MESSAGE_MERGED]: '这条已经和其他消息合在一起了，不能单独撤回。',
   [MEMORY_EDIT_MOVED]: '这次记忆修改已经重新开始，请看最新的一次。',
   [TASK_COMPUTER_OFFLINE]: '运行这个任务的电脑当前未连接，等它上线后再停止。',
+  [ACCOUNT_CHANGE_ERRORS.runnerOutdated]: '这台执行机上的 Cairn 版本过旧，更新后再修改账号。',
+  [ACCOUNT_CHANGE_ERRORS.unconfirmed]: '执行机没有确认这次修改，账号保持原样，请稍后重试。',
+  [ACCOUNT_CHANGE_ERRORS.stillSignedIn]: '执行机上未能退出登录，账号保留。',
+  [ACCOUNT_CHANGE_ERRORS.notApplied]: '执行机未能完成这次修改，账号保持原样。',
 };
 
 const NETWORK_ERROR_RE = /failed to fetch|network|load failed/i;

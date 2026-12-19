@@ -1,6 +1,7 @@
 import {
   ATTACHMENT_MAX_BYTES,
   COMPUTER_ACK_HEADER,
+  type MachineAccountChangeReply,
   type MachineAccountLoginEventBody,
   type MachineAccountSyncEventBody,
   type MachineAntigravityUsageProbeResult,
@@ -447,6 +448,17 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/workspace-file/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async accountChangeReply(
+    requestId: string,
+    body: MachineAccountChangeReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/accounts/change/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });

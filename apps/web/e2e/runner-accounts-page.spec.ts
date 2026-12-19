@@ -3,7 +3,8 @@ import { accountsServer, callsTo, MINI, mountAccounts, OMARCHY } from './runner-
 
 // Settings › 模型 › 服务商 › 订阅 (ian 12-12, Orca's model): one entry per vendor; its page lists each account once
 // across runners (ian 12-18), with state, what is left of each usage window, and where it is current. A click makes an account
-// current, renames and removals save at once and come back on failure, and the team's switch settings sit under it.
+// current, renames save at once and come back on failure, a removal waits for the runner to confirm it, and the team's
+// switch settings sit under it.
 
 const PAGE = '/app/settings/routing?item=account%3Aclaude';
 
@@ -102,6 +103,40 @@ test('rename saves at once; removing the current account moves to the next manag
     .filter((call) => call.path.includes('/m-omarchy/accounts/claude/'))
     .map((call) => `${call.method} ${call.path.split('/claude/')[1]}`);
   expect(order.at(-1)).toBe('DELETE personal');
+});
+
+test('removing waits for the runner: the row stays until it confirms, and a refusal keeps it with the reason', async ({
+  page,
+}) => {
+  const server = accountsServer();
+  let release = () => {};
+  server.hold.delete = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.refuse.delete = {
+    error: 'Claude is still signed in on this runner, so the account stays: timed_out',
+    reason: 'account-change-still-signed-in',
+  };
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+
+  await row(page, OMARCHY.id, 'work').getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(confirm.getByRole('button', { name: '正在移除…' })).toBeDisabled();
+  await expect(row(page, OMARCHY.id, 'work')).toHaveCount(1);
+
+  release();
+  await expect(confirm.getByRole('alert')).toHaveText('omarchy 上未能移除：执行机上未能退出登录，账号保留。');
+  await expect(row(page, OMARCHY.id, 'work')).toHaveCount(1);
+  await expect(page.getByText('已移除 工作')).toHaveCount(0);
+
+  delete server.refuse.delete;
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(row(page, OMARCHY.id, 'work')).toHaveCount(0);
+  await expect(page.getByText('已移除 工作')).toBeVisible();
 });
 
 test('the switch setting saves on the team; automatic switching asks before it turns on', async ({ page }) => {
@@ -299,8 +334,53 @@ test('an account signed in on two runners is one row; rename and remove reach bo
     .poll(() =>
       server.calls
         .filter((call) => call.method === 'DELETE')
-        .map((call) => call.path.split('/machines/')[1])
+        .map((call) => `${call.path.split('/machines/')[1]}${call.search}`)
         .sort(),
     )
-    .toEqual(['m-build/accounts/codex/codex-build', 'm-omarchy/accounts/codex/codex-main']);
+    .toEqual([
+      'm-build/accounts/codex/codex-build?everywhere=1',
+      'm-omarchy/accounts/codex/codex-main?everywhere=1',
+    ]);
+});
+
+test('removing an account from one runner tells that runner it is only its copy', async ({ page }) => {
+  const server = accountsServer();
+  const build = server.machines.find((m) => m.id === 'm-build');
+  if (build !== undefined)
+    build.capabilities = {
+      accounts: {
+        codex: {
+          activeAccountId: 'codex-build',
+          accounts: [
+            {
+              id: 'codex-build',
+              label: 'codex@example.com',
+              identity: 'codex@example.com',
+              state: 'signed-in',
+              paused: false,
+            },
+            { id: 'codex-spare', label: '备用', state: 'signed-in', paused: false },
+          ],
+        },
+      },
+    };
+  await mountAccounts(page, server);
+  await page.goto('/app/settings/routing?item=account%3Acodex');
+
+  const shared = row(page, OMARCHY.id, 'codex-main');
+  await shared.getByTestId('account-more').click();
+  await page.getByTestId('account-remove-from').hover();
+  await page.locator('[data-testid="account-remove-one"][data-host-id="m-build"]').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await expect(confirm).toContainText('只移除 buildbox 上的登录，omarchy 上的不受影响。');
+  await expect(confirm).not.toContainText('会退出登录');
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(confirm).toBeHidden();
+
+  expect(
+    server.calls
+      .filter((call) => call.method === 'DELETE')
+      .map((call) => `${call.path.split('/machines/')[1]}${call.search}`),
+  ).toEqual(['m-build/accounts/codex/codex-build']);
+  await expect(shared).toHaveCount(1);
 });
