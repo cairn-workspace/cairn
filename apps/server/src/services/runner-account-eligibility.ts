@@ -52,6 +52,20 @@ function limitedStateElapsed(
   );
 }
 
+export function isRunnerVendorAccountQuotaBlocked(
+  entry: MachineAccountEntry,
+  now: number,
+  scope: AccountQuotaScope,
+): boolean {
+  const group = quotaGroupOfModel(scope.vendor, scope.model);
+  return (
+    activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
+    activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
+    hasExhaustedQuotaWindowFor(entry, scope, now) ||
+    (entry.state === 'limited' && !limitedStateElapsed(entry, scope, now))
+  );
+}
+
 export function isRunnerVendorAccountUsable(
   entry: MachineAccountEntry,
   now: number,

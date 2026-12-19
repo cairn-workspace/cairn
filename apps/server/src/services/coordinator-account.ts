@@ -19,6 +19,7 @@ import { nowMs } from '../lib/ids.js';
 import type { AccountSwitchHost } from './account-switch-effects.js';
 import {
   type AccountQuotaScope,
+  isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from './runner-account-eligibility.js';
@@ -108,6 +109,17 @@ function accountLaunchEnv(
   return accountEnvFor(dataDir, vendor, accountId);
 }
 
+function isCoordinatorLaunchable(
+  entry: MachineAccountEntry,
+  now: number,
+  scope: AccountQuotaScope,
+): boolean {
+  return (
+    isRunnerVendorAccountUsable(entry, now, scope) ||
+    (entry.state === 'unknown' && !isRunnerVendorAccountQuotaBlocked(entry, now, scope))
+  );
+}
+
 export function selectCoordinatorAccount(
   deps: { readonly db: Db; readonly dataDir?: string },
   input: {
@@ -128,10 +140,13 @@ export function selectCoordinatorAccount(
   const scope: AccountQuotaScope = { vendor, model: input.model };
   const active = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
   const account =
-    active !== undefined && isRunnerVendorAccountUsable(active, now, scope)
+    active !== undefined && isCoordinatorLaunchable(active, now, scope)
       ? active
       : resolveNextRunnerVendorAccount(pool, active?.id ?? '', now, scope);
   if (account === null) {
+    if (!pool.accounts.some((entry) => isRunnerVendorAccountQuotaBlocked(entry, now, scope))) {
+      return { kind: 'unmanaged' };
+    }
     return {
       kind: 'exhausted',
       machineId: row.id,
