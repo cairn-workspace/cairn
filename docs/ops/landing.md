@@ -24,6 +24,10 @@ A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun pref
 
 A preflight verdict belongs to the base it ran on, as in GitHub merge queue and bors, where a result is only for the candidate merged onto the base it was staged on. Nothing refuses mid-run because `origin/main` moved. Staleness is handled once, at landing: `push-queue` rebases onto current `origin/main`; if `scripts/ops/**` changed between the tested base and main it continues with the rebased `push-queue.mjs` and adds `ops-landing-tests` to the whole-repo gates run on the rebased head before any reuse.
 
+## Pull requests
+
+Pull requests (the `qa-fix/*` pipeline opens them and merges with the owner's token) merge under the same `green-main` ruleset: only `check` is required. `ci` therefore classifies every `pull_request` event that touches code as the full e2e tier (eight `browser-tests` shards), drafts included, and `check` fails a code pull request whose tier is not full. A pull request that was green as a draft stays green on the same SHA only if e2e already ran.
+
 ## Reuse after a clean rebase
 
 When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.

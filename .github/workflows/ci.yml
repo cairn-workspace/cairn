@@ -39,7 +39,7 @@ jobs:
         id: classify
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           base_ref=""
           case "$GITHUB_REF" in
@@ -80,8 +80,8 @@ jobs:
               e2e_tier=affected
             fi
           fi
-          if [ "${IS_DRAFT:-false}" = "true" ]; then
-            e2e_tier=none
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$has_code" = "true" ]; then
+            e2e_tier=full
           fi
 
           ops_tests=false
@@ -387,8 +387,11 @@ jobs:
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
+          E2E_TIER: ${{ needs.changes.outputs.e2e-tier }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
+          case "$EVENT_NAME/$HAS_CODE/$E2E_TIER" in pull_request/true/full | pull_request/false/* | push/*/*) ;; *) exit 1 ;; esac
           [ "$VERIFY_CORE_RESULT" = success ]
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
