@@ -6,7 +6,7 @@ The shared base every surface sits on. Token values live in `apps/web/src/styles
 
 Scope: `apps/web/`
 
-Shared visual, copy and accessibility rows; they load for every path under `apps/web/` via `node scripts/design-rules-for.mjs`. The detail each row compresses lives in this file and `apps/web/DESIGN.md`.
+Shared visual, copy and accessibility rows; they load for every path under `apps/web/` via `node scripts/gates/design-rules-for.mjs`. The detail each row compresses lives in this file and `apps/web/DESIGN.md`.
 
 | Id | Rule | Check |
 |---|---|---|

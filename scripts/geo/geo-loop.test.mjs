@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import {
   buildLoginChecklist,
   FREE_ENGINES,

@@ -48,7 +48,7 @@ import {
   relayOarWorkerInput,
 } from '../../apps/server/src/services/oar-worker-dispatch.js';
 import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/stream-mapper.js';
-import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';

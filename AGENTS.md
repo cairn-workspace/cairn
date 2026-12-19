@@ -11,10 +11,8 @@
 | `packages/shared/` | Cross-package types and utilities | — |
 | `integration/` | Cross-process integration tests | — |
 | `eval/` | Real-model evaluation harnesses, not product runtime | `eval/README.md` |
-| `scripts/` | Local dev and CI helpers | — |
-| `scripts/ops/` | Production deploy, backup, landing machinery | `docs/ops/landing.md` |
-| `ops/` | Host-side production services (app-token mint) | `ops/app-token-mint/README.md` |
-| `infra/` | Deployment, launchd, and edge worker configs (`compose/`, `launchd/`, `workers/`) | `docs/deploy/self-hosted-vps.md` |
+| `scripts/` | Dev, gate, testing, release, and ops helpers (`gates/`, `testing/`, `release/`, `lib/`, `ops/{landing,deploy,release,security,quality,verify}/`) | `docs/ops/landing.md` |
+| `infra/` | Deployment, container, systemd, launchd, app-token mint, and edge worker configs (`compose/`, `docker/`, `systemd/`, `launchd/`, `app-token-mint/`, `workers/`) | `docs/deploy/self-hosted-vps.md` |
 | `site/` | Public website | — |
 | `docs/` | User, deploy, ops and security documentation | `docs/README.md` |
 
@@ -42,17 +40,17 @@ Rules of thumb:
 - Never force push, use `--no-verify`, bypass hooks, run `git reset --hard`, `git clean`, `git stash`, or `git checkout .`, kill another lane's processes, or commit verification evidence or secrets. Stage explicit paths only.
 - To discard or rewind a scratch worktree, remove it with `git worktree remove --force <path>` and add a fresh worktree at the commit you want.
 - Commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>` from an isolated worktree. Skip postinstall scripts unless authorized.
-- Ship on `main` through the tested-SHA path in `docs/ops/landing.md`: rebase onto `origin/main`, run `node scripts/ops/preflight.mjs --wait`, land with `node scripts/ops/push-queue.mjs --wait`, watch CI, then verify production read-only with `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy` (`docs/ops/production-checks.md`). To check or stop your own preflight run, use `node scripts/ops/preflight.mjs --status` / `--cancel`.
-- Ship self-developed Cairn task branches (`cairn/task-*`) onto `main`, only in the task's ship turn (the owner's 合并/交付; the runner refuses base-branch updates in any other turn), through the in-repo gate `node scripts/ops/ship-cairn-task.mjs` (which wraps `scripts/ops/heavy.sh`, records evidence under `${XDG_STATE_HOME:-~/.local/state}/cairn/evidence`, and invokes `scripts/ops/integrate-slice.mjs` -> `preflight.mjs --wait` -> `push-queue.mjs --wait`).
-- Edits to `scripts/ops/{push-queue,main-guard,rebase-equivalence}.mjs` or `.github/workflows/{ci,main-guard}.yml` must pass `node --test scripts/ops/merge-queue-invariants.test.mjs`.
+- Ship on `main` through the tested-SHA path in `docs/ops/landing.md`: rebase onto `origin/main`, run `node scripts/ops/landing/preflight.mjs --wait`, land with `node scripts/ops/landing/push-queue.mjs --wait`, watch CI, then verify production read-only with `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy` (`docs/ops/production-checks.md`). To check or stop your own preflight run, use `node scripts/ops/landing/preflight.mjs --status` / `--cancel`.
+- Ship self-developed Cairn task branches (`cairn/task-*`) onto `main`, only in the task's ship turn (the owner's 合并/交付; the runner refuses base-branch updates in any other turn), through the in-repo gate `node scripts/ops/landing/ship-cairn-task.mjs` (which wraps `scripts/ops/landing/heavy.sh`, records evidence under `${XDG_STATE_HOME:-~/.local/state}/cairn/evidence`, and invokes `scripts/ops/landing/integrate-slice.mjs` -> `preflight.mjs --wait` -> `push-queue.mjs --wait`).
+- Edits to `scripts/ops/landing/{push-queue,main-guard,rebase-equivalence}.mjs` or `.github/workflows/{ci,main-guard}.yml` must pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs`.
 - OAR migration work follows `docs/oar-vnext.md`; do not create a parallel orchestration path.
 
 ## Judgment
 
 - Judge design from any Cairn user's seat; keep owner preferences out.
 - **Reference products, in this order: [Amp](https://ampcode.com/manual), then [Paseo](https://github.com/getpaseo/paseo), then [Orca](https://github.com/stablyai/orca).** Before designing a feature, changing an architecture or fixing a bug whose cause is structural, look at Amp; move to the next only when the one before gives no satisfying answer, and cite the one you followed (file and line, or manual section). Subscriptions and accounts are already decided on Orca's model.
-- Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source. Prove red-on-parent with `node scripts/red-on-parent.mjs -- <test cmd>`.
-- Treat code as the explanation: rename, narrow types, extract a function, or encode invariants in tests before writing a comment. Reserve comments for external constraints or non-obvious why that code cannot express; a new JS/TS/CSS source comment is an exception and needs a `Comment-Exception: <path> <reason>` trailer in the commit. `node scripts/comment-source-gate.mjs` enforces this.
+- Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source. Prove red-on-parent with `node scripts/testing/red-on-parent.mjs -- <test cmd>`.
+- Treat code as the explanation: rename, narrow types, extract a function, or encode invariants in tests before writing a comment. Reserve comments for external constraints or non-obvious why that code cannot express; a new JS/TS/CSS source comment is an exception and needs a `Comment-Exception: <path> <reason>` trailer in the commit. `node scripts/gates/comment-source-gate.mjs` enforces this.
 - Run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>` before committing.
 - Keep secrets on the server or in the approved secret channel; never write them into transcripts, docs, fixtures or git.
 - Ask the owner when real model access is required but missing.

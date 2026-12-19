@@ -721,7 +721,7 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
 
   describe('a custom ship command that outlives the turn settles the verdict on its own completion', () => {
     const SHIP_OUTCOME_MODULE = fileURLToPath(
-      new URL('../../../scripts/ops/ship-outcome.mjs', import.meta.url),
+      new URL('../../../scripts/ops/landing/ship-outcome.mjs', import.meta.url),
     );
 
     async function runBackgroundedShip(

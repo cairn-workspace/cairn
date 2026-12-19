@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
 import { tokenUsage } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';

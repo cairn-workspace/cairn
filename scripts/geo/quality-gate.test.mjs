@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import { validateGeoSite } from './quality-gate.mjs';
 
 function makeValidBody(topic, extra = '') {

@@ -50,6 +50,8 @@
       "vitest.config.ts",
       "parity/*.mjs",
       "scripts/**",
+      "infra/docker/*.mjs",
+      "infra/app-token-mint/*.mjs",
       "package.json",
       "pnpm-workspace.yaml"
     ]

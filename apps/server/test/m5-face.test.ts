@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { provider as providerTable } from '../src/db/schema.js';
 import { bootServer, issueApiKey, postProject, req, seedTaskModel } from './helpers.js';
 

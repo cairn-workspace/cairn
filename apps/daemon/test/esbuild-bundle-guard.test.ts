@@ -11,7 +11,7 @@ import {
   findBundleIntegrityIssues,
   patchJitiBabelRequire,
   unwrapTypeScriptUmd,
-} from '../../../scripts/esbuild-bundle-guard.mjs';
+} from '../../../scripts/release/esbuild-bundle-guard.mjs';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const DAEMON_DIR = resolve(THIS_DIR, '..');

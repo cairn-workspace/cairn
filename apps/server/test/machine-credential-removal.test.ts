@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { machineStreamEventSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { bootServer, createTestApiKey } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
 

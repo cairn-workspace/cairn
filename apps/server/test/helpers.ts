@@ -19,7 +19,7 @@ import type { Hono } from 'hono';
 import { onTestFinished } from 'vitest';
 import webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createApp } from '../src/app.js';
 import type { AppContext } from '../src/context.js';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';

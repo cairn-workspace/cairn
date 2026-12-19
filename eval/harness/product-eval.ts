@@ -18,7 +18,7 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import {
   evaluateHybridProductTask,
   extractTranscriptEvidence,

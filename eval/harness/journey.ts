@@ -12,7 +12,7 @@ import {
 import { newUuidv7, nowMs } from '../../apps/server/src/lib/ids.js';
 import { insertMessageRow } from '../../apps/server/src/services/transcript.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import {
   type CliLaunch,
   type CliModel,

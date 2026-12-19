@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time setup of the Mac mini for scripts/ops/desktop-idle-cost.mjs, run from a Cairn checkout on tw-dev:
+# One-time setup of the Mac mini for scripts/ops/release/desktop-idle-cost.mjs, run from a Cairn checkout on tw-dev:
 #   apps/web/perf/desktop/mini-setup.sh
 # Builds a throwaway copy of the Tauri shell with its own bundle id (never the installed Cairn.app) into
 # ~/cairn-perf/Cairn.app on the mini. The shell only hosts a window; the page it shows comes from the replay host.

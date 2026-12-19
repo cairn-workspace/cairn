@@ -4,7 +4,7 @@ import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import {

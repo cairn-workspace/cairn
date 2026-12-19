@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const detached = { kind: 'detached' as const, pid: 4242, serviceFailure: null };
 const supervisor = vi.hoisted(() => ({

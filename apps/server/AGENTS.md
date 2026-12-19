@@ -29,7 +29,7 @@ A self-hosted control plane keeps its mutable product data under its Cairn data 
 - OAuth tokens and other secrets,
 - service logs and diagnostic state.
 
-Backups are operational requirements, not optional artifacts. Use `docs/ops/database-backup.md` and `scripts/ops/backup-server-db.sh`; restore behavior is exercised by the restore-drill scripts.
+Backups are operational requirements, not optional artifacts. Use `docs/ops/database-backup.md` and `scripts/ops/deploy/backup-server-db.sh`; restore behavior is exercised by the restore-drill scripts.
 
 ## Streams and transcripts
 
@@ -161,7 +161,7 @@ There are three common server kinds:
 
 ## Secrets and OAuth
 
-OAuth tokens and API keys live in the control-plane secret store or the approved machine credential path. A runner receives only the scoped environment/bridge access needed for the task. Control-plane Git writes include `workflows: write` (`apps/server/src/services/github-app-token.ts`) and OAuth `workflow` (`packages/shared/src/records/github.ts`), and `POST /api/machine/oar/credential` resolves session Git credentials via `apps/server/src/services/oar-git-credential.ts` for `github`, `hosted`, and GitHub-backed `local` projects (`apps/server/test/oar-git-credential.test.ts`). Logs, event streams and error reports must redact secret-shaped values; `scripts/ops/secret-scan.mjs` and the public-content gate are the repository-level backstop, not the first line of defense.
+OAuth tokens and API keys live in the control-plane secret store or the approved machine credential path. A runner receives only the scoped environment/bridge access needed for the task. Control-plane Git writes include `workflows: write` (`apps/server/src/services/github-app-token.ts`) and OAuth `workflow` (`packages/shared/src/records/github.ts`), and `POST /api/machine/oar/credential` resolves session Git credentials via `apps/server/src/services/oar-git-credential.ts` for `github`, `hosted`, and GitHub-backed `local` projects (`apps/server/test/oar-git-credential.test.ts`). Logs, event streams and error reports must redact secret-shaped values; `scripts/ops/security/secret-scan.mjs` and the public-content gate are the repository-level backstop, not the first line of defense.
 
 Remote OAuth flows should use the existing relay/callback design so a headless server can complete a browser-based authorization without copying tokens through chat.
 

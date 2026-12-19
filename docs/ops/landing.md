@@ -1,16 +1,16 @@
 # Tested-SHA landing
 
-`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor.
+`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/landing/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor.
 
 ## Normal path
 
 1. Work in a lane worktree and rebase onto current `origin/main`.
-2. Run `node scripts/ops/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/preflight.mjs --status` / `--cancel`; they act only on this worktree.
-3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`. Once the head is on `main` it deletes this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
+2. Run `node scripts/ops/landing/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/landing/preflight.mjs --status` / `--cancel`; they act only on this worktree.
+3. Run `node scripts/ops/landing/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`. Once the head is on `main` it deletes this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
 4. Watch the resulting `ci` run on `main`.
-5. Verify production read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
+5. Verify production read-only: `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
 
-A flaky red preflight is rerun by running `node scripts/ops/preflight.mjs --wait` again on the same head: it reruns the failed jobs of that SHA's existing ci run instead of pushing, and `push-queue` refuses any commit that changes no files, so never add an empty "rerun" commit.
+A flaky red preflight is rerun by running `node scripts/ops/landing/preflight.mjs --wait` again on the same head: it reruns the failed jobs of that SHA's existing ci run instead of pushing, and `push-queue` refuses any commit that changes no files, so never add an empty "rerun" commit.
 
 `preflight` and `push-queue` rebase any merge commit out of the range above `origin/main` before judging or landing a head, so `main` stays linear; if that rebase conflicts they refuse and say to rebase in the lane.
 
@@ -30,7 +30,7 @@ Pull requests (`qa-fix/*`) merge under `green-main` with `strict_required_status
 
 ## Reuse after a clean rebase
 
-When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
+When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/landing/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/landing/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
 
 ## Main guard
 

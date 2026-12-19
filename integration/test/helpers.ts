@@ -32,7 +32,7 @@ import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
 import { writeTopModels } from '../../apps/server/src/services/top-models.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 
 export const AGENT_ID = 'agent-it-1';
 

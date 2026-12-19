@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { agentMemory, project, team } from '../src/db/schema.js';
 import { injectMemoryDocuments } from '../src/services/memory.js';

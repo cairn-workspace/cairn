@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { startStubProvider, useAsCoordinatorModel } from '../coordinator-journey-model.mjs';
+import { startStubProvider, useAsCoordinatorModel } from '../release/coordinator-journey-model.mjs';
 
 // Real in the packaged app: the Coordinator turn (stub model provider -> real
 // Coordinator -> real persisted reply), the Coordinator transcript UI, the

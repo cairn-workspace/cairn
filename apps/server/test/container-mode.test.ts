@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -330,7 +330,7 @@ describe('#2057 safe bare-server defaults on a real process', () => {
 
 describe('container image definition', () => {
   test('runtime stage turns the refusal on, binds all interfaces and roots data in the volume', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(/^ENV .*CAIRN_REQUIRE_TOKEN=1/m);
     expect(dockerfile).toMatch(/^ENV .*HOST=0\.0\.0\.0/m);
     expect(dockerfile).toMatch(/^ENV .*CAIRN_HOME=\/data/m);
@@ -341,11 +341,11 @@ describe('container image definition', () => {
     expect(dockerfile).toMatch(/^STOPSIGNAL SIGTERM$/m);
     expect(dockerfile).toMatch(/^ENTRYPOINT \["\/usr\/local\/bin\/cairn-entrypoint"\]$/m);
     const dockerignore = readFileSync(join(repoRoot, '.dockerignore'), 'utf8');
-    expect(dockerignore).toMatch(/^!ops\/app-token-mint$/m);
+    expect(dockerignore).toMatch(/^!infra\/app-token-mint$/m);
   });
 
   test('image never bakes a token and never ships the daemon', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).not.toMatch(/CAIRN_TOKEN\s*=/);
     expect(dockerfile).not.toMatch(/apps\/daemon/);
   });

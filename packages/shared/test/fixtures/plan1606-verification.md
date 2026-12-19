@@ -47,7 +47,7 @@ squash merge.
 3. Run the English-only gate over the branch's added lines:
 
    ```sh
-   node scripts/public-content-gate.mjs
+   node scripts/gates/public-content-gate.mjs
    ```
 
    Assert: exit code 0 and stdout `public-content-gate: 0 offending added line(s)`. A
@@ -67,7 +67,7 @@ squash merge.
    ```sh
    python3 scripts/pr-evidence-gate.py /tmp/pr.md
    python3 scripts/pr-tasks-gate.py /tmp/pr.md
-   node scripts/public-content-gate.mjs
+   node scripts/gates/public-content-gate.mjs
    ```
 
    Assert: exit code 0 for each of the three commands. `pr-evidence-gate.py` exits 1 and

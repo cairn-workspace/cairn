@@ -43,7 +43,7 @@ import {
 } from '../../apps/server/src/services/oar-coordinator-runtime.js';
 import { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
 import { bootServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 
 let server: ReturnType<typeof bootServer> | undefined;
 const tempDirs: string[] = [];

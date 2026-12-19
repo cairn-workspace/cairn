@@ -9,8 +9,8 @@ import {
   acquireSlot,
   leaseEnv,
   LIVE_STACK_POOL,
-} from '../../../../scripts/heavy-slots.mjs';
-import { spawnOwned } from '../../../../scripts/owned-process.mjs';
+} from '../../../../scripts/testing/heavy-slots.mjs';
+import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
 import {
   allocateStackPorts,

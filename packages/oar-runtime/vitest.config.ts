@@ -1,5 +1,8 @@
 import { defineConfig } from 'vitest/config';
-import { assertLocalTestRunAllowed, testRunWorkers } from '../../scripts/test-admission.mjs';
+import {
+  assertLocalTestRunAllowed,
+  testRunWorkers,
+} from '../../scripts/testing/test-admission.mjs';
 
 assertLocalTestRunAllowed('vitest');
 const workers = await testRunWorkers();

@@ -85,7 +85,7 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
           DESKTOP_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x86_64' || 'darwin-aarch64' }}
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
-        run: node scripts/ops/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
+        run: node scripts/ops/release/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 
   build-macos:
     needs: [decide]
@@ -242,7 +242,7 @@ jobs:
           GATE_REPO: ${{ github.repository }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
           DESKTOP_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
-        run: node scripts/ops/desktop-preview-onboarding-gate.mjs --dmg-dir release-assets --out-dir onboarding-gate-out --skip-pack
+        run: node scripts/ops/release/desktop-preview-onboarding-gate.mjs --dmg-dir release-assets --out-dir onboarding-gate-out --skip-pack
 
       - name: Upload onboarding soak gate artifacts
         if: always()

@@ -21,7 +21,7 @@ import type {
 } from '@cairn/shared';
 import { machineStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MachineApiError } from '../src/machine-client.js';
 import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';

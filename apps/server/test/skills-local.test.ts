@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { skillRecordSchema } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { scanLocalSkills } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

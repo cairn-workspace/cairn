@@ -2,7 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import { DEFAULT_EVAL_HISTORY, EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
+import {
+  DEFAULT_EVAL_HISTORY,
+  EVAL_SCENARIOS,
+} from '../../scripts/ops/verify/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
   canaryProbeForRun,
@@ -75,7 +78,7 @@ const USAGE = [
   '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
   '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
   `scenarios: ${SCENARIOS.join(', ')}`,
-  'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
+  'There is no daily model run: the daily check is scripts/ops/verify/self-use-scorecard.mjs, which costs nothing.',
 ].join('\n');
 
 /** Which scenario a changed path affects; every path prefix here names files that exist. */

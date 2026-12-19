@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { spawnOwned } from '../../../../scripts/owned-process.mjs';
+import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 
 import { enrollVerifyMachine, writeDaemonMachineJson } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';

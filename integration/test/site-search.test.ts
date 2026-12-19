@@ -2,8 +2,8 @@ import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { type Browser, expect as browserExpect, chromium } from '@playwright/test';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { spawnOwned } from '../../scripts/owned-process.mjs';
-import { testRunPort } from '../../scripts/test-admission.mjs';
+import { spawnOwned } from '../../scripts/testing/owned-process.mjs';
+import { testRunPort } from '../../scripts/testing/test-admission.mjs';
 
 let server: ReturnType<typeof spawnOwned>;
 let browser: Browser;

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   machine as machineTable,
   project as projectTable,

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const nodeBinary = vi.hoisted(() => ({ missing: false }));
 vi.mock('@cairn/shared/node-exec-path', () => ({

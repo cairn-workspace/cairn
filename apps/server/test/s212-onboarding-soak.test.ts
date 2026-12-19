@@ -79,7 +79,7 @@ describe('s212 clean-profile onboarding soak invariants', () => {
   test('onboarding soak script uses SPA navigation without mid-recording full-page goto/reload', () => {
     const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
     const soakSource = readFileSync(
-      resolve(repoRoot, 'scripts/ops/s212-onboarding-soak.mjs'),
+      resolve(repoRoot, 'scripts/ops/verify/s212-onboarding-soak.mjs'),
       'utf8',
     );
     const gotoMatches = soakSource.match(/\bpage\.goto\(/g) ?? [];

@@ -10,7 +10,7 @@ import type {
   StreamRecordInput,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import {

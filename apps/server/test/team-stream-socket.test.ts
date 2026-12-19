@@ -7,7 +7,7 @@ import { serve } from '@hono/node-server';
 import { sql } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
 import { browserScreensOf as computerScreensOf } from '../src/services/browser-screen.js';
 import { deviceStreamsOf } from '../src/services/paired-devices.js';

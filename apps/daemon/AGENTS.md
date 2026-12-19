@@ -36,7 +36,7 @@ The base branch moves only in a ship turn. The source of truth is the `ship` spe
 
 Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
 
-A custom ship command's verdict comes from the command itself, not from the end of the worker's turn. `scripts/ops/ship-outcome.mjs` writes a running marker (pid) into the git dir at start and the exit code at the end; the turn-end git receipt waits while that pid lives, then reports the recorded result (`s133-task-ship.test.ts`, "outlives the turn").
+A custom ship command's verdict comes from the command itself, not from the end of the worker's turn. `scripts/ops/landing/ship-outcome.mjs` writes a running marker (pid) into the git dir at start and the exit code at the end; the turn-end git receipt waits while that pid lives, then reports the recorded result (`s133-task-ship.test.ts`, "outlives the turn").
 
 Each runner records the last commit SHA it published or checked out from the remote for a task branch under `refs/cairn/published/<branch>` (`readPublishedTip` and `recordPublishedTip` in `apps/daemon/src/git.ts`). When a follow-up turn rewrites local task-branch history (`git commit --amend`, `git rebase`, or commit-hygiene repair) while the remote task branch still points at that recorded lease SHA, `WorkspaceManager` treats the remote tip as superseded rather than rebasing the rewrite onto its own predecessor, and publication updates the remote atomically with `--force-with-lease` pinned to that exact SHA. If the remote tip differs from the recorded lease SHA, another actor advanced the branch and normal rebase-or-park protection applies; non-task branches never record a lease or use `--force-with-lease`.
 

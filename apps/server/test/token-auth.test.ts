@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/shared';
 import { Hono } from 'hono';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   insecureBindWarning,
   loadConfig,

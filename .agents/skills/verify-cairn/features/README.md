@@ -47,4 +47,4 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 - [Chief segment-row sealing](./chief-segments.md): write-side segment sealing into transcript rows.
 - [Persona roster, verify step, fan-out, and split_todo](./persona-verify.md): verify step, review fan-out, and `split_todo` waves.
 - [Design surface](./design-surface.md): versioned HTML design artifacts and document previews beside Coordinator chat.
-- [Agent passages](./agent-passages.md): local/prod health and top-journeys probes via `scripts/ops/agent-passage.mjs`.
+- [Agent passages](./agent-passages.md): local/prod health and top-journeys probes via `scripts/ops/verify/agent-passage.mjs`.

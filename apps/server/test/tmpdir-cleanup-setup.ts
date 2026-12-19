@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, vi } from 'vitest';
-import { cleanupTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 import { installNetworkGuard, takeUnstubbedCalls } from './network-guard.js';
 
 type ServerFileHook = () => void | Promise<void>;

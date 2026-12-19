@@ -60,7 +60,7 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
           GATE_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-        run: node scripts/ops/runner-release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+        run: node scripts/ops/release/runner-release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
 
   package-linux-x64:
     needs: [decide]
@@ -91,8 +91,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -145,8 +145,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -193,8 +193,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -243,8 +243,8 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help | Out-Null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -301,12 +301,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
         run: |
-          [ "$(node scripts/ops/release-tip.mjs "$RELEASE_SHA")" = on_main=true ]
-          node scripts/ops/release-gate.mjs "$RELEASE_SHA"
+          [ "$(node scripts/ops/release/release-tip.mjs "$RELEASE_SHA")" = on_main=true ]
+          node scripts/ops/release/release-gate.mjs "$RELEASE_SHA"
 
       - name: Write runner-latest.json manifest
         run: |
-          node scripts/ops/release-manifest.mjs "$VERSION" apps/daemon/release \
+          node scripts/ops/release/release-manifest.mjs "$VERSION" apps/daemon/release \
             --runner-only \
             --tag runner-artifacts \
             --sha "$RELEASE_SHA"

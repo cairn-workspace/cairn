@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { BROWSER_AUTH_HEADER } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runServerCommand } from '../src/server-command.js';
 import { ensureInitialOwnerPassword, ownerPasswordStartupRefusal } from '../src/server-owner.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
@@ -311,7 +311,7 @@ describe('CAIRN_PASSWORD first-boot initialization', () => {
   });
 
   test('Dockerfile installs cairn CLI onto container PATH for password/token commands', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(/\/usr\/local\/bin\/cairn(?:\s|"|')/);
   });
 });

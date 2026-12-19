@@ -19,7 +19,7 @@ import {
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { buildWorkerHelperInstructions } from '../../apps/server/src/services/hierarchical-workers.js';
 import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
-import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';

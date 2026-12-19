@@ -11,7 +11,7 @@ import {
 } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { bootServer, type TestServer } from './helpers.js';
 

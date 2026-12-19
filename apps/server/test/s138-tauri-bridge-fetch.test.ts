@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { BROWSER_AUTH_HEADER } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDb } from '../src/db/client.js';
 import { AUTH_COOKIE, revokeAllExternalBrowserSessions } from '../src/services/browser-session.js';
 import { bootServer } from './helpers.js';

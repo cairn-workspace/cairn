@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { commitEnv, GIT_NET_RETRY_DELAYS_MS, gitPrim, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';

@@ -14,7 +14,7 @@ import { build } from 'esbuild';
 import {
   assertSelfContainedBundle,
   createBundlerCompatPlugin,
-} from '../../scripts/esbuild-bundle-guard.mjs';
+} from '../../scripts/release/esbuild-bundle-guard.mjs';
 import { resolveBuildVersion } from './build-info-resolve.mjs';
 import { buildPiRpcEntry } from './pi-rpc-build.mjs';
 

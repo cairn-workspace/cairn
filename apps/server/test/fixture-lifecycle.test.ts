@@ -4,7 +4,11 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, testTempPrefix, testTempRoot } from '../../../scripts/test-tmpdir.mjs';
+import {
+  makeTestTempDir,
+  testTempPrefix,
+  testTempRoot,
+} from '../../../scripts/testing/test-tmpdir.mjs';
 import { bootServer } from './helpers.js';
 
 const vitestBin = fileURLToPath(

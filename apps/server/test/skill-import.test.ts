@@ -17,7 +17,7 @@ import {
 } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';

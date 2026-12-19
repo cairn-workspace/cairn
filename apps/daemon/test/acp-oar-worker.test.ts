@@ -10,7 +10,7 @@ import {
 } from '@cairn/oar-runtime/acp';
 import type { MachineOarWorkerControlResultBody, StreamAppendRequest } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
 import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';

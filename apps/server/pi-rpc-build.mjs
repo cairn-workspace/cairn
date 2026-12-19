@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 import {
   assertSelfContainedBundle,
   createBundlerCompatPlugin,
-} from '../../scripts/esbuild-bundle-guard.mjs';
+} from '../../scripts/release/esbuild-bundle-guard.mjs';
 
 const JITI_BABEL_FILE = 'jiti-babel.cjs';
 const BUILD_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');

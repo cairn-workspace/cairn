@@ -2,7 +2,7 @@ import {
   installNetworkGuard as installSharedNetworkGuard,
   recordUnstubbedNetworkCall,
   takeUnstubbedNetworkCalls,
-} from '../../../scripts/test-network-guard.mjs';
+} from '../../../scripts/testing/test-network-guard.mjs';
 import type { FetchLike } from '../src/lib/github.js';
 
 export function takeUnstubbedCalls(): string[] {

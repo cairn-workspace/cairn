@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { launchdManager, renderRunnerPlist, runnerAgentLabel } from '../src/runner-launch-agent.js';
 import type { CommandResult, ServiceHost } from '../src/runner-service.js';
 import { startRunner, stopRunner } from '../src/supervisor.js';

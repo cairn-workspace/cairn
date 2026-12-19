@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assertSelfContainedBundle } from '../../../scripts/esbuild-bundle-guard.mjs';
+import { assertSelfContainedBundle } from '../../../scripts/release/esbuild-bundle-guard.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const DAEMON_ROOT = resolve(TEST_DIR, '..');

@@ -38,4 +38,4 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
           fi
-          node scripts/ops/oar-drift-audit.mjs $ARGS
+          node scripts/ops/quality/oar-drift-audit.mjs $ARGS

@@ -3,7 +3,7 @@ import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent, serverText } from 
 import { eq } from 'drizzle-orm';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chiefMessage,
   chiefThread,

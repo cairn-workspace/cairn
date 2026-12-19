@@ -19,7 +19,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 const BINDING = 'fixture/repository';
 const BOUND_URL = `https://github.com/${BINDING}.git`;
-const DOC = 'scripts/owned-process.mjs';
+const DOC = 'scripts/testing/owned-process.mjs';
 const A_SOURCE = 'export const origin = "repository-a";\n';
 const B_SOURCE = 'export const origin = "repository-b";\n';
 const API_COMMIT = 'b'.repeat(40);

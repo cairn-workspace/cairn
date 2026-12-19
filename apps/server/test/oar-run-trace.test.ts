@@ -3,7 +3,7 @@ import { ASK_USER_QUESTION_KIND, CHIEF_TURN_ERROR_KIND, runTraceSchema } from '@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chiefMessage,

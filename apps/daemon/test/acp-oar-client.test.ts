@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { RawEvent } from '@botiverse/oar';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const FAKE_AGENT = fileURLToPath(new URL('./acp-fake-agent.mjs', import.meta.url));
 

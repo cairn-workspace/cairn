@@ -80,7 +80,7 @@ jobs:
         env:
           TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
-          node scripts/ops/stage-server-artifact.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/staged" "$TARGET_SHA"
+          node scripts/ops/deploy/stage-server-artifact.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/staged" "$TARGET_SHA"
           node_major="$(node -p "process.versions.node.split('.')[0]")"
           asset="cairn-server-${TARGET_SHA:0:12}-linux-x64-node${node_major}.tar.gz"
           tar --numeric-owner --owner=0 --group=0 -C "$RUNNER_TEMP/staged" -czf "$RUNNER_TEMP/$asset" .

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/testing/test-tmpdir.mjs';
 import { coordinatorApiKey, coordinatorProviders } from '../../src/coordinator/credentials.js';
 import { routingRule } from '../../src/db/schema.js';
 import { createLightweightModels } from '../../src/services/lightweight-model.js';

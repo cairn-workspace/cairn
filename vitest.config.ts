@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
-import { scrubGitEnv } from './scripts/scrub-git-env.mjs';
-import { assertLocalTestRunAllowed, testRunWorkers } from './scripts/test-admission.mjs';
+import { scrubGitEnv } from './scripts/testing/scrub-git-env.mjs';
+import { assertLocalTestRunAllowed, testRunWorkers } from './scripts/testing/test-admission.mjs';
 
 assertLocalTestRunAllowed('vitest');
 const workers = await testRunWorkers();

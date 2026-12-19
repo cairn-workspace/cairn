@@ -666,7 +666,7 @@ const MEMORY_INDEX = `# 团队记忆
 `;
 const MEMORY_TOPIC = `# 发布检查清单
 
-1. rebase 到 origin/main，跑 \`node scripts/ops/preflight.mjs --wait\`。
+1. rebase 到 origin/main，跑 \`node scripts/ops/landing/preflight.mjs --wait\`。
 2. 通过推送队列落地，盯 CI 到绿。
 3. 生产只读核对：health 返回的 SHA 包含这次提交。
 `;

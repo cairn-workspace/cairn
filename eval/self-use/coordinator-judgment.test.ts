@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { generateFeatureMap } from '../../scripts/generate-feature-map.mjs';
+import { generateFeatureMap } from '../../scripts/gates/generate-feature-map.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 import {
   gradeCoordinatorRouting,

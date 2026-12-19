@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createDaemonLogger } from '../src/log.js';
 import { RUNNER_NICE, yieldToServer } from '../src/priority.js';
 import { DAEMON_VERSION } from '../src/version.js';

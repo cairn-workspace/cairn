@@ -12,7 +12,7 @@ import {
 } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chiefMessage,

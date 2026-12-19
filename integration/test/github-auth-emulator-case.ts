@@ -16,7 +16,7 @@ import {
 } from '../../apps/server/src/services/github-connection-device.js';
 import { adoptGithubProfile } from '../../apps/server/src/services/github-profile.js';
 import { githubAuthFake } from '../../apps/server/test/fakes/github-auth.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 const APP = { clientId: 'Iv23shared', slug: 'cairnwright' };
 

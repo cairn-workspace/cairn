@@ -50,12 +50,12 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 
 ## UI reference comparison
 
-Rules: `node scripts/design-rules-for.mjs <paths>`; the state matrix is `P3` in `apps/web/DESIGN.md`.
+Rules: `node scripts/gates/design-rules-for.mjs <paths>`; the state matrix is `P3` in `apps/web/DESIGN.md`.
 Capture live/seeded states at 1440 and 800 (light and dark), include ~400ms slow-network and 50ms rapid-repeat checks, montage side-by-side (`magick montage <ref> <ours> -tile 2x1 -geometry 1000x+8+8 <state>-compare.png`), and judge each pair in one sentence.
 
 ## Production checks
 
-Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and read via `node scripts/ops/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens). Walk journeys at the landed SHA on GitHub runners: `gh workflow run verify-journey.yml -f sha=<landed-sha> -f page=<route> [-f script=<journey module>]`.
+Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and read via `node scripts/ops/verify/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens). Walk journeys at the landed SHA on GitHub runners: `gh workflow run verify-journey.yml -f sha=<landed-sha> -f page=<route> [-f script=<journey module>]`.
 
 ## Helpers
 

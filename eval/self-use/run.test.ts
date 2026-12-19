@@ -7,7 +7,7 @@ import {
   DEFAULT_EVAL_HISTORY,
   evalSection,
   formatEvalSection,
-} from '../../scripts/ops/self-use-eval-section.mjs';
+} from '../../scripts/ops/verify/self-use-eval-section.mjs';
 import { ASSIGNED_MODELS } from './classify.js';
 import { loadExamCases } from './code-task.js';
 import { runComputerTrial } from './computer.js';

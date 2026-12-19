@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { makeTestTempDir } from '../test-tmpdir.mjs';
+import { makeTestTempDir } from '../testing/test-tmpdir.mjs';
 
 const audit = fileURLToPath(new URL('./audit.mjs', import.meta.url));
 const region = { name: 'sidebar', box: [0, 0.3, 0.3, 0.7] };

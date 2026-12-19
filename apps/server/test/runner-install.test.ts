@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runnerInstallCommand } from '../src/services/install-runner-script.js';
 import { writeRunnerManifest } from '../src/services/runner-package-build.js';
 import { startupMessage } from '../src/startup-log.js';

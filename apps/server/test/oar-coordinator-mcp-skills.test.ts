@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';

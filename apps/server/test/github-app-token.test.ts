@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { type CommitIdentityPolicy, localCommitViolation } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { loadConfig } from '../src/config.js';
 import { type FetchLike, githubBranchRaw } from '../src/lib/github.js';
 import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';

@@ -145,7 +145,7 @@ The repository's `.claude/settings.json` deliberately carries no `sandbox` block
 
 Inside the sandbox a batch session cannot push or use `gh` (its credentials are denied and the proxy port is unreachable); PR creation, `push` and `push-queue` are the outer launcher script's job, outside the sandbox. It can still run tests, with two caveats:
 
-- The sandbox profile writes `TMPDIR=/tmp/claude` and allows writes only under the launch cwd, `/tmp/claude`, `~/.cache`, the package caches and `~/.cairn/plans`. The shared heavy-slot directory (`getconf DARWIN_USER_TEMP_DIR` on macOS) is *not* writable, so the launcher must point `CAIRN_HEAVY_SLOTS_DIR` at a writable dir — `~/.cache/cairn-heavy-slots` is already covered by `allowWrite`. `scripts/heavy-slots.mjs` keeps its liveness probe socket inside that directory, so no further path needs opening.
+- The sandbox profile writes `TMPDIR=/tmp/claude` and allows writes only under the launch cwd, `/tmp/claude`, `~/.cache`, the package caches and `~/.cairn/plans`. The shared heavy-slot directory (`getconf DARWIN_USER_TEMP_DIR` on macOS) is *not* writable, so the launcher must point `CAIRN_HEAVY_SLOTS_DIR` at a writable dir — `~/.cache/cairn-heavy-slots` is already covered by `allowWrite`. `scripts/testing/heavy-slots.mjs` keeps its liveness probe socket inside that directory, so no further path needs opening.
 - A private slot directory is a private lease: the batch session's heavy work no longer counts against the shared lane slots. That directory's capacity still comes from the machine's cores (`max(1, floor(cores/4))`), so a 4-core runner keeps the bypass at one heavy job.
 
 Lane sessions (daemon `claude-code` runtime) are out of scope here; their isolation is tracked separately.

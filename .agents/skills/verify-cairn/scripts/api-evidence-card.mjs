@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
-import { redactSecrets } from '../../../../scripts/ops/secret-redaction.mjs';
+import { redactSecrets } from '../../../../scripts/ops/security/secret-redaction.mjs';
 import { requestsRow, requestsTable } from './api-card-table.mjs';
 
 import { requireStack } from './stack-record.mjs';

@@ -41,8 +41,8 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
-import { spawnOwned } from '../../scripts/owned-process.mjs';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { spawnOwned } from '../../scripts/testing/owned-process.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 interface PragmaSnapshot {
   journalMode: string;

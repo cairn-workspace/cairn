@@ -1,5 +1,5 @@
 import type { FullConfig } from '@playwright/test';
-import { foreignPortHolderReport, gitToplevel } from '../../../scripts/heavy-slots.mjs';
+import { foreignPortHolderReport, gitToplevel } from '../../../scripts/testing/heavy-slots.mjs';
 
 export default function portHolderGuard(config: FullConfig) {
   const url = config.webServer?.url;

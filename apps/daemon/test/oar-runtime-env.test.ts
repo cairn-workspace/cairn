@@ -19,7 +19,7 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
   type OarRuntimeClient,

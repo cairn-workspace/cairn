@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import {
   assertSelfContainedBundle,
   createBundlerCompatPlugin,
-} from '../../scripts/esbuild-bundle-guard.mjs';
+} from '../../scripts/release/esbuild-bundle-guard.mjs';
 import { resolveBuildVersion } from '../server/build-info-resolve.mjs';
 import { buildPiRpcEntry } from '../server/pi-rpc-build.mjs';
 import { EXTERNALS } from './externals.mjs';

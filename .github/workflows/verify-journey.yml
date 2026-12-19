@@ -89,7 +89,7 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
           mkdir -p "$EVIDENCE"
-          node scripts/ops/agent-passage.mjs health --target local --own-stack --expect-sha "$INPUT_SHA" --json > "$EVIDENCE/health.json"
+          node scripts/ops/verify/agent-passage.mjs health --target local --own-stack --expect-sha "$INPUT_SHA" --json > "$EVIDENCE/health.json"
 
       - name: Run the journey
         if: ${{ !cancelled() }}
@@ -99,7 +99,7 @@ jobs:
         run: |
           args=(browser-session --target local --own-stack --page "$INPUT_PAGE" --out "$EVIDENCE" --json)
           if [ -n "$INPUT_SCRIPT" ]; then args+=(--script "$INPUT_SCRIPT"); fi
-          node scripts/ops/agent-passage.mjs "${args[@]}" > "$EVIDENCE/journey.json"
+          node scripts/ops/verify/agent-passage.mjs "${args[@]}" > "$EVIDENCE/journey.json"
 
       - name: Upload screenshots and API JSON
         if: ${{ always() }}

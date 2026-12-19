@@ -1,7 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MachineApiError, MachineClient } from '../src/machine-client.js';
 import { RunnerCredential } from '../src/machine-credential.js';
 import { loadMachineJson, rotatedPairingToken, saveMachineJson, statePaths } from '../src/state.js';

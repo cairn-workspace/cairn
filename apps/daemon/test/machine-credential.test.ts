@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MachineClient } from '../src/machine-client.js';
 import { RunnerAccess, startRunnerAccess } from '../src/machine-credential.js';
 

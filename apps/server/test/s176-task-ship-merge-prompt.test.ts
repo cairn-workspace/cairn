@@ -36,7 +36,7 @@ describe('s176-merge-is-a-prompt', () => {
         githubRepo: 'xiechimon/cairn',
         baseBranch: 'main',
         shipInstruction:
-          'Run node scripts/ops/ship-cairn-task.mjs and verify green gate before landing.',
+          'Run node scripts/ops/landing/ship-cairn-task.mjs and verify green gate before landing.',
       })
       .run();
     s.ctx.db

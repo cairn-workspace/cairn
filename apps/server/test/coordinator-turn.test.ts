@@ -4,7 +4,7 @@ import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb } from '../src/db/client.js';
 import {
   chiefMessage,

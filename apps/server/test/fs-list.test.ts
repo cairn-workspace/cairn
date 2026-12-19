@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { FS_LIST_MAX_ENTRIES } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { pairedDevice } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';

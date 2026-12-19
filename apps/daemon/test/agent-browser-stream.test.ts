@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterAll, describe, expect, test } from 'vitest';
-import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   type AgentBrowserSocket,
   agentBrowserSocketDir,

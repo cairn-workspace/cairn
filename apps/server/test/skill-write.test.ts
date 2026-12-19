@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { MAX_SKILL_FILE_BYTES, MAX_SKILL_TOTAL_BYTES, skillRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
 import { bootServer, req } from './helpers.js';
 

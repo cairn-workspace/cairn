@@ -5,8 +5,8 @@ import {
   appTokenScopeKey,
   isGithubRepositoryFullName,
   permissionKey,
-} from '../../../../ops/app-token-mint/scope-key.mjs';
-import { createScopedTokenCache } from '../../../../ops/app-token-mint/scoped-cache.mjs';
+} from '../../../../infra/app-token-mint/scope-key.mjs';
+import { createScopedTokenCache } from '../../../../infra/app-token-mint/scoped-cache.mjs';
 import type { ServerConfig } from '../config.js';
 import type { FetchLike } from '../lib/github.js';
 import { isGithubApiUrl } from '../lib/github-api-base.js';

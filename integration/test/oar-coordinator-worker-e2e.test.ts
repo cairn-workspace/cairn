@@ -27,7 +27,7 @@ import {
   relayOarWorkerInput,
 } from '../../apps/server/src/services/oar-worker-dispatch.js';
 import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/worker-hand-back.js';
-import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';

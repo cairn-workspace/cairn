@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { startStubProvider, useAsCoordinatorModel } from '../coordinator-journey-model.mjs';
+import { startStubProvider, useAsCoordinatorModel } from '../release/coordinator-journey-model.mjs';
 
 const PROVIDER_ERROR = 'Failed to fetch team settings';
 

@@ -10,7 +10,7 @@ import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/sha
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { backgroundModelRoute } from '../src/coordinator/credentials.js';
 import { startCoordinator } from '../src/coordinator/index.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';

@@ -10,7 +10,7 @@ For a separate user on an existing host, create a dedicated account with a priva
 
 For a containerized executor, run as an unprivileged user. Mount only disposable workspace data. Keep root filesystems read-only where the backend permits it, drop capabilities, disable privilege escalation, and set resource limits. Do not mount the host home, SSH agent, Docker socket, host root, or daemon credential directory. Avoid privileged mode and host networking. Treat container escape and kernel exposure as residual risks.
 
-The repository's `Dockerfile` packages the server and web UI. It does not by itself put a daemon running elsewhere, its shell, or its MCP child processes inside that container. Put the execution machine behind the chosen boundary independently. Container deployment and VM enforcement were not exercised in review #2000.
+The repository's `infra/docker/Dockerfile` packages the server and web UI. It does not by itself put a daemon running elsewhere, its shell, or its MCP child processes inside that container. Put the execution machine behind the chosen boundary independently. Container deployment and VM enforcement were not exercised in review #2000.
 
 ## Limit what the agent receives
 

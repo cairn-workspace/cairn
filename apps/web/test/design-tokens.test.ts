@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { loadBlocks } from '../../../scripts/design-rules-for.mjs';
+import { loadBlocks } from '../../../scripts/gates/design-rules-for.mjs';
 import { parseFrontmatter } from '../src/design/design-doc.js';
 
 const WEB_ROOT = join(import.meta.dirname, '..');

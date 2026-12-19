@@ -4,7 +4,7 @@ import { todoRecordSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
 import { todo } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';

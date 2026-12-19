@@ -57,4 +57,4 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: node scripts/ops/main-guard.mjs
+        run: node scripts/ops/landing/main-guard.mjs

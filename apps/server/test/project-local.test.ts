@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { type LocalErrorReason, PROJECT_LOCAL_ERROR_REASONS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { expandHomePath, readFile } from '../src/services/git.js';

@@ -7,7 +7,7 @@ import {
   testTempPrefix,
   testTempRoot,
   testTempRunId,
-} from '../../scripts/test-tmpdir.mjs';
+} from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer } from './helpers.js';
 
 const servers: RealServer[] = [];

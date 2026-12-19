@@ -5,7 +5,7 @@ import { mcpConnectorRecordSchema } from '@cairn/shared';
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
 import type { DnsLookupFn } from '../src/services/connector-url-safety.js';
 import {

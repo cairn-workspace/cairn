@@ -11,11 +11,11 @@ import {
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
-import { buildLitestreamConfig } from '../../../scripts/litestream-config.mjs';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { buildLitestreamConfig } from '../../../infra/docker/litestream-config.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
-const entrypointPath = join(repoRoot, 'scripts', 'docker-entrypoint.sh');
+const entrypointPath = join(repoRoot, 'infra', 'docker', 'docker-entrypoint.sh');
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -81,7 +81,7 @@ exit 2
   writeFileSync(
     nodeSh,
     `#!/bin/sh
-if [ "\${1:-}" = "/app/litestream-config.mjs" ] || [ "\${1:-}" = "${join(repoRoot, 'scripts', 'litestream-config.mjs')}" ]; then
+if [ "\${1:-}" = "/app/litestream-config.mjs" ] || [ "\${1:-}" = "${join(repoRoot, 'infra', 'docker', 'litestream-config.mjs')}" ]; then
   exec "${process.execPath}" "$@"
 fi
 printf 'node %s\\n' "$*" >> "${logPath}"

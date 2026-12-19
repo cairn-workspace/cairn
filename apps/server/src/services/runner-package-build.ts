@@ -41,7 +41,7 @@ export function writeRunnerManifest(outDir: string, version: string, keys: reado
   return manifest;
 }
 
-/** Cross-packs every platform on this machine with scripts/ops/stage-runner.mjs (--ignore-scripts). */
+/** Cross-packs every platform on this machine with scripts/ops/release/stage-runner.mjs (--ignore-scripts). */
 export function buildRunnerPackages(input: { repoRoot: string; outDir: string; version: string }) {
   const { repoRoot, outDir, version } = input;
   mkdirSync(outDir, { recursive: true });
@@ -55,7 +55,7 @@ export function buildRunnerPackages(input: { repoRoot: string; outDir: string; v
   const keys: string[] = [];
   for (const { os, arch } of RUNNER_PACKAGE_PLATFORMS) {
     const key = `${os}-${arch}`;
-    execFileSync('node', ['scripts/ops/stage-runner.mjs'], {
+    execFileSync('node', ['scripts/ops/release/stage-runner.mjs'], {
       cwd: repoRoot,
       env: { ...env, PLATFORM: os, ARCH: arch },
       stdio: 'inherit',

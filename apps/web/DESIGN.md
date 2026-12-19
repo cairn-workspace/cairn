@@ -27,7 +27,7 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. Scope: the desktop app and the browser on a desktop, 800px and up (the Tauri window's minimum). The phone layout at 640px and below is frozen: neither designed for nor accepted. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
+The single entry for UI work. Scope: the desktop app and the browser on a desktop, 800px and up (the Tauri window's minimum). The phone layout at 640px and below is frozen: neither designed for nor accepted. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/gates/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 

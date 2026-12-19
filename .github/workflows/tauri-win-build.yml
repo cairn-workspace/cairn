@@ -77,7 +77,7 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
           DESKTOP_PLATFORM: windows-x86_64
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
-        run: node scripts/ops/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
+        run: node scripts/ops/release/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 
   build-windows:
     needs: [decide]

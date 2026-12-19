@@ -6,7 +6,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
 describe('s167 feature-map generator & anti-drift gate', () => {
   it('feature-map-gate.mjs and packaged-journey-gate.mjs both pass on the generated feature map', () => {
-    const out = execFileSync('node', ['scripts/feature-map-gate.mjs'], {
+    const out = execFileSync('node', ['scripts/gates/feature-map-gate.mjs'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     });
@@ -21,7 +21,7 @@ describe('s167 feature-map generator & anti-drift gate', () => {
     expect(parsed.stats.apiRoutes).toBeGreaterThan(200);
     expect(parsed.stats.runtimes).toBeGreaterThan(10);
 
-    execFileSync('node', ['--test', 'scripts/feature-map-gate.test.mjs'], {
+    execFileSync('node', ['--test', 'scripts/gates/feature-map-gate.test.mjs'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     });

@@ -37,7 +37,7 @@ test.each([
 );
 
 test('smoke runner lifecycle fixtures pass without invoking a real model', () => {
-  const result = spawnSync(process.execPath, ['--test', 'scripts/ops/real-smoke.test.mjs'], {
+  const result = spawnSync(process.execPath, ['--test', 'scripts/ops/verify/real-smoke.test.mjs'], {
     cwd: root,
     encoding: 'utf8',
     timeout: 30_000,

@@ -14,7 +14,7 @@ import { streamServerEventSchema, streamViewCheckpointSchema } from '@cairn/shar
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
 import {
   machine as machineTable,

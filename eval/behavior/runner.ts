@@ -41,7 +41,7 @@ import type { OarStreamStore } from '../../apps/server/src/services/oar-stream-s
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';

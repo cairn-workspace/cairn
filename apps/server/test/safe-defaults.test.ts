@@ -7,7 +7,7 @@ import {
   parseAccessTokenFile,
 } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   authStartupRefusal,
   ensureAccessToken,

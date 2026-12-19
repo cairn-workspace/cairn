@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
-import { slotPortReport, slotResources, slotWorkerBudget } from '../../scripts/heavy-slots.mjs';
-import { admitTestRun, assertLocalTestRunAllowed } from '../../scripts/test-admission.mjs';
+import { slotPortReport, slotResources, slotWorkerBudget } from '../../scripts/testing/heavy-slots.mjs';
+import { admitTestRun, assertLocalTestRunAllowed } from '../../scripts/testing/test-admission.mjs';
 
 assertLocalTestRunAllowed('playwright');
 const lease = await admitTestRun();

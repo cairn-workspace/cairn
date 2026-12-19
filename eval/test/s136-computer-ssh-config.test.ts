@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const SERVICE_UNIT_PATH = fileURLToPath(
-  new URL('../../scripts/ops/systemd/cairn-self-use-weekly.service', import.meta.url),
+  new URL('../../infra/systemd/cairn-self-use-weekly.service', import.meta.url),
 );
 
 describe('s136 computer.ts SSH config resolution & weekly systemd sandbox bindings', () => {

@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, onTestFinished, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { ProcessTree, SESSION_TREE_ENV, StepReaper, type TreeMarker } from '../src/process-tree.js';
 import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
 import {

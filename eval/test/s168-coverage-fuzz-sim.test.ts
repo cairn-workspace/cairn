@@ -20,7 +20,7 @@ import {
   SIM_FAULT_KINDS,
   simulateVirtualEightHours,
   stepTaskStateMachine,
-} from '../../scripts/ops/coverage-fuzz-sim.mjs';
+} from '../../scripts/ops/quality/coverage-fuzz-sim.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 
 const _REPO_ROOT = resolve(import.meta.dirname, '../..');

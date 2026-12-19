@@ -6,8 +6,8 @@ import { afterAll, afterEach } from 'vitest';
 import {
   installNetworkGuard,
   takeUnstubbedNetworkCalls,
-} from '../../../scripts/test-network-guard.mjs';
-import { cleanupTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+} from '../../../scripts/testing/test-network-guard.mjs';
+import { cleanupTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 
 installNetworkGuard({ suite: 'daemon' });
 const isolatedUserHome = mkdtempSync(join(tmpdir(), 'cairn-daemon-user-home-'));

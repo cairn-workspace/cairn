@@ -2,7 +2,7 @@ import type { ScenarioName } from './run.js';
 
 /**
  * Authoritative mapping from every self-use eval scenario to the s167 feature-map row IDs
- * it exercises. Consumed by `scripts/generate-feature-map.mjs` and verified by unit tests so
+ * it exercises. Consumed by `scripts/gates/generate-feature-map.mjs` and verified by unit tests so
  * every eval scenario stays mapped to valid feature rows without drift.
  */
 export const EVAL_SCENARIO_FEATURE_MAP: Readonly<Record<ScenarioName, readonly string[]>> = {

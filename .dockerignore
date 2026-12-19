@@ -5,8 +5,7 @@ apps/server/web
 docs
 site
 assets
-ops/*
-!ops/app-token-mint
+!infra/app-token-mint
 integration
 coverage
 .env*

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { chiefDigestThreadId, chiefMemoryThreadId, connectorToolName } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chief as chiefTable,
   chiefThread as chiefThreadTable,

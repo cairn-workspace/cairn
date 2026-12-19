@@ -1,0 +1,7 @@
+[
+  "apps/*/test/**",
+  "apps/*/e2e/fixtures/**",
+  "apps/*/e2e/*.spec.ts",
+  "e2e/fixtures/**",
+  "scripts/gates/public-content-gate.test.mjs"
+]

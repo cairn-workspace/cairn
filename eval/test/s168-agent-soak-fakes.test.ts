@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FAULT_KINDS, runSoakSession } from '../../scripts/ops/agent-soak-fuzz.mjs';
+import { FAULT_KINDS, runSoakSession } from '../../scripts/ops/verify/agent-soak-fuzz.mjs';
 import { startFakeServiceSuite } from '../fakes/index.js';
 
 const _REPO_ROOT = resolve(import.meta.dirname, '../..');

@@ -37,7 +37,7 @@ Preconditions (three more than the other probes — the full stack must be runni
 
 ## Gotchas
 
-- The daemon is the fourth process, `cleanup.mjs` does not stop it; it runs under `scripts/owned-process.mjs` in its own background task and dies with that task. The same for the stub.
+- The daemon is the fourth process, `cleanup.mjs` does not stop it; it runs under `scripts/testing/owned-process.mjs` in its own background task and dies with that task. The same for the stub.
 - The daemon inherits the shell's proxy env (the `Proxy: http://127.0.0.1:7890` line) — localhost targets usually connect directly, if claims / the stream do not flow, suspect the proxy first. **Unset all 6 proxy env vars** (`HTTP_PROXY HTTPS_PROXY http_proxy https_proxy all_proxy ALL_PROXY` — unsetting only the uppercase or only the lowercase set still leaves the other set blocking; a daemon enroll 401 while a direct curl with the same key returns 200 = the typical proxy symptom).
 - **`CAIRN_HOME` pass-through**: a nested `VAR=val <wrapper> pnpm exec ...` shape may not pass the variable to the grandchild process, and the daemon falls back to the default `~/.cairn` (the user's real data!). Use `env CAIRN_HOME=... node ../../scripts/owned-process.mjs -- ...` as above, and after startup always check `cat /proc/<pid>/environ | grep CAIRN_HOME` or whether `<home>/machine.json` was newly written.
 - **The vite proxy defaults to 8787** (the user's dev port): vite must be started with `CAIRN_DEV_SERVER_PORT=<the verify server port>`, otherwise the browser APIs all 502 -> React does not hydrate -> the page shows zero buttons (the drive script times out looking for `开始`).

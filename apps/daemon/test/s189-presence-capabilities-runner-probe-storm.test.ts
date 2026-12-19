@@ -9,7 +9,7 @@ import {
   parseReportedCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { evaluateProductionSlos } from '../../../scripts/ops/coverage-fuzz-sim.mjs';
+import { evaluateProductionSlos } from '../../../scripts/ops/quality/coverage-fuzz-sim.mjs';
 import {
   createOarPresenceCapabilitiesCollector,
   OAR_PRESENCE_PROBE_GRACE_MS,
