@@ -260,7 +260,7 @@ describe('issue #5476: Devin unreadable credentials failover & canonical ACP wir
     mkdirSync(credDir, { recursive: true });
     writeFileSync(
       join(credDir, 'credentials.toml'),
-      'api_token = "apk_user_valid_token"\n',
+      'windsurf_api_key = "apk_user_valid_token"\napi_server_url = "https://server.example"\n',
       'utf8',
     );
 
@@ -282,5 +282,27 @@ describe('issue #5476: Devin unreadable credentials failover & canonical ACP wir
 
     const snap = await mgr.snapshot();
     expect(snap.devin?.accounts.find((a) => a.id === 'acct_timeout')?.state).toBe('signed-in');
+  });
+
+  test('without the Devin CLI, only a credential file the CLI itself reads counts as signed in', async () => {
+    const home = makeTempHome();
+    const write = (account: string, body: string) => {
+      const dir = join(home, 'accounts', 'devin', account, 'data', 'devin');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'credentials.toml'), body, 'utf8');
+    };
+    write('static-devin', 'api_token = "legacy-pasted-token"\n');
+    write(
+      'acct_cli',
+      'windsurf_api_key = "cli-written-key"\napi_server_url = "https://server.example"\n',
+    );
+
+    const mgr = new RunnerAccountsManager({ home, runtimes: allStubRuntimes({}) });
+    mgr.ensureAccount('devin', 'static-devin', 'Devin 订阅');
+    mgr.ensureAccount('devin', 'acct_cli', 'Devin');
+
+    const accounts = (await mgr.snapshot()).devin?.accounts ?? [];
+    expect(accounts.find((a) => a.id === 'static-devin')?.state).toBe('signed-out');
+    expect(accounts.find((a) => a.id === 'acct_cli')?.state).toBe('signed-in');
   });
 });

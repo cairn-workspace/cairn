@@ -31,7 +31,8 @@ import {
   useAccountDialog,
   useSwitchAccount,
 } from './account-actions.js';
-import { listedVendors, VENDOR_MARKS } from './account-vendors.js';
+import { HostLabel } from './account-parts.js';
+import { hostShortName, listedVendors, VENDOR_MARKS } from './account-vendors.js';
 
 /** Renders whichever account dialog is open. Mounted once at the app root and once inside Settings, whichever is on top. */
 export function AccountDialogsHost() {
@@ -265,7 +266,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   const login = loginQ.data;
   const step = stepOf(started, login, startFailure, submitting);
   const vendorName = VENDOR_MARKS[vendor].name;
-  const hostName = host?.name ?? '';
+  const hostName = host === null ? '' : hostShortName(host, hosts);
 
   useEffect(() => {
     if (login?.state === 'cancelled') close();
@@ -354,7 +355,9 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
           {/* Where the account lives: a runner or the Coordinator; one place is named, not offered as a choice (C25). */}
           <FormField label={t('保存在')} htmlFor="account-login-host">
             {relogin !== undefined || candidates.length === 1 ? (
-              <span className="text-ui text-foreground">{hostName}</span>
+              host === null ? null : (
+                <HostLabel host={host} hosts={hosts} className="text-ui text-foreground" />
+              )
             ) : (
               <Select
                 value={hostId ?? null}
@@ -363,12 +366,22 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                 }}
               >
                 <SelectTrigger id="account-login-host" data-testid="account-login-host">
-                  <SelectValue>{host === null ? '' : host.name}</SelectValue>
+                  <SelectValue>
+                    {host === null ? (
+                      ''
+                    ) : (
+                      <HostLabel host={host} hosts={hosts} className="text-ui text-foreground" />
+                    )}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent aria-label={t('保存在')}>
                   {candidates.map((option) => (
                     <SelectItem key={option.id} value={option.id} disabled={!option.online}>
-                      <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                      <HostLabel
+                        host={option}
+                        hosts={hosts}
+                        className="min-w-0 flex-1 text-ui text-foreground"
+                      />
                       {!option.online && (
                         <span className="flex-none text-content-secondary">{t('离线')}</span>
                       )}

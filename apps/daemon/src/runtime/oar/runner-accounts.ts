@@ -373,15 +373,13 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
   }
 }
 
-function extractDevinStaticToken(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  for (const line of trimmed.split(/\r?\n/)) {
-    const match = /^\s*(?:devin_)?api_token\s*=\s*(?:"([^"]+)"|'([^']+)')\s*$/.exec(line);
-    const val = (match?.[1] ?? match?.[2])?.trim();
-    if (val) return val;
-  }
-  return trimmed.includes('\n') ? null : trimmed;
+const DEVIN_CLI_KEY_LINE = /^\s*windsurf_api_key\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$/;
+
+function holdsDevinCliKey(raw: string): boolean {
+  return raw.split(/\r?\n/).some((line) => {
+    const match = DEVIN_CLI_KEY_LINE.exec(line);
+    return (match?.[1] ?? match?.[2] ?? '').trim() !== '';
+  });
 }
 
 function devinCredentialsPathForEnv(env: Readonly<Record<string, string | undefined>>): string {
@@ -398,8 +396,9 @@ function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
   const credPath = devinCredentialsPathForEnv(probeEnv);
   if (!existsSync(credPath)) return { kind: 'logged_out' };
   try {
-    const token = extractDevinStaticToken(readFileSync(credPath, 'utf8'));
-    return token ? { kind: 'logged_in' } : { kind: 'logged_out' };
+    return holdsDevinCliKey(readFileSync(credPath, 'utf8'))
+      ? { kind: 'logged_in' }
+      : { kind: 'logged_out' };
   } catch {
     return { kind: 'logged_out' };
   }

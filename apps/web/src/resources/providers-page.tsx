@@ -442,7 +442,6 @@ export function ProvidersSection() {
         accountHosts={accountHosts}
         providers={providers}
         onOpenProvider={(providerId) => setParams({ item: `provider:${providerId}` })}
-        onAddProvider={() => updateAddView('picker')}
       />
     ),
   }));

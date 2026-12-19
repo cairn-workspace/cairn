@@ -48,17 +48,17 @@ test('the Coordinator is an account host only where needed, and empty vendors av
   await expect(hostRows(page, 'server')).toHaveCount(0);
   await expect(page.getByText('系统默认')).toHaveCount(0);
 
-  await expect(entry(page, 'codex')).toContainText('1 台执行机 · 1 个账号');
+  await expect(entry(page, 'codex')).toContainText('已在 1 台执行机上登录');
   await expect(entry(page, 'xai')).toContainText('xAI');
   await expect(entry(page, 'xai')).toContainText('未登录');
-  await expect(entry(page, 'xai')).not.toContainText('Coordinator · 未登录');
+  await expect(entry(page, 'xai')).not.toContainText('Coordinator');
   await expect(entry(page, 'copilot')).toContainText('未登录');
-  await expect(entry(page, 'copilot')).not.toContainText('Coordinator · 未登录');
+  await expect(entry(page, 'copilot')).not.toContainText('Coordinator');
   await expect(page.getByTestId('provider-list-lead')).not.toContainText('需要登录');
 
   await page.goto('/app/settings/routing?item=account%3Axai');
   await expect(page.getByTestId('account-host-title')).toHaveCount(0);
-  await expect(page.getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(page.getByTestId('account-host-empty')).toContainText('还没有登录的账号');
   await expect(page.getByTestId('account-add')).toBeVisible();
 
   await page.goto('/app');
@@ -107,7 +107,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await add.getByTestId('account-login-done').click();
 
   await expect(row(page, 'server', 'acct_1')).toHaveAttribute('data-active', 'true');
-  await expect(entry(page, 'xai')).toContainText('Coordinator · 1 个账号');
+  await expect(entry(page, 'xai')).toContainText('已在 Coordinator 上登录');
 
   // Removing the only Coordinator account warns that Coordinator will have no xAI account.
   await row(page, 'server', 'acct_1').getByTestId('account-more').click();
@@ -115,7 +115,7 @@ test('an account added on the Coordinator signs in through the relay and becomes
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
   await expect(confirm).toContainText('它是当前账号，移除后 Coordinator 将没有可用的 xAI 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
-  await expect(page.getByTestId('account-host-empty')).toContainText('未登录');
+  await expect(page.getByTestId('account-host-empty')).toContainText('还没有登录的账号');
 });
 
 for (const theme of ['light', 'dark'] as const) {
@@ -207,7 +207,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(windows.nth(0)).toContainText('Gemini · 每周');
       await expect(windows.nth(2)).toContainText('Claude / GPT · 每周');
       await expect(windows.nth(3)).toContainText('Claude / GPT · 5 小时');
-      await expect(page.getByTestId('account-row').first()).toContainText('Google AI Ultra');
+      await expect(page.getByTestId('account-row').first().getByTestId('account-plan')).toHaveText('Ultra');
       const agyOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,
       );
@@ -216,7 +216,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto('/app/settings/routing?item=account%3Acodex');
       const codexRow = page.getByTestId('account-row').first();
       await expect(codexRow).toContainText('xmon345@gmail.com');
-      await expect(codexRow.getByTestId('account-detail')).toHaveText('plus');
+      await expect(codexRow.getByTestId('account-plan')).toHaveText('Plus');
       await expect(page.getByTestId('account-row')).toHaveCount(1);
       await expect(codexRow).toHaveAttribute('data-host-id', OMARCHY.id);
     });

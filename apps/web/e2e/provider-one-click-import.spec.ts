@@ -223,7 +223,7 @@ test('Add provider auto-detects an existing subscription such as Antigravity on 
   await expect(dialog).toBeHidden();
 });
 
-test('Add provider detects a real runner-reported Antigravity subscription and can use it', async ({
+test('Add provider says where a runner subscription is signed in and adds another account from its row', async ({
   page,
 }) => {
   const state = world({
@@ -237,11 +237,11 @@ test('Add provider detects a real runner-reported Antigravity subscription and c
         capabilities: {
           accounts: {
             antigravity: {
-              activeAccountId: null,
+              activeAccountId: 'agy-1',
               accounts: [
                 {
                   id: 'agy-1',
-                  label: 'Antigravity 订阅',
+                  label: 'dev@example.com',
                   identity: 'dev@example.com',
                   state: 'signed-in',
                   paused: false,
@@ -255,16 +255,16 @@ test('Add provider detects a real runner-reported Antigravity subscription and c
   });
   await open(page, state);
   const dialog = await openAddProvider(page);
-  const group = dialog.locator('[data-testid="detected-subscriptions"]');
-  await expect(group).toBeVisible();
-  const row = group.getByTestId('detected-subscription-antigravity-agy-1');
-  await expect(row).toContainText('Antigravity');
-  await expect(row).toContainText('dev@example.com');
-  await expect(row).toContainText('mac');
+  await expect(dialog.getByTestId('detected-subscriptions')).toHaveCount(0);
+  const row = dialog.locator('[data-preset-id="antigravity-subscription"]');
+  await expect(row).toContainText('Antigravity 订阅');
+  await expect(row.getByTestId('subscription-tile-status')).toHaveText('已在 1 台执行机上登录');
+  await expect(dialog.locator('[data-preset-id="claude-subscription"]')).toHaveText('Claude 订阅');
   await evidenceShot(page, 'providers-detected-subscription.png');
   await row.click();
   await expect(dialog).toBeHidden();
-  await expect.poll(() => state.activated).toEqual([{ accountId: 'agy-1' }]);
+  await expect(page.getByRole('dialog', { name: '添加 Antigravity 账号' })).toBeVisible();
+  expect(state.activated).toEqual([]);
 });
 
 test('an existing provider shows Update key, replaces it, and reports the real failure', async ({

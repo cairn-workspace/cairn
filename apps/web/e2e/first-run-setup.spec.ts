@@ -279,7 +279,7 @@ test('the Add account picker auto-detects an existing subscription such as Antig
   await expect.poll(() => world.created?.map((c) => c.providerId)).toEqual(['antigravity']);
 });
 
-test('the Add account picker detects a real runner-reported Antigravity subscription and can use it', async ({
+test('the first-run picker says where a runner subscription is signed in, with no second current switch', async ({
   page,
 }) => {
   const world: World = {
@@ -295,11 +295,11 @@ test('the Add account picker detects a real runner-reported Antigravity subscrip
         capabilities: {
           accounts: {
             antigravity: {
-              activeAccountId: null,
+              activeAccountId: 'agy-1',
               accounts: [
                 {
                   id: 'agy-1',
-                  label: 'Antigravity 订阅',
+                  label: 'dev@example.com',
                   identity: 'dev@example.com',
                   state: 'signed-in',
                   paused: false,
@@ -313,20 +313,14 @@ test('the Add account picker detects a real runner-reported Antigravity subscrip
   };
   await open(page, world);
   const picker = page.getByTestId('first-run-add-provider');
-  const group = picker.getByTestId('detected-subscriptions');
-  await expect(group).toBeVisible();
-  await expect(group.locator('legend')).toHaveText('已检测到的订阅');
-  const row = group.getByTestId('detected-subscription-antigravity-agy-1');
-  await expect(row).toContainText('Antigravity');
-  await expect(row).toContainText('dev@example.com');
-  await expect(row).toContainText('mac');
-  await expect(row).toContainText('设为当前');
+  await expect(picker.getByTestId('detected-subscriptions')).toHaveCount(0);
+  const row = picker.locator('[data-preset-id="antigravity-subscription"]');
+  await expect(row.getByTestId('subscription-tile-status')).toHaveText('已在 1 台执行机上登录');
+  await expect(picker.getByText('设为当前')).toHaveCount(0);
   await evidenceShot(page, 'first-run-detected-subscription.png');
   await row.click();
-  await expect(row).toContainText('当前');
-  await expect.poll(() => world.patches).toEqual([
-    { use: 'account-active-antigravity', body: { accountId: 'agy-1' } },
-  ]);
+  await expect(page.getByRole('dialog', { name: '添加 Antigravity 账号' })).toBeVisible();
+  expect(world.patches).toEqual([]);
 });
 
 test('the provider list starts below the language switch', async ({ page }) => {

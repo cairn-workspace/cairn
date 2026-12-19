@@ -2,20 +2,17 @@ import {
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
   type AccountVendor,
-  getOarHarnessDescriptor,
-  type HarnessCredentialStorageMode,
-  isHarnessRuntime,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   type MachineVendorAccounts,
   OAR_RUNNER_ACCOUNT_VENDORS,
   OAR_SERVER_ONLY_ACCOUNT_VENDORS,
-  type OarManagedHarnessRuntime,
 } from '@cairn/shared';
-import type { AccountHost } from '../../api/runner-accounts.js';
+import { type AccountHost, isCoordinatorHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
 import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
+import { machineOsIdentity } from '../machine-label.js';
 import type { ProviderMark } from '../providers/provider-panel.js';
 import { runtimeBrandMarkFor } from '../runtime-brand-icon.js';
 
@@ -70,6 +67,10 @@ export function accountLabel(account: Pick<MachineAccountEntry, 'label' | 'ident
   return label !== '' ? label : identity;
 }
 
+export function accountName(account: Pick<MachineAccountEntry, 'label' | 'identity'>, t: TFunc) {
+  return accountKnown(account) ? accountLabel(account) : t('未知账号');
+}
+
 export function accountDetail(
   account: Pick<MachineAccountEntry, 'label' | 'identity' | 'plan'> & { readonly id?: string },
 ): string {
@@ -88,6 +89,54 @@ export function accountDetail(
     parts.push(plan);
   }
   return parts.join(' · ');
+}
+
+export function accountIdentityNote(account: Pick<MachineAccountEntry, 'label' | 'identity'>) {
+  const identity = account.identity?.trim() ?? '';
+  return identity !== '' && identity.toLowerCase() !== accountLabel(account).trim().toLowerCase()
+    ? identity
+    : '';
+}
+
+export function accountKnown(account: Pick<MachineAccountEntry, 'label' | 'identity'>): boolean {
+  return (account.identity?.trim() ?? '') !== '' || !isGenericAccountLabel(account.label);
+}
+
+const PLAN_FAMILIES: readonly string[] = [
+  'google ai',
+  'github copilot',
+  'chatgpt',
+  'supergrok',
+  ...Object.values(ACCOUNT_VENDOR_NAMES).map((name) => name.toLowerCase()),
+];
+
+export function planBadgeLabel(plan: string | undefined): string {
+  const raw = plan?.trim() ?? '';
+  const lower = raw.toLowerCase();
+  const family = PLAN_FAMILIES.find((name) => lower.startsWith(`${name} `));
+  const tier = family === undefined ? raw : raw.slice(family.length).trim();
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
+const POSSESSIVE = /^\S+['\u2019]s\s+(?=\S)/u;
+
+export function hostShortName(
+  host: Pick<AccountHost, 'id' | 'name'>,
+  hosts: readonly Pick<AccountHost, 'id' | 'name'>[],
+): string {
+  const short = host.name.replace(POSSESSIVE, '');
+  if (short === host.name) return host.name;
+  const clash = hosts.some(
+    (other) => other.id !== host.id && other.name.replace(POSSESSIVE, '') === short,
+  );
+  return clash ? host.name : short;
+}
+
+export function hostOsWord(host: Pick<AccountHost, 'name' | 'capabilities'>): string | null {
+  const os = machineOsIdentity({ capabilities: host.capabilities });
+  if (os === null) return null;
+  const word = os.label === 'macOS' ? 'Mac' : os.label;
+  return host.name.toLowerCase().includes(word.toLowerCase()) ? null : word;
 }
 
 export interface AccountPlace {
@@ -137,6 +186,41 @@ export function accountIdentities(
     );
     return { key, lead: lead ?? (places[0] as AccountPlace), places };
   });
+}
+
+export function vendorHosts(hosts: readonly AccountHost[], vendor: AccountVendor): VendorRow[] {
+  const hasRunnerHost = hosts.some(
+    (host) => !isCoordinatorHost(host) && host.accounts[vendor] !== undefined,
+  );
+  return hosts.flatMap((host) => {
+    const slot = host.accounts[vendor];
+    if (slot === undefined) return [];
+    if (hasRunnerHost && isCoordinatorHost(host) && slot.accounts.length === 0) {
+      return [];
+    }
+    return [{ host, slot }];
+  });
+}
+
+export type VendorRow = { host: AccountHost; slot: MachineVendorAccounts };
+
+const usableOn = ({ slot }: VendorRow) => slot.accounts.some((account) => !needsSignIn(account));
+
+export const signedInRows = (rows: readonly VendorRow[]) =>
+  rows.filter((row) => row.host.online && usableOn(row));
+
+export function vendorSignInStatus(rows: readonly VendorRow[], t: TFunc): string {
+  const signedIn = signedInRows(rows);
+  const coordinator = signedIn.some(({ host }) => isCoordinatorHost(host));
+  const runners = signedIn.filter(({ host }) => !isCoordinatorHost(host)).length;
+  if (coordinator)
+    return runners === 0
+      ? t('已在 Coordinator 上登录')
+      : t('已在 Coordinator 和 {n} 台执行机上登录', { n: runners });
+  if (runners > 0) return t('已在 {n} 台执行机上登录', { n: runners });
+  return rows.some((row) => !row.host.online && usableOn(row))
+    ? t('已登录的执行机都离线')
+    : t('未登录');
 }
 
 export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntry | null {
@@ -316,49 +400,6 @@ export function windowLabel(input: AccountWindowLike, t: TFunc): string {
     return period !== null ? `${modelScopeName} · ${period}` : modelScopeName;
   }
   return period ?? win.name;
-}
-
-export type HarnessTierId = HarnessCredentialStorageMode;
-
-export interface HarnessTierEntry {
-  readonly id: OarManagedHarnessRuntime;
-  readonly name: string;
-  readonly tier: HarnessTierId;
-  readonly configuredVendor?: AccountVendor;
-}
-
-export const HARNESS_TIER_META: Readonly<
-  Record<
-    HarnessTierId,
-    {
-      readonly shortLabel: string;
-      readonly title: string;
-      readonly summary: string;
-    }
-  >
-> = {
-  directory_isolated: {
-    shortLabel: '目录隔离',
-    title: '目录隔离订阅池',
-    summary: '每个账号分配独立配置目录（共享会话历史，隔离凭据），同一台执行机可同时并发多个账号。',
-  },
-  vault_hotswap: {
-    shortLabel: '快照热切',
-    title: '保险库快照热切池',
-    summary:
-      '原生 CLI 写死单机全局槽位；Cairn 保存多份账号快照到加密保险库，限流时单机自动覆写热切，跨执行机可直接并发。',
-  },
-  api_key_pool: {
-    shortLabel: 'API Key 池',
-    title: 'API Key / 网关凭据池',
-    summary: '按进程注入对应 API Key 与 Base URL，天然并发无冲突，同时可作为订阅耗尽时的末端兜底。',
-  },
-};
-
-export function vendorTierOf(vendor: AccountVendor): HarnessTierId {
-  return isHarnessRuntime(vendor)
-    ? getOarHarnessDescriptor(vendor).credentialStorage
-    : 'api_key_pool';
 }
 
 export function providerMatchesVendor(

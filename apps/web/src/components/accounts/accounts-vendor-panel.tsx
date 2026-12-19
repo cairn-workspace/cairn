@@ -1,7 +1,6 @@
 import type {
   AccountSwitchRunningSessionsMode,
   AccountVendor,
-  MachineVendorAccounts,
   ProviderRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +36,7 @@ import {
 import { SettingsSelectTrigger } from '../settings-list.js';
 import { ToggleSwitch } from '../toggle-switch.js';
 import { AlertDialogShell } from '../ui/alert-dialog-shell.js';
+import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { DIALOG_BUTTON } from '../ui/dialog-shell.js';
 import {
@@ -51,22 +51,27 @@ import { Select, SelectContent, SelectItem, SelectValue } from '../ui/select.js'
 import { Separator } from '../ui/separator.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
+import { HostLabel } from './account-parts.js';
 import { accountStateWord, UsageBar, UsageWindows, useResetClock } from './account-usage.js';
 import {
   type AccountIdentity,
   type AccountPlace,
-  accountDetail,
   accountIdentities,
-  accountLabel,
+  accountIdentityNote,
+  accountKnown,
+  accountName,
   accountNeedsYou,
   activeAccountOf,
-  HARNESS_TIER_META,
   headlineWindow,
+  hostShortName,
   needsSignIn,
   pickBlocked,
+  planBadgeLabel,
   providerMatchesVendor,
   VENDOR_MARKS,
-  vendorTierOf,
+  type VendorRow,
+  vendorHosts,
+  vendorSignInStatus,
 } from './account-vendors.js';
 
 const NEEDS_YOU_INK = 'text-(--accent-text)';
@@ -77,39 +82,10 @@ const RUNNING_OPTIONS: { value: AccountSwitchRunningSessionsMode; label: string 
   { value: 'keep', label: '不重启' },
 ];
 
-export function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
-  const hasRunnerHost = hosts.some(
-    (host) => !isCoordinatorHost(host) && host.accounts[vendor] !== undefined,
-  );
-  return hosts.flatMap((host) => {
-    const slot = host.accounts[vendor];
-    if (slot === undefined) return [];
-    if (hasRunnerHost && isCoordinatorHost(host) && slot.accounts.length === 0) {
-      return [];
-    }
-    return [{ host, slot }];
-  });
-}
-
 const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
 
-function vendorSummary(rows: { host: AccountHost; slot: MachineVendorAccounts }[], t: TFunc) {
-  const runners = rows.filter(({ host }) => !isCoordinatorHost(host)).length;
-  const accounts = accountIdentities(rows).length;
-  if (
-    rows.length === 1 &&
-    rows[0] !== undefined &&
-    isCoordinatorHost(rows[0].host) &&
-    accounts === 0
-  ) {
-    return [t('未登录')];
-  }
-  return [
-    ...(rows.some(({ host }) => isCoordinatorHost(host)) ? ['Coordinator'] : []),
-    ...(runners === 0 ? [] : [t('{n} 台执行机', { n: runners })]),
-    accounts > 0 ? t('{n} 个账号', { n: accounts }) : t('未登录'),
-  ];
-}
+const canSwitch = (rows: readonly VendorRow[]) =>
+  rows.some(({ slot }) => slot.accounts.filter((account) => !needsSignIn(account)).length > 1);
 
 export function accountVendorItem(
   { vendor, key, name, Mark }: VendorListing,
@@ -118,6 +94,7 @@ export function accountVendorItem(
   clock: (ts: number) => string,
 ): ProviderItem {
   const rows = vendorHosts(hosts, vendor);
+  const shortName = (host: AccountHost) => hostShortName(host, hosts);
   let attention: string | null = null;
   let worst: number | null = null;
   for (const { host, slot } of rows) {
@@ -127,13 +104,13 @@ export function accountVendorItem(
     if (attention === null && active.state === 'limited')
       attention =
         active.limitedUntil === undefined
-          ? t('{host} 额度用完', { host: host.name })
+          ? t('{host} 额度用完', { host: shortName(host) })
           : t('{host} 额度用完 · {time} 恢复', {
-              host: host.name,
+              host: shortName(host),
               time: clock(active.limitedUntil),
             });
     if (attention === null && active.state !== 'limited' && accountNeedsYou(host, active))
-      attention = t('{host} 需要登录', { host: host.name });
+      attention = t('{host} 需要登录', { host: shortName(host) });
     const window = headlineWindow(active);
     if (window !== null && (worst === null || window.usedPercent > worst))
       worst = window.usedPercent;
@@ -144,7 +121,7 @@ export function accountVendorItem(
       ? runnerCount === 0 && runnerHosts(hosts).length === 0
         ? t('暂无执行机')
         : t('尚未在执行机上安装')
-      : vendorSummary(rows, t).join(' · '));
+      : vendorSignInStatus(rows, t));
   return {
     id: key,
     name,
@@ -210,26 +187,31 @@ function RenameField({
   );
 }
 
-const hostNames = (places: readonly AccountPlace[], t: TFunc) =>
-  [...new Set(places.map((place) => place.host.name))].join(t('、'));
+const hostNames = (places: readonly AccountPlace[], hosts: readonly AccountHost[], t: TFunc) =>
+  [...new Set(places.map((place) => hostShortName(place.host, hosts)))].join(t('、'));
 
 function onHosts(
   part: readonly AccountPlace[],
   whole: readonly AccountPlace[],
+  hosts: readonly AccountHost[],
   t: TFunc,
   bare: string,
   scoped: (hosts: string) => string,
 ): string {
-  return part.length === whole.length ? bare : scoped(hostNames(part, t));
+  return part.length === whole.length ? bare : scoped(hostNames(part, hosts, t));
 }
 
 function PlaceLine({
   place,
+  hosts,
   word,
+  needsYou = false,
   onRelogin,
 }: {
   place: AccountPlace;
+  hosts: readonly AccountHost[];
   word: string;
+  needsYou?: boolean;
   onRelogin?: () => void;
 }) {
   const { t } = useI18n();
@@ -237,11 +219,10 @@ function PlaceLine({
     <span
       data-testid="account-place-line"
       data-host-id={place.host.id}
-      className="flex min-w-0 items-center gap-1 text-caption text-content-secondary"
+      className="flex min-w-0 items-center gap-1.5 text-caption text-content-secondary"
     >
-      <span className="min-w-0 truncate" title={`${place.host.name} ${word}`}>
-        {place.host.name} {word}
-      </span>
+      <HostLabel host={place.host} hosts={hosts} />
+      <span className={cn('flex-none whitespace-nowrap', needsYou && NEEDS_YOU_INK)}>{word}</span>
       {onRelogin !== undefined && (
         <>
           <span aria-hidden>·</span>
@@ -263,7 +244,7 @@ function PlaceLine({
 interface RowProps {
   vendor: AccountVendor;
   identity: AccountIdentity;
-  vendorHostCount: number;
+  hosts: readonly AccountHost[];
   automatic: boolean;
   onRemove: (identity: AccountIdentity) => void;
   grip: ReactNode;
@@ -271,10 +252,13 @@ interface RowProps {
   onPromotePrimary?: () => void;
 }
 
+const pickableCount = (place: AccountPlace) =>
+  place.slot.accounts.filter((account) => !needsSignIn(account)).length;
+
 function AccountRow({
   vendor,
   identity,
-  vendorHostCount,
+  hosts,
   automatic,
   onRemove,
   grip,
@@ -289,13 +273,13 @@ function AccountRow({
   const now = Date.now();
   const { lead, places } = identity;
   const account = lead.account;
-  const lone = places.length === 1 && vendorHostCount <= 1;
   const online = places.filter((place) => place.host.online);
   const isActive = (place: AccountPlace) => place.slot.activeAccountId === place.account.id;
   const active = places.some(isActive);
   const blocked = places.every((place) => pickBlocked(place.host, place.account));
-  const label = accountLabel(account);
-  const word = accountStateWord(account, t, (ts) => clock(ts, now), now);
+  const known = accountKnown(account);
+  const title = accountName(account, t);
+  const plan = planBadgeLabel(account.plan);
   const relogin = (place: AccountPlace) => () =>
     openAccountDialog({
       kind: 'login',
@@ -304,7 +288,8 @@ function AccountRow({
       reloginAccountId: place.account.id,
     });
   const live = online.filter((place) => place.account.state === 'signed-in');
-  const current = live.filter(isActive);
+  const choosing = live.filter((place) => pickableCount(place) > 1);
+  const current = choosing.filter(isActive);
   const tags: ReactNode[] = [];
   if (current.length > 0) {
     tags.push(
@@ -313,29 +298,26 @@ function AccountRow({
         data-testid="account-tag"
         className="flex-none text-caption font-medium whitespace-nowrap text-running-text"
       >
-        {onHosts(current, live, t, t('当前使用'), (hosts) => t('{hosts} 当前使用', { hosts }))}
+        {onHosts(current, choosing, hosts, t, t('当前使用'), (names) =>
+          t('{hosts} 当前使用', { hosts: names }),
+        )}
       </span>,
     );
   }
   const limited = places.find((place) => place.account.state === 'limited');
-  const stateWord = lone
-    ? needsSignIn(account) || account.state === 'limited'
-      ? word
-      : null
-    : limited === undefined
-      ? null
-      : accountStateWord(limited.account, t, (ts) => clock(ts, now), now);
-  if (stateWord !== null)
+  if (limited !== undefined)
     tags.push(
       <Tag key="state" needsYou>
-        {stateWord}
+        {accountStateWord(limited.account, t, (ts) => clock(ts, now), now)}
       </Tag>,
     );
   const paused = places.filter((place) => place.account.paused);
   if (automatic && paused.length > 0)
     tags.push(
       <Tag key="paused">
-        {onHosts(paused, places, t, t('已暂停'), (hosts) => t('{hosts} 已暂停', { hosts }))}
+        {onHosts(paused, places, hosts, t, t('已暂停'), (names) =>
+          t('{hosts} 已暂停', { hosts: names }),
+        )}
       </Tag>,
     );
   const cooling = places.filter(
@@ -348,50 +330,44 @@ function AccountRow({
   if (automatic && cooling.length > 0)
     tags.push(
       <Tag key="cooldown">
-        {onHosts(cooling, places, t, t('冷却至 {time}', { time: clock(coolUntil, now) }), (hosts) =>
-          t('{hosts} 冷却至 {time}', { hosts, time: clock(coolUntil, now) }),
+        {onHosts(
+          cooling,
+          places,
+          hosts,
+          t,
+          t('冷却至 {time}', { time: clock(coolUntil, now) }),
+          (names) => t('{hosts} 冷却至 {time}', { hosts: names, time: clock(coolUntil, now) }),
         )}
       </Tag>,
     );
-  const detail = accountDetail(account);
+  const note = accountIdentityNote(account);
   const working = online.filter((place) => !needsSignIn(place.account));
-  const hostMeta =
-    working.length > 0 && working.length < vendorHostCount ? hostNames(working, t) : '';
-  const metaText = [detail, hostMeta].filter((part) => part !== '').join(' · ');
   const lines = places.flatMap((place) => {
+    const key = `${place.host.id}:${place.account.id}`;
     if (!place.host.online && !isCoordinatorHost(place.host)) {
       const seen = relativeTime(place.host.lastSeenAt, now, t);
       return [
         <PlaceLine
-          key={`${place.host.id}:${place.account.id}`}
+          key={key}
           place={place}
+          hosts={hosts}
           word={seen === '' ? t('离线') : t('离线 · {seen}', { seen })}
         />,
       ];
     }
-    if (lone || !needsSignIn(place.account)) return [];
+    if (!needsSignIn(place.account)) return [];
     return [
       <PlaceLine
-        key={`${place.host.id}:${place.account.id}`}
+        key={key}
         place={place}
+        hosts={hosts}
+        needsYou
         word={accountStateWord(place.account, t, (ts) => clock(ts, now), now) ?? ''}
         onRelogin={relogin(place)}
       />,
     ];
   });
-  const usage = needsSignIn(account) ? (
-    lone && lead.host.online ? (
-      <Button
-        variant="link"
-        size="sm"
-        data-testid="account-relogin"
-        className="h-auto p-0 text-caption text-content-secondary underline underline-offset-3 hover:text-foreground"
-        onClick={relogin(lead)}
-      >
-        {t('重新登录')}
-      </Button>
-    ) : null
-  ) : account.state === 'unknown' ? (
+  const usage = needsSignIn(account) ? null : account.state === 'unknown' ? (
     <span className="text-caption text-content-secondary">{t('未检查')}</span>
   ) : (
     <UsageWindows vendor={vendor} account={account} />
@@ -426,7 +402,7 @@ function AccountRow({
       )}
     >
       {grip}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 pl-0.5">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             {renaming ? (
@@ -441,8 +417,9 @@ function AccountRow({
                 ref={bind.activatorRef}
                 {...bind.activatorProps}
                 data-testid="account-pick"
+                data-known={known ? undefined : 'false'}
                 aria-disabled={blocked ? true : undefined}
-                aria-label={t('设为当前：{name}', { name: label })}
+                aria-label={t('设为当前：{name}', { name: title })}
                 onClick={() => {
                   for (const place of places)
                     if (!pickBlocked(place.host, place.account))
@@ -450,21 +427,30 @@ function AccountRow({
                 }}
                 className={cn(
                   'min-w-0 truncate text-left text-ui font-medium outline-none after:absolute after:inset-0 after:rounded-(--radius-control)',
-                  blocked
-                    ? 'cursor-default text-content-secondary'
-                    : 'cursor-pointer text-foreground',
+                  blocked ? 'cursor-default' : 'cursor-pointer',
+                  blocked || !known ? 'text-content-secondary' : 'text-foreground',
                 )}
-                title={label}
+                title={title}
               >
-                {label}
+                {title}
               </button>
+            )}
+            {plan !== '' && (
+              <Badge
+                variant="outline"
+                data-testid="account-plan"
+                className="flex-none font-normal text-content-secondary"
+              >
+                {plan}
+              </Badge>
             )}
             {tags}
           </span>
           <span className="relative flex flex-none items-center">
             <AccountRowMenu
               places={places}
-              label={label}
+              hosts={hosts}
+              label={title}
               automatic={automatic}
               paused={paused.length > 0}
               onPromotePrimary={onPromotePrimary}
@@ -477,26 +463,25 @@ function AccountRow({
             />
           </span>
         </div>
-        {(metaText !== '' || usage !== null) && (
+        {(working.length > 0 || note !== '' || usage !== null) && (
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            {metaText !== '' && (
-              <span
-                className="flex min-w-0 items-center gap-1 text-caption text-content-secondary"
-                title={metaText}
-              >
-                {detail !== '' && (
-                  <span data-testid="account-detail" className="min-w-0 truncate">
-                    {detail}
-                  </span>
-                )}
-                {detail !== '' && hostMeta !== '' && <span aria-hidden>·</span>}
-                {hostMeta !== '' && (
-                  <span data-testid="account-host-meta" className="min-w-0 truncate">
-                    {hostMeta}
-                  </span>
-                )}
-              </span>
-            )}
+            <span
+              data-testid="account-hosts"
+              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+            >
+              {note !== '' && (
+                <span
+                  data-testid="account-identity-note"
+                  className="min-w-0 truncate text-caption text-content-secondary"
+                  title={note}
+                >
+                  {note}
+                </span>
+              )}
+              {working.map((place) => (
+                <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
+              ))}
+            </span>
             {usage !== null && (
               <span className="relative ml-auto flex max-w-full flex-none items-center">
                 {usage}
@@ -504,7 +489,7 @@ function AccountRow({
             )}
           </div>
         )}
-        {lines.length > 0 && <div className="flex min-w-0 flex-col gap-0.5">{lines}</div>}
+        {lines.length > 0 && <div className="flex min-w-0 flex-col gap-1">{lines}</div>}
       </div>
     </div>
   );
@@ -585,6 +570,7 @@ function ApiKeyPriorityRow({
 
 function AccountRowMenu({
   places,
+  hosts,
   label,
   automatic,
   paused,
@@ -595,6 +581,7 @@ function AccountRowMenu({
   onRemove,
 }: {
   places: readonly AccountPlace[];
+  hosts: readonly AccountHost[];
   label: string;
   automatic: boolean;
   paused: boolean;
@@ -624,7 +611,7 @@ function AccountRowMenu({
       <DropdownMenuContent align="end" className="w-52" data-testid="account-more-menu">
         {off && (
           <p className="m-0 px-2.5 pt-2 pb-1 text-caption text-content-secondary">
-            {t('{host} 离线，暂时不能修改', { host: hostNames(places, t) })}
+            {t('{host} 离线，暂时不能修改', { host: hostNames(places, hosts, t) })}
           </p>
         )}
         {onPromotePrimary !== undefined && (
@@ -663,37 +650,42 @@ function AccountRowMenu({
   );
 }
 
-function removalConsequence(identity: AccountIdentity, vendor: string, t: TFunc): string {
+function removalConsequence(
+  identity: AccountIdentity,
+  vendor: string,
+  hosts: readonly AccountHost[],
+  t: TFunc,
+): string {
   const online = identity.places.filter((place) => place.host.online);
   const offline = identity.places.filter((place) => !place.host.online);
   const hostsByNext = new Map<string | null, AccountPlace[]>();
   for (const place of online) {
     if (place.slot.activeAccountId !== place.account.id) continue;
     const next = place.slot.accounts.find((row) => row.id !== place.account.id);
-    const key = next === undefined ? null : accountLabel(next);
+    const key = next === undefined ? null : accountName(next, t);
     hostsByNext.set(key, [...(hostsByNext.get(key) ?? []), place]);
   }
   return [
     online.length === 0
       ? ''
       : t('{host} 上的 {vendor} 账号会退出登录，登录目录一并删除。', {
-          host: hostNames(online, t),
+          host: hostNames(online, hosts, t),
           vendor,
         }),
     ...[...hostsByNext].map(([next, places]) =>
       next === null
         ? t('它是当前账号，移除后 {host} 将没有可用的 {vendor} 账号。', {
-            host: hostNames(places, t),
+            host: hostNames(places, hosts, t),
             vendor,
           })
         : t('它是当前账号，移除后 {host} 自动改用 {next}。', {
-            host: hostNames(places, t),
+            host: hostNames(places, hosts, t),
             next,
           }),
     ),
     offline.length === 0
       ? ''
-      : t('{host} 离线，这次不会移除那里的登录。', { host: hostNames(offline, t) }),
+      : t('{host} 离线，这次不会移除那里的登录。', { host: hostNames(offline, hosts, t) }),
   ].join('');
 }
 
@@ -714,13 +706,11 @@ export function AccountVendorDetail({
   accountHosts,
   providers = [],
   onOpenProvider,
-  onAddProvider,
 }: {
   vendor: AccountVendor;
   accountHosts: Pick<AccountHosts, 'hosts' | 'runnerCount'>;
   providers?: readonly ProviderRecord[];
   onOpenProvider?: (providerId: string) => void;
-  onAddProvider?: () => void;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -741,7 +731,6 @@ export function AccountVendorDetail({
 
   const runningOption = RUNNING_OPTIONS.find((option) => option.value === settings.runningSessions);
   const { name, Mark } = VENDOR_MARKS[vendor];
-  const tierMeta = HARNESS_TIER_META[vendorTierOf(vendor)];
   const rows = vendorHosts(accountHosts.hosts, vendor);
   const matchedProviders = useMemo(
     () =>
@@ -809,7 +798,7 @@ export function AccountVendorDetail({
     const rest = priorityEntries.filter((item) => item.key !== entry.key).map((item) => item.key);
     reorderGlobal([entry.key, ...rest]);
     if (entry.kind === 'account') {
-      const nextName = accountLabel(entry.identity.lead.account);
+      const nextName = accountName(entry.identity.lead.account, t);
       const targets = entry.identity.places.filter(
         (place) => !pickBlocked(place.host, place.account),
       );
@@ -832,10 +821,19 @@ export function AccountVendorDetail({
       <ProviderEditorHead
         Mark={Mark}
         name={name}
-        kind={
-          rows.length === 0
-            ? [t('订阅'), t(tierMeta.shortLabel)]
-            : [t('订阅'), ...vendorSummary(rows, t), t(tierMeta.shortLabel)]
+        kind={rows.length === 0 ? [] : [vendorSignInStatus(rows, t)]}
+        aside={
+          rows.length > 0 && (
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="account-add"
+              onClick={() => openAccountDialog({ kind: 'login', vendor })}
+            >
+              <Plus aria-hidden data-icon="inline-start" />
+              {t('添加账号')}
+            </Button>
+          )
         }
       />
     </div>
@@ -898,43 +896,6 @@ export function AccountVendorDetail({
             </SelectContent>
           </Select>
         </div>
-      </div>
-      <div
-        data-testid="account-vendor-actions"
-        className="flex min-w-0 items-center justify-between gap-2 max-sm:flex-wrap"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          {rows.length > 0 && (
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="account-add"
-              onClick={() => openAccountDialog({ kind: 'login', vendor })}
-            >
-              <Plus aria-hidden data-icon="inline-start" />
-              {t('添加账号')}
-            </Button>
-          )}
-          {onAddProvider !== undefined && (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="account-add-apikey"
-              onClick={onAddProvider}
-            >
-              <Plus aria-hidden data-icon="inline-start" />
-              {t('添加 API Key 兜底')}
-            </Button>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="account-manage-runners"
-          onClick={() => navigate(settingsHref('machines'))}
-        >
-          {t('管理执行机')}
-        </Button>
       </div>
     </div>
   );
@@ -1001,12 +962,15 @@ export function AccountVendorDetail({
                     testId: 'account-add-runner',
                   },
                 }
-              : {})}
+              : {
+                  action: {
+                    label: t('管理执行机'),
+                    onClick: () => navigate(settingsHref('machines')),
+                    testId: 'account-manage-runners',
+                  },
+                })}
           />
         </div>
-        <Separator />
-        {footer}
-        {autoSwitchConfirmDialog}
       </div>
     );
   }
@@ -1032,7 +996,7 @@ export function AccountVendorDetail({
               data-host-id={rows.length === 1 ? rows[0]?.host.id : undefined}
               className="flex min-h-12 items-center justify-between gap-3 rounded-(--radius-control) px-2.5 py-2 text-ui text-content-secondary"
             >
-              <span>{t('未登录')}</span>
+              <span>{t('还没有登录的账号')}</span>
             </div>
           ) : (
             <SortableList
@@ -1040,7 +1004,7 @@ export function AccountVendorDetail({
               getId={(entry) => entry.key}
               getName={(entry) =>
                 entry.kind === 'account'
-                  ? accountLabel(entry.identity.lead.account)
+                  ? accountName(entry.identity.lead.account, t)
                   : entry.provider.label
               }
               onReorder={reorderGlobal}
@@ -1065,7 +1029,7 @@ export function AccountVendorDetail({
                   <AccountRow
                     vendor={vendor}
                     identity={entry.identity}
-                    vendorHostCount={rows.length}
+                    hosts={accountHosts.hosts}
                     automatic={settings.automatic === true}
                     onPromotePrimary={() => promoteKeyToPrimary(entry)}
                     onRemove={setRemoving}
@@ -1078,14 +1042,18 @@ export function AccountVendorDetail({
           )}
         </div>
       </div>
-      <Separator />
-      {footer}
+      {canSwitch(rows) && (
+        <>
+          <Separator />
+          {footer}
+        </>
+      )}
       {autoSwitchConfirmDialog}
       <DeleteConfirm
         title={t('移除账号？')}
         ariaLabel={t('移除账号')}
-        name={target?.lead.account.label ?? ''}
-        consequence={target === null ? '' : removalConsequence(target, name, t)}
+        name={target === null ? '' : accountName(target.lead.account, t)}
+        consequence={target === null ? '' : removalConsequence(target, name, accountHosts.hosts, t)}
         confirmLabel={t('移除')}
         open={target !== null}
         onClose={() => setRemoving(null)}
@@ -1096,7 +1064,7 @@ export function AccountVendorDetail({
           Promise.all(
             online.map((place) => calls.remove(place.host.id, vendor, place.account.id)),
           ).then(
-            () => toastSuccess(t('已移除 {name}', { name: target.lead.account.label })),
+            () => toastSuccess(t('已移除 {name}', { name: accountName(target.lead.account, t) })),
             (error: unknown) => toastError(t('未能移除账号，请重试。'), error),
           );
         }}

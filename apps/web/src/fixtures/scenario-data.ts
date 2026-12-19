@@ -135,6 +135,7 @@ import { readmeEn, readmeZh } from './readme.js';
 import type { FixtureSet } from './records.js';
 import { RESOURCES } from './resources.js';
 import { sidebarArchived } from './sidebar-archived.js';
+import { subscriptionsOverview } from './subscriptions.js';
 
 const ROUTING_SETTINGS: TeamRoutingSettings = {
   rules: [
@@ -398,6 +399,7 @@ const scenarios = {
   'providers-fleet': providersFleet,
   'providers-empty': providersEmpty,
   'multi-account': accountsMultiHarnessDemo,
+  subscriptions: subscriptionsOverview,
   'model-routing': accountsDefault,
   'model-routing-empty': accountsEmpty,
   'model-routing-no-runner': accountsNoRunner,

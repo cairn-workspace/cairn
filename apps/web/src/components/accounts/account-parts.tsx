@@ -6,12 +6,14 @@ import type {
   MachineWithProviders,
   ProviderRuntime,
 } from '../../api/claude-accounts.js';
+import type { AccountHost } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import { CODE_PILL_CLS } from '../code-pill.js';
-import { MachineName } from '../machine-label.js';
+import { MachineIcon, MachineName } from '../machine-label.js';
 import { engineMarkFor } from '../model-identity.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../settings-list.js';
 import { StatusChip, type StatusTone } from '../ui/status-chip.js';
+import { hostOsWord, hostShortName } from './account-vendors.js';
 
 const DAY = 86_400_000;
 
@@ -112,5 +114,41 @@ export function MachineProvidersCard({
         )}
       </SettingsCard>
     </section>
+  );
+}
+
+export function HostLabel({
+  host,
+  hosts,
+  className,
+}: {
+  host: AccountHost;
+  hosts: readonly AccountHost[];
+  className?: string;
+}) {
+  const name = hostShortName(host, hosts);
+  const os = hostOsWord(host);
+  return (
+    <span
+      data-testid="account-host"
+      data-host-id={host.id}
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1 text-caption text-content-secondary',
+        className,
+      )}
+      title={os === null ? name : `${name} · ${os}`}
+    >
+      <MachineIcon
+        machine={{
+          id: host.id,
+          online: host.online,
+          ...(host.capabilities === undefined ? {} : { capabilities: host.capabilities }),
+        }}
+        showPresence={!host.online}
+        className="size-4"
+      />
+      <span className="min-w-0 truncate">{name}</span>
+      {os !== null && <span className="flex-none text-(--text-faint)">· {os}</span>}
+    </span>
   );
 }

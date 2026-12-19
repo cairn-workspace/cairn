@@ -1,10 +1,13 @@
+import type { AccountVendor } from '@cairn/shared';
 import { type ReactNode, useState } from 'react';
 import { useApiMutations, useCapabilities } from '../api/hooks.js';
+import { useAccountHosts } from '../api/runner-accounts.js';
 import { openAccountDialog } from '../components/accounts/account-actions.js';
 import {
-  DetectedSubscriptionsGroup,
-  useDetectedSubscriptions,
-} from '../components/providers/detected-subscriptions.js';
+  signedInRows,
+  vendorHosts,
+  vendorSignInStatus,
+} from '../components/accounts/account-vendors.js';
 import type { FoundProviderImport } from '../components/providers/found-providers.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -39,7 +42,11 @@ export function AddProviderFlow({
 }) {
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
-  const detected = useDetectedSubscriptions();
+  const accountHosts = useAccountHosts();
+  const accountStatus = (vendor: AccountVendor) => {
+    const rows = vendorHosts(accountHosts.hosts, vendor);
+    return signedInRows(rows).length === 0 ? '' : vendorSignInStatus(rows, t);
+  };
   const mutations = useApiMutations(teamId);
   const capabilities = useCapabilities(live);
   const pickerOpen = inline || view === 'picker' || view === 'codex-sign-in';
@@ -74,15 +81,7 @@ export function AddProviderFlow({
       testId={testId}
       lead={lead}
       found={found}
-      detectedGroup={
-        <DetectedSubscriptionsGroup
-          rows={detected}
-          onUsed={() => {
-            onViewChange('closed');
-            onConnectError(null);
-          }}
-        />
-      }
+      accountStatus={accountStatus}
       onClose={() => {
         onViewChange('closed');
         onConnectError(null);
@@ -90,14 +89,10 @@ export function AddProviderFlow({
       }}
       onXaiSignIn={live ? () => setPicked('xai') : undefined}
       onCodexSignIn={live ? () => setPicked('codex') : undefined}
-      onPickAccount={
-        live
-          ? (vendor) => {
-              onViewChange('closed');
-              openAccountDialog({ kind: 'login', vendor });
-            }
-          : undefined
-      }
+      onPickAccount={(vendor) => {
+        onViewChange('closed');
+        openAccountDialog({ kind: 'login', vendor });
+      }}
       signIn={signIn}
       pending={mutations.createProvider.isPending}
       probeModels={live ? (body) => mutations.probeProviderModels.mutateAsync(body) : undefined}

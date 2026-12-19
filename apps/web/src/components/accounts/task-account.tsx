@@ -40,7 +40,7 @@ import { toastError } from '../ui/toaster.js';
 import { openAccountDialog } from './account-actions.js';
 import { HostAccountsMenu } from './account-switch-menu.js';
 import { useResetClock } from './account-usage.js';
-import { accountLabel, VENDOR_MARKS } from './account-vendors.js';
+import { accountName, VENDOR_MARKS } from './account-vendors.js';
 
 /** Which host and account a task's session runs on. */
 export interface TaskAccount {
@@ -143,22 +143,22 @@ export function limitResetsAt(items: readonly OarStreamDisplayItem[]): number | 
   return resetsAt;
 }
 
-function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string) {
+function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string, t: TFunc) {
   const account = host?.accounts[vendor]?.accounts.find((row) => row.id === id);
-  return account === undefined ? id : accountLabel(account);
+  return account === undefined ? id : accountName(account, t);
 }
 
 /** The conversation's marker rows for each finished account switch, at the time the switch happened. */
 export function accountSwitchNotes(
   items: readonly OarStreamDisplayItem[],
   host: AccountHost | null,
-  _t: TFunc,
+  t: TFunc,
 ): { at: number; row: ChiefStreamItem }[] {
   return items.flatMap((item) => {
     const record = accountSwitchOf(item);
     if (record?.state !== 'switched' || record.toAccountId === undefined) return [];
-    const to = labelIn(host, record.vendor, record.toAccountId);
-    const from = labelIn(host, record.vendor, record.fromAccountId);
+    const to = labelIn(host, record.vendor, record.toAccountId, t);
+    const from = labelIn(host, record.vendor, record.fromAccountId, t);
     return [
       {
         at: item.at,
@@ -386,7 +386,7 @@ export function AccountLimitNotice({
   if (vendor === null || host === null) return null;
   const vendorName = VENDOR_MARKS[vendor].name;
   // A session started before its runner reported accounts names no account: the notice names the vendor.
-  const from = accountId === null ? vendorName : labelIn(host, vendor, accountId);
+  const from = accountId === null ? vendorName : labelIn(host, vendor, accountId, t);
   if (switching)
     return (
       <NoticeLine

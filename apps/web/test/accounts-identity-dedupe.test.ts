@@ -115,6 +115,10 @@ const all = (html: string | undefined, testId: string) =>
   );
 const count = (html: string | undefined, testId: string) =>
   (html ?? '').split(`data-testid="${testId}"`).length - 1;
+const hostIds = (html: string | undefined) =>
+  [...(html ?? '').matchAll(/data-testid="account-host" data-host-id="([^"]+)"/g)].map(
+    (match) => match[1],
+  );
 
 describe('a subscription account signed in on several runners', () => {
   test('two runners with the same Codex identity render one row with its quota once', () => {
@@ -123,12 +127,13 @@ describe('a subscription account signed in on several runners', () => {
     const row = rows(root)[0];
     expect(all(row, 'account-pick')).toEqual(['xmon345@gmail.com']);
     expect(count(row, 'account-usage-window')).toBe(2);
-    expect(all(row, 'account-tag')).toEqual(['当前使用']);
-    expect(text(row)).not.toContain('tw-dev');
-    expect(text(row)).not.toContain('MacBook');
+    expect(all(row, 'account-tag')).toEqual([]);
+    expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);
+    expect(text(row)).toContain('MacBook Air');
+    expect(text(row)).not.toContain("xmon's");
     expect(
       accountVendorItem(vendorListing('codex'), { hosts: ownerHosts(), runnerCount: 2 }, zhT, () => '').secondary,
-    ).toBe('2 台执行机 · 1 个账号');
+    ).toBe('已在 2 台执行机上登录');
   });
 
   test('a runner that needs sign-in shows as a quiet line under the one row', () => {
@@ -138,14 +143,14 @@ describe('a subscription account signed in on several runners', () => {
     const lines = (row ?? '').split('data-testid="account-place-line"').slice(1);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^ data-host-id="m-mba"/);
-    expect(text(lines[0])).toBe("xmon's MacBook Air 需要登录 · 重新登录");
+    expect(text(lines[0])).toBe('MacBook Air 需要登录 · 重新登录');
     expect(count(lines[0], 'account-relogin')).toBe(1);
-    expect(all(row, 'account-tag')).toEqual(['当前使用']);
-    expect(all(row, 'account-host-meta')).toEqual(['tw-dev']);
+    expect(all(row, 'account-tag')).toEqual([]);
+    expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);
     expect(count(row, 'account-usage-window')).toBe(1);
   });
 
-  test('当前使用 names the runners when the account is current on only some of them', () => {
+  test('当前使用 marks the account picked on the runner that has more than one to choose from', () => {
     const hosts = ownerHosts();
     const mba = hosts[1]?.accounts.codex;
     if (mba !== undefined) {
@@ -161,9 +166,9 @@ describe('a subscription account signed in on several runners', () => {
     const root = render('codex', hosts);
     expect(rows(root)).toHaveLength(2);
     const shared = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
-    expect(all(shared, 'account-tag')).toEqual(['tw-dev 当前使用']);
+    expect(all(shared, 'account-tag')).toEqual([]);
     const other = rows(root).find((row) => text(row).includes('other@example.com'));
     expect(all(other, 'account-tag')).toEqual(['当前使用']);
-    expect(all(other, 'account-host-meta')).toEqual(["xmon's MacBook Air"]);
+    expect(hostIds(other)).toEqual(['m-mba']);
   });
 });

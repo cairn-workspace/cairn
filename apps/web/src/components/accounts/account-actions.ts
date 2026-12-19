@@ -9,7 +9,7 @@ import {
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import { toastError, toastSuccess } from '../ui/toaster.js';
-import { accountLabel, VENDOR_MARKS } from './account-vendors.js';
+import { accountName, VENDOR_MARKS } from './account-vendors.js';
 
 /** The account dialogs any page can open: adding or signing in an account, and the running-task prompt after a switch. */
 export type AccountDialog =
@@ -64,7 +64,7 @@ export function useSwitchAccount() {
     if (slot === undefined || slot.activeAccountId === accountId) return;
     const labelOf = (id: string) => {
       const account = slot.accounts.find((row) => row.id === id);
-      return account === undefined ? id : accountLabel(account);
+      return account === undefined ? id : accountName(account, t);
     };
     const prev = slot.activeAccountId === null ? '' : labelOf(slot.activeAccountId);
     const next = labelOf(accountId);

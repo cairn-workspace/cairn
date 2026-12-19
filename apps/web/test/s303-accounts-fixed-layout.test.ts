@@ -7,11 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
-import {
-  listedVendors,
-  providerMatchesVendor,
-  vendorTierOf,
-} from '../src/components/accounts/account-vendors.js';
+import { listedVendors, providerMatchesVendor } from '../src/components/accounts/account-vendors.js';
 import { AccountVendorDetail } from '../src/components/accounts/accounts-vendor-panel.js';
 import {
   clampProviderPaneWidth,
@@ -97,11 +93,6 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(getOarHarnessDescriptor('cursor').credentialStorage).toBe('vault_hotswap');
     expect(getOarHarnessDescriptor('vibe').credentialStorage).toBe('directory_isolated');
     expect(getOarHarnessDescriptor('bub').credentialStorage).toBe('api_key_pool');
-    expect(vendorTierOf('antigravity')).toBe('directory_isolated');
-    expect(vendorTierOf('claude')).toBe('directory_isolated');
-    expect(vendorTierOf('codebuddy')).toBe('directory_isolated');
-    expect(vendorTierOf('xai')).toBe('api_key_pool');
-    expect(vendorTierOf('copilot')).toBe('api_key_pool');
     expect(listedVendors(sampleHosts())).toContain('codebuddy');
     expect(providerMatchesVendor('gemini', 'Google AI Studio', 'antigravity')).toBe(true);
     expect(providerMatchesVendor('anthropic-ultra', 'Anthropic API Key', 'claude')).toBe(true);
@@ -146,7 +137,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                   {
                     id: 'account:antigravity',
                     name: 'Antigravity',
-                    secondary: '1 台执行机 · 1 个账号',
+                    secondary: '已在 1 台执行机上登录',
                     Mark: () => createElement('svg'),
                     statusLabel: '',
                     statusGlyph: 'ok',
@@ -176,7 +167,7 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
     expect(html).not.toContain('shadow-(--e1)');
   });
 
-  it('renders AccountVendorDetail with internal scroll, unified priority rows, and compact 2-row fixed footer', () => {
+  it('renders AccountVendorDetail with internal scroll and unified priority rows', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
@@ -193,7 +184,6 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
                 accountHosts: { hosts: sampleHosts(), runnerCount: 1 },
                 providers: [sampleProvider()],
                 onOpenProvider: () => undefined,
-                onAddProvider: () => undefined,
               }),
             ),
           }),
@@ -203,19 +193,13 @@ describe('s303 unified 24-harness accounts fixed layout', () => {
 
     expect(html).toContain('data-testid="account-vendor-scroll"');
     expect(html).toContain('data-testid="account-row"');
-    expect(html).toContain('data-testid="account-detail"');
-    expect(html).not.toContain('data-testid="account-host-meta"');
+    expect(html).toContain('data-testid="account-plan"');
     expect(html).toContain('Gemini · 5 小时');
     expect(html).toContain('Claude / GPT · 每周');
     expect(html).toContain('data-testid="account-apikey-row"');
     expect(html).toContain('data-testid="account-drag-grip"');
-    expect(html).toContain('data-testid="account-vendor-footer"');
-    expect(html).toContain('data-testid="account-switch-settings"');
-    expect(html).toContain('data-testid="account-switch-running-select"');
-    expect(html).toContain('data-testid="account-vendor-actions"');
+    expect(html).not.toContain('data-testid="account-vendor-footer"');
     expect(html).toContain('data-slot="separator"');
-    expect(html).toContain('目录隔离');
-    expect(html).toContain('text-running-text');
     expect(html).not.toContain('text-emerald-600');
     expect(html).not.toContain('border-border-subtle');
   });

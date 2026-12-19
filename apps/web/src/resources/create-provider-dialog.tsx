@@ -228,7 +228,7 @@ interface CreateProviderDialogProps {
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
-  detectedGroup?: ReactNode;
+  accountStatus?: (vendor: AccountVendor) => string;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -258,7 +258,7 @@ export function CreateProviderDialog({
   testId,
   lead,
   found,
-  detectedGroup,
+  accountStatus,
   onClose,
   pending,
   onCreate,
@@ -537,7 +537,6 @@ export function CreateProviderDialog({
         </SearchField>
         {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
         <div className="flex flex-col">
-          {detectedGroup}
           {foundRows.length > 0 && found !== undefined && (
             <fieldset data-testid="local-provider-found" className={PICKER_GROUP_CLS}>
               <legend className={PICKER_GROUP_HEAD_CLS}>{t('在这台 Mac 上找到')}</legend>
@@ -580,20 +579,31 @@ export function CreateProviderDialog({
             return (
               <fieldset key={section} className={PICKER_GROUP_CLS}>
                 <GroupLegend group={section} inline={inline} />
-                {tiles.map(({ vendor, tileLabel, Mark }) => (
-                  <Button
-                    key={vendor}
-                    variant="ghost"
-                    data-preset-id={`${vendor}-subscription`}
-                    className={PICKER_ROW_CLS}
-                    onClick={() => onPickAccount?.(vendor)}
-                  >
-                    <span aria-hidden className={PICKER_TILE_CLS}>
-                      <Mark width={16} height={16} />
-                    </span>
-                    <span className="min-w-0 truncate">{tileLabel}</span>
-                  </Button>
-                ))}
+                {tiles.map(({ vendor, tileLabel, Mark }) => {
+                  const status = accountStatus?.(vendor) ?? '';
+                  return (
+                    <Button
+                      key={vendor}
+                      variant="ghost"
+                      data-preset-id={`${vendor}-subscription`}
+                      className={PICKER_ROW_CLS}
+                      onClick={() => onPickAccount?.(vendor)}
+                    >
+                      <span aria-hidden className={PICKER_TILE_CLS}>
+                        <Mark width={16} height={16} />
+                      </span>
+                      <span className="min-w-0 truncate">{tileLabel}</span>
+                      {status !== '' && (
+                        <span
+                          data-testid="subscription-tile-status"
+                          className="ml-auto min-w-0 truncate text-caption text-content-secondary"
+                        >
+                          {status}
+                        </span>
+                      )}
+                    </Button>
+                  );
+                })}
                 {sectionRows.map((row) => renderPresetRow(row))}
               </fieldset>
             );

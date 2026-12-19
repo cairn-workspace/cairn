@@ -7,13 +7,13 @@ import { type AccountHost, COORDINATOR_HOST_ID } from '../src/api/runner-account
 import {
   accountDetail,
   headlineWindow,
+  vendorHosts,
   visibleUsageWindows,
   windowLabel,
 } from '../src/components/accounts/account-vendors.js';
 import {
   AccountVendorDetail,
   accountVendorItem,
-  vendorHosts,
 } from '../src/components/accounts/accounts-vendor-panel.js';
 import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -148,7 +148,7 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
     const codexRows = vendorHosts(hosts, 'codex');
     expect(codexRows.map((r) => r.host.id)).toEqual(['m1']);
     const codexItem = accountVendorItem(vendorListing('codex'), { hosts, runnerCount: 1 }, zhT, () => '1h');
-    expect(codexItem.secondary).toBe('1 台执行机 · 1 个账号');
+    expect(codexItem.secondary).toBe('已在 1 台执行机上登录');
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const xaiHtml = renderToStaticMarkup(

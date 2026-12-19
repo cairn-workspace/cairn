@@ -18,7 +18,7 @@ import { openAccountDialog, useSwitchAccount } from './account-actions.js';
 import { accountStateWord, leftPercent, UsageWindows, useResetClock } from './account-usage.js';
 import {
   accountDetail,
-  accountLabel,
+  accountName,
   activeAccountOf,
   headlineWindow,
   hostNeedsYou,
@@ -71,7 +71,7 @@ export function hostSummary(host: AccountHost, t: TFunc, now: number): string {
                   poolLeft: leftPercent(strained.usedPercent),
                 }),
       });
-    } else facts.push({ rank: 5, text: `${name} ${accountLabel(active)}` });
+    } else facts.push({ rank: 5, text: `${name} ${accountName(active, t)}` });
   }
   return facts
     .sort((a, b) => a.rank - b.rank)
@@ -114,7 +114,7 @@ function SwitchItem({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         {(() => {
-          const primary = accountLabel(account);
+          const primary = accountName(account, t);
           const subtitle = accountDetail(account);
           return (
             <>

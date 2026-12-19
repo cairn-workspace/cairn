@@ -223,6 +223,7 @@ function fixtureBaseHosts(fixture: FixtureSet): {
         kind: m.kind ?? 'remote',
         online: m.online ?? true,
         lastSeenAt: m.lastSeenAt ?? null,
+        capabilities: m.capabilities,
         accounts,
       } satisfies AccountHost,
     ];

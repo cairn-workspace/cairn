@@ -212,7 +212,7 @@ function seedAccountCredentialAndSettings(
     case 'devin': {
       const credPath = join(acctDir, 'data', 'devin', 'credentials.toml');
       mkdirSync(dirname(credPath), { recursive: true });
-      writeFileSync(credPath, `api_token = "${secretMarker}"\n`);
+      writeFileSync(credPath, `windsurf_api_key = "${secretMarker}"\n`);
       return {
         filePath: credPath,
         verifyPreserved: () => {

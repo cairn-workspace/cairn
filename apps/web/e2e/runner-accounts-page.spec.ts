@@ -19,7 +19,7 @@ test('each runner lists its accounts with state, usage left in bands, and the cu
 
   await expect(page.getByText('订阅', { exact: true })).toBeVisible();
   const lead = page.getByTestId('provider-list-lead');
-  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('1 台执行机 · 1 个账号');
+  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('已在 1 台执行机上登录');
   const entry = lead.locator('[data-instance-id="account:claude"]');
   await expect(entry).toContainText('Claude');
   await expect(entry).toContainText('额度用完');
