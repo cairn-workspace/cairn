@@ -17,6 +17,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { claudeRuntime, runtimeDefaultHomeDir } from '@cairn/oar-runtime';
 import {
   type CreateSkillBody,
+  MAX_SKILL_DESCRIPTION_CHARS,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_TOTAL_BYTES,
   SKILL_DIR_NAME_RE,
@@ -893,6 +894,12 @@ function assertFrontmatterCoherence(
     throw new HttpError(
       400,
       'invalid SKILL.md frontmatter: description is required (non-empty YAML string scalar)',
+    );
+  }
+  if (fm.description.length > MAX_SKILL_DESCRIPTION_CHARS) {
+    throw new HttpError(
+      400,
+      `invalid SKILL.md frontmatter: description is ${fm.description.length} characters (limit ${MAX_SKILL_DESCRIPTION_CHARS})`,
     );
   }
   if (fm.name !== body.name) {
