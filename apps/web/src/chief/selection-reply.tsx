@@ -17,6 +17,7 @@ import { Button } from '../components/ui/button.js';
 import { Popover } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
+import { KeptRange, onScrollbar } from '../kept-range.js';
 import { useKeyCommand } from '../keymap/keymap.js';
 import { isImeComposing } from '../lib/ime.js';
 import { cancelDialogEscape } from '../overlay/hotkeys.js';
@@ -26,18 +27,19 @@ import {
   chooseSelectionPopupSide,
   createSelectionTracker,
   replyableText,
-  scrolledAway,
+  spansOverlap,
   type VerticalSpan,
   visibleConversationBounds,
 } from './selection-reply-model.js';
 
 interface Target {
   conversation: HTMLElement;
-  range: Range;
-  sourceElement: HTMLElement;
+  range: KeptRange;
   sourceMessageId: string;
   text: string;
 }
+
+const NO_RECT = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
 
 const PILL_CLS =
   'z-(--z-popover) flex h-9 items-center gap-0.5 rounded-full bg-popover p-0.5 text-popover-foreground shadow-(--popover-edge) outline-hidden select-none';
@@ -83,11 +85,20 @@ function targetOf(container: HTMLElement): Target | null {
   if (sourceMessageId === null || sourceMessageId === '' || text === null) return null;
   return {
     conversation: container,
-    range: range.cloneRange(),
-    sourceElement: start,
+    range: KeptRange.of(range),
     sourceMessageId,
     text,
   };
+}
+
+function conversationBounds(
+  conversation: HTMLElement,
+  bottomObstacle: HTMLElement | null | undefined,
+) {
+  return visibleConversationBounds(
+    conversation.getBoundingClientRect(),
+    bottomObstacle?.getBoundingClientRect().top,
+  );
 }
 
 export function SelectionReply({
@@ -157,6 +168,7 @@ export function SelectionReply({
       tracker.selectionChange(selection === null || selection.isCollapsed);
     };
     const onPointerDown = (event: PointerEvent) => {
+      if (onScrollbar(event)) return;
       const insideFloating = floatRef.current?.contains(event.target as Node) === true;
       tracker.pointerDown(event.pointerType, insideFloating);
       if (insideFloating) return;
@@ -180,7 +192,7 @@ export function SelectionReply({
   useKeyCommand('selection.dismiss', dismiss, offered);
 
   const marked = useMemo(() => (target === null ? [] : [target.range]), [target]);
-  useQuoteMarks(marked);
+  const rowMoves = useQuoteMarks(marked);
 
   useLayoutEffect(() => {
     if (boxOpen && target !== null && inputEl !== null) {
@@ -188,19 +200,21 @@ export function SelectionReply({
     }
   }, [boxOpen, target, inputEl]);
 
+  const [inView, setInView] = useState(true);
   useLayoutEffect(() => {
     if (target === null) return;
-    const shownTop = target.range.getBoundingClientRect().top;
+    const measure = () => {
+      const rect = target.range.current()?.getBoundingClientRect() ?? null;
+      const { bounds } = conversationBounds(target.conversation, bottomObstacleRef?.current);
+      setInView(rect !== null && rect.height > 0 && spansOverlap(rect, bounds));
+    };
+    measure();
     let frame: number | null = null;
     const onMove = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
         frame = null;
-        if (
-          textRef.current === '' &&
-          scrolledAway(shownTop, target.range.getBoundingClientRect().top)
-        )
-          dismiss();
+        measure();
       });
     };
     window.addEventListener('scroll', onMove, { capture: true, passive: true });
@@ -208,23 +222,24 @@ export function SelectionReply({
       if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener('scroll', onMove, { capture: true });
     };
-  }, [target, dismiss]);
+  }, [target, rowMoves, bottomObstacleRef]);
 
   const virtualAnchor = useMemo(
     () =>
       target === null
         ? null
         : {
-            getBoundingClientRect: () => target.range.getBoundingClientRect(),
+            getBoundingClientRect: () => target.range.current()?.getBoundingClientRect() ?? NO_RECT,
+            contextElement: target.conversation.firstElementChild ?? undefined,
           },
-    [target],
+    [target, rowMoves],
   );
 
   if (target === null || virtualAnchor === null) return null;
   const draft = {
     sourceMessageId: target.sourceMessageId,
     quote: target.text,
-    range: target.range.cloneRange(),
+    range: target.range,
   };
   const onBoxCopy = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
     const input = event.currentTarget;
@@ -251,13 +266,16 @@ export function SelectionReply({
   };
   const multiline = text.includes('\n');
   const hasText = text.trim() !== '';
-  const selectionRect = target.range.getBoundingClientRect();
-  const firstLineRect = firstLineRectOf(target.sourceElement);
+  const shownRange = target.range.current();
+  const selectionRect = shownRange?.getBoundingClientRect() ?? NO_RECT;
+  const sourceElement =
+    shownRange === null ? null : sourceOf(shownRange.startContainer, target.conversation);
+  const firstLineRect = sourceElement === null ? null : firstLineRectOf(sourceElement);
   const measuredHeight = floatRef.current?.offsetHeight ?? 0;
   const estimatedHeight = Math.max(measuredHeight, boxOpen ? 44 : 36);
-  const { bounds, bottomInset } = visibleConversationBounds(
-    target.conversation.getBoundingClientRect(),
-    bottomObstacleRef?.current?.getBoundingClientRect().top,
+  const { bounds, bottomInset } = conversationBounds(
+    target.conversation,
+    bottomObstacleRef?.current,
   );
   const popupSide = chooseSelectionPopupSide({
     selectionRect,
@@ -291,7 +309,8 @@ export function SelectionReply({
             data-selection-reply-composer={boxOpen ? '' : undefined}
             data-testid={boxOpen ? 'selection-quote-box' : 'selection-reply-bar'}
             data-source={target.sourceMessageId}
-            className={
+            data-out-of-view={inView ? undefined : ''}
+            className={cn(
               boxOpen
                 ? cn(
                     BOX_CLS,
@@ -299,8 +318,9 @@ export function SelectionReply({
                       ? 'items-end rounded-(--radius-card) py-1.5'
                       : 'items-center rounded-full py-1',
                   )
-                : PILL_CLS
-            }
+                : PILL_CLS,
+              'data-out-of-view:pointer-events-none data-out-of-view:opacity-0',
+            )}
           >
             {boxOpen ? (
               <>

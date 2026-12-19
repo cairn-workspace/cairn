@@ -15,6 +15,10 @@ State ownership:
 - local component state is only for interaction in progress,
 - URL state identifies the selected surface/resource when navigation should be shareable.
 
+## Text selection in streams
+
+A selection or quote mark in a chat stream is kept as row key plus text offset by `src/kept-range.ts`, through the `data-stream-row` key `VirtuosoStream` puts on each virtualized row, so it survives rows unmounting and remounting while scrolling. How a selection is painted lives apart, in `src/selection-highlight.ts`. `e2e/selection-survives-scroll.spec.ts` guards the keeping.
+
 ## Desktop relation
 
 `apps/tauri` is a shell/integration layer around the same web product. Desktop-specific behavior belongs there only when it truly requires native integration (window/menu/tray/update behavior). Do not fork product UI logic into the desktop app.

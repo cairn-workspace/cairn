@@ -1,11 +1,12 @@
 import { type ParsedReplyQuotes, parseReplyQuotes } from '@cairn/shared';
 import { createContext } from 'react';
+import type { KeptRange } from '../kept-range.js';
 import { joinDraft, splitDraft } from '../overlay/attachment-paste.js';
 
 export interface ReplyQuoteDraft {
   sourceMessageId: string;
   quote: string;
-  range?: Range;
+  range?: KeptRange;
 }
 
 export interface StagedQuote extends ReplyQuoteDraft {

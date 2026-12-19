@@ -1,4 +1,3 @@
-export const SCROLL_DISMISS = 100;
 export const SETTLE_MS = 250;
 
 export function replyableText(raw: string): string | null {
@@ -6,13 +5,13 @@ export function replyableText(raw: string): string | null {
   return text.length < 2 ? null : text;
 }
 
-export function scrolledAway(shownTop: number, currentTop: number): boolean {
-  return Math.abs(currentTop - shownTop) > SCROLL_DISMISS;
-}
-
 export interface VerticalSpan {
   top: number;
   bottom: number;
+}
+
+export function spansOverlap(a: VerticalSpan, b: VerticalSpan): boolean {
+  return a.bottom > b.top && a.top < b.bottom;
 }
 
 export function visibleConversationBounds(

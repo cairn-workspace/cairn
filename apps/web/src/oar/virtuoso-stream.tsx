@@ -15,7 +15,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Components, type ScrollerProps, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import {
+  type Components,
+  type ItemProps,
+  type ScrollerProps,
+  Virtuoso,
+  type VirtuosoHandle,
+} from 'react-virtuoso';
+import { STREAM_ROW_ATTR } from '../kept-range.js';
 
 export const SNAP_BOTTOM_DEADBAND_PX = 2;
 
@@ -227,6 +234,7 @@ interface ListContext {
   onListElement?: (el: HTMLDivElement | null) => void;
   onListLayout?: (el: HTMLDivElement) => void;
   onScrollerLayout?: (scrollerHeight: string | number) => void;
+  rowKeyAt?: (virtualIndex: number) => string | number | undefined;
 }
 
 function areKeysEqual(
@@ -364,7 +372,19 @@ const VirtuosoList = forwardRef<
   );
 });
 
+function VirtuosoItem({
+  context,
+  item: _item,
+  ...props
+}: ItemProps<unknown> & { context?: ListContext }) {
+  const rowKey = context?.rowKeyAt?.(props['data-item-index']);
+  return (
+    <div {...props} {...(rowKey === undefined ? {} : { [STREAM_ROW_ATTR]: String(rowKey) })} />
+  );
+}
+
 const virtuosoComponents: Components<unknown, ListContext> = {
+  Item: VirtuosoItem,
   List: VirtuosoList,
   Scroller: VirtuosoScroller,
 };
@@ -1172,6 +1192,13 @@ export function VirtuosoStream({
     [cacheKey, focusIndex, initialScroll, useVirtualized],
   );
 
+  const rowKeysRef = useRef({ keys, firstItemIndex });
+  rowKeysRef.current = { keys, firstItemIndex };
+  const rowKeyAt = useCallback((virtualIndex: number) => {
+    const rows = rowKeysRef.current;
+    return rows.keys[virtualIndex - rows.firstItemIndex];
+  }, []);
+
   const context = useMemo<ListContext>(
     () => ({
       listTestId,
@@ -1180,6 +1207,7 @@ export function VirtuosoStream({
       onListElement: handleListElement,
       onListLayout: handleListLayout,
       onScrollerLayout: handleScrollerLayout,
+      rowKeyAt,
     }),
     [
       listTestId,
@@ -1188,6 +1216,7 @@ export function VirtuosoStream({
       handleListElement,
       handleListLayout,
       handleScrollerLayout,
+      rowKeyAt,
     ],
   );
 

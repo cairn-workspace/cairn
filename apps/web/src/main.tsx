@@ -1,5 +1,6 @@
 import { loadEnDict } from './i18n/dict.js';
 import { applyLocaleLang, readStoredLocale } from './i18n/locale.js';
+import { keepSelectionThroughRowChanges } from './kept-range.js';
 import { armBootSearchShortcut } from './keymap/boot-search.js';
 import { trackPointerFocus } from './pointer-focus.js';
 import { safeLocalStorage, safeSessionStorage } from './safe-storage.js';
@@ -15,6 +16,7 @@ followSystemTheme(bootStorage);
 applyLocaleLang(readStoredLocale(bootStorage));
 trackPointerFocus();
 trackSelectionHighlight();
+keepSelectionThroughRowChanges();
 armBootSearchShortcut();
 
 function syncPageIdle(): void {
