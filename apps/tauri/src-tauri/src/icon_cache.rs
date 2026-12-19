@@ -149,6 +149,21 @@ fn write_stored_fingerprint(app: &AppHandle, fingerprint: &str) {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn normalized_bundle_path(path: &Path) -> std::path::PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn bundle_paths_match(resolved: &Path, expected: &Path) -> bool {
+    normalized_bundle_path(resolved) == normalized_bundle_path(expected)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn is_generic_resource_provider_description(description: &str) -> bool {
+    description.contains("GenericApplicationIcon") || description.contains("_UTDeclaredTypeRecord")
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::IconCacheSyncReport;
@@ -181,6 +196,9 @@ mod macos {
         (2.0, 1, 2, 0),
     ];
     const SYNC_TIMEOUT: Duration = Duration::from_secs(5);
+    const LS_SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
+    const LS_SETTLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+    const LS_REREGISTER_AFTER: Duration = Duration::from_millis(500);
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -344,12 +362,102 @@ mod macos {
         AnyClass::get(name)
     }
 
+    fn url_matches_bundle_path(url: &NSURL, expected: &Path) -> bool {
+        url.path()
+            .is_some_and(|p| super::bundle_paths_match(Path::new(&p.to_string()), expected))
+    }
+
+    fn workspace_resolves_bundle_path(bundle_path: &Path, bundle_id: &str) -> bool {
+        let ws = NSWorkspace::sharedWorkspace();
+        let ns_id = NSString::from_str(bundle_id);
+        let has_plural: Bool = unsafe {
+            msg_send![&*ws, respondsToSelector: sel!(URLsForApplicationsWithBundleIdentifier:)]
+        };
+        if has_plural.as_bool() {
+            let urls: Option<Retained<AnyObject>> = unsafe {
+                msg_send![&*ws, URLsForApplicationsWithBundleIdentifier: &*ns_id]
+            };
+            let Some(urls) = urls else {
+                return false;
+            };
+            let count: usize = unsafe { msg_send![&*urls, count] };
+            for idx in 0..count {
+                let url: *const NSURL = unsafe { msg_send![&*urls, objectAtIndex: idx] };
+                if let Some(url_ref) = unsafe { url.as_ref() } {
+                    if url_matches_bundle_path(url_ref, bundle_path) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        let has_singular: Bool = unsafe {
+            msg_send![&*ws, respondsToSelector: sel!(URLForApplicationWithBundleIdentifier:)]
+        };
+        if !has_singular.as_bool() {
+            return false;
+        }
+        let url: Option<Retained<NSURL>> =
+            unsafe { msg_send![&*ws, URLForApplicationWithBundleIdentifier: &*ns_id] };
+        url.is_some_and(|u| url_matches_bundle_path(&u, bundle_path))
+    }
+
+    fn bundle_icon_resource_provider_ready(bid_cls: &AnyClass, bundle_id: &str) -> bool {
+        let Some(bid_icon) = make_bundle_identifier_icon(bid_cls, bundle_id) else {
+            return false;
+        };
+        let has_sel: Bool =
+            unsafe { msg_send![&*bid_icon, respondsToSelector: sel!(makeResourceProvider)] };
+        if !has_sel.as_bool() {
+            return true;
+        }
+        let provider: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*bid_icon, makeResourceProvider] };
+        let Some(provider) = provider else {
+            return false;
+        };
+        let desc: Option<Retained<NSString>> = unsafe { msg_send![&*provider, description] };
+        desc.is_some_and(|s| !super::is_generic_resource_provider_description(&s.to_string()))
+    }
+
+    fn wait_for_launch_services_bundle_resolution(
+        bundle_path: &Path,
+        bundle_id: &str,
+        bid_cls: &AnyClass,
+    ) -> (i32, bool) {
+        let mut ls_status = register_bundle_with_launch_services(bundle_path);
+        if ls_status != 0 {
+            return (ls_status, false);
+        }
+        let start = Instant::now();
+        let deadline = start + LS_SETTLE_TIMEOUT;
+        let mut reregistered = false;
+        loop {
+            if workspace_resolves_bundle_path(bundle_path, bundle_id)
+                && bundle_icon_resource_provider_ready(bid_cls, bundle_id)
+            {
+                return (ls_status, true);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return (ls_status, false);
+            }
+            if !reregistered && now.saturating_duration_since(start) >= LS_REREGISTER_AFTER {
+                reregistered = true;
+                ls_status = register_bundle_with_launch_services(bundle_path);
+                if ls_status != 0 {
+                    return (ls_status, false);
+                }
+            }
+            std::thread::sleep(LS_SETTLE_POLL_INTERVAL.min(deadline.saturating_duration_since(now)));
+        }
+    }
+
     pub(crate) fn sync_bundle_icon_cache(
         bundle_path: &Path,
         bundle_id: &str,
     ) -> IconCacheSyncReport {
         autoreleasepool(|_| {
-            let ls_status = register_bundle_with_launch_services(bundle_path);
             ensure_icon_services_loaded();
 
             let (
@@ -364,6 +472,7 @@ mod macos {
                 required_class(c"ISIconManager"),
             )
             else {
+                let ls_status = register_bundle_with_launch_services(bundle_path);
                 return IconCacheSyncReport {
                     ls_status,
                     dispatched: 0,
@@ -372,6 +481,18 @@ mod macos {
                     timed_out: false,
                 };
             };
+
+            let (ls_status, ls_ready) =
+                wait_for_launch_services_bundle_resolution(bundle_path, bundle_id, bid_cls);
+            if !ls_ready {
+                return IconCacheSyncReport {
+                    ls_status,
+                    dispatched: 0,
+                    completed: 0,
+                    failed: 1,
+                    timed_out: ls_status == 0,
+                };
+            }
 
             let mut icons = Vec::with_capacity(2);
             if let Some(bid_icon) = make_bundle_identifier_icon(bid_cls, bundle_id) {
@@ -461,10 +582,23 @@ mod macos {
                                     let (lock, cvar) = &*reply_progress;
                                     let mut counts =
                                         lock.lock().expect("icon cache sync mutex poisoned");
-                                    if resp.is_null() {
-                                        counts.1 += 1;
+                                    let valid = if resp.is_null() {
+                                        false
                                     } else {
+                                        let err: *const NSError = unsafe { msg_send![resp, error] };
+                                        let data: *const AnyObject =
+                                            unsafe { msg_send![resp, data] };
+                                        let data_len: usize = if data.is_null() {
+                                            0
+                                        } else {
+                                            unsafe { msg_send![data, length] }
+                                        };
+                                        err.is_null() && data_len > 0
+                                    };
+                                    if valid {
                                         counts.0 += 1;
+                                    } else {
+                                        counts.1 += 1;
                                     }
                                     cvar.notify_all();
                                 },
@@ -582,7 +716,8 @@ pub(crate) fn sync_bundle_after_update(app: &AppHandle, bundle_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::{
-        bundle_icon_fingerprint, extract_plist_string_value, is_transient_bundle_path,
+        bundle_icon_fingerprint, bundle_paths_match, extract_plist_string_value,
+        is_generic_resource_provider_description, is_transient_bundle_path,
         should_sync_icon_cache, IconCacheSyncReport,
     };
     use std::path::PathBuf;
@@ -751,6 +886,26 @@ mod tests {
         assert!(!is_transient_bundle_path(std::path::Path::new(
             "/Users/ian/Applications/Cairn.app"
         )));
+    }
+
+    #[test]
+    fn bundle_path_and_provider_checks_catch_generic_fallback() {
+        let root = unique_scratch_dir(".cairn-unit-icon-path");
+        let app_dir = root.join("Cairn.app");
+        std::fs::create_dir_all(&app_dir).expect("create app dir");
+        let same_with_dot = root.join(".").join("Cairn.app");
+        let other_dir = root.join("Other.app");
+        assert!(bundle_paths_match(&app_dir, &same_with_dot));
+        assert!(!bundle_paths_match(&app_dir, &other_dir));
+
+        let real_desc = "<ISRecordResourceProvider: 0x1> - { bundleID: com.xiechimon.cairn, URL: file:///Applications/Cairn.app/ } { CFBundleIconFile = \"icon.icns\"; }";
+        let generic_desc = "<ISRecordResourceProvider: 0x2> - <_UTDeclaredTypeRecord 0x3> { UTTypeIconName = GenericApplicationIcon; }";
+        let ut_only_desc = "<ISRecordResourceProvider: 0x4> - <_UTDeclaredTypeRecord 0x5> {}";
+        assert!(!is_generic_resource_provider_description(real_desc));
+        assert!(is_generic_resource_provider_description(generic_desc));
+        assert!(is_generic_resource_provider_description(ut_only_desc));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(target_os = "macos")]
@@ -1060,6 +1215,50 @@ mod tests {
                     "expected updated opaque black icon after sync at {sz}@{sc}x app={ap}, got ({r},{g},{b},{a})"
                 );
             }
+
+            drop(guard);
+        }
+
+        #[test]
+        fn sync_refuses_to_poison_icon_cache_when_bundle_id_not_resolved_by_ls() {
+            let root = unique_scratch_dir(".cairn-test-icon-unregistered");
+            let app_path = root.join("TestIconUnreg.app");
+            let guard = TempBundleGuard {
+                root: root.clone(),
+                app_path: app_path.clone(),
+            };
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let real_bundle_id =
+                format!("com.xiechimon.cairn.rusttest.real.{}.{nanos}", std::process::id());
+            let unregistered_bundle_id = format!(
+                "com.xiechimon.cairn.rusttest.missing.{}.{nanos}",
+                std::process::id()
+            );
+
+            let black_icns = encode_solid_icns(21, 22, 21);
+            write_test_bundle_files(
+                &app_path,
+                &real_bundle_id,
+                "0.1.8554",
+                None,
+                &black_icns,
+                None,
+            );
+            copy_executable(&app_path.join("Contents/MacOS/TestBin"));
+
+            let report =
+                crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &unregistered_bundle_id);
+            assert!(
+                !report.succeeded(),
+                "expected sync to fail for unregistered bundle_id, got {report:?}"
+            );
+            assert_eq!(
+                report.dispatched, 0,
+                "expected no IconServices requests when LaunchServices has not resolved bundle_id, got {report:?}"
+            );
 
             drop(guard);
         }
