@@ -159,6 +159,26 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(graded.failures).toEqual([]);
   });
 
+  test('bridge errors mark the trial incomplete instead of grading as capability FAIL', {
+    timeout: 60_000,
+  }, async () => {
+    const report = await runBehaviorSuite({
+      ids: ['mt-pos-correction-reaches-running-task'],
+      repeats: 1,
+      concurrency: 1,
+      decide: async () => {
+        throw new Error('429 FreeUsageLimitError');
+      },
+    });
+    expect(report.trials).toHaveLength(1);
+    expect(report.trials[0]?.incomplete).toBe(true);
+    expect(report.trials[0]?.failures.some((f) => f.startsWith('incomplete:bridge_error:'))).toBe(
+      true,
+    );
+    expect(report.summary.incompleteTrials).toBe(1);
+    expect(report.summary.completedTrials).toBe(0);
+  });
+
   test('the suite repeats each case, skips cases the live tools cannot serve, and reports spread', {
     timeout: 180_000,
   }, async () => {

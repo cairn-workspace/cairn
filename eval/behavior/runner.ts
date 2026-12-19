@@ -42,6 +42,7 @@ import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-disp
 import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
@@ -255,6 +256,34 @@ function extractFirstJson(raw: string): ParsedModelTurn {
   };
 }
 
+const CLAUDE_SHIM_SYSTEM_PROMPT =
+  'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.';
+
+async function runClaudeWithModel(
+  shimDir: string,
+  modelSpec: string,
+  prompt: string,
+  abandoned?: AbortSignal,
+): Promise<{
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}> {
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+  try {
+    const res = await runClaudePrompt({
+      modelSpec,
+      prompt,
+      systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return { parsed: extractFirstJson(res.text), usage: res.usage };
+  } finally {
+    slotLease.release();
+  }
+}
+
 async function runOpenCodeWithModel(
   shimDir: string,
   modelSpec: string,
@@ -390,6 +419,7 @@ export type ResolveScriptedTurn = (turn: ParsedModelTurn) => ParsedModelTurn;
 interface BridgeCaseState {
   requests: number;
   brokenEnvelopes: number;
+  lastError?: string;
   calls: LaneCall[];
   historyMark: number;
   script: ParsedModelTurn[];
@@ -408,6 +438,7 @@ export interface BridgeCase {
   firstRequest: Promise<void>;
   release(): void;
   brokenEnvelopes(): number;
+  lastBridgeError?(): string | undefined;
   injectsFaults: boolean;
   observedCalls?(): ObservedToolCall[];
   script?(turns: readonly ParsedModelTurn[], resolve: ResolveScriptedTurn): void;
@@ -501,7 +532,9 @@ export async function startShimBridge(
             throw new Error('shim bridge closed');
           }
           try {
-            result = await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
+            result = isClaudeModelSpec(candidate)
+              ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
+              : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {
@@ -611,6 +644,9 @@ export async function startShimBridge(
         res.write('data: [DONE]\n\n');
         res.end();
       } catch (err) {
+        if (state !== undefined) {
+          state.lastError = err instanceof Error ? err.message : String(err);
+        }
         if (!res.writableEnded && !res.destroyed) {
           res.writeHead(500, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: { message: String(err), type: 'server_error' } }));
@@ -658,6 +694,7 @@ export async function startShimBridge(
         firstRequest,
         release,
         brokenEnvelopes: () => state.brokenEnvelopes,
+        lastBridgeError: () => state.lastError,
         injectsFaults: true,
         observedCalls: () =>
           state.calls.slice(state.historyMark).map(({ id: _id, ...call }) => ({ ...call })),
@@ -1392,9 +1429,11 @@ export async function runBehaviorCase(
       (call) => call.name === 'automations' && call.arguments.action !== 'list',
     );
 
+    const bridgeError = lane.lastBridgeError?.();
     const incompleteReason =
       followUpProblem ??
       machineReplyProblem ??
+      (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'
         : undefined);

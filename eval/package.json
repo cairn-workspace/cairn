@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "eval:skill-learning": "node --import tsx skill-learning/run.ts",
+    "cairn-eval": "node --import tsx cli/index.ts",
     "eval:suggest-replies": "node --import tsx suggest-replies/run.ts",
     "eval:self-use-smoke": "node --import tsx self-use/smoke.ts",
     "eval:self-use-digest": "node --import tsx self-use/run.ts --scenario digest",
