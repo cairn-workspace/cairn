@@ -107,3 +107,5 @@ The UI and server should not invent divergent meanings for these actions. If a c
 - Rate limits and auth failures are user-visible states, not stack traces.
 - Resume is a runtime capability; where unsupported, start a clearly marked new session rather than fabricating continuity.
 - Runtime tests should use recorded/fake harnesses in unit tests and real provider smoke only in explicitly marked integration paths.
+
+Spawn node only through `nodeExecPath()` (`@cairn/shared/node-exec-path`), never `process.execPath`: a package-manager upgrade deletes the versioned binary the process resolved to. `packages/shared/test/no-raw-exec-path.test.ts` enforces it.

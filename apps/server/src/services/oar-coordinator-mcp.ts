@@ -32,6 +32,7 @@ import {
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { BUNDLED_FORM } from '../bundle-form.js';
@@ -2395,7 +2396,7 @@ export async function mountCoordinatorMcpServers(
     const externalServers = buildCredentialFreeMcpServers(deps.externalMcpServers ?? []);
     const bridgeScript = resolveCairnOarMcpBridgeScript();
     const bridgeEntry = buildHostToolsBridgeMcpServer({
-      runnerCommand: deps.runnerCommand ?? process.execPath,
+      runnerCommand: deps.runnerCommand ?? nodeExecPath(),
       runnerArgs: deps.runnerArgs ?? [bridgeScript, 'mcp-bridge'],
       socketPath: bridge.socketPath,
       name: serverName,
