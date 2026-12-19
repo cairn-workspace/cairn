@@ -231,6 +231,30 @@ function stripInjectedWorkerMarkers(text: string): string {
   return current.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+export function extractCoordinatorBriefing(prompt: string): string | undefined {
+  const lines = prompt.split('\n');
+  const blocks: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (!line.trimStart().startsWith(COORDINATOR_BRIEFING_OPEN_PREFIX)) continue;
+    let closeIdx = -1;
+    for (let j = i + 1; j < lines.length; j++) {
+      if ((lines[j] ?? '').trim() === COORDINATOR_BRIEFING_CLOSE) {
+        closeIdx = j;
+        break;
+      }
+    }
+    if (closeIdx === -1) continue;
+    const body = lines
+      .slice(i + 1, closeIdx)
+      .join('\n')
+      .trim();
+    if (body !== '') blocks.push(body);
+    i = closeIdx;
+  }
+  return blocks.length > 0 ? blocks.join('\n\n') : undefined;
+}
+
 export function ownerWordsOfWorkerPrompt(prompt: string): string {
   const blocks: string[] = [];
   let open: string[] | null = null;

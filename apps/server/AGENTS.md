@@ -92,6 +92,8 @@ A task runs one worker session at a time: the task row's `latestBuildId` is the 
 
 A failed Coordinator turn is retried in place, whoever retries it (the owner's 重试, the quota sweep, a model switch): `retryFailedChiefTurns` queues again every input that failed since the Coordinator last ran one, folding worker wakes into one, and deletes only their `chief-err-*` rows. Worker files, reports, question cards and replies that arrived meanwhile stay in the conversation, and worker questions are answered without the Coordinator. `coordinator-outage-worker-items.test.ts` locks this.
 
+`todo.request` (falling back to `todo.spec`, then the latest session's recorded prompt) is the authoritative source of a task's original requirement, prior briefing, owner decisions, and owner attachments. Every `dispatch_task` continuation, retry, split, or in-place run (`sourceTodoId`, `supersedesTodoId`, `todoId`) inherits them through `inheritTodoRequestState` (`dispatch-request-lineage.ts`) while keeping third-party issue fencing and attachment allowlists intact; non-substantive turns (`"？"`) or briefing-only dispatches without lineage fail closed (`400`). In-place workspace handoffs (`handoffOarSession`) carry the full goal budget (`6,000` chars) and decisions and preserve the brief alongside non-ship queued follow-ups. `dispatch-handoff-lineage.test.ts` locks this.
+
 ## Task orchestration
 
 The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.

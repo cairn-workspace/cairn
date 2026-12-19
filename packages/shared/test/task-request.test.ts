@@ -7,6 +7,7 @@ import {
   type CitedSegment,
   classifyDifficulty,
   coordinatorUpdateTodoParamsSchema,
+  extractCoordinatorBriefing,
   ISSUE_FENCE_OPEN,
   ownerWordsOfWorkerPrompt,
   parseAttachmentTokenLines,
@@ -369,6 +370,28 @@ describe('ownerWordsOfWorkerPrompt', () => {
 
     const unterminatedBriefing = '请修复悬停浮卡组件\n\n[Briefing from the Coordinator: unclosed';
     expect(ownerWordsOfWorkerPrompt(unterminatedBriefing)).toBe(unterminatedBriefing);
+  });
+});
+
+describe('extractCoordinatorBriefing', () => {
+  it('extracts closed briefing blocks and ignores unclosed or absent ones', () => {
+    expect(extractCoordinatorBriefing('plain prompt without briefing')).toBeUndefined();
+    expect(
+      extractCoordinatorBriefing('[Briefing from the Coordinator: unclosed\nline 1'),
+    ).toBeUndefined();
+    const single =
+      "原任务需求\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n  apps/server/src/foo.ts:12  \n[End of Coordinator briefing]";
+    expect(extractCoordinatorBriefing(single)).toBe('apps/server/src/foo.ts:12');
+    const multiple = [
+      '[Briefing from the Coordinator: factual clues]\nfirst clue\n[End of Coordinator briefing]',
+      'middle owner text',
+      '[Briefing from the Coordinator: factual clues]\nsecond clue\n[End of Coordinator briefing]',
+      '[Briefing from the Coordinator: trailing unclosed\nignored',
+    ].join('\n\n');
+    expect(extractCoordinatorBriefing(multiple)).toBe('first clue\n\nsecond clue');
+    const empty =
+      '[Briefing from the Coordinator: factual clues]\n   \n[End of Coordinator briefing]';
+    expect(extractCoordinatorBriefing(empty)).toBeUndefined();
   });
 });
 

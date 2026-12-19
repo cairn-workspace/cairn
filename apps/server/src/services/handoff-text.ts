@@ -53,7 +53,7 @@ export function fairSectionBudgets(sections: readonly SectionBudget[], total: nu
 
 /** Shared by the deterministic handoff brief so one section cannot starve the rest. */
 export const HANDOFF_SECTION_BUDGETS = [
-  { max: 600, min: 200 }, // recent user goal
+  { max: 6_000, min: 1_000 },
   { max: 8_000, min: 1_600 }, // recent tool steps
   { max: 4_000, min: 800 }, // git diff --stat
   { max: 400, min: 120 }, // error evidence

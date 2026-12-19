@@ -1,9 +1,13 @@
 import {
+  appendDecisionsNote,
+  fenceIssueText,
   type HarnessRuntime,
+  isIssueSourcedTask,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
+  renderForwardedWorkerPrompt,
   type SecretBox,
   type StreamRecord,
   type TopModel,
@@ -174,15 +178,34 @@ async function collectHandoffFacts(
   deps: Pick<OarSessionHandoffDeps, 'db' | 'store'>,
   input: {
     sessionId: string;
+    linkedTodoRow?: TodoRow | undefined;
   },
 ): Promise<HandoffFacts> {
   const metadata = deps.store.readSessionMetadata(input.sessionId);
   const records = deps.store.readAll(input.sessionId);
   const firstUser = records.find((record) => record.kind === 'user');
-  const goal = clip(
-    metadata?.prompt ?? payloadText(firstUser?.payload) ?? '(no goal recorded)',
-    500,
-  );
+  const linkedTodoRow = input.linkedTodoRow;
+  const todoFallbackGoal =
+    linkedTodoRow?.request != null
+      ? renderForwardedWorkerPrompt(linkedTodoRow.request)
+      : linkedTodoRow?.spec?.trim()
+        ? isIssueSourcedTask(linkedTodoRow)
+          ? fenceIssueText(linkedTodoRow.sourceRef, linkedTodoRow.spec)
+          : linkedTodoRow.spec.trim()
+        : undefined;
+  let rawGoal =
+    metadata?.prompt?.trim() ||
+    todoFallbackGoal ||
+    payloadText(firstUser?.payload)?.trim() ||
+    '(no goal recorded)';
+  if (
+    linkedTodoRow !== undefined &&
+    linkedTodoRow.decisions.length > 0 &&
+    !rawGoal.includes('[cairn task decisions:')
+  ) {
+    rawGoal = appendDecisionsNote(rawGoal, linkedTodoRow.decisions);
+  }
+  const goal = historyExcerpt(rawGoal, 6_000, 'goal clipped');
   const stepLines: string[] = [];
   let budget = TAIL_TOTAL_MAX_CHARS;
   for (const record of records.slice(-TAIL_RECORD_WINDOW)) {
@@ -504,6 +527,7 @@ export async function handoffOarSession(
       : metadata?.accountId;
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
+    linkedTodoRow,
   });
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
@@ -523,7 +547,24 @@ export async function handoffOarSession(
           ? null
           : String(redactSecrets(summarized).value).trim().slice(0, HANDOFF_BRIEF_MAX_CHARS);
       if (cleaned !== null && cleaned !== '') {
-        brief = cleaned;
+        if (facts.goal !== '(no goal recorded)') {
+          const redactedGoal = String(redactSecrets(facts.goal).value).trim();
+          if (redactedGoal !== '' && !cleaned.includes(redactedGoal)) {
+            const header = 'Original task request:\n';
+            const divider = `\n\nHandoff summary:\n${cleaned}`;
+            const goalBudget = HANDOFF_BRIEF_MAX_CHARS - header.length - divider.length;
+            const boundedGoal =
+              goalBudget > 0 ? historyExcerpt(redactedGoal, goalBudget, 'goal clipped') : '';
+            brief = (boundedGoal === '' ? cleaned : `${header}${boundedGoal}${divider}`).slice(
+              0,
+              HANDOFF_BRIEF_MAX_CHARS,
+            );
+          } else {
+            brief = cleaned;
+          }
+        } else {
+          brief = cleaned;
+        }
         summaryKind = 'compaction_model';
       }
     } catch (error) {
@@ -590,10 +631,18 @@ export async function handoffOarSession(
         fromEpoch: row.runEpoch,
         nextEpoch,
       });
+      const handoffPrompt =
+        epochRestart === undefined
+          ? brief
+          : epochRestart.ship !== undefined
+            ? epochRestart.prompt
+            : brief.includes(epochRestart.prompt)
+              ? brief
+              : `${brief}\n\n[Queued follow-up to address now]\n${epochRestart.prompt}`;
       const eventPlan = buildOarWorkerEventPlan(deps, {
         sessionId: input.sessionId,
         runtime: route.runtime,
-        prompt: epochRestart?.prompt ?? brief,
+        prompt: handoffPrompt,
         runEpoch: nextEpoch,
         clientMessageId:
           epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
