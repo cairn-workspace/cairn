@@ -534,16 +534,20 @@ export function updateSchedule(
     triggerSpecChanged ||
     (isWebhook && input.rotateWebhook === true);
   const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
+  const rearmTriggerWait =
+    isTriggerKind(input.kind) &&
+    enabled &&
+    (!existing.enabled || existing.kind !== input.kind || rotate || triggerSpecChanged);
   const nextRunAt = !enabled
     ? null
     : !timingChanged
       ? existing.nextRunAt
       : isTriggerKind(input.kind)
-        ? existing.kind === input.kind && !rotate && !triggerSpecChanged
-          ? existing.nextRunAt
-          : waitTimeoutMs !== undefined
+        ? rearmTriggerWait
+          ? waitTimeoutMs !== undefined
             ? now + waitTimeoutMs
             : null
+          : existing.nextRunAt
         : computeNextRunAt(input.kind, at, tz, now, cron);
   const webhookPatch = !isWebhook
     ? {
@@ -584,6 +588,7 @@ export function updateSchedule(
           input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
         retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
         ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
+        ...(rearmTriggerWait ? { lastTriggerKey: null } : {}),
         ...webhookPatch,
       })
       .where(eq(schedule.id, id))
@@ -636,6 +641,7 @@ export function reenableSchedule(
         nextRunAt,
         consecutiveFailures: 0,
         retryCount: 0,
+        ...(isTriggerKind(row.kind) ? { lastTriggerKey: null } : {}),
       })
       .where(eq(schedule.id, id))
       .run();
