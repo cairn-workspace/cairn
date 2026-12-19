@@ -3482,7 +3482,8 @@ export const EN: Record<string, string> = {
   '重试 {n} 台': 'Retry {n}',
   '从 {host} 移除…': 'Remove from {host}…',
   '从全部执行机移除…': 'Remove from every runner…',
-  '只移除 {host} 上的登录，登录目录一并删除；{others} 上的不受影响。':
-    'Only the sign-in on {host} is removed, along with its folder; {others} stay as they are.',
+  '只移除 {host} 上的登录，{others} 上的不受影响。':
+    'Only the sign-in on {host} is removed; {others} stay as they are.',
+  '从 {host} 移除账号？': 'Remove the account from {host}?',
   '已从 {host} 移除 {name}': 'Removed {name} from {host}',
 };

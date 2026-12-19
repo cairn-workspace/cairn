@@ -474,40 +474,24 @@ function AccountRow({
             />
           </span>
         </div>
-        {(working.length > 0 || note !== '' || usage !== null || offerCopy) && (
+        {(working.length > 0 || note !== '' || usage !== null) && (
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <span className="flex min-w-0 flex-col items-start gap-1">
-              <span
-                data-testid="account-hosts"
-                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
-              >
-                {note !== '' && (
-                  <span
-                    data-testid="account-identity-note"
-                    className="min-w-0 truncate text-caption text-content-secondary"
-                    title={note}
-                  >
-                    {note}
-                  </span>
-                )}
-                {working.map((place) => (
-                  <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
-                ))}
-              </span>
-              {offerCopy && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  data-testid="account-copy-open"
-                  className="relative -ml-1.5 text-content-secondary hover:text-foreground"
-                  onClick={() =>
-                    openAccountDialog({ kind: 'copy', vendor, identityKey: identity.key })
-                  }
+            <span
+              data-testid="account-hosts"
+              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+            >
+              {note !== '' && (
+                <span
+                  data-testid="account-identity-note"
+                  className="min-w-0 truncate text-caption text-content-secondary"
+                  title={note}
                 >
-                  <Plus aria-hidden data-icon="inline-start" />
-                  {t('添加到其他执行机')}
-                </Button>
+                  {note}
+                </span>
               )}
+              {working.map((place) => (
+                <HostLabel key={place.host.id} host={place.host} hosts={hosts} />
+              ))}
             </span>
             {usage !== null && (
               <span className="relative ml-auto flex max-w-full flex-none items-center">
@@ -517,6 +501,20 @@ function AccountRow({
           </div>
         )}
         {lines.length > 0 && <div className="flex min-w-0 flex-col gap-1">{lines}</div>}
+        {offerCopy && (
+          <span className="flex min-w-0">
+            <Button
+              variant="ghost"
+              size="xs"
+              data-testid="account-copy-open"
+              className="relative -ml-1.5 text-content-secondary hover:text-foreground"
+              onClick={() => openAccountDialog({ kind: 'copy', vendor, identityKey: identity.key })}
+            >
+              <Plus aria-hidden data-icon="inline-start" />
+              {t('添加到其他执行机')}
+            </Button>
+          </span>
+        )}
       </div>
     </div>
   );
@@ -718,7 +716,7 @@ function removalConsequence(
     const next = only.slot.accounts.find((row) => row.id !== only.account.id);
     const current = only.slot.activeAccountId === only.account.id;
     return [
-      t('只移除 {host} 上的登录，登录目录一并删除；{others} 上的不受影响。', {
+      t('只移除 {host} 上的登录，{others} 上的不受影响。', {
         host: hostShortName(only.host, hosts),
         others: hostNames(others, hosts, t),
       }),
@@ -1129,7 +1127,13 @@ export function AccountVendorDetail({
       )}
       {autoSwitchConfirmDialog}
       <DeleteConfirm
-        title={t('移除账号？')}
+        title={
+          target?.only == null
+            ? t('移除账号？')
+            : t('从 {host} 移除账号？', {
+                host: hostShortName(target.only.host, accountHosts.hosts),
+              })
+        }
         ariaLabel={t('移除账号')}
         name={target === null ? '' : accountName(target.identity.lead.account, t)}
         consequence={target === null ? '' : removalConsequence(target, name, accountHosts.hosts, t)}
