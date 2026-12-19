@@ -41,24 +41,48 @@ export function ProfileHeader({
 }: ProfileHeaderProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
   const editing = draft !== null;
   const inputRef = useEditorFocus<HTMLInputElement>(editing);
   const editRef = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
     if (wasEditing.current && !editing) editRef.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
+  const cancel = () => {
+    if (savingRef.current) return;
+    setDraft(null);
+  };
   const save = () => {
-    if (draft === null) return;
+    if (draft === null || savingRef.current) return;
     const next = draft.trim();
     if (next === '' || next === name) {
       setDraft(null);
       return;
     }
-    Promise.resolve(onRename(next)).then(
-      () => setDraft(null),
-      () => {},
+    savingRef.current = true;
+    setSaving(true);
+    new Promise((resolve) => resolve(onRename(next))).then(
+      () => {
+        savingRef.current = false;
+        if (!mountedRef.current) return;
+        setSaving(false);
+        setDraft(null);
+      },
+      () => {
+        savingRef.current = false;
+        if (!mountedRef.current) return;
+        setSaving(false);
+      },
     );
   };
   return (
@@ -94,6 +118,7 @@ export function ProfileHeader({
               aria-label={t('名称')}
               className="h-8 min-w-0 flex-auto bg-card text-ui pointer-coarse:h-11 md:text-ui"
               value={draft}
+              disabled={saving}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (isImeComposing(event)) return;
@@ -104,14 +129,19 @@ export function ProfileHeader({
                 if (event.key === 'Escape') {
                   event.preventDefault();
                   event.stopPropagation();
-                  setDraft(null);
+                  cancel();
                 }
               }}
             />
-            <Button variant="primary" className={DIALOG_BUTTON} onClick={save}>
+            <Button variant="primary" className={DIALOG_BUTTON} disabled={saving} onClick={save}>
               {t('保存')}
             </Button>
-            <Button variant="secondary" className={DIALOG_BUTTON} onClick={() => setDraft(null)}>
+            <Button
+              variant="secondary"
+              className={DIALOG_BUTTON}
+              disabled={saving}
+              onClick={cancel}
+            >
               {t('取消')}
             </Button>
           </div>
