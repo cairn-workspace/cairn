@@ -38,6 +38,8 @@ import {
   getChiefThread,
   listChiefThreads,
   openProjectChannel,
+  requireUnarchivedProject,
+  requireWritableQuestionTarget,
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
@@ -390,8 +392,19 @@ export function createChiefRoutes(ctx: AppContext) {
         .get();
       const card = askQuestionContentOf(waiting?.content);
       const proposalId = card === null ? null : proposalIdOfCard(card);
+      if (proposalId === null) {
+        requireWritableQuestionTarget(ctx.db, thread, [waiting?.projectId]);
+      }
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && approvalRef !== null) {
+        const approvalSession = ctx.db
+          .select({ projectId: session.projectId })
+          .from(session)
+          .where(eq(session.id, approvalRef.sessionId))
+          .get();
+        if (approvalSession?.projectId != null) {
+          requireUnarchivedProject(ctx.db, approvalSession.projectId);
+        }
         const settled = settleOarApproval(svc, { threadId, requestId, answers });
         const resumed = ctx.db
           .update(session)
@@ -417,6 +430,9 @@ export function createChiefRoutes(ctx: AppContext) {
           .get();
         if (!workerRow || workerRow.teamId !== teamId) {
           throw notFound(`oar session ${questionRef.sessionId}`);
+        }
+        if (workerRow.projectId !== null) {
+          requireUnarchivedProject(ctx.db, workerRow.projectId);
         }
         if (workerRow.status !== 'waiting_question' || card.parkedAt !== undefined) {
           if (card.status !== 'pending') {
@@ -501,6 +517,9 @@ export function createChiefRoutes(ctx: AppContext) {
         .get();
       const card = askQuestionContentOf(waiting?.content);
       const proposalId = card === null ? null : proposalIdOfCard(card);
+      if (proposalId === null) {
+        requireWritableQuestionTarget(ctx.db, thread, [waiting?.projectId]);
+      }
       if (card !== null && proposalId !== null) {
         answerCard(teamId, threadId, requestId, proposalId, 'refuse', c);
         return c.json({ ok: true as const });
@@ -508,6 +527,14 @@ export function createChiefRoutes(ctx: AppContext) {
       const questionRef = card === null ? null : oarQuestionRefOf(card);
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && questionRef !== null && approvalRef === null) {
+        const workerRow = ctx.db
+          .select()
+          .from(session)
+          .where(eq(session.id, questionRef.sessionId))
+          .get();
+        if (workerRow?.projectId != null) {
+          requireUnarchivedProject(ctx.db, workerRow.projectId);
+        }
         const content = readQuestion(ctx.db, threadId, requestId);
         if (
           content !== null &&
@@ -527,11 +554,6 @@ export function createChiefRoutes(ctx: AppContext) {
             Date.now(),
           );
           publishQuestion(svc, threadId, requestId);
-          const workerRow = ctx.db
-            .select()
-            .from(session)
-            .where(eq(session.id, questionRef.sessionId))
-            .get();
           if (
             workerRow &&
             workerRow.teamId === teamId &&

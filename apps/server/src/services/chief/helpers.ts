@@ -117,6 +117,20 @@ export function requireWritableThread(row: ThreadRow): void {
   if (row.archivedAt !== null) throw new HttpError(409, `chief thread ${row.id} is archived`);
 }
 
+export function requireWritableQuestionTarget(
+  db: Db,
+  thread: ThreadRow,
+  projectIds: readonly (string | null | undefined)[] = [],
+): void {
+  requireWritableThread(thread);
+  const seen = new Set<string>();
+  for (const projectId of [thread.projectId, ...projectIds]) {
+    if (projectId == null || seen.has(projectId)) continue;
+    seen.add(projectId);
+    requireUnarchivedProject(db, projectId);
+  }
+}
+
 export function rememberChiefTimeZone(db: Db, chiefRow: ChiefRow, tz: string | undefined): void {
   if (tz === undefined || !isValidTimezone(tz) || chiefRow.tz === tz) return;
   db.update(chief).set({ tz }).where(eq(chief.id, chiefRow.id)).run();
