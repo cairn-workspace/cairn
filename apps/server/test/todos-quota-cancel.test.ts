@@ -89,4 +89,36 @@ describe('todos archive and phase transition cancel quotaWait', () => {
     expect(doneTodo?.quotaWait).toBeNull();
     expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
   });
+
+  test('setTodoArchived cancels waiting quota control of superseded todoRun session', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const { todoId, sessionId: oldSid } = await seedParked(s);
+    s.db
+      .update(todoTable)
+      .set({ latestBuildId: 'newer-build' })
+      .where(eq(todoTable.id, todoId))
+      .run();
+    setTodoArchived(s.svc, todoId, true);
+    expect(quotaWaitForSession({ db: s.db }, oldSid)).toBeNull();
+    const row = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `${OAR_QUOTA_CONTROL_PREFIX}${oldSid}`))
+      .get();
+    expect((JSON.parse(String(row?.content)) as { state: string }).state).toBe('cancelled');
+  });
+
+  test('setTodoPhase to terminal phase cancels waiting quota control of superseded todoRun session', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const { todoId, sessionId: oldSid } = await seedParked(s);
+    s.db
+      .update(todoTable)
+      .set({ latestBuildId: 'newer-build' })
+      .where(eq(todoTable.id, todoId))
+      .run();
+    setTodoPhase(s.svc, todoId, 'done', {}, { cause: 'stop', landedMerge: true });
+    expect(quotaWaitForSession({ db: s.db }, oldSid)).toBeNull();
+  });
 });
