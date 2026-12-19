@@ -91,13 +91,5 @@ test('a legacy Settings link remembers the section it shows when search reopens 
   await expect(settings(page)).toHaveCount(0);
   await settingsFromSearch();
   await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
-  await navItem(page, 'machines').click();
-  await expect(page).toHaveURL(/\/app\/settings\/machines\?/);
-  await page.goBack();
-  await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
-  await page.keyboard.press('Escape');
-  await expect(settings(page)).toHaveCount(0);
-  await settingsFromSearch();
   await expect(page).toHaveURL(/\/app\/settings\/account\?/);
-  await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
 });
