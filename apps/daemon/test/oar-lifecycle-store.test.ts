@@ -210,4 +210,57 @@ describe('OAR unacked spool', () => {
     const oarSeqs = restarted.unackedBufferFor('stale-snapshot').map((record) => record.oarSeq);
     expect(oarSeqs).toEqual([3, 4, 5]);
   });
+
+  test('appending after a restart preserves existing jsonl records whether read first or not', () => {
+    const home = tempHome();
+    const record = (seq: number) => ({
+      runEpoch: 1,
+      globalSeq: seq,
+      oarSeq: seq - 1,
+      at: seq,
+      kind: 'assistant' as const,
+      payload: { seq },
+    });
+
+    const first = createOarLifecycleStore(home);
+    first.unackedSpoolFor('after-read').append([record(1), record(2), record(3)]);
+    first.unackedSpoolFor('cold-append').append([record(1), record(2), record(3)]);
+
+    const restarted = createOarLifecycleStore(home);
+    expect(restarted.unackedBufferFor('after-read').map((r) => r.globalSeq)).toEqual([1, 2, 3]);
+    restarted.unackedSpoolFor('after-read').append([record(4)]);
+    expect(restarted.unackedBufferFor('after-read').map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
+
+    restarted.unackedSpoolFor('cold-append').append([record(4)]);
+    expect(restarted.unackedBufferFor('cold-append').map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
+  });
+
+  test('appending after a crash-torn tail or legacy json spool preserves prior valid records', () => {
+    const home = tempHome();
+    const dir = join(home, 'oar', 'lifecycle');
+    const record = (seq: number) => ({
+      runEpoch: 1,
+      globalSeq: seq,
+      oarSeq: seq - 1,
+      at: seq,
+      kind: 'assistant' as const,
+      payload: { seq },
+    });
+
+    const first = createOarLifecycleStore(home);
+    first.unackedSpoolFor('torn-append').append([record(1), record(2)]);
+    appendFileSync(join(dir, 'worker-torn-append.unacked.jsonl'), '{"runEpoch":1,"glob');
+
+    const restarted = createOarLifecycleStore(home);
+    restarted.unackedSpoolFor('torn-append').append([record(3)]);
+    expect(restarted.unackedBufferFor('torn-append').map((r) => r.globalSeq)).toEqual([1, 2, 3]);
+
+    writeFileSync(join(dir, 'worker-legacy-append.unacked.json'), JSON.stringify([record(7)]));
+    const restartedLegacy = createOarLifecycleStore(home);
+    restartedLegacy.unackedSpoolFor('legacy-append').append([record(8)]);
+    expect(restartedLegacy.unackedBufferFor('legacy-append').map((r) => r.globalSeq)).toEqual([
+      7, 8,
+    ]);
+    expect(existsSync(join(dir, 'worker-legacy-append.unacked.json'))).toBe(false);
+  });
 });
