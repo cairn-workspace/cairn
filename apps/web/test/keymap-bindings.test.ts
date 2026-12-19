@@ -19,6 +19,18 @@ describe('KEYMAP page-level Escape bindings', () => {
       expect(binding.capture, id).toBe(true);
     }
   });
+
+  test('coordinator.open, selection.reply, and selection.dismiss yield to open blocking layers', () => {
+    const guardedIds: readonly KeyCommandId[] = [
+      'coordinator.open',
+      'selection.reply',
+      'selection.dismiss',
+    ];
+    for (const id of guardedIds) {
+      const binding: KeyBinding = KEYMAP[id];
+      expect(binding.when, id).toEqual(expect.arrayContaining(['!editable', '!layer']));
+    }
+  });
 });
 
 describe('KEYMAP settings.open layer guard (#5826)', () => {
