@@ -328,7 +328,7 @@ function PanelBoundary({
   );
 }
 
-function DockedPanelSlideSlot({
+export function DockedPanelSlideSlot({
   open,
   wide,
   maximized,
@@ -352,6 +352,7 @@ function DockedPanelSlideSlot({
   const [settledOpen, setSettledOpen] = useState(open);
   const slotRef = useRef<HTMLDivElement | null>(null);
   const shownWidthRef = useRef<number | null>(null);
+  const prevOpenMountedRef = useRef(open);
   const instantRef = useRef(open);
   const prevSwitchKeyRef = useRef(switchKey);
   const channelSwitchedClosed = prevSwitchKeyRef.current !== switchKey && !open;
@@ -395,9 +396,20 @@ function DockedPanelSlideSlot({
       });
       return () => cancelAnimationFrame(widenFrame);
     }
-    if (open && el.style.width !== `${targetWidth}px`) {
-      el.style.width = '0px';
-      void el.offsetWidth;
+    const needsFreshMountPaint = open && !prevOpenMountedRef.current && el.style.width === '';
+    prevOpenMountedRef.current = mounted;
+    if (needsFreshMountPaint) {
+      let innerFrame = 0;
+      const outerFrame = requestAnimationFrame(() => {
+        innerFrame = requestAnimationFrame(() => {
+          el.style.width = `${targetWidth}px`;
+          shownWidthRef.current = targetWidth;
+        });
+      });
+      return () => {
+        cancelAnimationFrame(outerFrame);
+        if (innerFrame !== 0) cancelAnimationFrame(innerFrame);
+      };
     }
     const frame = requestAnimationFrame(() => {
       el.style.width = `${open ? targetWidth : 0}px`;
@@ -417,7 +429,10 @@ function DockedPanelSlideSlot({
       return () => window.clearTimeout(timer);
     }
     setSettledOpen(false);
-    const timer = window.setTimeout(() => setMounted(false), 350);
+    const timer = window.setTimeout(() => {
+      prevOpenMountedRef.current = false;
+      setMounted(false);
+    }, 350);
     return () => window.clearTimeout(timer);
   }, [open, dockedAnimatable]);
 

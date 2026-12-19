@@ -654,6 +654,7 @@
 }
 
 [data-slot="docked-panel-inner"] {
+  contain: layout style;
   transition:
     width var(--dur-panel) var(--ease-panel),
     min-width var(--dur-panel) var(--ease-panel);
