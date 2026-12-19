@@ -1,6 +1,6 @@
 import { newChiefThreadId } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   attachment,
   chief,
@@ -649,6 +649,7 @@ describe('OAR worker host-tool routes', () => {
     expect(htmlRes.status).toBe(200);
     const proto = (await htmlRes.json()) as { id: string; token: string };
 
+    const published = vi.spyOn(s.convHub, 'publishMessage');
     const pending = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
       headers: headers(token),
@@ -707,6 +708,12 @@ describe('OAR worker host-tool routes', () => {
       body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
     });
     expect(completed.status).toBe(200);
+
+    const delivered = published.mock.calls
+      .filter(([target]) => target === threadId)
+      .map(([, message]) => message.id)
+      .filter((id) => id.startsWith('worker-attach-'));
+    expect(delivered.sort()).toEqual([imgRow!.id, protoRow!.id].sort());
 
     const afterRows = s.db
       .select()

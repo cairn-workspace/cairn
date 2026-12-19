@@ -810,16 +810,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
     });
-    const store = oarStreamStoreOf(ctx);
-    const surfaced = surfaceWorkerSessionAttachments(
-      { db: ctx.db, store, ...(ctx.convHub === undefined ? { convHub: ctx.convHub } : {}) },
-      {
-        sessionIds: [bound.id],
-        teamId: runner.teamId,
-        projectId: targetThread.projectId ?? null,
-        threadId: targetThread.id,
-      },
-    );
+    const { store } = controlDeps;
+    const surfaced = surfaceWorkerSessionAttachments(controlDeps, {
+      sessionIds: [bound.id],
+      teamId: runner.teamId,
+      projectId: targetThread.projectId ?? null,
+      threadId: targetThread.id,
+    });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
     const forwarded = forwardOarQuestion(controlDeps, {
