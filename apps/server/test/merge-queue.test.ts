@@ -198,27 +198,31 @@ describe('a merge that ends before its turn settles still lets the next task go'
     await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
   });
 
-  test('archiving a task that is still warm while its merge is being tested', async () => {
-    const t = await twoWaiting();
-    await t.postStatus(1, 'warm_idle', 'box');
-    const from = t.sent.length;
-    expect((await t.pressMerge('box')).status).toBe(202);
-    await expect.poll(() => t.testMergeRequest(from, 'box') !== undefined).toBe(true);
-    expect((await t.pressMerge('note')).status).toBe(202);
-    const archived = await t.srv.app.request('/api/todos/todo_box/archive', { method: 'POST' });
-    expect(archived.status).toBe(200);
-    await t.answerTestMerge(CONFLICT_A, from, 'box');
-    await t.answerTestMerge(CLEAN_A, from, 'note');
-    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
-    expect(t.sessionRow('box')?.mergeConflict?.state).not.toBe('handing_back');
-    const promptsToBox = t.sent
-      .slice(from)
-      .filter(
-        (e) =>
-          e.sessionId === 'sess_box' && (e.type === 'oar.worker' || e.type === 'oar.worker.input'),
-      );
-    expect(promptsToBox).toEqual([]);
-  });
+  test.each(['warm_idle', 'completed'])(
+    'archiving a task (%s) while its merge is being tested',
+    async (status) => {
+      const t = await twoWaiting();
+      if (status !== t.sessionRow('box')?.status) await t.postStatus(1, status, 'box');
+      const from = t.sent.length;
+      expect((await t.pressMerge('box')).status).toBe(202);
+      await expect.poll(() => t.testMergeRequest(from, 'box') !== undefined).toBe(true);
+      expect((await t.pressMerge('note')).status).toBe(202);
+      const archived = await t.srv.app.request('/api/todos/todo_box/archive', { method: 'POST' });
+      expect(archived.status).toBe(200);
+      await t.answerTestMerge(CONFLICT_A, from, 'box');
+      await t.answerTestMerge(CLEAN_A, from, 'note');
+      await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+      expect(t.sessionRow('box')?.mergeConflict?.state).not.toBe('handing_back');
+      const promptsToBox = t.sent
+        .slice(from)
+        .filter(
+          (e) =>
+            e.sessionId === 'sess_box' &&
+            (e.type === 'oar.worker' || e.type === 'oar.worker.input'),
+        );
+      expect(promptsToBox).toEqual([]);
+    },
+  );
 
   test('a task that finished a follow-up moments ago catches up with main and merges', async () => {
     const t = await twoWaiting();

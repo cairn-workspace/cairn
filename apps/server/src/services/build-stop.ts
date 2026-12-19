@@ -355,6 +355,7 @@ export function stopActiveStepsForArchive(
     .map((run) => run.id);
   if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
   cancelPendingOarSessionFollowups(deps.db, sessionIds);
+  if (todoRow.latestBuildId !== null) endMergeOfStopped(deps, todoRow.latestBuildId);
 }
 
 function prepareStopFor(
