@@ -31,6 +31,7 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   parseAcpWireModel,
   projectMergeConfigSchema,
+  quotaGroupOfModel,
   RETRY_PARKED_MARK,
   RETRY_STREAK_LIMIT,
   type RequiredCapabilities,
@@ -612,6 +613,7 @@ export interface WorkerRunnerSelectionOptions {
   requiredCapabilities?: RequiredCapabilities | null | undefined;
   tieBreakMachineId?: string | undefined;
   placesWorkspace?: ((runner: FullMachineRow) => boolean) | undefined;
+  now?: number | undefined;
 }
 
 type FullMachineRow = typeof machine.$inferSelect;
@@ -635,6 +637,7 @@ function runnerAccountEligibility(
   switchesAccounts: boolean,
   explicitAccountId?: string,
   model?: string,
+  now: number = nowMs(),
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -655,7 +658,6 @@ function runnerAccountEligibility(
   if (active === undefined) {
     return { kind: 'not_signed_in', vendor };
   }
-  const now = nowMs();
   const scope = { vendor, model };
   if (active.state !== 'signed-in' && active.state !== 'limited') {
     return { kind: 'not_signed_in', vendor };
@@ -671,8 +673,92 @@ function runnerAccountEligibility(
   return {
     kind: 'limited',
     vendor,
-    limitedUntil: earliestResumeAt([active], now, scope, active.id),
+    limitedUntil: earliestResumeAt(
+      switchesAccounts && explicitAccountId === undefined ? vendorState.accounts : [active],
+      now,
+      scope,
+      active.id,
+    ),
   };
+}
+
+function providerKeyOf(runtime: HarnessRuntime, model: string | undefined): string {
+  return runtime === 'pi' && model !== undefined && model.indexOf('/') > 0
+    ? model.slice(0, model.indexOf('/'))
+    : runtime;
+}
+
+function runnerProviderQuotaCooldownUntil(
+  db: Db,
+  teamId: string,
+  runnerId: string,
+  runtime: HarnessRuntime,
+  model: string | undefined,
+  selectedAccountId: string | undefined,
+  now: number,
+): number | undefined {
+  const providerKey = providerKeyOf(runtime, model);
+  const row = db
+    .select()
+    .from(providerCredentialState)
+    .where(
+      and(
+        eq(providerCredentialState.provider, providerKey),
+        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}:${runnerId}`),
+      ),
+    )
+    .get();
+  if (row === undefined || row.state !== 'usage_limit') return undefined;
+  const until =
+    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
+      ? row.resetAt
+      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
+  if (until <= now) return undefined;
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  const modelGroup = vendor !== null ? quotaGroupOfModel(vendor, model) : null;
+  const heldGroup = row.detail?.quotaGroup ?? null;
+  if (heldGroup === 'free' && modelGroup !== 'free') return undefined;
+  if (heldGroup !== null && modelGroup !== null && heldGroup !== modelGroup) return undefined;
+  const heldAccountId = row.detail?.accountId ?? null;
+  if (heldAccountId !== null && selectedAccountId !== undefined && heldAccountId !== selectedAccountId) {
+    return undefined;
+  }
+  return until;
+}
+
+function runnerDispatchAccountEligibility(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'>,
+  runner: FullMachineRow,
+  options?: Pick<WorkerRunnerSelectionOptions, 'runtime' | 'explicitAccountId' | 'model' | 'now'>,
+): RunnerAccountEligibility {
+  const now = options?.now ?? nowMs();
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
+  const account = runnerAccountEligibility(
+    runner,
+    options?.runtime,
+    switchesAccounts,
+    options?.explicitAccountId,
+    options?.model,
+    now,
+  );
+  if (account.kind !== 'eligible' || options?.runtime === undefined) return account;
+  const vendor = accountVendorOfHarnessRuntime(options.runtime);
+  if (vendor === null) return account;
+  const hasVendorAccounts = runner.capabilities?.accounts?.[vendor] !== undefined;
+  if (hasVendorAccounts) return account;
+  const cooldown = runnerProviderQuotaCooldownUntil(
+    deps.db,
+    deps.teamId,
+    runner.id,
+    options.runtime,
+    options.model,
+    account.accountId,
+    now,
+  );
+  if (cooldown !== undefined) {
+    return { kind: 'limited', vendor, limitedUntil: cooldown };
+  }
+  return account;
 }
 
 export function workerAccountOnRunner(
@@ -877,13 +963,7 @@ function tryWorkerDispatchRunner(
     if (options?.placesWorkspace?.(runner) === false) {
       throw workspaceUnreachableError({ id: runner.id, name: machineRowDisplayName(runner) });
     }
-    const account = runnerAccountEligibility(
-      runner,
-      runtime,
-      isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
-      options?.explicitAccountId,
-      options?.model,
-    );
+    const account = runnerDispatchAccountEligibility(deps, runner, options);
     if (account.kind === 'limited') {
       return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
     }
@@ -961,15 +1041,12 @@ function tryWorkerDispatchRunner(
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
   let unsignedVendor: AccountVendor | null = null;
-  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
   for (const row of placeable) {
-    const account = runnerAccountEligibility(
-      row,
+    const account = runnerDispatchAccountEligibility(deps, row, {
       runtime,
-      switchesAccounts,
-      undefined,
-      options?.model,
-    );
+      model: options?.model,
+      now: options?.now,
+    });
     if (account.kind === 'eligible') {
       eligible.push(row);
     } else if (account.kind === 'limited') {
@@ -1080,11 +1157,7 @@ export function isRunnerEligibleForDispatch(
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
     return false;
   }
-  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
-  if (
-    runnerAccountEligibility(runner, runtime, switchesAccounts, undefined, options?.model).kind !==
-    'eligible'
-  ) {
+  if (runnerDispatchAccountEligibility(deps, runner, options).kind !== 'eligible') {
     return false;
   }
   const required =
@@ -1729,6 +1802,18 @@ async function resolveLocalProjectDispatchTarget(
     return { runner };
   }
 
+  if (
+    input.requestedMachineId === undefined &&
+    ownerRow !== undefined &&
+    ownerRow.online &&
+    deps.machineHub.isConnected(ownerRow.id)
+  ) {
+    const ownerSelection = tryWorkerDispatchRunner(deps, ownerMachineId, runnerOptions);
+    if (ownerSelection.kind === 'rate_limited') {
+      return unwrapSelection(ownerSelection);
+    }
+  }
+
   throw new HttpError(
     409,
     `Project "${projectRow.name}" is local to machine "${ownerName}" (${ownerMachineId}) and has no git origin to clone on another machine (reason: project-on-other-machine). Tell the owner that this project lives on "${ownerName}" and cannot run until "${ownerName}" is online or the repository has a git origin.`,
@@ -1780,6 +1865,31 @@ export function providerQuotaCooldownUntil(
   return until > now ? until : null;
 }
 
+export function teamWideProviderQuotaCooldownUntil(
+  db: Db,
+  teamId: string,
+  providerKey: string,
+  now = nowMs(),
+): number | null {
+  const row = db
+    .select()
+    .from(providerCredentialState)
+    .where(
+      and(
+        eq(providerCredentialState.provider, providerKey),
+        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
+      ),
+    )
+    .get();
+  if (row === undefined || row.state !== 'usage_limit') return null;
+  if (row.detail?.machineId != null) return null;
+  const until =
+    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
+      ? row.resetAt
+      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
+  return until > now ? until : null;
+}
+
 async function selectWorkerDispatchRoute(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'machineHub' | 'teamId'>,
   candidates: readonly WorkerRouteCandidate[],
@@ -1798,11 +1908,8 @@ async function selectWorkerDispatchRoute(
   if (first === undefined) throw new Error('worker routing produced no candidate');
   const attempt = async (route: WorkerRouteCandidate): Promise<DispatchTarget> => {
     if (input.explicitAccountId === undefined) {
-      const providerKey =
-        route.runtime === 'pi' && route.model !== undefined && route.model.indexOf('/') > 0
-          ? route.model.slice(0, route.model.indexOf('/'))
-          : route.runtime;
-      const cooldownUntil = providerQuotaCooldownUntil(deps.db, deps.teamId, providerKey);
+      const providerKey = providerKeyOf(route.runtime, route.model);
+      const cooldownUntil = teamWideProviderQuotaCooldownUntil(deps.db, deps.teamId, providerKey);
       if (cooldownUntil !== null) {
         return {
           runner: null,
@@ -2197,7 +2304,7 @@ export function resumeParkedOarWorkersForMachine(
       and(eq(machine.id, machineId), eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)),
     )
     .get();
-  if (runner === undefined || !runner.online) return 0;
+  if (runner === undefined || !runner.online || !runner.acceptsAutoDispatch) return 0;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return 0;
 
   const parkedRows = deps.db
@@ -2218,11 +2325,12 @@ export function resumeParkedOarWorkersForMachine(
   for (const row of parkedRows) {
     const meta = deps.store.readSessionMetadata(row.id);
     if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
-    if (meta.projectId !== undefined && meta.projectId !== null) {
+    const projectId = meta.projectId ?? null;
+    if (projectId !== null) {
       const proj = deps.db
         .select({ repoKind: project.repoKind, localMachineId: project.localMachineId })
         .from(project)
-        .where(eq(project.id, meta.projectId))
+        .where(eq(project.id, projectId))
         .get();
       if (
         proj?.repoKind === 'local' &&
@@ -2231,6 +2339,24 @@ export function resumeParkedOarWorkersForMachine(
       ) {
         continue;
       }
+    }
+    const linkedTodo = deps.db
+      .select({ routeOverride: todo.routeOverride })
+      .from(todo)
+      .where(eq(todo.latestBuildId, row.id))
+      .get();
+    if (
+      !isRunnerEligibleForDispatch(deps, runner, {
+        runtime: row.runtime,
+        model: meta.model,
+        explicitAccountId: meta.accountId,
+        requiredCapabilities: linkedTodo?.routeOverride?.requiredCapabilities ?? null,
+      })
+    ) {
+      continue;
+    }
+    if (workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId: runner.id }) === 'unreachable') {
+      continue;
     }
     const prompt = meta.prompt;
     const now = nowMs();
@@ -2247,16 +2373,18 @@ export function resumeParkedOarWorkersForMachine(
       .run();
     if (claimed.changes !== 1) continue;
 
+    const effectiveAccountId =
+      meta.accountId ?? workerAccountOnRunner(deps, runner, row.runtime, meta.model);
     const event = buildOarWorkerEvent(deps, {
       sessionId: row.id,
       runtime: row.runtime,
       runEpoch: row.runEpoch,
       clientMessageId: row.dispatchClientMessageId ?? row.id,
       prompt,
-      projectId: meta.projectId ?? null,
+      projectId,
       runner,
       ...(meta.model !== undefined ? { model: meta.model } : {}),
-      ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+      ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
     });
     if (!deps.machineHub.sendToMachine(runner.id, event)) {
       deps.db
@@ -2738,10 +2866,23 @@ export function reconcileOarWorkerPresence(
  * dispatch event (carrying env, project prompt, workspace, and model/account route)
  * instead of sending `oar.worker.input` to a turn that has already exited.
  */
+export type QuotaParkedResumeResult =
+  | { readonly kind: 'resumed'; readonly runEpoch: number }
+  | { readonly kind: 'still_limited'; readonly retryAt: number | null }
+  | { readonly kind: 'offline' }
+  | { readonly kind: 'not_resumable' };
+
 export async function resumeQuotaParkedWorker(
   deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; prompt: string; promptOrigin: InputOrigin; clientMessageId: string },
-): Promise<{ runEpoch: number } | null> {
+  input: {
+    sessionId: string;
+    prompt: string;
+    promptOrigin: InputOrigin;
+    clientMessageId: string;
+    now?: number | undefined;
+    alternateRunnerOnly?: boolean | undefined;
+  },
+): Promise<QuotaParkedResumeResult> {
   const row = sessionRow(deps.db, input.sessionId);
   if (
     row === undefined ||
@@ -2754,8 +2895,9 @@ export async function resumeQuotaParkedWorker(
     row.status === 'interrupted' ||
     isSupersededWorkerSession(deps.db, row.id)
   ) {
-    return null;
+    return { kind: 'not_resumable' };
   }
+  const now = input.now ?? nowMs();
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
@@ -2764,6 +2906,8 @@ export async function resumeQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const pinnedMachineId = linkedTodo?.routeOverride?.machineId ?? null;
+  const requiredCapabilities = linkedTodo?.routeOverride?.requiredCapabilities ?? null;
   const {
     runtime: effectiveRuntime,
     model: effectiveModel,
@@ -2778,46 +2922,135 @@ export async function resumeQuotaParkedWorker(
   const placesWorkspace = (runner: FullMachineRow) =>
     sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable';
   let targetRunner: FullMachineRow | null = null;
-  if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
+  let sawRateLimited = false;
+  let earliestLimitedUntil: number | null = null;
+  let anyRunnerConnected = false;
+  const recordLimited = (until: number | null) => {
+    sawRateLimited = true;
+    if (until !== null && Number.isFinite(until)) {
+      earliestLimitedUntil =
+        earliestLimitedUntil === null ? until : Math.min(earliestLimitedUntil, until);
+    }
+  };
+  const tryPreferredRunner = (machineId: string) => {
+    if (!deps.machineHub.isConnected(machineId)) return;
+    anyRunnerConnected = true;
     try {
-      const preferred = tryWorkerDispatchRunner(deps, row.machineId, {
+      const preferred = tryWorkerDispatchRunner(deps, machineId, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        requiredCapabilities,
         placesWorkspace,
+        now,
       });
       if (preferred.kind === 'selected') targetRunner = preferred.runner;
+      else if (preferred.kind === 'rate_limited') recordLimited(preferred.limitedUntil);
     } catch {
       targetRunner = null;
+    }
+  };
+  if (input.alternateRunnerOnly === true) {
+    if (pinnedMachineId !== null && pinnedMachineId === row.machineId) {
+      return { kind: 'not_resumable' };
+    }
+    try {
+      const alternate = tryWorkerDispatchRunner(deps, undefined, {
+        runtime: effectiveRuntime,
+        model: effectiveModel,
+        requiredCapabilities,
+        placesWorkspace: (runner) => runner.id !== row.machineId && placesWorkspace(runner),
+        now,
+      });
+      if (alternate.kind === 'selected') {
+        targetRunner = alternate.runner;
+        anyRunnerConnected = true;
+      } else if (alternate.kind === 'rate_limited') {
+        anyRunnerConnected = true;
+        recordLimited(alternate.limitedUntil);
+      }
+    } catch {
+      targetRunner = null;
+    }
+  } else {
+    let skippedCurrentForAutoDispatch = false;
+    if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
+      anyRunnerConnected = true;
+      const currentRunner = deps.db
+        .select({ acceptsAutoDispatch: machine.acceptsAutoDispatch })
+        .from(machine)
+        .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
+        .get();
+      if (pinnedMachineId === row.machineId || currentRunner?.acceptsAutoDispatch !== false) {
+        tryPreferredRunner(row.machineId);
+      } else {
+        skippedCurrentForAutoDispatch = true;
+      }
+    }
+    if (targetRunner === null && (pinnedMachineId === null || pinnedMachineId !== row.machineId)) {
+      try {
+        const fallback = tryWorkerDispatchRunner(deps, undefined, {
+          runtime: effectiveRuntime,
+          model: effectiveModel,
+          requiredCapabilities,
+          placesWorkspace,
+          now,
+        });
+        if (fallback.kind === 'selected') {
+          targetRunner = fallback.runner;
+          anyRunnerConnected = true;
+        } else if (fallback.kind === 'rate_limited') {
+          anyRunnerConnected = true;
+          recordLimited(fallback.limitedUntil);
+        }
+      } catch {
+        targetRunner = null;
+      }
+    }
+    if (targetRunner === null && skippedCurrentForAutoDispatch && row.machineId !== null) {
+      tryPreferredRunner(row.machineId);
     }
   }
   if (targetRunner === null) {
-    try {
-      const fallback = tryWorkerDispatchRunner(deps, undefined, {
-        runtime: effectiveRuntime,
-        model: effectiveModel,
-        placesWorkspace,
-      });
-      if (fallback.kind === 'selected') targetRunner = fallback.runner;
-    } catch {
-      targetRunner = null;
+    if (sawRateLimited) {
+      return { kind: 'still_limited', retryAt: earliestLimitedUntil };
     }
+    if (!anyRunnerConnected) {
+      return { kind: 'offline' };
+    }
+    return { kind: 'still_limited', retryAt: null };
   }
-  if (targetRunner === null) return null;
+  const eligibility = runnerDispatchAccountEligibility(deps, targetRunner, {
+    runtime: effectiveRuntime,
+    model: effectiveModel,
+    now,
+  });
+  const selectedAccountId = eligibility.kind === 'eligible' ? eligibility.accountId : undefined;
+  const sameAccount =
+    selectedAccountId === undefined ||
+    priorMetadata?.accountId === undefined ||
+    selectedAccountId === priorMetadata.accountId;
   const continuesInPlace =
     targetRunner.id === row.machineId &&
     effectiveRuntime === row.runtime &&
-    row.runtimeSessionId !== null;
+    row.runtimeSessionId !== null &&
+    sameAccount;
   if (!continuesInPlace) {
-    if (deps.handOffToRunner === undefined) return null;
-    return deps.handOffToRunner({ sessionId: row.id, machineId: targetRunner.id });
+    if (deps.handOffToRunner === undefined) return { kind: 'not_resumable' };
+    if (row.status === 'parked_offline') {
+      deps.db
+        .update(session)
+        .set({ status: 'rate_limited', updatedAt: nowMs() })
+        .where(eq(session.id, row.id))
+        .run();
+    }
+    const handedOff = await deps.handOffToRunner({
+      sessionId: row.id,
+      machineId: targetRunner.id,
+      ...(selectedAccountId !== undefined ? { accountId: selectedAccountId } : {}),
+    });
+    return { kind: 'resumed', runEpoch: handedOff.runEpoch };
   }
-  const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
-  const effectiveAccountId =
-    typeof priorMetadata?.accountId === 'string'
-      ? priorMetadata.accountId
-      : targetVendor !== null
-        ? (targetRunner.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
-        : undefined;
+  const effectiveAccountId = selectedAccountId ?? priorMetadata?.accountId;
   const committed = deps.db.transaction(
     () => {
       deps.db
@@ -2856,7 +3089,7 @@ export async function resumeQuotaParkedWorker(
   committed.eventPlan.recordMetadata();
   preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
   deps.machineHub.sendToMachine(targetRunner.id, committed.eventPlan.event);
-  return { runEpoch };
+  return { kind: 'resumed', runEpoch };
 }
 
 // `warm_idle` is deliberately absent: the runner keeps that session live, so owner
@@ -3786,13 +4019,28 @@ function followupStartEventPlan(
     priorMetadata?.model,
   );
   const runtimeChanged = effectiveRuntime !== row.runtime;
-  const targetVendor = accountVendorOfHarnessRuntime(effectiveRuntime);
+  const runnerChanged = input.targetRunner.id !== row.machineId;
+  const priorAccountId =
+    typeof priorMetadata?.accountId === 'string' ? priorMetadata.accountId : undefined;
+  const priorAccountEligible =
+    priorAccountId !== undefined &&
+    input.targetRunner.capabilities !== undefined &&
+    runnerDispatchAccountEligibility(deps, input.targetRunner as FullMachineRow, {
+      runtime: effectiveRuntime,
+      model: effectiveModel,
+      explicitAccountId: priorAccountId,
+    }).kind === 'eligible';
   const effectiveAccountId =
-    runtimeChanged || typeof priorMetadata?.accountId !== 'string'
-      ? targetVendor !== null
-        ? (input.targetRunner?.capabilities?.accounts?.[targetVendor]?.activeAccountId ?? undefined)
+    runnerChanged || runtimeChanged || priorAccountId === undefined || !priorAccountEligible
+      ? input.targetRunner.capabilities !== undefined
+        ? workerAccountOnRunner(
+            deps,
+            input.targetRunner as FullMachineRow,
+            effectiveRuntime,
+            effectiveModel,
+          )
         : undefined
-      : priorMetadata.accountId;
+      : priorAccountId;
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
@@ -3815,10 +4063,12 @@ function resolveFollowupRunner(
 ): typeof machine.$inferSelect | null {
   const priorMetadata = deps.store.readSessionMetadata(row.id);
   const linkedTodo = deps.db
-    .select({ routeOverride: todo.routeOverride })
+    .select({ projectId: todo.projectId, routeOverride: todo.routeOverride })
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
+  const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const pinnedMachineId = linkedTodo?.routeOverride?.machineId ?? null;
   const {
     choice,
     runtime: effectiveRuntime,
@@ -3831,8 +4081,13 @@ function resolveFollowupRunner(
     priorMetadata?.model,
   );
   const runtimeChanged = effectiveRuntime !== row.runtime;
+  const isRateLimited = row.status === 'rate_limited';
   const allowRetarget =
-    row.machineId === null || runtimeChanged || row.runtimeSessionId === null || choice !== null;
+    row.machineId === null ||
+    runtimeChanged ||
+    row.runtimeSessionId === null ||
+    choice !== null ||
+    (isRateLimited && pinnedMachineId !== row.machineId);
   if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) {
     const existing = deps.db
       .select()
@@ -3840,16 +4095,13 @@ function resolveFollowupRunner(
       .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
       .get();
     if (existing !== undefined) {
-      if (!runtimeChanged) return existing;
+      if (!runtimeChanged && !isRateLimited) return existing;
       if (
         runtimeUnsupportedReason(existing, effectiveRuntime, effectiveModel) === null &&
-        runnerAccountEligibility(
-          existing,
-          effectiveRuntime,
-          isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
-          undefined,
-          effectiveModel,
-        ).kind === 'eligible'
+        runnerDispatchAccountEligibility(deps, existing, {
+          runtime: effectiveRuntime,
+          model: effectiveModel,
+        }).kind === 'eligible'
       ) {
         return existing;
       }
@@ -3860,6 +4112,9 @@ function resolveFollowupRunner(
       const selected = tryWorkerDispatchRunner(deps, undefined, {
         runtime: effectiveRuntime,
         model: effectiveModel,
+        requiredCapabilities: linkedTodo?.routeOverride?.requiredCapabilities ?? null,
+        placesWorkspace: (runner) =>
+          sessionWorkspaceOnRunner(deps, row, projectId, runner.id) !== 'unreachable',
       });
       if (selected.kind === 'selected') return selected.runner;
     } catch {
@@ -3915,6 +4170,7 @@ async function resumeSettledSessionWithFollowup(
     },
   );
   const runtimeChanged = plan.event.runtime !== fresh.runtime;
+  const runnerChanged = runner !== fresh.machineId;
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -3927,7 +4183,7 @@ async function resumeSettledSessionWithFollowup(
         .set({
           status: 'opening',
           runtime: plan.event.runtime,
-          ...(runtimeChanged ? { runtimeSessionId: null } : {}),
+          ...(runtimeChanged || runnerChanged ? { runtimeSessionId: null } : {}),
           runEpoch: nextEpoch,
           closedAt: null,
           updatedAt: nowMs(),
@@ -4055,7 +4311,12 @@ export async function drainOarSessionFollowups(
     const row = sessionRow(deps.db, sessionId);
     if (!row || row.teamId !== deps.teamId) return;
     const machineId = row.machineId;
-    if (machineId === null || !deps.machineHub.isConnected(machineId)) {
+    if (
+      (machineId === null && !isSettledOarFollowupStatus(row.status)) ||
+      (machineId !== null &&
+        !deps.machineHub.isConnected(machineId) &&
+        !(row.status === 'rate_limited' && isSettledOarFollowupStatus(row.status)))
+    ) {
       await queueFollowupOffline(deps, row, followup);
       continue;
     }

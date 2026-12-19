@@ -354,6 +354,19 @@ function resolveSessionFromAccountId(
   return caps?.accounts?.[vendor]?.accounts[0]?.id ?? '';
 }
 
+function quotaHoldResetAt(payload: Record<string, unknown>, now: number): number | null {
+  const parsed = quotaResetsAtOf(payload, now);
+  if (parsed !== null && parsed > now) return parsed;
+  if (
+    typeof payload.retryAfterMs === 'number' &&
+    Number.isFinite(payload.retryAfterMs) &&
+    payload.retryAfterMs > 0
+  ) {
+    return now + Math.trunc(payload.retryAfterMs);
+  }
+  return null;
+}
+
 /**
  * Called during `/api/machine/oar/sessions/:id/append` when an error record matches
  * `isQuotaOrRateLimitError`. When `automaticAccountSwitching` is enabled for the team,
@@ -402,7 +415,7 @@ export function noteConfirmedQuotaLimitOnAppend(
       vendor,
     ),
     baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
-    resetsAt: quotaResetsAtOf(input.payload),
+    resetsAt: quotaHoldResetAt(input.payload, nowMs()),
     errorPayload: input.payload,
   });
 
@@ -432,8 +445,7 @@ export function holdAccountUntilQuotaReset(
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return;
   const now = nowMs();
-  const resetsAt = quotaResetsAtOf(payload, now);
-  if (resetsAt === null || resetsAt <= now) return;
+  const resetsAt = quotaHoldResetAt(payload, now);
   const machineRow = ctx.db
     .select()
     .from(machine)
@@ -441,11 +453,13 @@ export function holdAccountUntilQuotaReset(
     .get();
   if (machineRow === undefined) return;
   const caps = parseStoredCapabilities(machineRow.capabilities);
+  const fromAccountId = resolveSessionFromAccountId(store, row.id, caps, vendor);
+  if (fromAccountId === '') return;
   retireRunnerAccountOnQuota(ctx, {
     machineRow,
     caps,
     vendor,
-    fromAccountId: resolveSessionFromAccountId(store, row.id, caps, vendor),
+    fromAccountId,
     nextAccount: null,
     model: store.readSessionMetadata(row.id)?.model,
     resetsAt,
@@ -581,11 +595,32 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   }
 
   const { vendor, fromAccountId, machineId, teamId } = pending;
+  const machineRow: MachineRow | undefined = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .get();
+  const caps = parseStoredCapabilities(machineRow?.capabilities);
+  const meta = input.store.readSessionMetadata(currentRow.id);
+  const records = input.store.readAll(currentRow.id);
+  const quotaScope = { vendor, model: typeof meta?.model === 'string' ? meta.model : undefined };
 
   const abortOrBlock = async (
     state: 'aborted' | 'blocked',
     reason: AccountSwitchReason,
   ): Promise<{ kind: 'parked_rate_limited'; session: SessionRow }> => {
+    if (reason !== 'non-subscription' && fromAccountId !== '' && machineRow !== undefined) {
+      retireRunnerAccountOnQuota(ctx, {
+        machineRow,
+        caps,
+        vendor,
+        fromAccountId,
+        nextAccount: null,
+        model: quotaScope.model,
+        resetsAt: pending.resetsAt,
+        now: nowMs(),
+      });
+    }
     try {
       await appendAccountSwitchStreamRecord(input.store, currentRow.id, input.runEpoch, {
         event: ACCOUNT_SWITCH_EVENT,
@@ -632,15 +667,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('aborted', 'owner-changed-selection');
   }
 
-  const machineRow: MachineRow | undefined = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .get();
-  const caps = parseStoredCapabilities(machineRow?.capabilities);
-  const meta = input.store.readSessionMetadata(currentRow.id);
-  const records = input.store.readAll(currentRow.id);
-
   // 3. Refuse when session uses a non-subscription credential or its history cannot move.
   const eligibility = evaluateSessionAccountSwitchEligibility(ctx, {
     row: currentRow,
@@ -660,7 +686,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
 
   // 4. Resolve next eligible account in owner's order (not paused, not in 5h cooldown, signed-in with quota).
   const now = nowMs();
-  const quotaScope = { vendor, model: typeof meta?.model === 'string' ? meta.model : undefined };
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
     vendorAccounts?.activeAccountId !== null &&

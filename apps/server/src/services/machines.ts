@@ -464,7 +464,7 @@ export function enrollMachine(
           ...(input.cliVersion !== undefined ? { latestCliVersion: input.cliVersion } : {}),
           ...(input.claudeCode !== undefined ? { claudeCodeReport: input.claudeCode } : {}),
           ...(capabilities !== undefined
-            ? { capabilities: mergeReportedCapabilities(existing.capabilities, capabilities) }
+            ? { capabilities: mergeReportedCapabilities(existing.capabilities, capabilities, nowMs()) }
             : {}),
         })
         .where(eq(machine.id, existing.id))
@@ -520,7 +520,7 @@ export function enrollMachine(
         ...(hostKey !== null ? { hostKey } : {}),
         ...(input.claudeCode !== undefined ? { claudeCodeReport: input.claudeCode } : {}),
         ...(capabilities !== undefined
-          ? { capabilities: mergeReportedCapabilities(null, capabilities) }
+          ? { capabilities: mergeReportedCapabilities(null, capabilities, nowMs()) }
           : {}),
       })
       .run();
@@ -825,7 +825,7 @@ export function markPresence(
   const previousCapabilities = parseStoredCapabilities(row.capabilities) ?? null;
   const merged =
     capabilities !== undefined
-      ? mergeReportedCapabilities(previousCapabilities, capabilities)
+      ? mergeReportedCapabilities(previousCapabilities, capabilities, nowMs())
       : undefined;
   const reportedHostKey = body.hostKey ?? null;
   const legacyHostKeys = body.legacyHostKeys ?? [];

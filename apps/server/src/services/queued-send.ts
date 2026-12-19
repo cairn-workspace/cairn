@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, clientMessage, machine, session, todo } from '../db/schema.js';
+import { build, clientMessage, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { completeClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
@@ -19,8 +19,9 @@ import {
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,
   type OarWorkerDispatchDeps,
+  resolveOarWorkerRunner,
   resolveWorkerRoute,
-  runnersInProtocolWindow,
+  workerAccountOnRunner,
 } from './oar-worker-dispatch.js';
 
 export interface QueuedReceipt {
@@ -273,33 +274,30 @@ export function dispatchOarWorkerSession(
   if (previous !== undefined && ['opening', 'active'].includes(previous.status)) {
     throw new HttpError(409, 'OAR worker session is already running');
   }
-  const candidates = runnersInProtocolWindow(
-    deps.db
-      .select()
-      .from(machine)
-      .where(eq(machine.teamId, input.teamId))
-      .all()
-      .filter(
-        (row) =>
-          row.online && row.retiredAt === null && dispatchDeps.machineHub.isConnected(row.id),
-      ),
-  );
-  const preferred =
-    previous?.machineId != null
-      ? candidates.find((row) => row.id === previous.machineId)
-      : undefined;
-  const target = preferred ?? candidates[0];
-  if (target === undefined) throw new HttpError(409, 'No online runner is available');
   const now = nowMs();
   const runEpoch = (previous?.runEpoch ?? 0) + 1;
   let route: ReturnType<typeof resolveWorkerRoute> | undefined;
   let runtime: ReturnType<typeof resolveWorkerRoute>['runtime'];
+  let model: string | undefined;
   if (previous === undefined) {
     route = resolveWorkerRoute(deps.db, input.teamId);
     runtime = route.runtime;
+    model = route.model;
   } else {
     runtime = previous.runtime;
+    model = dispatchDeps.store.readSessionMetadata(previous.id)?.model;
   }
+  const selectTarget = () => {
+    if (previous?.machineId != null) {
+      try {
+        return resolveOarWorkerRunner(dispatchDeps, previous.machineId, { runtime, model });
+      } catch {
+        return resolveOarWorkerRunner(dispatchDeps, undefined, { runtime, model });
+      }
+    }
+    return resolveOarWorkerRunner(dispatchDeps, undefined, { runtime, model });
+  };
+  const target = selectTarget();
   const dispatchClientMessageId = input.clientMessageId ?? input.sessionId;
   if (previous === undefined) {
     deps.db
@@ -345,6 +343,8 @@ export function dispatchOarWorkerSession(
       });
     } catch {}
   }
+  const effectiveAccountId =
+    route?.accountId ?? workerAccountOnRunner(dispatchDeps, target, runtime, model);
   const event = buildOarWorkerEvent(dispatchDeps, {
     sessionId: input.sessionId,
     runtime,
@@ -353,7 +353,8 @@ export function dispatchOarWorkerSession(
     clientMessageId: dispatchClientMessageId,
     projectId: input.projectId,
     runner: target,
-    ...(route !== undefined ? { model: route.model, accountId: route.accountId } : {}),
+    ...(model !== undefined ? { model } : {}),
+    ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
   });
   if (!dispatchDeps.machineHub.sendToMachine(target.id, event)) {
     throw new HttpError(409, 'OAR runner is offline');

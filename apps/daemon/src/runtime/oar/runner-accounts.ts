@@ -725,6 +725,45 @@ export class RunnerAccountsManager {
     return next;
   }
 
+  overlayStoredMetadata(
+    snapshot: MachineAccountsCapabilities | undefined,
+    now: number = this.now(),
+  ): MachineAccountsCapabilities | undefined {
+    if (snapshot === undefined) return undefined;
+    const next: MachineAccountsCapabilities = { ...snapshot };
+    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+      const slot = snapshot[vendor];
+      if (slot === undefined) continue;
+      const stored = this.vendors[vendor];
+      next[vendor] = {
+        activeAccountId: stored.activeAccountId,
+        accounts: slot.accounts.map((entry) => {
+          const meta = stored.accounts[entry.id];
+          if (meta === undefined) return entry;
+          const {
+            limitedUntil: _prevLimited,
+            cooldownUntil: _prevCooldown,
+            groupHolds: _prevGroups,
+            ...base
+          } = entry;
+          const overlaid: MachineAccountEntry = {
+            ...base,
+            label: meta.label,
+            paused: meta.paused,
+            ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
+            ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+            ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+          };
+          if (overlaid.state === 'signed-in' && everyQuotaGroupHeld(overlaid, now)) {
+            return { ...overlaid, state: 'limited' };
+          }
+          return overlaid;
+        }),
+      };
+    }
+    return next;
+  }
+
   setOrder(vendor: RunnerAccountVendor, accountIds: readonly string[]): readonly string[] {
     const cur = this.vendors[vendor];
     const seen = new Set<string>();

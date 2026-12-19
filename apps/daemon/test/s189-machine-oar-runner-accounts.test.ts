@@ -115,4 +115,57 @@ describe('cached account prober refreshes on its own', () => {
     await prober.probe();
     expect(snapshot).toHaveBeenCalledTimes(2);
   });
+
+  test('markDirty during an in-flight probe schedules another refresh and grace fallback overlays patched holds', async () => {
+    const resolves: Array<(value: MachineCapabilities['accounts']) => void> = [];
+    const snapshot = vi.fn(
+      () =>
+        new Promise<MachineCapabilities['accounts']>((resolve) => {
+          resolves.push(resolve);
+        }),
+    );
+    let patched = false;
+    const prober = createCachedAccountProber({
+      snapshot,
+      withGrace: async () => undefined,
+      overlayCached: (cached) =>
+        patched && cached?.claude
+          ? {
+              claude: {
+                ...cached.claude,
+                accounts: cached.claude.accounts.map((entry) => ({
+                  ...entry,
+                  state: 'limited' as const,
+                  limitedUntil: 9_999_999,
+                })),
+              },
+            }
+          : cached,
+    });
+
+    let lateCalls = 0;
+    await prober.probe(() => {
+      lateCalls += 1;
+    });
+    expect(snapshot).toHaveBeenCalledTimes(1);
+
+    patched = true;
+    prober.markDirty();
+    resolves[0]?.({
+      claude: {
+        activeAccountId: 'a1',
+        accounts: [{ id: 'a1', label: 'A1', state: 'signed-in', paused: false }],
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lateCalls).toBe(1);
+
+    const duringSecond = await prober.probe();
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(duringSecond?.claude?.accounts[0]).toMatchObject({
+      state: 'limited',
+      limitedUntil: 9_999_999,
+    });
+  });
 });

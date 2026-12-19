@@ -224,54 +224,72 @@ export function createCachedAccountProber(options: {
   readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
   readonly onError?: (error: unknown) => void;
   readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
+  readonly overlayCached?: (
+    cached: MachineCapabilities['accounts'] | undefined,
+  ) => MachineCapabilities['accounts'] | undefined;
   readonly now?: () => number;
   readonly refreshMs?: number;
 }): CachedAccountProber {
   const withGrace = options.withGrace ?? withOarPresenceProbeGrace;
   const now = options.now ?? Date.now;
+  const applyOverlay = (cached: MachineCapabilities['accounts'] | undefined) =>
+    options.overlayCached ? options.overlayCached(cached) : cached;
   let cachedAccounts: MachineCapabilities['accounts'] | undefined;
   let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
   let accountsSnapshotCompleted = false;
   let accountsDirty = true;
+  let dirtyWhileInFlight = false;
   let refreshDueAt = Number.POSITIVE_INFINITY;
 
   return {
     markDirty() {
       accountsDirty = true;
+      if (accountsProbeInFlight !== undefined) dirtyWhileInFlight = true;
     },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
       if (now() >= refreshDueAt) accountsDirty = true;
       if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
-        return cachedAccounts;
+        return applyOverlay(cachedAccounts);
       }
       if (accountsProbeInFlight === undefined) {
         accountsDirty = false;
+        dirtyWhileInFlight = false;
         let timedOut = false;
         const started = options
           .snapshot()
           .then((snap) => {
+            accountsProbeInFlight = undefined;
             cachedAccounts = snap;
             accountsSnapshotCompleted = true;
             refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
-            if (timedOut) onLateResolve?.();
+            if (dirtyWhileInFlight) {
+              dirtyWhileInFlight = false;
+              accountsDirty = true;
+              onLateResolve?.();
+            } else if (timedOut) {
+              onLateResolve?.();
+            }
             return snap;
           })
           .catch((error: unknown) => {
+            accountsProbeInFlight = undefined;
             options.onError?.(error);
             accountsSnapshotCompleted = true;
             refreshDueAt = now() + (options.refreshMs ?? ACCOUNT_REFRESH_MS);
-            return cachedAccounts;
-          })
-          .finally(() => {
-            accountsProbeInFlight = undefined;
+            if (dirtyWhileInFlight) {
+              dirtyWhileInFlight = false;
+              accountsDirty = true;
+              onLateResolve?.();
+            }
+            return applyOverlay(cachedAccounts);
           });
         accountsProbeInFlight = started;
         const withinGrace = await withGrace(started);
-        if (withinGrace !== undefined) return withinGrace;
+        if (withinGrace !== undefined) return applyOverlay(withinGrace);
         timedOut = true;
-        return cachedAccounts;
+        return applyOverlay(cachedAccounts);
       }
-      return (await withGrace(accountsProbeInFlight)) ?? cachedAccounts;
+      return applyOverlay((await withGrace(accountsProbeInFlight)) ?? cachedAccounts);
     },
   };
 }
@@ -699,6 +717,7 @@ export async function connectOarMachineRunner(
     });
   const accountProber = createCachedAccountProber({
     snapshot: () => accounts.snapshot(),
+    overlayCached: (cached) => accounts.overlayStoredMetadata(cached),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
   const unwatchAccounts = accounts.watch(() => {

@@ -33,7 +33,11 @@ export interface OarWorkerDispatchDeps {
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
   releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
   handOffToRunner?:
-    | ((input: { sessionId: string; machineId: string }) => Promise<{ runEpoch: number }>)
+    | ((input: {
+        sessionId: string;
+        machineId: string;
+        accountId?: string;
+      }) => Promise<{ runEpoch: number }>)
     | undefined;
   /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */
   applyQuotaWait?:
