@@ -36,8 +36,11 @@ const BLOCKED_HOSTNAMES = new Set([
   'metadata.goog',
 ]);
 
-function normalizeHost(hostname: string): string {
-  return hostname.toLowerCase().replace(/^\[|\]$/g, '');
+export function normalizeHost(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
 }
 
 export function isBlockedHostname(hostname: string): boolean {
@@ -129,7 +132,7 @@ export async function assertBrokerUrlSafe(
 
   const allowlist = opts.allowedHosts ?? OFFICIAL_SAAS_MCP_HOSTS;
   if (allowlist.length > 0) {
-    const normalizedAllow = new Set(allowlist.map((h) => h.toLowerCase()));
+    const normalizedAllow = new Set(allowlist.map((h) => normalizeHost(h)));
     if (!normalizedAllow.has(host)) {
       throw new HttpError(403, `host ${host} is not in the connector allowlist`);
     }

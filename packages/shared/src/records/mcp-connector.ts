@@ -214,7 +214,9 @@ const PRIVATE_IPV6 = /^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i;
 function isPrivateOrLocalMcpHost(hostname: string): boolean {
   const bare = (
     hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
-  ).toLowerCase();
+  )
+    .toLowerCase()
+    .replace(/\.+$/, '');
   if (
     isLoopbackHost(bare) ||
     bare.endsWith('.ts.net') ||
