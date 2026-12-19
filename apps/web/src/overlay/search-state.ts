@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { consumeBootSearchShortcut, hasBlockingLayer, useKeyCommand } from '../keymap/keymap.js';
+import {
+  consumeBootSearchShortcut,
+  hasBlockingLayer,
+  useKeyCommand,
+  type ZToken,
+} from '../keymap/keymap.js';
+
+export const SEARCH_PANEL_Z: ZToken = '--z-modal';
 
 export function useSearchState(initialOpen: boolean, initialQuery: string, keys = true) {
   const [open, setOpen] = useState(initialOpen);
@@ -11,7 +18,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
         setOpen(false);
         return undefined;
       }
-      if (hasBlockingLayer()) return false;
+      if (hasBlockingLayer(SEARCH_PANEL_Z)) return false;
       setOpen(true);
       return undefined;
     },
@@ -21,7 +28,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
     'search.open',
     () => {
       if (open) return undefined;
-      if (hasBlockingLayer()) return false;
+      if (hasBlockingLayer(SEARCH_PANEL_Z)) return false;
       setOpen(true);
       return undefined;
     },

@@ -38,79 +38,101 @@ function createModKeyEvent(key: string, code: string) {
   } as unknown as KeyboardEvent;
 }
 
-describe('useSearchState blocking layer guard', () => {
-  it('blocks Mod+K and Mod+F when another modal layer is open, while still allowing Mod+K to close an open search panel', async () => {
-    const dom = installPresenceDom();
-    const captureListeners = new Set<(event: KeyboardEvent) => void>();
-    const bubbleListeners = new Set<(event: KeyboardEvent) => void>();
-    let otherDialogVisible = true;
-    let currentOpen = false;
+interface FakeLayer {
+  z: string;
+  parentElement: FakeLayer | null;
+  checkVisibility: () => boolean;
+}
 
-    const win = dom.win as Record<string, unknown>;
-    win.cairnDesktop = {};
-    win.addEventListener = (
-      type: string,
-      listener: (event: KeyboardEvent) => void,
-      capture?: boolean,
-    ) => {
-      if (type !== 'keydown') return;
-      (capture ? captureListeners : bubbleListeners).add(listener);
-    };
-    win.removeEventListener = (
-      type: string,
-      listener: (event: KeyboardEvent) => void,
-      capture?: boolean,
-    ) => {
-      if (type !== 'keydown') return;
-      (capture ? captureListeners : bubbleListeners).delete(listener);
-    };
+const layer = (z: string, parentElement: FakeLayer | null = null): FakeLayer => ({
+  z,
+  parentElement,
+  checkVisibility: () => true,
+});
 
-    const doc = dom.doc as Record<string, unknown>;
-    doc.fullscreenElement = null;
-    doc.querySelectorAll = () =>
-      otherDialogVisible || currentOpen ? [{ checkVisibility: () => true }] : [];
+async function mountSearch() {
+  const dom = installPresenceDom();
+  const captureListeners = new Set<(event: KeyboardEvent) => void>();
+  const bubbleListeners = new Set<(event: KeyboardEvent) => void>();
+  const open = { layers: [] as FakeLayer[], search: false };
 
-    vi.stubGlobal('navigator', { platform: 'Linux', userAgent: 'CairnDesktop' });
+  const win = dom.win as Record<string, unknown>;
+  win.cairnDesktop = {};
+  win.addEventListener = (
+    type: string,
+    listener: (event: KeyboardEvent) => void,
+    capture?: boolean,
+  ) => {
+    if (type !== 'keydown') return;
+    (capture ? captureListeners : bubbleListeners).add(listener);
+  };
+  win.removeEventListener = (
+    type: string,
+    listener: (event: KeyboardEvent) => void,
+    capture?: boolean,
+  ) => {
+    if (type !== 'keydown') return;
+    (capture ? captureListeners : bubbleListeners).delete(listener);
+  };
 
-    const { useSearchState } = await import('../src/overlay/search-state.js');
+  const doc = dom.doc as Record<string, unknown>;
+  doc.fullscreenElement = null;
+  doc.querySelectorAll = () => (open.search ? [...open.layers, layer('41')] : open.layers);
+  vi.stubGlobal('getComputedStyle', (el: Partial<FakeLayer>) => ({
+    zIndex: el.z ?? 'auto',
+    getPropertyValue: (name: string) => (name === '--z-modal' ? '41' : ''),
+  }));
+  vi.stubGlobal('navigator', { platform: 'Linux', userAgent: 'CairnDesktop' });
 
-    function Probe() {
-      const state = useSearchState(false, '', true);
-      currentOpen = state.open;
-      return null;
-    }
+  const { useSearchState } = await import('../src/overlay/search-state.js');
 
-    const fireMod = async (key: string, code: string) => {
-      const event = createModKeyEvent(key, code);
-      await act(async () => {
-        for (const listener of captureListeners) listener(event);
-        for (const listener of bubbleListeners) listener(event);
-      });
-      return event;
-    };
+  function Probe() {
+    open.search = useSearchState(false, '', true).open;
+    return null;
+  }
 
-    const root = createRoot(dom.host as HTMLElement);
-    roots.push(root);
+  const root = createRoot(dom.host as HTMLElement);
+  roots.push(root);
+  await act(async () => {
+    root.render(createElement(Probe));
+  });
 
+  const press = async (key: string, code: string) => {
+    const event = createModKeyEvent(key, code);
     await act(async () => {
-      root.render(createElement(Probe));
+      for (const listener of captureListeners) listener(event);
+      for (const listener of bubbleListeners) listener(event);
     });
+    return event;
+  };
+  return { open, press };
+}
 
-    const modKBlocked = await fireMod('k', 'KeyK');
-    expect(currentOpen).toBe(false);
-    expect(modKBlocked.defaultPrevented).toBe(false);
+describe('the search palette opens only when no layer is stacked above it', () => {
+  it('a dialog or menu above the palette keeps Mod+K and Mod+F with it (#5797)', async () => {
+    const { open, press } = await mountSearch();
+    open.layers = [layer('50')];
 
-    const modFBlocked = await fireMod('f', 'KeyF');
-    expect(currentOpen).toBe(false);
-    expect(modFBlocked.defaultPrevented).toBe(false);
+    expect((await press('k', 'KeyK')).defaultPrevented).toBe(false);
+    expect((await press('f', 'KeyF')).defaultPrevented).toBe(false);
+    expect(open.search).toBe(false);
 
-    otherDialogVisible = false;
-    const modKOpen = await fireMod('k', 'KeyK');
-    expect(currentOpen).toBe(true);
-    expect(modKOpen.defaultPrevented).toBe(true);
+    open.layers = [layer('auto', layer('55'))];
+    expect((await press('k', 'KeyK')).defaultPrevented).toBe(false);
+    expect(open.search).toBe(false);
+  });
 
-    const modKClose = await fireMod('k', 'KeyK');
-    expect(currentOpen).toBe(false);
-    expect(modKClose.defaultPrevented).toBe(true);
+  it('opens over Settings, which sits under the palette, and Mod+K closes it again', async () => {
+    const { open, press } = await mountSearch();
+    open.layers = [layer('25')];
+
+    expect((await press('k', 'KeyK')).defaultPrevented).toBe(true);
+    expect(open.search).toBe(true);
+
+    expect((await press('k', 'KeyK')).defaultPrevented).toBe(true);
+    expect(open.search).toBe(false);
+
+    expect((await press('f', 'KeyF')).defaultPrevented).toBe(true);
+    expect(open.search).toBe(true);
   });
 });

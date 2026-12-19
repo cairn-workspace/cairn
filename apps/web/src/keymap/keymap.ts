@@ -40,8 +40,27 @@ const BLOCKING_LAYER = [
   '[data-testid="sidebar-peek"][data-open]',
 ].join(', ');
 
-export function hasBlockingLayer(): boolean {
-  return [...document.querySelectorAll(BLOCKING_LAYER)].some((el) => el.checkVisibility());
+function stackLevel(layer: Element): number {
+  let level = 0;
+  for (let node: Element | null = layer; node !== null; node = node.parentElement) {
+    const z = Number.parseInt(getComputedStyle(node).zIndex, 10);
+    if (Number.isFinite(z)) level = z;
+  }
+  return level;
+}
+
+export type ZToken = `--z-${string}`;
+
+export function hasBlockingLayer(above?: ZToken): boolean {
+  const visible = [...document.querySelectorAll(BLOCKING_LAYER)].filter((el) =>
+    el.checkVisibility(),
+  );
+  if (above === undefined || visible.length === 0) return visible.length > 0;
+  const floor = Number.parseInt(
+    getComputedStyle(document.documentElement).getPropertyValue(above),
+    10,
+  );
+  return visible.some((el) => stackLevel(el) > floor);
 }
 
 interface ShellMenuBridge {

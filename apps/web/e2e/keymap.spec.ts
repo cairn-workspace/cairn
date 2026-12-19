@@ -186,6 +186,18 @@ test('search.toggle: ⌘K opens the palette and closes it again', async ({ page 
   await expect(search(page)).toBeHidden();
 });
 
+test('search.toggle: ⌘K over an open dialog leaves the keys with that dialog (#5797)', async ({ page }) => {
+  await openHome(page);
+  await page.getByTestId('sidebar-account').click();
+  await page.getByTestId('sidebar-account-feedback').click();
+  const field = page.getByRole('dialog', { name: '反馈问题' }).getByTestId('feedback-textarea');
+  await field.click();
+  await page.keyboard.press('Meta+k');
+  await page.keyboard.type('hello');
+  await expect(search(page)).toBeHidden();
+  await expect(field).toHaveValue('hello');
+});
+
 test('coordinator.open: ⌘J leaves the tasks pane for the Coordinator with its composer focused', async ({ page }) => {
   await openHome(page, TASKS);
   await expect(tasksPanel(page)).toBeVisible();
