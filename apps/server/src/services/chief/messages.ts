@@ -40,6 +40,7 @@ import {
   rememberChiefTimeZone,
   requireCoordinatorRule,
   requireUnarchivedProject,
+  requireWritableQuestionTarget,
   requireWritableThread,
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
@@ -274,18 +275,17 @@ export function answerChiefQuestion(
     .from(chiefMessage)
     .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
     .get();
+  const threadRow = getChiefThread(deps, input.threadId);
+  if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
+  requireWritableQuestionTarget(deps.db, threadRow, [waiting?.projectId]);
   if (askQuestionContentOf(waiting?.content)?.parkedAt === undefined) {
     const answered = answerQuestion(deps, input);
     markSentByAgent(deps, answered.requestId);
     addTurnOwnerMessage(deps.db, input.threadId, answered.requestId);
     return answered;
   }
-  const threadRow = getChiefThread(deps, input.threadId);
-  if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
-  requireWritableThread(threadRow);
   requireCoordinatorRule(deps, teamId);
   const projectId = waiting?.projectId ?? null;
-  if (projectId !== null) requireUnarchivedProject(deps.db, projectId);
   return deps.db.transaction(() => {
     const answered = answerQuestion(deps, input);
     markSentByAgent(deps, answered.requestId);
