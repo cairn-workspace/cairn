@@ -246,7 +246,7 @@ function kernelEventsOf(part: AcpStreamRecordPart): RuntimeEventBody[] {
 function createKernelAcpSession(
   acp: AcpRuntimeSession,
   initialParts: readonly AcpStreamRecordPart[],
-): { session: OarRuntimeSession; pushRecord: (part: AcpStreamRecordPart) => void } {
+): { session: Session & OarRuntimeSession; pushRecord: (part: AcpStreamRecordPart) => void } {
   const kernel = createSessionKernel(acp.sessionId);
   const held: AcpHeldInput[] = [];
   let turnInFlight = false;
@@ -335,7 +335,7 @@ function createKernelAcpSession(
   };
 
   const sealed = sealSession(adapterSession);
-  const session: OarRuntimeSession = {
+  const session: Session & OarRuntimeSession = {
     ...sealed,
     setModel: async (wireModel: string) => {
       const parsed = parseAcpWireModel(wireModel);
@@ -370,6 +370,80 @@ function createKernelAcpSession(
   return { session, pushRecord };
 }
 
+async function openKernelAcpSession(
+  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
+  options: SessionOptions,
+): Promise<Session & OarRuntimeSession> {
+  if (options.appendSystemPrompt !== undefined && options.appendSystemPrompt.trim() !== '') {
+    throw new UnsupportedOptionError(
+      'appendSystemPrompt',
+      ACP_REFUSED_SESSION_OPTIONS.appendSystemPrompt,
+    );
+  }
+  if (options.disallowedTools !== undefined && options.disallowedTools.length > 0) {
+    throw new UnsupportedOptionError(
+      'disallowedTools',
+      ACP_REFUSED_SESSION_OPTIONS.disallowedTools,
+    );
+  }
+  const { agents } = await runtime.catalog();
+  const parsed = parseAcpWireModel(options.model);
+  let agentId: string | undefined;
+  let modelId: string | undefined;
+  if (parsed !== null) {
+    if (agents.some((entry) => entry.agentId === parsed.agentId)) {
+      agentId = parsed.agentId;
+      modelId = parsed.modelId;
+    } else {
+      const singleAvailable = agents.filter((entry) => entry.status === 'available');
+      const single = singleAvailable.length === 1 ? singleAvailable[0] : undefined;
+      const hasMatchingModel =
+        single !== undefined &&
+        options.model !== undefined &&
+        (single.models ?? []).some((m) => m.id === options.model);
+      if (hasMatchingModel) {
+        agentId = single.agentId;
+        modelId = options.model;
+      } else {
+        agentId = parsed.agentId;
+        modelId = parsed.modelId;
+      }
+    }
+  } else {
+    const available = agents.filter((entry) => entry.status === 'available');
+    if (available.length === 1) {
+      agentId = available[0]?.agentId;
+    } else if (agents.length === 1) {
+      agentId = agents[0]?.agentId;
+    }
+  }
+  if (agentId === undefined) {
+    throw new Error(
+      `choose an ACP agent as the model; configured: ${agents.map((a) => a.agentId).join(', ') || '(none)'}`,
+    );
+  }
+  const buffered: AcpStreamRecordPart[] = [];
+  let sink: ((part: AcpStreamRecordPart) => void) | undefined;
+  const acp = await runtime.openSession({
+    agentId,
+    cwd: options.cwd,
+    ...(modelId !== undefined ? { model: modelId } : {}),
+    ...(options.effort !== undefined ? { effort: options.effort } : {}),
+    ...(options.mcpServers !== undefined ? { mcpServers: options.mcpServers } : {}),
+    ...(options.resume !== undefined ? { resume: options.resume } : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
+    events: {
+      onRecord: (part) => {
+        if (sink !== undefined) sink(part);
+        else buffered.push(part);
+      },
+    },
+  });
+  const built = createKernelAcpSession(acp, buffered);
+  sink = built.pushRecord;
+  return built.session;
+}
+
 export function createAcpOarClient(
   runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
 ): OarRuntimeClient {
@@ -386,74 +460,7 @@ export function createAcpOarClient(
       } satisfies AvailableInstallation;
     },
     async openSession(_installation, options: SessionOptions): Promise<OarRuntimeSession> {
-      if (options.appendSystemPrompt !== undefined && options.appendSystemPrompt.trim() !== '') {
-        throw new UnsupportedOptionError(
-          'appendSystemPrompt',
-          ACP_REFUSED_SESSION_OPTIONS.appendSystemPrompt,
-        );
-      }
-      if (options.disallowedTools !== undefined && options.disallowedTools.length > 0) {
-        throw new UnsupportedOptionError(
-          'disallowedTools',
-          ACP_REFUSED_SESSION_OPTIONS.disallowedTools,
-        );
-      }
-      const { agents } = await runtime.catalog();
-      const parsed = parseAcpWireModel(options.model);
-      let agentId: string | undefined;
-      let modelId: string | undefined;
-      if (parsed !== null) {
-        if (agents.some((entry) => entry.agentId === parsed.agentId)) {
-          agentId = parsed.agentId;
-          modelId = parsed.modelId;
-        } else {
-          const singleAvailable = agents.filter((entry) => entry.status === 'available');
-          const single = singleAvailable.length === 1 ? singleAvailable[0] : undefined;
-          const hasMatchingModel =
-            single !== undefined &&
-            options.model !== undefined &&
-            (single.models ?? []).some((m) => m.id === options.model);
-          if (hasMatchingModel) {
-            agentId = single.agentId;
-            modelId = options.model;
-          } else {
-            agentId = parsed.agentId;
-            modelId = parsed.modelId;
-          }
-        }
-      } else {
-        const available = agents.filter((entry) => entry.status === 'available');
-        if (available.length === 1) {
-          agentId = available[0]?.agentId;
-        } else if (agents.length === 1) {
-          agentId = agents[0]?.agentId;
-        }
-      }
-      if (agentId === undefined) {
-        throw new Error(
-          `choose an ACP agent as the model; configured: ${agents.map((a) => a.agentId).join(', ') || '(none)'}`,
-        );
-      }
-      const buffered: AcpStreamRecordPart[] = [];
-      let sink: ((part: AcpStreamRecordPart) => void) | undefined;
-      const acp = await runtime.openSession({
-        agentId,
-        cwd: options.cwd,
-        ...(modelId !== undefined ? { model: modelId } : {}),
-        ...(options.effort !== undefined ? { effort: options.effort } : {}),
-        ...(options.mcpServers !== undefined ? { mcpServers: options.mcpServers } : {}),
-        ...(options.resume !== undefined ? { resume: options.resume } : {}),
-        ...(options.env !== undefined ? { env: options.env } : {}),
-        events: {
-          onRecord: (part) => {
-            if (sink !== undefined) sink(part);
-            else buffered.push(part);
-          },
-        },
-      });
-      const built = createKernelAcpSession(acp, buffered);
-      sink = built.pushRecord;
-      return built.session;
+      return await openKernelAcpSession(runtime, options);
     },
   };
 }
@@ -477,8 +484,7 @@ export function createAcpOarRuntime(
       taskEventTypes: [],
     }),
     installation: () => client.probeInstallation(),
-    session: async (installation, options) =>
-      (await client.openSession(installation, options)) as unknown as Session,
+    session: async (_installation, options) => await openKernelAcpSession(runtime, options),
   });
 }
 
