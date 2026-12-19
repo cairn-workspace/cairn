@@ -325,7 +325,7 @@ export function createScheduler(
     clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
     if (admission.decision === 'skip') {
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-      else if (row.kind === 'once' || triggerKind === 'timeout' || triggerKind === 'manual') {
+      else {
         updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, null, {
           disable: triggerKind === 'timeout',
         });
