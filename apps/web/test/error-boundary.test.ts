@@ -163,10 +163,15 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function render(child: ReactNode, locale: 'zh' | 'en' = 'en') {
-  const host = installTestDom();
+function mountRoot(host: El) {
   const root = createRoot(host as unknown as HTMLElement);
   roots.push(root);
+  return root;
+}
+
+function render(child: ReactNode, locale: 'zh' | 'en' = 'en') {
+  const host = installTestDom();
+  const root = mountRoot(host);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   flushSync(() => root.render(h(I18nProvider, { initialLocale: locale, children: child })));
   return {
@@ -436,8 +441,7 @@ describe('SubtreeErrorBoundary', () => {
       },
     });
     vi.stubGlobal('window', fakeWindow);
-    const root = createRoot(host as unknown as HTMLElement);
-    roots.push(root);
+    const root = mountRoot(host);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let fail = true;
     function Child() {
