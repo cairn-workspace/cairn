@@ -1,4 +1,10 @@
-import { DEFAULT_DEVIN_MODELS, type ModelSource, type TopModel } from '@cairn/shared';
+import {
+  DEFAULT_DEVIN_MODELS,
+  type ModelSource,
+  type ModelSourceRuntime,
+  modelSourceRuntimeSchema,
+  type TopModel,
+} from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
@@ -52,7 +58,7 @@ function rows(): string[] {
 }
 
 describe('frequently used model rows', () => {
-  test("SWE-2 offers its thinking levels under its own mark with the default it resolves to; a model without a real choice shows nothing there; a model keeps its own mark whatever runs it", () => {
+  test("SWE-2 offers its thinking levels under its own mark with the default it resolves to; a model its runtime offers no level for says who sets it; a model keeps its own mark whatever runs it", () => {
     const [swe, haiku, antigravity] = rows();
     expect(swe).toContain('aria-label="SWE-2 thinking level"');
     expect(swe).toContain('data-slot="select-trigger"');
@@ -60,10 +66,53 @@ describe('frequently used model rows', () => {
     expect(swe).toContain('data-model-family="swe"');
     for (const row of [haiku, antigravity]) {
       expect(row).not.toContain('data-slot="select-trigger"');
-      expect(row).not.toMatch(/Fixed|不可调|Default/);
     }
+    expect(haiku).toContain('Thinking level set by Claude');
+    expect(antigravity).toContain('Thinking level set by Antigravity');
     expect(antigravity).toContain('data-model-family="claude"');
-    expect(antigravity).toContain('Antigravity');
+  });
+
+  test('every model row of every runtime shows a level selector or says why it has none, never a bare dash', () => {
+    const providerOf = (runtime: ModelSourceRuntime) =>
+      runtime === 'pi' ? 'opencode-go' : runtime === 'acp' ? 'acp:doubao' : runtime;
+    const all: ModelSource[] = modelSourceRuntimeSchema.options.map((runtime) => ({
+      runtime,
+      ...(runtime === 'pi' || runtime === 'acp' ? { provider: providerOf(runtime) } : {}),
+      installed: true,
+      hostname: 'mac',
+      machineId: 'm1',
+      models: [
+        { id: `${runtime}-levels`, name: 'Levels', thinkingLevels: ['low', 'high'] },
+        { id: `${runtime}-none`, name: 'None' },
+        { id: `${runtime}-unread`, name: 'Unread', thinkingUnknown: true },
+      ],
+    }));
+    const options = toModelOptions(all);
+    const listed: TopModel[] = options.map((option) => ({
+      provider: option.provider,
+      modelId: option.modelId,
+      thinkingLevel: null,
+    }));
+    expect(listed).toHaveLength(modelSourceRuntimeSchema.options.length * 3);
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(FrequentModelsCard, { models: listed, options, onChange: () => {} }),
+      }),
+    );
+    const rendered = html.split('data-testid="frequent-model-row"').slice(1);
+    expect(rendered).toHaveLength(listed.length);
+    for (const [index, row] of rendered.entries()) {
+      const { modelId } = listed[index]!;
+      expect(row, modelId).not.toContain('—');
+      if (modelId.endsWith('-levels')) {
+        expect(row, modelId).toContain('data-slot="select-trigger"');
+      } else if (modelId.endsWith('-unread')) {
+        expect(row, modelId).toMatch(/data-slot="thinking-level-fixed"[^>]*><span[^>]*>未读到强度档位</);
+      } else {
+        expect(row, modelId).toMatch(/data-slot="thinking-level-fixed"[^>]*><span[^>]*>强度由 [^<]+ 决定</);
+      }
+    }
   });
 
   test('renders sortable drag grips only when at least two models exist', () => {
@@ -86,36 +135,29 @@ describe('frequently used model rows', () => {
     expect(singleHtml).not.toContain('data-testid="frequent-model-drag-grip"');
   });
 
-  test('a model reported by two sources borrows effort levels from the one that declares them', () => {
-    // Same model: a configured pi provider omits capability, the OAR harness
-    // reports low/high/max. The frequent-model row must not show a dead "—".
+  test("a model offers only the levels its own runtime reports, never another runtime's menu for the same model", () => {
     const shared: ModelSource[] = [
       {
-        runtime: 'pi',
-        provider: 'opencode-go',
-        installed: true,
-        hostname: 'mac',
-        machineId: 'm1',
-        models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }],
-      },
-      {
         runtime: 'opencode',
+        provider: 'opencode',
         installed: true,
         hostname: 'mac',
         machineId: 'm1',
         models: [
-          {
-            id: 'opencode-go/deepseek-v4.1-flash',
-            name: 'DeepSeek V4.1 Flash',
-            thinkingLevels: ['low', 'high', 'max'],
-          },
+          { id: 'opencode/step-5', name: 'Step 5', thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
         ],
       },
+      {
+        runtime: 'codebuddy',
+        provider: 'codebuddy',
+        installed: true,
+        hostname: 'mac',
+        machineId: 'm1',
+        models: [{ id: 'step-5', name: 'Step-5' }],
+      },
     ];
-    const option = toModelOptions(shared).find(
-      (o) => o.provider === 'opencode-go' && o.modelId === 'deepseek-v4.1-flash',
-    );
-    expect(option?.thinkingLevels).toEqual(['low', 'high', 'max']);
+    const option = toModelOptions(shared).find((o) => o.provider === 'codebuddy');
+    expect(option?.thinkingLevels).toBeUndefined();
   });
 
   test('a selector whose only level is the default it resolves to is not rendered', () => {

@@ -102,6 +102,7 @@ export const antigravityModelSchema = z.object({
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(THINKING_LEVELS.length).optional(),
   thinkingDefault: thinkingLevelSchema.optional(),
+  thinkingUnknown: z.literal(true).optional(),
 });
 
 export const antigravityReportSchema = z

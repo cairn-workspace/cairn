@@ -822,6 +822,7 @@ export interface ModelOption {
   updateRequired?: { runtime: string; current: string; required: string };
   thinkingLevels?: readonly ThinkingLevel[];
   thinkingDefault?: ThinkingLevel;
+  thinkingUnknown?: true;
   coordinatorThinkingLevels?: readonly ThinkingLevel[];
   coordinatorThinkingDefault?: ThinkingLevel;
 }

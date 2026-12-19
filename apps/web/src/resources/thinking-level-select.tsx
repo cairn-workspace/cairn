@@ -98,3 +98,55 @@ export function ThinkingLevelSelect({
     </Select>
   );
 }
+
+export function ThinkingLevelControl({
+  levels,
+  resolvesTo,
+  unknown,
+  setBy,
+  value,
+  onChange,
+  label,
+  selectClassName,
+  fixedClassName,
+  disabled = false,
+}: {
+  levels: readonly ThinkingLevel[] | undefined;
+  resolvesTo: ThinkingLevel | undefined;
+  unknown: boolean;
+  setBy: string;
+  value: string | null;
+  onChange: (level: ThinkingLevel | null) => void;
+  label: string;
+  selectClassName: string;
+  fixedClassName?: string;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  if (hasThinkingLevelChoices(levels, resolvesTo)) {
+    return (
+      <ThinkingLevelSelect
+        levels={levels}
+        resolvesTo={resolvesTo}
+        value={value}
+        onChange={onChange}
+        label={label}
+        className={selectClassName}
+        disabled={disabled}
+      />
+    );
+  }
+  return (
+    <span
+      data-slot="thinking-level-fixed"
+      className={cn(
+        'flex min-h-8 min-w-0 items-center text-ui text-content-secondary',
+        fixedClassName,
+      )}
+    >
+      <span className="line-clamp-2">
+        {unknown ? t('未读到强度档位') : t('强度由 {runtime} 决定', { runtime: setBy })}
+      </span>
+    </span>
+  );
+}

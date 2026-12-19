@@ -495,6 +495,9 @@ export async function probeManagedRuntime(
           id,
           name,
           ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+          ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
+            ? { thinkingUnknown: true as const }
+            : {}),
         });
       }
       models = mapped;

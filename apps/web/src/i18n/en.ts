@@ -3337,6 +3337,8 @@ export const EN: Record<string, string> = {
   极高: 'Extra high',
   最大: 'Max',
   '默认（{level}）': 'Default ({level})',
+  '强度由 {runtime} 决定': 'Thinking level set by {runtime}',
+  未读到强度档位: 'Thinking levels not read',
   助手: 'Helper',
   '助手 {n}': '{n#1 helper|# helpers}',
   内置子智能体: 'Native subagents',

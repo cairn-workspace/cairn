@@ -209,8 +209,9 @@ function withKnownThinkingLevels(
       (entry) => entry.id === model.id && entry.thinkingLevels !== undefined,
     );
     if (learned?.thinkingLevels === undefined) return model;
+    const { thinkingUnknown: _unread, ...read } = model;
     return {
-      ...model,
+      ...read,
       ...asTask({ levels: learned.thinkingLevels, resolvesTo: learned.thinkingDefault }),
     };
   });
@@ -361,6 +362,7 @@ export function listCatalogOarHarnessSources(
         name: normalizeModelDisplayName(m.id, m.name),
         liveness: getModelLiveness(teamId, harness.id, m.id),
         ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+        ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
       }));
       out.push({
         runtime: sourceRuntime,

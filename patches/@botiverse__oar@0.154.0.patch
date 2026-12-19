@@ -23,6 +23,99 @@ index c584a21f35842dd23e0b837c03f1d3f7d12c5fb1..1b6a49ce0b3be6b504068093f93ca1c2
      }
      return { kind: "unknown", source: SOURCE, detail: "CodeBuddy initialize gave no account state" };
  }
+diff --git a/dist/runtimes/codebuddy/list-models.d.ts b/dist/runtimes/codebuddy/list-models.d.ts
+index bde75fc7e251cce048f472f8125fbc7316a08544..78cb40e01635e16e66878c821bcfc34eee5a7fde 100644
+--- a/dist/runtimes/codebuddy/list-models.d.ts
++++ b/dist/runtimes/codebuddy/list-models.d.ts
+@@ -1,6 +1,7 @@
+ import type { ModelEntry, ModelLister } from "../../contracts/list-models.js";
+ /** CodeBuddy 2.178.1 returns the model menu and current selection on session/new.
+- * The thought-level menu belongs to that current model only. */
++ * The thought-level menu belongs to that current model only; codebuddyListModels
++ * reads every other model's menu by selecting it in the listing session. */
+ export declare function projectCodebuddyModels(response: unknown): ModelEntry[] | undefined;
+ export declare const codebuddyListModels: ModelLister;
+ //# sourceMappingURL=list-models.d.ts.map
+\ No newline at end of file
+diff --git a/dist/runtimes/codebuddy/list-models.js b/dist/runtimes/codebuddy/list-models.js
+index 87247fb5c4d153810b506025f31ea22a2c178dc8..1e308bd705f8a20196353ed4bc1e0fd122a64ac2 100644
+--- a/dist/runtimes/codebuddy/list-models.js
++++ b/dist/runtimes/codebuddy/list-models.js
+@@ -6,6 +6,9 @@ import { startAcpProcess, withAcpDeadline } from "../../shared/acp/process.js";
+ import { acpThoughtLevelOption } from "../../shared/acp/model.js";
+ import { asRecord, asRecordList } from "../../shared/json.js";
+ import { listingCwd } from "../../shared/listing-cwd.js";
++import { readAntigravityModelMenus } from "../antigravity/model-menus.js";
++/** CodeBuddy 2.190.0 lists `enabled`/`disabled` in `thought_level` beside the levels: thinking on at the model's own default, or off. They are not effort levels. */
++const THINKING_SWITCH = new Set(["enabled", "disabled"]);
+ function text(value) {
+     if (typeof value !== "string") {
+         return undefined;
+@@ -14,7 +17,8 @@ function text(value) {
+     return trimmed.length > 0 ? trimmed : undefined;
+ }
+ /** CodeBuddy 2.178.1 returns the model menu and current selection on session/new.
+- * The thought-level menu belongs to that current model only. */
++ * The thought-level menu belongs to that current model only; codebuddyListModels
++ * reads every other model's menu by selecting it in the listing session. */
+ export function projectCodebuddyModels(response) {
+     const root = asRecord(response);
+     const modelOption = asRecordList(root?.configOptions).find((option) => option.id === "model");
+@@ -26,7 +30,7 @@ export function projectCodebuddyModels(response) {
+     const thinking = acpThoughtLevelOption(root);
+     const effortLevels = asRecordList(thinking?.options)
+         .map((option) => text(option.value))
+-        .filter((value) => value !== undefined && value !== "enabled" && value !== "disabled");
++        .filter((value) => value !== undefined && !THINKING_SWITCH.has(value));
+     const defaultEffort = text(thinking?.currentValue);
+     const entries = [];
+     for (const model of asRecordList(modelOption.options)) {
+@@ -45,7 +49,17 @@ export function projectCodebuddyModels(response) {
+     }
+     return entries;
+ }
+-async function readNewSession(command, cwd, timeoutMs, env, own) {
++/** A model's levels without the on/off switch; the default only when it is one of them. */
++function withoutThinkingSwitch(entry) {
++    const { effortLevels, defaultEffort, ...rest } = entry;
++    const levels = (effortLevels ?? []).filter((value) => !THINKING_SWITCH.has(value));
++    return {
++        ...rest,
++        ...(levels.length > 0 ? { effortLevels: levels } : {}),
++        ...(defaultEffort !== undefined && levels.includes(defaultEffort) ? { defaultEffort } : {}),
++    };
++}
++async function readModels(command, cwd, timeoutMs, env, own) {
+     const runtime = own(startAcpProcess(command, ["--acp", "--permission-mode", "bypassPermissions"], createClient({ name: "oar" }), { cwd, env }));
+     const initialize = methods.agent.initialize;
+     await withAcpDeadline(runtime, initialize, timeoutMs, (requestOptions) => runtime.connection.agent.request(initialize, {
+@@ -59,8 +73,14 @@ async function readNewSession(command, cwd, timeoutMs, env, own) {
+     // No `authenticate` or `session/close`: the server reads its
+     // own persisted login, and the process is killed once the list is read.
+     const newSession = methods.agent.session.new;
+-    const response = await withAcpDeadline(runtime, newSession, timeoutMs, (requestOptions) => runtime.connection.agent.request(newSession, { cwd, mcpServers: [] }, requestOptions));
+-    return asRecord(response) ?? {};
++    const response = asRecord(await withAcpDeadline(runtime, newSession, timeoutMs, (requestOptions) => runtime.connection.agent.request(newSession, { cwd, mcpServers: [] }, requestOptions))) ?? {};
++    const fallback = projectCodebuddyModels(response);
++    if (fallback === undefined) {
++        return undefined;
++    }
++    // Selecting a model in this session does not touch the user's default model (settings.json `model`, 2.190.0).
++    const menus = await readAntigravityModelMenus(response, fallback, (configId, value) => withAcpDeadline(runtime, "session/set_config_option", timeoutMs, (requestOptions) => runtime.connection.agent.request("session/set_config_option", { sessionId: response.sessionId, configId, value }, requestOptions)));
++    return menus.map(withoutThinkingSwitch);
+ }
+ export const codebuddyListModels = async (installation, options = {}) => {
+     if (installation.via !== "executable") {
+@@ -69,8 +89,7 @@ export const codebuddyListModels = async (installation, options = {}) => {
+     const timeoutMs = options.timeoutMs ?? 30_000;
+     try {
+         return await withQueryDeadline("CodeBuddy model listing", timeoutMs, async (_signal, own) => {
+-            const response = await readNewSession(installation.command, listingCwd(options), timeoutMs, sessionEnvironment(options.env), own);
+-            const models = projectCodebuddyModels(response);
++            const models = await readModels(installation.command, listingCwd(options), timeoutMs, sessionEnvironment(options.env), own);
+             if (models === undefined) {
+                 return { kind: "unsupported", reason: "this CodeBuddy build returns no model config option on session/new" };
+             }
 diff --git a/dist/runtimes/codebuddy/session.js b/dist/runtimes/codebuddy/session.js
 index 52ff85cfaf86f9f833155bb9de70329e097feb12..4b5f2f3073693c6ef7bff427145f58538062e7a3 100644
 --- a/dist/runtimes/codebuddy/session.js

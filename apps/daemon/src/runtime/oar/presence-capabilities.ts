@@ -196,6 +196,9 @@ function mapModels(
       id,
       name,
       ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+      ...(thinkingLevels === undefined && model.effortUnavailableReason !== undefined
+        ? { thinkingUnknown: true as const }
+        : {}),
     });
   }
   return mapped;

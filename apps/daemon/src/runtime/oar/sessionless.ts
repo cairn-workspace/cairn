@@ -98,6 +98,7 @@ export interface ModelSummary {
   readonly default?: true;
   readonly disabledReason?: string;
   readonly effortLevels?: readonly string[];
+  readonly effortUnavailableReason?: string;
   readonly provider?: string;
 }
 
@@ -338,6 +339,9 @@ function summarizeModel(model: ModelEntry): ModelSummary {
     ...(model.default === true ? { default: true as const } : {}),
     ...(model.disabled !== undefined ? { disabledReason: scrub(model.disabled.reason) } : {}),
     ...(model.effortLevels !== undefined ? { effortLevels: [...model.effortLevels] } : {}),
+    ...(model.effortUnavailableReason !== undefined
+      ? { effortUnavailableReason: scrub(model.effortUnavailableReason) }
+      : {}),
     ...(model.provider !== undefined
       ? { provider: scrub(model.provider.displayName ?? model.provider.id) }
       : {}),

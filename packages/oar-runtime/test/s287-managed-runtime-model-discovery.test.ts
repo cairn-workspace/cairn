@@ -137,6 +137,43 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingLevels).toEqual(['off']);
   });
 
+  it('tells a model whose effort menu the runtime could not read from one that has none', async () => {
+    const entry = await probeManagedRuntime('codebuddy', {
+      includeModels: true,
+      forceRefresh: true,
+      timeoutMs: 5_000,
+      runtimes: {
+        codebuddy: {
+          installation: async () => ({
+            kind: 'available' as const,
+            via: 'executable' as const,
+            command: '/home/linuxbrew/.linuxbrew/bin/codebuddy',
+            version: '2.190.0',
+          }),
+          authStatus: async () => ({ kind: 'logged_in' as const }),
+          listModels: async () => ({
+            kind: 'ok' as const,
+            models: [
+              { id: 'none', displayName: 'No effort' },
+              {
+                id: 'unread',
+                displayName: 'Unread',
+                effortUnavailableReason:
+                  'Native model selection did not return a confirmed effort menu.',
+              },
+            ],
+          }),
+        } as never,
+      },
+    });
+    expect(entry.models?.find((m) => m.id === 'none')).toEqual({ id: 'none', name: 'No effort' });
+    expect(entry.models?.find((m) => m.id === 'unread')).toEqual({
+      id: 'unread',
+      name: 'Unread',
+      thinkingUnknown: true,
+    });
+  });
+
   it('appends Linuxbrew and macOS Homebrew bin directories to minimal systemd PATH', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin',

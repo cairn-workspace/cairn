@@ -170,6 +170,7 @@ export const reportedModelSchema = z.object({
   liveness: z.enum(['alive', 'dead', 'unknown']).optional(),
   thinkingLevels: z.array(thinkingLevelSchema).optional(),
   thinkingDefault: thinkingLevelSchema.optional(),
+  thinkingUnknown: z.literal(true).optional(),
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
 });

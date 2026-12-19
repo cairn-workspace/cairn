@@ -21,7 +21,7 @@ import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
-import { hasThinkingLevelChoices, ThinkingLevelSelect } from './thinking-level-select.js';
+import { ThinkingLevelControl } from './thinking-level-select.js';
 
 export type FrequentModelsChangeMeta =
   | 'reorder'
@@ -172,8 +172,6 @@ function FrequentModelRow({
 }) {
   const { t } = useI18n();
   const name = modelNameFor({ ...model, catalogName: option?.modelName ?? null });
-  const hasThinking =
-    option !== undefined && hasThinkingLevelChoices(option.thinkingLevels, option.thinkingDefault);
   const providerSubtitle = resolveProviderSubtitle(model, option, options, providers);
   const unavailable = option === undefined;
   const statusLine = unavailable
@@ -264,25 +262,20 @@ function FrequentModelRow({
         {reserveThinkingSlot && (
           <span
             data-slot="frequent-model-thinking-slot"
-            className="flex w-36 flex-none items-center justify-end sm:w-40"
+            className="flex w-36 flex-none items-center justify-end sm:w-48"
           >
-            {hasThinking ? (
-              <ThinkingLevelSelect
+            {option !== undefined && (
+              <ThinkingLevelControl
                 levels={option.thinkingLevels}
                 resolvesTo={option.thinkingDefault}
+                unknown={option.thinkingUnknown === true}
+                setBy={modelGroupName(option)}
                 value={model.thinkingLevel}
                 onChange={onLevel}
                 label={t('{model} 的思考强度', { model: name })}
-                className="frequent-model-level w-full justify-between max-sm:px-2"
+                selectClassName="frequent-model-level w-full justify-between max-sm:px-2"
+                fixedClassName="w-full pl-3 max-sm:pl-2"
               />
-            ) : (
-              <span
-                aria-hidden="true"
-                data-slot="thinking-level-placeholder"
-                className="flex h-8 w-full items-center pl-3 text-ui text-content-faint select-none max-sm:h-7 max-sm:pl-2"
-              >
-                —
-              </span>
             )}
           </span>
         )}
@@ -331,10 +324,7 @@ export function FrequentModelsCard({
   };
   const addable = addableModelOptions(models, importOptions);
   const byKey = new Map(models.map((m) => [frequentKey(m), m]));
-  const reserveThinkingSlot = models.some((model) => {
-    const opt = optionOf(model, options);
-    return opt !== undefined && hasThinkingLevelChoices(opt.thinkingLevels, opt.thinkingDefault);
-  });
+  const reserveThinkingSlot = models.some((model) => optionOf(model, options) !== undefined);
   const importTargets = (selected: readonly ModelOption[], providerLabel?: string) => {
     const { next, added } = mergeImportedModels(models, selected);
     if (added.length === 0) return;

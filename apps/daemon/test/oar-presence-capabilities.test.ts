@@ -571,6 +571,32 @@ describe('OAR presence capabilities collector', () => {
     expect(models.find((m) => m.id === 'agy-2')?.thinkingLevels).toEqual(['off']);
   });
 
+  test('tells a model whose effort menu Antigravity could not confirm from one that has none', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'agy-none', displayName: 'AGY none' },
+            {
+              id: 'agy-unread',
+              displayName: 'AGY unread',
+              effortUnavailableReason:
+                'Native model selection did not return a confirmed effort menu.',
+            },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const models = antigravityReportSchema.parse((await collector()).antigravity).models ?? [];
+    expect(models.find((m) => m.id === 'agy-none')?.thinkingUnknown).toBeUndefined();
+    expect(models.find((m) => m.id === 'agy-unread')?.thinkingUnknown).toBe(true);
+  });
+
   test('surfaces probeRuntimes and runtime probe errors via log instead of swallowing silently', async () => {
     const logs: string[] = [];
     const collector = createOarPresenceCapabilitiesCollector({

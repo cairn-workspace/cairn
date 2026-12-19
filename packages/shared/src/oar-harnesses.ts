@@ -356,6 +356,7 @@ export const oarRuntimeModelSchema = z.object({
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
+  thinkingUnknown: z.literal(true).optional(),
 });
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
 

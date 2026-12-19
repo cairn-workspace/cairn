@@ -325,13 +325,24 @@ test('a stored Devin model shows available and the picker offers the Devin group
   await expect(card.getByTestId('frequent-model-row').nth(1).locator('.frequent-model-level')).toHaveCount(0);
 });
 
-test('the Model page renders no thinking selector without a real choice and no cannot-do label (C25)', async ({
+test('every model row on the Model page offers a thinking selector with a real choice or says who sets the level, never a bare dash (C25)', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('frequent-model-row').first()).toBeVisible();
-  await expect(settings.getByText(/不可调|Fixed/)).toHaveCount(0);
+  const rows = settings.locator('[data-testid="frequent-model-row"]:not([data-unavailable])');
+  await expect(rows.first()).toBeVisible();
+  const rowCount = await rows.count();
+  for (let i = 0; i < rowCount; i += 1) {
+    const slot = rows.nth(i).locator('[data-slot="frequent-model-thinking-slot"]');
+    await expect(slot).not.toHaveText('—');
+    await expect(slot.locator('.frequent-model-level, [data-slot="thinking-level-fixed"]')).toHaveCount(1);
+  }
+  const labels = settings.locator('[data-slot="thinking-level-fixed"]');
+  const labelCount = await labels.count();
+  for (let i = 0; i < labelCount; i += 1) {
+    await expect(labels.nth(i)).toHaveText(/^(强度由 .+ 决定|未读到强度档位)$/);
+  }
   const selectors = settings.locator('.frequent-model-level, .routing-rule-level-select');
   const count = await selectors.count();
   expect(count).toBeGreaterThan(0);

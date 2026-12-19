@@ -640,7 +640,7 @@ describe('Defect 5 (qa-4325b7ddac59): FrequentModelsCard reserves a consistent t
     { provider: 'codebuddy', modelId: 'hy4-flash', thinkingLevel: null },
   ];
 
-  test('every model row renders a reserved thinking-effort slot without adding select triggers to non-configurable models', () => {
+  test('every model row renders a reserved thinking-effort slot; a model without levels says who sets them instead of a select', () => {
     const html = renderWithProviders(
       createElement(FrequentModelsCard, {
         models,
@@ -658,8 +658,8 @@ describe('Defect 5 (qa-4325b7ddac59): FrequentModelsCard reserves a consistent t
     }
     expect(rows[0]).toContain('data-slot="select-trigger"');
     expect(rows[1]).not.toContain('data-slot="select-trigger"');
-    expect(rows[1]).not.toMatch(/Fixed|不可调|Default/);
+    expect(rows[1]).toContain('强度由 Antigravity 决定');
     expect(rows[2]).not.toContain('data-slot="select-trigger"');
-    expect(rows[2]).not.toMatch(/Fixed|不可调|Default/);
+    expect(rows[2]).toContain('强度由 CodeBuddy 决定');
   });
 });

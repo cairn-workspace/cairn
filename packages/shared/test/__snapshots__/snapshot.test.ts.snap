@@ -2804,6 +2804,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 },
                 "type": "array",
               },
+              "thinkingUnknown": {
+                "const": true,
+                "type": "boolean",
+              },
             },
             "required": [
               "id",
@@ -3105,6 +3109,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                   "type": "string",
                 },
                 "type": "array",
+              },
+              "thinkingUnknown": {
+                "const": true,
+                "type": "boolean",
               },
             },
             "required": [
@@ -18381,6 +18389,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         "maxItems": 7,
                         "type": "array",
                       },
+                      "thinkingUnknown": {
+                        "const": true,
+                        "type": "boolean",
+                      },
                     },
                     "required": [
                       "id",
@@ -18744,6 +18756,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "string",
                         },
                         "type": "array",
+                      },
+                      "thinkingUnknown": {
+                        "const": true,
+                        "type": "boolean",
                       },
                     },
                     "required": [
@@ -19391,6 +19407,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           },
                           "maxItems": 12,
                           "type": "array",
+                        },
+                        "thinkingUnknown": {
+                          "const": true,
+                          "type": "boolean",
                         },
                       },
                       "required": [

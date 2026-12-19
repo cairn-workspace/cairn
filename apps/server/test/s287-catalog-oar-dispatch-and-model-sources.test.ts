@@ -116,6 +116,27 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
     expect(paid?.thinkingLevels).toEqual(['high']);
   });
 
+  it('tells a model whose effort menu the runner could not read from one that has none', () => {
+    const { db, teamId } = seedTeamAndMachine([
+      {
+        runtime: 'codebuddy',
+        installState: 'available',
+        version: '2.190.0',
+        installable: true,
+        authState: 'logged_in',
+        models: [
+          { id: 'step-5', name: 'Step-5' },
+          { id: 'glm-5.4', name: 'GLM-5.4', thinkingUnknown: true },
+        ],
+        probedAt: Date.now(),
+      },
+    ]);
+
+    const cb = getModelSources({ db }, teamId).sources.find((s) => s.runtime === 'codebuddy');
+    expect(cb?.models.find((m) => m.id === 'step-5')?.thinkingUnknown).toBeUndefined();
+    expect(cb?.models.find((m) => m.id === 'glm-5.4')?.thinkingUnknown).toBe(true);
+  });
+
   it('machineRuntimeAvailable checks capabilities.runtimes for catalog OAR harnesses', () => {
     const withCodebuddy = {
       claudeCodeReport: { installed: false },

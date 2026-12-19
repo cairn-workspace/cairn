@@ -8,13 +8,14 @@ import {
   type RoutingTargetRow,
 } from '../api/model-routing.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
+import { modelGroupName } from '../components/model-select-core.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
 import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleRepairButton, type useRuleFix } from './rule-repair.js';
-import { ThinkingLevelSelect } from './thinking-level-select.js';
+import { ThinkingLevelControl } from './thinking-level-select.js';
 
 export function RoleRoutingMatrix({
   settings,
@@ -83,9 +84,11 @@ export function RoleRoutingMatrix({
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 sm:flex-none sm:justify-end">
                 {activeRule !== null && row.matchedOption !== undefined && (
-                  <ThinkingLevelSelect
-                    levels={row.matchedOption?.coordinatorThinkingLevels}
-                    resolvesTo={row.matchedOption?.coordinatorThinkingDefault}
+                  <ThinkingLevelControl
+                    levels={row.matchedOption.coordinatorThinkingLevels}
+                    resolvesTo={row.matchedOption.coordinatorThinkingDefault}
+                    unknown={row.matchedOption.thinkingUnknown === true}
+                    setBy={modelGroupName(row.matchedOption)}
                     value={activeRule.thinkingLevel ?? null}
                     onChange={(thinkingLevel) =>
                       onSave(row.use, {
@@ -95,7 +98,8 @@ export function RoleRoutingMatrix({
                       })
                     }
                     label={t('{use} 的思考强度', { use: roleLabel })}
-                    className="routing-rule-level-select"
+                    selectClassName="routing-rule-level-select"
+                    fixedClassName="px-1"
                   />
                 )}
                 <ModelPicker
