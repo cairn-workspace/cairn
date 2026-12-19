@@ -1,4 +1,9 @@
-import { toHarnessRuntime } from '@cairn/shared';
+import {
+  acpAgentIdFromProvider,
+  DOUBAO_ACP_AGENT_ID,
+  isAcpProviderId,
+  toHarnessRuntime,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
@@ -10,6 +15,7 @@ import {
   ClaudeCodeMark,
   ClaudeMark,
   DevinMark,
+  DoubaoMark,
   GeminiMark,
   GrokMark,
   OpenAIMark,
@@ -44,6 +50,13 @@ export function engineRuntimeOf(engineOrRuntime: string | null | undefined): str
 }
 
 export function engineMarkFor(engineOrRuntime: string | null | undefined): MarkComponent {
+  const agentId = acpAgentIdFromProvider(engineOrRuntime);
+  if (agentId === DOUBAO_ACP_AGENT_ID) return DoubaoMark;
+  if (agentId === 'claude-agent-acp') return ClaudeCodeMark;
+  if (agentId?.endsWith('-acp')) {
+    const brand = runtimeBrandMarkFor(agentId.slice(0, -4));
+    if (brand !== null) return brand;
+  }
   const runtime = engineRuntimeOf(engineOrRuntime);
   if (runtime === 'claude-code') return ClaudeCodeMark;
   if (runtime === 'devin') return DevinMark;
@@ -59,6 +72,7 @@ export function engineMarkFor(engineOrRuntime: string | null | undefined): MarkC
 }
 
 export type ModelFamily =
+  | 'doubao'
   | 'claude'
   | 'gemini'
   | 'openai'
@@ -79,6 +93,7 @@ export type ModelFamily =
   | 'other';
 
 const FAMILY_MARKS: Record<ModelFamily, MarkComponent> = {
+  doubao: DoubaoMark,
   claude: ClaudeMark,
   gemini: GeminiMark,
   openai: OpenAIMark,
@@ -100,6 +115,7 @@ const FAMILY_MARKS: Record<ModelFamily, MarkComponent> = {
 };
 
 const FAMILY_BY_MODEL_ID: readonly (readonly [ModelFamily, RegExp])[] = [
+  ['doubao', /^doubao(?:-|$)/],
   ['claude', /claude/],
   ['swe', /^(devin|swe-)/],
   ['gemini', /gemini/],
@@ -140,12 +156,13 @@ const FAMILY_BY_VENDOR: readonly (readonly [ModelFamily, RegExp])[] = [
 
 export function modelFamilyOf(ref: ModelRef): ModelFamily {
   const { modelId, provider } = parsedModelRef(ref);
-  const id = modelId.toLowerCase();
   const vendor = (provider ?? '').trim().toLowerCase();
+  const doubao = (acpAgentIdFromProvider(vendor) ?? vendor) === DOUBAO_ACP_AGENT_ID;
+  const id = doubao ? modelId.toLowerCase().replace(/^person-/, '') : modelId.toLowerCase();
   return (
     FAMILY_BY_MODEL_ID.find(([, pattern]) => pattern.test(id))?.[0] ??
     FAMILY_BY_VENDOR.find(([, pattern]) => pattern.test(vendor))?.[0] ??
-    'other'
+    (doubao ? 'doubao' : 'other')
   );
 }
 
@@ -158,7 +175,9 @@ export function SourceMark({
   runtime?: string | null;
   className?: string;
 }) {
-  const Mark = (provider == null ? undefined : presetMarkOf(provider)) ?? engineMarkFor(runtime);
+  const Mark =
+    (provider == null ? undefined : presetMarkOf(provider)) ??
+    engineMarkFor(isAcpProviderId(provider) ? provider : runtime);
   return <Mark aria-hidden="true" className={cn('size-4 flex-none', className)} />;
 }
 

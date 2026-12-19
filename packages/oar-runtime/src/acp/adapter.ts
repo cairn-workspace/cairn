@@ -1,10 +1,13 @@
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname } from 'node:path';
+import { basename, extname } from 'node:path';
+import { promisify } from 'node:util';
 import type { InputImage, McpServer } from '@botiverse/oar';
 import {
   type AcpAgentSource,
   type AcpAuthState,
+  DOUBAO_ACP_AGENT_ID,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
@@ -20,11 +23,13 @@ import {
   type AcpCatalogSnapshot,
 } from './catalog.js';
 import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
+import { resolveAcpSpawnCommand } from './platform.js';
 import {
   ACP_RPC_ERROR_CODE,
   type AcpIncomingRequest,
   AcpProcess,
   AcpRequestRejectError,
+  acpChildEnv,
 } from './process.js';
 import {
   type AcpPermissionPolicy,
@@ -471,49 +476,90 @@ function findThoughtLevelConfigOption(
   );
 }
 
-function extractThoughtLevelSupport(configOptions: readonly AcpCatalogConfigOption[]): {
-  readonly thinkingLevels?: ThinkingLevel[];
-  readonly thinkingDefault?: ThinkingLevel;
-} {
-  const opt = findThoughtLevelConfigOption(configOptions);
-  if (opt === undefined) return {};
-  const levels: ThinkingLevel[] = [];
-  const seen = new Set<ThinkingLevel>();
-  for (const choice of opt.choices) {
-    const level = normalizeThinkingLevelToken(choice.id);
-    if (level !== null && !seen.has(level)) {
-      seen.add(level);
-      levels.push(level);
-    }
+function thinkingSupport(choices: readonly unknown[], current: string | null | undefined) {
+  const levels = new Set<ThinkingLevel>();
+  for (const choice of choices) {
+    if (typeof choice !== 'string') continue;
+    const level = normalizeThinkingLevelToken(choice);
+    if (level !== null) levels.add(level);
   }
-  const thinkingDefault = normalizeThinkingLevelToken(opt.currentValue);
+  const thinkingDefault = normalizeThinkingLevelToken(current);
   return {
-    ...(levels.length > 0 ? { thinkingLevels: levels } : {}),
-    ...(thinkingDefault !== null && (levels.length === 0 || seen.has(thinkingDefault))
+    ...(levels.size > 0 ? { thinkingLevels: [...levels] } : {}),
+    ...(thinkingDefault !== null && (levels.size === 0 || levels.has(thinkingDefault))
       ? { thinkingDefault }
       : {}),
   };
 }
 
+async function doubaoCatalog(
+  agent: AcpAgentConfig,
+  cwd: string,
+  timeout: number,
+): Promise<AcpCatalogModel[]> {
+  if (
+    agent.id !== DOUBAO_ACP_AGENT_ID ||
+    !/^doubao(?:\.exe|\.cmd)?$/i.test(basename(agent.command)) ||
+    agent.args?.length !== 2 ||
+    agent.args[0] !== 'acp' ||
+    agent.args[1] !== 'serve'
+  )
+    return [];
+  const env = acpChildEnv(agent.env);
+  const command = resolveAcpSpawnCommand(agent.command, ['model', 'list', '--json'], { env });
+  if (!command || command.shell) return [];
+  try {
+    const { stdout } = await promisify(execFile)(command.command, command.args, {
+      cwd,
+      env,
+      timeout,
+      windowsHide: true,
+      encoding: 'utf8',
+    });
+    const output: unknown = JSON.parse(stdout);
+    const result = isLooseRecord(output) ? looseAt(output, 'result') : undefined;
+    if (result?.type !== 'model_list' || !Array.isArray(result.models)) return [];
+    return result.models.filter(isLooseRecord).flatMap((row) => {
+      const id = stringAt(row, 'id')?.trim();
+      if (!id) return [];
+      return [
+        {
+          id,
+          name: stringAt(row, 'name') ?? id,
+          ...thinkingSupport(
+            Array.isArray(row.efforts) ? row.efforts : [],
+            stringAt(row, 'default_effort'),
+          ),
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 function extractCatalogModels(
   sessionRecord: LooseRecord,
   configOptions: readonly AcpCatalogConfigOption[],
+  accountModels: readonly AcpCatalogModel[],
 ): AcpCatalogModel[] {
-  const thinking = extractThoughtLevelSupport(configOptions);
+  const effort = findThoughtLevelConfigOption(configOptions);
+  const thinking = thinkingSupport(
+    effort?.choices.map((choice) => choice.id) ?? [],
+    effort?.currentValue,
+  );
   const byId = new Map<string, AcpCatalogModel>();
-  const add = (idRaw: string | undefined, nameRaw: string | undefined) => {
+  const add = (
+    idRaw: string | undefined,
+    nameRaw: string | undefined,
+    support: Pick<AcpCatalogModel, 'thinkingLevels' | 'thinkingDefault'> = thinking,
+  ) => {
     const id = idRaw?.trim().slice(0, 256) ?? '';
     if (id === '' || byId.has(id)) return;
     const name = (nameRaw?.trim() || id).slice(0, 256);
-    byId.set(id, {
-      id,
-      name,
-      ...(thinking.thinkingLevels !== undefined ? { thinkingLevels: thinking.thinkingLevels } : {}),
-      ...(thinking.thinkingDefault !== undefined
-        ? { thinkingDefault: thinking.thinkingDefault }
-        : {}),
-    });
+    byId.set(id, { ...support, id, name });
   };
+  for (const model of accountModels) add(model.id, model.name, model);
   const modelOption = findModelConfigOption(configOptions);
   for (const choice of modelOption?.choices ?? []) {
     add(choice.id, choice.name);
@@ -552,6 +598,7 @@ function entryFromHandshake(args: {
   readonly agent: AcpAgentConfig | ResolvedAcpAgentConfig;
   readonly initialize: unknown;
   readonly newSession: unknown;
+  readonly accountModels: readonly AcpCatalogModel[];
   readonly probedAt: number;
 }): AcpAgentCatalogEntry {
   const init = isLooseRecord(args.initialize) ? args.initialize : {};
@@ -571,7 +618,7 @@ function entryFromHandshake(args: {
     .map((method) => stringAt(method, 'id') ?? '')
     .filter((id) => id !== '');
   const configOptions = normalizeConfigOptions(newSession.configOptions);
-  const models = extractCatalogModels(newSession, configOptions);
+  const models = extractCatalogModels(newSession, configOptions, args.accountModels);
   const source = sourceOf(args.agent);
   return {
     status: 'available',
@@ -669,15 +716,15 @@ export async function probeAcpAgent(
       onRecord: () => {},
     });
     initInfo = await initializeAcpProcess(proc, timeoutMs);
-    const newSession = await proc.sendRequest(
-      ACP_METHOD.sessionNew,
-      { cwd, mcpServers: [] },
-      timeoutMs,
-    );
+    const [newSession, accountModels] = await Promise.all([
+      proc.sendRequest(ACP_METHOD.sessionNew, { cwd, mcpServers: [] }, timeoutMs),
+      doubaoCatalog(agent, cwd, timeoutMs),
+    ]);
     return entryFromHandshake({
       agent,
       initialize: initInfo.initialize,
       newSession,
+      accountModels,
       probedAt: now(),
     });
   } catch (error) {

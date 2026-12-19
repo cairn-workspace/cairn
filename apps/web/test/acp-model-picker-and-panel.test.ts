@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import { toModelOptions } from '../src/api/mappers.js';
 import { buildRoleMatrixRows } from '../src/api/model-routing.js';
 import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
+import { ModelIdentity, SourceMark } from '../src/components/model-identity.js';
 import { modelGroupName } from '../src/components/model-select-core.js';
 import type { MachineRow } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -22,6 +23,50 @@ const t = (source: string, vars?: Record<string, string | number>) =>
   translate('zh', {}, source, vars);
 
 describe('ACP model picker listings and RunnerRuntimesPanel status rendering', () => {
+  test('identifies Doubao sources and each family in the account catalog', () => {
+    const source: ModelSource = {
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      providerLabel: '豆包 (Doubao)',
+      installed: true,
+      hostname: 'mac',
+      runnable: true,
+      models: [],
+    };
+    const { acps } = listedProviders({
+      hosts: [],
+      providers: [],
+      order: null,
+      acpSources: [source],
+    });
+    expect(renderToStaticMarkup(createElement(acps[0]!.Mark))).toContain('doubao.png');
+    expect(renderToStaticMarkup(createElement(SourceMark, source))).toContain('doubao.png');
+    const models = {
+      '9': 'doubao',
+      'seed-2-2-preview': 'doubao',
+      '5': 'doubao',
+      'person-kimi-k3-1-pro-highspeed-261111': 'moonshot',
+      'person-glm-5-4': 'zhipu',
+      'person-step-5': 'stepfun',
+      'person-mimo-v2-6-flash': 'mimo',
+      'person-qwen4-max': 'qwen',
+      'person-deepseek-v4-1-flash-261017': 'deepseek',
+      'person-minimax-m4': 'minimax',
+    };
+    for (const [modelId, family] of Object.entries(models)) {
+      const html = renderToStaticMarkup(
+        createElement(ModelIdentity, { model: { modelId, provider: 'acp:doubao' }, mark: true }),
+      );
+      expect(html, modelId).toContain(`data-model-family="${family}"`);
+      if (family === 'doubao') expect(html).toContain('doubao.png');
+    }
+    expect(
+      renderToStaticMarkup(
+        createElement(ModelIdentity, { model: { modelId: '9', provider: 'acp:other' } }),
+      ),
+    ).not.toContain('doubao.png');
+  });
+
   test('groups ACP sources into listedProviders, listedKeyOf, browserProviders, and modelGroupName', () => {
     const acpSource: ModelSource = {
       runtime: 'acp',
@@ -125,6 +170,7 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
       }),
     );
 
+    expect(html).toContain('doubao.png');
     expect(html).toContain('自动探测');
     expect(html).toContain('可用 · v1.2.0');
     expect(html).toContain('需要登录');

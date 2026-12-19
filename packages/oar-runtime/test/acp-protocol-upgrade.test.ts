@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionNotFoundError } from '@botiverse/oar';
@@ -162,6 +162,71 @@ function setupUpgradeFixture() {
   writeFileSync(scriptPath, lines.join('\n'));
   return { dir, logPath, scriptPath, pngPath };
 }
+
+test.skipIf(process.platform === 'win32')(
+  'uses the Doubao account list including per-model efforts and keeps ACP discovery when the list command fails',
+  async () => {
+    const { dir, scriptPath } = setupUpgradeFixture();
+    const command = join(dir, 'doubao');
+    const list = {
+      type: 'result',
+      subtype: 'success',
+      result: {
+        type: 'model_list',
+        models: [
+          {
+            id: 'doubao-seed-2.0',
+            name: '豆包',
+            efforts: ['low', 'medium', 'high'],
+            default_effort: 'high',
+          },
+          {
+            id: 'person-glm-5-4',
+            name: 'GLM 5.4',
+            efforts: ['low', 'high', 'max'],
+            default_effort: 'high',
+          },
+        ],
+      },
+    };
+    writeFileSync(
+      command,
+      `#!/bin/sh
+if [ "$*" = "model list --json" ]; then
+  [ -z "$FAIL_LIST" ] || exit 1
+  echo '${JSON.stringify(list)}'
+else
+  exec "${process.execPath}" "${scriptPath}"
+fi
+`,
+    );
+    chmodSync(command, 0o755);
+    const agent = { id: 'doubao', name: '豆包', command, args: ['acp', 'serve'] };
+    const report = await probeAcpAgent(agent, { cwd: dir });
+    expect(report).toMatchObject({
+      status: 'available',
+      models: expect.arrayContaining([
+        {
+          id: 'doubao-seed-2.0',
+          name: '豆包',
+          thinkingLevels: ['low', 'medium', 'high'],
+          thinkingDefault: 'high',
+        },
+        {
+          id: 'person-glm-5-4',
+          name: 'GLM 5.4',
+          thinkingLevels: ['low', 'high', 'max'],
+          thinkingDefault: 'high',
+        },
+      ]),
+    });
+    const fallback = await probeAcpAgent({ ...agent, env: { FAIL_LIST: '1' } }, { cwd: dir });
+    expect(fallback).toMatchObject({
+      status: 'available',
+      models: expect.arrayContaining([expect.objectContaining({ id: 'doubao-pro' })]),
+    });
+  },
+);
 
 describe('ACP protocol upgrades and OAR runtime integration', () => {
   test('reads configOption value, availableModels, thought_level thinking, and classifies auth states', async () => {
