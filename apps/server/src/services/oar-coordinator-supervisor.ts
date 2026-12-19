@@ -20,7 +20,7 @@ import {
   cacheTtlMsFor,
   canonicalHarnessWireModel,
   classifyQuietNoop,
-  type OarManagedHarnessRuntime,
+  parseAcpWireModel,
   redactSecrets,
   resolveCacheRetentionTier,
   type SecretBox,
@@ -614,7 +614,11 @@ export class OarCoordinatorSupervisor {
   private disposingAll = false;
 
   constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
-    this.registry = deps.registry ?? createCoordinatorRuntimeRegistry();
+    this.registry =
+      deps.registry ??
+      createCoordinatorRuntimeRegistry({
+        ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+      });
     this.lifecycleStore =
       deps.lifecycleStore ??
       createCoordinatorLifecycleStore({ db: deps.db, streamsDir: deps.streamsDir });
@@ -2196,7 +2200,8 @@ export class OarCoordinatorSupervisor {
   async switchModelOrEffort(
     threadId: string,
     opts: {
-      readonly runtime?: OarManagedHarnessRuntime;
+      readonly runtime?: CoordinatorHarnessRuntime;
+      readonly provider?: string;
       readonly model?: string;
       readonly effort?: string;
     },
@@ -2220,10 +2225,15 @@ export class OarCoordinatorSupervisor {
       let needsColdReopen = false;
       const wireModel =
         opts.model !== undefined
-          ? canonicalHarnessWireModel(managed.runtime, opts.model)
+          ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
           : undefined;
       if (wireModel !== undefined) {
-        if (managed.live.setModel) {
+        const acpAgentChanged =
+          managed.runtime === 'acp' &&
+          parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
+        if (acpAgentChanged) {
+          needsColdReopen = true;
+        } else if (managed.live.setModel) {
           const outcome = await managed.live.setModel(wireModel);
           if (outcome.kind === 'accepted') {
             managed.model = wireModel;
@@ -2792,15 +2802,21 @@ export async function runNoToolsOarTurn(
   if (installation.kind !== 'available') {
     throw new Error(`No-tools OAR runtime is unavailable: ${installation.kind}`);
   }
+  const inlineAppend =
+    options.appendSystemPrompt !== undefined &&
+    runtime.refusedSessionOptions?.appendSystemPrompt !== undefined;
   const sessionOptions = {
     cwd: options.cwd ?? process.cwd(),
     mcpServers: [] as McpServer[],
     ...(options.model !== undefined ? { model: options.model } : {}),
-    ...(options.appendSystemPrompt !== undefined
+    ...(!inlineAppend && options.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: options.appendSystemPrompt }
       : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   };
+  const promptText = inlineAppend
+    ? `${options.appendSystemPrompt}\n\n${options.prompt}`
+    : options.prompt;
   const oarSession = await client.openSession(installation, sessionOptions);
   let assistantText = '';
   let sawToolCall = false;
@@ -2871,7 +2887,7 @@ export async function runNoToolsOarTurn(
       }, options.timeoutMs);
       timer.unref?.();
     }
-    const outcome = await oarSession.prompt(options.prompt);
+    const outcome = await oarSession.prompt(promptText);
     if (outcome.kind === 'rejected') {
       status = 'failed';
       error = `${outcome.code}: ${outcome.reason}`;

@@ -37,6 +37,7 @@ export function useAddAcpAgent(teamId: string | undefined) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: INSTANCE_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
     },
   });
 }
@@ -52,6 +53,7 @@ export function useRemoveAcpAgent(teamId: string | undefined) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: INSTANCE_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
     },
   });
 }

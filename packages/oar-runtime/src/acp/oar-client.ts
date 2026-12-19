@@ -1,0 +1,533 @@
+import {
+  type AdapterSession,
+  type AvailableInstallation,
+  defineRuntime,
+  type InstallationSnapshot,
+  type RawEvent,
+  type Runtime,
+  type RuntimeEventBody,
+  type Session,
+  type SessionCapabilities,
+  type SessionOptions,
+  type ToolOutputPart,
+  type UsageReport,
+} from '@botiverse/oar';
+import {
+  createSessionKernel,
+  type HeldInput,
+  type LoadedImage,
+  sealSession,
+  withdrawHeld,
+  withInputImages,
+} from '@botiverse/oar/kernel';
+import { ACP_AUTO_DETECT_PRESETS, type AcpReport, parseAcpWireModel } from '@cairn/shared';
+import type { OarRuntimeClient, OarRuntimeSession, OarSessionTerminal } from '../adapter.js';
+import { UnsupportedOptionError } from '../runtimes.js';
+import { classifyOarFailureClass } from '../stream-mapper.js';
+import { type AcpRuntimeSession, AcpSessionRuntime, AcpTurnConflictError } from './adapter.js';
+import type { AcpAgentCatalogEntry } from './catalog.js';
+import {
+  acpConfigPath,
+  acpConfigVersion,
+  loadAcpConfig,
+  resolveEffectiveAcpAgents,
+} from './config.js';
+import { resolveAcpSpawnCommand } from './platform.js';
+import type { AcpStreamRecordPart } from './translate.js';
+
+interface AcpHeldInput extends HeldInput {
+  readonly input: string;
+  readonly images?: readonly LoadedImage[];
+}
+
+export const ACP_REFUSED_SESSION_OPTIONS = {
+  appendSystemPrompt: 'ACP v1 has no native appendSystemPrompt channel',
+  disallowedTools: 'ACP adapter does not enforce tool denylists',
+  systemPrompt: 'ACP v1 has no native systemPrompt channel',
+} as const;
+
+export const ACP_MANUAL_COMPACTION = {
+  kind: 'unsupported',
+  reason: 'ACP v1 has no standard manual compaction method',
+} as const;
+
+export function acpPresenceReport(entries: readonly AcpAgentCatalogEntry[]): AcpReport {
+  return {
+    agents: entries.map((entry) =>
+      entry.status === 'available'
+        ? {
+            id: entry.agentId,
+            name: entry.name,
+            status: 'available' as const,
+            ...(entry.source !== undefined ? { source: entry.source } : {}),
+            ...(entry.agentInfo?.version
+              ? { version: entry.agentInfo.version.trim().slice(0, 64) }
+              : {}),
+            ...modelsOf(entry),
+          }
+        : {
+            id: entry.agentId,
+            name: entry.name,
+            status: 'unavailable' as const,
+            ...(entry.source !== undefined ? { source: entry.source } : {}),
+            ...(entry.authState !== undefined ? { authState: entry.authState } : {}),
+            ...(entry.version !== undefined ? { version: entry.version.slice(0, 64) } : {}),
+            error: entry.error.trim().slice(0, 500) || 'the agent probe failed',
+          },
+    ),
+  };
+}
+
+function modelsOf(entry: Extract<AcpAgentCatalogEntry, { status: 'available' }>):
+  | {
+      models: AcpReport['agents'][number] extends infer _A
+        ? NonNullable<Extract<AcpReport['agents'][number], { status: 'available' }>['models']>
+        : never;
+    }
+  | Record<string, never> {
+  if (entry.models !== undefined && entry.models.length > 0) {
+    return {
+      models: entry.models.slice(0, 500).map((model) => ({
+        id: model.id.slice(0, 256),
+        name: model.name.slice(0, 256),
+        ...(model.thinkingLevels !== undefined && model.thinkingLevels.length > 0
+          ? { thinkingLevels: [...model.thinkingLevels] }
+          : {}),
+        ...(model.thinkingDefault !== undefined ? { thinkingDefault: model.thinkingDefault } : {}),
+      })),
+    };
+  }
+  const option = entry.configOptions.find((candidate) => candidate.category === 'model');
+  const models = (option?.choices ?? []).slice(0, 500).map((choice) => ({
+    id: choice.id.slice(0, 256),
+    name: choice.name.slice(0, 256),
+  }));
+  return models.length > 0 ? { models } : {};
+}
+
+function terminalOf(part: AcpStreamRecordPart): OarSessionTerminal | undefined {
+  const payload = (part.payload ?? {}) as Record<string, unknown>;
+  if (payload.event !== 'turn_ended') return undefined;
+  if (payload.outcome === 'completed') return { status: 'completed' };
+  const detail =
+    typeof payload.error === 'string' && payload.error !== ''
+      ? payload.error
+      : String(payload.stopReason ?? payload.outcome);
+  return { status: 'failed', error: `the acp turn did not complete: ${detail}` };
+}
+
+function serializeToolInput(rawInput: unknown): string | undefined {
+  if (rawInput === undefined) return undefined;
+  if (typeof rawInput === 'string') return rawInput;
+  try {
+    return JSON.stringify(rawInput);
+  } catch {
+    return String(rawInput);
+  }
+}
+
+function extractToolOutputParts(payload: Record<string, unknown>): ToolOutputPart[] {
+  const out: ToolOutputPart[] = [];
+  if (Array.isArray(payload.content)) {
+    for (const block of payload.content) {
+      if (typeof block !== 'object' || block === null) continue;
+      const rec = block as Record<string, unknown>;
+      const content =
+        typeof rec.content === 'object' && rec.content !== null
+          ? (rec.content as Record<string, unknown>)
+          : rec;
+      if (content.type === 'text' && typeof content.text === 'string') {
+        out.push({ type: 'text', text: content.text });
+      }
+    }
+  }
+  if (out.length === 0 && payload.rawOutput !== undefined) {
+    const serialized = serializeToolInput(payload.rawOutput);
+    if (serialized !== undefined && serialized !== '') {
+      out.push({ type: 'text', text: serialized });
+    }
+  }
+  return out;
+}
+
+function extractUsageReport(payload: Record<string, unknown>): UsageReport | null {
+  const used = typeof payload.used === 'number' ? payload.used : null;
+  const size = typeof payload.size === 'number' ? payload.size : null;
+  const context =
+    used !== null && size !== null && size > 0
+      ? { tokens: used, contextWindow: size, percent: Math.round((used / size) * 100) }
+      : undefined;
+  const rawTokens =
+    typeof payload.tokens === 'object' && payload.tokens !== null
+      ? (payload.tokens as Record<string, unknown>)
+      : undefined;
+  const tokens =
+    rawTokens !== undefined &&
+    (typeof rawTokens.input === 'number' || typeof rawTokens.output === 'number')
+      ? {
+          input: typeof rawTokens.input === 'number' ? rawTokens.input : 0,
+          output: typeof rawTokens.output === 'number' ? rawTokens.output : 0,
+          ...(typeof rawTokens.cacheRead === 'number' ? { cacheRead: rawTokens.cacheRead } : {}),
+          ...(typeof rawTokens.cacheWrite === 'number' ? { cacheWrite: rawTokens.cacheWrite } : {}),
+        }
+      : undefined;
+  if (context === undefined && tokens === undefined) return null;
+  return {
+    ...(context !== undefined ? { context } : {}),
+    ...(tokens !== undefined ? { tokens } : {}),
+  };
+}
+
+function kernelEventsOf(part: AcpStreamRecordPart): RuntimeEventBody[] {
+  const payload = (part.payload ?? {}) as Record<string, unknown>;
+  if (part.kind === 'assistant' && typeof payload.text === 'string' && payload.text !== '') {
+    return [{ kind: 'text_delta', text: payload.text }];
+  }
+  if (part.kind === 'thinking' && typeof payload.text === 'string' && payload.text !== '') {
+    return [{ kind: 'reasoning', content: { kind: 'text', text: payload.text } }];
+  }
+  if (part.kind === 'tool') {
+    const callId =
+      typeof payload.toolCallId === 'string' && payload.toolCallId !== ''
+        ? payload.toolCallId
+        : 'acp-tool';
+    if (payload.stage === 'started') {
+      const toolName =
+        (typeof payload.title === 'string' && payload.title) ||
+        (typeof payload.name === 'string' && payload.name) ||
+        (typeof payload.toolKind === 'string' && payload.toolKind) ||
+        'tool';
+      const input = serializeToolInput(payload.rawInput);
+      return [
+        {
+          kind: 'tool_call_started',
+          callId,
+          tool: toolName,
+          ...(input !== undefined ? { input } : {}),
+        },
+      ];
+    }
+    if (payload.stage === 'progress' && payload.rawInput !== undefined) {
+      const input = serializeToolInput(payload.rawInput);
+      if (input !== undefined) return [{ kind: 'tool_call_input', callId, input }];
+    }
+    if (payload.stage === 'ended') {
+      const content = extractToolOutputParts(payload);
+      return [
+        {
+          kind: 'tool_call_ended',
+          callId,
+          result: payload.status === 'failed' ? 'failed' : 'ok',
+          ...(content.length > 0 ? { content } : {}),
+        },
+      ];
+    }
+    return [];
+  }
+  if (part.kind === 'usage') {
+    const usage = extractUsageReport(payload);
+    return usage === null ? [] : [{ kind: 'usage', usage }];
+  }
+  if (payload.event !== 'turn_ended') return [];
+  if (payload.outcome === 'completed') {
+    return [{ kind: 'turn_ended', outcome: { kind: 'completed' } }];
+  }
+  if (payload.outcome === 'aborted') {
+    return [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }];
+  }
+  const reason =
+    typeof payload.error === 'string' && payload.error !== ''
+      ? payload.error
+      : String(payload.stopReason ?? 'failed');
+  const failure = classifyOarFailureClass({ reason, event: 'turn_ended' });
+  return [{ kind: 'turn_ended', outcome: { kind: 'failed', failure, reason } }];
+}
+
+function createKernelAcpSession(
+  acp: AcpRuntimeSession,
+  initialParts: readonly AcpStreamRecordPart[],
+): { session: OarRuntimeSession; pushRecord: (part: AcpStreamRecordPart) => void } {
+  const kernel = createSessionKernel(acp.sessionId);
+  const held: AcpHeldInput[] = [];
+  let turnInFlight = false;
+
+  const capabilities: SessionCapabilities = {
+    queue: { durable: false },
+    attribution: 'none',
+    images: acp.capabilities.images,
+  };
+
+  const pushRecord = (part: AcpStreamRecordPart): void => {
+    kernel.frame(
+      { type: 'acp/record', native: part, events: kernelEventsOf(part) },
+      { receivedAt: part.at },
+    );
+  };
+  for (const part of initialParts) pushRecord(part);
+
+  const startTurn = (input: string, images?: readonly LoadedImage[]): void => {
+    turnInFlight = true;
+    const promptImages = images?.map((image) => ({
+      path: image.path,
+      mediaType: image.mediaType,
+      data: image.data,
+    }));
+    void acp.prompt(input, promptImages).finally(() => {
+      turnInFlight = false;
+      if (kernel.unreachable() !== null) {
+        held.length = 0;
+        return;
+      }
+      const next = held.shift();
+      if (next !== undefined) startTurn(next.input, next.images);
+    });
+  };
+
+  const adapterSession: AdapterSession = {
+    id: kernel.sessionId,
+    capabilities,
+    prompt: (input, options) =>
+      kernel.control(
+        { kind: 'prompt', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+        () => {
+          if (turnInFlight) {
+            return { kind: 'rejected', code: 'busy', reason: new AcpTurnConflictError().message };
+          }
+          return withInputImages(capabilities, options?.images, (loadedImages) => {
+            startTurn(input, loadedImages);
+            return { kind: 'accepted' };
+          });
+        },
+      ),
+    queue: (input, options) =>
+      kernel.control(
+        { kind: 'queue', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+        () =>
+          withInputImages(capabilities, options?.images, (loadedImages) => {
+            if (!turnInFlight) {
+              startTurn(input, loadedImages);
+            } else {
+              held.push({
+                input,
+                inputId: options?.inputId,
+                ...(loadedImages.length > 0 ? { images: loadedImages } : {}),
+              });
+            }
+            return { kind: 'accepted' };
+          }),
+      ),
+    withdraw: (inputId) =>
+      kernel.control({ kind: 'withdraw', inputId }, () => withdrawHeld(held, inputId)),
+    abort: () =>
+      kernel.control({ kind: 'abort' }, async () => {
+        await acp.abort();
+        return { kind: 'accepted' };
+      }),
+    rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
+    records: () => kernel.records(),
+    graph: () => kernel.graph(),
+    dispose: () =>
+      kernel.dispose(async () => {
+        held.length = 0;
+        await acp.dispose();
+        kernel.processExited(0);
+      }),
+  };
+
+  const sealed = sealSession(adapterSession);
+  const session: OarRuntimeSession = {
+    ...sealed,
+    setModel: async (wireModel: string) => {
+      const parsed = parseAcpWireModel(wireModel);
+      if (parsed === null || parsed.agentId !== acp.agentId) {
+        return {
+          kind: 'rejected',
+          code: 'unsupported',
+          reason: `cannot hot-switch from ACP agent ${acp.agentId} to ${wireModel}`,
+        };
+      }
+      const res = await acp.setModel(parsed.modelId ?? parsed.agentId);
+      return res.ok
+        ? { kind: 'accepted' }
+        : { kind: 'rejected', code: 'unsupported', reason: res.reason };
+    },
+    setEffort: async (effort: string) => {
+      const res = await acp.setEffort(effort);
+      return res.ok
+        ? { kind: 'accepted' }
+        : { kind: 'rejected', code: 'unsupported', reason: res.reason };
+    },
+    streamParts: (observer) =>
+      kernel.rawEvents(
+        (raw: RawEvent) => {
+          if (raw.kind !== 'frame' || raw.body.type !== 'acp/record') return;
+          const part = raw.body.native as AcpStreamRecordPart;
+          observer([part], terminalOf(part));
+        },
+        { sessionId: kernel.sessionId, afterSeq: -1 },
+      ),
+  };
+  return { session, pushRecord };
+}
+
+export function createAcpOarClient(
+  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
+): OarRuntimeClient {
+  return {
+    async probeInstallation(): Promise<InstallationSnapshot> {
+      const { agents } = await runtime.catalog();
+      const usable = agents.find((entry) => entry.status === 'available');
+      if (usable === undefined) return { kind: 'not_found' };
+      return {
+        kind: 'available',
+        via: 'executable',
+        command: usable.name,
+        ...(usable.agentInfo?.version ? { version: usable.agentInfo.version } : {}),
+      } satisfies AvailableInstallation;
+    },
+    async openSession(_installation, options: SessionOptions): Promise<OarRuntimeSession> {
+      if (options.appendSystemPrompt !== undefined && options.appendSystemPrompt.trim() !== '') {
+        throw new UnsupportedOptionError(
+          'appendSystemPrompt',
+          ACP_REFUSED_SESSION_OPTIONS.appendSystemPrompt,
+        );
+      }
+      if (options.disallowedTools !== undefined && options.disallowedTools.length > 0) {
+        throw new UnsupportedOptionError(
+          'disallowedTools',
+          ACP_REFUSED_SESSION_OPTIONS.disallowedTools,
+        );
+      }
+      const { agents } = await runtime.catalog();
+      const parsed = parseAcpWireModel(options.model);
+      let agentId: string | undefined;
+      let modelId: string | undefined;
+      if (parsed !== null) {
+        if (agents.some((entry) => entry.agentId === parsed.agentId)) {
+          agentId = parsed.agentId;
+          modelId = parsed.modelId;
+        } else {
+          const singleAvailable = agents.filter((entry) => entry.status === 'available');
+          const single = singleAvailable.length === 1 ? singleAvailable[0] : undefined;
+          const hasMatchingModel =
+            single !== undefined &&
+            options.model !== undefined &&
+            (single.models ?? []).some((m) => m.id === options.model);
+          if (hasMatchingModel) {
+            agentId = single.agentId;
+            modelId = options.model;
+          } else {
+            agentId = parsed.agentId;
+            modelId = parsed.modelId;
+          }
+        }
+      } else {
+        const available = agents.filter((entry) => entry.status === 'available');
+        if (available.length === 1) {
+          agentId = available[0]?.agentId;
+        } else if (agents.length === 1) {
+          agentId = agents[0]?.agentId;
+        }
+      }
+      if (agentId === undefined) {
+        throw new Error(
+          `choose an ACP agent as the model; configured: ${agents.map((a) => a.agentId).join(', ') || '(none)'}`,
+        );
+      }
+      const buffered: AcpStreamRecordPart[] = [];
+      let sink: ((part: AcpStreamRecordPart) => void) | undefined;
+      const acp = await runtime.openSession({
+        agentId,
+        cwd: options.cwd,
+        ...(modelId !== undefined ? { model: modelId } : {}),
+        ...(options.effort !== undefined ? { effort: options.effort } : {}),
+        ...(options.mcpServers !== undefined ? { mcpServers: options.mcpServers } : {}),
+        ...(options.resume !== undefined ? { resume: options.resume } : {}),
+        ...(options.env !== undefined ? { env: options.env } : {}),
+        events: {
+          onRecord: (part) => {
+            if (sink !== undefined) sink(part);
+            else buffered.push(part);
+          },
+        },
+      });
+      const built = createKernelAcpSession(acp, buffered);
+      sink = built.pushRecord;
+      return built.session;
+    },
+  };
+}
+
+export function createAcpOarRuntime(
+  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
+): Runtime {
+  const client = createAcpOarClient(runtime);
+  return defineRuntime({
+    id: 'acp',
+    brand: { name: 'ACP', icon: null },
+    refusedSessionOptions: ACP_REFUSED_SESSION_OPTIONS,
+    manualCompaction: ACP_MANUAL_COMPACTION,
+    mcpToolsListChanged: 'none',
+    sessionCapabilities: () => ({
+      steer: false,
+      images: false,
+      mcpTransports: ['stdio'],
+      refusedSessionOptions: ACP_REFUSED_SESSION_OPTIONS,
+      manualCompaction: ACP_MANUAL_COMPACTION,
+      taskEventTypes: [],
+    }),
+    installation: () => client.probeInstallation(),
+    session: async (installation, options) =>
+      (await client.openSession(installation, options)) as unknown as Session,
+  });
+}
+
+export interface HomeAcpRuntimeOptions {
+  readonly autoDetect?: boolean;
+  readonly resolveCommand?: (command: string, args: readonly string[]) => string | null;
+}
+
+export type HomeAcpRuntime = Pick<AcpSessionRuntime, 'catalog' | 'openSession' | 'invalidate'>;
+
+function autoDetectVersionFingerprint(opts: HomeAcpRuntimeOptions): string {
+  if (opts.autoDetect === false) return 'off';
+  return ACP_AUTO_DETECT_PRESETS.map((preset) => {
+    const resolved = opts.resolveCommand
+      ? opts.resolveCommand(preset.command, preset.args)
+      : (resolveAcpSpawnCommand(preset.command, preset.args)?.resolvedPath ?? null);
+    return `${preset.id}:${resolved ?? 'absent'}`;
+  }).join('|');
+}
+
+export function createHomeAcpRuntime(
+  cairnHome: string,
+  opts: HomeAcpRuntimeOptions = {},
+): HomeAcpRuntime {
+  const path = acpConfigPath(cairnHome);
+  let loaded: { version: string; runtime: AcpSessionRuntime } | undefined;
+  const currentVersion = () =>
+    `${acpConfigVersion(path) ?? 'none'}#${autoDetectVersionFingerprint(opts)}`;
+  const current = (): AcpSessionRuntime => {
+    const version = currentVersion();
+    if (loaded === undefined || loaded.version !== version) {
+      const config = loadAcpConfig(path);
+      const agents = resolveEffectiveAcpAgents(config, {
+        ...(opts.autoDetect !== undefined ? { autoDetect: opts.autoDetect } : {}),
+        ...(opts.resolveCommand !== undefined ? { resolveCommand: opts.resolveCommand } : {}),
+      });
+      loaded = {
+        version,
+        runtime: new AcpSessionRuntime({
+          agents,
+          configVersion: currentVersion,
+        }),
+      };
+    }
+    return loaded.runtime;
+  };
+  return {
+    catalog: () => current().catalog(),
+    openSession: (options) => current().openSession(options),
+    invalidate: (agentId) => loaded?.runtime.invalidate(agentId),
+  };
+}

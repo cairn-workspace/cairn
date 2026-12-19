@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -7,6 +8,8 @@ import {
   type ContextBreakdown,
   type ContextCompactionPlan,
   classifyOarSessionError,
+  createAcpOarRuntime,
+  createHomeAcpRuntime,
   createOarHarnessRegistry,
   createOarSessionLifecycle,
   type DeliverOptions,
@@ -14,6 +17,7 @@ import {
   ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
   type HarnessDegradation,
+  type HomeAcpRuntime,
   type InstallationSnapshot,
   type McpServer,
   type ModelRequest,
@@ -21,7 +25,6 @@ import {
   type OarAppendRecords,
   type OarControlOutcome,
   type OarDeliverResult,
-  type OarHarnessRegistry,
   type OarReportSessionStatus,
   type OarRuntimeClient,
   type OarRuntimeSession,
@@ -41,7 +44,7 @@ import {
   type UserQuestionAnswer,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
-import type { OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
+import type { HarnessRuntime, OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -53,26 +56,55 @@ import type {
   ProviderFailureEvidence,
 } from './provider-state-machine.js';
 
-export type CoordinatorHarnessRuntime = OarManagedHarnessRuntime;
+export type CoordinatorHarnessRuntime = HarnessRuntime;
 
-export type CoordinatorRuntimeRegistry = OarHarnessRegistry;
+export interface CoordinatorRuntimeRegistry {
+  get(runtime: CoordinatorHarnessRuntime): Runtime;
+  has(runtime: string): runtime is CoordinatorHarnessRuntime;
+  list(): readonly CoordinatorHarnessRuntime[];
+}
 
 export interface CreateCoordinatorRuntimeRegistryOptions {
   readonly overrides?: Partial<Record<CoordinatorHarnessRuntime, Runtime>>;
   readonly piRuntime?: Runtime;
+  readonly dataDir?: string;
+  readonly acpRuntime?: HomeAcpRuntime;
 }
 
 export function createCoordinatorRuntimeRegistry(
   options: CreateCoordinatorRuntimeRegistryOptions = {},
 ): CoordinatorRuntimeRegistry {
+  const { acp: acpOverride, ...managedOverrides } = options.overrides ?? {};
   const piRuntime =
-    options.overrides?.pi ??
+    managedOverrides.pi ??
     options.piRuntime ??
     resolveDefaultPiRuntime(dirname(fileURLToPath(import.meta.url)), { projectTrusted: false });
-  return createOarHarnessRegistry({
+  const managed = createOarHarnessRegistry({
     piRuntime,
-    ...(options.overrides !== undefined ? { overrides: options.overrides } : {}),
+    ...(Object.keys(managedOverrides).length > 0
+      ? { overrides: managedOverrides as Partial<Record<OarManagedHarnessRuntime, Runtime>> }
+      : {}),
   });
+  let cachedAcp: Runtime | undefined = acpOverride;
+  const resolveAcp = (): Runtime => {
+    if (cachedAcp === undefined) {
+      cachedAcp = createAcpOarRuntime(
+        options.acpRuntime ?? createHomeAcpRuntime(options.dataDir ?? join(homedir(), '.cairn')),
+      );
+    }
+    return cachedAcp;
+  };
+  return {
+    get(runtime) {
+      return runtime === 'acp' ? resolveAcp() : managed.get(runtime);
+    },
+    has(runtime): runtime is CoordinatorHarnessRuntime {
+      return runtime === 'acp' || managed.has(runtime);
+    },
+    list() {
+      return [...managed.list(), 'acp'];
+    },
+  };
 }
 
 export function createOarRuntimeClient(runtime: Runtime, _label = 'coordinator'): OarRuntimeClient {

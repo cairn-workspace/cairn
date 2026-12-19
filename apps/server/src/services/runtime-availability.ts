@@ -10,7 +10,7 @@ export interface MachineRuntimeFacts {
   claudeCodeReport: Pick<ClaudeCodeReport, 'installed'> | null;
   capabilities: Pick<
     MachineCapabilities,
-    'devin' | 'antigravity' | 'runtimes' | 'osPlatform' | 'confinement'
+    'devin' | 'antigravity' | 'acp' | 'runtimes' | 'osPlatform' | 'confinement'
   > | null;
 }
 
@@ -28,6 +28,11 @@ export function machineRuntimeAvailable(
   }
   if (harness === 'devin') return machineRow.capabilities?.devin?.installed === true;
   if (harness === 'antigravity') return machineRow.capabilities?.antigravity?.installed === true;
+  if (harness === 'acp') {
+    return (
+      machineRow.capabilities?.acp?.agents.some((agent) => agent.status === 'available') === true
+    );
+  }
   if (harness === 'claude') return machineRow.claudeCodeReport?.installed === true;
   return false;
 }

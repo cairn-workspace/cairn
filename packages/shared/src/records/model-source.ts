@@ -36,7 +36,7 @@ export const MANAGED_UPDATE_RUNTIMES = [
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
 
-export const MODEL_SOURCE_RUNTIMES = MANAGED_UPDATE_RUNTIMES;
+export const MODEL_SOURCE_RUNTIMES = [...MANAGED_UPDATE_RUNTIMES, 'acp'] as const;
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
@@ -64,6 +64,7 @@ export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
   claude: 'Claude Code',
   devin: 'Devin',
   antigravity: 'Antigravity',
+  acp: 'ACP',
 };
 
 export const DEFAULT_ANTIGRAVITY_MODELS: readonly ModelSourceModel[] = [

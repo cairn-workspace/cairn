@@ -278,27 +278,44 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
         >
           {acpAgents.length > 0 && (
             <div className="flex flex-col gap-1">
-              {acpAgents.map((agent) => (
-                <div
-                  key={agent.id}
-                  data-testid={`runner-acp-agent-${agent.id}`}
-                  className="flex items-center justify-between gap-2 rounded-(--radius-control) px-2 py-1.5 text-ui"
-                >
-                  <span className="truncate font-medium text-foreground">{agent.name}</span>
-                  <div className="flex items-center gap-2 text-caption text-content-secondary">
-                    <span>{agent.status === 'available' ? t('可用') : t('不可用')}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t('移除 ACP 代理 {name}', { name: agent.name })}
-                      disabled={!online || !machineId || removeAcpMutation.isPending}
-                      onClick={() => handleRemoveAcp(agent.id)}
-                    >
-                      <Trash2 aria-hidden="true" width={16} height={16} strokeWidth={1.75} />
-                    </Button>
+              {acpAgents.map((agent) => {
+                const statusLabel =
+                  agent.status === 'available'
+                    ? agent.version
+                      ? t('可用 · v{version}', { version: agent.version })
+                      : t('可用')
+                    : agent.authState === 'not_logged_in'
+                      ? t('需要登录')
+                      : agent.authState === 'keychain_locked'
+                        ? t('需要解锁钥匙串')
+                        : t('不可用');
+                return (
+                  <div
+                    key={agent.id}
+                    data-testid={`runner-acp-agent-${agent.id}`}
+                    className="flex items-center justify-between gap-2 rounded-(--radius-control) px-2 py-1.5 text-ui"
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium text-foreground">{agent.name}</span>
+                      {agent.source === 'auto' && <Badge variant="outline">{t('自动探测')}</Badge>}
+                    </div>
+                    <div className="flex items-center gap-2 text-caption text-content-secondary">
+                      <span title={agent.status === 'unavailable' ? agent.error : undefined}>
+                        {statusLabel}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('移除 ACP 代理 {name}', { name: agent.name })}
+                        disabled={!online || !machineId || removeAcpMutation.isPending}
+                        onClick={() => handleRemoveAcp(agent.id)}
+                      >
+                        <Trash2 aria-hidden="true" width={16} height={16} strokeWidth={1.75} />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

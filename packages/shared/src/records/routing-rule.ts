@@ -71,6 +71,7 @@ export const COORDINATOR_DEFAULT_REASONS = [
   'claude-code',
   'antigravity',
   'devin',
+  'acp',
   'none',
 ] as const;
 

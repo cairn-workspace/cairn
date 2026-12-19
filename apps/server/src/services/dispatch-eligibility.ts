@@ -4,6 +4,7 @@ import {
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   type HarnessRuntime,
+  isAcpProviderId,
   isBackendRuntimeId,
   isHarnessRuntime,
   MACHINE_RUNTIMES,
@@ -27,6 +28,7 @@ export function workerToolsRefusal(runtime: string): string | null {
 
 export function stepRuntimeFor(agentProvider: string | null | undefined): MachineRuntime {
   if (agentProvider === 'claude-code' || agentProvider === 'claude') return 'claude-code';
+  if (agentProvider === 'acp' || isAcpProviderId(agentProvider)) return 'acp';
   if (isBackendRuntimeId(agentProvider)) return agentProvider;
   return 'pi';
 }
@@ -35,6 +37,7 @@ export function harnessRuntimeForProvider(
   agentProvider: string | null | undefined,
 ): HarnessRuntime {
   if (agentProvider === 'opencode-go') return 'opencode';
+  if (agentProvider === 'acp' || isAcpProviderId(agentProvider)) return 'acp';
   if (isHarnessRuntime(agentProvider)) return agentProvider;
   const runtime = stepRuntimeFor(agentProvider);
   return runtime === 'claude-code' ? 'claude' : runtime;
@@ -185,6 +188,11 @@ export function runnerVendorSignedIn(
   if (harness === 'devin') {
     return opts?.devinStaticKeyed === true || machineRow.capabilities?.devin?.installed === true;
   }
+  if (harness === 'acp') {
+    return (
+      machineRow.capabilities?.acp?.agents.some((entry) => entry.status === 'available') === true
+    );
+  }
   return false;
 }
 
@@ -298,6 +306,9 @@ export function missingCapabilityItems(
     ...(machineRow.claudeCodeReport?.models ?? []).map((m) => m.id),
     ...(machineRow.capabilities?.runtimes ?? []).flatMap((rt) =>
       (rt.models ?? []).map((m) => m.id),
+    ),
+    ...(machineRow.capabilities?.acp?.agents ?? []).flatMap((agent) =>
+      agent.status === 'available' ? (agent.models ?? []).map((m) => m.id) : [],
     ),
   ]);
   const osMissing =

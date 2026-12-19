@@ -1,0 +1,129 @@
+import type { MachineCapabilities, ModelSource } from '@cairn/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, test } from 'vitest';
+import { toModelOptions } from '../src/api/mappers.js';
+import { browserProviders, staleRowState } from '../src/components/model-browser-data.js';
+import { modelGroupName } from '../src/components/model-select-core.js';
+import type { MachineRow } from '../src/fixtures/records.js';
+import { I18nProvider } from '../src/i18n/provider.js';
+import { translate } from '../src/i18n/translate.js';
+import { listedKeyOf, listedProviders } from '../src/resources/listed-providers.js';
+import { RunnerRuntimesPanel } from '../src/resources/runner-runtimes-panel.js';
+
+const t = (source: string, vars?: Record<string, string | number>) =>
+  translate('zh', {}, source, vars);
+
+describe('ACP model picker listings and RunnerRuntimesPanel status rendering', () => {
+  test('groups ACP sources into listedProviders, listedKeyOf, browserProviders, and modelGroupName', () => {
+    const acpSource: ModelSource = {
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      providerLabel: '豆包 (Doubao)',
+      installed: true,
+      runnable: true,
+      hostname: 'mbp',
+      machineId: 'm-1',
+      models: [
+        {
+          id: 'doubao-seed-2.0',
+          name: 'Doubao Seed 2.0',
+          thinkingLevels: ['low', 'medium', 'high'],
+          thinkingDefault: 'medium',
+        },
+      ],
+    };
+    const options = toModelOptions([acpSource]);
+    expect(options).toHaveLength(1);
+    const option = options[0]!;
+    expect(modelGroupName(option)).toBe('豆包 (Doubao)');
+
+    const { vendors, teams, acps } = listedProviders({
+      hosts: [],
+      providers: [],
+      order: null,
+      acpSources: [acpSource],
+    });
+    expect(acps).toHaveLength(1);
+    expect(acps[0]).toMatchObject({
+      kind: 'acp',
+      key: 'acp:doubao',
+      provider: 'acp:doubao',
+      agentId: 'doubao',
+      name: '豆包 (Doubao)',
+    });
+    const listed = [...vendors, ...teams, ...acps];
+    expect(listedKeyOf(option, listed)).toBe('acp:doubao');
+
+    const panes = browserProviders({
+      options,
+      rowState: staleRowState(t),
+      listed,
+    });
+    const doubaoPane = panes.find((p) => p.key === 'acp:doubao');
+    expect(doubaoPane).toBeDefined();
+    expect(doubaoPane?.label).toBe('豆包 (Doubao)');
+    expect(doubaoPane?.shown[0]?.label).toBe('Doubao Seed 2.0');
+  });
+
+  test('renders auto-detected badge, versioned availability, and auth failure labels on RunnerRuntimesPanel', () => {
+    const capabilities: MachineCapabilities = {
+      mcpServers: [],
+      skills: [],
+      acp: {
+        agents: [
+          {
+            id: 'doubao',
+            name: '豆包 (Doubao)',
+            status: 'available',
+            source: 'auto',
+            version: '1.2.0',
+          },
+          {
+            id: 'claude-agent-acp',
+            name: 'Claude Agent',
+            status: 'unavailable',
+            source: 'config',
+            authState: 'not_logged_in',
+            error: 'run claude login',
+          },
+          {
+            id: 'custom-acp',
+            name: 'Custom ACP',
+            status: 'unavailable',
+            source: 'config',
+            authState: 'keychain_locked',
+            error: 'security unlock-keychain',
+          },
+        ],
+      },
+    };
+    const machine: MachineRow = {
+      id: 'm-acp-panel',
+      kind: 'remote',
+      displayName: 'runner-win',
+      registeredName: 'runner-win',
+      online: true,
+      enabledRuntimes: ['acp'],
+      capabilities: capabilities as NonNullable<MachineRow['capabilities']>,
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(RunnerRuntimesPanel, { machine, online: true }),
+        }),
+      }),
+    );
+
+    expect(html).toContain('自动探测');
+    expect(html).toContain('可用 · v1.2.0');
+    expect(html).toContain('需要登录');
+    expect(html).toContain('需要解锁钥匙串');
+    expect(html).toContain('title="run claude login"');
+    expect(html).toContain('title="security unlock-keychain"');
+  });
+});

@@ -68,7 +68,10 @@ export interface OarPresenceCapabilitiesOptions {
   readonly devin?: SessionlessRuntime;
   readonly skillRuntimes?: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[];
   /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
-  readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
+  readonly acp?: {
+    catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }>;
+    invalidate?(agentId?: string): void;
+  };
   readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
@@ -538,6 +541,7 @@ async function probeAcp(
   ctx: ProbeCtx,
 ): Promise<AcpReport | undefined> {
   ctx.recordSpawn();
+  if (ctx.forceRefresh) runtime.invalidate?.();
   const snapshot = await withAbortableTimeout(
     async () => await runtime.catalog(),
     ctx.timeoutMs,
