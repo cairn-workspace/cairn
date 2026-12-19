@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SidePanel } from '../src/components/side-panel.js';
+import { I18nProvider } from '../src/i18n/provider.js';
 import { descendants, installDom, TestEvent } from './mini-dom.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -32,7 +33,9 @@ function openTaskBesideDetails(rowWidth: number) {
   const root = createRoot(host as unknown as HTMLElement);
   flushSync(() =>
     root.render(
-      h(SidePanel, {
+      h(I18nProvider, {
+        initialLocale: 'zh',
+        children: h(SidePanel, {
         docked: true,
         label: '任务',
         testId: 'docked-task-panel',
@@ -42,6 +45,7 @@ function openTaskBesideDetails(rowWidth: number) {
           coordinatorCovered.push(covered);
         },
         children: '任务对话',
+      }),
       }),
     ),
   );
