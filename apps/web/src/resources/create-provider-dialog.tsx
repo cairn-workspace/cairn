@@ -90,6 +90,11 @@ const PRESET_LABELS = PROVIDER_PRESET_LABELS;
 
 const BASE_URL_PLACEHOLDER = /\{[A-Za-z_]+\}/;
 
+export function presetNeedsBaseUrlInput(defaultBaseUrl: string | undefined): boolean {
+  if (defaultBaseUrl === undefined || defaultBaseUrl.trim() === '') return true;
+  return BASE_URL_PLACEHOLDER.test(defaultBaseUrl);
+}
+
 function fnv1a32Hex(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
@@ -297,6 +302,7 @@ export function CreateProviderDialog({
   const baseUrlValid = isValidProviderBaseUrl(baseUrl);
   const baseUrlInvalid = baseUrl.trim() !== '' && !baseUrlHasPlaceholder && !baseUrlValid;
   const presetDefaults = preset === null ? undefined : presetMetaOf(preset.id);
+  const showPresetBaseUrl = preset !== null && presetNeedsBaseUrlInput(presetDefaults?.baseUrl);
   const ready =
     preset !== null
       ? label.trim() !== '' && baseUrlValid && probe.phase === 'ok' && modelIds.length > 0
@@ -395,7 +401,7 @@ export function CreateProviderDialog({
   useEffect(() => {
     if (view !== 'form' || preset === null) return;
     const key = apiKey.trim();
-    if (key === '' || baseUrlHasPlaceholder) {
+    if (key === '' || baseUrlHasPlaceholder || !baseUrlValid) {
       probeSeq.current += 1;
       setProbe({ phase: 'idle' });
       setModelIds([]);
@@ -442,7 +448,17 @@ export function CreateProviderDialog({
         });
     }, PROBE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [apiKey, baseUrl, api, authHeader, view, preset, presetDefaults, baseUrlHasPlaceholder]);
+  }, [
+    apiKey,
+    baseUrl,
+    api,
+    authHeader,
+    view,
+    preset,
+    presetDefaults,
+    baseUrlHasPlaceholder,
+    baseUrlValid,
+  ]);
 
   useEffect(() => {
     if (view !== 'form' || preset !== null || probeCall.current === undefined) return;
@@ -652,11 +668,11 @@ export function CreateProviderDialog({
             }}
           />
         </FormField>
-        {preset !== null && baseUrlHasPlaceholder && (
+        {showPresetBaseUrl && (
           <FormField
             label="Base URL"
             htmlFor="dlg-provider-baseurl"
-            hint={t('把 Base URL 中的占位符换成你的账户值')}
+            hint={baseUrlHasPlaceholder ? t('把 Base URL 中的占位符换成你的账户值') : undefined}
           >
             <Input
               id="dlg-provider-baseurl"
