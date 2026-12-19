@@ -152,6 +152,54 @@ test('signing an expired account in again reuses it, and an offline runner canno
   expect(MINI.online).toBe(false);
 });
 
+function codebuddyOn(server: AccountsServer, machineId: string, signedInAs: string | null) {
+  const machine = server.machines.find((m) => m.id === machineId);
+  if (machine === undefined) throw new Error(`no machine ${machineId}`);
+  const accounts = { ...(machine.capabilities?.accounts ?? {}) };
+  accounts.codebuddy =
+    signedInAs === null
+      ? { activeAccountId: null, accounts: [] }
+      : {
+          activeAccountId: 'cb',
+          accounts: [
+            { id: 'cb', label: 'CodeBuddy', identity: signedInAs, state: 'signed-in', paused: false },
+          ],
+        };
+  machine.capabilities = { ...machine.capabilities, accounts };
+}
+
+const CODEBUDDY_PAGE = '/app/settings/routing?item=account%3Acodebuddy';
+
+test('a runner already signed in to CodeBuddy is not offered for a second CodeBuddy account', async ({ page }) => {
+  const server = accountsServer();
+  codebuddyOn(server, OMARCHY.id, 'cbowner');
+  codebuddyOn(server, 'm-build', null);
+  await mountAccounts(page, server);
+  await page.goto(CODEBUDDY_PAGE);
+  await page.getByTestId('account-add').click();
+
+  const add = dialog(page, '添加 CodeBuddy 账号');
+  await expect(add.getByTestId('account-login-host')).toContainText('buildbox');
+  await expect(add.getByTestId('account-login-start')).toBeEnabled();
+  await add.getByTestId('account-login-host').click();
+  await expect(page.getByRole('option', { name: /omarchy/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('option', { name: /omarchy/ })).toContainText('已登录');
+  await page.keyboard.press('Escape');
+});
+
+test('with CodeBuddy signed in on its only runner, the dialog says why it adds no second account', async ({ page }) => {
+  const server = accountsServer();
+  codebuddyOn(server, OMARCHY.id, 'cbowner');
+  await mountAccounts(page, server);
+  await page.goto(CODEBUDDY_PAGE);
+  await page.getByTestId('account-add').click();
+
+  const add = dialog(page, '添加 CodeBuddy 账号');
+  await expect(add).toContainText('omarchy 已登录 CodeBuddy，一台执行机只能登录一个 CodeBuddy 账号。');
+  await expect(add.getByTestId('account-login-start')).toBeDisabled();
+  expect(callsTo(server, 'POST', '/codebuddy/login')).toHaveLength(0);
+});
+
 test('at 390 px every login step fits the screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const server = accountsServer();

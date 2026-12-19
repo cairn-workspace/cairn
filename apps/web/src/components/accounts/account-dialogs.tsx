@@ -1,4 +1,8 @@
-import type { AccountLoginPayload, AccountVendor } from '@cairn/shared';
+import {
+  type AccountLoginPayload,
+  type AccountVendor,
+  accountVendorSignsInOncePerRunner,
+} from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleAlert, CircleCheck, Copy, ExternalLink } from 'lucide-react';
@@ -6,6 +10,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useLiveData } from '../../api/provider.js';
 import {
+  type AccountHost,
   type AccountRunningSession,
   patchAccountSwitchSettings,
   useAccountCalls,
@@ -246,12 +251,22 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   );
   const [vendor, setVendor] = useState<AccountVendor>(dialog.vendor ?? vendors[0] ?? 'claude');
   const candidates = hosts.filter((host) => host.accounts[vendor] !== undefined);
+  const holdsSignIn = (option: AccountHost) =>
+    relogin === undefined &&
+    accountVendorSignsInOncePerRunner(vendor) &&
+    (option.accounts[vendor]?.accounts.length ?? 0) > 0;
   const [chosenHost, setChosenHost] = useState<string | undefined>(dialog.hostId);
   const hostId =
     chosenHost !== undefined && candidates.some((host) => host.id === chosenHost)
       ? chosenHost
-      : (candidates.find((host) => host.online) ?? candidates[0])?.id;
+      : (
+          candidates.find((host) => host.online && !holdsSignIn(host)) ??
+          candidates.find((host) => host.online) ??
+          candidates[0]
+        )?.id;
   const host = hosts.find((row) => row.id === hostId) ?? null;
+  const signedInHere = host !== null && holdsSignIn(host);
+  const canStart = host?.online === true && !signedInHere;
   const reloginAccount =
     relogin === undefined
       ? undefined
@@ -353,7 +368,18 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
             </FormField>
           )}
           {/* Where the account lives: a runner or the Coordinator; one place is named, not offered as a choice (C25). */}
-          <FormField label={t('保存在')} htmlFor="account-login-host">
+          <FormField
+            label={t('保存在')}
+            htmlFor="account-login-host"
+            help={
+              signedInHere
+                ? t('{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。', {
+                    host: hostName,
+                    vendor: vendorName,
+                  })
+                : undefined
+            }
+          >
             {relogin !== undefined || candidates.length === 1 ? (
               host === null ? null : (
                 <HostLabel host={host} hosts={hosts} className="text-ui text-foreground" />
@@ -376,14 +402,22 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                 </SelectTrigger>
                 <SelectContent aria-label={t('保存在')}>
                   {candidates.map((option) => (
-                    <SelectItem key={option.id} value={option.id} disabled={!option.online}>
+                    <SelectItem
+                      key={option.id}
+                      value={option.id}
+                      disabled={!option.online || holdsSignIn(option)}
+                    >
                       <HostLabel
                         host={option}
                         hosts={hosts}
                         className="min-w-0 flex-1 text-ui text-foreground"
                       />
-                      {!option.online && (
+                      {!option.online ? (
                         <span className="flex-none text-content-secondary">{t('离线')}</span>
+                      ) : (
+                        holdsSignIn(option) && (
+                          <span className="flex-none text-content-secondary">{t('已登录')}</span>
+                        )
                       )}
                     </SelectItem>
                   ))}
@@ -402,7 +436,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
               onChange={(event) => setLabel(event.target.value)}
               onKeyDown={(event) => {
                 if (isImeComposing(event)) return;
-                if (event.key === 'Enter' && host?.online === true) start();
+                if (event.key === 'Enter' && canStart) start();
               }}
             />
           </FormField>
@@ -415,7 +449,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
             variant="primary"
             className={DIALOG_BUTTON}
             data-testid="account-login-start"
-            disabled={host === null || !host.online}
+            disabled={!canStart}
             onClick={start}
           >
             {t('开始登录')}

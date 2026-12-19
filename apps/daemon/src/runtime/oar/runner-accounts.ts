@@ -40,6 +40,7 @@ import {
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
+  accountVendorSignsInOncePerRunner,
   everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
@@ -1197,6 +1198,20 @@ export class RunnerAccountsManager {
         await emit({ loginId, vendor, state: 'completed', accountId: existingId });
         return;
       }
+    }
+
+    if (
+      isFresh &&
+      accountVendorSignsInOncePerRunner(vendor) &&
+      this.vendors[vendor].order.length > 0
+    ) {
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: `${ACCOUNT_VENDOR_NAMES[vendor]} keeps one sign-in per runner, and this runner already has it`,
+      });
+      return;
     }
 
     const targetAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;

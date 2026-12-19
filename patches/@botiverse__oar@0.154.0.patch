@@ -1,3 +1,28 @@
+diff --git a/dist/runtimes/codebuddy/auth-status.js b/dist/runtimes/codebuddy/auth-status.js
+index c584a21f35842dd23e0b837c03f1d3f7d12c5fb1..1b6a49ce0b3be6b504068093f93ca1c27bd3bdc3 100644
+--- a/dist/runtimes/codebuddy/auth-status.js
++++ b/dist/runtimes/codebuddy/auth-status.js
+@@ -4,13 +4,17 @@ import { asRecord } from "../../shared/json.js";
+ import { loginBounds } from "../../shared/login.js";
+ import { codebuddyAccountControl } from "./account-control.js";
+ const SOURCE = "codebuddy stream-json initialize.account";
+-/** Do not expose the account object: it contains the access token as well as account identity. */
++/** Only the account's nickname leaves this projection: the account object also carries its access token and user ids. */
+ export function projectCodebuddyAuthStatus(response) {
+     if (response.account === null) {
+         return { kind: "logged_out", source: SOURCE };
+     }
+-    if (asRecord(response.account) !== null) {
+-        return { kind: "logged_in", source: SOURCE };
++    const account = asRecord(response.account);
++    if (account !== null) {
++        const nickname = typeof account.nickname === "string" ? account.nickname.trim() : "";
++        return nickname === ""
++            ? { kind: "logged_in", source: SOURCE }
++            : { kind: "logged_in", source: SOURCE, account: { displayName: nickname } };
+     }
+     return { kind: "unknown", source: SOURCE, detail: "CodeBuddy initialize gave no account state" };
+ }
 diff --git a/dist/runtimes/codebuddy/session.js b/dist/runtimes/codebuddy/session.js
 index 52ff85cfaf86f9f833155bb9de70329e097feb12..4b5f2f3073693c6ef7bff427145f58538062e7a3 100644
 --- a/dist/runtimes/codebuddy/session.js

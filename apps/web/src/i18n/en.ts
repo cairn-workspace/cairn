@@ -1250,6 +1250,8 @@ export const EN: Record<string, string> = {
   未设置模型: 'No model',
   '保存失败，请重试。': 'Save failed. Try again.',
   离线: 'Offline',
+  '{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。':
+    '{host} is already signed in to {vendor}; a Runner holds one {vendor} account.',
   模型与执行: 'Models & Execution',
   选择文件: 'Choose file',
   确认恢复: 'Confirm restore',
