@@ -35,6 +35,14 @@ import {
   resolveManagedHarnessBinaryPath,
   type VerifiedHarnessRecord,
 } from './backend/harness-reconcile.js';
+import {
+  baseBranchGuardEnv,
+  clearBaseBranchGuard,
+  grantShipTurn,
+  installBaseBranchGuardHooks,
+  protectBaseBranch,
+  revokeShipTurn,
+} from './base-branch-guard.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
 import {
   connectAgentBrowserScreen,
@@ -100,6 +108,9 @@ const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
+
+export const MERGE_STEP_NOTE =
+  'Merging into the base branch happens only in the merge step the owner starts (合并/交付). In this turn, commit and push only your task branch; Cairn refuses any update to the base branch. When your work is done, say the change is ready to merge.';
 
 export const SCRATCH_NO_REPO_WORKER_NOTE =
   'This workspace is a scratch folder with no attached project git repository (.cairn-scratch-session); no usable repository is attached to this workspace by default.';
@@ -581,7 +592,10 @@ export async function connectOarMachineRunner(
         diskGuard.recordSweep(true);
         if (conversationIds.length > 0) {
           for (const id of conversationIds) {
-            if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+            if (!activeSessionIds.has(id)) {
+              cleanupPiAgentDir(options.paths.home, id);
+              clearBaseBranchGuard(options.paths.home, id);
+            }
           }
           const removed = await workspaces.reclaimFinished({
             workspacesRoot: options.paths.workspacesDir,
@@ -1124,7 +1138,17 @@ export async function connectOarMachineRunner(
             );
             return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
           }
+          installBaseBranchGuardHooks(options.paths.home);
+          await protectBaseBranch({
+            home: options.paths.home,
+            sessionId: event.sessionId,
+            repoDirs:
+              workspace.repoKind === 'local' ? [prepared.cwd, workspace.localPath] : [prepared.cwd],
+            baseBranch: prepared.defaultBranch,
+          });
+          revokeShipTurn(options.paths.home, event.sessionId);
           if (event.ship !== undefined) {
+            grantShipTurn(options.paths.home, event.sessionId);
             await registerActiveShip(event.sessionId, prepared.cwd, event.ship);
             if (runnerDisposeStarted) {
               return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
@@ -1133,6 +1157,7 @@ export async function connectOarMachineRunner(
           const workspaceNote = [
             `[Workspace] Your task worktree is at ${prepared.cwd} (branch ${prepared.branch}).`,
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
+            ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),
           ].join(' ');
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
             event.runtime ?? 'acp',
@@ -1150,15 +1175,16 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
-            ...(event.commitIdentity !== undefined || event.taskTitle !== undefined
-              ? {
-                  env: {
-                    ...eventWithoutWorkspace.env,
-                    ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
-                    ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
-                  },
-                }
-              : {}),
+            env: {
+              ...eventWithoutWorkspace.env,
+              ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
+              ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
+              ...baseBranchGuardEnv({
+                home: options.paths.home,
+                sessionId: event.sessionId,
+                parentEnv: { ...process.env, ...eventWithoutWorkspace.env },
+              }),
+            },
           };
         } catch (error) {
           const detail = messageOf(error);
@@ -1202,6 +1228,7 @@ export async function connectOarMachineRunner(
     } finally {
       activeSessionIds.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
+      revokeShipTurn(options.paths.home, event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
     }

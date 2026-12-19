@@ -32,6 +32,8 @@ Offline work is not running work. If the target machine is offline, the task sho
 
 Repository execution happens in isolated worktrees or task-specific workspaces. The runner owns setup, cleanup, disk guards and branch naming. A workspace that may be referenced by downstream work must not be garbage-collected early.
 
+The base branch moves only in a ship turn. The source of truth is the `ship` spec on the server's worker event; `apps/daemon/src/base-branch-guard.ts` turns it into a per-session grant that Cairn-managed git hooks (`pre-push`, `reference-transaction`, forwarded through `core.hooksPath` in the worker env, chaining to the repo's own hooks) check. Every worker git command is guarded, including the owner checkout of a local project; the runner's own git calls and processes without the worker env (lane landing) are not.
+
 Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
 
 A custom ship command's verdict comes from the command itself, not from the end of the worker's turn. `scripts/ops/ship-outcome.mjs` writes a running marker (pid) into the git dir at start and the exit code at the end; the turn-end git receipt waits while that pid lives, then reports the recorded result (`s133-task-ship.test.ts`, "outlives the turn").

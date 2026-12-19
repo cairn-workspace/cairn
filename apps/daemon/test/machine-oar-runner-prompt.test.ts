@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -231,8 +232,8 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
     expect(captured.env?.CAIRN_TASK_TITLE).toBe('fix(web): ghost card');
     const cwd = captured.cwd ?? '';
     writeFileSync(join(cwd, 'worker.txt'), 'by the worker\n');
-    await runGit(['add', 'worker.txt'], { cwd, env });
-    await runGit(['commit', '-m', 'feat: worker change'], { cwd, env });
+    execFileSync('git', ['add', 'worker.txt'], { cwd, env });
+    execFileSync('git', ['commit', '-m', 'feat: worker change'], { cwd, env });
 
     const who = await runGit(['log', '-1', '--format=%an <%ae> | %cn <%ce>'], { cwd });
     expect(who.stdout.trim()).toBe('Owner <cairn@localhost> | Owner <cairn@localhost>');
