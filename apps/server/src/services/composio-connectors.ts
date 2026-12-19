@@ -19,6 +19,7 @@ import {
   readComposioKey,
   revokeComposioAccount,
 } from './composio.js';
+import { assertProjectWritable } from './project-writable.js';
 import {
   checkMcpConnector,
   connectorRow,
@@ -304,6 +305,7 @@ export async function removeComposioApp(
   id: string,
 ): Promise<boolean> {
   const row = composioRow(deps, teamId, id);
+  if (row.projectId !== null) assertProjectWritable(deps.mcp.db, teamId, row.projectId);
   if (row.composioAccount !== null && readComposioKey(deps.composio, teamId) !== null) {
     await revokeComposioAccount(deps.composio, teamId, row.composioAccount);
   }
