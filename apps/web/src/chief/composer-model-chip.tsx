@@ -7,7 +7,7 @@ import { type ModelControl, useModelCatalog } from '../api/conversation-model.js
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { ModelBrowser, useBrowserNav } from '../components/model-browser.js';
-import { ModelIdentity, SourceMark } from '../components/model-identity.js';
+import { ModelIdentity } from '../components/model-identity.js';
 import { DOUBAO_PROVIDER } from '../components/model-select-core.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
@@ -107,8 +107,7 @@ function ModelPicker({
       />
       {selected?.provider === DOUBAO_PROVIDER && (
         <div className="flex min-w-0 flex-none items-center gap-2 border-t border-border px-3 py-1 text-ui">
-          <SourceMark provider={selected.provider} />
-          <span className="min-w-0 flex-1 truncate">{selected.modelName}</span>
+          <ModelIdentity model={selected} options={options} className="min-w-0 flex-1" />
           <ThinkingLevelSelect
             label={t('{model} 的思考强度', { model: selected.modelName })}
             className="w-auto"
