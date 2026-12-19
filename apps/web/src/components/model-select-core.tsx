@@ -2,6 +2,7 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  acpAgentIdFromProvider,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceRuntime,
 } from '@cairn/shared';
@@ -27,6 +28,9 @@ export function vendorOfOption(
 export function modelGroupName(option: ModelOption): string {
   const vendor = vendorOfOption(option);
   if (vendor !== null) return ACCOUNT_VENDOR_NAMES[vendor];
+  if (option.runtime === 'acp') {
+    return option.providerLabel || acpAgentIdFromProvider(option.provider) || 'ACP';
+  }
   return option.runtime === 'pi'
     ? option.providerLabel || (option.provider !== 'pi' ? option.provider : '')
     : (MODEL_SOURCE_RUNTIME_LABELS[option.runtime as ModelSourceRuntime] ?? option.runtime);

@@ -64,8 +64,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/skills.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
-  'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
-  'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
     'constant lookup table',

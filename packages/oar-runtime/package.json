@@ -13,6 +13,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./acp": "./src/acp/index.ts",
     "./adapter": "./src/adapter.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./mcp": "./src/mcp.ts",

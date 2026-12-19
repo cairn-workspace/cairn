@@ -1,8 +1,10 @@
 import {
+  acpProviderId,
   type ConversationModel,
   isChiefSideThreadId,
   type ModelRef,
   machineOarWorkerDisposeEventSchema,
+  parseAcpWireModel,
   type TopModel,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -202,6 +204,15 @@ export function setTaskModel(
 function parseSessionModelRef(raw: string | undefined, runtime: string): ModelRef | null {
   if (typeof raw !== 'string' || raw.trim() === '') return null;
   const trimmed = raw.trim();
+  if (runtime === 'acp') {
+    const parsed = parseAcpWireModel(trimmed);
+    if (parsed !== null) {
+      return {
+        provider: acpProviderId(parsed.agentId),
+        modelId: parsed.modelId ?? 'default',
+      };
+    }
+  }
   const slash = trimmed.indexOf('/');
   if (slash > 0 && slash < trimmed.length - 1) {
     return { provider: trimmed.slice(0, slash), modelId: trimmed.slice(slash + 1) };

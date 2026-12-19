@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join, win32 } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type {
   InstallationSnapshot,
@@ -26,6 +26,7 @@ import {
   type ThinkingLevel,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
+import { augmentPathEnv } from './acp/platform.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
@@ -191,69 +192,16 @@ export function ensureStandardCliPathsInEnv(
     (platform === 'win32'
       ? readEnvValue(env, 'USERPROFILE', 'win32')?.trim() || homedir()
       : homedir());
+  const { pathValue } = augmentPathEnv(env, platform, homeDir, {
+    includeLegacyUnixDirs: true,
+  });
   if (platform === 'win32') {
-    const pathKeys = Object.keys(env).filter(
-      (key) => key.toUpperCase() === 'PATH' && typeof env[key] === 'string',
-    );
-    const rawPath = typeof env.PATH === 'string' ? env.PATH : (env[pathKeys[0] ?? 'PATH'] ?? '');
-    const current = rawPath.split(';').filter((entry) => entry !== '');
-    const seen = new Set(current.map((entry) => entry.toLowerCase()));
-    const winEnv = (key: string) => readEnvValue(env, key, 'win32')?.trim() || undefined;
-    const extras: string[] = [];
-    const appData = winEnv('APPDATA');
-    const pnpmHome = winEnv('PNPM_HOME');
-    const localAppData = winEnv('LOCALAPPDATA');
-    const voltaHome = winEnv('VOLTA_HOME');
-    const programFiles = winEnv('ProgramFiles');
-    if (appData) extras.push(win32.join(appData, 'npm'));
-    if (pnpmHome) extras.push(pnpmHome);
-    if (localAppData) {
-      extras.push(
-        win32.join(localAppData, 'pnpm'),
-        win32.join(localAppData, 'Volta', 'bin'),
-        win32.join(localAppData, 'Yarn', 'bin'),
-        win32.join(localAppData, 'Programs', 'nodejs'),
-      );
+    for (const key of Object.keys(env)) {
+      if (key.toUpperCase() === 'PATH' && key !== 'PATH') delete env[key];
     }
-    if (voltaHome) extras.push(win32.join(voltaHome, 'bin'));
-    extras.push(
-      win32.join(homeDir, '.local', 'bin'),
-      win32.join(homeDir, 'scoop', 'shims'),
-      win32.join(homeDir, '.bun', 'bin'),
-    );
-    if (programFiles) extras.push(win32.join(programFiles, 'nodejs'));
-    for (const dir of extras) {
-      const normalized = dir.toLowerCase();
-      if (!seen.has(normalized)) {
-        current.push(dir);
-        seen.add(normalized);
-      }
-    }
-    const nextPath = current.join(';');
-    for (const key of pathKeys) {
-      delete env[key];
-    }
-    env.PATH = nextPath;
-    return nextPath;
+    env.PATH = pathValue;
   }
-
-  const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
-  const seen = new Set(current);
-  const extras = [
-    '/home/linuxbrew/.linuxbrew/bin',
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    join(homeDir, '.local', 'bin'),
-  ];
-  for (const dir of extras) {
-    if (!seen.has(dir)) {
-      current.push(dir);
-      seen.add(dir);
-    }
-  }
-  const nextPath = current.join(delimiter);
-  env.PATH = nextPath;
-  return nextPath;
+  return pathValue;
 }
 const MAX_VERSION_LEN = 64;
 const MAX_REASON_LEN = 400;

@@ -1565,6 +1565,9 @@ export async function connectOarMachineRunner(
       } catch (err) {
         options.logger.machine(`failed to add ACP agent ${event.agent.id}: ${messageOf(err)}`);
       } finally {
+        await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
+          .refresh?.()
+          .catch(() => {});
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },
@@ -1575,6 +1578,9 @@ export async function connectOarMachineRunner(
       } catch (err) {
         options.logger.machine(`failed to remove ACP agent ${event.agentId}: ${messageOf(err)}`);
       } finally {
+        await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
+          .refresh?.()
+          .catch(() => {});
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },

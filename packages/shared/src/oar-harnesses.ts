@@ -295,7 +295,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       cliCommand: null,
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
-      supportsModelSelection: false,
+      supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
     }),
@@ -481,7 +481,65 @@ export function resolveAcpDistribution(
   return null;
 }
 
+export const DOUBAO_ACP_AGENT_ID = 'doubao';
+export const ACP_PROVIDER_PREFIX = 'acp:';
+
+export function isAcpProviderId(value: string | null | undefined): value is string {
+  return (
+    typeof value === 'string' &&
+    value.startsWith(ACP_PROVIDER_PREFIX) &&
+    value.length > ACP_PROVIDER_PREFIX.length &&
+    !value.includes('/')
+  );
+}
+
+export function acpProviderId(agentId: string): string {
+  return `${ACP_PROVIDER_PREFIX}${agentId}`;
+}
+
+export function acpAgentIdFromProvider(provider: string | null | undefined): string | null {
+  if (!isAcpProviderId(provider)) return null;
+  return provider.slice(ACP_PROVIDER_PREFIX.length);
+}
+
+export function formatAcpWireModel(agentId: string, modelId?: string | null): string {
+  const trimmed = modelId?.trim() ?? '';
+  if (trimmed === '' || trimmed === 'default' || trimmed === agentId) return agentId;
+  if (trimmed.startsWith(`${agentId}/`)) return trimmed;
+  return `${agentId}/${trimmed}`;
+}
+
+export function parseAcpWireModel(
+  raw: string | null | undefined,
+): { readonly agentId: string; readonly modelId?: string } | null {
+  const trimmed = raw?.trim() ?? '';
+  if (trimmed === '') return null;
+  const unprefixed = trimmed.startsWith(ACP_PROVIDER_PREFIX)
+    ? trimmed.slice(ACP_PROVIDER_PREFIX.length).trim()
+    : trimmed;
+  if (unprefixed === '') return null;
+  const slash = unprefixed.indexOf('/');
+  if (slash < 0) return { agentId: unprefixed };
+  const agentId = unprefixed.slice(0, slash).trim();
+  if (agentId === '') return null;
+  const rest = unprefixed.slice(slash + 1).trim();
+  return rest === '' || rest === 'default' ? { agentId } : { agentId, modelId: rest };
+}
+
+const DOUBAO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
+  id: DOUBAO_ACP_AGENT_ID,
+  name: '豆包 (Doubao)',
+  description: 'ByteDance Doubao CLI native ACP server',
+  command: 'doubao',
+  args: ['acp', 'serve'],
+});
+
+export const ACP_AUTO_DETECT_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
+  DOUBAO_ACP_PRESET,
+]);
+
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
+  DOUBAO_ACP_PRESET,
   Object.freeze({
     id: 'claude-agent-acp',
     name: 'Claude Agent (ACP)',
@@ -550,6 +608,7 @@ export function toHarnessRuntime(value: string | null | undefined): HarnessRunti
   if (norm === 'claude-code' || norm === 'claude code') return 'claude';
   if (norm === 'cairn') return 'pi';
   if (norm === 'opencode-go') return 'opencode';
+  if (isAcpProviderId(norm)) return 'acp';
   return isHarnessRuntime(norm) ? norm : null;
 }
 

@@ -1,4 +1,4 @@
-import { isHarnessRuntime } from '@cairn/shared';
+import { isAcpProviderId, isHarnessRuntime } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { routingRule } from '../db/schema.js';
@@ -45,9 +45,10 @@ export function coordinatorRouteVerdict(
   const rule = withProjectCoordinatorModel(db, base, projectId, threadId, snapshot);
   const runtime = harnessRuntimeForTeamProvider(db, teamId, rule.provider, snapshot?.providers);
   if (runtime !== 'pi') {
-    return isHarnessRuntime(runtime) && runtime !== 'acp'
-      ? { rule }
-      : { refusal: 'rule-provider-missing', rule };
+    if (runtime === 'acp') {
+      return isAcpProviderId(rule.provider) ? { rule } : { refusal: 'rule-provider-missing', rule };
+    }
+    return isHarnessRuntime(runtime) ? { rule } : { refusal: 'rule-provider-missing', rule };
   }
   const refusal = providerRefusal(db, teamId, rule.provider, snapshot);
   return refusal === null ? { rule } : { refusal, rule };
