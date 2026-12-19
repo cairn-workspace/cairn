@@ -261,3 +261,66 @@ test('the picker shows each model name and the project default in full beside it
   );
   expect(clipped).toEqual([]);
 });
+
+test('Doubao picks retain the subscription mark and allow changing conversation effort', async ({
+  page,
+}) => {
+  const provider = 'acp:doubao';
+  const choice = { provider, modelId: 'person-glm-5-4', thinkingLevel: 'high' };
+  const model = { choice, next: choice, projectDefault: choice, fromNextTurn: false, out: null };
+  await mockLive(page, { threads: [THREAD], messages: [] }, (path, route, json) => {
+    if (path === '/api/teams/t1/model-sources')
+      return json({
+        sources: [
+          {
+            provider,
+            providerLabel: '豆包 (Doubao)',
+            runtime: 'acp',
+            installed: true,
+            runnable: true,
+            hostname: 'mac',
+            models: [
+              {
+                id: choice.modelId,
+                name: 'GLM 5.4',
+                thinkingLevels: ['low', 'high', 'max'],
+                thinkingDefault: 'high',
+              },
+            ],
+          },
+        ],
+      });
+    if (path === '/api/teams/t1/chief')
+      return json({
+        chief: {
+          id: 'chief-u1-t1',
+          userId: 'u1',
+          teamId: 't1',
+          agent: { agentId: 'agent-1' },
+          lastTurnAt: null,
+          createdAt: 0,
+          tz: null,
+        },
+        agentActor: AGENT,
+        context: null,
+        watches: [],
+        wakes: [],
+        conversationModel: model,
+      });
+    if (path.endsWith('/model') && route.request().method() === 'PUT') {
+      const pick = route.request().postDataJSON().model;
+      return json({ ...model, choice: pick });
+    }
+    return undefined;
+  });
+  await page.goto('/app');
+  await modelPill(page).click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(providerRow(picker, provider).locator('image[href="/doubao.png"]')).toBeVisible();
+  await picker.getByLabel('GLM 5.4 的思考强度').click();
+  const saved = page.waitForRequest(
+    (req) => req.method() === 'PUT' && req.url().endsWith('/model'),
+  );
+  await page.getByRole('option', { name: '最大', exact: true }).click();
+  expect((await saved).postDataJSON().model).toEqual({ ...choice, thinkingLevel: 'max' });
+});

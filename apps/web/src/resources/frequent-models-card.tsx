@@ -6,7 +6,7 @@ import { suggestAvailableModel } from '../api/model-routing.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { ModelBrowser } from '../components/model-browser.js';
 import { staleRowState } from '../components/model-browser-data.js';
-import { ModelIdentity } from '../components/model-identity.js';
+import { ModelIdentity, SubscriptionMark } from '../components/model-identity.js';
 import { modelNameFor } from '../components/model-name.js';
 import { ModelPickerPopup } from '../components/model-picker-popup.js';
 import { modelGroupName } from '../components/model-select-core.js';
@@ -241,6 +241,7 @@ function FrequentModelRow({
               {unavailable && (
                 <TriangleAlert aria-hidden className="size-3.5 flex-none text-(--waiting-ink)" />
               )}
+              <SubscriptionMark model={model} />
               <span className="truncate">{statusLine}</span>
             </span>
           )}

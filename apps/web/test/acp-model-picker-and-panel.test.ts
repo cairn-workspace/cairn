@@ -232,3 +232,89 @@ describe('ACP model picker listings and RunnerRuntimesPanel status rendering', (
     expect(missingRows[0]?.unavailable).toBe(true);
   });
 });
+
+describe('Doubao subscription across Settings and pickers', () => {
+  const source: ModelSource = {
+    installed: true,
+    runnable: true,
+    runtime: 'acp',
+    provider: 'acp:doubao',
+    providerLabel: '豆包 (Doubao)',
+    hostname: 'mac',
+    machineId: 'mac',
+    models: [
+      {
+        id: '9',
+        name: 'Auto',
+        thinkingLevels: ['low', 'medium', 'high'],
+        thinkingDefault: 'medium',
+      },
+      {
+        id: 'person-glm-5-4',
+        name: 'GLM 5.4',
+        thinkingLevels: ['low', 'high', 'max'],
+        thinkingDefault: 'high',
+      },
+      {
+        id: 'person-qwen4-max',
+        name: 'Qwen 4 Max',
+        thinkingLevels: ['low', 'high', 'xhigh'],
+        thinkingDefault: 'high',
+      },
+    ],
+  };
+  const list = listedProviders({
+    hosts: [],
+    providers: [],
+    order: ['account:acp:doubao'],
+    acpSources: [source, source],
+  });
+  test('Settings shows one branded subscription and honours subscription ordering', () => {
+    const items = list.subscriptions.filter((item) => item.key === 'acp:doubao');
+    expect(items).toHaveLength(1);
+    expect(list.subscriptions[0]).toBe(items[0]);
+    expect(renderToStaticMarkup(createElement(items[0]!.Mark))).toContain('doubao.png');
+    expect(
+      listedProviders({
+        hosts: [],
+        providers: [],
+        order: null,
+        acpSources: [{ ...source, runnable: false }],
+      }).subscriptions.some((item) => item.key === 'acp:doubao'),
+    ).toBe(false);
+  });
+  test('pins sort first without hiding any other Doubao model', () => {
+    const options = toModelOptions([source]);
+    const [pane] = browserProviders({
+      options,
+      pinned: [options[1]!],
+      listed: list.acps,
+      rowState: staleRowState(t),
+    });
+    expect(pane?.shown.map((row) => row.label)).toEqual(['GLM 5.4', 'Auto', 'Qwen 4 Max']);
+    expect(pane?.folded).toEqual([]);
+  });
+  test('a duplicate model without effort cannot shadow the account catalog', () => {
+    const partial = {
+      ...source,
+      machineId: 'partial',
+      models: source.models.map(({ id, name }) => ({ id, name })),
+    };
+    for (const pair of [
+      [partial, source],
+      [source, partial],
+    ]) {
+      const options = toModelOptions(pair);
+      expect(options).toHaveLength(source.models.length);
+      for (const m of source.models) {
+        expect(options.find((o) => o.modelId === m.id)).toMatchObject({
+          machineId: 'mac',
+          thinkingLevels: m.thinkingLevels,
+          thinkingDefault: m.thinkingDefault,
+          coordinatorThinkingLevels: m.thinkingLevels,
+          coordinatorThinkingDefault: m.thinkingDefault,
+        });
+      }
+    }
+  });
+});
