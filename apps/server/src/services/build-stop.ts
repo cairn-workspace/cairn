@@ -1,6 +1,6 @@
 import type { OarSessionStatus, StepKind } from '@cairn/shared';
 import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, session, todo, todoRun } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
@@ -125,6 +125,138 @@ const TURN_RUNNING_STATUSES: ReadonlySet<string> = new Set<OarSessionStatus>([
 ]);
 
 export const SUPERSEDED_SESSION_REASON = 'A newer run of this task replaced this session';
+
+export const PROJECT_ARCHIVE_STOP_REASON = 'Project was archived';
+
+export type ProjectWorkerMachineHub = Partial<NonNullable<OarSessionControlDeps['machineHub']>>;
+
+export interface ProjectWorkerStopDeps {
+  db: Db;
+  hub?: { publish(teamId: string, frame: () => object): void };
+  machineHub?: ProjectWorkerMachineHub;
+  convHub?: BuildDeps['convHub'];
+}
+
+function asOarMachineChannel(
+  machineHub?: ProjectWorkerMachineHub,
+): OarSessionControlDeps['machineHub'] {
+  if (
+    machineHub !== undefined &&
+    typeof machineHub.isConnected === 'function' &&
+    typeof machineHub.sendToMachine === 'function'
+  ) {
+    return {
+      isConnected: machineHub.isConnected.bind(machineHub),
+      sendToMachine: machineHub.sendToMachine.bind(machineHub),
+    };
+  }
+  return undefined;
+}
+
+export function stopProjectWorkerSessions(
+  deps: ProjectWorkerStopDeps,
+  teamId: string,
+  projectId: string,
+): string[] {
+  const liveSessions = deps.db
+    .selectDistinct({
+      id: session.id,
+      teamId: session.teamId,
+      machineId: session.machineId,
+      status: session.status,
+      runEpoch: session.runEpoch,
+    })
+    .from(session)
+    .leftJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+        or(eq(session.projectId, projectId), eq(todo.projectId, projectId)),
+        notInArray(session.status, [...ENDED_OAR_SESSION_STATUSES]),
+      ),
+    )
+    .all();
+
+  const machineChannel = asOarMachineChannel(deps.machineHub);
+  const controlDeps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps = {
+    db: deps.db,
+    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+    ...(machineChannel !== undefined ? { machineHub: machineChannel } : {}),
+  };
+
+  for (const row of liveSessions) {
+    const now = nowMs();
+    if (TURN_RUNNING_STATUSES.has(row.status)) {
+      const result = stopOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
+      if (!result.delivered) {
+        deps.db
+          .update(session)
+          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
+          .where(eq(session.id, row.id))
+          .run();
+      }
+    } else if (row.status === 'stopping') {
+      const delivered = sendOarWorkerControl(controlDeps, row, 'abort', {
+        reason: PROJECT_ARCHIVE_STOP_REASON,
+        offlineTolerant: true,
+      });
+      if (!delivered) {
+        deps.db
+          .update(session)
+          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
+          .where(eq(session.id, row.id))
+          .run();
+        cancelQuotaWaitControl(deps.db, row.id, now);
+        cancelPendingOarSessionFollowups(deps.db, row.id);
+        closeOarWorkerCardsForSession(controlDeps, row.id);
+      }
+    } else {
+      const result = disposeOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
+      if (!result.delivered) {
+        deps.db
+          .update(session)
+          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
+          .where(eq(session.id, row.id))
+          .run();
+      }
+    }
+  }
+
+  const stoppedIds = liveSessions.map((row) => row.id);
+  if (stoppedIds.length > 0) {
+    const settledAt = nowMs();
+    const linkedTodos = deps.db
+      .select({ id: todo.id, phase: todo.phase, v: todo.v })
+      .from(todo)
+      .where(
+        and(
+          eq(todo.teamId, teamId),
+          eq(todo.projectId, projectId),
+          inArray(todo.latestBuildId, stoppedIds),
+        ),
+      )
+      .all();
+    for (const row of linkedTodos) {
+      if (
+        row.phase === 'done' ||
+        row.phase === 'stopped' ||
+        row.phase === 'closed' ||
+        row.phase === 'todo'
+      ) {
+        continue;
+      }
+      deps.db
+        .update(todo)
+        .set({ phase: 'stopped', phaseAt: settledAt, v: row.v + 1 })
+        .where(eq(todo.id, row.id))
+        .run();
+    }
+    deps.hub?.publish(teamId, () => ({ type: 'session.updated' }));
+  }
+
+  return stoppedIds;
+}
 
 export function retireSupersededWorkerSessions(
   deps: Pick<BuildDeps, 'db' | 'hub' | 'convHub' | 'oarWorkers'> & OarSessionControlDeps,

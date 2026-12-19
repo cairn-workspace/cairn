@@ -26,6 +26,7 @@ import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { safeParseJson } from '../lib/safe-json.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
+import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from './build-stop.js';
 import { type MachineWakePort, stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
 import {
@@ -42,7 +43,7 @@ export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
   hub?: { publish(teamId: string, frame: () => object): void };
-  machineHub?: MachineWakePort;
+  machineHub?: MachineWakePort & ProjectWorkerMachineHub;
   convHub?: ConversationStreamHub;
   locale?: Locale;
 }
@@ -557,6 +558,11 @@ export function executeAction(
       request.teamId,
       targetId,
     );
+    stopProjectWorkerSessions(
+      { db: deps.db, hub: deps.hub, machineHub: deps.machineHub, convHub: deps.convHub },
+      request.teamId,
+      targetId,
+    );
   }
   deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
   return { status: 'executed', journalId: row.id, output };
@@ -574,7 +580,7 @@ export function undoJournalEntry(
   deps: {
     db: Db;
     hub?: { publish(teamId: string, frame: () => object): void };
-    machineHub?: MachineWakePort;
+    machineHub?: MachineWakePort & ProjectWorkerMachineHub;
     convHub?: ConversationStreamHub;
   },
   input: UndoJournalInput,
@@ -671,6 +677,11 @@ export function undoJournalEntry(
     if (undoneArchived) {
       stopProjectChiefTurns(
         { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+        input.teamId,
+        undoneProjectId,
+      );
+      stopProjectWorkerSessions(
+        { db: deps.db, hub: deps.hub, machineHub: deps.machineHub, convHub: deps.convHub },
         input.teamId,
         undoneProjectId,
       );
