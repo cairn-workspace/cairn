@@ -586,7 +586,7 @@ export function updateSchedule(
         precheckTimeoutMs: input.precheckTimeoutMs ?? existing.precheckTimeoutMs,
         skipIfRunning:
           input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
-        retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
+        retryNotBefore: !enabled || timingChanged ? null : existing.retryNotBefore,
         ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
         ...(rearmTriggerWait ? { lastTriggerKey: null } : {}),
         ...webhookPatch,
@@ -671,7 +671,7 @@ export function setScheduleEnabled(
     }
     deps.db
       .update(schedule)
-      .set({ enabled: false, nextRunAt: null })
+      .set({ enabled: false, nextRunAt: null, retryNotBefore: null })
       .where(eq(schedule.id, id))
       .run();
   }
@@ -784,7 +784,7 @@ export function pauseSchedule(
 ): void {
   deps.db
     .update(schedule)
-    .set({ enabled: false, nextRunAt: null, pausedReason: reason })
+    .set({ enabled: false, nextRunAt: null, retryNotBefore: null, pausedReason: reason })
     .where(
       expectedStepId === undefined
         ? eq(schedule.id, id)
@@ -799,7 +799,7 @@ export const ARCHIVED_SCHEDULE_PAUSE_REASON = 'Task archived';
 export function pauseTodoSchedule(deps: ScheduleDeps, todoId: string, reason: string): void {
   deps.db
     .update(schedule)
-    .set({ enabled: false, nextRunAt: null, pausedReason: reason })
+    .set({ enabled: false, nextRunAt: null, retryNotBefore: null, pausedReason: reason })
     .where(eq(schedule.todoId, todoId))
     .run();
   notifyScheduleClock(deps.db, deps);
@@ -935,8 +935,9 @@ export function recordScheduleFailure(
   }
   const transient = scheduleFailureIsTransient(reason);
   const consecutiveFailures = existing.consecutiveFailures + 1;
-  const paused = consecutiveFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES;
-  const retryNotBefore = paused ? null : at + SCHEDULE_FAILURE_RETRY_BACKOFF_MS;
+  const alreadyDisabled = !existing.enabled;
+  const paused = !alreadyDisabled && consecutiveFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES;
+  const retryNotBefore = alreadyDisabled || paused ? null : at + SCHEDULE_FAILURE_RETRY_BACKOFF_MS;
   const guard =
     expectedStepId === undefined
       ? eq(schedule.id, id)
@@ -949,21 +950,24 @@ export function recordScheduleFailure(
       retryNotBefore,
       consecutiveFailures,
       retryCount: transient ? existing.retryCount + 1 : existing.retryCount,
-      ...(paused
+      ...(alreadyDisabled
         ? {
-            enabled: false,
             nextRunAt: null,
-            pausedReason: 'retry_cap',
           }
-        : {}),
-      ...(paused || isTriggerKind(existing.kind)
-        ? {}
-        : {
-            nextRunAt:
-              existing.nextRunAt === null
-                ? retryNotBefore
-                : Math.min(existing.nextRunAt, retryNotBefore ?? existing.nextRunAt),
-          }),
+        : paused
+          ? {
+              enabled: false,
+              nextRunAt: null,
+              pausedReason: 'retry_cap',
+            }
+          : isTriggerKind(existing.kind)
+            ? {}
+            : {
+                nextRunAt:
+                  existing.nextRunAt === null
+                    ? retryNotBefore
+                    : Math.min(existing.nextRunAt, retryNotBefore ?? existing.nextRunAt),
+              }),
     })
     .where(guard)
     .run();
