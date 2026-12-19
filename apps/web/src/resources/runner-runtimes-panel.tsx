@@ -1,5 +1,6 @@
 import {
   ACP_PUBLIC_REGISTRY_PRESETS,
+  acpProviderId,
   type MachineCapabilities,
   type ManagedUpdateRuntime,
   OAR_MANAGED_HARNESSES,
@@ -13,6 +14,7 @@ import {
   useInstallManagedRuntime,
   useRemoveAcpAgent,
 } from '../api/runner-runtimes.js';
+import { SourceMark } from '../components/model-identity.js';
 import { RuntimeBrandIcon } from '../components/runtime-brand-icon.js';
 import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
@@ -296,6 +298,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
                     className="flex items-center justify-between gap-2 rounded-(--radius-control) px-2 py-1.5 text-ui"
                   >
                     <div className="flex min-w-0 items-center gap-1.5">
+                      <SourceMark provider={acpProviderId(agent.id)} />
                       <span className="truncate font-medium text-foreground">{agent.name}</span>
                       {agent.source === 'auto' && <Badge variant="outline">{t('自动探测')}</Badge>}
                     </div>
@@ -331,6 +334,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
                   onClick={() => handleAddPreset(preset)}
                 >
                   <Plus aria-hidden="true" width={16} height={16} strokeWidth={1.75} />
+                  <SourceMark provider={acpProviderId(preset.id)} />
                   <span>{preset.name}</span>
                 </Button>
               ),
