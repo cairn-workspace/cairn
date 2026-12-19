@@ -121,6 +121,7 @@ export interface RunnerAccountsManagerOptions {
   readonly usageProbeTimeoutMs?: number;
   readonly platform?: NodeJS.Platform;
   readonly now?: () => number;
+  readonly log?: (line: string) => void;
 }
 
 const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
@@ -331,6 +332,33 @@ function isAuthRejection(error: unknown): boolean {
   return false;
 }
 
+type StateReason =
+  | 'ok'
+  | 'expired'
+  | 'limited'
+  | 'logged-out'
+  | 'auth-rejected'
+  | 'empty-models'
+  | 'timeout'
+  | 'network'
+  | 'cli-crash'
+  | 'no-cli';
+
+const TIMEOUT_FAILURE = /timed? ?out|ETIMEDOUT|TimeoutError/i;
+const NETWORK_FAILURE =
+  /ECONN|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|fetch failed|network|socket/i;
+
+function failureReason(error: unknown): 'timeout' | 'network' | 'cli-crash' {
+  const messages: string[] = [];
+  for (let cur: unknown = error; cur instanceof Error && messages.length < 8; cur = cur.cause) {
+    messages.push(cur.message);
+  }
+  const text = messages.join(' ');
+  if (TIMEOUT_FAILURE.test(text)) return 'timeout';
+  if (NETWORK_FAILURE.test(text)) return 'network';
+  return 'cli-crash';
+}
+
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function unlinkSymlinksInsideDir(rootDir: string): void {
@@ -520,6 +548,8 @@ export class RunnerAccountsManager {
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly lastProbedStates = new Map<string, AccountState>();
+  private readonly lastLoggedStates = new Map<string, AccountState>();
+  private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
@@ -534,6 +564,7 @@ export class RunnerAccountsManager {
     this.probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs(this.platform);
     this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
+    this.log = options.log;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -1086,6 +1117,12 @@ export class RunnerAccountsManager {
     const nowMs = this.now();
 
     let state: AccountState = 'unknown';
+    let reason: StateReason =
+      authRaw === null || authRaw === undefined
+        ? availableInst === null
+          ? 'no-cli'
+          : 'timeout'
+        : 'cli-crash';
     let identity: string | undefined;
     let plan: string | undefined;
 
@@ -1106,6 +1143,7 @@ export class RunnerAccountsManager {
       };
       if (a.kind === 'logged_in') {
         state = 'signed-in';
+        reason = 'ok';
         const rawId = a.account?.email ?? a.account?.displayName;
         if (typeof rawId === 'string' && rawId.trim() !== '') {
           identity = rawId.trim().slice(0, 200);
@@ -1117,16 +1155,22 @@ export class RunnerAccountsManager {
           const parsed = Date.parse(a.account.expiresAt);
           if (Number.isFinite(parsed) && parsed <= nowMs) {
             state = 'expired';
+            reason = 'expired';
           }
         }
       } else if (a.kind === 'logged_out') {
         state = 'signed-out';
-      } else if (
+        reason = 'logged-out';
+      } else if (a.kind === 'unknown' && typeof a.detail === 'string') {
+        reason = failureReason(new Error(a.detail));
+      }
+      if (
         a.kind === 'unknown' &&
         typeof a.detail === 'string' &&
         /unreadable.*credentials|corrupt.*credentials/i.test(a.detail)
       ) {
         state = 'signed-out';
+        reason = 'logged-out';
       }
     }
 
@@ -1156,6 +1200,7 @@ export class RunnerAccountsManager {
       }
       if (u.rateLimited === true && state === 'signed-in') {
         state = 'limited';
+        reason = 'limited';
       }
       if (Array.isArray(u.windows) && u.windows.length > 0) {
         const windows = u.windows
@@ -1246,6 +1291,7 @@ export class RunnerAccountsManager {
 
     if (everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
       state = 'limited';
+      reason = 'limited';
     }
 
     const listModelsFn = runtime.listModels;
@@ -1268,11 +1314,17 @@ export class RunnerAccountsManager {
       );
       if (modelsRaw !== null && modelsRaw !== undefined) {
         if (Array.isArray(modelsRaw)) {
-          if (modelsRaw.length === 0) state = 'signed-out';
+          if (modelsRaw.length === 0) {
+            state = 'signed-out';
+            reason = 'empty-models';
+          }
         } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
           const res = modelsRaw as { kind?: unknown; models?: unknown };
           if (res.kind === 'ok' && Array.isArray(res.models)) {
-            if (res.models.length === 0) state = 'signed-out';
+            if (res.models.length === 0) {
+              state = 'signed-out';
+              reason = 'empty-models';
+            }
           } else if (
             res.kind === 'error' ||
             res.kind === 'auth_required' ||
@@ -1280,6 +1332,7 @@ export class RunnerAccountsManager {
             res.kind === 'unauthenticated'
           ) {
             state = 'signed-out';
+            reason = res.kind === 'error' ? 'cli-crash' : 'auth-rejected';
           }
         }
       }
@@ -1365,6 +1418,13 @@ export class RunnerAccountsManager {
 
     if (currentProbe) {
       this.lastProbedStates.set(accountKey, state);
+      const previous = this.lastLoggedStates.get(accountKey);
+      if (previous !== state) {
+        this.lastLoggedStates.set(accountKey, state);
+        this.log?.(
+          `[accounts] ${vendor} ${meta.id} ${previous ?? 'unseen'} -> ${state} (${reason})`,
+        );
+      }
     }
 
     const resolvedLabel = currentProbe

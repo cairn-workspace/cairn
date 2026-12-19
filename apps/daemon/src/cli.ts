@@ -670,6 +670,7 @@ export function foregroundRunnerOptions(
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
   const accounts = new RunnerAccountsManager({
     home: input.paths.home,
+    log: (line) => input.logger.machine(line),
     ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
   });
   return {

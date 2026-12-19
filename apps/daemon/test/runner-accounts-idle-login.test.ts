@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
@@ -11,6 +11,7 @@ import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -70,4 +71,49 @@ describe('an idle login that is still valid never reads as signed out', () => {
       expect(await stateAfterListModelsFailure(vendor, failure)).toBe('signed-out');
     });
   }
+});
+
+describe('account state transitions are logged once each', () => {
+  test('a transition logs one line with vendor, account, states and a reason class, and no error text', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-transition-log-'));
+    tempDirs.push(home);
+    let rejecting = false;
+    const codex = runtimeWith(async () => {
+      if (rejecting) {
+        throw new Error('GET /models failed: 401 Unauthorized token=sk-secret-value');
+      }
+      return { kind: 'ok', models: [{ id: 'm' }] };
+    });
+    const runtimes = Object.fromEntries(
+      VENDORS.map((v) => [
+        v,
+        v === 'codex' ? codex : runtimeWith(async () => ({ kind: 'ok', models: [] })),
+      ]),
+    ) as Record<Vendor, RunnerAccountRuntime>;
+    const lines: string[] = [];
+    const mgr = new RunnerAccountsManager({
+      home,
+      runtimes,
+      probeTimeoutMs: 200,
+      log: (l) => lines.push(l),
+    });
+    mgr.ensureAccount('codex', 'acct_x', 'X');
+    mgr.setActive('codex', 'acct_x');
+
+    await mgr.snapshot();
+    await mgr.snapshot();
+    const codexLines = () => lines.filter((l) => l.includes(' codex '));
+    expect(codexLines()).toEqual(['[accounts] codex acct_x unseen -> signed-in (ok)']);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    rejecting = true;
+    await mgr.snapshot();
+    await mgr.snapshot();
+    expect(codexLines()).toEqual([
+      '[accounts] codex acct_x unseen -> signed-in (ok)',
+      '[accounts] codex acct_x signed-in -> signed-out (auth-rejected)',
+    ]);
+    expect(lines.join('\n')).not.toContain('sk-secret-value');
+  });
 });

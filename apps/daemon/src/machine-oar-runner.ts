@@ -695,6 +695,7 @@ export async function connectOarMachineRunner(
       home: options.paths.home,
       ...(options.skillsSyncHomeDir !== undefined ? { hostHome: options.skillsSyncHomeDir } : {}),
       disableHostProbes: true,
+      log: (line) => options.logger.machine(line),
     });
   const accountProber = createCachedAccountProber({
     snapshot: () => accounts.snapshot(),
