@@ -141,6 +141,8 @@ export class OarWorkerLifecycle {
   private warmIdleState: number | undefined;
   private disposalStarted = false;
   private disposal: Promise<void> = Promise.resolve();
+  private drainGeneration = 0;
+  private resumeInFlight: Promise<WorkerResumeResult> | undefined;
   private cleanupPending = false;
 
   constructor(options: OarWorkerLifecycleOptions) {
@@ -247,8 +249,14 @@ export class OarWorkerLifecycle {
 
   /** Dispose now, whether warm or active, as on MemoryHold pressure or a self-update drain. */
   async drain(): Promise<void> {
+    this.drainGeneration += 1;
     this.startDispose();
     await this.disposal;
+    const inFlightResume = this.resumeInFlight;
+    if (inFlightResume !== undefined) {
+      await inFlightResume.catch(() => {});
+      await this.disposal;
+    }
   }
 
   /**
@@ -256,11 +264,43 @@ export class OarWorkerLifecycle {
    * epoch-local oarSeq, preserve the native id, and hand back the only records still unacked.
    */
   async resume(handle?: WorkerSessionHandle): Promise<WorkerResumeResult> {
+    if (this.resumeInFlight !== undefined) {
+      if (handle !== undefined) {
+        throw new Error('cannot resume a worker while resume is already in progress');
+      }
+      return this.resumeInFlight;
+    }
     if (this.lifecyclePhase !== 'disposed') {
       throw new Error(`cannot resume a worker while ${this.lifecyclePhase}`);
     }
+    const startDrainGen = this.drainGeneration;
+    const promise = this.runResume(handle, startDrainGen).finally(() => {
+      if (this.resumeInFlight === promise) {
+        this.resumeInFlight = undefined;
+      }
+    });
+    this.resumeInFlight = promise;
+    return promise;
+  }
+
+  private async runResume(
+    handle: WorkerSessionHandle | undefined,
+    startDrainGen: number,
+  ): Promise<WorkerResumeResult> {
     await this.disposal;
-    this.session = await this.openForResume(handle);
+    if (this.drainGeneration !== startDrainGen || this.lifecyclePhase !== 'disposed') {
+      throw new Error('worker was drained while resume was pending');
+    }
+    const opened = await this.openForResume(handle);
+    if (this.drainGeneration !== startDrainGen || this.lifecyclePhase !== 'disposed') {
+      this.session = opened;
+      this.cleanupPending = true;
+      this.persist?.(this.snapshot());
+      this.disposal = this.runDispose();
+      await this.disposal;
+      throw new Error('worker was drained while resume was pending');
+    }
+    this.session = opened;
     this.warmIdleState = undefined;
     this.disposalStarted = false;
     this.disposal = Promise.resolve();
