@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { accountDirFor } from '@cairn/oar-runtime';
+import { isRunnerOnlyAccountVendor } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
@@ -29,7 +30,7 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
     const home = makeHome();
     const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
 
-    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    for (const vendor of RUNNER_ACCOUNT_VENDORS.filter((v) => !isRunnerOnlyAccountVendor(v))) {
       accounts.ensureAccount(vendor, 'acct-a', `${vendor} Account A`);
       accounts.ensureAccount(vendor, 'acct-b', `${vendor} Account B`);
       accounts.setActive(vendor, 'acct-a');

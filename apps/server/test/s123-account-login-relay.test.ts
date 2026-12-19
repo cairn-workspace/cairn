@@ -238,6 +238,56 @@ describe('s123 unified account login relay', () => {
     expect(logs.join('\n')).not.toContain(pastedCode);
   });
 
+  test('relays a phone-scan login QR PNG from the runner to GET and the team stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const vpsId = insertMachine(s, { name: 'tw-dev' });
+    const teamEvents: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.hub.subscribe(s.team.id, {
+        send: async (payload) => {
+          teamEvents.push(payload as Record<string, unknown>);
+        },
+      }),
+    );
+    const qr =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const runner = attachRunnerStream(s, vpsId, (ev, post) => {
+      if (ev.type === 'machine.account.login.start') {
+        void post({ loginId: ev.loginId as string, vendor: 'doubao', state: 'scan', qr });
+      }
+    });
+    disposables.push(runner.release);
+
+    const startRes = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${vpsId}/accounts/doubao/login`,
+      { method: 'POST', headers: ownerHeaders(), body: JSON.stringify({}) },
+    );
+    expect(startRes.status).toBe(202);
+    const { loginId } = (await startRes.json()) as { loginId: string };
+    await new Promise((r) => setTimeout(r, 30));
+
+    const got = await s.app.request(
+      `/api/teams/${s.team.id}/machines/${vpsId}/accounts/logins/${loginId}`,
+      { headers: ownerHeaders() },
+    );
+    expect(await got.json()).toMatchObject({ vendor: 'doubao', state: 'scan', qr });
+    expect(
+      teamEvents.filter((e) => e.type === 'account_login').map((e) => [e.state, e.qr]),
+    ).toEqual([
+      ['starting', undefined],
+      ['scan', qr],
+    ]);
+
+    const rejected = await runner.postEvent({
+      loginId,
+      vendor: 'doubao',
+      state: 'scan',
+      qr: Buffer.from('not a png at all, just text').toString('base64'),
+    });
+    expect(rejected.status).toBe(400);
+  });
+
   test('a runner cannot hand the owner a non-https or off-vendor sign-in URL', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

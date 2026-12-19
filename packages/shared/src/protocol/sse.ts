@@ -6,7 +6,11 @@ import { recordId } from '../records/common.js';
 import { accountVendorSchema } from '../records/machine-capabilities.js';
 import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
-import { accountSwitchReasonSchema, accountSwitchStateSchema } from '../records/runner-accounts.js';
+import {
+  accountLoginQrSchema,
+  accountSwitchReasonSchema,
+  accountSwitchStateSchema,
+} from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
 
@@ -169,6 +173,7 @@ export const accountLoginStateSchema = z.enum([
   'starting',
   'open-url',
   'enter-code',
+  'scan',
   'completed',
   'failed',
   'cancelled',
@@ -182,6 +187,7 @@ const accountLoginPayloadShape = z.object({
   state: accountLoginStateSchema,
   url: z.string().min(1).max(4096).optional(),
   userCode: z.string().min(1).max(256).optional(),
+  qr: accountLoginQrSchema.optional(),
   accountId: z.string().min(1).max(64).optional(),
   error: z.string().max(1000).optional(),
 });

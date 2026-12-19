@@ -1,4 +1,5 @@
 import {
+  isRunnerOnlyAccountVendor,
   OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
@@ -125,7 +126,9 @@ describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES',
 
   test('accountVendorOfHarnessRuntime aligns with OAR_RUNNER_ACCOUNT_VENDORS', () => {
     for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
-      expect(accountVendorOfHarnessRuntime(vendor)).toBe(vendor);
+      expect(accountVendorOfHarnessRuntime(vendor)).toBe(
+        isRunnerOnlyAccountVendor(vendor) ? null : vendor,
+      );
     }
     expect(accountVendorOfHarnessRuntime('claude-code')).toBe('claude');
     expect(accountVendorOfHarnessRuntime('kimi')).toBeNull();

@@ -517,6 +517,8 @@ export function ensureAccountInheritedSurfaceLinks(
       }
       return;
     }
+    case 'doubao':
+      return;
     case 'codebuddy': {
       if (withinHostHome) {
         linkFirstExisting(
@@ -632,6 +634,8 @@ export function accountEnvFor(
     }
     case 'codebuddy':
       return { CODEBUDDY_CONFIG_DIR: dir };
+    case 'doubao':
+      return {};
     default: {
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');

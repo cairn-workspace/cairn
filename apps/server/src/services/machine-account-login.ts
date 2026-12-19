@@ -25,6 +25,7 @@ interface LoginSessionRecord {
   state: AccountLoginPayload['state'];
   url?: string;
   userCode?: string;
+  qr?: string;
   accountId?: string;
   error?: string;
   ttlTimer: ReturnType<typeof setTimeout>;
@@ -49,6 +50,7 @@ function toPayload(s: LoginSessionRecord): AccountLoginPayload {
     state: s.state,
     ...(s.url !== undefined ? { url: s.url } : {}),
     ...(s.userCode !== undefined ? { userCode: s.userCode } : {}),
+    ...(s.qr !== undefined ? { qr: s.qr } : {}),
     ...(s.accountId !== undefined ? { accountId: s.accountId } : {}),
     ...(s.error !== undefined ? { error: s.error } : {}),
   };
@@ -304,6 +306,7 @@ export function receiveMachineAccountLoginEvent(
   session.state = event.state;
   if (event.url !== undefined) session.url = event.url;
   if (event.userCode !== undefined) session.userCode = event.userCode;
+  if (event.qr !== undefined) session.qr = event.qr;
   if (event.accountId !== undefined) session.accountId = event.accountId;
   if (event.error !== undefined) session.error = event.error;
 

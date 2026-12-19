@@ -2,7 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { accountDirFor, OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
-import { OAR_RUNNER_ACCOUNT_VENDORS, type OarRunnerAccountVendor } from '@cairn/shared';
+import {
+  isRunnerOnlyAccountVendor,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  type OarRunnerAccountVendor,
+} from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import { convergeSkillsAndMcp } from '../src/skills-mcp-sync.js';
@@ -292,8 +296,12 @@ function readHostCredentialTarget(
   }
 }
 
+const ISOLATED_ACCOUNT_VENDORS = OAR_RUNNER_ACCOUNT_VENDORS.filter(
+  (vendor) => !isRunnerOnlyAccountVendor(vendor),
+);
+
 describe('multi-account surface inheritance across all runner account vendors', () => {
-  for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+  for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
     test(`${vendor}: isolates credentials while inheriting skills, global instructions, MCP, live MCP updates, shared history, and safe deletion`, async () => {
       const fakeHostHome = createFakeHostHome();
       const runnerHome = join(fakeHostHome, '.cairn');
@@ -458,7 +466,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       hostHome: fakeHostHome,
       disableHostProbes: true,
     });
-    for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+    for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
       mgr.ensureAccount(vendor, 'acct_early', 'Early');
     }
 
@@ -493,7 +501,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       },
     });
 
-    for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+    for (const vendor of ISOLATED_ACCOUNT_VENDORS) {
       const launch = mgr.resolveLaunchEnv(vendor, 'acct_early');
       const surface = resolveEffectiveSurface(
         vendor,
@@ -571,5 +579,18 @@ describe('multi-account surface inheritance across all runner account vendors', 
     expect(
       existsSync(join(isolatedHome, 'accounts', 'antigravity', '_shared', 'conversations', 'a.pb')),
     ).toBe(true);
+  });
+
+  test('doubao keeps one host sign-in: its account has no isolated directory env or surface', () => {
+    const fakeHostHome = createFakeHostHome();
+    const runnerHome = join(fakeHostHome, '.cairn');
+    const mgr = new RunnerAccountsManager({
+      home: runnerHome,
+      hostHome: fakeHostHome,
+      disableHostProbes: true,
+    });
+    mgr.ensureAccount('doubao', 'acct_1', 'Doubao');
+    expect(mgr.resolveLaunchEnv('doubao', 'acct_1')?.env).toEqual({});
+    expect(existsSync(join(accountDirFor(runnerHome, 'doubao', 'acct_1'), 'data'))).toBe(false);
   });
 });

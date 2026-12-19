@@ -24,7 +24,7 @@ import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/m
 import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
-import { accountVendorSchema } from '../records/runner-accounts.js';
+import { accountLoginQrSchema, accountVendorSchema } from '../records/runner-accounts.js';
 import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
@@ -66,6 +66,7 @@ import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
+import { accountLoginStateSchema } from './sse.js';
 import {
   workspaceFileInstanceSchema,
   workspaceFileRawReadEventSchema,
@@ -875,9 +876,10 @@ export const machineAccountLoginEventBodySchema = z
   .object({
     loginId: z.string().min(1).max(64),
     vendor: accountVendorSchema,
-    state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
+    state: accountLoginStateSchema,
     url: z.string().min(1).max(4096).optional(),
     userCode: z.string().min(1).max(256).optional(),
+    qr: accountLoginQrSchema.optional(),
     accountId: z.string().min(1).max(64).optional(),
     error: z.string().max(1000).optional(),
   })

@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  OAR_SERVER_ONLY_ACCOUNT_VENDORS,
+} from '../src/oar-harnesses.js';
+import { machineAccountLoginEventBodySchema } from '../src/protocol/machine-wire.js';
+import { accountLoginPayloadSchema } from '../src/protocol/sse.js';
+import {
   ACCOUNT_SWITCH_EVENT,
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
+  accountVendorReportsQuota,
+  accountVendorSignsInOncePerRunner,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   isAccountVendor,
   isQuotaOrRateLimitError,
@@ -190,5 +198,37 @@ describe('runner-accounts', () => {
     expect(
       quotaResetsAtOf({ reason: 'quota exhausted until 2026-12-18 01:00 UTC' }, now),
     ).toBeNull();
+  });
+});
+
+describe('Doubao account vendor and phone-scan login', () => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  it('is a runner account vendor signed in once per OS user without a quota source', () => {
+    expect(isAccountVendor('doubao')).toBe(true);
+    expect(ACCOUNT_VENDOR_NAMES.doubao).toBe('豆包');
+    expect(accountVendorSignsInOncePerRunner('doubao')).toBe(true);
+    expect(accountVendorReportsQuota('doubao')).toBe(false);
+    expect(OAR_RUNNER_ACCOUNT_VENDORS).toContain('doubao');
+    expect(OAR_SERVER_ONLY_ACCOUNT_VENDORS).not.toContain('doubao');
+  });
+
+  it('carries the scan QR PNG on the runner event and the SSE payload', () => {
+    const event = { loginId: 'l1', vendor: 'doubao', state: 'scan', qr: png };
+    expect(machineAccountLoginEventBodySchema.parse(event)).toEqual(event);
+    expect(accountLoginPayloadSchema.parse({ ...event, machineId: 'mach_12345678' }).qr).toBe(png);
+  });
+
+  it('rejects a QR that is not a bounded PNG', () => {
+    const base = { loginId: 'l1', vendor: 'doubao', state: 'scan' };
+    const notPng = Buffer.from('GIF89a-not-a-png-image-at-all').toString('base64');
+    expect(machineAccountLoginEventBodySchema.safeParse({ ...base, qr: notPng }).success).toBe(
+      false,
+    );
+    const oversize = `iVBORw0KGgo${'A'.repeat(65536)}`;
+    expect(machineAccountLoginEventBodySchema.safeParse({ ...base, qr: oversize }).success).toBe(
+      false,
+    );
   });
 });

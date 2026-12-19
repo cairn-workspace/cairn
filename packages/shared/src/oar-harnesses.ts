@@ -559,14 +559,29 @@ export const OAR_MANAGED_HARNESS_IDS: readonly OarManagedHarnessRuntime[] = Obje
   OAR_MANAGED_HARNESSES.map((descriptor) => descriptor.id as OarManagedHarnessRuntime),
 );
 
-export type OarRunnerAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
+export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
+  'doubao',
+] as const satisfies readonly AccountVendor[];
+
+export type OarRunnerAccountVendor =
+  | Extract<AccountVendor, OarManagedHarnessRuntime>
+  | (typeof OAR_RUNNER_ONLY_ACCOUNT_VENDORS)[number];
+
+export function isRunnerOnlyAccountVendor(vendor: AccountVendor): boolean {
+  return (OAR_RUNNER_ONLY_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
+}
 
 export const OAR_RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = Object.freeze(
-  ACCOUNT_VENDORS.filter((vendor): vendor is OarRunnerAccountVendor => isHarnessRuntime(vendor)),
+  ACCOUNT_VENDORS.filter(
+    (vendor): vendor is OarRunnerAccountVendor =>
+      isHarnessRuntime(vendor) || isRunnerOnlyAccountVendor(vendor),
+  ),
 );
 
 export const OAR_SERVER_ONLY_ACCOUNT_VENDORS: readonly AccountVendor[] = Object.freeze(
-  ACCOUNT_VENDORS.filter((vendor) => !isHarnessRuntime(vendor)),
+  ACCOUNT_VENDORS.filter(
+    (vendor) => !isHarnessRuntime(vendor) && !isRunnerOnlyAccountVendor(vendor),
+  ),
 );
 
 export function toHarnessRuntime(value: string | null | undefined): HarnessRuntime | null {

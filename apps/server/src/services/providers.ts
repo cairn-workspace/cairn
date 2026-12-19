@@ -13,6 +13,7 @@ import {
   devinInferredThinking,
   type HarnessRuntime,
   isDeprecatedPresetModel,
+  isRunnerOnlyAccountVendor,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceModel,
   type ModelSourceRuntime,
@@ -538,6 +539,7 @@ export function getModelSources(
     const caps = row.capabilities as Record<string, unknown> | null | undefined;
     const accountsMap = row.capabilities?.accounts;
     for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+      if (isRunnerOnlyAccountVendor(vendor)) continue;
       const runtime: ModelSourceRuntime =
         vendor === 'claude' ? 'claude-code' : (vendor as ModelSourceRuntime);
       const dedupKey = `${row.id}:${runtime}`;

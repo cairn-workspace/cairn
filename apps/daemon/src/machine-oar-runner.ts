@@ -13,6 +13,7 @@ import {
   archOf,
   type BoundGitCredentials,
   type DesiredHarnessVersions,
+  DOUBAO_ACP_AGENT_ID,
   gitReceiptStreamPayload,
   type HarnessRuntime,
   type MachineCapabilities,
@@ -715,6 +716,11 @@ export async function connectOarMachineRunner(
       disableHostProbes: true,
       log: (line) => options.logger.machine(line),
     });
+  const reprobeAcpCatalog = async (): Promise<void> => {
+    await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
+      .refresh?.()
+      .catch(() => {});
+  };
   const accountProber = createCachedAccountProber({
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
@@ -1601,8 +1607,9 @@ export async function connectOarMachineRunner(
         ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
         onEvent: async (ev) => {
           await authenticated.client.reportAccountLoginEvent(ev, options.signal);
-          if (ev.state === 'completed' && activeConnectionId !== undefined) {
-            void sendPresence(activeConnectionId);
+          if (ev.state === 'completed') {
+            if (event.vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+            if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
           }
         },
       });
@@ -1675,9 +1682,7 @@ export async function connectOarMachineRunner(
       } catch (err) {
         options.logger.machine(`failed to add ACP agent ${event.agent.id}: ${messageOf(err)}`);
       } finally {
-        await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
-          .refresh?.()
-          .catch(() => {});
+        await reprobeAcpCatalog();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },
@@ -1688,9 +1693,7 @@ export async function connectOarMachineRunner(
       } catch (err) {
         options.logger.machine(`failed to remove ACP agent ${event.agentId}: ${messageOf(err)}`);
       } finally {
-        await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
-          .refresh?.()
-          .catch(() => {});
+        await reprobeAcpCatalog();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },
@@ -1818,6 +1821,7 @@ export async function connectOarMachineRunner(
         await accounts.deleteAccount(vendor, event.accountId, {
           everywhere: event.everywhere === true,
         });
+        if (vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
       }),
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

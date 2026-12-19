@@ -10,6 +10,7 @@ export const ACCOUNT_VENDORS = [
   'codebuddy',
   'xai',
   'copilot',
+  'doubao',
 ] as const;
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
@@ -22,13 +23,17 @@ export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'devin',
   'opencode',
   'codebuddy',
+  'doubao',
 ];
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
   return !ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE.includes(vendor);
 }
 
-export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = ['codebuddy'];
+export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = [
+  'codebuddy',
+  'doubao',
+];
 
 export function accountVendorSignsInOncePerRunner(vendor: AccountVendor): boolean {
   return ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
@@ -39,11 +44,20 @@ export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'codex',
   'antigravity',
   'codebuddy',
+  'doubao',
 ];
 
 export function accountVendorSignsOutOnRemoval(vendor: AccountVendor): boolean {
   return ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT.includes(vendor);
 }
+
+export const ACCOUNT_LOGIN_QR_PNG_BASE64_MAX = 65536;
+
+export const accountLoginQrSchema = z
+  .string()
+  .min(24)
+  .max(ACCOUNT_LOGIN_QR_PNG_BASE64_MAX)
+  .regex(/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/);
 
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
@@ -124,6 +138,7 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   codebuddy: 'CodeBuddy',
   xai: 'xAI',
   copilot: 'GitHub Copilot',
+  doubao: '豆包',
 };
 
 /** The account an OAR session runs on (`OarSession.account`); a resumed session keeps or updates it on switch. */

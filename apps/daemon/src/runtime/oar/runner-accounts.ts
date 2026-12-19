@@ -12,12 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, sep } from 'node:path';
-import type {
-  AvailableInstallation,
-  LoginResult,
-  ProviderLoginInteraction,
-  Runtime,
-} from '@botiverse/oar';
+import type { AvailableInstallation, LoginResult, Runtime } from '@botiverse/oar';
 import {
   type AccountEnvOptions,
   accountDirFor,
@@ -43,6 +38,7 @@ import {
   accountVendorSignsInOncePerRunner,
   accountVendorSignsOutOnRemoval,
   everyQuotaGroupHeld,
+  isRunnerOnlyAccountVendor,
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
@@ -71,9 +67,17 @@ import {
   type SyncableVendor,
   writeSecretInsideAccount,
 } from './account-sync-material.js';
+import { doubaoAccountRuntime, type ScanLoginInteraction } from './doubao-account-runtime.js';
 import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
+
+function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
+  if (vendor === 'doubao') return doubaoAccountRuntime;
+  return resolveOarHarnessRuntime(
+    vendor as OarManagedHarnessRuntime,
+  ) as unknown as RunnerAccountRuntime;
+}
 
 export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
 export type RunnerAccountVendor = OarRunnerAccountVendor;
@@ -594,10 +598,7 @@ export class RunnerAccountsManager {
     this.runtimes = Object.fromEntries(
       RUNNER_ACCOUNT_VENDORS.map((vendor) => [
         vendor,
-        options.runtimes?.[vendor] ??
-          (resolveOarHarnessRuntime(
-            vendor as OarManagedHarnessRuntime,
-          ) as unknown as RunnerAccountRuntime),
+        options.runtimes?.[vendor] ?? defaultRunnerAccountRuntime(vendor),
       ]),
     ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
     const loaded = this.loadState();
@@ -1666,8 +1667,11 @@ export class RunnerAccountsManager {
     let lastUrl: string | undefined;
     let lastUserCode: string | undefined;
 
-    const interaction: ProviderLoginInteraction = {
+    const interaction: ScanLoginInteraction = {
       signal: controller.signal,
+      onScan: (qr) => {
+        void emit({ loginId, vendor, state: 'scan', qr });
+      },
       onEvent: (ev) => {
         if (ev.kind === 'auth_url') {
           lastUrl = ev.url;
@@ -1734,7 +1738,10 @@ export class RunnerAccountsManager {
       });
       if (result.kind === 'logged_in') {
         this.resetAccountProbeCache(vendor, targetAccountId);
-        const resolvedLabel = label?.trim() || result.account?.email?.trim();
+        const resolvedLabel =
+          label?.trim() ||
+          result.account?.email?.trim() ||
+          (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
         if (isFresh) {
           this.ensureAccount(vendor, targetAccountId, resolvedLabel);
         } else {
@@ -1986,6 +1993,13 @@ export class RunnerAccountsManager {
                 null,
               )
             : null;
+        if (
+          isRunnerOnlyAccountVendor(vendor) &&
+          !isAvailableInstallationSnapshot(inst) &&
+          this.vendors[vendor].order.length === 0
+        ) {
+          return null;
+        }
         await this.migrateCopiesToSystemLogin(vendor, inst);
         const imported = await this.importNativeCliLoginDetailed(vendor, inst);
         const cur = this.vendors[vendor];
@@ -2030,7 +2044,9 @@ export class RunnerAccountsManager {
       }),
     );
     const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
-    for (const [vendor, data] of vendorEntries) {
+    for (const entry of vendorEntries) {
+      if (entry === null) continue;
+      const [vendor, data] = entry;
       out[vendor] = data;
     }
     return out;
