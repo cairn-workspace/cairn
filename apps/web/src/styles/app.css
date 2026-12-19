@@ -111,6 +111,8 @@
   }
   pre,
   code,
+  [data-inline-file-link],
+  [data-inline-file-link] :is(pre, code),
   [data-slot="message-bubble"],
   [data-slot="reply-bubble"],
   .chat-md-block:not(
@@ -129,8 +131,8 @@
     user-select: text;
   }
   ::placeholder,
-  button,
-  [role="button"],
+  button:not([data-inline-file-link]),
+  [role="button"]:not([data-inline-file-link]),
   [role="tab"],
   [role="option"],
   [role="menuitem"],
@@ -138,8 +140,8 @@
   [role="checkbox"],
   summary,
   :is(
-      button,
-      [role="button"],
+      button:not([data-inline-file-link]),
+      [role="button"]:not([data-inline-file-link]),
       [role="tab"],
       [role="option"],
       [role="menuitem"],

@@ -69,7 +69,7 @@ import {
 import type { ChiefSegment } from '../fixtures/records.js';
 import { useMinuteClock } from '../hooks/use-minute-clock.js';
 import { useI18n } from '../i18n/provider.js';
-import type { ChatBubbleGroup } from '../lib/markdown.js';
+import { type ChatBubbleGroup, chatBubbleGroupMatchesQuote } from '../lib/markdown.js';
 import { OarStepTrace, OarStreamItemView } from '../oar/stream-view.js';
 import { parseAttachmentTokens, splitDraft } from '../overlay/attachment-paste.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
@@ -447,14 +447,32 @@ export function asKnownIdsSet(knownIds: ReadonlySet<string> | undefined): Set<st
 
 const NO_TASKS: readonly string[] = [];
 
-const STATIC_COORDINATOR_SURFACE = (children: ReactNode, surfaceRun: BubbleRun | undefined) => (
-  <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
+const STATIC_COORDINATOR_SURFACE = (
+  children: ReactNode,
+  surfaceRun: BubbleRun | undefined,
+  highlighted = false,
+) => (
+  <MessageBubble
+    side="coordinator"
+    run={surfaceRun}
+    className="max-w-full"
+    {...(highlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
+  >
     {children}
   </MessageBubble>
 );
 
-const ENTERING_COORDINATOR_SURFACE = (children: ReactNode, surfaceRun: BubbleRun | undefined) => (
-  <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full reply-enter">
+const ENTERING_COORDINATOR_SURFACE = (
+  children: ReactNode,
+  surfaceRun: BubbleRun | undefined,
+  highlighted = false,
+) => (
+  <MessageBubble
+    side="coordinator"
+    run={surfaceRun}
+    className="max-w-full reply-enter"
+    {...(highlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
+  >
     {children}
   </MessageBubble>
 );
@@ -1084,8 +1102,8 @@ function RobotReplyContent({
     highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
   const quoted = highlightedSource?.quote ?? '';
   const highlightReplyGroup = useCallback(
-    (group: ChatBubbleGroup) => group.source.includes(quoted) || quoted.includes(group.source),
-    [quoted],
+    (group: ChatBubbleGroup) => chatBubbleGroupMatchesQuote(group, quoted, glances),
+    [quoted, glances],
   );
   const unmentioned = useMemo(
     () => unmentionedStartedIds(visibleStarted, whole, glances, mentionedSeqsOf(item)),
@@ -1134,15 +1152,12 @@ function RobotReplyContent({
         run={replyRun}
         data-testid="chief-reply"
         {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+        {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
       >
         <div
           data-slot="reply-bubble"
           data-testid="chief-reply-bubble"
-          className={cn(
-            'rounded-(--radius-tile) data-reply-highlight:bg-(--reply-bubble-highlight)',
-            animateEnter && 'reply-enter',
-          )}
-          {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
+          className={cn(animateEnter && 'reply-enter')}
         >
           {(item.paragraphs ?? []).map((p, j) => (
             <p key={j} className={j > 0 ? 'mt-3' : undefined}>

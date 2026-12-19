@@ -53,7 +53,8 @@ export function LivePulse({ className }: { className?: string }) {
 
 export const TYPING_JOINED_CLS = 'rounded-es-(--radius-tile)';
 
-const TYPING_PILL = 'inline-flex h-9 w-fit items-center gap-2 rounded-full bg-secondary px-4';
+const TYPING_PILL =
+  'inline-flex h-9 w-fit items-center gap-2 rounded-full bg-secondary px-4 select-none';
 
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {
   const { t } = useI18n();

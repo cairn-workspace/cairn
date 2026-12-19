@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, TASK, THREAD } from './chief-home-mock';
+import { mockLive, sessionRecordsBody, TASK, taskEntry, THREAD } from './chief-home-mock';
 import { type DecodedPng, decodePng } from './png';
 
 const TASK_2 = {
@@ -124,6 +124,34 @@ function maskIoU(
     }
   }
   return union === 0 ? 1 : inter / union;
+}
+
+async function readQuoteHighlightSnapshot(page: Page) {
+  return page.evaluate(() => {
+    const highlight = CSS.highlights?.get('cairn-quote');
+    const ranges =
+      highlight === undefined ? [] : [...highlight].filter((r): r is Range => r instanceof Range);
+    const texts = [...new Set(ranges.map((r) => r.toString()))].sort();
+    const seen = new Set<string>();
+    const rects: { x: number; y: number; width: number; height: number }[] = [];
+    for (const range of ranges) {
+      for (const b of range.getClientRects()) {
+        const rect = {
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height),
+        };
+        const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          rects.push(rect);
+        }
+      }
+    }
+    rects.sort((a, b) => a.y - b.y || a.x - b.x || a.width - b.width || a.height - b.height);
+    return { texts, rects };
+  });
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -569,5 +597,344 @@ for (const theme of ['light', 'dark'] as const) {
     const ubDrag = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
     expect(countHighlightPixels(ubRest, ubDrag, ubClip, ubBox)).toBeGreaterThan(200);
     await page.mouse.up();
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`C40 ${theme}: Coordinator reply with WorkspaceFileLink selects continuously, avoids accidental open on drag, and highlights full outer bubble on staged hover`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.addInitScript((value) => {
+      localStorage.setItem('cairn-theme', value);
+    }, theme);
+    const messages = [
+      { id: 'u1', role: 'user', content: '检查文件链接与双气泡高亮', createdAt: 10 },
+      {
+        id: 'r1',
+        role: 'assistant',
+        content: [
+          '已排查 `apps/web/src/selection-highlight.ts` 并转给 [修复聚焦光晕过重、融合胶囊滑移回弹及状态胶囊叠字](todo:todo-1) 推进，详见 apps/web/src/styles/app.css。',
+          '',
+          '补充 [Amp](https://ampcode.com/manual) 文档参考。',
+        ].join('\n'),
+        workspaceFileLinks: true,
+        workspaceFilePaths: ['apps/web/src/selection-highlight.ts', 'apps/web/src/styles/app.css'],
+        createdAt: 20,
+      },
+    ];
+    await mockLive(
+      page,
+      { threads: [THREAD], todos: [TASK_1], messages },
+      (path, _route, json) => {
+        if (path === '/api/todos/todo-1') return json(TASK_1);
+        return undefined;
+      },
+    );
+    await page.goto('/app');
+    const reply = page.locator('[data-reply-source="r1"]');
+    await expect(reply).toBeVisible();
+    await page.evaluate(() => document.fonts?.ready);
+
+    const fileLinks = reply.getByTestId('message-file-link');
+    await expect(fileLinks).toHaveCount(2);
+    const computed = await fileLinks.evaluateAll((els) =>
+      els.map((el) => ({
+        userSelect: getComputedStyle(el).userSelect,
+        codeUserSelect: el.querySelector('code')
+          ? getComputedStyle(el.querySelector('code') as Element).userSelect
+          : null,
+      })),
+    );
+    for (const item of computed) {
+      expect(item.userSelect).toBe('text');
+      if (item.codeUserSelect !== null) expect(item.codeUserSelect).toBe('text');
+    }
+
+    const codeLinkBox = await fileLinks.first().boundingBox();
+    if (codeLinkBox === null) throw new Error('missing file link box');
+    await page.mouse.move(codeLinkBox.x + 12, codeLinkBox.y + codeLinkBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      codeLinkBox.x + Math.min(codeLinkBox.width - 4, 140),
+      codeLinkBox.y + codeLinkBox.height / 2,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
+    await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    await page.getByTestId('selection-quote-input').press('Escape');
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
+    const bubble = reply.locator('[data-slot="reply-bubble"]').first();
+    const bBox = await bubble.boundingBox();
+    if (bBox === null) throw new Error('missing reply bubble box');
+    const clip: BoxRect = {
+      x: Math.max(0, Math.floor(bBox.x - 16)),
+      y: Math.max(0, Math.floor(bBox.y - 16)),
+      width: Math.ceil(bBox.width + 32),
+      height: Math.ceil(bBox.height + 32),
+    };
+    const geom = await bubble.evaluate((el) => {
+      const p1 = el.querySelector('p');
+      if (p1 === null) throw new Error('missing p1');
+      const w = document.createTreeWalker(p1, NodeFilter.SHOW_TEXT);
+      let first: Node | null = null;
+      let last: Node | null = null;
+      for (let n = w.nextNode(); n !== null; n = w.nextNode()) {
+        if ((n.textContent ?? '').trim().length > 0) {
+          if (first === null) first = n;
+          last = n;
+        }
+      }
+      if (first === null || last === null) throw new Error('missing text nodes');
+      const r0 = document.createRange();
+      r0.setStart(first, 0);
+      r0.setEnd(first, Math.min(2, (first.textContent ?? '').length));
+      const sb = r0.getBoundingClientRect();
+      const r1 = document.createRange();
+      const len = (last.textContent ?? '').length;
+      r1.setStart(last, Math.max(0, len - 1));
+      r1.setEnd(last, len);
+      const eb = r1.getBoundingClientRect();
+      const linkRects = [...el.querySelectorAll('[data-testid="message-file-link"]')].map((node) => {
+        const r = node.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+      const statuses = [...el.querySelectorAll('[data-slot="task-mention-status"]')].map((node) => {
+        const r = node.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      });
+      const box = el.getBoundingClientRect();
+      return {
+        x0: sb.left + 1,
+        y0: sb.top + sb.height / 2,
+        x1: eb.right - 1,
+        y1: eb.top + eb.height / 2,
+        bubbleRect: { x: box.x, y: box.y, width: box.width, height: box.height },
+        linkRects,
+        statuses,
+      };
+    });
+
+    const restPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    await page.mouse.move(geom.x0, geom.y0);
+    await page.mouse.down();
+    await page.mouse.move(geom.x1, geom.y1, { steps: 12 });
+    const dragSnap = await readQuoteHighlightSnapshot(page);
+    const dragPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    for (const lr of geom.linkRects) {
+      expect(countHighlightPixels(restPng, dragPng, clip, lr)).toBeGreaterThan(200);
+    }
+    for (const sr of geom.statuses) {
+      expect(countHighlightPixels(restPng, dragPng, clip, sr)).toBe(0);
+    }
+    await page.mouse.up();
+    await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    await expect(page.getByTestId('selection-quote-input')).toBeFocused();
+    const postSnap = await readQuoteHighlightSnapshot(page);
+    const postPng = decodePng(await page.screenshot({ clip, animations: 'disabled' }));
+    for (const lr of geom.linkRects) {
+      expect(countHighlightPixels(restPng, postPng, clip, lr)).toBeGreaterThan(200);
+    }
+    expect(postSnap).toEqual(dragSnap);
+    expect(maskIoU(restPng, dragPng, postPng, clip, geom.bubbleRect)).toBeGreaterThan(
+      theme === 'dark' ? 0.95 : 0.98,
+    );
+
+    await page.getByTestId('selection-quote-input').press('Enter');
+    const quoteChip = page.getByTestId('composer-quote').first();
+    await expect(quoteChip).toBeVisible();
+    await expect(quoteChip.getByTestId('composer-quote-text')).toContainText(
+      'apps/web/src/selection-highlight.ts',
+    );
+    await quoteChip.hover();
+    const hlMeta = await reply.evaluate((root) =>
+      [...root.querySelectorAll('[data-reply-highlight]')].map((el) => ({
+        slot: el.getAttribute('data-slot'),
+        borderRadius: getComputedStyle(el).borderRadius,
+        outlineStyle: getComputedStyle(el).outlineStyle,
+      })),
+    );
+    expect(hlMeta.length).toBeGreaterThan(0);
+    for (const entry of hlMeta) {
+      expect(entry.slot).toBe('message-bubble');
+      expect(entry.borderRadius).toContain('18px');
+      expect(entry.outlineStyle).toBe('none');
+    }
+  });
+
+  test(`C40 ${theme}: owner bubble and worker thread bubble keep consistent pre/post highlight and full outer bubble staged hover`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.addInitScript((value) => {
+      localStorage.setItem('cairn-theme', value);
+    }, theme);
+    const now = Date.now();
+    const taskParent = taskEntry({
+      id: TASK.id,
+      seqNum: 10,
+      orderIndex: 0,
+      title: '主任务：统一气泡高亮',
+      phase: 'building',
+      section: 'working',
+      phaseAt: now - 300_000,
+      oarSessionId: TASK.latestBuildId,
+      latestBuildId: TASK.latestBuildId,
+    });
+    const taskChild = taskEntry({
+      id: 'todo-child',
+      seqNum: 11,
+      orderIndex: 1,
+      title: '子任务：验证树分支悬停',
+      phase: 'todo',
+      section: 'up_next',
+      phaseAt: now - 100_000,
+      blockedBy: [TASK.id],
+      sourceTodo: TASK.id,
+      oarSessionId: null,
+      latestBuildId: null,
+    });
+    const record = (globalSeq: number, kind: string, payload: unknown) => ({
+      sessionId: TASK.latestBuildId,
+      runEpoch: 1,
+      oarSeq: globalSeq,
+      globalSeq,
+      at: now - 60_000 + globalSeq,
+      kind,
+      payload,
+    });
+    const workerRecords = [
+      record(1, 'user', { event: 'user_message', input: '检查工作线程气泡高亮范围' }),
+      record(2, 'assistant', {
+        text: '工作线程回复与普通气泡共用 `MessageBubble` 和高亮管线。',
+        messageId: 'w-2',
+      }),
+    ];
+    await mockLive(
+      page,
+      {
+        threads: [THREAD],
+        todos: [taskParent, taskChild],
+        tasks: [taskParent, taskChild],
+        messages: [
+          { id: 'u1', role: 'user', content: '普通用户气泡划词前后保持一致', createdAt: 10 },
+          { id: 'a1', role: 'assistant', content: '已建任务 [主任务：统一气泡高亮](todo:todo-1)。', createdAt: 20 },
+        ],
+      },
+      (path, route, json) => {
+        if (path === `/api/todos/${TASK.id}`) return json(taskParent);
+        if (path === '/api/todos/todo-child') return json(taskChild);
+        if (path === `/api/oar/sessions/${TASK.latestBuildId}/records`) {
+          return json(sessionRecordsBody(TASK.latestBuildId, workerRecords, route));
+        }
+        return undefined;
+      },
+    );
+
+    await page.goto('/app?pane=tasks');
+    const userBubble = page.locator('[data-reply-source="u1"]');
+    await expect(userBubble).toBeVisible();
+    await page.evaluate(() => document.fonts?.ready);
+
+    const ubBox = await userBubble.boundingBox();
+    if (ubBox === null) throw new Error('missing user bubble box');
+    const ubClip: BoxRect = {
+      x: Math.max(0, Math.floor(ubBox.x - 10)),
+      y: Math.max(0, Math.floor(ubBox.y - 10)),
+      width: Math.ceil(ubBox.width + 20),
+      height: Math.ceil(ubBox.height + 20),
+    };
+    const uTextRect = await userBubble.evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const b = r.getBoundingClientRect();
+      return { x: b.x, y: b.y, width: b.width, height: b.height };
+    });
+    const uRest = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    await page.mouse.move(ubBox.x + 12, ubBox.y + ubBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(ubBox.x + ubBox.width - 12, ubBox.y + ubBox.height / 2, { steps: 8 });
+    const uDragSnap = await readQuoteHighlightSnapshot(page);
+    const uDrag = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    await page.mouse.up();
+    await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    const uPostSnap = await readQuoteHighlightSnapshot(page);
+    const uPost = decodePng(await page.screenshot({ clip: ubClip, animations: 'disabled' }));
+    expect(uPostSnap).toEqual(uDragSnap);
+    expect(countHighlightPixels(uRest, uDrag, ubClip, uTextRect)).toBeGreaterThan(100);
+    expect(countHighlightPixels(uRest, uPost, ubClip, uTextRect)).toBeGreaterThan(100);
+    expect(maskIoU(uRest, uDrag, uPost, ubClip, uTextRect)).toBeGreaterThan(
+      theme === 'dark' ? 0.95 : 0.98,
+    );
+    await page.getByTestId('selection-quote-input').press('Enter');
+    await page.getByTestId('composer-quote').first().hover();
+    await expect(userBubble).toHaveAttribute('data-reply-highlight', '');
+    await page.getByTestId('composer-quote-remove').click();
+
+    const relLink = page.locator('[data-slot="task-relation-link"]').first();
+    await expect(relLink).toBeVisible();
+    const frame = relLink.locator('xpath=ancestor::*[@data-slot="task-row-frame"][1]');
+    const fBox = await frame.boundingBox();
+    if (fBox === null) throw new Error('missing task frame box');
+    const fClip: BoxRect = {
+      x: Math.max(0, Math.floor(fBox.x - 4)),
+      y: Math.max(0, Math.floor(fBox.y - 4)),
+      width: Math.ceil(fBox.width + 8),
+      height: Math.ceil(fBox.height + 8),
+    };
+    const tRest = decodePng(await page.screenshot({ clip: fClip, animations: 'disabled' }));
+    await relLink.hover();
+    const tHover = decodePng(await page.screenshot({ clip: fClip, animations: 'disabled' }));
+    expect(countHighlightPixels(tRest, tHover, fClip, fBox)).toBe(0);
+
+    await page.locator('[data-slot="task-row"]').filter({ hasText: '主任务：统一气泡高亮' }).click();
+    const workerReply = page.locator('[data-testid="task-stream-view"] [data-reply-source]').last();
+    await expect(workerReply).toBeVisible();
+    const wBubble = workerReply.locator('[data-slot="reply-bubble"]').first();
+    const wBox = await wBubble.boundingBox();
+    if (wBox === null) throw new Error('missing worker bubble box');
+    const wClip: BoxRect = {
+      x: Math.max(0, Math.floor(wBox.x - 16)),
+      y: Math.max(0, Math.floor(wBox.y - 16)),
+      width: Math.ceil(wBox.width + 32),
+      height: Math.ceil(wBox.height + 32),
+    };
+    const wRest = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
+    await page.mouse.move(wBox.x + 4, wBox.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(wBox.x + wBox.width - 4, wBox.y + wBox.height - 8, { steps: 10 });
+    const wDragSnap = await readQuoteHighlightSnapshot(page);
+    const wDrag = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
+    await page.mouse.up();
+    await expect(page.getByTestId('selection-quote-box')).toBeVisible();
+    const wPostSnap = await readQuoteHighlightSnapshot(page);
+    const wPost = decodePng(await page.screenshot({ clip: wClip, animations: 'disabled' }));
+    expect(wPostSnap).toEqual(wDragSnap);
+    expect(countHighlightPixels(wRest, wDrag, wClip, wBox)).toBeGreaterThan(2_000);
+    expect(maskIoU(wRest, wDrag, wPost, wClip, wBox)).toBeGreaterThan(
+      theme === 'dark' ? 0.95 : 0.98,
+    );
+    await page.getByTestId('selection-quote-input').press('Enter');
+    await page
+      .locator('[data-testid="task-stream-view"] [data-testid="composer-quote"]')
+      .first()
+      .hover();
+    const workerHl = await workerReply.evaluate((root) =>
+      [...root.querySelectorAll('[data-reply-highlight]')].map((el) => ({
+        slot: el.getAttribute('data-slot'),
+        borderRadius: getComputedStyle(el).borderRadius,
+        outlineStyle: getComputedStyle(el).outlineStyle,
+      })),
+    );
+    expect(workerHl.length).toBeGreaterThan(0);
+    for (const entry of workerHl) {
+      expect(entry.slot).toBe('message-bubble');
+      expect(entry.borderRadius).toContain('18px');
+      expect(entry.outlineStyle).toBe('none');
+    }
   });
 }

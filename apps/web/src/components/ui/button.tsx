@@ -82,7 +82,7 @@ function Button({
   className,
   variant = 'secondary',
   size = 'default',
-  type = 'button',
+  type,
   ...props
 }: ButtonProps) {
   const { render } = props;
@@ -91,9 +91,10 @@ function Button({
       <LinkButton className={className} variant={variant} size={size} {...props} render={render} />
     );
   }
+  const resolvedType = type ?? (props.nativeButton === false ? undefined : 'button');
   return (
     <ButtonPrimitive
-      type={type}
+      type={resolvedType}
       data-slot="button"
       data-variant={variant}
       data-size={size}
