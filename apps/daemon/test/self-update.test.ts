@@ -128,6 +128,7 @@ describe('standalone runner self-update', () => {
       previousVersion: '0.1.710',
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
     const synced = mod.syncBaseBinaryOverride(home, '0.1.730');
@@ -345,6 +346,7 @@ describe('standalone runner self-update', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -374,6 +376,7 @@ describe('standalone runner self-update', () => {
       previousVersion: '0.1.720',
       pending: '0.1.726',
       blocked: {},
+      failures: {},
       notice: null,
     });
     const code2 = await boot.runSelfUpdateBootstrap({
@@ -387,7 +390,8 @@ describe('standalone runner self-update', () => {
     const rolledState = su.readSelfUpdateState(home);
     expect(rolledState.activeVersion).toBe('0.1.725');
     expect(rolledState.pending).toBeNull();
-    expect(rolledState.blocked['0.1.726']).toBeDefined();
+    expect(rolledState.blocked['0.1.726']).toBeUndefined();
+    expect(rolledState.failures['0.1.726']?.count).toBe(1);
     expect(rolledState.notice?.failedVersion).toBe('0.1.726');
     expect(rolledState.notice?.restoredVersion).toBe('0.1.725');
     const trace = readFileSync(traceFile, 'utf8');
@@ -426,6 +430,7 @@ describe('standalone runner self-update', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
     writeFileSync(baseEntry, makeSlotScript('0.1.720', 'confirm'));
@@ -444,6 +449,7 @@ describe('standalone runner self-update', () => {
       previousVersion: null,
       pending: '0.1.728',
       blocked: {},
+      failures: {},
       notice: null,
     });
     mkdirSync(join(paths.versionsDir, '0.1.728', 'dist'), { recursive: true });
@@ -601,6 +607,7 @@ describe('standalone runner self-update', () => {
       previousVersion: null,
       pending: '0.1.811',
       blocked: {},
+      failures: {},
       notice: null,
     });
     const slowBootCode = await boot.runSelfUpdateBootstrap({
@@ -751,6 +758,7 @@ describe('standalone runner self-update', () => {
         previousVersion: null,
         pending: null,
         blocked: {},
+        failures: {},
         notice: null,
         lastAutoUpdatedAt: fakeNow - 60 * 60_000,
       }),
@@ -866,6 +874,7 @@ describe('standalone runner self-update', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
     const synced = su.syncBaseBinaryOverride(home, '0.2.0-hot.20261214171008.g915cb6f');

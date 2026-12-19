@@ -183,6 +183,7 @@ describe('T2.1 — daemon self-update drains a live OAR session', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -552,6 +553,7 @@ describe('OAR runner self-update boot confirmation', () => {
       previousVersion: null,
       pending: version,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -635,6 +637,7 @@ describe('OAR runner self-update boot confirmation', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
 

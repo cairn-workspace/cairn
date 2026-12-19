@@ -36,6 +36,8 @@ export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_PROBATION_SUSTAINED_MS = 30_000;
 export const RUNNER_PREBOOT_DEADLINE_MS = 60_000;
+export const RUNNER_VERSION_FAILURE_BLOCK_COUNT = 2;
+export const RUNNER_VERSION_FAILURE_RETRY_MS = RUNNER_SELF_UPDATE_BACKOFF_MS;
 
 export interface SelfUpdateNotice {
   failedVersion: string;
@@ -44,11 +46,19 @@ export interface SelfUpdateNotice {
   at: number;
 }
 
+export interface SelfUpdateFailureRecord {
+  count: number;
+  at: number;
+  retryAt: number;
+  reason: string;
+}
+
 export interface SelfUpdateDiskState {
   activeVersion: string | null;
   previousVersion: string | null;
   pending: string | null;
   blocked: Record<string, { at: number; reason: string }>;
+  failures: Record<string, SelfUpdateFailureRecord>;
   notice: SelfUpdateNotice | null;
 }
 
@@ -94,6 +104,7 @@ export function emptySelfUpdateState(): SelfUpdateDiskState {
     previousVersion: null,
     pending: null,
     blocked: {},
+    failures: {},
     notice: null,
   };
 }
@@ -113,6 +124,21 @@ export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
           typeof v.reason === 'string'
         ) {
           blocked[k] = { at: v.at, reason: v.reason };
+        }
+      }
+    }
+    const failures: Record<string, SelfUpdateFailureRecord> = {};
+    if (raw.failures !== null && typeof raw.failures === 'object' && !Array.isArray(raw.failures)) {
+      for (const [k, v] of Object.entries(raw.failures)) {
+        if (
+          v !== null &&
+          typeof v === 'object' &&
+          typeof v.count === 'number' &&
+          typeof v.at === 'number' &&
+          typeof v.retryAt === 'number' &&
+          typeof v.reason === 'string'
+        ) {
+          failures[k] = { count: v.count, at: v.at, retryAt: v.retryAt, reason: v.reason };
         }
       }
     }
@@ -136,6 +162,7 @@ export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
           : null,
       pending: typeof raw.pending === 'string' && raw.pending !== '' ? raw.pending : null,
       blocked,
+      failures,
       notice,
     };
   } catch {
@@ -152,6 +179,105 @@ function writeJson0600(filePath: string, data: unknown): void {
 
 export function writeSelfUpdateState(cairnHome: string, state: SelfUpdateDiskState): void {
   writeJson0600(selfUpdatePaths(cairnHome).stateFile, state);
+}
+
+const STATE_LOCK_STALE_MS = 10_000;
+const STATE_LOCK_WAIT_MS = 3_000;
+
+function withStateLock<T>(cairnHome: string, run: () => T): T {
+  const { root } = selfUpdatePaths(cairnHome);
+  const lockDir = join(root, 'state.lock');
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const giveUpAt = Date.now() + STATE_LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      mkdirSync(lockDir, { mode: 0o700 });
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      let heldMs = 0;
+      try {
+        heldMs = Date.now() - statSync(lockDir).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (heldMs > STATE_LOCK_STALE_MS || Date.now() > giveUpAt) {
+        rmSync(lockDir, { recursive: true, force: true });
+        continue;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+  try {
+    return run();
+  } finally {
+    rmSync(lockDir, { recursive: true, force: true });
+  }
+}
+
+export function updateSelfUpdateState(
+  cairnHome: string,
+  mutate: (current: SelfUpdateDiskState) => SelfUpdateDiskState,
+): SelfUpdateDiskState {
+  return withStateLock(cairnHome, () => {
+    const next = mutate(readSelfUpdateState(cairnHome));
+    writeSelfUpdateState(cairnHome, next);
+    return next;
+  });
+}
+
+export function isVersionSuppressed(
+  state: SelfUpdateDiskState,
+  version: string,
+  at: number,
+): boolean {
+  if (state.blocked[version] !== undefined) return true;
+  const failure = state.failures[version];
+  return failure !== undefined && at < failure.retryAt;
+}
+
+export function recordVersionFailure(
+  state: SelfUpdateDiskState,
+  failure: { version: string; restoredVersion: string; reason: string; at: number },
+): SelfUpdateDiskState {
+  const count = (state.failures[failure.version]?.count ?? 0) + 1;
+  const blocked =
+    count >= RUNNER_VERSION_FAILURE_BLOCK_COUNT
+      ? { ...state.blocked, [failure.version]: { at: failure.at, reason: failure.reason } }
+      : state.blocked;
+  return {
+    ...state,
+    pending: null,
+    blocked,
+    failures: {
+      ...state.failures,
+      [failure.version]: {
+        count,
+        at: failure.at,
+        retryAt: failure.at + RUNNER_VERSION_FAILURE_RETRY_MS,
+        reason: failure.reason,
+      },
+    },
+    notice: {
+      failedVersion: failure.version,
+      restoredVersion: failure.restoredVersion,
+      reason: failure.reason,
+      at: failure.at,
+    },
+  };
+}
+
+export function clearSettledFailures(
+  state: SelfUpdateDiskState,
+  confirmedVersion: string,
+): SelfUpdateDiskState {
+  const settled = (version: string) =>
+    version === confirmedVersion || isServerVersionNewer(confirmedVersion, version);
+  return {
+    ...state,
+    blocked: Object.fromEntries(Object.entries(state.blocked).filter(([v]) => !settled(v))),
+    failures: Object.fromEntries(Object.entries(state.failures).filter(([v]) => !settled(v))),
+  };
 }
 
 export function readHealthyRecord(cairnHome: string): SelfUpdateHealthyRecord | null {
@@ -264,14 +390,12 @@ export function syncBaseBinaryOverride(
       state.pending !== null && isServerVersionNewer(state.pending, baseReleaseVersion)
         ? state.pending
         : null;
-    const next: SelfUpdateDiskState = {
-      ...state,
+    return updateSelfUpdateState(cairnHome, (latest) => ({
+      ...latest,
       activeVersion: null,
       pending: keepPending,
       notice: null,
-    };
-    writeSelfUpdateState(cairnHome, next);
-    return next;
+    }));
   }
   return state;
 }
@@ -506,12 +630,14 @@ async function smokeTestSlot(cliPath: string): Promise<void> {
 export function idleRunnerAutoUpdateReport(
   cairnHome: string,
   install: RunnerInstallClassification,
+  at: number = Date.now(),
 ): RunnerAutoUpdateReport {
   if (!install.supported) {
     return { supported: false, state: 'unsupported', reason: install.reason };
   }
-  const { notice } = readSelfUpdateState(cairnHome);
-  if (notice !== null) {
+  const disk = readSelfUpdateState(cairnHome);
+  const { notice } = disk;
+  if (notice !== null && isVersionSuppressed(disk, notice.failedVersion, at)) {
     return {
       supported: true,
       state: 'rolled-back',
@@ -623,6 +749,14 @@ export function createRunnerSelfUpdater(opts: {
         return;
       }
       const resolvedVersion = asset.version;
+      if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), resolvedVersion, now())) {
+        state = 'idle';
+        targetVersion = null;
+        reason = null;
+        backoffUntil.set(version, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
+        opts.log?.(`self-update skipped ${resolvedVersion}: failed earlier and is not retried yet`);
+        return;
+      }
       const destDir = join(versionsDir, resolvedVersion);
       const stagingDir = join(versionsDir, `.staging-${resolvedVersion}-${now()}`);
       stagingDirForCleanup = stagingDir;
@@ -704,27 +838,41 @@ export function createRunnerSelfUpdater(opts: {
     }
   }
 
+  function deferStaged(why: string): void {
+    if (drainTimer !== null) {
+      clearInterval(drainTimer);
+      drainTimer = null;
+    }
+    const deferredVersion = stagedVersion;
+    stagedVersion = null;
+    drainStartedAt = null;
+    state = 'idle';
+    targetVersion = null;
+    reason = null;
+    if (deferredVersion !== null) {
+      backoffUntil.set(deferredVersion, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
+    }
+    opts.resumeClaims();
+    opts.onStateChange?.();
+    opts.log?.(`runner self-update deferred ${deferredVersion}: ${why}`);
+  }
+
   async function tickDrain(): Promise<void> {
     if (stopped || stagedVersion === null || state !== 'waiting-idle') return;
     const elapsed = drainStartedAt === null ? 0 : now() - drainStartedAt;
     if (!opts.isIdle()) {
       if (elapsed < drainCapMs) return;
-      if (drainTimer !== null) {
-        clearInterval(drainTimer);
-        drainTimer = null;
-      }
-      const deferredVersion = stagedVersion;
-      stagedVersion = null;
-      drainStartedAt = null;
-      state = 'idle';
-      targetVersion = null;
-      reason = null;
-      backoffUntil.set(deferredVersion, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
-      opts.resumeClaims();
-      opts.onStateChange?.();
-      opts.log?.(
-        `runner self-update deferred ${deferredVersion}: work remained active after drain cap`,
-      );
+      deferStaged('work remained active after drain cap');
+      return;
+    }
+    const swapTo = stagedVersion;
+    let suppressed = false;
+    updateSelfUpdateState(opts.cairnHome, (current) => {
+      suppressed = isVersionSuppressed(current, swapTo, now());
+      return suppressed ? current : { ...current, pending: swapTo };
+    });
+    if (suppressed) {
+      deferStaged('failed earlier and is not retried yet');
       return;
     }
     if (drainTimer !== null) {
@@ -732,19 +880,14 @@ export function createRunnerSelfUpdater(opts: {
       drainTimer = null;
     }
     state = 'swapping';
-    const current = readSelfUpdateState(opts.cairnHome);
-    writeSelfUpdateState(opts.cairnHome, {
-      ...current,
-      pending: stagedVersion,
-    });
-    opts.log?.(`runner self-update swapping to ${stagedVersion}`);
+    opts.log?.(`runner self-update swapping to ${swapTo}`);
     opts.exitForSwap(SELF_UPDATE_EXIT_CODE);
   }
 
   return {
     report(): RunnerAutoUpdateReport {
       if (!install.supported || state === 'idle') {
-        return idleRunnerAutoUpdateReport(opts.cairnHome, install);
+        return idleRunnerAutoUpdateReport(opts.cairnHome, install, now());
       }
       return {
         supported: true,
@@ -757,8 +900,7 @@ export function createRunnerSelfUpdater(opts: {
       if (!install.supported || stopped) return;
       if (!isValidSemverVersion(nextVersion)) return;
       if (state === 'waiting-idle' || state === 'swapping') return;
-      const disk = readSelfUpdateState(opts.cairnHome);
-      if (disk.blocked[nextVersion] !== undefined) return;
+      if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), nextVersion, now())) return;
       const backoff = backoffUntil.get(nextVersion);
       if (backoff !== undefined && now() < backoff) return;
       if (opts.currentVersion !== null && !isServerVersionNewer(nextVersion, opts.currentVersion)) {

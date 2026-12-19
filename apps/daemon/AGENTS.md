@@ -42,6 +42,8 @@ Each runner records the last commit SHA it published or checked out from the rem
 
 Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). While draining, new worker turns are held (`holdNewWork`, reported in presence `held`) so the in-flight count only falls; the server redispatches them to the new boot, and a drain deferral releases them. Process cleanup must use the process-tree helpers.
 
+The self-update state file is shared by the bootstrap and the runner it supervises: change it only through `updateSelfUpdateState`. A version is blocked only after repeated failures of the version itself (`RUNNER_VERSION_FAILURE_BLOCK_COUNT`); a missing node binary at spawn is never a version failure, and the pre-boot deadline counts only time the bootstrap observed the child running.
+
 ## Computer and browser access
 
 `apps/daemon/src/browser/` and `apps/daemon/src/backend/` provide browser automation and managed browser/desktop integration. These capabilities are gated by host permissions and platform support. Foreground control is especially sensitive: use the existing permission guards and never bypass them because a test or demo is inconvenient.

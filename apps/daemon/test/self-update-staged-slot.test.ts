@@ -54,6 +54,7 @@ describe('runner self-update staged slot', () => {
       previousVersion: '0.1.700',
       pending: '0.1.710',
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -75,6 +76,7 @@ describe('runner self-update staged slot', () => {
       previousVersion: '0.1.700',
       pending: '0.1.710',
       blocked: { '0.1.712': { at: 1, reason: 'smoke' } },
+      failures: {},
       notice: null,
     });
 
@@ -97,6 +99,7 @@ describe('runner self-update staged slot', () => {
       previousVersion: '0.1.700',
       pending: '0.1.710',
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -113,6 +116,7 @@ describe('runner self-update staged slot', () => {
       previousVersion: null,
       pending: '0.1.720',
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -123,7 +127,7 @@ describe('runner self-update staged slot', () => {
     expect(after.blocked['0.1.720']).toBeUndefined();
   });
 
-  test('a pending slot that exists without a runner binary is still blocked', async () => {
+  test('a pending slot that exists without a runner binary is recorded as a failed attempt', async () => {
     const { su, home, versionsDir, run } = await setup();
     mkdirSync(join(versionsDir, '0.1.721', 'dist'), { recursive: true });
     su.writeSelfUpdateState(home, {
@@ -131,6 +135,7 @@ describe('runner self-update staged slot', () => {
       previousVersion: null,
       pending: '0.1.721',
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -138,6 +143,8 @@ describe('runner self-update staged slot', () => {
 
     const after = su.readSelfUpdateState(home);
     expect(after.pending).toBeNull();
-    expect(after.blocked['0.1.721']?.reason).toBe('missing runner binary in slot');
+    expect(after.failures['0.1.721']?.reason).toBe('missing runner binary in slot');
+    expect(after.failures['0.1.721']?.count).toBe(1);
+    expect(after.blocked['0.1.721']).toBeUndefined();
   });
 });
