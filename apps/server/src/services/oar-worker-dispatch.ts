@@ -75,6 +75,10 @@ import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { machineRowDisplayName } from './machine-display.js';
 import { leaveMergeQueue } from './merge-queue.js';
+import {
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
+  QUESTION_CANCEL_FOLLOWUP_PREFIX,
+} from './oar-card-markers.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
@@ -3422,7 +3426,10 @@ function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[
     .all() as FollowupRow[];
 }
 
-const QUESTION_FOLLOWUP_PREFIXES = ['question-answer-', 'question-cancel-'] as const;
+const QUESTION_FOLLOWUP_PREFIXES = [
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
+  QUESTION_CANCEL_FOLLOWUP_PREFIX,
+] as const;
 
 function isQuestionOutcomeClientMessageId(clientMessageId: string): boolean {
   return QUESTION_FOLLOWUP_PREFIXES.some((prefix) => clientMessageId.startsWith(prefix));

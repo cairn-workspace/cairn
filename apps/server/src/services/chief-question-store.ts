@@ -15,7 +15,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, gt, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput, oarSessionFollowup } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { KeyedWakeup } from '../lib/wait-signal.js';
@@ -25,6 +25,7 @@ import {
   OAR_QUESTION_SESSION_PREFIX,
   oarCardSessionIdOf,
   oarSessionMarkers,
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
 } from './oar-card-markers.js';
 
 export interface StoreDeps {
@@ -354,6 +355,21 @@ export function closeQuestionsForOwnerMessage(
   return closed;
 }
 
+export function questionAnswerSent(db: Db, sessionId: string, requestId: string): boolean {
+  return (
+    db
+      .select({ id: oarSessionFollowup.id })
+      .from(oarSessionFollowup)
+      .where(
+        and(
+          eq(oarSessionFollowup.sessionId, sessionId),
+          eq(oarSessionFollowup.clientMessageId, `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${requestId}`),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
 function isOarQuestionCardForSession(content: AskUserQuestionContent, sessionId: string): boolean {
   const expected = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
   return (content.askedFor ?? []).includes(expected);
@@ -433,6 +449,7 @@ export function closeTaskCardsForSession(
     const content = askQuestionContentOf(row.content);
     if (content === null || content.status !== 'pending') continue;
     if (oarCardSessionIdOf(content) !== sessionId) continue;
+    if (questionAnswerSent(deps.db, sessionId, row.id)) continue;
     const isParkedQuestion =
       content.parkedAt !== undefined && isOarQuestionCardForSession(content, sessionId);
     if (parkedOnly && !isParkedQuestion) continue;

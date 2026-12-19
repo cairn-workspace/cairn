@@ -47,6 +47,7 @@ import {
   cancelQuestion,
   proposalIdOfCard,
   publishQuestion,
+  questionAnswerSent,
   readQuestion,
   writeQuestion,
 } from './services/chief-question-store.js';
@@ -67,6 +68,10 @@ import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.j
 import { isChiefConversation } from './services/machines.js';
 import { listMemoryCorrections } from './services/memory-corrections.js';
 import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
+import {
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
+  QUESTION_CANCEL_FOLLOWUP_PREFIX,
+} from './services/oar-card-markers.js';
 import {
   oarApprovalRefOf,
   oarQuestionAnswerText,
@@ -427,7 +432,7 @@ export function createChiefRoutes(ctx: AppContext) {
           await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
             sessionId: workerRow.id,
             prompt: text,
-            clientMessageId: `question-answer-${requestId}`,
+            clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${requestId}`,
             grantAttachmentTexts: ownerAnswerTexts,
           });
           const answered = answerQuestion(svc, { threadId, requestId, answers: validated });
@@ -503,7 +508,11 @@ export function createChiefRoutes(ctx: AppContext) {
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && questionRef !== null && approvalRef === null) {
         const content = readQuestion(ctx.db, threadId, requestId);
-        if (content !== null && content.status === 'pending') {
+        if (
+          content !== null &&
+          content.status === 'pending' &&
+          !questionAnswerSent(ctx.db, questionRef.sessionId, requestId)
+        ) {
           writeQuestion(
             ctx.db,
             threadId,
@@ -531,7 +540,7 @@ export function createChiefRoutes(ctx: AppContext) {
               await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
                 sessionId: workerRow.id,
                 prompt: 'The owner cancelled this question.',
-                clientMessageId: `question-cancel-${requestId}`,
+                clientMessageId: `${QUESTION_CANCEL_FOLLOWUP_PREFIX}${requestId}`,
                 grantAttachmentTexts: [],
               });
             } catch (error) {

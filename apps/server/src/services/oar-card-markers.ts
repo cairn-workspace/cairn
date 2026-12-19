@@ -4,6 +4,8 @@ import type { AskUserQuestionContent } from '@cairn/shared';
 export const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
 export const OAR_APPROVAL_SESSION_PREFIX = 'oar-session:';
 export const OAR_APPROVAL_REQUEST_PREFIX = 'oar-approval-request:';
+export const QUESTION_ANSWER_FOLLOWUP_PREFIX = 'question-answer-';
+export const QUESTION_CANCEL_FOLLOWUP_PREFIX = 'question-cancel-';
 
 /** The session a task card belongs to, so card lifecycle follows the task, not the conversation. */
 export function oarCardSessionIdOf(content: AskUserQuestionContent): string | null {
