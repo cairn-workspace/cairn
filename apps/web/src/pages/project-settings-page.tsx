@@ -233,8 +233,12 @@ function ProjectModels({
 }
 
 export function ProjectSettingsPage() {
-  const { t } = useI18n();
   const { id } = useParams();
+  return <ProjectSettingsPageContent key={id ?? ''} id={id} />;
+}
+
+function ProjectSettingsPageContent({ id }: { id: string | undefined }) {
+  const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { live, teamId } = useLiveData();
