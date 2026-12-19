@@ -329,8 +329,17 @@ interface CreateMachineDialogProps {
 export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDialogProps) {
   const { t } = useI18n();
   const { search } = useLocation();
+  const isOpen = open !== false;
+  const [wasOpen, setWasOpen] = useState(isOpen);
   const [mode, setMode] = useState<'desktop' | 'cli'>('desktop');
   const [manualMode, setManualMode] = useState(false);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setMode('desktop');
+      setManualMode(false);
+    }
+  }
   const { access, failed, recheck, hostAddress } = useRunnerServerAccess(open !== false);
   const { live } = useLiveData();
   const discovery = useTailnetDiscovery(
