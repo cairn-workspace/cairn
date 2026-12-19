@@ -61,7 +61,18 @@ async function mockWorkspace(page: Page, messages: unknown[] = []) {
   );
 }
 
-function scrollerOf(region: Locator) {
+async function scrollerOf(region: Locator) {
+  await expect
+    .poll(() =>
+      region.evaluate((root) => {
+        const all = [root, ...root.querySelectorAll<HTMLElement>('*')] as HTMLElement[];
+        return all.some((el) => {
+          const style = getComputedStyle(el);
+          return /(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 40;
+        });
+      }),
+    )
+    .toBe(true);
   return region.evaluateHandle((root) => {
     const all = [root, ...root.querySelectorAll<HTMLElement>('*')] as HTMLElement[];
     const found = all.find((el) => {
@@ -233,6 +244,9 @@ test('in a narrow window, closing a report opened from a task returns to that ta
   const open = task.getByTestId('chat-artifact-html-open');
   const stream = await scrollerOf(task);
   await wheelToReport(page, stream, open);
+  await expect(
+    task.getByTestId('chat-artifact-html').frameLocator('iframe').locator('h1'),
+  ).toHaveText('验收报告');
   await expect(open).toBeInViewport({ ratio: 1 });
   const streamTop = await settledScrollTop(stream);
 
