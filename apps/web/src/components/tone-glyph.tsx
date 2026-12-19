@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { ACCENT_INK } from '../phase.js';
 import { type GlyphKind, StatusGlyph } from './status-glyph.js';
 import type { StoneTone } from './tone.js';
+import { statusToneInk } from './ui/status-chip.js';
 
 const TONE_GLYPH: Record<Exclude<StoneTone, 'working'>, { kind: GlyphKind; ink: string }> = {
   waiting: { kind: 'half', ink: ACCENT_INK },
@@ -24,7 +25,11 @@ export function ToneGlyph({
     return (
       <StatusGlyph
         kind="working"
-        className={cn('text-running', still && '[&_.glyph-working]:animate-none', className)}
+        className={cn(
+          statusToneInk('running'),
+          still && '[&_.glyph-working]:animate-none',
+          className,
+        )}
       />
     );
   }

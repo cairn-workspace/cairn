@@ -3,29 +3,48 @@ import { CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX } from 'luci
 import type { ReactNode } from 'react';
 import { Badge } from './badge.js';
 
-const TONE_SKIN = {
-  idle: 'bg-tint-quiet text-tint-quiet-ink',
-  running: 'bg-tint-running text-running',
-  confirm: 'bg-tint-wait text-tint-wait-ink',
-  done: 'bg-tint-quiet text-tint-quiet-ink',
-  failed: 'bg-tint-fail text-tint-fail-ink',
+const STATUS_TONE = {
+  idle: {
+    ink: 'text-content-secondary',
+    tint: 'bg-tint-quiet',
+    onTint: 'text-tint-quiet-ink',
+    dot: 'bg-content-secondary',
+  },
+  running: {
+    ink: 'text-running',
+    tint: 'bg-tint-running',
+    onTint: 'text-running',
+    dot: 'bg-running',
+  },
+  confirm: {
+    ink: 'text-(--waiting-ink)',
+    tint: 'bg-tint-wait',
+    onTint: 'text-tint-wait-ink',
+    dot: 'bg-(--waiting-ink)',
+  },
+  done: {
+    ink: 'text-content-secondary',
+    tint: 'bg-tint-quiet',
+    onTint: 'text-tint-quiet-ink',
+    dot: 'bg-content-secondary',
+  },
+  failed: {
+    ink: 'text-destructive',
+    tint: 'bg-tint-fail',
+    onTint: 'text-tint-fail-ink',
+    dot: 'bg-destructive',
+  },
 } as const;
 
-const TONE_DOT = {
-  idle: 'bg-content-secondary',
-  running: 'bg-running',
-  confirm: 'bg-(--waiting-ink)',
-  done: 'bg-content-secondary',
-  failed: 'bg-destructive',
-} as const;
+export type StatusTone = keyof typeof STATUS_TONE;
 
-const TONE_INLINE_TEXT = {
-  idle: 'text-content-secondary',
-  running: 'text-running',
-  confirm: 'text-(--waiting-ink)',
-  done: 'text-content-secondary',
-  failed: 'text-destructive',
-} as const;
+export function statusToneInk(tone: StatusTone, onTint = false): string {
+  return onTint ? STATUS_TONE[tone].onTint : STATUS_TONE[tone].ink;
+}
+
+export function statusTonePill(tone: StatusTone): string {
+  return `${STATUS_TONE[tone].tint} ${STATUS_TONE[tone].onTint}`;
+}
 
 const TONE_ICON = {
   idle: CircleDashed,
@@ -34,8 +53,6 @@ const TONE_ICON = {
   done: CircleCheck,
   failed: CircleX,
 } as const;
-
-export type StatusTone = keyof typeof TONE_SKIN;
 
 export interface StatusChipProps {
   tone: StatusTone;
@@ -51,18 +68,21 @@ export function StatusChip({ tone, variant = 'pill', className, children }: Stat
         data-tone={tone}
         className={cn(
           'inline-flex h-5 shrink-0 items-center gap-1.5 text-caption font-medium whitespace-nowrap tabular-nums',
-          TONE_INLINE_TEXT[tone],
+          statusToneInk(tone),
           className,
         )}
       >
-        <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT[tone])} />
+        <span
+          aria-hidden="true"
+          className={cn('size-1.5 shrink-0 rounded-full', STATUS_TONE[tone].dot)}
+        />
         {children}
       </span>
     );
   }
   const Icon = TONE_ICON[tone];
   return (
-    <Badge data-tone={tone} className={cn('gap-1', TONE_SKIN[tone], className)}>
+    <Badge data-tone={tone} className={cn('gap-1', statusTonePill(tone), className)}>
       <Icon data-icon="inline-start" aria-hidden="true" />
       {children}
     </Badge>

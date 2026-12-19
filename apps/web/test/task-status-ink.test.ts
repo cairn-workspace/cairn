@@ -14,13 +14,13 @@ function todo(over: Partial<TodoRecord>): TodoRecord {
 }
 
 describe('waiting status ink uses amber V5 tokens', () => {
-  test('taskStatusInk returns text-tint-wait-ink for waiting phases', () => {
-    expect(taskStatusInk('needs_input')).toBe('text-tint-wait-ink');
-    expect(taskStatusInk('confirm')).toBe('text-tint-wait-ink');
-    expect(taskStatusInk('waiting_merge')).toBe('text-tint-wait-ink');
+  test('taskStatusInk returns the waiting ink for waiting phases', () => {
+    expect(taskStatusInk('needs_input')).toBe('text-(--waiting-ink)');
+    expect(taskStatusInk('confirm')).toBe('text-(--waiting-ink)');
+    expect(taskStatusInk('waiting_merge')).toBe('text-(--waiting-ink)');
   });
 
-  test('TaskWord uses text-tint-wait-ink and never the retired --task-wait- token', () => {
+  test('TaskWord uses the waiting ink and never the retired --task-wait- token', () => {
     const glances = new Map([['t-wait', { phase: 'needs_input' as const, title: 'Wait check' }]]);
     const html = renderToStaticMarkup(
       createElement(
@@ -49,7 +49,7 @@ describe('waiting status ink uses amber V5 tokens', () => {
       ),
       ),
     );
-    expect(html).toContain('text-tint-wait-ink');
+    expect(html).toContain('text-(--waiting-ink)');
     expect(html).not.toContain('--task-wait-');
   });
 

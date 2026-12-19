@@ -16,6 +16,7 @@ import { StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
 import { Skeleton } from '../ui/skeleton.js';
+import { statusToneInk } from '../ui/status-chip.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
 export interface SidebarRename {
@@ -325,7 +326,7 @@ export function SidebarProjectRow({
             actions != null && HIDE_ON_REVEAL,
           )}
         >
-          <StatusGlyph kind="attention" className="size-4 text-(--waiting-ink)" />
+          <StatusGlyph kind="attention" className={cn('size-4', statusToneInk('confirm'))} />
         </span>
       )}
       {!rail && waiting == null && working && (
@@ -337,7 +338,7 @@ export function SidebarProjectRow({
             actions != null && HIDE_ON_REVEAL,
           )}
         >
-          <StatusGlyph kind="working" className="size-4 text-tint-working-ink" />
+          <StatusGlyph kind="working" className={cn('size-4', statusToneInk('running'))} />
         </span>
       )}
     </Button>

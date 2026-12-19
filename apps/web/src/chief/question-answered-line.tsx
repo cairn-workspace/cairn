@@ -1,14 +1,13 @@
 import { resolveAskUserCancelKind } from '@cairn/shared';
 import { cn } from 'cn';
-import { Ban, ChevronDown, CircleCheck } from 'lucide-react';
+import { Ban, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { MediaGalleryScope, MediaItemScope } from '../board/artifact/media-gallery.js';
 import { mediaKindOf } from '../board/file-pane.js';
 import { FileTile } from '../board/file-tile.js';
 import { MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
-import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
+import { DisclosureToggle, NoticeLine } from '../components/chat/notice-line.js';
 import { Disclosure } from '../components/disclosure.js';
-import { Button } from '../components/ui/button.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { ApprovalHistoryLine } from './approval-card.js';
@@ -18,6 +17,32 @@ import { answerViewOf } from './question-lifecycle.js';
 import { questionState } from './question-state.js';
 
 const INLINE_MD_CLS = '[&_.chat-md-block]:m-0 [&_.chat-md-block]:inline [&_p]:m-0 [&_p]:inline';
+const RECEIPT_TOGGLE_CLS = 'h-5 flex-none text-caption [&_svg]:size-3.5';
+
+function OriginalQuestionToggle({
+  open,
+  controls,
+  onToggle,
+  className,
+}: {
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+  className: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <DisclosureToggle
+      label={t('查看原题')}
+      openLabel={t('收起')}
+      open={open}
+      controls={controls}
+      onToggle={onToggle}
+      testId="question-receipt-toggle"
+      className={className}
+    />
+  );
+}
 
 function hasExpandableOriginal(question: ChiefQuestionPrompt): boolean {
   const header = question.header.trim();
@@ -109,25 +134,12 @@ export function QuestionReceipt({
                   {t('已回答 {n} 个问题', { n: answeredLines.length })}
                 </span>
                 {hasExpandable && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="question-receipt-toggle"
-                    aria-expanded={open}
-                    aria-controls={detailsId}
-                    className="h-5 gap-0.5 px-1.5 font-normal text-content-secondary hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:h-11"
-                    onClick={() => setOpen((value) => !value)}
-                  >
-                    <span>{open ? t('收起原题') : t('查看原题')}</span>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={cn(
-                        'size-3.5 transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                        open && 'rotate-180',
-                      )}
-                    />
-                  </Button>
+                  <OriginalQuestionToggle
+                    open={open}
+                    controls={detailsId}
+                    onToggle={() => setOpen((value) => !value)}
+                    className={RECEIPT_TOGGLE_CLS}
+                  />
                 )}
               </div>
               <div id={detailsId} className="flex min-w-0 flex-col gap-3">
@@ -204,25 +216,12 @@ export function QuestionReceipt({
                     )}
                   </div>
                   {hasExpandable && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      data-testid="question-receipt-toggle"
-                      aria-expanded={open}
-                      aria-controls={detailsId}
-                      className="h-5 flex-none gap-0.5 px-1.5 font-normal text-content-secondary hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:h-11"
-                      onClick={() => setOpen((value) => !value)}
-                    >
-                      <span>{open ? t('收起原题') : t('查看原题')}</span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                          'size-3.5 transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                          open && 'rotate-180',
-                        )}
-                      />
-                    </Button>
+                    <OriginalQuestionToggle
+                      open={open}
+                      controls={detailsId}
+                      onToggle={() => setOpen((value) => !value)}
+                      className={RECEIPT_TOGGLE_CLS}
+                    />
                   )}
                 </div>
                 {single.answer !== '' && (
@@ -270,25 +269,15 @@ export function QuestionReceipt({
                 <span>
                   {unanswered} · {t('另有 {n} 题未作答', { n: unansweredLines.length })}
                 </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="question-receipt-partial-toggle"
-                  aria-expanded={partialOpen}
-                  aria-controls={partialId}
-                  className="h-5 gap-0.5 px-1.5 font-normal text-content-secondary hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:h-11"
-                  onClick={() => setPartialOpen((value) => !value)}
-                >
-                  <span>{partialOpen ? t('收起') : t('查看未答题')}</span>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={cn(
-                      'size-3.5 transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                      partialOpen && 'rotate-180',
-                    )}
-                  />
-                </Button>
+                <DisclosureToggle
+                  label={t('查看未答题')}
+                  openLabel={t('收起')}
+                  open={partialOpen}
+                  controls={partialId}
+                  onToggle={() => setPartialOpen((value) => !value)}
+                  testId="question-receipt-partial-toggle"
+                  className={RECEIPT_TOGGLE_CLS}
+                />
               </div>
               <Disclosure open={partialOpen} contentClassName="pt-1.5">
                 <ol
@@ -383,18 +372,12 @@ export function QuestionReceipt({
         }
         actions={
           canExpand ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="question-receipt-toggle"
-              aria-expanded={open}
-              aria-controls={detailsId}
-              className={NOTICE_ACTION_CLS}
-              onClick={() => setOpen((value) => !value)}
-            >
-              {open ? t('收起') : t('展开原题')}
-            </Button>
+            <OriginalQuestionToggle
+              open={open}
+              controls={detailsId}
+              onToggle={() => setOpen((value) => !value)}
+              className="h-6 flex-none"
+            />
           ) : undefined
         }
       />

@@ -636,8 +636,6 @@ export const EN: Record<string, string> = {
   回合已结束: 'Turn ended',
   '已回答 {n} 个问题': 'Answered {n#1 question|# questions}',
   查看原题: 'Show questions',
-  收起原题: 'Hide questions',
-  展开原题: 'Show questions',
   '{n} 个提问未作答': '{n#1 question|# questions} unanswered',
   '另有 {n} 题未作答': '{n} unanswered',
   查看未答题: 'Show unanswered',

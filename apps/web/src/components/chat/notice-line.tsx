@@ -21,30 +21,38 @@ export interface NoticeDetail {
   raw: string;
 }
 
-export function NoticeDetailToggle({
+export function DisclosureToggle({
+  label,
+  openLabel = label,
   open,
   controls,
   onToggle,
-  className = '',
+  testId,
+  className,
 }: {
+  label: string;
+  openLabel?: string;
   open: boolean;
   controls: string;
   onToggle: () => void;
+  testId: string;
   className?: string;
 }) {
-  const { t } = useI18n();
   return (
     <Button
       variant="ghost"
       size="sm"
       aria-expanded={open}
       aria-controls={controls}
-      data-testid="failure-marker-detail"
-      className={`group/toggle gap-0.5 px-1 font-normal text-content-secondary pointer-coarse:h-11 ${className}`}
+      data-testid={testId}
+      className={cn(
+        'group/toggle gap-0.5 px-1 font-normal text-content-secondary pointer-coarse:h-11',
+        className,
+      )}
       onClick={onToggle}
     >
       <span className="underline decoration-content-secondary/55 underline-offset-3 group-hover/toggle:decoration-foreground">
-        {t('详情')}
+        {open ? openLabel : label}
       </span>
       <ChevronDown
         aria-hidden="true"
@@ -54,6 +62,30 @@ export function NoticeDetailToggle({
         )}
       />
     </Button>
+  );
+}
+
+export function NoticeDetailToggle({
+  open,
+  controls,
+  onToggle,
+  className,
+}: {
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <DisclosureToggle
+      label={t('详情')}
+      open={open}
+      controls={controls}
+      onToggle={onToggle}
+      testId="failure-marker-detail"
+      {...(className !== undefined ? { className } : {})}
+    />
   );
 }
 

@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe('TaskHoverCardBody and task hover motion CSS', () => {
-  test('renders cohesive working tint badge, shimmer, compact meta labels, and no bottom action bar', () => {
+  test('renders cohesive running tint badge, shimmer, compact meta labels, and no bottom action bar', () => {
     const html = renderCard(
       <TaskHoverCardBody
         label="关闭并移除工作区边界检查与相关拦截"
@@ -71,9 +71,9 @@ describe('TaskHoverCardBody and task hover motion CSS', () => {
       />,
     );
     const statusMatch = /data-slot="task-ref-status" class="([^"]+)"/.exec(html)?.[1] ?? '';
-    expect(statusMatch).toContain('bg-tint-working');
-    expect(statusMatch).toContain('text-tint-working-ink');
-    expect(statusMatch).not.toContain('text-running');
+    expect(statusMatch).toContain('bg-tint-running');
+    expect(statusMatch).toContain('text-running');
+    expect(statusMatch).not.toContain('tint-working');
     expect(html).toContain('i2-running-arc');
     expect(html).toContain('shimmer');
     expect(html).toContain('执行中');

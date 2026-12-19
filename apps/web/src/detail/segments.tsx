@@ -12,7 +12,6 @@ import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
 import { TaskGlyph } from '../components/task-glyph.js';
-import type { StatusTone } from '../components/ui/status-chip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { citationLabel } from '../lib/truncate-middle.js';
@@ -247,16 +246,8 @@ export function linkTaskNumbers(
   return out.filter((seg) => seg.text !== '');
 }
 
-const TONE_INK: Record<StatusTone, string> = {
-  running: 'text-running',
-  confirm: 'text-tint-wait-ink',
-  idle: 'text-tint-quiet-ink',
-  done: 'text-tint-quiet-ink',
-  failed: 'text-tint-fail-ink',
-};
-
 export function taskStatusInk(phase: Phase): string {
-  return TONE_INK[taskStatus(phase).tone];
+  return taskStatus(phase).ink;
 }
 
 export { TaskGlyph };
@@ -362,8 +353,6 @@ export function TaskWord({
     <TaskHoverCard
       side="top"
       align="start"
-      sideOffset={6}
-      collisionPadding={12}
       nativeButton={false}
       role="link"
       testId="task-mention-tip"

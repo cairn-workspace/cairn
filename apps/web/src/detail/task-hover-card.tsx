@@ -24,7 +24,7 @@ import { ModelIdentity } from '../components/model-identity.js';
 import { TaskGlyph } from '../components/task-glyph.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { ShimmerText } from '../components/ui/shimmer-text.js';
-import type { StatusTone } from '../components/ui/status-chip.js';
+import { type StatusTone, statusTonePill } from '../components/ui/status-chip.js';
 import type { Phase } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { taskStatus } from '../phase.js';
@@ -201,14 +201,6 @@ interface HoverMetaRow {
   content: ReactNode;
 }
 
-const STATUS_BADGE_TONE: Record<StatusTone, string> = {
-  running: 'bg-tint-working text-tint-working-ink',
-  confirm: 'bg-tint-wait text-tint-wait-ink',
-  failed: 'bg-tint-fail text-tint-fail-ink',
-  idle: 'bg-tint-quiet text-tint-quiet-ink',
-  done: 'bg-tint-quiet text-tint-quiet-ink',
-};
-
 function staggerStyle(index: number): CSSProperties {
   return { '--stagger': index } as CSSProperties;
 }
@@ -275,7 +267,7 @@ export function TaskHoverCardBody({
     statusGlyph !== undefined ? (
       statusGlyph
     ) : phase !== undefined ? (
-      <TaskGlyph phase={phase} className="size-3.5 shrink-0" />
+      <TaskGlyph phase={phase} onTint className="size-3.5 shrink-0" />
     ) : null;
   const running =
     statusTone !== undefined
@@ -378,7 +370,7 @@ export function TaskHoverCardBody({
             data-slot="task-ref-status"
             className={cn(
               'inline-flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-caption font-medium',
-              STATUS_BADGE_TONE[resolvedTone],
+              statusTonePill(resolvedTone),
             )}
           >
             {resolvedGlyph}
@@ -439,14 +431,27 @@ export function TaskHoverCardBody({
   );
 }
 
+const HOVER_CARD_GAP = 6;
+
+type HoverCardSide = 'top' | 'bottom' | 'left' | 'right' | 'inline-start' | 'inline-end';
+
+export function hoverCardOffset(trigger: HTMLElement | null, side: HoverCardSide): number {
+  if (trigger === null || side === 'top' || side === 'bottom') return HOVER_CARD_GAP;
+  const sheet = trigger.closest('.sheet');
+  if (sheet === null) return HOVER_CARD_GAP;
+  const own = trigger.getBoundingClientRect();
+  const edge = sheet.getBoundingClientRect();
+  const inset =
+    side === 'left' || side === 'inline-start' ? own.left - edge.left : edge.right - own.right;
+  return Math.max(0, inset) + HOVER_CARD_GAP;
+}
+
 export function TaskHoverCard({
   card,
   trigger,
   children,
   side = 'top',
   align = 'start',
-  sideOffset = 6,
-  collisionPadding = 12,
   nativeButton = true,
   role,
   testId,
@@ -457,8 +462,6 @@ export function TaskHoverCard({
   children: ReactNode;
   side?: 'top' | 'bottom' | 'left' | 'right';
   align?: 'start' | 'center' | 'end';
-  sideOffset?: number;
-  collisionPadding?: number;
   nativeButton?: boolean;
   role?: string;
   testId?: string;
@@ -488,8 +491,8 @@ export function TaskHoverCard({
       <PopoverContent
         side={side}
         align={align}
-        sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
+        sideOffset={({ side: placed }) => hoverCardOffset(triggerRef.current, placed)}
+        collisionPadding={12}
         positionerClassName="pointer-events-none"
         data-testid={testId}
         data-task-hover-card=""

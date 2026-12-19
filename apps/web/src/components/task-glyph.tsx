@@ -3,34 +3,32 @@ import { useRef } from 'react';
 import type { Phase } from '../fixtures/records.js';
 import { type EndPhase, isEndPhase, taskStatus } from '../phase.js';
 import { type GlyphKind, StatusGlyph } from './status-glyph.js';
+import { statusToneInk } from './ui/status-chip.js';
 
-const QUIET_GLYPH = 'text-content-secondary';
-const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
-const RUN_GLYPH = { glyph: 'working', ink: 'text-tint-working-ink' } as const;
-
-const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, { glyph: GlyphKind; ink: string }> = {
-  todo: { glyph: 'todo', ink: QUIET_GLYPH },
-  queued: { glyph: 'todo', ink: QUIET_GLYPH },
-  planning: RUN_GLYPH,
-  building: RUN_GLYPH,
-  confirm: WAIT_GLYPH,
-  needs_input: WAIT_GLYPH,
-  waiting_merge: WAIT_GLYPH,
+const IN_FLIGHT_GLYPH: Record<Exclude<Phase, EndPhase>, GlyphKind> = {
+  todo: 'todo',
+  queued: 'todo',
+  planning: 'working',
+  building: 'working',
+  confirm: 'attention',
+  needs_input: 'attention',
+  waiting_merge: 'attention',
 };
-
-export const taskGlyphOf = (phase: Phase) =>
-  isEndPhase(phase) ? taskStatus(phase) : IN_FLIGHT_GLYPH[phase];
 
 export function TaskGlyph({
   phase,
   label,
+  onTint = false,
   className,
 }: {
   phase: Phase;
   label?: string;
+  onTint?: boolean;
   className?: string;
 }) {
-  const { glyph, ink } = taskGlyphOf(phase);
+  const status = taskStatus(phase);
+  const glyph = isEndPhase(phase) ? status.glyph : IN_FLIGHT_GLYPH[phase];
+  const ink = statusToneInk(status.tone, onTint);
   const sealed = useJustSealed(phase);
   return (
     <StatusGlyph

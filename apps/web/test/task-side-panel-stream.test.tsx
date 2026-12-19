@@ -31,7 +31,8 @@ const captured: {
   chipTone?: string;
 } = {};
 
-vi.mock('../src/components/ui/status-chip.js', () => ({
+vi.mock('../src/components/ui/status-chip.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/ui/status-chip.js')>()),
   StatusChip: ({ children, tone }: { children: ReactNode; tone: string }) => {
     captured.chipLabel = children;
     captured.chipTone = tone;

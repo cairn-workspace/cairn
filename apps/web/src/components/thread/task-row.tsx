@@ -11,6 +11,7 @@ import { IconTooltip } from '../icon-tooltip.js';
 import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
+import { type StatusTone, statusToneInk } from '../ui/status-chip.js';
 
 export type TaskRowGlyph = GlyphKind | 'question';
 
@@ -60,8 +61,6 @@ const LEAD_AT = 'top-1.5 pointer-coarse:top-3';
 
 export type TaskMark = 'waiting' | 'running' | 'failed' | 'done' | 'idle';
 
-// One square per row, its state told by edge and fill (round 2 item 4): needs you = ochre edge, running = neutral
-// fill, failed = danger tint, done = filled ink-3, not started = outline.
 export function taskMarkOf(glyph: TaskRowGlyph, waiting: boolean): TaskMark {
   if (waiting || glyph === 'question') return 'waiting';
   if (glyph === 'failed') return 'failed';
@@ -70,17 +69,16 @@ export function taskMarkOf(glyph: TaskRowGlyph, waiting: boolean): TaskMark {
   return 'running';
 }
 
+const MARK_GLYPH: Record<TaskMark, { kind: GlyphKind; tone: StatusTone }> = {
+  running: { kind: 'working', tone: 'running' },
+  waiting: { kind: 'attention', tone: 'confirm' },
+  failed: { kind: 'failed', tone: 'failed' },
+  done: { kind: 'done', tone: 'done' },
+  idle: { kind: 'todo', tone: 'idle' },
+};
+
 function Mark({ mark }: { mark: TaskMark }) {
-  const glyph =
-    mark === 'running'
-      ? { kind: 'working' as const, ink: 'text-tint-working-ink' }
-      : mark === 'waiting'
-        ? { kind: 'attention' as const, ink: 'text-(--waiting-ink)' }
-        : mark === 'failed'
-          ? { kind: 'failed' as const, ink: 'text-destructive' }
-          : mark === 'done'
-            ? { kind: 'done' as const, ink: 'text-running-text' }
-            : { kind: 'todo' as const, ink: 'text-content-secondary' };
+  const glyph = MARK_GLYPH[mark];
   return (
     <span
       aria-hidden="true"
@@ -88,7 +86,7 @@ function Mark({ mark }: { mark: TaskMark }) {
       data-status-icon={mark}
       className="inline-flex size-4 items-center justify-center"
     >
-      <StatusGlyph kind={glyph.kind} className={cn('size-4', glyph.ink)} />
+      <StatusGlyph kind={glyph.kind} className={cn('size-4', statusToneInk(glyph.tone))} />
     </span>
   );
 }
@@ -140,8 +138,6 @@ export function TaskRow({
       card={resolvedHoverCard}
       side="left"
       align="start"
-      sideOffset={8}
-      collisionPadding={12}
       testId="task-row-hover-card"
       trigger={
         <Button

@@ -51,7 +51,7 @@ const THREE_QUESTIONS: ChiefQuestionItem['questions'] = [
 ];
 
 describe('AskUser Scheme A layout regressions', () => {
-  test('a multi-question 任务已结束 receipt prints 任务已结束 strictly once and collapses long prompts behind 展开原题', () => {
+  test('a multi-question 任务已结束 receipt prints 任务已结束 strictly once and collapses long prompts behind 查看原题', () => {
     const html = renderPage(
       createElement(QuestionReceipt, {
         item: {
@@ -69,7 +69,8 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(plain.match(/任务已结束/g)).toHaveLength(1);
     expect(plain).toContain('3 个提问未作答');
     expect(html).toContain('data-testid="question-receipt-toggle"');
-    expect(plain).toContain('展开原题');
+    expect(plain).toContain('查看原题');
+    expect(plain).not.toContain('展开原题');
     expect(plain).not.toContain('macOS 钥匙串自动解锁功能真实生效');
   });
 
@@ -167,7 +168,8 @@ describe('AskUser Scheme A layout regressions', () => {
     const plain = stripHtmlTags(html);
     expect(plain.match(/因新消息关闭/g)).toHaveLength(1);
     expect(plain).toContain('3 个提问未作答');
-    expect(plain).toContain('展开原题');
+    expect(plain).toContain('查看原题');
+    expect(plain).not.toContain('展开原题');
     expect(plain).not.toContain('已在对话里回复');
     expect(plain).not.toContain('已在对话中回复');
     expect(html).toContain('data-cancel-kind="superseded_by_message"');
@@ -230,5 +232,52 @@ describe('AskUser Scheme A layout regressions', () => {
     expect(html.match(/data-testid="question-receipt-attachments"/g)).toHaveLength(2);
     expect(html).toContain('a.png');
     expect(html).toContain('mobile.png');
+  });
+
+  test('the original-question toggle reads and looks the same in the ended notice and in answered bubbles', () => {
+    const items: ChiefQuestionItem[] = [
+      {
+        kind: 'question',
+        id: 'ask-ended',
+        requestId: 'ask-ended',
+        status: 'cancelled',
+        cancelReason: '任务已结束',
+        questions: THREE_QUESTIONS,
+        answers: null,
+      },
+      {
+        kind: 'question',
+        id: 'ask-answered',
+        requestId: 'ask-answered',
+        status: 'answered',
+        questions: THREE_QUESTIONS,
+        answers: THREE_QUESTIONS.map((q) => ({ header: q.header, choices: [q.options[0]?.label ?? ''] })),
+      },
+      {
+        kind: 'question',
+        id: 'ask-single',
+        requestId: 'ask-single',
+        status: 'answered',
+        questions: [THREE_QUESTIONS[2]!],
+        answers: [{ header: '别名处理', choices: ['彻底取消别名与重命名，只展示纯网址'] }],
+      },
+    ];
+    const toggles = items.map((item) => {
+      const html = renderPage(createElement(QuestionReceipt, { item }));
+      const button = /<button[^>]*data-testid="question-receipt-toggle"[^>]*>([\s\S]*?)<\/button>/.exec(html);
+      expect(button, item.requestId).not.toBeNull();
+      const inner = button?.[1] ?? '';
+      return {
+        label: stripHtmlTags(inner).trim(),
+        labelClass: /<span class="([^"]*)"/.exec(inner)?.[1] ?? '',
+        chevron: inner.includes('lucide-chevron-down'),
+      };
+    });
+    for (const toggle of toggles) {
+      expect(toggle.label).toBe('查看原题');
+      expect(toggle.labelClass).toContain('underline');
+      expect(toggle.chevron).toBe(true);
+    }
+    expect(new Set(toggles.map((toggle) => toggle.labelClass)).size).toBe(1);
   });
 });
