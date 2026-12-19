@@ -379,6 +379,72 @@ describe('bootstrap supervisor running from a slot', () => {
   });
 });
 
+describe('a draining child is never orphaned by its supervisor', () => {
+  test('a stop signal returns only after the child that is still draining has exited', async () => {
+    const { boot, home, writeSlot, seed } = await setup();
+    writeSlot(
+      '0.1.901',
+      `
+      import { writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      process.on('SIGTERM', () => {
+        setTimeout(() => {
+          writeFileSync(join(process.env.CAIRN_HOME, 'drained'), String(Date.now()));
+          process.exit(0);
+        }, 1500);
+      });
+      writeFileSync(join(process.env.CAIRN_HOME, 'child-up'), '1');
+      setInterval(() => {}, 1000);
+    `,
+      null,
+    );
+    seed({ activeVersion: '0.1.901' });
+
+    const running = boot.runSelfUpdateBootstrap({
+      cairnHome: home,
+      baseEntryPath: join(home, 'base-cli.mjs'),
+      baseReleaseVersion: '0.1.900',
+      argv: ['start', '--foreground'],
+      env: { ...process.env, CAIRN_HOME: home },
+    });
+    while (!existsSync(join(home, 'child-up'))) await new Promise((r) => setTimeout(r, 50));
+    process.emit('SIGTERM');
+    await running;
+
+    expect(existsSync(join(home, 'drained'))).toBe(true);
+  });
+
+  test('a hand-off is only requested once the child has exited', async () => {
+    const { shim, boot, home, writeSlot, seed } = await setup();
+    const swapAfterDrain = `
+      import { readFileSync, writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      setTimeout(() => {
+        const file = join(process.env.CAIRN_HOME, 'self-update', 'state.json');
+        const state = JSON.parse(readFileSync(file, 'utf8'));
+        writeFileSync(file, JSON.stringify({ ...state, pending: '0.1.902' }));
+        writeFileSync(join(process.env.CAIRN_HOME, 'child-exited'), '1');
+        process.exit(75);
+      }, 800);
+    `;
+    writeSlot('0.1.901', swapAfterDrain);
+    writeSlot('0.1.902', 'process.exit(0);\n');
+    seed({ activeVersion: '0.1.901' });
+
+    const code = await boot.runSelfUpdateBootstrap({
+      cairnHome: home,
+      baseEntryPath: join(home, 'base-cli.mjs'),
+      baseReleaseVersion: '0.1.900',
+      argv: ['start', '--foreground'],
+      env: { ...process.env, CAIRN_HOME: home },
+      supervisor: { id: '0.1.901', confirm: () => {} },
+    });
+
+    expect(code).toBe(shim.BOOTSTRAP_HANDOFF_EXIT_CODE);
+    expect(existsSync(join(home, 'child-exited'))).toBe(true);
+  });
+});
+
 describe('the real cli answers the protocol probe', () => {
   test('--bootstrap-protocol prints the protocol this build speaks and nothing else', async () => {
     const { BOOTSTRAP_PROTOCOL } = await import('../src/self-update-shim.js');
