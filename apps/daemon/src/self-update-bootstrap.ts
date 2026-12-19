@@ -8,6 +8,7 @@ import {
   clearSettledFailures,
   pruneOldVersionSlots,
   RUNNER_PREBOOT_DEADLINE_MS,
+  RUNNER_PROBATION_SUSTAINED_MS,
   readHealthyRecord,
   readSelfUpdateState,
   recordVersionFailure,
@@ -17,6 +18,12 @@ import {
   syncBaseBinaryOverride,
   updateSelfUpdateState,
 } from './self-update.js';
+import {
+  BOOTSTRAP_ENV,
+  BOOTSTRAP_HANDOFF_EXIT_CODE,
+  bootstrapSlotsToKeep,
+  chooseBootstrap,
+} from './self-update-shim.js';
 
 const WATCH_INTERVAL_MS = 250;
 const WATCH_STALL_MS = 2_000;
@@ -25,6 +32,12 @@ const SPAWN_RETRY_MAX_MS = 30_000;
 
 function nodeSpawnArgv(entryPath: string, argv: readonly string[]): string[] {
   return entryPath.endsWith('.ts') ? ['--import', 'tsx', entryPath, ...argv] : [entryPath, ...argv];
+}
+
+function withoutBootstrapEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const next = { ...env };
+  for (const key of Object.values(BOOTSTRAP_ENV)) delete next[key];
+  return next;
 }
 
 interface ChildResult {
@@ -44,7 +57,9 @@ export async function runSelfUpdateBootstrap(opts: {
   now?: () => number;
   monotonicNow?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  supervisor?: { id: string; confirm: () => void };
 }): Promise<number> {
+  const confirmSupervisor = opts.supervisor?.confirm ?? (() => {});
   const env = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
   const monotonicNow = opts.monotonicNow ?? (() => performance.now());
@@ -124,7 +139,7 @@ export async function runSelfUpdateBootstrap(opts: {
       }
 
       const childEnv: NodeJS.ProcessEnv = {
-        ...env,
+        ...withoutBootstrapEnv(env),
         CAIRN_HOME: opts.cairnHome,
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
@@ -173,7 +188,8 @@ export async function runSelfUpdateBootstrap(opts: {
             );
           });
           if (!promoted) return;
-          const keep = new Set<string>([launchedVersion]);
+          confirmSupervisor();
+          const keep = new Set<string>([launchedVersion, ...bootstrapSlotsToKeep(opts.cairnHome)]);
           if (updated.previousVersion !== null) keep.add(updated.previousVersion);
           pruneOldVersionSlots(opts.cairnHome, {
             keepVersions: keep,
@@ -190,6 +206,7 @@ export async function runSelfUpdateBootstrap(opts: {
           const gap = tickAt - lastTickAt;
           lastTickAt = tickAt;
           if (gap <= WATCH_STALL_MS) observedMs += gap;
+          if (observedMs >= RUNNER_PROBATION_SUSTAINED_MS) confirmSupervisor();
           if (!isProbation) return;
           const healthy = readHealthyRecord(opts.cairnHome);
           const booted = healthy !== null && healthy.attemptId === attemptId;
@@ -208,13 +225,22 @@ export async function runSelfUpdateBootstrap(opts: {
       activeChild = null;
 
       if (stopping) return 0;
+      confirmSupervisor();
       if (result.spawnError) {
         spawnFailures += 1;
         await pause(Math.min(SPAWN_RETRY_BASE_MS * 2 ** (spawnFailures - 1), SPAWN_RETRY_MAX_MS));
         continue;
       }
       spawnFailures = 0;
-      if (result.code === SELF_UPDATE_EXIT_CODE) continue;
+      if (result.code === SELF_UPDATE_EXIT_CODE) {
+        if (
+          opts.supervisor !== undefined &&
+          chooseBootstrap(opts.cairnHome).id !== opts.supervisor.id
+        ) {
+          return BOOTSTRAP_HANDOFF_EXIT_CODE;
+        }
+        continue;
+      }
 
       if (isProbation) {
         const reason = result.timedOutPreBoot
@@ -239,6 +265,7 @@ export async function runSelfUpdateBootstrap(opts: {
     }
     return 0;
   } finally {
+    (activeChild as ReturnType<typeof spawn> | null)?.kill('SIGTERM');
     process.off('SIGTERM', onTerm);
     process.off('SIGINT', onInt);
   }

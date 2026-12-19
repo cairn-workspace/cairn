@@ -104,6 +104,14 @@ import {
   readSelfUpdateState,
 } from './self-update.js';
 import { runSelfUpdateBootstrap } from './self-update-bootstrap.js';
+import {
+  BOOTSTRAP_ENV,
+  BOOTSTRAP_INTERNAL_ERROR_EXIT_CODE,
+  BOOTSTRAP_PROTOCOL,
+  BOOTSTRAP_SUPERVISOR_ROLE,
+  runBootstrapShim,
+  writeBootstrapConfirmation,
+} from './self-update-shim.js';
 import { ensureDaemonShellEnv } from './shell-env.js';
 import {
   forgetMachine,
@@ -1421,8 +1429,47 @@ function shouldLaunchSelfUpdateBootstrap(argv: readonly string[]): boolean {
 
 export { assertNoTokenInArgv };
 
+async function runBootstrapSupervisor(argv: readonly string[]): Promise<number> {
+  const attemptId = process.env[BOOTSTRAP_ENV.attempt] ?? '';
+  const baseEntryPath = process.env[BOOTSTRAP_ENV.baseEntry] ?? '';
+  const baseVersion = process.env[BOOTSTRAP_ENV.baseVersion] ?? '';
+  const config = loadDaemonConfig({});
+  let confirmed = false;
+  try {
+    return await runSelfUpdateBootstrap({
+      cairnHome: config.home,
+      baseEntryPath,
+      baseReleaseVersion: baseVersion === '' ? null : baseVersion,
+      argv,
+      env: process.env,
+      supervisor: {
+        id: process.env[BOOTSTRAP_ENV.id] ?? 'base',
+        confirm: () => {
+          if (confirmed || attemptId === '') return;
+          confirmed = true;
+          writeBootstrapConfirmation(config.home, attemptId);
+        },
+      },
+    });
+  } catch (error) {
+    process.stderr.write(`bootstrap supervisor failed: ${String(error)}\n`);
+    return BOOTSTRAP_INTERNAL_ERROR_EXIT_CODE;
+  }
+}
+
 export async function main(argv: string[] = process.argv): Promise<void> {
+  if (argv[2] === '--bootstrap-protocol') {
+    process.stdout.write(`${BOOTSTRAP_PROTOCOL}\n`);
+    return;
+  }
   assertNoTokenInArgv(argv.slice(2));
+  if (
+    process.env[BOOTSTRAP_ENV.role] === BOOTSTRAP_SUPERVISOR_ROLE &&
+    process.env.CAIRN_SELF_UPDATE_CHILD !== '1'
+  ) {
+    process.exitCode = await runBootstrapSupervisor(argv.slice(2));
+    return;
+  }
   if (shouldLaunchSelfUpdateBootstrap(argv) && process.argv[1]) {
     await ensureDaemonShellEnv();
     ensureStandardCliPathsInEnv();
@@ -1434,12 +1481,24 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     });
     const state = readSelfUpdateState(config.home);
     if (install.supported || state.activeVersion !== null || state.pending !== null) {
-      process.exitCode = await runSelfUpdateBootstrap({
+      const baseReleaseVersion = readRunnerReleaseVersion();
+      const baseEntryPath = process.argv[1];
+      const userArgv = argv.slice(2);
+      process.exitCode = await runBootstrapShim({
         cairnHome: config.home,
-        baseEntryPath: process.argv[1],
-        baseReleaseVersion: readRunnerReleaseVersion(),
-        argv: argv.slice(2),
+        baseEntryPath,
+        baseReleaseVersion,
+        argv: userArgv,
         env: process.env,
+        runBuiltin: () =>
+          runSelfUpdateBootstrap({
+            cairnHome: config.home,
+            baseEntryPath,
+            baseReleaseVersion,
+            argv: userArgv,
+            env: process.env,
+            supervisor: { id: 'base', confirm: () => {} },
+          }),
       });
       return;
     }
