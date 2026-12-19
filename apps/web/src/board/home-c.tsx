@@ -72,13 +72,24 @@ import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { ArchivedProjectBar, type ArchivedProjectState } from './archived-project-bar.js';
 
+const loadArtifactPanel = () => import('./artifact/artifact-panel.js');
 const ArtifactBody = retryableLazy(
-  () => import('./artifact/artifact-panel.js').then((m) => ({ default: m.ArtifactBody })),
-  { warmup: false },
+  () => loadArtifactPanel().then((m) => ({ default: m.ArtifactBody })),
+  {
+    warmup: false,
+    pick: (m) =>
+      m.ArtifactBody as typeof import('./artifact/artifact-panel.js').ArtifactBody | undefined,
+  },
 );
 const ArtifactFocusSwitch = retryableLazy(
-  () => import('./artifact/artifact-panel.js').then((m) => ({ default: m.ArtifactFocusSwitch })),
-  { warmup: false },
+  () => loadArtifactPanel().then((m) => ({ default: m.ArtifactFocusSwitch })),
+  {
+    warmup: false,
+    pick: (m) =>
+      m.ArtifactFocusSwitch as
+        | typeof import('./artifact/artifact-panel.js').ArtifactFocusSwitch
+        | undefined,
+  },
 );
 
 import {
@@ -769,6 +780,7 @@ export const HomeC = memo(function HomeC({
     if (activePane === 'browser' || activePane === 'machines') {
       sidePanelStore.closePane(convKey, 'browser', { lifecycle: lifecycleCtx });
     }
+    sidePanelStore.setMaximized(convKey, false);
     sidePanelStore.collapse();
     navigateToPanelState({ pane: null, file: null, taskId: null }, { replace: true, keepThread });
   }, [activePane, convKey, lifecycleCtx, searchParams, navigateToPanelState]);

@@ -1,7 +1,12 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
+import {
+  ARTIFACT_NAME_PARAM,
+  ARTIFACT_PARAM,
+  type FileTarget,
+  type OpenFileOptions,
+} from '../file-pane.js';
 import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
 import { PANE_PARAM } from '../work-panel.js';
 import { rememberFileLayerOpener } from './file-layer-opener.js';
@@ -55,7 +60,12 @@ export interface ArtifactPanelState {
   fromThread: string | null;
   opened: number;
   tabs: readonly FileTarget[];
-  open: (target: FileTarget, replaces?: string | null, fromThreadId?: string | null) => void;
+  open: (
+    target: FileTarget,
+    replaces?: string | null,
+    fromThreadId?: string | null,
+    options?: OpenFileOptions,
+  ) => void;
   select: (target: FileTarget) => void;
   closeTab: (key: string) => void;
   closePanel: () => void;
@@ -101,9 +111,14 @@ export function useArtifactPanel(projectId?: string | null): ArtifactPanelState 
     [navigate, location.pathname, location.search],
   );
   const open = useCallback(
-    (next: FileTarget, replaces: string | null = null, fromThreadId: string | null = null) => {
+    (
+      next: FileTarget,
+      replaces: string | null = null,
+      fromThreadId: string | null = null,
+      options?: OpenFileOptions,
+    ) => {
       if (target === null) rememberFileLayerOpener();
-      sidePanelStore.openFile(convKey, next, replaces);
+      sidePanelStore.openFile(convKey, next, replaces, options);
       openCount += 1;
       go(next, target !== null, { artifactOpened: openCount }, fromThreadId);
     },

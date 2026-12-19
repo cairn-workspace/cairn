@@ -45,14 +45,14 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
     [],
   );
   const openFile = useCallback<OpenFile>(
-    (target, fromThreadId = null, gallery) => {
+    (target, fromThreadId = null, gallery, options) => {
       if (mediaKindOf(target) !== null) {
         setMediaMounted(true);
         setMedia(normalizeMediaGallery(gallery, target));
         return;
       }
       if (!live || !isStoredAttachmentKey(target.key)) {
-        open(target, null, fromThreadId);
+        open(target, null, fromThreadId, options);
         return;
       }
       void qc.fetchQuery(artifactOfQuery(attachmentIdFromKey(target.key))).then(
@@ -65,9 +65,9 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
                 artifact,
               ),
           );
-          open(target, twin?.key ?? null, fromThreadId);
+          open(target, twin?.key ?? null, fromThreadId, options);
         },
-        () => open(target, null, fromThreadId),
+        () => open(target, null, fromThreadId, options),
       );
     },
     [live, qc, open, tabs],

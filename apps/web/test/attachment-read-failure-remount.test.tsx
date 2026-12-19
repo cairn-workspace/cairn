@@ -44,3 +44,49 @@ it('a missing attachment stays failed when its chat row remounts instead of load
   flushSync(() => root.unmount());
   client.clear();
 });
+
+it('reuses cached attachment text across bare and extension keys without refetching', async () => {
+  const { host } = installDom();
+  vi.spyOn(liveData, 'useLiveData').mockReturnValue({
+    live: true,
+    teamId: 'team-1',
+    userName: '我',
+    user: { displayName: '我', avatarUrl: null },
+    instanceQuery: undefined,
+  });
+  const fetchMock = vi.fn(async () => new Response('<h1>Report</h1>', { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } } });
+  let secondText: string | undefined;
+  let secondError = false;
+  function First() {
+    useAttachmentFiles('att-shared-1', { name: 'report.html' });
+    return null;
+  }
+  function Second() {
+    const files = useAttachmentFiles('att-shared-1.html', { name: 'report.html' });
+    secondText = files.text.data;
+    secondError = files.text.isError;
+    return null;
+  }
+  const root = createRoot(host as unknown as HTMLElement);
+  flushSync(() =>
+    root.render(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(First)))),
+  );
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  fetchMock.mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  flushSync(() =>
+    root.render(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(Second)))),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(secondError).toBe(false);
+  expect(secondText).toBe('<h1>Report</h1>');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  flushSync(() => root.unmount());
+  client.clear();
+});

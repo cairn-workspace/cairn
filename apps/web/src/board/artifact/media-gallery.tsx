@@ -298,14 +298,14 @@ export function MediaGalleryScope({
     [],
   );
 
-  const openFile = useCallback<OpenFile>((target, fromThreadId, gallery) => {
+  const openFile = useCallback<OpenFile>((target, fromThreadId, gallery, options) => {
     const open = parentOpenFileRef.current;
     if (open === undefined) return;
     if (gallery !== undefined || mediaKindOf(target) === null) {
-      open(target, fromThreadId, gallery);
+      open(target, fromThreadId, gallery, options);
       return;
     }
-    open(target, fromThreadId, resolveMediaGallery(getItemsRef.current(), target));
+    open(target, fromThreadId, resolveMediaGallery(getItemsRef.current(), target), options);
   }, []);
 
   const hasParent = parentOpenFile !== undefined;
@@ -334,12 +334,12 @@ export function MediaItemScope({ scopeId, children }: { scopeId: string; childre
   parentOpenFileRef.current = parentOpenFile;
 
   const openFile = useCallback<OpenFile>(
-    (target, fromThreadId, gallery) => {
+    (target, fromThreadId, gallery, options) => {
       if (resolver !== null && gallery === undefined && mediaKindOf(target) !== null) {
         resolver.openWithScope(target, scopeId, fromThreadId);
         return;
       }
-      parentOpenFileRef.current?.(target, fromThreadId, gallery);
+      parentOpenFileRef.current?.(target, fromThreadId, gallery, options);
     },
     [resolver, scopeId],
   );

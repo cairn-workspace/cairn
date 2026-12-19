@@ -15,7 +15,7 @@ import {
   withPreviewCsp,
 } from '../board/design/srcdoc.js';
 import { useAttachmentFiles } from '../board/file-data.js';
-import { attachmentUrl, mediaKindOf, OpenFileContext } from '../board/file-pane.js';
+import { attachmentUrl, mediaKindOf, type OpenFile, OpenFileContext } from '../board/file-pane.js';
 import { FileGlyph } from '../components/file-glyph.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -207,7 +207,7 @@ function HtmlInlinePreview({
   name: string;
   attachmentKey: string;
   active: boolean;
-  openFile: ((target: { name: string; key: string }) => void) | undefined;
+  openFile: OpenFile | undefined;
 }) {
   const { t } = useI18n();
   const { live } = useLiveData();
@@ -215,7 +215,10 @@ function HtmlInlinePreview({
   const displayFileName = artifact?.fileName ?? name;
   const targetName = ensureHtmlFileName(displayFileName, attachmentKey);
   const open =
-    openFile === undefined ? undefined : () => openFile({ name: targetName, key: attachmentKey });
+    openFile === undefined
+      ? undefined
+      : () =>
+          openFile({ name: targetName, key: attachmentKey }, null, undefined, { maximize: true });
   const files = useAttachmentFiles(attachmentKey, { name: displayFileName });
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const fetchedHtml = files.text.data;
@@ -261,7 +264,7 @@ function HtmlInlinePreview({
             </span>
           )}
           <IconTooltip
-            label={t('在面板打开')}
+            label={t('全屏')}
             side="bottom"
             trigger={
               <Button

@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { useConnectionOutage } from '../api/connection-state.js';
+import { onConnectionRestored, useConnectionOutage } from '../api/connection-state.js';
 import { useLiveData } from '../api/provider.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
@@ -83,6 +83,13 @@ export function QueryBoundary({
   const effective = withInstanceFailure(query, instanceQuery);
   const phase = queryPhase(effective, isEmpty, errorWins);
   const showSkeleton = useDelayedLoading(phase === 'loading');
+  const effectiveRef = useRef(effective);
+  effectiveRef.current = effective;
+  useEffect(() => {
+    return onConnectionRestored(() => {
+      if (effectiveRef.current?.isError) void effectiveRef.current.refetch();
+    });
+  }, []);
   const wasDisconnectedRef = useRef(false);
   useEffect(() => {
     if (!connected) {
