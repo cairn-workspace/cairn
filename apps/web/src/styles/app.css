@@ -1918,6 +1918,10 @@ html.light .shimmer-sweep {
     background: var(--desktop-window-glass);
   }
 
+  html[data-shell="mac-desktop"][data-window-glass="true"] .board-sidebar {
+    --scroll-fade-bg: var(--desktop-window-glass);
+  }
+
   html[data-shell="mac-desktop"][data-window-glass="true"] .sheet {
     background-color: var(--sheet-glass-bg);
     -webkit-backdrop-filter: blur(20px) saturate(140%);
@@ -2260,9 +2264,10 @@ html[data-computer-enlarged="true"] [data-slot="side-panel-resize-zone"] {
   inset: 0;
   z-index: 0;
   border-radius: inherit;
-  padding: 5px;
-  -webkit-backdrop-filter: blur(5px) saturate(225%) brightness(1.22) contrast(1.1);
-  backdrop-filter: blur(5px) saturate(225%) brightness(1.22) contrast(1.1);
+  padding: 4px;
+  background: transparent;
+  -webkit-backdrop-filter: blur(2.5px) saturate(250%) brightness(1.34) contrast(1.15);
+  backdrop-filter: blur(2.5px) saturate(250%) brightness(1.34) contrast(1.15);
   -webkit-mask:
     linear-gradient(var(--mask-keep) 0 0) content-box,
     linear-gradient(var(--mask-keep) 0 0);
@@ -2274,24 +2279,24 @@ html[data-computer-enlarged="true"] [data-slot="side-panel-resize-zone"] {
 }
 
 html.light [data-slot="composer-glass-rim"] {
-  -webkit-backdrop-filter: blur(4px) saturate(310%) contrast(1.2) brightness(1.04);
-  backdrop-filter: blur(4px) saturate(310%) contrast(1.2) brightness(1.04);
+  -webkit-backdrop-filter: blur(2.5px) saturate(280%) brightness(1.05) contrast(1.2);
+  backdrop-filter: blur(2.5px) saturate(280%) brightness(1.05) contrast(1.2);
 }
 
 [data-slot="composer-glass-core"] {
   pointer-events: none;
   position: absolute;
-  inset: 2px;
+  inset: 3.5px;
   z-index: 0;
   border-radius: inherit;
-  background: var(--composer-glass-core);
-  -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
-  backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+  background: transparent;
+  -webkit-backdrop-filter: blur(11px) saturate(185%) brightness(1.14);
+  backdrop-filter: blur(11px) saturate(185%) brightness(1.14);
 }
 
 html.light [data-slot="composer-glass-core"] {
-  -webkit-backdrop-filter: blur(24px) saturate(245%) contrast(1.07) brightness(0.975);
-  backdrop-filter: blur(24px) saturate(245%) contrast(1.07) brightness(0.975);
+  -webkit-backdrop-filter: blur(11px) saturate(195%) brightness(1.02) contrast(1.04);
+  backdrop-filter: blur(11px) saturate(195%) brightness(1.02) contrast(1.04);
 }
 
 [data-slot="composer-glass-specular"] {
@@ -2301,6 +2306,7 @@ html.light [data-slot="composer-glass-core"] {
   z-index: 0;
   overflow: hidden;
   border-radius: inherit;
+  background: var(--composer-glass-core);
   box-shadow: var(--composer-glass-specular-inset);
 }
 
@@ -2327,6 +2333,13 @@ html.light [data-slot="composer-glass-core"] {
   inset: 0;
   border-radius: inherit;
   background: var(--composer-glass-sheen);
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  [data-slot="composer-glass"]:hover [data-slot="composer-glass-specular"]::after {
+    opacity: 1;
+  }
 }
 
 [data-slot="composer-status-pill"] {
@@ -2375,6 +2388,10 @@ html.light [data-slot="composer-glass-core"] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  [data-slot="composer-glass-specular"]::after {
+    transition: opacity var(--dur-fast) var(--ease-standard);
+  }
+
   [data-slot="composer-status-pill"] {
     transition: background-color var(--dur-fast) var(--ease-standard);
   }

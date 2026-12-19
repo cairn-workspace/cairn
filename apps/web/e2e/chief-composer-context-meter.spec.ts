@@ -430,4 +430,137 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.move(10, 10);
     await expect.poll(() => indicator.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
   });
+
+  test(`Scheme A Liquid Glass renders real translucent frosted backdrop, refracting rim, and symmetric resting specular without a stuck sheen blob (${theme})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
+    await page.goto('/app?scenario=chief-scroll-long');
+    const composer = page.getByTestId('home-c').locator('[data-slot="composer-glass"]');
+    const specular = composer.locator('[data-slot="composer-glass-specular"]');
+    const body = page.getByTestId('chief-body');
+    await expect(composer).toBeVisible();
+    await expect(body).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await expect
+      .poll(() =>
+        specular.evaluate((el) => getComputedStyle(el, '::after').opacity),
+      )
+      .toBe('0');
+
+    const restingBuf = await composer.screenshot();
+    const symmetry = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2d context');
+      ctx.drawImage(img, 0, 0);
+      const meanLuma = (x0: number, x1: number, y0: number, y1: number) => {
+        let sum = 0;
+        let count = 0;
+        for (let y = Math.floor(img.height * y0); y < Math.floor(img.height * y1); y += 1) {
+          for (let x = Math.floor(img.width * x0); x < Math.floor(img.width * x1); x += 1) {
+            const d = ctx.getImageData(x, y, 1, 1).data;
+            sum += 0.2126 * (d[0] ?? 0) + 0.7152 * (d[1] ?? 0) + 0.0722 * (d[2] ?? 0);
+            count += 1;
+          }
+        }
+        return count === 0 ? 0 : sum / count;
+      };
+      const left = meanLuma(0.15, 0.3, 0.2, 0.35);
+      const right = meanLuma(0.5, 0.65, 0.2, 0.35);
+      return { left, right, diff: Math.abs(left - right) };
+    }, `data:image/png;base64,${restingBuf.toString('base64')}`);
+    expect(symmetry.diff).toBeLessThan(4);
+
+    await composer.hover();
+    await expect
+      .poll(() =>
+        specular.evaluate((el) => getComputedStyle(el, '::after').opacity),
+      )
+      .toBe('1');
+    await page.mouse.move(10, 10);
+    await expect
+      .poll(() =>
+        specular.evaluate((el) => getComputedStyle(el, '::after').opacity),
+      )
+      .toBe('0');
+
+    const optical = await composer.evaluate((root) => {
+      const rim = root.querySelector('[data-slot="composer-glass-rim"]') as HTMLElement;
+      const core = root.querySelector('[data-slot="composer-glass-core"]') as HTMLElement;
+      const rimStyle = getComputedStyle(rim);
+      const coreStyle = getComputedStyle(core);
+      const coreFilter = coreStyle.backdropFilter || coreStyle.getPropertyValue('-webkit-backdrop-filter');
+      const blurMatch = /blur\(([0-9.]+)px\)/.exec(coreFilter);
+      return {
+        rimPaddingTop: Number.parseFloat(rimStyle.paddingTop),
+        coreTop: Number.parseFloat(coreStyle.top),
+        coreBlur: blurMatch ? Number.parseFloat(blurMatch[1] ?? '0') : 0,
+      };
+    });
+    expect(optical.rimPaddingTop).toBeGreaterThanOrEqual(4);
+    expect(optical.coreTop).toBeGreaterThanOrEqual(3);
+    expect(optical.coreBlur).toBeGreaterThanOrEqual(8);
+    expect(optical.coreBlur).toBeLessThanOrEqual(16);
+
+    await page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="chief-body"]') as HTMLElement;
+      const stage = document.querySelector('[data-slot="chat-stage"]') as HTMLElement;
+      const probe = document.createElement('div');
+      probe.id = 'glass-optical-probe';
+      probe.style.position = 'absolute';
+      probe.style.insetInline = '0';
+      probe.style.bottom = '0';
+      probe.style.height = '120px';
+      probe.style.zIndex = '0';
+      probe.style.pointerEvents = 'none';
+      probe.style.background = 'linear-gradient(90deg, #ff2d55 0 50%, #007aff 50% 100%)';
+      const dock = document.querySelector('[data-slot="composer-dock"]') as HTMLElement;
+      if (scroller && stage && dock) {
+        stage.insertBefore(probe, dock);
+      }
+    });
+    await page.waitForTimeout(100);
+    const probeBuf = await composer.screenshot();
+    await page.evaluate(() => document.getElementById('glass-optical-probe')?.remove());
+    const translucency = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2d context');
+      ctx.drawImage(img, 0, 0);
+      const midX = Math.floor(img.width / 2);
+      const y = Math.floor(img.height * 0.5);
+      const px = (x: number) => {
+        const d = ctx.getImageData(x, y, 1, 1).data;
+        return { r: d[0] ?? 0, g: d[1] ?? 0, b: d[2] ?? 0 };
+      };
+      const redSide = px(midX - 40);
+      const seamLeft = px(midX - 1);
+      const seamRight = px(midX + 1);
+      const blueSide = px(midX + 40);
+      return {
+        redSide,
+        blueSide,
+        redDominance: redSide.r - redSide.b,
+        blueDominance: blueSide.b - blueSide.r,
+        seamDelta: Math.abs(seamLeft.r - seamRight.r) + Math.abs(seamLeft.b - seamRight.b),
+      };
+    }, `data:image/png;base64,${probeBuf.toString('base64')}`);
+
+    const minDominance = theme === 'dark' ? 65 : 55;
+    expect(translucency.redDominance).toBeGreaterThanOrEqual(minDominance);
+    expect(translucency.blueDominance).toBeGreaterThanOrEqual(minDominance);
+    expect(translucency.seamDelta).toBeLessThan(45);
+  });
 }
