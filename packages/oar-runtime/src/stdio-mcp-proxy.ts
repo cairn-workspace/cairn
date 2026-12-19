@@ -105,7 +105,10 @@ export class DetachedStdioTransport implements Transport {
         reject(err);
         this.onerror?.(err);
       });
-      child.once('spawn', () => resolve());
+      child.once('spawn', () => {
+        if (child.pid !== undefined) this.processGroupPid = child.pid;
+        resolve();
+      });
       child.once('exit', (code, signal) => {
         this.exit = { code, signal };
       });
