@@ -1,6 +1,7 @@
 import { type ArtifactOfAttachment, artifactScopeOf } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useCallback, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
 import { artifactOfQuery } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { retryableLazy } from '../../components/subtree-error-boundary.js';
@@ -33,14 +34,22 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
   const { live } = useLiveData();
   const qc = useQueryClient();
   const { open, tabs } = useArtifactPanel();
-  const [media, setMedia] = useState<MediaGallery | null>(null);
+  const { pathname, search } = useLocation();
+  const routeKey = `${pathname}${search}`;
+  const [mediaState, setMediaState] = useState<{ gallery: MediaGallery; routeKey: string } | null>(
+    null,
+  );
   const [mediaMounted, setMediaMounted] = useState(false);
-  const closeMedia = useCallback(() => setMedia(null), []);
+  const media = mediaState !== null && mediaState.routeKey === routeKey ? mediaState.gallery : null;
+  useEffect(() => {
+    if (mediaState !== null && mediaState.routeKey !== routeKey) setMediaState(null);
+  }, [mediaState, routeKey]);
+  const closeMedia = useCallback(() => setMediaState(null), []);
   const selectMedia = useCallback(
     (index: number) =>
-      setMedia((current) => {
-        if (current === null || index < 0 || index >= current.items.length) return current;
-        return { ...current, index };
+      setMediaState((current) => {
+        if (current === null || index < 0 || index >= current.gallery.items.length) return current;
+        return { ...current, gallery: { ...current.gallery, index } };
       }),
     [],
   );
@@ -48,7 +57,7 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
     (target, fromThreadId = null, gallery, options) => {
       if (mediaKindOf(target) !== null) {
         setMediaMounted(true);
-        setMedia(normalizeMediaGallery(gallery, target));
+        setMediaState({ gallery: normalizeMediaGallery(gallery, target), routeKey });
         return;
       }
       if (!live || !isStoredAttachmentKey(target.key)) {
@@ -70,7 +79,7 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
         () => open(target, null, fromThreadId, options),
       );
     },
-    [live, qc, open, tabs],
+    [live, qc, open, tabs, routeKey],
   );
   return (
     <OpenFileContext.Provider value={openFile}>
