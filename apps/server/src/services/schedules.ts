@@ -539,12 +539,16 @@ export function updateSchedule(
     : !timingChanged
       ? existing.nextRunAt
       : isTriggerKind(input.kind)
-        ? existing.kind === input.kind && !rotate && !triggerSpecChanged
+        ? existing.kind === input.kind && !rotate && !triggerSpecChanged && existing.enabled
           ? existing.nextRunAt
           : waitTimeoutMs !== undefined
             ? now + waitTimeoutMs
             : null
         : computeNextRunAt(input.kind, at, tz, now, cron);
+  const clearTriggerKey =
+    !enabled ||
+    input.kind !== existing.kind ||
+    (isTriggerKind(input.kind) && (rotate || triggerSpecChanged || !existing.enabled));
   const webhookPatch = !isWebhook
     ? {
         webhookTokenHash: null,
@@ -584,6 +588,7 @@ export function updateSchedule(
           input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
         retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
         ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
+        ...(clearTriggerKey ? { lastTriggerKey: null } : {}),
         ...webhookPatch,
       })
       .where(eq(schedule.id, id))
@@ -634,6 +639,7 @@ export function reenableSchedule(
         pausedReason: null,
         retryNotBefore: null,
         nextRunAt,
+        lastTriggerKey: null,
         consecutiveFailures: 0,
         retryCount: 0,
       })
@@ -665,7 +671,7 @@ export function setScheduleEnabled(
     }
     deps.db
       .update(schedule)
-      .set({ enabled: false, nextRunAt: null })
+      .set({ enabled: false, nextRunAt: null, lastTriggerKey: null })
       .where(eq(schedule.id, id))
       .run();
   }

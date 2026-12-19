@@ -260,12 +260,12 @@ export function createScheduler(
     });
     // A manual: key arms exactly one run-now fire. Consume it here so the next
     // periodic fire is classified as a schedule fire instead of a duplicate.
-    const manualKey = row.lastTriggerKey;
-    if (manualKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true) {
+    const armedKey = row.lastTriggerKey;
+    if (armedKey !== null) {
       deps.db
         .update(schedule)
         .set({ lastTriggerKey: null })
-        .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, manualKey)))
+        .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, armedKey)))
         .run();
     }
     if (admission.decision === 'skip') {
@@ -276,6 +276,8 @@ export function createScheduler(
           .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
           .where(eq(schedule.id, row.id))
           .run();
+      } else {
+        updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, null);
       }
       if (admission.infrastructureError !== undefined) {
         recordScheduleFailure(deps, row.id, admission.infrastructureError, now);
