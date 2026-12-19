@@ -30,6 +30,36 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel',
     note: 'owner-only unified runner account login relay cancellation and fresh dir cleanup',
   },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/account-syncs',
+    note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/account-syncs',
+    note: 'owner-only start syncing an account from one runner to others (returns 202 { syncId })',
+  },
+  {
+    method: 'PATCH',
+    path: '/api/teams/{id}/account-syncs/{syncId}',
+    note: 'owner-only turn adding later runners automatically on or off',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/account-syncs/{syncId}/retry',
+    note: 'owner-only retry the named runners that failed',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/account-syncs/{syncId}/code',
+    note: 'owner-only relay the pasted authorization code to the authorizing runner',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/account-syncs/{syncId}/cancel',
+    note: 'owner-only end a pending authorization; its waiting runners need authorizing again',
+  },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
   {
     method: 'POST',

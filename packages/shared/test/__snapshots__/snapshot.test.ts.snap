@@ -5274,6 +5274,224 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       ],
       "type": "object",
     },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "transferId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.prepare",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "transferId",
+        "vendor",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string",
+        },
+        "targetKey": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string",
+        },
+        "targetMachineId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "transferId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.export",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "transferId",
+        "vendor",
+        "accountId",
+        "targetMachineId",
+        "targetKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string",
+        },
+        "sealed": {
+          "additionalProperties": false,
+          "properties": {
+            "ct": {
+              "maxLength": 349547,
+              "minLength": 22,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string",
+            },
+            "epk": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string",
+            },
+            "nonce": {
+              "pattern": "^[A-Za-z0-9_-]{16}$",
+              "type": "string",
+            },
+            "v": {
+              "const": 1,
+              "type": "number",
+            },
+          },
+          "required": [
+            "v",
+            "epk",
+            "nonce",
+            "ct",
+          ],
+          "type": "object",
+        },
+        "transferId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.import",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "transferId",
+        "vendor",
+        "accountId",
+        "sealed",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string",
+        },
+        "authorizeId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.authorize.start",
+          "type": "string",
+        },
+        "vendor": {
+          "const": "claude",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "authorizeId",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "authorizeId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "code": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.authorize.code",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "authorizeId",
+        "code",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "authorizeId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.sync.authorize.cancel",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "authorizeId",
+      ],
+      "type": "object",
+    },
   ],
 }
 `;
@@ -12517,6 +12735,19 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
+        "type": {
+          "const": "account_sync",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "connectionId": {
           "minLength": 1,
           "type": "string",
@@ -14378,6 +14609,36 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "owner-only unified runner account login relay cancellation and fresh dir cleanup",
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel",
+  },
+  {
+    "method": "GET",
+    "note": "owner-only syncs of a signed-in account to other runners, with per-runner state",
+    "path": "/api/teams/{id}/account-syncs",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only start syncing an account from one runner to others (returns 202 { syncId })",
+    "path": "/api/teams/{id}/account-syncs",
+  },
+  {
+    "method": "PATCH",
+    "note": "owner-only turn adding later runners automatically on or off",
+    "path": "/api/teams/{id}/account-syncs/{syncId}",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only retry the named runners that failed",
+    "path": "/api/teams/{id}/account-syncs/{syncId}/retry",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only relay the pasted authorization code to the authorizing runner",
+    "path": "/api/teams/{id}/account-syncs/{syncId}/code",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only end a pending authorization; its waiting runners need authorizing again",
+    "path": "/api/teams/{id}/account-syncs/{syncId}/cancel",
   },
   {
     "method": "GET",
