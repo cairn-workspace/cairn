@@ -394,6 +394,55 @@ export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean 
   });
 }
 
+export function openWorkerCard(
+  db: Db,
+  input: { threadId: string; sessionId: string; markerPrefix: string },
+): { id: string; content: AskUserQuestionContent } | null {
+  const sessionMarker = `${input.markerPrefix}${input.sessionId}`;
+  const rows = db
+    .select()
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, input.threadId),
+        eq(chiefMessage.role, 'assistant'),
+        like(chiefMessage.content, `%${sessionMarker}%`),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt))
+    .all();
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (
+      content !== null &&
+      content.status === 'pending' &&
+      (content.askedFor ?? []).includes(sessionMarker) &&
+      oarCardSessionIdOf(content) === input.sessionId
+    ) {
+      return { id: row.id, content };
+    }
+  }
+  return null;
+}
+
+export function reaskWorkerCard(
+  deps: StoreDeps,
+  input: { threadId: string; requestId: string; content: AskUserQuestionContent; askedAt: number },
+): void {
+  deps.db
+    .update(chiefMessage)
+    .set({ content: JSON.stringify(input.content), createdAt: input.askedAt })
+    .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
+    .run();
+  deps.db
+    .update(chiefThread)
+    .set({ updatedAt: nowMs() })
+    .where(eq(chiefThread.id, input.threadId))
+    .run();
+  chiefQuestionWakeups.notify(input.requestId);
+  publishQuestion(deps, input.threadId, input.requestId);
+}
+
 export function parkPendingOarQuestionsForSession(deps: StoreDeps, sessionId: string): number {
   const marker = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
   const rows = deps.db

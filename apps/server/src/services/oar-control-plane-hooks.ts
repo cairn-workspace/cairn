@@ -19,8 +19,10 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import {
   closeTaskCardsForSession,
+  openWorkerCard,
   publishQuestion,
   readQuestion,
+  reaskWorkerCard,
   type StoreDeps,
   writeQuestion,
 } from './chief-question-store.js';
@@ -163,6 +165,32 @@ export function forwardOarQuestion(
       };
     }
   }
+  const questions = sanitizeAskUserQuestions(stripUnsafeRecommendations(record.questions));
+  const open =
+    input.sessionId === undefined
+      ? null
+      : openWorkerCard(deps.db, {
+          threadId: thread.id,
+          sessionId: input.sessionId,
+          markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+        });
+  if (open !== null) {
+    const { parkedAt: _parkedAt, ...held } = open.content;
+    const content: AskUserQuestionContent = { ...held, questions };
+    reaskWorkerCard(deps, {
+      threadId: thread.id,
+      requestId: open.id,
+      content,
+      askedAt: input.createdAt ?? nowMs(),
+    });
+    return {
+      threadId: thread.id,
+      requestId: open.id,
+      created: false,
+      content,
+      answeredByCoordinator: false,
+    };
+  }
   // `askedFor` is worker-controlled metadata; the session binding is server-owned and appended last.
   const workerAskedFor = (record.askedFor ?? [record.requestId]).filter(
     (marker) => !isReservedCardMarker(marker),
@@ -171,7 +199,7 @@ export function forwardOarQuestion(
     kind: ASK_USER_QUESTION_KIND,
     requestId: record.requestId,
     status: 'pending',
-    questions: sanitizeAskUserQuestions(stripUnsafeRecommendations(record.questions)),
+    questions,
     answers: null,
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
@@ -496,20 +524,37 @@ export function forwardOarApproval(
       };
     }
   }
+  const questions: AskUserQuestion[] = [
+    {
+      header: 'Sensitive approval',
+      question: approvalPrompt(input.record),
+      options: [
+        { label: 'Approve', decision: 'allow-once' },
+        { label: 'Decline', decision: 'refuse' },
+      ],
+    },
+  ];
+  const open = openWorkerCard(deps.db, {
+    threadId: thread.id,
+    sessionId: input.sessionId,
+    markerPrefix: OAR_APPROVAL_SESSION_PREFIX,
+  });
+  if (open !== null) {
+    const content: AskUserQuestionContent = { ...open.content, questions };
+    reaskWorkerCard(deps, { threadId: thread.id, requestId: open.id, content, askedAt: nowMs() });
+    return {
+      threadId: thread.id,
+      requestId: input.record.requestId,
+      cardId: open.id,
+      created: false,
+      content,
+    };
+  }
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: cardId,
     status: 'pending',
-    questions: [
-      {
-        header: 'Sensitive approval',
-        question: approvalPrompt(input.record),
-        options: [
-          { label: 'Approve', decision: 'allow-once' },
-          { label: 'Decline', decision: 'refuse' },
-        ],
-      },
-    ],
+    questions,
     answers: null,
     askedFor: [
       `${OAR_APPROVAL_SESSION_PREFIX}${input.sessionId}`,

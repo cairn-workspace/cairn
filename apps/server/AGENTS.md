@@ -116,6 +116,8 @@ Routing should prefer the active desktop/web surface when the owner is present a
 
 `apps/server/src/services/worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
 
+A worker session holds one open question card and one open approval card. When the session asks again while its card is open (the model retrying a host-tool call cut off by a server restart, or re-asking after the card parked), `forwardOarQuestion` / `forwardOarApproval` re-open that card with the latest wording at the new ask time; host-tool request ids are minted per call and are not the card's identity. `test/oar-host-tool-routes.test.ts` locks this.
+
 ## Schedules
 
 Schedules are server-owned persistent state. A schedule wake should create or trigger exactly the work requested, even across server restarts. Missed/late behavior must be explicit; do not silently skip user-visible scheduled work.

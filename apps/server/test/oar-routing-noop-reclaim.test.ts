@@ -848,7 +848,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
       },
     });
     expect(qEmpty.threadId).toBe(globalThread.id);
-    expect(qEmpty.created).toBe(true);
+    expect(qEmpty.requestId).toBe('req-archived-1');
 
     // Worker question store forwarding when question was previously forwarded to a now-archived thread
     const activeChannelId = createChannelThread(s, proj.id);

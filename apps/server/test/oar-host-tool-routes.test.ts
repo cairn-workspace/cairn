@@ -1093,3 +1093,153 @@ describe('OAR worker host-tool routes', () => {
     expect(wakes.at(-1)).toContain('acceptance-report.html');
   });
 });
+
+describe('a worker session keeps one open card when it asks again', () => {
+  const ownerJson = { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
+
+  function openCards(s: TestServer, threadId: string) {
+    return s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all()
+      .flatMap((row) => {
+        const content = askQuestionContentOf(row.content);
+        return content?.status === 'pending' ? [{ id: row.id, content }] : [];
+      });
+  }
+
+  async function until(check: () => boolean): Promise<void> {
+    for (let i = 0; i < 80 && !check(); i++) await new Promise((r) => setTimeout(r, 25));
+    expect(check()).toBe(true);
+  }
+
+  function workerInProject(s: TestServer, name: string) {
+    const machineId = insertMachine(s, { name });
+    const token = machineToken(s, machineId);
+    const threadId = createChannelThread(s, createProject(s, `${name}-proj`));
+    const sessionId = insertWorker(s, { machineId, parentChiefThreadId: threadId });
+    return { machineId, token, threadId, sessionId };
+  }
+
+  test('asking again after the first ask was cut off shows the one card with the latest wording, and its answer reaches the retry', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    s.ctx.oarQuestionParkMs = 30_000;
+    const { token, threadId, sessionId } = workerInProject(s, 'tw-dev-ask-retry');
+
+    const cutOff = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify(questionBody(sessionId, 1, 'req-first-ask')),
+    });
+    await until(() => openCards(s, threadId).length === 1);
+
+    const retried = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        ...questionBody(sessionId, 1, 'req-retried-ask'),
+        questions: [{ header: 'Choice', question: 'Which one now?', options: [{ label: 'A' }] }],
+      }),
+    });
+    await until(() =>
+      openCards(s, threadId).some(
+        (card) =>
+          card.id === 'req-retried-ask' || card.content.questions[0]?.question === 'Which one now?',
+      ),
+    );
+
+    const open = openCards(s, threadId);
+    expect(open.map((card) => card.content.questions[0]?.question)).toEqual(['Which one now?']);
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/${open[0]!.id}/answer`,
+      {
+        method: 'POST',
+        headers: ownerJson,
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    const retriedBody = (await (await retried).json()) as { answer?: string };
+    expect(retriedBody.answer).toContain('A');
+    await cutOff;
+    expect(openCards(s, threadId)).toEqual([]);
+  });
+
+  test('asking again after the question parked keeps one card, and answering it resumes the task once', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    s.ctx.oarQuestionParkMs = 80;
+    const { machineId, token, threadId, sessionId } = workerInProject(s, 'tw-dev-ask-reask');
+
+    for (const requestId of ['req-parked-ask', 'req-asked-again']) {
+      const res = await s.app.request('/api/machine/oar/questions', {
+        method: 'POST',
+        headers: headers(token),
+        body: JSON.stringify(questionBody(sessionId, 1, requestId)),
+      });
+      expect(((await res.json()) as { parked?: boolean }).parked).toBe(true);
+    }
+    await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'completed' }),
+    });
+
+    const open = openCards(s, threadId);
+    expect(open).toHaveLength(1);
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (ev: unknown) =>
+      events.push(ev as Record<string, unknown>),
+    );
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/${open[0]!.id}/answer`,
+      {
+        method: 'POST',
+        headers: ownerJson,
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    expect(openCards(s, threadId)).toEqual([]);
+    expect(events.filter((e) => e.type === 'oar.worker')).toHaveLength(1);
+  });
+
+  test('requesting approval again after the first request was cut off shows one approval card', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const { token, threadId, sessionId } = workerInProject(s, 'tw-dev-approval-retry');
+    const approvalBody = (requestId: string, text: string) =>
+      JSON.stringify({ sessionId, runEpoch: 1, requestId, text });
+
+    const cutOff = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: headers(token),
+      body: approvalBody('req-first-approval', 'Deploy?'),
+    });
+    await until(() => openCards(s, threadId).length === 1);
+    const retried = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: headers(token),
+      body: approvalBody('req-retried-approval', 'Deploy to production?'),
+    });
+    await until(() =>
+      openCards(s, threadId).some((card) =>
+        card.content.questions[0]?.question.includes('production'),
+      ),
+    );
+
+    const open = openCards(s, threadId);
+    expect(open).toHaveLength(1);
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/${open[0]!.id}/answer`,
+      {
+        method: 'POST',
+        headers: ownerJson,
+        body: JSON.stringify({ answers: [{ header: 'Sensitive approval', choices: ['Approve'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    expect(await (await retried).json()).toMatchObject({ approved: true });
+    await cutOff;
+    expect(openCards(s, threadId)).toEqual([]);
+  });
+});
