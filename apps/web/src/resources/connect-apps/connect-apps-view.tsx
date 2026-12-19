@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/pop
 import { RingSpinner } from '../../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../../components/ui/search-field.js';
 import { useI18n } from '../../i18n/provider.js';
+import { isImeComposing } from '../../lib/ime.js';
 import { connectorProblem, type RunnerNames } from '../mcp-connector-dialog.js';
 import { AppTile } from './app-tile.js';
 import {
@@ -141,6 +142,7 @@ export function ConnectAppsView({
   const [moreOpen, setMoreOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(
     () =>
@@ -193,32 +195,47 @@ export function ConnectAppsView({
         </Button>
       </div>
 
-      <SearchField className="relative">
+      <SearchField
+        className="relative"
+        trailing={
+          query !== '' ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('清空搜索')}
+              onClick={() => {
+                setQuery('');
+                setVisibleLimit(PAGE_SIZE);
+                searchInputRef.current?.focus();
+              }}
+              className="flex-none text-content-secondary hover:text-foreground"
+            >
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          ) : undefined
+        }
+      >
         <SearchInput
-          type="search"
+          ref={searchInputRef}
+          type="text"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
             setVisibleLimit(PAGE_SIZE);
           }}
+          onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
+            if (event.key === 'Escape' && query !== '') {
+              event.preventDefault();
+              event.stopPropagation();
+              setQuery('');
+              setVisibleLimit(PAGE_SIZE);
+            }
+          }}
           placeholder={t('搜索应用…')}
           aria-label={t('搜索应用…')}
           data-testid="connect-apps-search"
         />
-        {query !== '' && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('清空搜索')}
-            onClick={() => {
-              setQuery('');
-              setVisibleLimit(PAGE_SIZE);
-            }}
-            className="ml-1 flex-none text-content-secondary hover:text-foreground"
-          >
-            <X aria-hidden className="size-3.5" />
-          </Button>
-        )}
       </SearchField>
 
       <div className="flex flex-wrap items-center gap-1.5" data-testid="connect-apps-categories">

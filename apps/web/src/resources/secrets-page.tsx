@@ -21,6 +21,7 @@ import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-men
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import { BulkSecretDialog } from './bulk-secret-dialog.js';
@@ -184,6 +185,14 @@ export function SecretsPage() {
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
+                if (event.key === 'Escape' && query !== '') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery('');
+                }
+              }}
               placeholder={t('按名称筛选')}
               aria-label={t('按名称筛选')}
             />
