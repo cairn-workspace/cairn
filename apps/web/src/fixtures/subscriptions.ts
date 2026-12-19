@@ -230,7 +230,7 @@ export const subscriptionsOverview: FixtureSet = {
         registeredName: 'DESKTOP-7K2Q',
         hostname: 'DESKTOP-7K2Q',
         online: false,
-        lastSeenAt: NOW - 3 * HOUR,
+        lastSeenAt: Date.now() - 3 * HOUR,
         enabledRuntimes: ['pi', 'codex'],
         capabilities: {
           mcpServers: [],
