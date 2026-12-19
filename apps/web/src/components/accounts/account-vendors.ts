@@ -289,6 +289,9 @@ const WINDOW_LABELS: Record<string, string> = {
   seven_day: '每周',
   monthly: '每月',
   billing_period: '计费周期',
+  seven_day_oauth_apps: 'OAuth 应用 · 每周',
+  extra_usage: '额外用量',
+  credit: '额度',
   'gemini-5h': 'Gemini · 5 小时',
   'gemini-weekly': 'Gemini · 每周',
   '3p-5h': 'Claude / GPT · 5 小时',
@@ -350,8 +353,28 @@ function resolveWindowPeriod(
       return t('{n} 分钟', { n: durationMs / ONE_MINUTE_MS });
     }
   }
+  if (durationMs === undefined && rawKey.endsWith(':primary')) return t('5 小时');
+  if (durationMs === undefined && rawKey.endsWith(':secondary')) return t('每周');
   const fallback = WINDOW_LABELS[rawKey];
   return fallback === undefined ? null : t(fallback);
+}
+
+const VENDOR_WINDOW_WORDS: Record<string, string> = {
+  'daily included usage': '每天',
+  'weekly included usage': '每周',
+  'monthly included usage': '每月',
+  'included usage': '套餐额度',
+  'pay-as-you-go': '按量付费',
+};
+
+function readableWindowName(name: string): string {
+  if (/\s/.test(name.trim())) return name.trim();
+  const words = name
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/[_:-]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 const MODEL_SCOPE_NAMES: Record<string, string> = {
@@ -365,7 +388,7 @@ function scopeName(window: Pick<MachineAccountUsageWindow, 'name' | 'scope'>): s
     (scope?.kind === 'model' || scope?.kind === 'models') && scope.name.trim() !== ''
       ? scope.name.trim()
       : window.name;
-  return MODEL_SCOPE_NAMES[raw.toLowerCase()] ?? raw;
+  return MODEL_SCOPE_NAMES[raw.toLowerCase()] ?? readableWindowName(raw);
 }
 
 export function windowLabel(input: AccountWindowLike, t: TFunc): string {
@@ -373,7 +396,8 @@ export function windowLabel(input: AccountWindowLike, t: TFunc): string {
   const rawKey = (win.id ?? win.name).trim();
   const directByKey = WINDOW_LABELS[rawKey];
   if (directByKey !== undefined) return t(directByKey);
-  const directByName = WINDOW_LABELS[win.name];
+  const directByName =
+    WINDOW_LABELS[win.name] ?? VENDOR_WINDOW_WORDS[win.name.trim().toLowerCase()];
   if (directByName !== undefined) return t(directByName);
 
   const scope = win.scope;
@@ -388,7 +412,7 @@ export function windowLabel(input: AccountWindowLike, t: TFunc): string {
   if (modelScopeName !== null) {
     return period !== null ? `${modelScopeName} · ${period}` : modelScopeName;
   }
-  return period ?? win.name;
+  return period ?? readableWindowName(win.name);
 }
 
 export function providerMatchesVendor(

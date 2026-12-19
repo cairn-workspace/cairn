@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
-import { MACBOOK_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
+import { MACBOOK_ID, MINI_ID, mountProdProviders, OPENCODE_GO, TW_DEV_ID } from './providers-prod-mock';
 import { enterDirectory } from './provider-picker';
 import { accountsRoutes, accountsServer, emitTeam, mountAccounts, stepLogin } from './runner-accounts-fixture';
 
@@ -46,7 +46,7 @@ test('the list names only what was added, OpenCode Go under 订阅, and each ope
   await frameOf(page, 'account:doubao');
   const doubao = page.locator(`[data-testid="account-row"][data-host-id="${MACBOOK_ID}"]`);
   await expect(doubao.getByTestId('account-name')).toHaveText('豆包 账号');
-  await expect(doubao.getByTestId('account-current')).toHaveAttribute('aria-label', '当前使用');
+  await expect(doubao.getByTestId('account-current')).toHaveCount(0);
   await expect(detail(page)).not.toContainText('未知账号');
   await expect(detail(page).locator('[data-model-id]')).toHaveCount(0);
 });
@@ -125,10 +125,9 @@ test('the runner menu shows each account with the row Settings uses', async ({ p
   const read = async (root: ReturnType<Page['locator']>) => ({
     name: await root.getByTestId('account-name').textContent(),
     plan: await root.getByTestId('account-plan').textContent(),
-    current: await root.getByTestId('account-current').count(),
   });
   const inSettings = await read(settingsRow);
-  expect(inSettings).toEqual({ name: 'owner@outlook.com', plan: 'Ultra', current: 1 });
+  expect(inSettings).toEqual({ name: 'owner@outlook.com', plan: 'Ultra' });
 
   await page.goto('/app');
   await page.getByTestId('sidebar-place-switcher').click();
@@ -136,4 +135,85 @@ test('the runner menu shows each account with the row Settings uses', async ({ p
   const menuRow = page.locator('[data-testid="account-switch-item"][data-vendor="claude"]');
   await expect(menuRow).toHaveCount(1);
   expect(await read(menuRow)).toEqual(inSettings);
+  await expect(menuRow.getByTestId('account-current')).toHaveAttribute('aria-label', '当前使用');
 });
+
+type Measured = { name: string; lines: number; clipped: boolean; ellipsis: boolean };
+const measureNames = (root: ReturnType<Page['locator']>) =>
+  root.getByTestId('account-name').evaluateAll((names) =>
+    names.map((name) => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      return {
+        name: name.textContent ?? '',
+        lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        clipped: name.scrollWidth > name.clientWidth,
+        ellipsis: getComputedStyle(name).textOverflow === 'ellipsis',
+      } satisfies Measured;
+    }),
+  );
+const whole = (measured: Measured[]) =>
+  measured.filter((m) => m.lines !== 1 || m.clipped || m.ellipsis).map((m) => m.name);
+const RAW_ID = /\w+[:_]\w+/;
+const clippedLabels = (root: ReturnType<Page['locator']>) =>
+  root
+    .getByTestId('account-usage-label')
+    .evaluateAll((labels) => labels.filter((label) => label.scrollWidth > label.clientWidth).map((label) => label.textContent));
+
+for (const width of [1440, 800] as const) {
+  test(`every account name reads whole, every quota window reads as a period, and each grip sits on its name line (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mountProdProviders(page, 'signed-in');
+    await page.goto(PAGE);
+    await expect(entry(page, 'account:claude')).toBeVisible();
+    const ids = await lead(page)
+      .locator('[data-instance-id^="account:"]')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-instance-id') ?? ''));
+    expect(ids.length).toBeGreaterThan(4);
+    for (const id of ids) {
+      await frameOf(page, id);
+      const rows = detail(page).getByTestId('account-row');
+      expect(whole(await measureNames(rows)), `${id}: names shown whole on one line`).toEqual([]);
+      expect(
+        (await detail(page).getByTestId('account-usage-label').allTextContents()).filter((label) => RAW_ID.test(label)),
+        `${id}: no raw window id`,
+      ).toEqual([]);
+      if (width === 1440)
+        expect(await clippedLabels(detail(page)), `${id}: quota windows named whole`).toEqual([]);
+      for (const row of await rows.all()) {
+        const [grip, name] = await Promise.all([
+          row.getByTestId('account-drag-grip').boundingBox(),
+          row.getByTestId('account-name').evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const first = range.getClientRects()[0];
+            return first === undefined ? null : { y: first.top, height: first.height };
+          }),
+        ]);
+        if (grip === null || name === null) throw new Error(`${id}: grip and name must be measurable`);
+        expect(Math.abs(grip.y + grip.height / 2 - (name.y + name.height / 2)), `${id}: grip on the name line`).toBeLessThanOrEqual(2);
+      }
+    }
+
+    await page.goto('/app');
+    for (const host of [MINI_ID, TW_DEV_ID, MACBOOK_ID]) {
+      await page.getByTestId('sidebar-place-switcher').click();
+      await page.getByTestId(`place-option-${host}`).hover();
+      const items = page.getByTestId('account-switch-item');
+      await expect(items.first()).toBeVisible();
+      expect(whole(await measureNames(items)), `${host} menu: names shown whole on one line`).toEqual([]);
+      expect(
+        (await page.getByRole('menu').last().getByTestId('account-usage-label').allTextContents()).filter((label) =>
+          RAW_ID.test(label),
+        ),
+        `${host} menu: no raw window id`,
+      ).toEqual([]);
+      if (width === 1440)
+        expect(await clippedLabels(page.getByRole('menu').last()), `${host} menu: quota windows named whole`).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+    }
+  });
+}

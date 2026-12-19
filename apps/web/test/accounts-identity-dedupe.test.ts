@@ -111,8 +111,7 @@ const all = (html: string | undefined, testId: string) =>
   );
 const count = (html: string | undefined, testId: string) =>
   (html ?? '').split(`data-testid="${testId}"`).length - 1;
-const currentLabel = (html: string | undefined) =>
-  decode(/<[^>]*data-testid="account-current"[^>]*>/.exec(html ?? '')?.[0].match(/aria-label="([^"]*)"/)?.[1] ?? '');
+const currentLabel = (html: string | undefined) => all(html, 'account-current').join(' | ');
 const hostIds = (html: string | undefined) =>
   [...(html ?? '').matchAll(/data-testid="account-host" data-host-id="([^"]+)"/g)].map(
     (match) => match[1],
@@ -148,27 +147,46 @@ describe('a subscription account signed in on several runners', () => {
     expect(count(row, 'account-usage-window')).toBe(1);
   });
 
-  test('the check names the runners an account is current on when it is not current everywhere', () => {
+  const other = (state: MachineAccountEntry['state'] = 'signed-in'): MachineAccountEntry => ({
+    id: 'cx-other',
+    label: 'other@example.com',
+    identity: 'other@example.com',
+    state,
+    paused: false,
+  });
+
+  test('当前使用 names the runners an account is current on when it is not current everywhere', () => {
     const hosts = ownerHosts();
+    for (const runner of hosts) runner.accounts.codex?.accounts.push(other());
     const mba = hosts[1]?.accounts.codex;
-    if (mba !== undefined) {
-      mba.accounts.push({
-        id: 'cx-other',
-        label: 'other@example.com',
-        identity: 'other@example.com',
-        state: 'signed-in',
-        paused: false,
-      });
-      mba.activeAccountId = 'cx-other';
-    }
+    if (mba !== undefined) mba.activeAccountId = 'cx-other';
     const root = render('codex', hosts);
     expect(rows(root)).toHaveLength(2);
     const shared = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
-    expect(all(shared, 'account-tag')).toEqual([]);
     expect(currentLabel(shared)).toBe('tw-dev 当前使用');
-    const other = rows(root).find((row) => text(row).includes('other@example.com'));
-    expect(all(other, 'account-tag')).toEqual([]);
-    expect(currentLabel(other)).toBe('当前使用');
-    expect(hostIds(other)).toEqual(['m-mba']);
+    const second = rows(root).find((row) => text(row).includes('other@example.com'));
+    expect(currentLabel(second)).toBe('MacBook Air 当前使用');
+  });
+
+  test('an account a runner uses stays marked 当前使用 when its quota runs out', () => {
+    const hosts = ownerHosts();
+    const tw = hosts[0]?.accounts.codex;
+    if (tw !== undefined) {
+      tw.accounts.push(other());
+      const first = tw.accounts[0];
+      if (first !== undefined) {
+        first.state = 'limited';
+        first.limitedUntil = NOW + 86_400_000;
+      }
+    }
+    const root = render('codex', hosts.slice(0, 1));
+    const used = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
+    expect(currentLabel(used)).toBe('当前使用');
+    expect(currentLabel(rows(root).find((row) => text(row).includes('other@example.com')))).toBe('');
+  });
+
+  test('a runner with only one account has nothing to choose, so no row says 当前使用', () => {
+    const root = render('codex', ownerHosts());
+    expect(count(root, 'account-current')).toBe(0);
   });
 });

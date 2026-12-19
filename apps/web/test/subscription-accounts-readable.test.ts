@@ -104,10 +104,10 @@ describe('subscription accounts read plainly', () => {
     expect(html).toContain('data-slot="machine-os-icon"');
   });
 
-  it('marks the current account with a check instead of a 当前使用 word', () => {
+  it('says nothing about which account is current when each runner has only one', () => {
     const html = detail('claude');
     expect(text(html)).not.toContain('当前使用');
-    expect(html).toMatch(/data-testid="account-current"[^>]*aria-label="当前使用"/);
+    expect(html).not.toContain('data-testid="account-current"');
   });
 
   it('says where the vendor is signed in, counting only online runners with a usable login', () => {

@@ -85,21 +85,12 @@ export function providerStatusParts(record: ProviderRecord): string[] {
   return account === null ? kind : [account, ...kind];
 }
 
-const readableWindowName = (name: string) => {
-  const words = name
-    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
 function quotaUsageWindows(
   windows: readonly SubscriptionQuotaWindow[],
 ): MachineAccountUsageWindow[] {
   return windows.map((window) => ({
     id: window.name,
-    name: readableWindowName(window.name),
+    name: window.name,
     usedPercent: Math.round(window.utilization * 100),
     ...(window.resetsAt === null ? {} : { resetsAt: new Date(window.resetsAt).toISOString() }),
   }));

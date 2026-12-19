@@ -17,12 +17,13 @@ import {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (ms: number) => new Date(ms).toISOString();
-const win = (id: string, usedPercent: number, resetsIn: number, scope?: string) => ({
+const win = (id: string, usedPercent: number, resetsIn: number, durationMs: number, scope?: string) => ({
   name: id,
   id,
   usedPercent,
   resetsAt: iso(NOW + resetsIn),
-  ...(scope === undefined ? {} : { scope: { kind: 'models' as const, name: scope } }),
+  durationMs,
+  scope: scope === undefined ? { kind: 'account' as const } : { kind: 'models' as const, name: scope },
 });
 const acct = (a: Omit<Account, 'paused'>): Account => ({ paused: false, ...a });
 const slot = (...accounts: Account[]): Slot => ({ activeAccountId: accounts[0]?.id ?? null, accounts });
@@ -39,10 +40,10 @@ const antigravity = (id: string, email: string, weekly: number, state: Account['
     usage: {
       updatedAt: NOW - 60_000,
       windows: [
-        win('gemini-weekly', weekly, 3 * DAY, 'Gemini Models'),
-        win('gemini-5h', 0, 4 * HOUR, 'Gemini Models'),
-        win('3p-weekly', state === 'limited' ? 100 : 50, 3 * DAY, 'Claude and GPT models'),
-        win('3p-5h', 0, 4 * HOUR, 'Claude and GPT models'),
+        win('gemini-weekly', weekly, 3 * DAY, 7 * DAY, 'Gemini Models'),
+        win('gemini-5h', 0, 4 * HOUR, 5 * HOUR, 'Gemini Models'),
+        win('3p-weekly', state === 'limited' ? 100 : 50, 3 * DAY, 7 * DAY, 'Claude and GPT models'),
+        win('3p-5h', 0, 4 * HOUR, 5 * HOUR, 'Claude and GPT models'),
       ],
     },
   });
@@ -55,7 +56,7 @@ const codex = (id: string) =>
     state: 'signed-in',
     usage: {
       updatedAt: NOW - 60_000,
-      windows: [win('codex:primary', 0, 5 * HOUR), win('codex:secondary', 48, 4 * DAY)],
+      windows: [win('codex:primary', 0, 5 * HOUR, 5 * HOUR), win('codex:secondary', 48, 4 * DAY, 7 * DAY)],
     },
   });
 const opencode = (id: string, state: Account['state']) =>
@@ -106,7 +107,7 @@ export function prodAccountsServer(doubao: DoubaoOnMacbook = 'none'): AccountsSe
             state: 'signed-in',
             usage: {
               updatedAt: NOW - 60_000,
-              windows: [win('seven_day', 61, 3 * DAY)],
+              windows: [win('seven_day', 61, 3 * DAY, 7 * DAY)],
             },
           }),
         ),

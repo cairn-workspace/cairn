@@ -93,3 +93,40 @@ describe('s160 #4: windowLabel structured localization (zh & en)', () => {
     expect(windowLabel(custom2h, tEn)).toBe(translate('en', EN, '{n} 小时', { n: 2 }));
   });
 });
+
+describe('every vendor quota window reads as a period, never as its raw id', () => {
+  const HOUR = 3_600_000;
+  const WEEK = 7 * 24 * HOUR;
+  const account = { kind: 'account' } as const;
+  const stored = (id: string, rest: Omit<Exclude<AccountWindowLike, string>, 'name' | 'id'> = {}) => ({
+    name: id,
+    id,
+    ...rest,
+  });
+  const cases: [string, AccountWindowLike, string][] = [
+    ['Claude session', stored('five_hour', { durationMs: 5 * HOUR, scope: account }), '5 小时'],
+    ['Claude week', stored('seven_day', { durationMs: WEEK, scope: account }), '每周'],
+    ['Claude OAuth apps week', stored('seven_day_oauth_apps', { durationMs: WEEK }), 'OAuth 应用 · 每周'],
+    ['Claude Opus week', stored('seven_day_opus', { durationMs: WEEK, scope: { kind: 'model', name: 'Opus' } }), 'Opus · 每周'],
+    ['Claude model week', stored('model_scoped:Fable', { durationMs: WEEK, scope: { kind: 'model', name: 'Fable' } }), 'Fable · 每周'],
+    ['Claude extra usage', stored('extra_usage', { scope: account }), '额外用量'],
+    ['Codex session', stored('codex:primary', { durationMs: 5 * HOUR, scope: account }), '5 小时'],
+    ['Codex week', stored('codex:secondary', { durationMs: WEEK, scope: account }), '每周'],
+    ['Codex session from a runner that sends no duration', stored('codex:primary', { scope: account }), '5 小时'],
+    ['Codex week from a runner that sends no duration', stored('codex:secondary', { scope: account }), '每周'],
+    ['Codex model bucket', stored('codex_bengalfox:primary', { durationMs: 5 * HOUR, scope: { kind: 'model', name: 'GPT-5.3-Codex-Spark' } }), 'GPT-5.3-Codex-Spark · 5 小时'],
+    ['Antigravity Gemini session', stored('gemini-5h', { durationMs: 5 * HOUR, scope: { kind: 'models', name: 'Gemini Models' } }), 'Gemini · 5 小时'],
+    ['Antigravity Claude/GPT week', stored('3p-weekly', { durationMs: WEEK, scope: { kind: 'models', name: 'Claude and GPT Models' } }), 'Claude / GPT · 每周'],
+    ['Grok monthly included usage', { name: 'Monthly included usage', scope: account }, '每月'],
+    ['Grok included usage', { name: 'Included usage', scope: account }, '套餐额度'],
+    ['Grok pay-as-you-go', { name: 'Pay-as-you-go', scope: account }, '按量付费'],
+    ['OpenCode Go billing period', 'billing_period', '计费周期'],
+    ['OpenRouter key credit', 'credit', '额度'],
+    ['a window nobody has named yet', stored('team_pool:burst_limit'), 'Team pool burst limit'],
+  ];
+
+  it.each(cases)('%s', (_, window, zh) => {
+    expect(windowLabel(window, tZh)).toBe(zh);
+    for (const t of [tZh, tEn]) expect(windowLabel(window, t)).not.toMatch(/\w+[:_]\w+/);
+  });
+});

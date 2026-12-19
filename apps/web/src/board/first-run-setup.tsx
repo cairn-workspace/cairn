@@ -186,6 +186,7 @@ function ModelsBody({
       <Suspense fallback={null}>
         <AddProviderFlow
           inline
+          showSignedIn
           testId="first-run-add-provider"
           teamId={setup.teamId}
           live={live}

@@ -29,6 +29,7 @@ export function AddProviderFlow({
   testId,
   lead,
   found,
+  showSignedIn = false,
   onAccountVendor,
 }: {
   teamId: string | undefined;
@@ -41,6 +42,7 @@ export function AddProviderFlow({
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
+  showSignedIn?: boolean;
   onAccountVendor?: (vendor: AccountVendor) => void;
 }) {
   const { t } = useI18n();
@@ -84,6 +86,7 @@ export function AddProviderFlow({
       testId={testId}
       lead={lead}
       found={found}
+      showSignedIn={showSignedIn}
       accounts={{
         vendors: addableVendors(accountHosts.hosts),
         status: accountStatus,

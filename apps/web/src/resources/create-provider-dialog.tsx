@@ -195,6 +195,7 @@ interface CreateProviderDialogProps {
   }) => void;
   onConnect?: (presetId: string) => void;
   oauthSignIn: boolean;
+  showSignedIn?: boolean;
   connectPending?: boolean;
   connectError?: string | null;
   onXaiSignIn?: () => void;
@@ -223,6 +224,7 @@ export function CreateProviderDialog({
   onCreate,
   onConnect,
   oauthSignIn,
+  showSignedIn = false,
   connectPending,
   connectError,
   onXaiSignIn,
@@ -545,7 +547,8 @@ export function CreateProviderDialog({
         }}
       />
     ) : undefined;
-  const anySubscriptionSignedIn = tileVendors.some((vendor) => accounts?.status(vendor) !== '');
+  const anySubscriptionSignedIn =
+    showSignedIn && tileVendors.some((vendor) => accounts?.status(vendor) !== '');
   const subscriptionDirRows = rows.filter(
     (row) => pickerSectionForGroup(row.group) === 'subscription',
   );

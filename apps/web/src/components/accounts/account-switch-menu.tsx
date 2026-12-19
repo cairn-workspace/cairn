@@ -15,7 +15,12 @@ import {
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu.js';
 import { openAccountDialog, useSwitchAccount } from './account-actions.js';
-import { AccountEmptyLine, AccountLine, AccountVendorLabel } from './account-row.js';
+import {
+  AccountCurrentCheck,
+  AccountEmptyLine,
+  AccountLine,
+  AccountVendorLabel,
+} from './account-row.js';
 import { leftPercent } from './account-usage.js';
 import {
   accountName,
@@ -100,9 +105,10 @@ function SwitchItem({
       role="menuitemradio"
       disabled={pickBlocked(host, account)}
       onClick={() => switchAccount(host, vendor, account.id)}
-      className="h-auto min-h-8 py-1.5"
+      className="h-auto min-h-8 items-start py-1.5"
     >
-      <AccountLine vendor={vendor} account={account} current={active} />
+      <AccountCurrentCheck on={active} />
+      <AccountLine vendor={vendor} account={account} />
     </DropdownMenuItem>
   );
 }

@@ -172,8 +172,8 @@ function AccountRow({
       hostId: place.host.id,
       reloginAccountId: place.account.id,
     });
-  const live = online.filter((place) => place.account.state === 'signed-in');
-  const current = live.filter(isActive);
+  const choosing = places.filter((place) => place.slot.accounts.length > 1);
+  const current = choosing.filter(isActive);
   const paused = places.filter((place) => place.account.paused);
   const cooling = places.filter(
     (place) =>
@@ -259,7 +259,7 @@ function AccountRow({
       data-state={account.state}
       data-dragging={bind.dragging ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-12 min-w-0 items-center gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
+        'group/row relative flex min-h-12 min-w-0 items-start gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
         bind.dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
           : !blocked && 'hover:bg-sidebar-hover',
@@ -292,7 +292,7 @@ function AccountRow({
         current={
           current.length === 0
             ? false
-            : current.length === live.length ||
+            : current.length === choosing.length ||
               t('{hosts} 当前使用', { hosts: placeHostNames(current, hosts, t) })
         }
         paused={
@@ -401,7 +401,7 @@ function ApiKeyPriorityRow({
       data-testid="account-apikey-row"
       data-dragging={bind.dragging ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-12 min-w-0 items-center gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
+        'group/row relative flex min-h-12 min-w-0 items-start gap-1.5 rounded-(--radius-control) py-1.5 pr-1 pl-0.5',
         bind.dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
           : 'hover:bg-sidebar-hover',
@@ -409,7 +409,7 @@ function ApiKeyPriorityRow({
     >
       {grip}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-0.5">
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
           <button
             type="button"
             ref={bind.activatorRef}
@@ -419,7 +419,7 @@ function ApiKeyPriorityRow({
           >
             {provider.label}
           </button>
-          <span className="relative flex flex-none items-center">
+          <span className="relative -my-1 flex flex-none items-center">
             <DropdownMenu>
               <IconTooltip
                 label={t('{name} 的更多操作', { name: provider.label })}

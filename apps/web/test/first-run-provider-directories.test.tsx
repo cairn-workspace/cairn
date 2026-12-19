@@ -10,6 +10,7 @@ function renderDirectories(
   locale: 'zh' | 'en',
   opts?: {
     accountStatus?: (vendor: string) => string;
+    entry?: 'onboarding' | 'settings';
   },
 ) {
   return renderToStaticMarkup(
@@ -22,6 +23,7 @@ function renderDirectories(
           open: true,
           inline: true,
           oauthSignIn: true,
+          showSignedIn: opts?.entry !== 'settings',
           onClose: () => undefined,
           accounts: {
             vendors: addableVendors([]),
@@ -57,6 +59,15 @@ describe('First-run onboarding 3-directory picker', () => {
     });
     expect(html).toContain('data-testid="first-run-dir-subscription-status"');
     expect(html).toContain('已登录');
+  });
+
+  it('leaves the hint off when Settings opens the same directories to add another provider', () => {
+    const html = renderDirectories('zh', {
+      accountStatus: (vendor) => (vendor === 'antigravity' ? '已在 1 台执行机上登录' : ''),
+      entry: 'settings',
+    });
+    expect(html).toContain('data-testid="first-run-dir-subscription"');
+    expect(html).not.toContain('data-testid="first-run-dir-subscription-status"');
   });
 
   it('localizes the three directories in English cleanly', () => {

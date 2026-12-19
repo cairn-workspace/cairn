@@ -109,7 +109,7 @@ function AccountNameText({
       data-testid="account-name"
       title={title}
       className={cn(
-        'min-w-0 truncate text-ui font-medium',
+        'min-w-0 text-ui font-medium [overflow-wrap:anywhere]',
         accountKnown(account) ? 'text-foreground' : 'text-content-secondary',
       )}
     >
@@ -167,10 +167,26 @@ export interface AccountPlaces {
   };
 }
 
+export function AccountCurrentCheck({ on }: { on: boolean }) {
+  const { t } = useI18n();
+  return (
+    <span className="flex h-5 w-4 flex-none items-center justify-center">
+      {on && (
+        <Check
+          data-testid="account-current"
+          role="img"
+          aria-label={t('当前使用')}
+          className="size-4 text-foreground"
+        />
+      )}
+    </span>
+  );
+}
+
 export function AccountLine({
   vendor,
   account,
-  current,
+  current = false,
   paused = account.paused === true,
   name,
   tags,
@@ -180,7 +196,7 @@ export function AccountLine({
 }: {
   vendor: AccountVendor;
   account: MachineAccountEntry;
-  current: boolean | string;
+  current?: boolean | string;
   paused?: boolean | string;
   name?: ReactNode;
   tags?: ReactNode;
@@ -197,7 +213,8 @@ export function AccountLine({
   const word = stateWord(account);
   const note = accountIdentityNote(account);
   const showUsage = !accountNeedsSignIn(account) && account.state !== 'unknown';
-  const currentLabel = typeof current === 'string' ? current : t('当前使用');
+  const currentLabel =
+    current === false ? null : typeof current === 'string' ? current : t('当前使用');
   const lines = (where?.places ?? []).flatMap((place) => {
     if (where === undefined) return [];
     const key = `${place.host.id}:${place.account.id}`;
@@ -239,31 +256,19 @@ export function AccountLine({
     <span
       data-testid="account-line"
       data-current={current === false ? undefined : 'true'}
-      className="@container/account grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1"
+      className="flex min-w-0 flex-1 flex-col gap-1"
     >
-      <span className="flex min-h-5 items-center justify-center">
-        {current !== false && (
-          <Check
-            data-testid="account-current"
-            role="img"
-            aria-label={currentLabel}
-            className="size-4 text-foreground"
-          />
-        )}
-      </span>
-      <span
-        className={cn(
-          'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5',
-          aside !== undefined && '@min-[28rem]/account:grid-cols-[minmax(0,1fr)_auto_auto]',
-        )}
-      >
-        <span
-          className={cn(
-            'col-start-1 row-start-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5',
-            aside === undefined && 'col-span-2 @min-[28rem]/account:col-span-1',
-          )}
-        >
+      <span className="flex min-w-0 items-start gap-x-2">
+        <span className="flex min-h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
           {name ?? <AccountNameText vendor={vendor} account={account} />}
+          {currentLabel !== null && (
+            <span
+              data-testid="account-current"
+              className="flex-none text-caption font-medium whitespace-nowrap text-running-text"
+            >
+              {currentLabel}
+            </span>
+          )}
           {word !== null && (
             <span
               data-testid="account-state"
@@ -280,54 +285,48 @@ export function AccountLine({
           )}
           {tags}
         </span>
-        {(showDetail || showUsage) && (
-          <span className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 @min-[28rem]/account:contents">
-            {showDetail && (
-              <span
-                data-testid="account-hosts"
-                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 @min-[28rem]/account:col-start-1 @min-[28rem]/account:row-start-2"
-              >
-                <AccountPlanText account={account} />
-                {note !== '' && (
-                  <span
-                    data-testid="account-identity-note"
-                    className="min-w-0 truncate text-caption text-content-secondary"
-                    title={note}
-                  >
-                    {note}
-                  </span>
-                )}
-                {where !== undefined &&
-                  working?.map((place) => (
-                    <HostLabel key={place.host.id} host={place.host} hosts={where.hosts} />
-                  ))}
-              </span>
-            )}
-            {showUsage && (
-              <span
-                data-testid="account-usage"
-                className="relative ml-auto flex max-w-full items-center @min-[28rem]/account:col-start-2 @min-[28rem]/account:row-span-2 @min-[28rem]/account:row-start-1 @min-[28rem]/account:self-center @min-[28rem]/account:justify-self-end"
-              >
-                <UsageWindows vendor={vendor} account={account} />
-              </span>
-            )}
-          </span>
-        )}
-        {aside !== undefined && (
-          <span className="col-start-2 row-start-1 flex items-center justify-self-end @min-[28rem]/account:col-start-3 @min-[28rem]/account:row-span-2 @min-[28rem]/account:self-center">
-            {aside}
-          </span>
-        )}
+        {aside !== undefined && <span className="-my-1 flex flex-none items-center">{aside}</span>}
       </span>
+      {(showDetail || showUsage) && (
+        <span className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
+          {showDetail && (
+            <span
+              data-testid="account-hosts"
+              className="flex min-w-0 flex-auto flex-wrap items-center gap-x-3 gap-y-0.5"
+            >
+              <AccountPlanText account={account} />
+              {note !== '' && (
+                <span
+                  data-testid="account-identity-note"
+                  className="min-w-0 truncate text-caption text-content-secondary"
+                  title={note}
+                >
+                  {note}
+                </span>
+              )}
+              {where !== undefined &&
+                working?.map((place) => (
+                  <HostLabel key={place.host.id} host={place.host} hosts={where.hosts} />
+                ))}
+            </span>
+          )}
+          {showUsage && (
+            <span
+              data-testid="account-usage"
+              className="relative ml-auto flex min-w-0 max-w-full items-center"
+            >
+              <UsageWindows vendor={vendor} account={account} />
+            </span>
+          )}
+        </span>
+      )}
       {lines.length + (where?.pending?.lines.length ?? 0) > 0 && (
-        <span className="col-start-2 flex min-w-0 flex-col gap-1">
+        <span className="flex min-w-0 flex-col gap-1">
           {lines}
           {where?.pending?.lines}
         </span>
       )}
-      {footer !== undefined && footer !== false && (
-        <span className="col-start-2 flex min-w-0">{footer}</span>
-      )}
+      {footer !== undefined && footer !== false && <span className="flex min-w-0">{footer}</span>}
     </span>
   );
 }
