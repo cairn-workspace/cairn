@@ -1,5 +1,6 @@
 import {
   ACCOUNT_SWITCHED_KIND,
+  type AccountSuspension,
   type AccountVendor,
   accountSwitchedContentSchema,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
@@ -55,6 +56,65 @@ function heldAccount(
   return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
 }
 
+function publishRunnerAccounts(
+  ctx: AccountSwitchHost,
+  machineRow: MachineRow,
+  caps: MachineCapabilities,
+  vendor: AccountVendor,
+  vendorAccounts: NonNullable<NonNullable<MachineCapabilities['accounts']>[AccountVendor]>,
+): void {
+  const updatedCaps: MachineCapabilities = {
+    ...caps,
+    accounts: { ...caps.accounts, [vendor]: vendorAccounts },
+  };
+  ctx.db
+    .update(machine)
+    .set({ capabilities: updatedCaps })
+    .where(eq(machine.id, machineRow.id))
+    .run();
+  ctx.hub.publish(machineRow.teamId, () => ({
+    type: 'machine_presence',
+    machineId: machineRow.id,
+    online: machineRow.online,
+    facets: ['accounts'] satisfies MachinePresenceFacet[],
+  }));
+}
+
+export function suspendRunnerAccount(
+  ctx: AccountSwitchHost,
+  input: {
+    machineRow: MachineRow;
+    caps: MachineCapabilities | null | undefined;
+    vendor: AccountVendor;
+    accountId: string;
+    suspension: AccountSuspension;
+  },
+): void {
+  const { machineRow, caps, vendor, accountId, suspension } = input;
+  const vendorAccounts = caps?.accounts?.[vendor];
+  const current = vendorAccounts?.accounts.find((acc) => acc.id === accountId);
+  if (current?.state === 'suspended') return;
+  ctx.machineHub.sendToMachine(machineRow.id, {
+    type: 'machine.account.patch',
+    vendor,
+    accountId,
+    suspended: suspension,
+  });
+  if (caps === undefined || caps === null || vendorAccounts === undefined) return;
+  publishRunnerAccounts(ctx, machineRow, caps, vendor, {
+    ...vendorAccounts,
+    accounts: vendorAccounts.accounts.map((acc) =>
+      acc.id === accountId
+        ? {
+            ...acc,
+            state: 'suspended' as const,
+            ...(suspension.appealUrl !== undefined ? { appealUrl: suspension.appealUrl } : {}),
+          }
+        : acc,
+    ),
+  });
+}
+
 export function retireRunnerAccountOnQuota(
   ctx: AccountSwitchHost,
   input: {
@@ -95,32 +155,15 @@ export function retireRunnerAccountOnQuota(
 
   const existingVendor = caps?.accounts?.[vendor];
   if (caps !== undefined && caps !== null && existingVendor !== undefined) {
-    const updatedCaps: MachineCapabilities = {
-      ...caps,
-      accounts: {
-        ...caps.accounts,
-        [vendor]: {
-          ...existingVendor,
-          activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
-          accounts: existingVendor.accounts.map((acc) =>
-            acc.id === fromAccountId
-              ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
-              : acc,
-          ),
-        },
-      },
-    };
-    ctx.db
-      .update(machine)
-      .set({ capabilities: updatedCaps })
-      .where(eq(machine.id, machineRow.id))
-      .run();
-    ctx.hub.publish(machineRow.teamId, () => ({
-      type: 'machine_presence',
-      machineId: machineRow.id,
-      online: machineRow.online,
-      facets: ['accounts'] satisfies MachinePresenceFacet[],
-    }));
+    publishRunnerAccounts(ctx, machineRow, caps, vendor, {
+      ...existingVendor,
+      activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
+      accounts: existingVendor.accounts.map((acc) =>
+        acc.id === fromAccountId
+          ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
+          : acc,
+      ),
+    });
   }
   return true;
 }

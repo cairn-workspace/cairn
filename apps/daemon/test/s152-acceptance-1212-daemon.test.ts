@@ -349,6 +349,8 @@ describe('s152 acceptance-1212 daemon defects', () => {
         antigravity: unavailableStub,
       },
     });
+    await mgr.importHostLogin('claude');
+    await mgr.importHostLogin('codex');
 
     const snap = await mgr.snapshot();
     const parsed = machineAccountsCapabilitiesSchema.parse(snap);

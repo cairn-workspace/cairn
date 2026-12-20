@@ -31,6 +31,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only unified runner account login relay cancellation and fresh dir cleanup',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/account-logins/refresh',
+    note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',

@@ -34,8 +34,11 @@ import {
 } from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
+  type AccountLoginMode,
   type AccountState,
+  type AccountSuspension,
   accountIdIdentity,
+  accountSuspensionOf,
   accountVendorSignsInOncePerRunner,
   accountVendorSignsOutOnRemoval,
   everyQuotaGroupHeld,
@@ -49,6 +52,7 @@ import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
   type OarRunnerAccountVendor,
+  parseHttpsUrl,
   type QuotaGroup,
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
@@ -99,14 +103,13 @@ export interface StoredAccountMeta {
   readonly lastIdentity?: string;
   readonly lastPlan?: string;
   readonly system?: true;
+  readonly suspended?: AccountSuspension;
 }
 
 export interface StoredVendorState {
   readonly activeAccountId: string | null;
   readonly order: readonly string[];
   readonly accounts: Record<string, StoredAccountMeta>;
-  readonly importedSystemLogin?: boolean;
-  readonly systemLoginDismissed?: boolean;
 }
 
 interface PersistedAccountsFile {
@@ -132,6 +135,7 @@ export interface RunnerAccountsManagerOptions {
 
 const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
 const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
+const HOST_LOGIN_RETRY_MS = 30_000;
 
 function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
   return (
@@ -212,8 +216,6 @@ function defaultVendorState(): StoredVendorState {
     activeAccountId: null,
     order: [],
     accounts: {},
-    importedSystemLogin: false,
-    systemLoginDismissed: false,
   };
 }
 
@@ -246,6 +248,9 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
       ...(typeof meta.lastPlan === 'string' && meta.lastPlan.trim() !== ''
         ? { lastPlan: meta.lastPlan.trim().slice(0, 64) }
         : {}),
+      ...(storedSuspension(meta.suspended) !== undefined
+        ? { suspended: storedSuspension(meta.suspended) }
+        : {}),
     };
   }
   const orderSet = new Set<string>();
@@ -268,10 +273,8 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
       : null;
   const activeAccountId =
     rawActive !== null && accounts[rawActive] !== undefined ? rawActive : (order[0] ?? null);
-  const importedSystemLogin = base.importedSystemLogin === true;
-  const systemLoginDismissed = base.systemLoginDismissed === true;
   return {
-    state: { activeAccountId, order, accounts, importedSystemLogin, systemLoginDismissed },
+    state: { activeAccountId, order, accounts },
     migrated,
   };
 }
@@ -330,6 +333,26 @@ function isHostLogin(
 const AUTH_REJECTION =
   /\b(401|403)\b|unauthori[sz]ed|unauthenticated|not (logged|signed) in|(authentication|login|sign-?in) required|credentials? (were |was )?(rejected|revoked|invalid|expired)|(token|session) (is |was |has )?(expired|revoked|invalid)/i;
 
+function storedSuspension(raw: unknown): AccountSuspension | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const appealUrl = parseHttpsUrl((raw as { appealUrl?: unknown }).appealUrl)?.href;
+  return appealUrl === undefined ? {} : { appealUrl };
+}
+
+function errorText(error: unknown): string {
+  const messages: string[] = [];
+  for (let cur: unknown = error; messages.length < 8 && cur !== undefined; ) {
+    if (cur instanceof Error) {
+      messages.push(cur.message);
+      cur = cur.cause;
+    } else {
+      if (typeof cur === 'string') messages.push(cur);
+      break;
+    }
+  }
+  return messages.join(' ');
+}
+
 function isAuthRejection(error: unknown): boolean {
   const seen = new Set<unknown>();
   for (let cur: unknown = error; cur instanceof Error && !seen.has(cur); cur = cur.cause) {
@@ -349,7 +372,8 @@ type StateReason =
   | 'timeout'
   | 'network'
   | 'cli-crash'
-  | 'no-cli';
+  | 'no-cli'
+  | 'suspended';
 
 const TIMEOUT_FAILURE = /timed? ?out|ETIMEDOUT|TimeoutError/i;
 const NETWORK_FAILURE =
@@ -523,11 +547,17 @@ function baseVendorProbeEnv(
   return out;
 }
 
+/** OAR's answer when a CLI starts the platform's browser itself and the runner cannot suppress it (agy, Grok on Windows). */
+function cliMustOpenItsOwnBrowser(result: LoginResult): boolean {
+  return result.kind === 'unsupported' && result.reason === 'browser_suppression_unavailable';
+}
+
 export interface StartRunnerLoginOptions {
   readonly loginId: string;
   readonly vendor: RunnerAccountVendor;
   readonly label?: string;
   readonly accountId?: string;
+  readonly mode?: AccountLoginMode;
   readonly onEvent: (event: MachineAccountLoginEventBody) => void | Promise<void>;
 }
 
@@ -581,6 +611,9 @@ export class RunnerAccountsManager {
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
   private readonly changeListeners = new Set<() => void>();
+  private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
+  private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
+  private readonly hostLoginSeenOut = new Set<RunnerAccountVendor>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
@@ -730,6 +763,7 @@ export class RunnerAccountsManager {
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
       quotaGroup?: QuotaGroup;
+      suspended?: AccountSuspension;
     },
   ): StoredAccountMeta {
     const cur = this.vendors[vendor];
@@ -749,6 +783,9 @@ export class RunnerAccountsManager {
       ...(existing.system === true ? { system: true as const } : {}),
       ...(existing.lastIdentity !== undefined ? { lastIdentity: existing.lastIdentity } : {}),
       ...(existing.lastPlan !== undefined ? { lastPlan: existing.lastPlan } : {}),
+      ...((patch.suspended ?? existing.suspended) !== undefined
+        ? { suspended: patch.suspended ?? existing.suspended }
+        : {}),
     };
     this.vendors[vendor] = {
       ...cur,
@@ -756,6 +793,9 @@ export class RunnerAccountsManager {
     };
     this.saveState();
     this.notifyChange();
+    if (patch.suspended !== undefined && existing.suspended === undefined) {
+      this.log?.(`[accounts] ${vendor} ${accountId} disabled by its provider`);
+    }
     return next;
   }
 
@@ -814,7 +854,6 @@ export class RunnerAccountsManager {
         before.activeAccountId === accountId ? (nextOrder[0] ?? null) : before.activeAccountId,
       order: nextOrder,
       accounts: restAccounts,
-      systemLoginDismissed: true,
     };
     this.saveState();
     this.notifyChange();
@@ -838,7 +877,6 @@ export class RunnerAccountsManager {
             : latest.activeAccountId,
         order,
         accounts: { ...latest.accounts, [accountId]: meta },
-        systemLoginDismissed: before.systemLoginDismissed,
       };
       this.saveState();
       this.notifyChange();
@@ -1207,6 +1245,11 @@ export class RunnerAccountsManager {
                 )
               : Promise.resolve(null);
 
+    const probeFailures: unknown[] = [];
+    const noteFailure = (error: unknown): never => {
+      probeFailures.push(error);
+      throw error;
+    };
     const usagePromise =
       instAvailable && typeof runtime.accountUsage === 'function'
         ? withTimeout(
@@ -1215,7 +1258,7 @@ export class RunnerAccountsManager {
                 installation: unknown,
                 opts?: { env?: Record<string, string>; timeoutMs?: number },
               ) => Promise<unknown>
-            )(inst, { env: probeEnv, timeoutMs: this.usageProbeTimeoutMs }),
+            )(inst, { env: probeEnv, timeoutMs: this.usageProbeTimeoutMs }).catch(noteFailure),
             this.usageProbeTimeoutMs,
             null,
           )
@@ -1279,6 +1322,7 @@ export class RunnerAccountsManager {
         reason = 'logged-out';
       } else if (a.kind === 'unknown' && typeof a.detail === 'string') {
         reason = failureReason(new Error(a.detail));
+        probeFailures.push(a.detail);
       }
       if (
         a.kind === 'unknown' &&
@@ -1422,9 +1466,10 @@ export class RunnerAccountsManager {
               timeoutMs: this.probeTimeoutMs,
             }),
           { scopeKey: `account:${meta.id}` },
-        ).catch((error: unknown) =>
-          isAuthRejection(error) ? { kind: 'unauthorized' as const } : null,
-        ),
+        ).catch((error: unknown) => {
+          probeFailures.push(error);
+          return isAuthRejection(error) ? { kind: 'unauthorized' as const } : null;
+        }),
         this.probeTimeoutMs,
         null,
       );
@@ -1449,12 +1494,36 @@ export class RunnerAccountsManager {
           ) {
             state = 'signed-out';
             reason = res.kind === 'error' ? 'cli-crash' : 'auth-rejected';
+            probeFailures.push(JSON.stringify(res));
           }
         }
       }
     }
 
+    const seenSuspension = probeFailures
+      .map((failure) => accountSuspensionOf(vendor, errorText(failure)))
+      .find((found) => found !== null);
+    const suspended = seenSuspension ?? this.vendors[vendor].accounts[meta.id]?.suspended;
+    if (suspended !== undefined) {
+      state = 'suspended';
+      reason = 'suspended';
+    }
+
     const currentProbe = isCurrentProbe();
+    if (currentProbe) {
+      const latestMeta = this.vendors[vendor].accounts[meta.id];
+      if (seenSuspension !== undefined && latestMeta !== undefined && !latestMeta.suspended) {
+        this.vendors[vendor] = {
+          ...this.vendors[vendor],
+          accounts: {
+            ...this.vendors[vendor].accounts,
+            [meta.id]: { ...latestMeta, suspended: seenSuspension },
+          },
+        };
+        this.saveState();
+        this.log?.(`[accounts] ${vendor} ${meta.id} disabled by its provider`);
+      }
+    }
     if (currentProbe) {
       const latestMeta = this.vendors[vendor].accounts[meta.id];
       if (latestMeta !== undefined) {
@@ -1556,6 +1625,7 @@ export class RunnerAccountsManager {
       label: resolvedLabel,
       ...(identity !== undefined ? { identity } : {}),
       state,
+      ...(suspended?.appealUrl !== undefined ? { appealUrl: suspended.appealUrl } : {}),
       ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
         ? { hostLogin: true as const }
         : {}),
@@ -1566,6 +1636,15 @@ export class RunnerAccountsManager {
       ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
       ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
     };
+  }
+
+  private clearSuspension(vendor: RunnerAccountVendor, accountId: string): void {
+    const cur = this.vendors[vendor];
+    const existing = cur.accounts[accountId];
+    if (existing?.suspended === undefined) return;
+    const { suspended: _suspended, ...rest } = existing;
+    this.vendors[vendor] = { ...cur, accounts: { ...cur.accounts, [accountId]: rest } };
+    this.saveState();
   }
 
   async startLogin(opts: StartRunnerLoginOptions): Promise<void> {
@@ -1599,6 +1678,7 @@ export class RunnerAccountsManager {
         host.loggedIn &&
         (meta.system === true || isHostLogin(vendor, host.identity, meta))
       ) {
+        this.clearSuspension(vendor, existingId);
         if (meta.system === true) {
           this.resetAccountProbeCache(vendor, existingId);
           this.notifyChange();
@@ -1610,18 +1690,48 @@ export class RunnerAccountsManager {
       }
     }
 
+    if (isFresh && opts.mode === 'import') {
+      const imported = await this.importHostLogin(vendor);
+      await emit(
+        imported === null
+          ? {
+              loginId,
+              vendor,
+              state: 'failed',
+              error: `No signed-in ${ACCOUNT_VENDOR_NAMES[vendor]} login was found on this runner`,
+            }
+          : { loginId, vendor, state: 'completed', accountId: imported },
+      );
+      return;
+    }
+
     if (
       isFresh &&
       accountVendorSignsInOncePerRunner(vendor) &&
       this.vendors[vendor].order.length > 0
     ) {
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `${ACCOUNT_VENDOR_NAMES[vendor]} keeps one sign-in per runner, and this runner already has it`,
-      });
-      return;
+      if (opts.mode !== 'replace') {
+        await emit({
+          loginId,
+          vendor,
+          state: 'failed',
+          error: `${ACCOUNT_VENDOR_NAMES[vendor]} keeps one sign-in per runner, and this runner already has it`,
+        });
+        return;
+      }
+      try {
+        for (const meta of this.listVendorAccounts(vendor)) {
+          await this.deleteAccount(vendor, meta.id);
+        }
+      } catch (err) {
+        await emit({
+          loginId,
+          vendor,
+          state: 'failed',
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
     }
 
     const targetAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;
@@ -1630,16 +1740,6 @@ export class RunnerAccountsManager {
         removeAccountDirInsideStore(this.home, vendor, targetAccountId);
       }
     };
-
-    if (isFresh) {
-      const adopted = await this.importNativeCliLoginDetailed(vendor, undefined, {
-        ignoreDismissed: true,
-      });
-      if (adopted.imported && adopted.accountId !== undefined) {
-        await emit({ loginId, vendor, state: 'completed', accountId: adopted.accountId });
-        return;
-      }
-    }
 
     if (isFresh && vendor === 'antigravity') {
       createAntigravityOwnStore(this.home, targetAccountId, this.accountEnvOptions());
@@ -1761,10 +1861,14 @@ export class RunnerAccountsManager {
     };
 
     try {
-      const result: LoginResult = await runtime.login(inst as AvailableInstallation, interaction, {
-        env: loginEnv,
-        openBrowser: false,
-      });
+      const login = runtime.login;
+      const signIn = (openBrowser: boolean) =>
+        login.call(runtime, inst as AvailableInstallation, interaction, {
+          env: loginEnv,
+          openBrowser,
+        });
+      const quiet: LoginResult = await signIn(false);
+      const result: LoginResult = cliMustOpenItsOwnBrowser(quiet) ? await signIn(true) : quiet;
       if (result.kind === 'logged_in') {
         this.resetAccountProbeCache(vendor, targetAccountId);
         const resolvedLabel =
@@ -1777,7 +1881,12 @@ export class RunnerAccountsManager {
           const cur = this.vendors[vendor];
           const existing = cur.accounts[targetAccountId];
           if (existing !== undefined) {
-            const { lastIdentity: _li, lastPlan: _lp, ...withoutCachedMeta } = existing;
+            const {
+              lastIdentity: _li,
+              lastPlan: _lp,
+              suspended: _suspended,
+              ...withoutCachedMeta
+            } = existing;
             const nextMeta: StoredAccountMeta = {
               ...withoutCachedMeta,
               ...(label !== undefined && label.trim() !== '' ? { label: label.trim() } : {}),
@@ -1841,19 +1950,6 @@ export class RunnerAccountsManager {
     return true;
   }
 
-  /**
-   * One-time import of a pre-existing signed-in native CLI login on this host into a
-   * Cairn-managed account named by real identity (`authStatus` / `accountUsage`).
-   * Runs at most once per vendor; signed-out native CLIs are marked imported and dropped.
-   */
-  async importNativeCliLoginIfNeeded(
-    vendor: RunnerAccountVendor,
-    installation?: unknown,
-  ): Promise<boolean> {
-    const res = await this.importNativeCliLoginDetailed(vendor, installation);
-    return res.imported;
-  }
-
   private adoptAccountAsSystemLogin(vendor: RunnerAccountVendor, accountId: string): void {
     const cur = this.vendors[vendor];
     const meta = cur.accounts[accountId];
@@ -1861,7 +1957,6 @@ export class RunnerAccountsManager {
     this.vendors[vendor] = {
       ...cur,
       accounts: { ...cur.accounts, [accountId]: { ...meta, system: true } },
-      importedSystemLogin: true,
     };
     removeAccountDirInsideStore(this.home, vendor, accountId);
     this.resetAccountProbeCache(vendor, accountId);
@@ -1893,7 +1988,13 @@ export class RunnerAccountsManager {
   private async probeHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
-  ): Promise<{ loggedIn: boolean; identity?: string; authRaw?: unknown }> {
+  ): Promise<{
+    loggedIn: boolean;
+    signedOut?: boolean;
+    reason?: string;
+    identity?: string;
+    authRaw?: unknown;
+  }> {
     if (this.disableHostProbes) return { loggedIn: false };
     ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
     const runtime = this.runtimes[vendor];
@@ -1913,16 +2014,18 @@ export class RunnerAccountsManager {
     const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
     const authStatusFn = runtime.authStatus;
 
+    const authBudgetMs =
+      typeof runtime.accountUsage === 'function' ? this.usageProbeTimeoutMs : this.probeTimeoutMs;
     const authRaw: unknown =
       availableInst !== null && typeof authStatusFn === 'function'
         ? await withTimeout(
             singleFlightRuntimeProbe(runtime, 'authStatus', () =>
               authStatusFn.call(runtime, availableInst, {
                 env: probeEnv,
-                timeoutMs: this.probeTimeoutMs,
+                timeoutMs: authBudgetMs,
               }),
-            ),
-            this.probeTimeoutMs,
+            ).catch(() => null),
+            authBudgetMs,
             null,
           )
         : vendor === 'devin'
@@ -1952,13 +2055,31 @@ export class RunnerAccountsManager {
       (auth as { kind?: unknown }).kind === 'logged_in';
 
     if (!loggedIn) {
-      return { loggedIn: false };
+      const notInstalled =
+        typeof inst === 'object' &&
+        inst !== null &&
+        (inst as { kind?: unknown }).kind === 'not_found';
+      const signedOut =
+        (typeof auth === 'object' &&
+          auth !== null &&
+          (auth as { kind?: unknown }).kind === 'logged_out') ||
+        (notInstalled && (auth === null || auth === undefined));
+      const reason =
+        availableInst === null
+          ? `installation ${inst === null || inst === undefined ? 'timed out' : String((inst as { code?: unknown; kind?: unknown }).code ?? (inst as { kind?: unknown }).kind)}`
+          : auth === null || auth === undefined
+            ? 'auth status timed out'
+            : `auth status ${String((auth as { kind?: unknown }).kind)}`;
+      return { loggedIn: false, signedOut, reason };
     }
 
     const authAccount = (
       auth as { account?: { email?: string; displayName?: string; accountId?: string } }
     ).account;
     let identity = authAccount?.email?.trim() || accountDisplayName(authAccount) || undefined;
+    if (identity === undefined && vendor === 'antigravity') {
+      identity = probeAntigravityLocalEmail(probeEnv);
+    }
     const accountUsageFn = runtime.accountUsage;
     if (identity === undefined && availableInst !== null && typeof accountUsageFn === 'function') {
       const usageRaw = await withTimeout(
@@ -1976,34 +2097,89 @@ export class RunnerAccountsManager {
     return { loggedIn: true, identity: identity ?? accountIdIdentityOf(authAccount), authRaw };
   }
 
-  private async importNativeCliLoginDetailed(
+  private async detectHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
-    options?: { readonly ignoreDismissed?: boolean },
-  ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
-    const cur = this.vendors[vendor];
-    const dismissed = cur.systemLoginDismissed === true && options?.ignoreDismissed !== true;
-    if (this.disableHostProbes || dismissed || cur.order.length > 0) {
-      return { imported: false };
-    }
-    const host = await this.probeHostLogin(vendor, installation);
-    if (!host.loggedIn) return { imported: false };
-    const { identity, authRaw } = host;
+  ): Promise<{ identity?: string } | null> {
+    if (this.disableHostProbes) return null;
+    const accounts = this.listVendorAccounts(vendor);
+    const hostLoginHeld =
+      accounts.some((meta) => meta.system === true) ||
+      (accountVendorSignsInOncePerRunner(vendor) && accounts.length > 0);
+    if (hostLoginHeld) return null;
+    const host = this.hostLoginOf(vendor, await this.probeHostLogin(vendor, installation));
+    if (host === null) return null;
+    return accounts.some((meta) => isHostLogin(vendor, host.identity, meta)) ? null : host;
+  }
 
+  /**
+   * The last answer the host CLI gave about its login. A probe that times out or cannot tell (a CLI busy under load)
+   * keeps that answer and asks again soon; only a CLI that says it is signed out drops it.
+   */
+  private hostLoginOf(
+    vendor: RunnerAccountVendor,
+    host: { loggedIn: boolean; signedOut?: boolean; reason?: string; identity?: string },
+  ): { identity?: string } | null {
+    if (host.loggedIn) {
+      const found = host.identity !== undefined ? { identity: host.identity } : {};
+      if (!this.hostLogins.has(vendor)) this.log?.(`[accounts] ${vendor} host login found`);
+      this.hostLogins.set(vendor, found);
+      return found;
+    }
+    if (host.signedOut === true) {
+      if (this.hostLogins.delete(vendor) || !this.hostLoginSeenOut.has(vendor))
+        this.log?.(`[accounts] ${vendor} host login none (${host.reason ?? 'signed out'})`);
+      this.hostLoginSeenOut.add(vendor);
+      return null;
+    }
+    const known = this.hostLogins.get(vendor);
+    if (known === undefined && !this.hostLoginRetries.has(vendor)) {
+      this.log?.(
+        `[accounts] ${vendor} host login unclear (${host.reason ?? 'no answer'}); asking again in ${HOST_LOGIN_RETRY_MS / 1000}s`,
+      );
+      this.hostLoginRetries.add(vendor);
+      setTimeout(() => {
+        this.hostLoginRetries.delete(vendor);
+        this.notifyChange();
+      }, HOST_LOGIN_RETRY_MS).unref?.();
+    }
+    return known ?? null;
+  }
+
+  async importHostLogin(vendor: RunnerAccountVendor): Promise<string | null> {
+    if (this.disableHostProbes) return null;
+    const host = this.hostLoginOf(vendor, await this.probeHostLogin(vendor));
+    if (host === null) return null;
+    const cur = this.vendors[vendor];
+    const holder = cur.order
+      .map((id) => cur.accounts[id])
+      .find(
+        (meta) =>
+          meta !== undefined &&
+          (meta.system === true ||
+            accountVendorSignsInOncePerRunner(vendor) ||
+            isHostLogin(vendor, host.identity, meta)),
+      );
+    if (holder !== undefined) {
+      if (holder.system !== true) this.adoptAccountAsSystemLogin(vendor, holder.id);
+      return holder.id;
+    }
     const accountId = `acct_${randomBytes(6).toString('hex')}`;
-    const label = identity ?? ACCOUNT_VENDOR_NAMES[vendor];
-    const latest = this.vendors[vendor];
-    const meta: StoredAccountMeta = { id: accountId, label, paused: false, system: true };
-    this.vendors[vendor] = {
-      activeAccountId: latest.activeAccountId ?? accountId,
-      order: [...latest.order, accountId],
-      accounts: { ...latest.accounts, [accountId]: meta },
-      importedSystemLogin: true,
-      systemLoginDismissed: false,
+    const meta: StoredAccountMeta = {
+      id: accountId,
+      label: host.identity ?? ACCOUNT_VENDOR_NAMES[vendor],
+      paused: false,
+      system: true,
     };
+    this.vendors[vendor] = {
+      activeAccountId: cur.activeAccountId ?? accountId,
+      order: [...cur.order, accountId],
+      accounts: { ...cur.accounts, [accountId]: meta },
+    };
+    this.resetAccountProbeCache(vendor, accountId);
     this.saveState();
     this.notifyChange();
-    return { imported: true, accountId, authRaw };
+    return accountId;
   }
 
   async snapshot(): Promise<MachineAccountsCapabilities> {
@@ -2032,20 +2208,13 @@ export class RunnerAccountsManager {
           return null;
         }
         await this.migrateCopiesToSystemLogin(vendor, inst);
-        const imported = await this.importNativeCliLoginDetailed(vendor, inst);
+        const detected = await this.detectHostLogin(vendor, inst);
         const cur = this.vendors[vendor];
         const entries = await Promise.all(
           cur.order
             .map((id) => cur.accounts[id])
             .filter((m): m is StoredAccountMeta => m !== undefined)
-            .map((meta) =>
-              this.probeAccount(
-                vendor,
-                meta,
-                inst,
-                imported.imported && imported.accountId === meta.id ? imported.authRaw : undefined,
-              ),
-            ),
+            .map((meta) => this.probeAccount(vendor, meta, inst)),
         );
         let activeAccountId = cur.activeAccountId;
         const activeEntry =
@@ -2070,6 +2239,12 @@ export class RunnerAccountsManager {
           {
             activeAccountId,
             accounts: entries,
+            canSignIn: typeof runtime.login === 'function',
+            ...(detected !== null
+              ? {
+                  detected: detected.identity !== undefined ? { identity: detected.identity } : {},
+                }
+              : {}),
           },
         ] as const;
       }),

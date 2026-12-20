@@ -156,6 +156,18 @@ export function listRunningVendorSessions(
   }));
 }
 
+export function refreshRunnerLogins(ctx: AppContext, teamId: string): { asked: number } {
+  const rows = ctx.db
+    .select({ id: machine.id })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const asked = rows.filter((row) =>
+    ctx.machineHub.sendToMachine(row.id, { type: 'machine.accounts.refresh' }),
+  ).length;
+  return { asked };
+}
+
 export async function getMachineAccountsSnapshot(
   ctx: AppContext,
   teamId: string,

@@ -62,6 +62,7 @@ let dir: string;
 let home: string;
 let savedPath: string | undefined;
 let savedFakeDir: string | undefined;
+let savedHome: string | undefined;
 
 function installFake(): void {
   const bin = join(dir, 'bin');
@@ -110,12 +111,17 @@ beforeEach(() => {
   savedPath = process.env.PATH;
   savedFakeDir = process.env.FAKE_DOUBAO_DIR;
   process.env.FAKE_DOUBAO_DIR = dir;
+  savedHome = process.env.HOME;
+  process.env.HOME = join(dir, 'user-home');
+  mkdirSync(process.env.HOME);
 });
 
 afterEach(() => {
   process.env.PATH = savedPath;
   if (savedFakeDir === undefined) delete process.env.FAKE_DOUBAO_DIR;
   else process.env.FAKE_DOUBAO_DIR = savedFakeDir;
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -125,7 +131,7 @@ describe('Doubao as a runner account vendor', () => {
     const manager = newManager();
 
     const before = await manager.snapshot();
-    expect(before.doubao).toEqual({ activeAccountId: null, accounts: [] });
+    expect(before.doubao).toEqual({ activeAccountId: null, accounts: [], canSignIn: true });
 
     const events: MachineAccountLoginEventBody[] = [];
     const login = manager.startLogin({
@@ -153,6 +159,36 @@ describe('Doubao as a runner account vendor', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ state: 'signed-in', label: '豆包', identity: 'ID 12345' });
     expect(readFileSync(join(dir, 'calls'), 'utf8')).toContain('1:login --qr=png');
+  });
+
+  it('a Doubao login the runner user already has is offered for import and works as-is, with no scan', async () => {
+    installFake();
+    writeFileSync(join(dir, 'signed-in'), '');
+    const manager = newManager();
+
+    const before = await manager.snapshot();
+    expect(before.doubao).toEqual({
+      activeAccountId: null,
+      accounts: [],
+      canSignIn: true,
+      detected: { identity: 'ID 12345' },
+    });
+
+    const imported = await manager.importHostLogin('doubao');
+    const after = await manager.snapshot();
+    expect(after.doubao?.detected).toBeUndefined();
+    expect(after.doubao?.activeAccountId).toBe(imported);
+    expect(after.doubao?.accounts).toEqual([
+      expect.objectContaining({
+        id: imported,
+        state: 'signed-in',
+        identity: 'ID 12345',
+        hostLogin: true,
+      }),
+    ]);
+    expect(manager.resolveLaunchEnv('doubao')?.env).toEqual({});
+    expect(existsSync(join(home, 'accounts', 'doubao'))).toBe(false);
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).not.toContain('login');
   });
 
   it('cancelling a login kills the doubao process', async () => {
@@ -232,6 +268,8 @@ describe('Doubao as a runner account vendor', () => {
   });
 
   it('a runner without the CLI reports no doubao slot', async () => {
+    mkdirSync(join(dir, 'bin'));
+    process.env.PATH = join(dir, 'bin');
     const manager = newManager();
     const snapshot = await manager.snapshot();
     expect(snapshot.doubao).toBeUndefined();

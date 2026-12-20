@@ -1,4 +1,5 @@
 import type {
+  AccountLoginMode,
   AccountLoginPayload,
   AccountVendor,
   MachineAccountLoginEventBody,
@@ -130,6 +131,7 @@ export function startMachineAccountLogin(
     vendor: AccountVendor;
     label?: string;
     accountId?: string;
+    mode?: AccountLoginMode;
     sessionTtlMs?: number;
   },
 ): { loginId: string } {
@@ -178,6 +180,7 @@ export function startMachineAccountLogin(
     vendor: params.vendor,
     ...(params.label !== undefined ? { label: params.label } : {}),
     ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+    ...(params.mode !== undefined ? { mode: params.mode } : {}),
   });
   if (!pushed) {
     session.state = 'failed';
