@@ -171,7 +171,16 @@ async function listAllTools(
   return tools;
 }
 
-export async function startStdioMcpProxy(spec: StdioMcpServerSpec): Promise<StdioMcpProxy> {
+export async function startStdioMcpProxy(
+  spec: StdioMcpServerSpec,
+  options?: { readonly toolCallBudgetMs?: number | null },
+): Promise<StdioMcpProxy> {
+  const callTimeoutMs =
+    typeof options?.toolCallBudgetMs === 'number' &&
+    Number.isFinite(options.toolCallBudgetMs) &&
+    options.toolCallBudgetMs > 0
+      ? Math.min(120_000, options.toolCallBudgetMs)
+      : 120_000;
   const transport = new DetachedStdioTransport({
     command: spec.command,
     args: [...(spec.args ?? [])],
@@ -204,7 +213,7 @@ export async function startStdioMcpProxy(spec: StdioMcpServerSpec): Promise<Stdi
             method: 'tools/call',
             params: { name: tool.name, arguments: arguments_ as Record<string, unknown> },
           },
-          { timeout: 120_000 },
+          { timeout: callTimeoutMs },
         );
         const content = (result.content ?? []) as Array<{ type?: string; text?: string }>;
         const text = content

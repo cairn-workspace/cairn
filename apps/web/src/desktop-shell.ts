@@ -47,6 +47,7 @@ export function markDesktopShell(root: HTMLElement, userAgent: string): boolean 
 }
 
 const DESKTOP_DRAG_STRIP_HEIGHT = 8;
+const DESKTOP_OVERLAY_DRAG_HEIGHT = 44;
 
 const DRAG_INTERACTIVE_TAGS = new Set([
   'A',
@@ -135,6 +136,16 @@ export function isWindowDragPoint(
       }
     }
     if (own === 'drag') return true;
+  }
+  if (
+    topStripHeight > 0 &&
+    clientY >= 0 &&
+    clientY < DESKTOP_OVERLAY_DRAG_HEIGHT &&
+    target !== null &&
+    typeof target.getAttribute === 'function' &&
+    target.getAttribute('data-slot') === 'dialog-overlay'
+  ) {
+    return true;
   }
   return topStripHeight > 0 && clientY >= 0 && clientY < topStripHeight;
 }
@@ -288,7 +299,12 @@ interface DesktopNavigateBridge {
 export function followDesktopNavigation(navigate: (path: string) => void): void {
   (
     window as Window & { cairnDesktop?: { navigate?: DesktopNavigateBridge } }
-  ).cairnDesktop?.navigate?.subscribe(navigate);
+  ).cairnDesktop?.navigate?.subscribe((path) => {
+    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+      window.dispatchEvent(new Event('cairn:user-activity'));
+    }
+    navigate(path);
+  });
 }
 
 export interface DesktopTrayBridge {

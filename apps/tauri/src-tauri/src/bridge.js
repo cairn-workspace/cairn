@@ -484,7 +484,35 @@
         }
         invoke('set_app_theme', { theme }).catch(() => {});
       },
-      onFullScreenChange: () => () => {},
+      onFullScreenChange: (listener) => {
+        if (typeof listener !== 'function') return () => {};
+        let last = null;
+        const emitIfChanged = (next) => {
+          const value = next === true;
+          if (last === value) return;
+          last = value;
+          listener(value);
+        };
+        const unlisten = listen('cairn:fullscreen', (payload) => {
+          emitIfChanged(payload === true);
+        });
+        let active = true;
+        const syncFromWindow = () => {
+          const win = tauri()?.window?.getCurrentWindow?.();
+          if (!win || typeof win.isFullscreen !== 'function') return;
+          Promise.resolve(win.isFullscreen())
+            .then((value) => {
+              if (active) emitIfChanged(value === true);
+            })
+            .catch(() => {});
+        };
+        window.addEventListener('resize', syncFromWindow);
+        return () => {
+          active = false;
+          window.removeEventListener('resize', syncFromWindow);
+          unlisten();
+        };
+      },
     },
     windowControls: {
       setVisible: (visible) => {

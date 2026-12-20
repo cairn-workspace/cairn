@@ -364,6 +364,37 @@ export async function runGit(args: string[], opts: RunGitOptions = {}): Promise<
   }
 }
 
+const GITHUB_PUSH_DENIED_RE = /permission to\s+([^\s/]+)\/([^\s/]+?)(?:\.git)?\s+denied\b/i;
+const GITHUB_PUSH_403_RE = /\breturned error:\s*403\b|\bhttp\s*403\b/i;
+
+export function isGithubPushPermissionDenied(message: string): boolean {
+  return GITHUB_PUSH_DENIED_RE.test(message) || GITHUB_PUSH_403_RE.test(message);
+}
+
+export function diagnoseGithubPush403(
+  message: string,
+  opts?: { appSlug?: string | null; reason?: string | null },
+): string | null {
+  if (!isGithubPushPermissionDenied(message)) return null;
+  const match = GITHUB_PUSH_DENIED_RE.exec(message);
+  const owner = match?.[1] ?? null;
+  const repo = match?.[2] ?? null;
+  const target = owner !== null && repo !== null ? `${owner}/${repo}` : 'the target repository';
+  const slug =
+    typeof opts?.appSlug === 'string' && opts.appSlug.trim() !== ''
+      ? opts.appSlug.trim()
+      : 'cairnwright';
+  const installUrl = `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
+  const reasonNote =
+    opts?.reason === 'github-repository-renamed'
+      ? ' The repository appears to have been renamed or transferred; update the project repository slug.'
+      : opts?.reason === 'repo-not-installed'
+        ? ` The GitHub App "${slug}" is not installed on ${target}.`
+        : '';
+  const ownerHint = owner !== null ? ` under "${owner}"` : '';
+  return `GitHub rejected pushing to ${target} (403).${reasonNote} If the repository was transferred or belongs to an organization, install the GitHub App "${slug}"${ownerHint} at ${installUrl} and verify the project repository name matches GitHub.`;
+}
+
 export function gitFailureMessage(
   subcommand: string | undefined,
   r: {
@@ -382,7 +413,12 @@ export function gitFailureMessage(
     r.code !== null
       ? `exit ${r.code}`
       : `signal ${r.signal ?? 'unknown'}${r.timedOut ? `, timed out after ${timeoutMs} ms` : ''}`;
-  return `git ${subcommand ?? ''} failed (${status}): ${tail}`;
+  const base = `git ${subcommand ?? ''} failed (${status}): ${tail}`;
+  if (subcommand === 'push') {
+    const diagnosis = diagnoseGithubPush403(tail);
+    if (diagnosis !== null) return `${base}\n${diagnosis}`;
+  }
+  return base;
 }
 
 export async function runGitOk(args: string[], opts: RunGitOptions = {}): Promise<string> {

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Cursor } from '@botiverse/oar';
 import {
+  acpToolCallBudgetMs,
   type HarnessRuntime,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerEvent,
@@ -1410,10 +1411,15 @@ export async function runOarWorkerSession(
               runEpoch: resolvedInput.runEpoch,
             })
           : [];
+      const rawRuntimeKey =
+        runtime === 'acp' && typeof resolvedInput.model === 'string'
+          ? (resolvedInput.model.split('/')[0] ?? '')
+          : runtime;
+      const toolCallBudgetMs = acpToolCallBudgetMs(rawRuntimeKey);
       const failedStdioMcp = new Map<string, McpStartupStatus>();
       for (const spec of stdioSpecs) {
         try {
-          stdioMcpProxies.push(await startStdioMcpProxy(spec));
+          stdioMcpProxies.push(await startStdioMcpProxy(spec, { toolCallBudgetMs }));
         } catch {
           failedStdioMcp.set(spec.slug, 'failed');
         }
@@ -1435,6 +1441,7 @@ export async function runOarWorkerSession(
           tools: hostTools,
           instructions: bridgeInstructions,
           ...bridgeAcl,
+          ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
           ...(bridgeOptions.serverName !== undefined
             ? { serverName: bridgeOptions.serverName }
             : {}),
@@ -1448,6 +1455,7 @@ export async function runOarWorkerSession(
           tools: hostTools,
           instructions: bridgeInstructions,
           ...bridgeAcl,
+          ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
           ...(bridgeOptions.serverName !== undefined
             ? { serverName: bridgeOptions.serverName }
             : {}),
