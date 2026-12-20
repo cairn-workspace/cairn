@@ -381,7 +381,8 @@
       "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:contextUsageOf": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn accounts for usage via packages/oar-runtime/src/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
     },
     "observe-fn:eventsOf": {
       "status": "exempt",
@@ -505,7 +506,8 @@
       "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:usageOf": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn accounts for usage via packages/oar-runtime/src/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
     },
     "observe-fn:userQuestionOf": {
       "status": "exempt",

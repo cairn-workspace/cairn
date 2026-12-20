@@ -35,6 +35,8 @@ import {
   type MediaKind,
   mediaKindOf,
 } from '../../file-pane.js';
+import { type Annotation, AnnotationLayer, useImageAnnotation } from '../artifact-annotations.js';
+import { type CommentToggle, CommentToggleButton } from '../artifact-toolbar.js';
 import { useFullscreen } from './deck-pager.js';
 import { FILE_NOTICE, noticeAction } from './file-notice.js';
 import { MAX_ZOOM, MIN_ZOOM, usePinchZoom, type Zoom, ZoomControl } from './zoom.js';
@@ -88,12 +90,19 @@ export function MediaLightbox({
   const target = gallery === null ? null : (gallery.items[gallery.index] ?? null);
   const kind = target === null ? null : mediaKindOf(target);
   const open = gallery !== null && target !== null && kind !== null;
+  const { annotation, toggle: annotationToggle } = useImageAnnotation(
+    open && kind === 'image' ? target : null,
+  );
   return (
     <DialogPrimitive.Root
       open={open}
       modal
       onOpenChange={(nextOpen, details) => {
         if (nextOpen) return;
+        if (details.reason === 'escape-key' && annotation?.on === true) {
+          annotation.exit();
+          return;
+        }
         // Full screen takes the first Escape; the next one closes.
         if (details.reason === 'escape-key' && document.fullscreenElement !== null) return;
         onClose();
@@ -104,6 +113,8 @@ export function MediaLightbox({
           gallery={gallery}
           target={target}
           kind={kind}
+          annotation={annotation}
+          annotationToggle={annotationToggle}
           onSelect={onSelect}
           onClose={onClose}
         />
@@ -116,12 +127,16 @@ function LightboxBody({
   gallery,
   target,
   kind,
+  annotation,
+  annotationToggle,
   onSelect,
   onClose,
 }: {
   gallery: MediaGallery;
   target: FileTarget;
   kind: MediaKind;
+  annotation: Annotation | null;
+  annotationToggle: CommentToggle | null;
   onSelect: (index: number) => void;
   onClose: () => void;
 }) {
@@ -161,7 +176,9 @@ function LightboxBody({
   }
 
   // The controls step aside only while there is a picture to look at.
-  const controls = useIdleControls(ready && problem === null && kind !== 'audio');
+  const controls = useIdleControls(
+    ready && problem === null && kind !== 'audio' && annotation?.on !== true,
+  );
   const wakeControls = controls.wake;
   const onReady = useCallback(() => setReady(true), []);
   const popupNode = useCallback((node: HTMLDivElement | null) => {
@@ -342,7 +359,8 @@ function LightboxBody({
       event.ctrlKey ||
       event.altKey ||
       event.shiftKey ||
-      event.target instanceof HTMLMediaElement
+      event.target instanceof HTMLMediaElement ||
+      event.target instanceof HTMLTextAreaElement
     ) {
       return;
     }
@@ -464,6 +482,9 @@ function LightboxBody({
             className={cn(PLATE, 'flex flex-none items-center gap-0.5 p-0.5')}
             {...controls.holdProps}
           >
+            {kind === 'image' && problem === null && annotationToggle !== null && (
+              <CommentToggleButton comments={annotationToggle} />
+            )}
             {kind === 'image' && problem === null && (
               <ZoomControl zoom={zoom} fitScale={fitScale} onChange={setZoom} keys={false} />
             )}
@@ -620,6 +641,7 @@ function LightboxBody({
             onFitScale={setFitScale}
             onReady={onReady}
             onError={failed}
+            annotation={annotation}
           />
         ) : kind === 'video' ? (
           <LightboxVideo
@@ -804,10 +826,12 @@ function LightboxImage({
   onFitScale,
   onReady,
   onError,
+  annotation,
 }: {
   name: string;
   src: string;
   zoom: Zoom;
+  annotation: Annotation | null;
   swipeable: boolean;
   dragX: number;
   snapping: boolean;
@@ -818,6 +842,11 @@ function LightboxImage({
 }) {
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
+  const imageNode = useCallback((node: HTMLImageElement | null) => {
+    imageRef.current = node;
+    setImage(node);
+  }, []);
   const [natural, setNatural] = useState<Size | null>(null);
   const probed = useProbedNaturalSize(src);
   const size = probed ?? natural;
@@ -889,7 +918,7 @@ function LightboxImage({
       )}
     >
       <img
-        ref={setImage}
+        ref={imageNode}
         data-testid="media-lightbox-image"
         src={src}
         alt={name}
@@ -920,6 +949,7 @@ function LightboxImage({
               : 'cursor-zoom-out',
         )}
       />
+      {annotation !== null && <AnnotationLayer annotation={annotation} surfaceRef={imageRef} />}
     </div>
   );
 }

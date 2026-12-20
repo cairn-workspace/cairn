@@ -811,6 +811,20 @@ export function authorizeEnrollmentMachine(
   return { machineId, token: token.plain, teamId: input.teamId, serverUrl: input.serverUrl };
 }
 
+function hostReadiness(capabilities: MachineCapabilities | null | undefined): string {
+  const accounts = Object.entries(capabilities?.accounts ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([vendor, slot]) => [
+      vendor,
+      slot?.activeAccountId ?? null,
+      (slot?.accounts ?? []).map((account) => [account.id, account.state]),
+    ]);
+  const runtimes = (capabilities?.runtimes ?? [])
+    .map((entry) => [entry.runtime, entry.installState, entry.authState].join(':'))
+    .sort();
+  return JSON.stringify([accounts, runtimes]);
+}
+
 export function markPresence(
   deps: MachineDeps,
   machineId: string,
@@ -919,6 +933,13 @@ export function markPresence(
   if (facets.length > 0) {
     const online = admitOnline || row.online;
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online, facets }));
+  }
+  if (
+    row.kind === 'local' &&
+    merged !== undefined &&
+    hostReadiness(merged) !== hostReadiness(previousCapabilities)
+  ) {
+    hub.publish(row.teamId, () => ({ type: 'chief.updated' }));
   }
   if (computerChanged) hub.publish(row.teamId, () => ({ type: 'computer.state' }));
   if (githubPushChanged) {

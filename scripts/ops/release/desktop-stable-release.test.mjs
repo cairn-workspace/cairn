@@ -102,12 +102,14 @@ describe('tauri build workflows auto-publish desktop-stable', () => {
       assert.match(group, /preview/);
     });
 
-    it(`${name} publishes every scheduled channel and keeps stable non-prerelease so Latest advances`, () => {
+    it(`${name} publishes every scheduled channel and marks only the preview release as Latest`, () => {
       const publish = jobs(yaml)['publish-release'];
       assert.match(String(publish.if), /github\.event_name == 'schedule'/);
       const run = publish.steps.at(-1).run;
       assert.match(run, /if \[ "\$CHANNEL" = "preview" \]; then/);
-      assert.match(run, /prerelease_flag="--prerelease"/);
+      assert.match(run, /latest_flag="--latest=false"/);
+      assert.match(run, /latest_flag="--latest"/);
+      assert.doesNotMatch(run, /--prerelease(?!=false)/);
       assert.match(run, /latest-\$\{platform_key\}\.json|latest-windows-x86_64\.json/);
     });
   }

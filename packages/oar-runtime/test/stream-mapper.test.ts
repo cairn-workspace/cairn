@@ -26,6 +26,68 @@ describe('classifyOarFailureClass', () => {
   });
 });
 
+describe('OAR usage frames that carry the request token counts', () => {
+  const usageFrame = (usage: unknown): Frame => ({
+    sessionId: 'cb-1',
+    agentPath: [],
+    seq: 30,
+    receivedAt: 2_000,
+    kind: 'frame',
+    body: {
+      type: 'session/update',
+      native: {
+        sessionId: 'cb-1',
+        update: {
+          sessionUpdate: 'usage_update',
+          used: 25_378,
+          size: 960_000,
+          _meta: { usage },
+        },
+      },
+      events: [
+        {
+          kind: 'usage',
+          usage: { context: { tokens: 25_378, contextWindow: 960_000, percent: 3 } },
+        },
+      ],
+    },
+  });
+
+  test('a CodeBuddy request reports its uncached input, output and cache hit beside the context', () => {
+    const [part] = mapOarRawEvent(
+      usageFrame({
+        prompt_tokens: 24_665,
+        completion_tokens: 36,
+        total_tokens: 24_701,
+        prompt_cache_hit_tokens: 24_576,
+        prompt_cache_miss_tokens: 89,
+        cache_read_input_tokens: 0,
+        prompt_cache_write_tokens: 0,
+      }),
+    );
+    expect(part).toMatchObject({
+      kind: 'usage',
+      payload: {
+        usage: {
+          context: { tokens: 25_378, contextWindow: 960_000, percent: 3 },
+          input: 89,
+          output: 36,
+          cacheRead: 24_576,
+          cacheWrite: 0,
+        },
+      },
+    });
+  });
+
+  test('a usage frame without request token counts keeps only the context', () => {
+    const [part] = mapOarRawEvent(usageFrame(undefined));
+    expect(mapOarRawEvent(usageFrame(undefined))[0]).toMatchObject({ kind: 'usage' });
+    expect((part as { payload: { usage: unknown } }).payload.usage).toEqual({
+      context: { tokens: 25_378, contextWindow: 960_000, percent: 3 },
+    });
+  });
+});
+
 describe('OAR stream event normalization', () => {
   test('maps raw runtime frame events, spanId, elided empty frames, input_dropped, and failed turn_ended', () => {
     const unknownFailedOutcome = { kind: 'failed', reason: '401 unauthorized' } as TurnOutcome;

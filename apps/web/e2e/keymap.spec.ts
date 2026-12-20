@@ -131,16 +131,14 @@ async function openPageWithHistory(page: Page) {
         versionId: current.id,
         versionSeq: 2,
         versionCount: 2,
-        openComments: 0,
       });
     if (path === `/api/todos/${FILE_TASK.id}`) return json(FILE_TASK);
     if (path === base)
       return json({
-        pages: [{ fileName, current, versionCount: 2, openComments: 0, shareToken: null }],
+        pages: [{ fileName, current, versionCount: 2, shareToken: null }],
         shareOrigin: null,
       });
     if (path === `${base}/${fileName}/versions`) return json([older, current]);
-    if (path === `${base}/${fileName}/comments`) return json([]);
     if (/^\/api\/design\/versions\/ver-k\d\/page$/.test(path))
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><h1>Spec</h1>' });
     return undefined;

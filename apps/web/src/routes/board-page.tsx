@@ -62,7 +62,7 @@ import { useTasksView } from '../board/use-tasks-view.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import { toast, toastError } from '../components/ui/toaster.js';
-import { useChiefRoot } from '../coordinator/chief-root.js';
+import { useChiefRoot } from '../coordinator/chief-root-context.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 

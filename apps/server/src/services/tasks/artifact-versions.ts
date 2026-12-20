@@ -127,7 +127,6 @@ export function listDesignPages(db: Db, teamId: string, scopeKey: string): Desig
     kind: artifactKindOf(latest.fileName),
     current: versionRecord(db, latest),
     versionCount: count,
-    openComments: 0,
     shareToken: null,
   }));
 }
@@ -183,7 +182,6 @@ export function artifactOfAttachment(
     versionId: version.id,
     versionSeq: version.seq,
     versionCount: count?.n ?? 1,
-    openComments: 0,
   };
 }
 

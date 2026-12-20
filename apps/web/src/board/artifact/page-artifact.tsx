@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
 import { findCachedAttachmentText } from '../file-data.js';
 import { deliverableHref } from '../made-files.js';
+import { useAnnotationMode } from './artifact-annotations.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel-control.js';
 import {
   ArtifactToolbar,
@@ -110,6 +111,18 @@ export function PageArtifact({
   const deck = deckLike && slides.count !== 0;
 
   useArtifactEscape(panelActive && historyOpen, () => setHistoryOpen(false));
+  const { annotation, toggle: annotationToggle } = useAnnotationMode(
+    shown === undefined
+      ? null
+      : {
+          fileName,
+          versionLabel: versionLabel(shown, t),
+          scopeKey,
+        },
+  );
+  useArtifactEscape(panelActive && !historyOpen && annotation?.on === true, () =>
+    annotation?.exit(),
+  );
 
   if (versions.pagesPending) return <DelayedArtifactFrame testId="design-loading" mode="canvas" />;
   if (page === undefined || shown === undefined) {
@@ -188,7 +201,7 @@ export function PageArtifact({
             </IconTooltip>
           </>
         }
-        comments={null}
+        comments={source || deck ? null : annotationToggle}
         history={{ open: historyOpen, toggle: () => setHistoryOpen((open) => !open) }}
       />
       {viewingOld && (
@@ -247,6 +260,7 @@ export function PageArtifact({
               title={`${fileName} · ${versionLabel(shown, t)}`}
               frameKey={`${shown.id}:${reloads}`}
               frameTestId={panelActive ? 'design-frame' : undefined}
+              annotation={annotation}
               pageFrameClassName={`h-full min-h-0 flex-1 rounded-(--radius-control) border border-border bg-(--page-preview) ${VIEWPORT_WIDTH[frameViewport]}`}
             />
           )}

@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { useMemo, useSyncExternalStore } from 'react';
 import { activityStore } from '../api/activity.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
-import { useOptionalChiefRoot } from './chief-root.js';
+import { useOptionalChiefRoot } from './chief-root-context.js';
 import { useQuestionPending } from './question-pending.js';
 import { chatMarkView, isActiveMark, statusMarkView } from './status-mark.js';
 

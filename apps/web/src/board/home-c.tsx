@@ -58,6 +58,7 @@ import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
+import { ComposerPrefillContext } from '../coordinator/composer-prefill.js';
 import { QuestionScopeContext } from '../coordinator/question-pending.js';
 import type { ChiefSurface } from '../coordinator/use-chief-surface.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
@@ -671,6 +672,10 @@ export const HomeC = memo(function HomeC({
   });
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
+  );
+  const prefillComposer = useCallback(
+    (text: string) => setPrefill({ text, key: Date.now(), merge: true }),
+    [],
   );
   const openedTaskId =
     activePane === 'tasks' || paneUnderFile === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
@@ -1500,14 +1505,18 @@ export const HomeC = memo(function HomeC({
               onToggleMaximized={toggleMaximized}
               onCollapse={closeFileLayer}
             >
-              <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
-                <ArtifactBody
-                  target={activeFile}
-                  keptTargets={keptArtifacts}
-                  active={isArtifactOpen && !layout.panelHidden}
-                  closePanel={closeFileLayer}
-                />
-              </Suspense>
+              <ComposerPrefillContext.Provider value={prefillComposer}>
+                <Suspense
+                  fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}
+                >
+                  <ArtifactBody
+                    target={activeFile}
+                    keptTargets={keptArtifacts}
+                    active={isArtifactOpen && !layout.panelHidden}
+                    closePanel={closeFileLayer}
+                  />
+                </Suspense>
+              </ComposerPrefillContext.Provider>
             </SidePanelTabBar>
           </div>
         )}

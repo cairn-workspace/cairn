@@ -19,6 +19,7 @@ export type AccountDialog =
       vendor: AccountVendor | null;
       hostId?: string;
       reloginAccountId?: string;
+      startAtOnce?: boolean;
     }
   | {
       kind: 'sync';

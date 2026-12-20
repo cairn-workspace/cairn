@@ -4,6 +4,7 @@ import { IconTooltip } from '../../../components/icon-tooltip.js';
 import { Button } from '../../../components/ui/button.js';
 import { toastError } from '../../../components/ui/toaster.js';
 import { useI18n } from '../../../i18n/provider.js';
+import { type Annotation, AnnotationLayer } from '../artifact-annotations.js';
 import { FRAME_SANDBOX, handlePreviewOpenLinkMessage } from '../srcdoc.js';
 
 export interface HtmlDeckController {
@@ -121,6 +122,7 @@ export function HtmlPreviewStage({
   frameTestId,
   shellClassName,
   pageFrameClassName,
+  annotation = null,
 }: {
   deck: boolean;
   slides: HtmlDeckController;
@@ -132,6 +134,7 @@ export function HtmlPreviewStage({
   frameTestId?: string | undefined;
   shellClassName?: string;
   pageFrameClassName: string;
+  annotation?: Annotation | null;
 }) {
   const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
   const presenting = useFullscreen(deckShell);
@@ -200,6 +203,9 @@ export function HtmlPreviewStage({
           title={title}
           className={pageFrameClassName}
         />
+      )}
+      {!deck && annotation !== null && (
+        <AnnotationLayer annotation={annotation} surfaceRef={frameRef} />
       )}
       {deck && slides.count !== null && (
         <DeckPager

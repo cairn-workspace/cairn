@@ -400,6 +400,7 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
   contextBreakdown?(): Promise<ContextBreakdown | null>;
@@ -548,9 +549,25 @@ export function coordinatorDisallowedToolsForRuntime(
   return COORDINATOR_DISALLOWED_HOST_TOOLS;
 }
 
-export async function openCoordinatorOarSession(
-  opts: CoordinatorSessionOpenOptions,
-): Promise<LiveCoordinatorSession> {
+type CoordinatorNativeOpenOptions = Pick<
+  CoordinatorSessionOpenOptions,
+  | 'runtime'
+  | 'registry'
+  | 'cwd'
+  | 'model'
+  | 'effort'
+  | 'env'
+  | 'accountEnv'
+  | 'appendSystemPrompt'
+  | 'mcpServers'
+>;
+
+async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions): Promise<{
+  readonly runtimeImpl: ReturnType<CoordinatorRuntimeRegistry['get']>;
+  readonly client: OarRuntimeClient;
+  readonly installation: AvailableInstallation;
+  readonly baseOptions: SessionOptions;
+}> {
   ensureStandardCliPathsInEnv();
   const runtimeImpl = opts.registry.get(opts.runtime);
   const client = createOarRuntimeClient(runtimeImpl, opts.runtime);
@@ -560,8 +577,6 @@ export async function openCoordinatorOarSession(
       `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
     );
   }
-  const installation = installationSnapshot;
-  const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
   const disallowedTools = coordinatorDisallowedToolsForRuntime(runtimeImpl);
   const sanitized = oarSessionOptions(
     {
@@ -592,6 +607,23 @@ export async function openCoordinatorOarSession(
         }
       : {}),
   };
+  return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
+}
+
+export async function checkCoordinatorNativeOpen(
+  opts: CoordinatorNativeOpenOptions,
+): Promise<void> {
+  const { client, installation, baseOptions } = await prepareCoordinatorNativeOpen(opts);
+  const session = await openWithAppendFallback(client, installation, baseOptions, () => {});
+  await session.dispose();
+}
+
+export async function openCoordinatorOarSession(
+  opts: CoordinatorSessionOpenOptions,
+): Promise<LiveCoordinatorSession> {
+  const { runtimeImpl, client, installation, baseOptions } =
+    await prepareCoordinatorNativeOpen(opts);
+  const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
 
   const persistedState = opts.lifecycleStore.load(opts.sessionId);
   const openDropParts: OarStreamRecordPart[] = [];
@@ -805,6 +837,9 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
+    },
+    abort() {
+      return activeSession.abort();
     },
     ...(activeSession.withdraw !== undefined
       ? {

@@ -54,6 +54,7 @@ const reconciled = new Set([
   'messages',
   'usage',
   'design',
+  'artifact-notes',
   'search',
   'model-routing',
   'frequent-models',
@@ -271,7 +272,7 @@ export function streamEventQueryEffect(
         ((kind === 'todo' || kind === 'design') &&
           event.todoId !== undefined &&
           id === event.todoId) ||
-        (kind === 'artifact-of' && event.todoId !== undefined) ||
+        ((kind === 'artifact-of' || kind === 'artifact-notes') && event.todoId !== undefined) ||
         (kind === 'tasks' && isChiefConversationId(event.conversationId)) ||
         (kind === 'artifacts' &&
           id === event.teamId &&
@@ -287,7 +288,9 @@ export function streamEventQueryEffect(
         ((kind === 'todo' || kind === 'design') &&
           event.todoId !== undefined &&
           id === event.todoId) ||
-        (kind === 'artifact-of' && terminal && event.todoId !== undefined) ||
+        ((kind === 'artifact-of' || kind === 'artifact-notes') &&
+          terminal &&
+          event.todoId !== undefined) ||
         (chief &&
           (kind === 'chiefThreads' ||
             (kind === 'chief' && (terminal || event.status === 'claimed'))))

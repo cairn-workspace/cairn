@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import { probeAllManagedRuntimes } from '@cairn/oar-runtime';
 import {
+  MANAGED_CLI_DESCRIPTORS,
   machineCapabilitiesSchema,
   OAR_MANAGED_HARNESSES,
   parseReportedCapabilities,
@@ -221,7 +222,10 @@ describe('s189 runner probe storm root-cause regression', () => {
       installation: async () => ({ kind: 'not_found', checked: [] }),
     };
     const managedMap = Object.fromEntries(
-      OAR_MANAGED_HARNESSES.map((d) => [d.id, d.id === 'antigravity' ? sharedRt : stubAbsent]),
+      [...OAR_MANAGED_HARNESSES, ...MANAGED_CLI_DESCRIPTORS].map((d) => [
+        d.id,
+        d.id === 'antigravity' ? sharedRt : stubAbsent,
+      ]),
     );
     const home = mkdtempSync(join(tmpdir(), 's189-singleflight-home-'));
     try {
@@ -234,6 +238,7 @@ describe('s189 runner probe storm root-cause regression', () => {
           claude: stubAbsent,
           opencode: stubAbsent,
           codebuddy: stubAbsent,
+          doubao: stubAbsent,
         },
       });
       const collector = createOarPresenceCapabilitiesCollector({
