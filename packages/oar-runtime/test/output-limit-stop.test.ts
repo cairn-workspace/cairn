@@ -23,7 +23,7 @@ function assistantMessageEnd(stopReason: string): RawEvent {
       native: { type: 'message_end', message: { role: 'assistant', content: [], stopReason } },
       events: [],
     },
-  } as unknown as RawEvent;
+  } as never;
 }
 
 describe('worker turn that hits the model output limit', () => {
@@ -45,7 +45,7 @@ describe('worker turn that hits the model output limit', () => {
         throw new Error('unused');
       },
       async abort(): Promise<ControlOutcome> {
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        return { kind: 'accepted' } as never;
       },
       async dispose() {},
     };

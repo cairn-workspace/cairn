@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
+import type { OarRuntimeSession } from '@cairn/oar-runtime';
 import { OUTPUT_LIMIT_REASON } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
@@ -83,12 +83,12 @@ describe('Coordinator turn whose model reply hits the output limit', () => {
     const fakePiRuntime = {
       id: 'pi',
       async installation() {
-        return { kind: 'available', version: '1.8.0' } as unknown as AvailableInstallation;
+        return { kind: 'available', version: '1.8.0' } as never;
       },
       async session() {
         return fakeSession;
       },
-    } as unknown as Runtime;
+    } as never;
 
     const supervisor = new OarCoordinatorSupervisor({
       box: secretBox,
