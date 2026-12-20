@@ -13,7 +13,10 @@ runs:
     - name: Key the system package cache
       id: key
       shell: bash
-      run: echo "key=playwright-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(pnpm exec playwright --version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
+      run: |
+        pw_ver="$(pnpm exec playwright --version | tr -cs 'A-Za-z0-9.' '-')"
+        echo "key=playwright-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-${pw_ver}" >> "$GITHUB_OUTPUT"
+        echo "browser-key=playwright-chromium-${ImageOS:-unknown}-${ImageVersion:-unknown}-${pw_ver}" >> "$GITHUB_OUTPUT"
 
     - name: Restore system packages
       if: ${{ inputs.use-cache == 'true' }}
@@ -21,6 +24,13 @@ runs:
       with:
         path: ~/.cache/playwright-debs
         key: ${{ steps.key.outputs.key }}
+
+    - name: Restore Playwright chromium cache
+      if: ${{ inputs.use-cache == 'true' }}
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.key.outputs.browser-key }}
 
     # Both Ubuntu apt mirrors intermittently throttle runners to a few kB/s, which stalls `--with-deps` for 10 to 25 minutes.
     - name: Install chromium and its system packages
