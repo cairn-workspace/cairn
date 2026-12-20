@@ -1,3 +1,4 @@
+import { AGENT_ASK_PARKED_REASON } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
@@ -85,5 +86,10 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('steer_task');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('dispatch_task` normally');
+  });
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');
+    expect(AGENT_ASK_PARKED_REASON).toContain('严禁再次调用 ask_user');
+    expect(AGENT_ASK_PARKED_REASON).toContain('陈述句');
   });
 });

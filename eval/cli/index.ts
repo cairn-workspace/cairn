@@ -642,7 +642,7 @@ function runBehaviorViaSubprocess(opts: {
   const r = spawnSync('node', args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
-    timeout: 25 * 60_000,
+    timeout: Math.max(25, opts.repeats * 20) * 60_000,
     stdio: ['ignore', 'inherit', 'inherit'],
     env: {
       ...process.env,

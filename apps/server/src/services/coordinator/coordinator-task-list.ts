@@ -74,16 +74,30 @@ function bigrams(text: string): string[] {
   return out;
 }
 
+function tokenMatchesHaystack(text: string, token: string): boolean {
+  if (text.includes(token)) return true;
+  if (!CJK.test(token) || [...token].length < 3) return false;
+  const grams = bigrams(token);
+  const hits = grams.filter((gram) => text.includes(gram)).length;
+  return hits * 2 >= grams.length;
+}
+
+function queryTokens(query: string): string[] {
+  return query.toLowerCase().split(/\s+/u).filter(Boolean);
+}
+
 export function taskMatchesQuery(haystack: string, query: string): boolean {
   const text = haystack.toLowerCase();
-  const tokens = query.toLowerCase().split(/\s+/u).filter(Boolean);
-  return tokens.every((token) => {
-    if (text.includes(token)) return true;
-    if (!CJK.test(token) || [...token].length < 3) return false;
-    const grams = bigrams(token);
-    const hits = grams.filter((gram) => text.includes(gram)).length;
-    return hits * 2 >= grams.length;
-  });
+  return queryTokens(query).every((token) => tokenMatchesHaystack(text, token));
+}
+
+function countQueryTokenHits(haystack: string, tokens: readonly string[]): number {
+  const text = haystack.toLowerCase();
+  let hits = 0;
+  for (const token of tokens) {
+    if (tokenMatchesHaystack(text, token)) hits += 1;
+  }
+  return hits;
 }
 
 function sectionOf(phase: Phase, supersededBy: string | null): TodoContractSection {
@@ -224,7 +238,7 @@ export async function listCoordinatorTasks(
     )
     .all();
 
-  const matched = rows
+  const scoped = rows
     .map((row) => {
       const section = sectionOf(row.todo.phase, row.todo.supersededBy);
       const lastActivity = Math.max(
@@ -234,20 +248,43 @@ export async function listCoordinatorTasks(
       );
       return { row, section, lastActivity };
     })
-    .filter(({ row, section, lastActivity }) => {
+    .filter(({ section, lastActivity }) => {
       if (wanted !== null) {
         if (!wanted.includes(section)) return false;
       } else if (section === 'resolved' && now - lastActivity > RECENTLY_RESOLVED_MS) {
         return false;
       }
       if (sinceMs !== null && lastActivity < sinceMs) return false;
-      if (input.query !== undefined && input.query.trim() !== '') {
-        const haystack = `${row.todo.title}\n${row.todo.spec}\n${row.projectName ?? ''}`;
-        if (!taskMatchesQuery(haystack, input.query)) return false;
-      }
       return true;
-    })
-    .sort((a, b) => b.lastActivity - a.lastActivity || a.row.todo.id.localeCompare(b.row.todo.id));
+    });
+
+  const tokens =
+    input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
+  const exactMatched =
+    tokens.length === 0
+      ? scoped
+      : scoped.filter(({ row }) => {
+          const haystack = `${row.todo.title}\n${row.todo.spec}\n${row.projectName ?? ''}`;
+          return taskMatchesQuery(haystack, input.query ?? '');
+        });
+
+  const matched =
+    exactMatched.length > 0 || tokens.length < 2
+      ? exactMatched.sort(
+          (a, b) => b.lastActivity - a.lastActivity || a.row.todo.id.localeCompare(b.row.todo.id),
+        )
+      : scoped
+          .map((item) => {
+            const haystack = `${item.row.todo.title}\n${item.row.todo.spec}\n${item.row.projectName ?? ''}`;
+            return { ...item, hits: countQueryTokenHits(haystack, tokens) };
+          })
+          .filter((item) => item.hits >= Math.ceil(tokens.length / 2))
+          .sort(
+            (a, b) =>
+              b.hits - a.hits ||
+              b.lastActivity - a.lastActivity ||
+              a.row.todo.id.localeCompare(b.row.todo.id),
+          );
 
   const page = matched.slice(offset, offset + limit);
   const tasks: TaskListItem[] = [];

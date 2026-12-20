@@ -411,7 +411,7 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;
     case 'automation_wake':
-      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`.)`;
+      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`. When reporting an alert or status, use crisp declarative sentences only—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
   }
 }
 
