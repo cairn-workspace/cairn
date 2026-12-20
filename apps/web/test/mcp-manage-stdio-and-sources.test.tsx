@@ -2,13 +2,13 @@ import type { McpConnectorRecord, SkillRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ComponentProps, createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { descendants, ElementNode, installDom, TestEvent } from './mini-dom.js';
+import { descendants, ElementNode, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 const mockPatchMutate = vi.fn();
 const mockCheckMutate = vi.fn();
@@ -261,7 +261,7 @@ if (!('getAttributeNames' in ElementNode.prototype)) {
 }
 
 function createTestRoot(host: ElementNode): Root {
-  return createRoot(host as unknown as Element);
+  return createHostRoot(host);
 }
 
 function mountManageDialog(

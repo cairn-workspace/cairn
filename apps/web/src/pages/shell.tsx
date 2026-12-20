@@ -5,6 +5,7 @@ import type { SidebarSelected } from '../board/sidebar.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
+import { WindowControlsReserve } from '../components/window-controls.js';
 import { useI18n } from '../i18n/provider.js';
 import type { FixtureSet } from '../types/records.js';
 import { EmbeddedShell } from './embedded-shell.js';
@@ -77,6 +78,7 @@ export function PageTopbar({
       </div>
       {tabs != null && tab != null && <TabGroup tabs={tabs} tab={tab} onTab={onTab} />}
       <div className="ml-auto flex flex-none items-center gap-0.5">{actions}</div>
+      <WindowControlsReserve />
     </header>
   );
 }

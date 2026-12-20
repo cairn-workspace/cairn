@@ -3,6 +3,7 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
+import { WindowControlsReserve } from '../components/window-controls.js';
 import { useI18n } from '../i18n/provider.js';
 import type { FileTarget } from './file-pane.js';
 import { RULED_TITLE_ROW } from './sheet-toolbar-slot.js';
@@ -148,6 +149,7 @@ export function SidePanelTabBar({
           >
             <X aria-hidden className="size-4" />
           </IconTooltip>
+          <WindowControlsReserve />
         </div>
       )}
       {children}

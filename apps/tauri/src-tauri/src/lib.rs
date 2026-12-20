@@ -12,14 +12,12 @@ mod sidecar;
 mod tray;
 mod unlock;
 mod updater;
+mod window_frame;
 
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-
-const DESKTOP_USER_AGENT: &str =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CairnDesktop/mac";
 
 #[tauri::command]
 fn set_window_controls_visible(_app: tauri::AppHandle, _visible: bool) {}
@@ -311,6 +309,9 @@ pub fn run() {
             finish_startup,
             set_window_controls_visible,
             cairn_start_window_drag,
+            window_frame::cairn_window_control,
+            window_frame::cairn_window_is_maximized,
+            window_frame::cairn_window_snap_target,
             tray::get_tray_state,
             tray::set_tray_menu,
             sidecar::set_runner_enabled,
@@ -328,11 +329,15 @@ pub fn run() {
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
             .theme(locale::current_theme(app.handle()).window_theme())
-            .user_agent(DESKTOP_USER_AGENT)
+            .decorations(window_frame::WINDOW_CHROME.decorations)
+            .user_agent(window_frame::WINDOW_CHROME.user_agent)
             .initialization_script(MAIN_WINDOW_INIT_SCRIPT)
             // The window's page loads carry a host change through its last step (host_switch.rs).
             .on_page_load(|window, payload| {
                 let finished = matches!(payload.event(), PageLoadEvent::Finished);
+                if !finished {
+                    window_frame::clear_snap_target(&window);
+                }
                 let scheme = payload.url().scheme();
                 if !finished && (scheme == "http" || scheme == "https") {
                     let script = locale::seed_preferences_script(window.app_handle());
@@ -438,6 +443,12 @@ pub fn run() {
                     notifications::refresh_authorization_status(app_handle);
                 }
             }
+            #[cfg(target_os = "windows")]
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Resized(_),
+                ..
+            } if label == "main" => window_frame::report_maximized(app_handle),
             #[cfg(target_os = "macos")]
             RunEvent::Reopen {
                 has_visible_windows: false,
