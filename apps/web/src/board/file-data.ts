@@ -41,8 +41,14 @@ async function fetchAttachmentText(url: string, fallbackText?: string): Promise<
   }
 }
 
-async function fetchDocumentPreview(): Promise<DocumentPreview> {
-  throw new DocumentPreviewUnavailable('document preview unavailable');
+const DOCUMENT_UNAVAILABLE_STATUSES = new Set([413, 415, 422]);
+
+async function fetchDocumentPreview(url: string): Promise<DocumentPreview> {
+  const res = await fetchWithSession(`${url}/document-preview`);
+  if (DOCUMENT_UNAVAILABLE_STATUSES.has(res.status))
+    throw new DocumentPreviewUnavailable(`document preview unavailable: ${res.status}`);
+  if (!res.ok) throw new Error(`document preview failed: ${res.status}`);
+  return (await res.json()) as DocumentPreview;
 }
 
 async function fetchAttachmentSize(url: string): Promise<number | null> {
@@ -145,11 +151,12 @@ export function useAttachmentFiles(
     retryOnMount: false,
   });
   const fixtureDocument = fixture?.document;
-  const readsDocument = kind === 'document' && (live || fixtureDocument !== undefined);
+  const readsDocument =
+    kind === 'document' && workspace === null && !inline && (live || fixtureDocument !== undefined);
   const document = useQuery({
     queryKey: ['attachment-document-preview', key, fixtureDocument ?? null],
     queryFn: () =>
-      fixtureDocument !== undefined ? Promise.resolve(fixtureDocument) : fetchDocumentPreview(),
+      fixtureDocument !== undefined ? Promise.resolve(fixtureDocument) : fetchDocumentPreview(url),
     enabled: readsDocument,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
