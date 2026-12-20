@@ -100,6 +100,7 @@ export interface OarWorkerLifecycleOptions {
   readonly initialLastAckedGlobalSeq?: number;
   /** Persisted epoch-local oarSeq high-water mark; prevents a restarted epoch replaying from 0. */
   readonly initialNextOarSeq?: number;
+  readonly initialCleanupPending?: boolean;
   /** Kills the native session's descendants; invoked exactly once on dispose. */
   readonly cleanupDescendants?: (nativeSessionId: string) => Promise<void> | void;
   /** Reopens the persisted native session on resume when no handle is supplied. */
@@ -180,9 +181,14 @@ export class OarWorkerLifecycle {
       // A crash may have stopped the previous process between `disposed` and descendant
       // cleanup, so re-running the (idempotent) cleanup here prevents orphaned processes.
       this.disposalStarted = true;
-      this.cleanupPending = true;
-      this.disposal = this.finishDescendantCleanup();
-      this.disposal.catch(() => {});
+      if (options.initialCleanupPending === false) {
+        this.cleanupPending = false;
+        this.disposal = Promise.resolve();
+      } else {
+        this.cleanupPending = true;
+        this.disposal = this.finishDescendantCleanup();
+        this.disposal.catch(() => {});
+      }
     } else if (this.lifecyclePhase === 'warm_idle') {
       this.warmIdleState = this.clock.now();
       this.keepaliveTimer = this.clock.setTimer(this.keepaliveTtlMs, () =>

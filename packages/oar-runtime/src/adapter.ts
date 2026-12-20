@@ -552,6 +552,9 @@ export function createOarWorkerLifecycle(
           // so re-entry can reuse the live session or resume past its cleanup. Callers that pass
           // an explicit `initialState` (spread last) still override it.
           ...(persistedState.phase !== undefined ? { initialState: persistedState.phase } : {}),
+          ...(persistedState.cleanupPending !== undefined
+            ? { initialCleanupPending: persistedState.cleanupPending }
+            : {}),
         };
   return new OarWorkerLifecycle({
     ...restored,
@@ -1577,6 +1580,16 @@ export async function runOarWorkerSession(
       persistedState.nativeSessionId !== '' &&
       reopenSession !== undefined;
 
+    let preCleanedDisposedDescendants = false;
+    if (
+      isNewEpochAfterDisposed &&
+      persistedState.cleanupPending !== false &&
+      persistedState.nativeSessionId !== ''
+    ) {
+      await bindingOptions.cleanupDescendants?.(persistedState.nativeSessionId);
+      preCleanedDisposedDescendants = true;
+    }
+
     let directResumed = false;
     let coldFallbackForNewEpoch = false;
     if (canDirectResumeDisposed) {
@@ -1649,6 +1662,9 @@ export async function runOarWorkerSession(
       },
       ...(persistedState !== undefined ? { persistedState } : {}),
       ...(coldFallbackForNewEpoch ? { initialNativeSessionId: openedSession.id } : {}),
+      ...(preCleanedDisposedDescendants || directResumed || coldFallbackForNewEpoch
+        ? { initialCleanupPending: false }
+        : {}),
       ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
       ...(unackedSpoolFor !== undefined ? { unackedSpool: unackedSpoolFor(input.sessionId) } : {}),
       ...(persistedState !== undefined

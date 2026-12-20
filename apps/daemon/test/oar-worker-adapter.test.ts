@@ -1645,3 +1645,79 @@ describe('OAR worker session lifecycle wiring', () => {
     });
   });
 });
+
+describe('direct resume from disposed epoch cleanup ordering (#5828)', () => {
+  test('runs pending cleanupDescendants strictly before reopenSession when cleanupPending is true (#5828)', async () => {
+    const harness = createHarness();
+    const events: string[] = [];
+    let reopenedAlive = false;
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          persistedState: {
+            sessionId: DISPATCH.sessionId,
+            nativeSessionId: 'nat-1',
+            runEpoch: 1,
+            nextOarSeq: 2,
+            lastAckedGlobalSeq: 2,
+            phase: 'disposed',
+            cleanupPending: true,
+          },
+          cleanupDescendants: async (nativeId) => {
+            events.push(`cleanupDescendants(${nativeId}) [reopenedAlive=${reopenedAlive}]`);
+          },
+          reopenSession: async (nativeId) => {
+            events.push(`reopenSession(${nativeId})`);
+            reopenedAlive = true;
+            const session = new FakeOarSession(nativeId);
+            const origDispose = session.dispose.bind(session);
+            session.dispose = async () => {
+              reopenedAlive = false;
+              events.push(`session.dispose(${nativeId})`);
+              await origDispose();
+            };
+            return session;
+          },
+        },
+      },
+    );
+    expect(result.status).toBe('completed');
+    expect(events[0]).toBe('cleanupDescendants(nat-1) [reopenedAlive=false]');
+    expect(events[1]).toBe('reopenSession(nat-1)');
+    expect(events.some((e) => e.includes('[reopenedAlive=true]'))).toBe(false);
+  });
+
+  test('skips pre-resume cleanupDescendants when persisted cleanupPending is false (#5828)', async () => {
+    const harness = createHarness();
+    const events: string[] = [];
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          persistedState: {
+            sessionId: DISPATCH.sessionId,
+            nativeSessionId: 'nat-2',
+            runEpoch: 1,
+            nextOarSeq: 2,
+            lastAckedGlobalSeq: 2,
+            phase: 'disposed',
+            cleanupPending: false,
+          },
+          cleanupDescendants: async (nativeId) => {
+            events.push(`cleanupDescendants(${nativeId})`);
+          },
+          reopenSession: async (nativeId) => {
+            events.push(`reopenSession(${nativeId})`);
+            return new FakeOarSession(nativeId);
+          },
+        },
+      },
+    );
+    expect(result.status).toBe('completed');
+    expect(events[0]).toBe('reopenSession(nat-2)');
+    expect(events.filter((e) => e === 'cleanupDescendants(nat-2)')).toHaveLength(1);
+  });
+});
