@@ -1476,9 +1476,9 @@ export const EN: Record<string, string> = {
     'Install {vendor} on {machine} for the Coordinator',
   '登录完成后，这条消息会自动发出。': 'Your message sends by itself once you sign in.',
   '登录完成后就能用。': 'Ready once you sign in.',
-  '装好并登录后，这条消息会自动发出。':
+  '安装并登录后，这条消息会自动发出。':
     'Your message sends by itself once it is installed and signed in.',
-  '装好并登录后就能用。': 'Ready once it is installed and signed in.',
+  '安装并登录后就能用。': 'Ready once it is installed and signed in.',
   '登录{vendor}': 'Sign in to {vendor}',
   '安装{vendor}': 'Install {vendor}',
   复制原始错误: 'Copy original error',
@@ -1682,10 +1682,9 @@ export const EN: Record<string, string> = {
   '触发限流，请稍后重试': 'Rate limited; please retry shortly',
   '模型额度已用完，请更换模型或等待恢复后重试':
     'Model quota exhausted; switch model or retry after reset',
-  '运行环境还没有安装，装好后会自动继续':
+  '运行环境尚未安装，安装后会自动继续':
     'The runtime is not installed yet; it continues once installed',
-  '账号还没有登录，登录后会自动继续':
-    'The account is not signed in yet; it continues after sign-in',
+  '账号尚未登录，登录后会自动继续': 'The account is not signed in yet; it continues after sign-in',
   '已达费用上限，请调整预算后重试': 'Spend limit reached; adjust budget and retry',
   '所选模型不可用，请更换模型后重试': 'Selected model is unavailable; switch model and retry',
   '配置或参数有误，请检查后重试': 'Invalid configuration or parameters; check and retry',

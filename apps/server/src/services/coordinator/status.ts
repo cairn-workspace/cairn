@@ -36,7 +36,7 @@ import {
   toChiefRecord,
   turnErrorOf,
 } from './helpers.js';
-import { coordinatorRuntimeBlock } from './runtime-block.js';
+import { coordinatorRuntimeBlock } from './host-runtime-block.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
   return watches.map((w) => {

@@ -71,7 +71,7 @@ export function turnErrorCopy(
         error.model !== undefined
           ? '用 {model} 要先在 {machine} 上安装{vendor}'
           : 'Coordinator 要先在 {machine} 上安装{vendor}',
-        messageWaits(error) ? '装好并登录后，这条消息会自动发出。' : '装好并登录后就能用。',
+        messageWaits(error) ? '安装并登录后，这条消息会自动发出。' : '安装并登录后就能用。',
         ['install', 'settings'],
       );
     case 'workspace-wait':
