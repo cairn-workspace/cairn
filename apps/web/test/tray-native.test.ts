@@ -30,7 +30,7 @@ const groups: TrayGroup[] = [
     key: 'machine:m1',
     label: 'build-box',
     literal: true,
-    machine: { kind: 'online', memory: 0.94, memoryGb: 24, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: ['memory'] },
+    machine: { kind: 'online', memory: 0.94, memoryGb: 24, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, diskVolume: null, strain: ['memory'] },
     rows: [
       {
         key: 'hung',
@@ -146,7 +146,7 @@ test('the menu speaks the app language through the same t() strings', () => {
 test('every computer reads its memory and load, including idle, strained, offline and unreported ones', () => {
   const reading = (state: Parameters<typeof machineReading>[0], locale: Locale = 'zh') =>
     machineReading(state, NOW, t(locale));
-  const online = { kind: 'online', memory: 0.42, memoryGb: null, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: [] } as const;
+  const online = { kind: 'online', memory: 0.42, memoryGb: null, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, diskVolume: null, strain: [] } as const;
   expect(reading({ ...online, memoryGb: 24 }).parts[0]?.text).toBe('内存 42% / 24 GB');
   expect(reading({ ...online, memoryGb: 24, cpu: null }, 'en').tip).toBe(
     'Memory pressure 42% / 24 GB; Load 3.1 / 12 cores; 212 GB disk free',
@@ -178,6 +178,26 @@ test('every computer reads its memory and load, including idle, strained, offlin
     parts: [{ text: 'No memory or load reported yet', strained: false }],
     faint: true,
   });
+});
+
+test('a computer names the drive whose free space it reports', () => {
+  const online = {
+    kind: 'online',
+    memory: 0.42,
+    memoryGb: 16,
+    cpu: null,
+    load: 1,
+    cores: 4,
+    diskGb: 3,
+    diskVolume: 'C:',
+    strain: ['disk'],
+  } as const;
+  const zhReading = machineReading(online, NOW, t('zh'));
+  expect(zhReading.parts.at(-1)).toEqual({ text: 'C: 剩余 3 GB', strained: true });
+  expect(zhReading.tip).toBe('内存压力 42% / 16 GB；负载 1.0 / 4 核；C: 剩余 3 GB');
+  expect(machineReading(online, NOW, t('en')).tip).toBe(
+    'Memory pressure 42% / 16 GB; Load 1.0 / 4 cores; 3 GB free on C:',
+  );
 });
 
 test('idle computers stay listed under the empty line', () => {
@@ -286,6 +306,7 @@ test('trayMenuModel clamps oversized titles, tips, ids and item counts to stay s
         load: 12.4,
         cores: 16,
         diskGb: 2,
+        diskVolume: null,
         strain: ['memory', 'cpu', 'disk'],
       },
       rows: manyRows,

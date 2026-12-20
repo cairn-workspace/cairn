@@ -5,7 +5,7 @@ use tauri_plugin_store::StoreExt;
 
 const ICON_SYNC_STORE: &str = "icon-cache-state.json";
 const ICON_SYNC_FINGERPRINT_KEY: &str = "syncedIconFingerprint";
-const FINGERPRINT_SCHEMA: &str = "v1";
+const FINGERPRINT_SCHEMA: &str = "v2";
 const FNV1A_128_OFFSET: u128 = 0x6c62272e07bb014262b821756295c58d;
 const FNV1A_128_PRIME: u128 = 0x0000000001000000000000000000013b;
 
@@ -182,7 +182,7 @@ mod macos {
 
     const ICON_SERVICES_PATH: &[u8] =
         b"/System/Library/PrivateFrameworks/IconServices.framework/IconServices\0";
-    const SIZE_BUCKETS: &[f64] = &[16.0, 18.0, 24.0, 32.0, 128.0, 256.0, 512.0];
+    const SIZE_BUCKETS: &[f64] = &[32.0, 36.0, 40.0, 48.0, 64.0, 128.0, 256.0, 512.0, 16.0, 18.0, 24.0];
     const DESCRIPTOR_VARIANTS: &[(f64, isize, isize, isize)] = &[
         (1.0, 0, 0, 0),
         (1.0, 1, 0, 0),
@@ -195,7 +195,8 @@ mod macos {
         (2.0, 0, 2, 0),
         (2.0, 1, 2, 0),
     ];
-    const SYNC_TIMEOUT: Duration = Duration::from_secs(5);
+    const SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+    const MAX_IN_FLIGHT_REQUESTS: usize = 16;
     const LS_SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
     const LS_SETTLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
     const LS_REREGISTER_AFTER: Duration = Duration::from_millis(500);
@@ -552,10 +553,39 @@ mod macos {
                 };
             };
 
+            let deadline = Instant::now() + SYNC_TIMEOUT;
+            let mut timed_out = false;
             let mut dispatched = 0usize;
-            for icon in &icons {
+            'outer: for icon in &icons {
                 for &size in SIZE_BUCKETS {
                     for &(scale, appearance, variant, shape) in DESCRIPTOR_VARIANTS {
+                        let (lock, cvar) = &*progress;
+                        let mut counts = lock.lock().expect("icon cache sync mutex poisoned");
+                        while dispatched.saturating_sub(counts.0 + counts.1) >= MAX_IN_FLIGHT_REQUESTS
+                        {
+                            if transport_failed.load(Ordering::Acquire) {
+                                timed_out = true;
+                                break 'outer;
+                            }
+                            let now = Instant::now();
+                            if now >= deadline {
+                                timed_out = true;
+                                break 'outer;
+                            }
+                            let wait_res = cvar
+                                .wait_timeout(counts, deadline.saturating_duration_since(now))
+                                .expect("icon cache sync mutex poisoned");
+                            counts = wait_res.0;
+                            if wait_res.1.timed_out()
+                                && dispatched.saturating_sub(counts.0 + counts.1)
+                                    >= MAX_IN_FLIGHT_REQUESTS
+                            {
+                                timed_out = true;
+                                break 'outer;
+                            }
+                        }
+                        drop(counts);
+
                         let Some(desc) = make_image_descriptor(
                             desc_cls,
                             size,
@@ -614,11 +644,9 @@ mod macos {
                 }
             }
 
-            let deadline = Instant::now() + SYNC_TIMEOUT;
             let (lock, cvar) = &*progress;
             let mut counts = lock.lock().expect("icon cache sync mutex poisoned");
-            let mut timed_out = false;
-            while counts.0 + counts.1 < dispatched {
+            while !timed_out && counts.0 + counts.1 < dispatched {
                 if transport_failed.load(Ordering::Acquire) {
                     timed_out = true;
                     break;
@@ -795,6 +823,7 @@ mod tests {
 
         write_test_bundle_files(&app_dir, bid, "0.1.7000", None, b"icns-v1", None);
         let fp_v1 = bundle_icon_fingerprint(&app_dir, bid).expect("v1 fingerprint");
+        assert!(fp_v1.starts_with("v2:"), "expected v2 fingerprint schema, got {fp_v1}");
 
         write_test_bundle_files(&app_dir, bid, "0.1.7001", None, b"icns-v1", None);
         let fp_same_icon_new_ver =
@@ -845,10 +874,11 @@ mod tests {
 
     #[test]
     fn should_sync_icon_cache_triggers_on_missing_or_mismatched_fingerprint_only() {
-        assert!(should_sync_icon_cache(None, Some("v1:abc")));
-        assert!(should_sync_icon_cache(Some("v1:old"), Some("v1:new")));
-        assert!(!should_sync_icon_cache(Some("v1:same"), Some("v1:same")));
-        assert!(!should_sync_icon_cache(Some("v1:old"), None));
+        assert!(should_sync_icon_cache(None, Some("v2:abc")));
+        assert!(should_sync_icon_cache(Some("v1:old"), Some("v2:old")));
+        assert!(should_sync_icon_cache(Some("v2:old"), Some("v2:new")));
+        assert!(!should_sync_icon_cache(Some("v2:same"), Some("v2:same")));
+        assert!(!should_sync_icon_cache(Some("v2:old"), None));
         assert!(!should_sync_icon_cache(None, None));
 
         let ok = IconCacheSyncReport {

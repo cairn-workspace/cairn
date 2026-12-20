@@ -14788,11 +14788,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/routing-settings",
   },
   {
-    "method": "POST",
-    "note": "D60 PR8: seed missing session/review rules and policies from agents",
-    "path": "/api/teams/{id}/routing-settings/seed",
-  },
-  {
     "method": "GET",
     "note": "tokens per local day, Coordinator and tasks apart (?days=1..371&tz=IANA)",
     "path": "/api/teams/{id}/usage/daily",
@@ -14805,11 +14800,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "PUT",
     "note": "replace the Top Models list",
-    "path": "/api/teams/{id}/top-models",
-  },
-  {
-    "method": "DELETE",
-    "note": "reset to the suggested list",
     "path": "/api/teams/{id}/top-models",
   },
   {
@@ -15018,11 +15008,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/artifact-notes/{noteId}",
   },
   {
-    "method": "POST",
-    "note": "appends a restore version on the old version file",
-    "path": "/api/todos/{id}/design/versions/{versionId}/restore",
-  },
-  {
     "method": "GET",
     "note": "the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()",
     "path": "/api/design/versions/{versionId}/page",
@@ -15046,14 +15031,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "clears project.archivedAt",
     "path": "/api/projects/{id}/unarchive",
-  },
-  {
-    "method": "GET",
-    "path": "/api/builds/{id}",
-  },
-  {
-    "method": "GET",
-    "path": "/api/builds/{id}/steps",
   },
   {
     "method": "GET",
@@ -15119,11 +15096,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "开始/重跑；body {todoIds[],assignment,withPlan}（r5 §3.4）",
-    "path": "/api/projects/{id}/builds",
-  },
-  {
-    "method": "POST",
     "note": "flips readAt; 404 without a row",
     "path": "/api/teams/{id}/notifications/{entityId}/read",
   },
@@ -15134,26 +15106,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "→ 202 {delegated:true}（r3 §3.6）",
-    "path": "/api/builds/{id}/merge",
-  },
-  {
-    "method": "POST",
-    "note": "enqueues local-folder-action undo for a plain local folder build -> 202 {delegated:true}",
-    "path": "/api/builds/{id}/undo",
-  },
-  {
-    "method": "POST",
-    "note": "确认/驳回回路（02 §4.2/r5 §4）",
-    "path": "/api/builds/{id}/steps",
-  },
-  {
-    "method": "POST",
     "path": "/api/teams/{id}/providers",
-  },
-  {
-    "method": "POST",
-    "path": "/api/teams/{id}/mcp-servers",
   },
   {
     "method": "GET",
@@ -15221,31 +15174,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "pre-create key check and upstream model read; falls back to the preset catalog when the provider has no /models",
     "path": "/api/teams/{id}/providers/probe-models",
-  },
-  {
-    "method": "POST",
-    "note": "#231 [设计]：签发授权 URL（state 入册，TTL 10min 单次核销）",
-    "path": "/api/teams/{id}/providers/oauth/{preset}/authorize",
-  },
-  {
-    "method": "POST",
-    "note": "SuperGrok device-code start; device_code stays on the server",
-    "path": "/api/teams/{id}/providers/oauth/xai/device",
-  },
-  {
-    "method": "POST",
-    "note": "SuperGrok device-code poll; stores the refresh token, not the access token",
-    "path": "/api/teams/{id}/providers/oauth/xai/device/poll",
-  },
-  {
-    "method": "POST",
-    "note": "ChatGPT Codex device-code start; device_auth_id stays on the server",
-    "path": "/api/teams/{id}/providers/oauth/openai-codex/device",
-  },
-  {
-    "method": "POST",
-    "note": "ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider",
-    "path": "/api/teams/{id}/providers/oauth/openai-codex/device/poll",
   },
   {
     "method": "POST",
@@ -19774,6 +19702,32 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer",
+                },
+                "location": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "totalMb": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "volume": {
+                      "maxLength": 260,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "volume",
+                    "totalMb",
+                    "path",
+                  ],
+                  "type": "object",
                 },
                 "reclaimFailures": {
                   "exclusiveMinimum": 0,

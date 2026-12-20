@@ -12,7 +12,7 @@ import { QueryBoundary } from '../../components/query-state.js';
 import { Button } from '../../components/ui/button.js';
 import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
-import { useAttachmentFiles } from '../file-data.js';
+import { DocumentPreviewUnavailable, useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget } from '../file-pane.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel-control.js';
 import { artifactKey } from './artifact-route.js';
@@ -30,6 +30,7 @@ import { useWhiteboardSession } from './use-whiteboard-session.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';
 import { HtmlPreviewStage } from './viewers/deck-pager.js';
+import { DocumentPreviewViewer } from './viewers/document-preview-viewer.js';
 import { DocxViewer } from './viewers/docx-viewer.js';
 import { FileNotice } from './viewers/file-notice.js';
 import { MarkdownViewer } from './viewers/markdown-viewer.js';
@@ -246,8 +247,9 @@ function FileView({
     name,
     ...(inlineMeta !== null ? { fallbackText: inlineMeta.markdown } : {}),
   });
-  const { kind, src, downloadHref, readsText, size } = files;
+  const { kind, src, downloadHref, readsText, readsDocument, size } = files;
   const textQ = files.text;
+  const documentQ = files.document;
   const downloadName =
     inlineMeta === null
       ? name.slice(name.lastIndexOf('/') + 1)
@@ -300,6 +302,24 @@ function FileView({
     );
   const binary = <BinaryViewer size={size} onDownload={download} />;
   const source = withText((value) => <TextViewer name={fileKey} text={value} />);
+  const extracted =
+    readsDocument && !(documentQ.error instanceof DocumentPreviewUnavailable) ? (
+      <QueryBoundary
+        query={documentQ}
+        isEmpty={false}
+        errorWins
+        empty={null}
+        loadingLabel={t('正在加载文件')}
+        errorTitle={t('文件未能加载')}
+        className="px-2"
+      >
+        {documentQ.data !== undefined && (
+          <DocumentPreviewViewer preview={documentQ.data} size={size} />
+        )}
+      </QueryBoundary>
+    ) : (
+      binary
+    );
   const body =
     SOURCE_KINDS.has(artifactKind) && mode === 'source' ? (
       source
@@ -350,7 +370,7 @@ function FileView({
         onDownload={download}
       />
     ) : artifactKind === 'docx' ? (
-      <DocxViewer src={src} fallback={binary} />
+      <DocxViewer src={src} fallback={extracted} />
     ) : kind === 'markdown' ? (
       withText((value) => <MarkdownViewer text={value} mode={mode} />)
     ) : kind === 'text' ? (
@@ -383,6 +403,8 @@ function FileView({
       <VideoViewer name={name} src={src} onDownload={download} />
     ) : kind === 'audio' ? (
       <AudioViewer name={name} src={src} onDownload={download} />
+    ) : kind === 'document' ? (
+      extracted
     ) : (
       binary
     );

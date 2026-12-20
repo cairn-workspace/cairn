@@ -204,7 +204,7 @@ describe('OAR worker unrestricted workspace access & shell env isolation', () =>
         release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
         probeCapabilities: async () => ({}),
         fetchImpl,
-        freeDiskMb: () => 50_000,
+        measureDisk: () => ({ freeMb: 50_000 }),
         worker: {
           initialBackoffMs: 10,
           maxBackoffMs: 20,
@@ -379,7 +379,7 @@ describe('OAR worker unrestricted workspace access & shell env isolation', () =>
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
       fetchImpl,
-      freeDiskMb: () => 50_000,
+      measureDisk: () => ({ freeMb: 50_000 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -603,7 +603,7 @@ describe('OAR worker unrestricted workspace access & shell env isolation', () =>
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
       fetchImpl,
-      freeDiskMb: () => 50_000,
+      measureDisk: () => ({ freeMb: 50_000 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,

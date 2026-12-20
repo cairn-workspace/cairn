@@ -4,7 +4,7 @@ import {
 } from '@cairn/shared';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AccountHost } from '../src/api/runner-accounts.js';
 import {
@@ -17,7 +17,7 @@ import { I18nProvider } from '../src/i18n/provider.js';
 import { OAR_BRAND_ASSETS } from '../src/icons/oar-brands.js';
 import { CreateProviderDialog } from '../src/resources/create-provider-dialog.js';
 import { SETTINGS_ROW_INDEX } from '../src/settings/settings-index.js';
-import { descendants, installDom, TestEvent } from './mini-dom.js';
+import { descendants, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 let root: Root | null = null;
 
@@ -36,7 +36,7 @@ function renderPicker(
 ) {
   flushSync(() => root?.unmount());
   const { host } = installDom();
-  root = createRoot(host as unknown as Element);
+  root = createHostRoot(host);
   flushSync(() => {
     root?.render(
       createElement(I18nProvider, {

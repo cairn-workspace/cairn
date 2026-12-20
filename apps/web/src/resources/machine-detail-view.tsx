@@ -22,6 +22,7 @@ import {
   autoDispatchActionLabel,
   harnessAlignmentDisplay,
   MachineDeleteConfirm,
+  runnerDataDisk,
   runnerDiskSummary,
   runnerUpdateSummary,
   useMachineActions,
@@ -65,6 +66,7 @@ export function MachineDetailView({
   const capabilities = machine.capabilities as MachineCapabilities | null | undefined;
   const updateSummary = runnerUpdateSummary(capabilities, online, t);
   const diskSummary = runnerDiskSummary(capabilities, online, t);
+  const dataDisk = runnerDataDisk(capabilities, t);
   const alignment = harnessAlignmentDisplay(machine.harnessDrift, online, t);
   const syncHealth = machine.syncHealth ?? null;
   const syncIssueCount =
@@ -105,13 +107,11 @@ export function MachineDetailView({
     ...(hw?.memoryTotalMb !== undefined && hw.memoryTotalMb > 0
       ? [t('{mem} GB 内存', { mem: Math.max(1, Math.round(hw.memoryTotalMb / 1024)) })]
       : []),
-    ...(hw?.diskFreeMb !== undefined
-      ? [t('剩余磁盘 {disk} GB', { disk: Math.max(0, Math.round(hw.diskFreeMb / 1024)) })]
-      : []),
   ];
 
   const hasSystemContent =
     specItems.length > 0 ||
+    dataDisk !== null ||
     updateSummary !== null ||
     diskSummary !== null ||
     alignment.status !== null ||
@@ -221,6 +221,25 @@ export function MachineDetailView({
                 <span className="text-content-secondary">{t('硬件配置')}</span>
                 <span data-testid="machine-specs" className="text-foreground tabular-nums">
                   {specItems.join(' · ')}
+                </span>
+              </div>
+            )}
+            {dataDisk !== null && (
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui">
+                <span className="text-content-secondary">{t('数据磁盘')}</span>
+                <span data-testid="machine-data-disk" className="text-foreground tabular-nums">
+                  {dataDisk.space}
+                </span>
+              </div>
+            )}
+            {dataDisk?.location != null && (
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui">
+                <span className="shrink-0 text-content-secondary">{t('数据位置')}</span>
+                <span
+                  data-testid="machine-data-location"
+                  className="min-w-0 break-all text-right font-mono text-content-secondary"
+                >
+                  {dataDisk.location}
                 </span>
               </div>
             )}

@@ -161,18 +161,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'D60 PR8: routing_rule + work_policy settings (flag state included)',
   },
   {
-    method: 'POST',
-    path: '/api/teams/{id}/routing-settings/seed',
-    note: 'D60 PR8: seed missing session/review rules and policies from agents',
-  },
-  {
     method: 'GET',
     path: '/api/teams/{id}/usage/daily',
     note: 'tokens per local day, Coordinator and tasks apart (?days=1..371&tz=IANA)',
   },
   { method: 'GET', path: '/api/teams/{id}/top-models', note: 'team Top Models list or null' },
   { method: 'PUT', path: '/api/teams/{id}/top-models', note: 'replace the Top Models list' },
-  { method: 'DELETE', path: '/api/teams/{id}/top-models', note: 'reset to the suggested list' },
   {
     method: 'PATCH',
     path: '/api/teams/{id}/routing-rules/{use}',
@@ -320,11 +314,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'unsent notes only',
   },
   {
-    method: 'POST',
-    path: '/api/todos/{id}/design/versions/{versionId}/restore',
-    note: 'appends a restore version on the old version file',
-  },
-  {
     method: 'GET',
     path: '/api/design/versions/{versionId}/page',
     note: 'the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()',
@@ -341,8 +330,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },
-  { method: 'GET', path: '/api/builds/{id}' },
-  { method: 'GET', path: '/api/builds/{id}/steps' },
   { method: 'GET', path: '/api/conversations/{id}/messages', note: 'chief 会话同族（r5 §3.6）' },
   {
     method: 'POST',
@@ -381,11 +368,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'POST',
-    path: '/api/projects/{id}/builds',
-    note: '开始/重跑；body {todoIds[],assignment,withPlan}（r5 §3.4）',
-  },
-  {
-    method: 'POST',
     path: '/api/teams/{id}/notifications/{entityId}/read',
     note: 'flips readAt; 404 without a row',
   },
@@ -394,15 +376,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/teams/{id}/notifications/{entityId}/unread',
     note: 'clears readAt; creates the row for an existing todo',
   },
-  { method: 'POST', path: '/api/builds/{id}/merge', note: '→ 202 {delegated:true}（r3 §3.6）' },
-  {
-    method: 'POST',
-    path: '/api/builds/{id}/undo',
-    note: 'enqueues local-folder-action undo for a plain local folder build -> 202 {delegated:true}',
-  },
-  { method: 'POST', path: '/api/builds/{id}/steps', note: '确认/驳回回路（02 §4.2/r5 §4）' },
   { method: 'POST', path: '/api/teams/{id}/providers' },
-  { method: 'POST', path: '/api/teams/{id}/mcp-servers' },
   {
     method: 'GET',
     path: '/api/teams/{id}/push/key',
@@ -452,31 +426,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/providers/probe-models',
     note: 'pre-create key check and upstream model read; falls back to the preset catalog when the provider has no /models',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/{preset}/authorize',
-    note: '#231 [设计]：签发授权 URL（state 入册，TTL 10min 单次核销）',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/xai/device',
-    note: 'SuperGrok device-code start; device_code stays on the server',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/xai/device/poll',
-    note: 'SuperGrok device-code poll; stores the refresh token, not the access token',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/openai-codex/device',
-    note: 'ChatGPT Codex device-code start; device_auth_id stays on the server',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/openai-codex/device/poll',
-    note: 'ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider',
   },
   {
     method: 'POST',

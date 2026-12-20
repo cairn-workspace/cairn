@@ -269,7 +269,7 @@ export function CreateProviderDialog({
       : providerId.trim() !== '' && label.trim() !== '' && baseUrlValid && modelIds.length > 0;
 
   useEffect(() => {
-    if (open) return;
+    if (inline || open !== false) return;
     setView('picker');
     setDirectory('root');
     setQuery('');

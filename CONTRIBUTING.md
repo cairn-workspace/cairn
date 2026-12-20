@@ -56,7 +56,7 @@ A maintainer reviews every pull request, and an AI reviewer may also comment. A 
 
 ## Releases
 
-Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped product is the Mac desktop app. The [`desktop-release` workflow](./.github/workflows/desktop-release.yml) publishes it from `main` by itself: it picks the newest unreleased commit with green CI whose app sources changed since the last stable release, reserves a fresh `desktop-v*` version, and verifies the build before publishing. Different candidates can build in parallel; the final update-channel write is serialized. The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
+Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped product is the Mac and Windows desktop app. The [`tauri-mac-build`](./.github/workflows/tauri-mac-build.yml) and [`tauri-win-build`](./.github/workflows/tauri-win-build.yml) workflows publish it from `main` by themselves every six hours: each picks the newest commit with green CI whose app sources changed since the last published build, and publishes it to the single `desktop-preview` release that the installed apps update from. The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
 
 ## License
 

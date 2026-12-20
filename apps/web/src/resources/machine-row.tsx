@@ -97,6 +97,8 @@ export interface RunnerDiskSummary {
   testId: string;
 }
 
+const gigabytes = (mb: number) => Math.max(0, Math.round(mb / 1024));
+
 export function runnerDiskSummary(
   capabilities: MachineCapabilities | null | undefined,
   online: boolean,
@@ -105,12 +107,45 @@ export function runnerDiskSummary(
   if (!online) return null;
   const disk = capabilities?.workspaceDisk;
   if (disk === undefined || !disk.blocked) return null;
+  const figures = { free: gigabytes(disk.freeMb), floor: gigabytes(disk.floorMb) };
   return {
-    text: t('磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区', {
-      free: Math.round(disk.freeMb / 1024),
-      floor: Math.round(disk.floorMb / 1024),
-    }),
+    text:
+      disk.location === undefined
+        ? t(
+            '磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区',
+            figures,
+          )
+        : t('{volume} 剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区', {
+            volume: disk.location.volume,
+            ...figures,
+          }),
     testId: 'machine-disk-blocked',
+  };
+}
+
+export interface RunnerDataDisk {
+  space: string;
+  location: string | null;
+}
+
+export function runnerDataDisk(
+  capabilities: MachineCapabilities | null | undefined,
+  t: TFunc,
+): RunnerDataDisk | null {
+  const disk = capabilities?.workspaceDisk;
+  const freeMb = disk?.freeMb ?? capabilities?.hardware?.diskFreeMb;
+  if (freeMb === undefined) return null;
+  const location = disk?.location;
+  if (location === undefined) {
+    return { space: t('剩余 {free} GB', { free: gigabytes(freeMb) }), location: null };
+  }
+  return {
+    space: t('{volume} 剩余 {free} GB，共 {total} GB', {
+      volume: location.volume,
+      free: gigabytes(freeMb),
+      total: gigabytes(location.totalMb),
+    }),
+    location: location.path,
   };
 }
 

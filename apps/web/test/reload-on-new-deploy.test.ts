@@ -436,6 +436,21 @@ describe('a new build reloads the page once nobody is using it', () => {
     expect(newDeployPrompt.availableEntry()).toBe('/assets/index-NEW.js');
     tab.dispose();
   });
+
+  test('waking a hidden window without synchronous focus defers reload instead of reloading immediately', async () => {
+    const tab = harness({ latest: newBuild, visible: false, focused: false });
+    await tab.advance(NEW_DEPLOY_QUIET_MS * 2);
+    await tab.show();
+    expect(tab.reload).not.toHaveBeenCalled();
+
+    tab.send('cairn:user-activity');
+    await tab.advance(NEW_DEPLOY_QUIET_MS - 1_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+
+    await tab.advance(1_000);
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+    tab.dispose();
+  });
 });
 
 test('same build, missing entry, or failed fetch never flags a pending update or reloads', async () => {

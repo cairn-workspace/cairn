@@ -689,7 +689,8 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       await firstRun.waitFor({ state: 'visible', timeout: 15_000 });
       await shot('01-first-run-models.png');
 
-      await page.getByRole('button', { name: '自定义端点' }).click();
+      await page.getByTestId('first-run-dir-api-key').click();
+      await page.getByTestId('provider-picker-custom').click();
       await page.locator('#dlg-provider-label').fill('Soak Relay');
       await page.locator('#dlg-provider-apikey').fill('sk-soak-fake-key');
       await page.getByRole('button', { name: /连接设置/ }).click();
@@ -806,8 +807,8 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
 
       const runnerRow = page.getByTestId('machine-item').filter({ hasText: 'clean-stranger-mac' });
       await runnerRow.waitFor({ state: 'visible', timeout: 15_000 });
-      await runnerRow.getByTestId('machine-item-status').getByText('在线').waitFor({
-        state: 'visible',
+      await runnerRow.getByTestId('machine-item-status').waitFor({
+        state: 'hidden',
         timeout: 15_000,
       });
       await shot('05-runner-online.png');

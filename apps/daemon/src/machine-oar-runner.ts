@@ -118,7 +118,11 @@ import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+import {
+  WorkspaceDiskGuard,
+  type WorkspaceDiskReading,
+  workspaceDiskReading,
+} from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 import { testMergeWorkspace } from './workspace-test-merge.js';
 
@@ -177,7 +181,7 @@ export interface OarMachineRunnerOptions {
   readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
   readonly diskFloorMb?: number;
-  readonly freeDiskMb?: () => number | null;
+  readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
@@ -673,7 +677,7 @@ export async function connectOarMachineRunner(
     return totalRemoved;
   };
   const diskGuard = new WorkspaceDiskGuard({
-    freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
+    measure: options.measureDisk ?? (() => workspaceDiskReading(options.paths.workspacesDir)),
     reclaim: () => reclaimFinishedWorkspaces({ forceOrphanSweep: true }),
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });

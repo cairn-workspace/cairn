@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   askQuestionContentOf,
   cancelPendingQuestions,
+  parkPendingOarQuestionsForSession,
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
@@ -20,6 +22,11 @@ import {
   forwardOarQuestion,
   oarQuestionRefOf,
 } from '../src/services/oar/oar-control-plane-hooks.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import {
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../src/services/oar/oar-worker-dispatch.js';
 import { parkOarWorkerTodoForQuestion } from '../src/services/oar/oar-worker-todo-sync.js';
 import { requestStop } from '../src/services/tasks/build-stop.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
@@ -331,5 +338,55 @@ describe('OAR worker cards follow the task, not the conversation', () => {
     const reported = await postRunnerStatus(machineId, sessionId, 'completed');
     expect(reported.status).toBe(200);
     expect(cardOf('oar-q-spoofed-session')?.status).toBe('cancelled');
+  });
+
+  test('non-user worker relays close parked cards as turn_ended instead of superseded_by_message', async () => {
+    const machineId = insertMachine(H.s, { name: 'worker-cards-coord-relay' });
+    const sessionId = insertWorker(machineId, 'completed');
+    const deps = { db: H.s.db, hub: H.s.hub, convHub: H.s.convHub, user: H.s.user };
+    const dispatchDeps: OarWorkerDispatchDeps = {
+      db: H.s.db,
+      teamId: H.teamId,
+      hub: H.s.hub,
+      convHub: H.s.convHub,
+      machineHub: H.s.machineHub,
+      store: new OarStreamStore({ db: H.s.db, streamsDir: join(H.s.dataDir, 'streams') }),
+      secretBox: H.s.secretBox,
+    };
+    const coordCard = forwardOarQuestion(deps, {
+      teamId: H.teamId,
+      sessionId,
+      record: { kind: 'ask_user', requestId: 'oar-q-coord-relay', questions: WORKER_QUESTION },
+    });
+    parkPendingOarQuestionsForSession(deps, sessionId);
+
+    await relayOarWorkerInput(
+      dispatchDeps,
+      sessionId,
+      { text: 'system steer', clientMessageId: 'coord-steer-1' },
+      { origin: 'coordinator' },
+    );
+
+    expect(cardOf(coordCard.requestId)?.status).toBe('cancelled');
+    expect(cardOf(coordCard.requestId)?.cancelKind).toBe('turn_ended');
+    expect(cardOf(coordCard.requestId)?.cancelReason).not.toBe(ASK_CLOSED_BY_MESSAGE_REASON);
+
+    const userCard = forwardOarQuestion(deps, {
+      teamId: H.teamId,
+      sessionId,
+      record: { kind: 'ask_user', requestId: 'oar-q-user-relay', questions: WORKER_QUESTION },
+    });
+    parkPendingOarQuestionsForSession(deps, sessionId);
+
+    await relayOarWorkerInput(
+      dispatchDeps,
+      sessionId,
+      { text: 'owner follow-up', clientMessageId: 'user-steer-1' },
+      { origin: 'user' },
+    );
+
+    expect(cardOf(userCard.requestId)?.status).toBe('cancelled');
+    expect(cardOf(userCard.requestId)?.cancelKind).toBe('superseded_by_message');
+    expect(cardOf(userCard.requestId)?.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
   });
 });

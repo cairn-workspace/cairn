@@ -76,6 +76,12 @@ export function useTeamStream(teamId: string | undefined, enabled: boolean): boo
   return enabled && !auth.gateOpen && reconnecting;
 }
 
+let notificationNavigator: ((href: string) => void) | null = null;
+
+export function registerNotificationNavigator(navigate: ((href: string) => void) | null): void {
+  notificationNavigator = navigate;
+}
+
 export function startTeamStream(
   teamId: string,
   qc: QueryClient,
@@ -298,6 +304,10 @@ async function handleNotificationEvent(
       });
       fallback.onclick = () => {
         window.focus();
+        if (notificationNavigator !== null) {
+          notificationNavigator(href);
+          return;
+        }
         window.location.assign(href);
       };
       if (delivery?.id !== undefined) {
