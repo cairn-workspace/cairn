@@ -53,14 +53,14 @@ import {
 import { notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
-import { activeServerPiProviders } from '../machines/server-host-accounts.js';
 import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
+import { activeServerPiProviders } from '../machines/server-host-accounts.js';
 import {
   runnerVendorSignedIn,
   stepRuntimeFor,
   workerToolsRefusal,
 } from '../tasks/dispatch-eligibility.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness, invalidateRelayCatalogCache } from './model-liveness.js';
 import {
   builtinModelIds,

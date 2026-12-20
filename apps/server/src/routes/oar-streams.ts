@@ -79,6 +79,7 @@ import {
   resolveLocalSkill,
 } from '../services/integrations/skills.js';
 import { switchOarSessionAccount } from '../services/machines/machine-accounts.js';
+import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
   recordHelperReport,
@@ -95,7 +96,7 @@ import {
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
 } from '../services/oar/oar-control-plane-hooks.js';
-import { resolveOarSessionGitCredential } from '../services/oar-git-credential.js';
+import { resolveOarSessionGitCredential } from '../services/oar/oar-git-credential.js';
 import { buildPiAgentCredential } from '../services/oar/oar-pi-agent-dir.js';
 import {
   handoffOarSession,
@@ -162,7 +163,6 @@ import {
   quotaResetsAtOf,
 } from '../services/providers/quota-wait.js';
 import { workPolicyFor } from '../services/providers/routing-rules.js';
-import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import { settleAutomationRun } from '../services/schedules/automation-pipeline.js';
 import {
   recordScheduledSessionFailure,

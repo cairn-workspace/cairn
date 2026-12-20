@@ -68,6 +68,11 @@ import { readMemoryDocument } from '../memory/memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from '../memory/memory-tools-vnext.js';
 import type { VapidKeys } from '../notifications/push.js';
 import {
+  type DispatchOrigin,
+  hasSubstantiveSegmentContent,
+  inheritTodoRequestState,
+} from '../oar/dispatch-request-lineage.js';
+import {
   oarQuestionAnswerText,
   oarQuestionOwnerAnswerTexts,
 } from '../oar/oar-control-plane-hooks.js';
@@ -78,6 +83,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../oar/oar-worker-dispatch.js';
+import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
 import { ensureResearchProject } from '../projects/projects.js';
 import {
@@ -88,9 +94,10 @@ import {
 import { executeAutomationsTool } from '../schedules/automations-tool.js';
 import { type ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive, stopOarWorker } from '../tasks/build-stop.js';
-import { startOarSessionShip } from '../tasks/task-ship.js';
-import { getTodo } from '../tasks/todo-read.js';
-import { createAutonomousTodo, setTodoArchived } from '../tasks/todos.js';
+import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
+import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
+import { getTodo, getTodoRow } from '../tasks/todo-read.js';
+import { createAutonomousTodo, setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import {
   coordinatorAttachmentTool,
   isOwnerChiefMessageRow,
@@ -122,14 +129,8 @@ import {
   describeStopOutcome,
   sanitizeDisplayMachineName,
 } from './coordinator-tool-summary.js';
-import { type DispatchOrigin, hasSubstantiveSegmentContent, inheritTodoRequestState } from '../dispatch-request-lineage.js';
-import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
-import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
-import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
-import { endMergeOfStoppedSession } from '../tasks/task-ship.js';
-import { getTodoRow } from '../tasks/todo-read.js';
-import { setTodoPhase } from '../tasks/todos.js';
 import type { MachineWakePort } from './coordinator-turns.js';
+import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 

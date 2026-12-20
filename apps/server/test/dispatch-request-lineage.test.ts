@@ -19,15 +19,15 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { imChatOfTodo } from '../src/services/im/task-origin.js';
 import {
   appendTaskDecisionsOnce,
   mergeCoordinatorBriefings,
-} from '../src/services/dispatch-request-lineage.js';
-import { imChatOfTodo } from '../src/services/im/task-origin.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { handoffOarSession } from '../src/services/oar-session-handoff.js';
-import { setTodoPhase } from '../src/services/todos.js';
+} from '../src/services/oar/dispatch-request-lineage.js';
+import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

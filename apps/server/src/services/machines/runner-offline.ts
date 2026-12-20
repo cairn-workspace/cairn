@@ -9,9 +9,9 @@ import type { Db } from '../../db/client.js';
 import { type build, chiefMessage, machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
+import type { TodoDeps } from '../tasks/todo-read.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { machineRowDisplayName } from './machine-display.js';
-import type { TodoDeps } from '../tasks/todo-read.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 

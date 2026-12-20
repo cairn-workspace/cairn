@@ -8,10 +8,10 @@ import {
   subscriptionModelsRecordSchema,
   type UpstreamModelsResult,
 } from '@cairn/shared';
+import { resolveScenario } from '@fixtures/scenario.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { resolveScenario } from '../fixtures/scenario.js';
 import type { ModelListActions } from '../resources/provider-editors.js';
 import { useLiveData } from './provider.js';
 import { rpcClient, unwrapRpc } from './rpc.js';

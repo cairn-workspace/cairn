@@ -4,18 +4,18 @@ import {
   parseGithubRepoInput,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../context.js';
-import type { Db } from '../db/client.js';
-import { project, todo } from '../db/schema.js';
-import { githubAppTokenExpiry, isAppToken, tokenValue } from '../lib/github-token.js';
-import { issueStepGitCredential } from './credentials.js';
+import type { AppContext } from '../../context.js';
+import type { Db } from '../../db/client.js';
+import { project, todo } from '../../db/schema.js';
+import { githubAppTokenExpiry, isAppToken, tokenValue } from '../../lib/github-token.js';
+import { autonomousToken } from '../integrations/github-autonomous-token.js';
 import {
   githubCloneUrl,
   githubRepoOfProject,
   hostedCloneUrl,
   readLocalCheckoutOriginUrl,
-} from './git.js';
-import { autonomousToken } from './github-autonomous-token.js';
+} from '../projects/git.js';
+import { issueStepGitCredential } from '../providers/credentials.js';
 
 export const GITHUB_ACCESS_TOKEN_USERNAME = 'x-access-token';
 const FORCE_GITHUB_REFRESH_COOLDOWN_MS = 30_000;

@@ -8,14 +8,22 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, chiefMessage, machine, providerCredentialState, type QuotaWaitRow, session, todo } from '../../db/schema.js';
+import {
+  build,
+  chiefMessage,
+  machine,
+  providerCredentialState,
+  type QuotaWaitRow,
+  session,
+  todo,
+} from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
 import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
 import type { VapidKeys } from '../notifications/push.js';
 import {
   oarLifecycleTargetOf,
@@ -34,12 +42,12 @@ import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import {
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
-import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 

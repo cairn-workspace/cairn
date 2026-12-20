@@ -1,14 +1,14 @@
 import type { ModelRef, RouteUse, RoutingRuleRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { ROUTE_USE_LABELS } from '../api/model-routing.js';
-import type { ModelOption } from '../../fixtures/records.js';
-import { useI18n } from '../i18n/provider.js';
 import { PICKER_TRIGGER_CLS, PICKER_TRIGGER_GHOST_CLS } from '../components/filter-picker.js';
 import { ModelBrowser } from '../components/model-browser.js';
 import { staleRowState } from '../components/model-browser-data.js';
 import { ModelIdentity } from '../components/model-identity.js';
 import { ModelPickerPopup } from '../components/model-picker-popup.js';
 import { modelGroupName } from '../components/model-select-core.js';
+import { useI18n } from '../i18n/provider.js';
+import type { ModelOption } from '../types/records.js';
 
 export type RuleModel = Pick<RoutingRuleRecord, 'provider' | 'modelId'>;
 

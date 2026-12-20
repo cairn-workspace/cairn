@@ -11,7 +11,11 @@ import type { Db } from '../../db/client.js';
 import { build, clientMessage, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { completeClientMessage, findClientMessage, removedFromQueue } from '../conversations/client-message.js';
+import {
+  completeClientMessage,
+  findClientMessage,
+  removedFromQueue,
+} from '../conversations/client-message.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import {
   buildOarWorkerEvent,
@@ -21,6 +25,8 @@ import {
   type OarWorkerDispatchDeps,
   resolveOarWorkerRunner,
   resolveWorkerRoute,
+  workerAccountOnRunner,
+} from '../oar/oar-worker-dispatch.js';
 
 export interface QueuedReceipt {
   via: 'queue';

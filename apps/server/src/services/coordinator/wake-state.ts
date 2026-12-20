@@ -6,7 +6,7 @@ import {
   evaluateWorkerArtifactCheck,
   listSessionDeliverables,
   requestTextOfTodo,
-} from '../worker-artifact-check.js';
+} from '../oar/worker-artifact-check.js';
 import {
   baseBranchOf,
   type DeliveryFact,

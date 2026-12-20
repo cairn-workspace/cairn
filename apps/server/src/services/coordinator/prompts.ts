@@ -9,7 +9,12 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, message, project, todo } from '../../db/schema.js';
-import { evaluateWorkerArtifactCheck, formatWorkerArtifactCheckLines, listSessionDeliverables, requestTextOfTodo } from '../worker-artifact-check.js';
+import {
+  evaluateWorkerArtifactCheck,
+  formatWorkerArtifactCheckLines,
+  listSessionDeliverables,
+  requestTextOfTodo,
+} from '../oar/worker-artifact-check.js';
 import { handBackInstruction } from '../oar/worker-hand-back.js';
 import { extractText, promptProjectName, taskLink } from './helpers.js';
 import { wakeStateToken } from './wake-state.js';

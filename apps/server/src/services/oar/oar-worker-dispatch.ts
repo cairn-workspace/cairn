@@ -84,7 +84,7 @@ import {
 } from '../machines/runner-account-eligibility.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
 import { resolveCommitIdentity } from '../projects/commit-identity.js';
-import { projectRepoRef, readLocalCheckoutOriginUrl } from '../projects/git.js';
+import { githubCloneUrl, projectRepoRef, readLocalCheckoutOriginUrl } from '../projects/git.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { coordinatorRuleRow, workPolicyFor } from '../providers/routing-rules.js';
@@ -99,7 +99,6 @@ import {
   workerToolsRefusal,
 } from '../tasks/dispatch-eligibility.js';
 import { leaveMergeQueue } from '../tasks/merge-queue.js';
-import { githubCloneUrl } from '../projects/git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,

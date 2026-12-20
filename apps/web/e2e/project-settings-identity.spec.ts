@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
+import { signedInRunnerAccounts } from '../fixtures/runner-accounts.js';
 
 const TEAM_ID = 'team-1';
 const LOCAL_PROJECT_ID = 'proj-ident-local';

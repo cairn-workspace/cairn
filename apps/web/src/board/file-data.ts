@@ -1,5 +1,10 @@
-import { type QueryClient, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { resolveScenario } from '@fixtures/scenario.js';
+import {
+  type QueryClient,
+  type UseQueryResult,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
 import { useLiveData } from '../api/provider.js';

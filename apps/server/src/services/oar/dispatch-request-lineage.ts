@@ -12,11 +12,11 @@ import {
   type TaskSegment,
   type TurnOrigin,
 } from '@cairn/shared';
-import type { Db } from '../db/client.js';
-import type { todo } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
-import { attachmentIdsInUserText } from './attachment-authorization.js';
-import { ownerAuthorizedAttachmentIdsInText } from './coordinator-attachment-tool.js';
+import type { Db } from '../../db/client.js';
+import type { todo } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
+import { ownerAuthorizedAttachmentIdsInText } from '../coordinator/coordinator-attachment-tool.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 type TodoRow = typeof todo.$inferSelect;

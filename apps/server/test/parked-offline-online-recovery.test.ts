@@ -8,12 +8,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { ensureResearchProject } from '../src/services/projects.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { getTodo } from '../src/services/todo-read.js';
-import { createTodo } from '../src/services/todos.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
+import { getTodo } from '../src/services/tasks/todo-read.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

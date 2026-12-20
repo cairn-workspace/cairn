@@ -60,7 +60,12 @@ import {
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
-import { evaluateWorkerArtifactCheck, formatDeliverableWithCategory, formatWorkerArtifactCheckLines, requestTextOfTodo } from '../worker-artifact-check.js';
+import {
+  evaluateWorkerArtifactCheck,
+  formatDeliverableWithCategory,
+  formatWorkerArtifactCheckLines,
+  requestTextOfTodo,
+} from './worker-artifact-check.js';
 import { handBackInstruction, parseWorkerNeedsOwner } from './worker-hand-back.js';
 
 /** How much of the worker's own assistant text travels into the Coordinator wake. */

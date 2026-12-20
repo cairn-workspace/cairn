@@ -13,23 +13,23 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
-import { settleWakePrompt } from '../src/services/chief/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/services/chief/wake-state.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
-import { ensureResearchProject } from '../src/services/projects.js';
-import { getTodo } from '../src/services/todo-read.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import {
   classifyDeliverableCategory,
   evaluateWorkerArtifactCheck,
   formatWorkerArtifactCheckLines,
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../src/services/worker-artifact-check.js';
+} from '../src/services/oar/worker-artifact-check.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
+import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer } from './helpers.js';
 
 const TINY_PNG_BASE64 =

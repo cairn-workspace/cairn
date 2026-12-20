@@ -12,13 +12,13 @@ import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
 import { machine, provider, teamTopModels } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
+import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';
 import { getModelSources, listActiveTeamMachines } from './providers.js';
 import { providerRefusal } from './routing-rules.js';
-import { runnerHasUsableVendorAccount } from './runner-account-eligibility.js';
 
 type FavoriteStore = Pick<Db, 'select' | 'insert'>;
 

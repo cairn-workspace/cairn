@@ -31,13 +31,13 @@ import {
   historyExcerpt,
 } from '../coordinator/handoff-text.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
-import { appendTaskDecisionsOnce } from '../dispatch-request-lineage.js';
-import type { TeamStreamHub } from '../system/events.js';
-import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
+import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { appendTaskDecisionsOnce } from './dispatch-request-lineage.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,

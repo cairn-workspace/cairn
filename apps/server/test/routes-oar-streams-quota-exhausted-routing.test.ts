@@ -12,18 +12,18 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   dispatchOarWorker,
   relayOarWorkerInput,
   resumeParkedOarWorkersForMachine,
-} from '../src/services/oar-worker-dispatch.js';
-import { dispatchOarWorkerSession } from '../src/services/queued-send.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
+} from '../src/services/providers/quota-wait.js';
+import { dispatchOarWorkerSession } from '../src/services/tasks/queued-send.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;

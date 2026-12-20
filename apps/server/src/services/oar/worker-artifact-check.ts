@@ -5,8 +5,8 @@ import {
   type TodoRecord,
 } from '@cairn/shared';
 import { and, asc, eq, or } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
-import { attachment } from '../db/schema.js';
+import type { Db } from '../../db/client.js';
+import { attachment } from '../../db/schema.js';
 
 export const WORKER_ARTIFACT_CHECK_HEADER = '[产物自检 DEBUGTRACE]';
 

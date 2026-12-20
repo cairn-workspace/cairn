@@ -7,8 +7,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.js';
-import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { ModelOption } from '../types/records.js';
 
 const DEFAULT_LEVEL = 'default';
 

@@ -9,9 +9,9 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, provider } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
-import { runnerVendorSignedIn } from '../tasks/dispatch-eligibility.js';
 import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
+import { runnerVendorSignedIn } from '../tasks/dispatch-eligibility.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 
 const CLAUDE_ROUTING_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 

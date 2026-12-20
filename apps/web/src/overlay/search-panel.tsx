@@ -49,8 +49,8 @@ import {
   SETTINGS_HREF,
   settingsSectionOf,
 } from '../settings/settings-href.js';
-import { SEARCH_PANEL_Z } from './search-state.js';
 import type { FixtureSet, TodoRecord } from '../types/records.js';
+import { SEARCH_PANEL_Z } from './search-state.js';
 
 function CoordinatorNavIcon({ className }: { className?: string }) {
   return <BrandGlyph className={className} />;

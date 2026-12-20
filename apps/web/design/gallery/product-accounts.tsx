@@ -1,5 +1,4 @@
 import type { ProviderRecord } from '@cairn/shared';
-import { PROVIDER_MACHINES } from '@fixtures/accounts.js';
 import { r7 } from '@fixtures/core.js';
 import { KeyRound, Layers, Monitor, Server, User } from 'lucide-react';
 import { useState } from 'react';
@@ -8,10 +7,10 @@ import { ClaudeMark } from '../../src/components/brand-marks.js';
 import { EmptyState } from '../../src/components/empty-state.js';
 import { type ProviderItem, ProviderPanel } from '../../src/components/providers/provider-panel.js';
 import { QueryBoundary, type QueryLike } from '../../src/components/query-state.js';
-import { SettingsNav } from '../../src/settings/settings-nav.js';
-import { SettingsSearch } from '../../src/settings/settings-search.js';
 import { useI18n } from '../../src/i18n/provider.js';
 import { ProviderDetail } from '../../src/resources/provider-detail.js';
+import { SettingsNav } from '../../src/settings/settings-nav.js';
+import { SettingsSearch } from '../../src/settings/settings-search.js';
 import { Section, Specimen } from './specimen.js';
 
 const NOW = r7(13, 14);

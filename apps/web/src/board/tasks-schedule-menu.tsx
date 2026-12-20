@@ -17,8 +17,8 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { scheduleTitle, scheduleViewState, toWireSchedule } from '../schedules/schedule-model.js';
-import { STATUS_WORDS } from './status-words.js';
 import type { ScheduleRecord } from '../types/records.js';
+import { STATUS_WORDS } from './status-words.js';
 
 export function scheduleRunBlockedBy(
   schedule: ScheduleRecord,

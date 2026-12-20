@@ -10,15 +10,15 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
-import { advanceMergeQueues, startOarSessionShip } from '../src/services/task-ship.js';
+} from '../src/services/providers/quota-wait.js';
+import { advanceMergeQueues, startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;

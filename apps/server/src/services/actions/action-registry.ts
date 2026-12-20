@@ -25,7 +25,6 @@ import { actionJournal, actionProposal, project, todo } from '../../db/schema.js
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
-import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from '../tasks/build-stop.js';
 import { type MachineWakePort, stopProjectChiefTurns } from '../coordinator/coordinator-turns.js';
 import { isPersonDecider } from '../coordinator/person-decider.js';
 import {
@@ -37,6 +36,7 @@ import { isPersonalSpace } from '../projects/project-scope.js';
 import { deleteProject } from '../projects/projects.js';
 import type { ConversationStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
+import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from '../tasks/build-stop.js';
 import { proposeAction, settlePendingProposal } from './proposal-store.js';
 
 export interface ExecuteActionDeps {

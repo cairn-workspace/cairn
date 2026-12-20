@@ -1,6 +1,6 @@
 import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '@cairn/shared';
 import type { Page, Route } from '@playwright/test';
-import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
+import { signedInRunnerAccounts } from '../fixtures/runner-accounts.js';
 import { installConversationStreams } from './tab-stream-fakes.js';
 
 declare global {

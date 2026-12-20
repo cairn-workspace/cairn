@@ -233,12 +233,12 @@ import {
   writeSubscriptionModels,
 } from '../services/providers/providers.js';
 import { clearTeamRuleMachinePins } from '../services/providers/routing-rules.js';
-import { getSubscriptionQuota } from '../services/providers/subscription-quota.js';
 import {
   subscriptionModelsRecord,
   subscriptionUpstreamModels,
   testSubscriptionModel,
-} from '../services/subscription-models.js';
+} from '../services/providers/subscription-models.js';
+import { getSubscriptionQuota } from '../services/providers/subscription-quota.js';
 import { listAutomationRuns } from '../services/schedules/automation-pipeline.js';
 import { runScheduleNow } from '../services/schedules/schedule-run.js';
 import {

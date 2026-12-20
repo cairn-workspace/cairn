@@ -73,6 +73,10 @@ import {
 } from '../oar/oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../oar/oar-worker-dispatch.js';
+import {
+  WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
+  WORKER_ARTIFACT_CHECK_HEADER,
+} from '../oar/worker-artifact-check.js';
 import type { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../providers/quota-classifier.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
@@ -113,7 +117,6 @@ import {
 } from './oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix, PromptReanchorTracker } from './prompt-split.js';
 import { restrictedTurnKind } from './report-turn.js';
-import { WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER, WORKER_ARTIFACT_CHECK_HEADER } from '../worker-artifact-check.js';
 
 function coordinatorAccountsExhaustedMessage(pool: {
   readonly kind: 'exhausted';

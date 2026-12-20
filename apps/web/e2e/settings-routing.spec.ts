@@ -1,5 +1,5 @@
 import { expect, type Locator, test } from '@playwright/test';
-import { signedInRunnerAccounts } from '../src/fixtures/runner-accounts.js';
+import { signedInRunnerAccounts } from '../fixtures/runner-accounts.js';
 import { mockLive, teamProvider } from './chief-home-mock';
 
 const providerNamed = (menu: Locator, provider: string) =>

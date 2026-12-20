@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path';
 import { LEGACY_APPROVAL_LABELS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread, project as projectTable } from '../src/db/schema.js';
-import { answerProposal } from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
+import { answerProposal } from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
 import { bootServer, req } from './helpers.js';
 
 const tempDirs: string[] = [];

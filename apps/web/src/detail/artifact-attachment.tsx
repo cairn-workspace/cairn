@@ -7,9 +7,13 @@ import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { artifactTargetOf } from '../board/artifact/artifact-route.js';
 import { MediaGalleryScope } from '../board/artifact/media-gallery.js';
-import { FRAME_SANDBOX, withPreviewCsp } from '../board/artifact/srcdoc.js';
+import {
+  designSrcdoc,
+  FRAME_SANDBOX,
+  handlePreviewOpenLinkMessage,
+  withPreviewCsp,
+} from '../board/artifact/srcdoc.js';
 import { PdfCover } from '../board/artifact/viewers/pdf-viewer.js';
-import { designSrcdoc, handlePreviewOpenLinkMessage } from '../board/artifact/srcdoc.js';
 import { useAttachmentFiles } from '../board/file-data.js';
 import { attachmentUrl, mediaKindOf, type OpenFile, OpenFileContext } from '../board/file-pane.js';
 import { FileGlyph } from '../components/file-glyph.js';

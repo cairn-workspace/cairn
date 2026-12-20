@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, project, session } from '../src/db/schema.js';
-import { createLocalApiApp } from '../src/routes-local-api.js';
-import { ensureChief } from '../src/services/chief.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { createLocalApiApp } from '../src/routes/local-api.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { ensureChief } from '../src/services/coordinator/service.js';
 import {
   OAR_APPROVAL_REQUEST_PREFIX,
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
-} from '../src/services/oar-card-markers.js';
+} from '../src/services/oar/oar-card-markers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { turnErrorCopy } from '../src/api/mappers.js';
-import { QueueWaitCard, TurnFailureCard } from '../src/chief/turn-failure.js';
+import { QueueWaitCard, TurnFailureCard } from '../src/coordinator/turn-failure.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { EN } from '../src/i18n/en.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';

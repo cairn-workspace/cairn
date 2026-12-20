@@ -11,13 +11,13 @@ import {
   type UpstreamModelsResult,
 } from '@cairn/shared';
 import { machineDisplayName } from '@cairn/shared/machine-display-name';
-import type { Db } from '../db/client.js';
+import type { Db } from '../../db/client.js';
+import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
 import {
   listActiveTeamMachines,
   listVendorModelSources,
   readSubscriptionModels,
 } from './providers.js';
-import { type RunnerReplyHub, requestRunnerReply } from './runner-replies.js';
 
 const MODEL_CHECK_REPLY_MS = 120_000;
 

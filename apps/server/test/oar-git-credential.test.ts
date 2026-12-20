@@ -4,7 +4,7 @@ import { GITHUB_CONNECTION_OAUTH, type MachineStreamEvent } from '@cairn/shared'
 import { and, eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chief,
   chiefMessage,
@@ -16,16 +16,16 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { stopActiveStepsAfterExit } from '../src/services/build-stop.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/quota-classifier.js';
-import { updateTodo } from '../src/services/todos.js';
+} from '../src/services/providers/quota-classifier.js';
+import { stopActiveStepsAfterExit } from '../src/services/tasks/build-stop.js';
+import { updateTodo } from '../src/services/tasks/todos.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, insertMachine, seedTaskModel, type TestServer } from './helpers.js';
 
