@@ -14,6 +14,7 @@ import {
   GITHUB_PUSH_MAX_REPOS,
   quotaGroupSchema,
 } from '../records/machine-capabilities.js';
+import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
 import {
   answerDeliveryViaSchema,
   messageRoleSchema,
@@ -607,6 +608,7 @@ export const machineOarStdioMcpServerSchema = z.object({
   command: z.string().min(1).max(500),
   args: z.array(z.string().max(2000)).max(200).default([]),
   env: z.record(z.string().min(1).max(200), z.string().max(32_768)).default({}),
+  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
 });
 export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
 
@@ -1434,6 +1436,7 @@ export const machineConnectorAvailabilityReportSchema = z.object({
   connectorId: z.string().min(1).max(128),
   available: z.boolean(),
   reason: z.string().max(500).nullable().optional(),
+  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
 });
 export type MachineConnectorAvailabilityReport = z.infer<
   typeof machineConnectorAvailabilityReportSchema
@@ -1484,19 +1487,9 @@ export type MachineSyncDesiredSkill = z.infer<typeof machineSyncDesiredSkillSche
 export const machineSyncDesiredMcpSchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
-  label: z.string().min(1),
-  originalName: z.string().min(1).max(128).nullable().optional(),
-  transport: z.enum(['http', 'stdio']),
-  url: z.string().nullable().optional(),
-  command: z.string().nullable().optional(),
-  args: z.array(z.string()).nullable().optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  oauthProxied: z.boolean().optional(),
-  scope: z.enum(['global', 'project']),
-  projectId: z.string().nullable().optional(),
-  enabled: z.boolean(),
-  machineIds: z.array(z.string()).nullable().optional(),
+  command: z.string().min(1),
+  args: z.array(z.string()).default([]),
+  env: z.record(z.string(), z.string()).default({}),
 });
 export type MachineSyncDesiredMcp = z.infer<typeof machineSyncDesiredMcpSchema>;
 

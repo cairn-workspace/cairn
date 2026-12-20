@@ -16,6 +16,10 @@ export const rejectingGithubFetch: FetchLike = async (input, init) => {
   );
 };
 
+export const offlineIconFetch: typeof fetch = async () => {
+  throw new Error('offline');
+};
+
 export function installNetworkGuard(): void {
   installSharedNetworkGuard({ suite: 'server' });
 }

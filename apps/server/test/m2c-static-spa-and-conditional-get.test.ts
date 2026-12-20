@@ -579,7 +579,6 @@ describe('F12 Settings GET conditionalGet() and negative no-store security contr
     );
 
     const safePaths = [
-      `/api/teams/${s.team.id}/mcp-servers`,
       '/api/capabilities',
       `/api/teams/${s.team.id}/archived-skills`,
       `/api/teams/${s.team.id}/skills/demo-skill`,

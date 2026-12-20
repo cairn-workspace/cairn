@@ -13988,7 +13988,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > DELETE surface ru
     "resources": [
       "teams/{id}/machines",
       "teams/{id}/skills",
-      "teams/{id}/mcp-servers",
       "teams/{id}/providers",
       "teams/{id}/secrets",
       "todos",
@@ -14185,7 +14184,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "localApi": "CAIRN_LOCAL_API",
     "localApiDir": "CAIRN_LOCAL_API_DIR",
     "localApiPort": "CAIRN_LOCAL_API_PORT",
-    "mcpConfig": "CAIRN_MCP_CONFIG",
     "ownerChannel": "CAIRN_OWNER_CHANNEL",
     "parentPid": "CAIRN_PARENT_PID",
     "password": "CAIRN_PASSWORD",
@@ -14794,7 +14792,13 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "path": "/api/teams/{id}/mcp-servers",
+    "note": "MCP entries found in runners' host harness configs, not yet added",
+    "path": "/api/teams/{id}/mcp-connectors/local",
+  },
+  {
+    "method": "POST",
+    "note": "add one found entry to the team MCP list",
+    "path": "/api/teams/{id}/mcp-connectors/local/import",
   },
   {
     "method": "GET",
@@ -15217,10 +15221,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "POST",
     "path": "/api/teams/{id}/providers",
-  },
-  {
-    "method": "POST",
-    "path": "/api/teams/{id}/mcp-servers",
   },
   {
     "method": "GET",

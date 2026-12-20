@@ -415,7 +415,6 @@ describe('provider credential state machine', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },

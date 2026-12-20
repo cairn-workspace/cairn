@@ -130,6 +130,7 @@ export {
   resourcesMcpGithubDeviceRepos,
   resourcesMcpGithubDeviceReposMissing,
   resourcesMcpGithubManage,
+  resourcesMcpLocal,
   resourcesMcpManageNeedsAuth,
   resourcesMcpOAuthDenied,
   resourcesSkillsList,

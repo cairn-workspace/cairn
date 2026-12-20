@@ -48,7 +48,6 @@ function deps(s: TestServer, overrides: Partial<RunnerBootstrapDeps> = {}): Runn
       workspacesDir: s.workspacesDir,
       attachmentsDir: s.attachmentsDir,
       skillsDir: s.skillsDir,
-      mcpConfigPath: s.ctx.mcpConfigPath,
       githubFetch: s.svc.githubFetch,
     },
     enrollments: s.ctx.enrollments,

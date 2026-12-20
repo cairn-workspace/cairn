@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -82,7 +82,6 @@ export interface RealServer {
   attachmentsDir: string;
   skillsDir: string;
   skillSourcesPath: string;
-  mcpConfigPath: string;
   todoPhase(todoId: string): string;
   scheduler: Scheduler | null;
   close(): Promise<void>;
@@ -120,7 +119,6 @@ export async function bootRealServer(opts: {
   agentDescription?: string;
   webDir?: string;
   scheduler?: boolean;
-  mcpConfigPath?: string;
   dbPath?: string;
   homeDir?: string;
   port?: number;
@@ -145,9 +143,6 @@ export async function bootRealServer(opts: {
   const dataDir = takeDir('it-data-');
   const skillSourcesPath = join(takeDir('it-skill-sources-'), 'skill-sources.json');
   const homeDir = opts.homeDir ?? takeDir('it-home-');
-  const ownMcpConfig = opts.mcpConfigPath === undefined;
-  const mcpConfigPath = opts.mcpConfigPath ?? join(takeDir('it-mcp-'), 'mcp.json');
-  if (ownMcpConfig) writeFileSync(mcpConfigPath, '{}\n');
   let closed = false;
   const releaseOwned = (): void => {
     pendingReleases.delete(releaseOwned);
@@ -179,7 +174,6 @@ export async function bootRealServer(opts: {
       homeDir,
       webDir: opts.webDir ?? null,
       authToken: null,
-      mcpConfigPath,
       providerTestFetch: opts.providerTestFetch ?? defaultProviderTestFetch,
       providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
     };
@@ -325,7 +319,6 @@ export async function bootRealServer(opts: {
       attachmentsDir,
       skillsDir,
       skillSourcesPath,
-      mcpConfigPath,
       todoPhase(todoId: string) {
         return db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase ?? '';
       },

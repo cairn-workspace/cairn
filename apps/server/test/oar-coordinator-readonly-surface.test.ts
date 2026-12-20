@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
@@ -88,7 +87,6 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       mcp: {
         db: s.db,
         box: s.secretBox,
-        mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
         fetch: mcp.fetch,
         oauthFetch: mcp.fetch,
         oauthState: newMcpOAuthState(),

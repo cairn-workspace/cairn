@@ -19,7 +19,6 @@ import {
   chiefThread,
   computerCall,
   machine,
-  mcpConnector,
   memoryCorrection,
   memoryEdit,
   memoryFtsMeta,
@@ -571,7 +570,6 @@ export function deleteProject(
     retireTodoPushState(tx, row.teamId, todoIds);
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
-    tx.delete(mcpConnector).where(eq(mcpConnector.projectId, id)).run();
     if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
     for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
       const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));

@@ -418,7 +418,6 @@ const ctx: AppContext = {
           issuer: config.clerkAuth.issuer,
           verify: createClerkVerifier(config.clerkAuth),
         },
-  mcpConfigPath: config.mcpConfigPath,
   logger,
 };
 const runnerBootstrap = createRunnerBootstrap({
@@ -487,7 +486,6 @@ adoptGithubConnectorGrants({ db, box: secretBox });
 void hydrateMissingConnectorTools({
   db,
   box: secretBox,
-  mcpConfigPath: config.mcpConfigPath,
   fetch: publicOAuthFetch,
   oauthFetch: publicOAuthFetch,
   oauthState: mcpOAuthState,
@@ -543,7 +541,6 @@ const coordinator = startCoordinator({
     attachmentsDir,
     skillsDir: config.skillsDir,
     dataDir: config.dataDir,
-    mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,
     githubFetch,

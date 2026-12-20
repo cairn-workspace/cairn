@@ -14,7 +14,6 @@ const mockPatchMutate = vi.fn();
 const mockCheckMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockCreateMutate = vi.fn();
-const mockProjects: Array<{ id: string; name: string; archivedAt: number | null }> = [];
 const mockMachines: Array<{ id: string; displayName: string; online: boolean; kind: 'local' | 'attached' }> = [];
 const mockSkills: SkillRecord[] = [];
 const mockSkillDetails = new Map<
@@ -28,7 +27,6 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
   return {
     ...actual,
     useMachines: () => ({ data: mockMachines }),
-    useProjects: () => ({ data: mockProjects }),
     useSkills: () => ({
       data: mockSkills,
       isSuccess: true,
@@ -208,7 +206,6 @@ afterEach(() => {
   mockCheckMutate.mockReset();
   mockDeleteMutate.mockReset();
   mockCreateMutate.mockReset();
-  mockProjects.length = 0;
   mockMachines.length = 0;
   mockSkills.length = 0;
   mockSkillDetails.clear();
@@ -228,21 +225,17 @@ function makeConnector(overrides: Partial<McpConnectorRecord> = {}): McpConnecto
     command: 'npx',
     args: ['-y', '@cairn/cua-driver'],
     envKeys: ['API_KEY', 'LOG_LEVEL'],
-    scope: 'global',
-    projectId: null,
-    enabled: true,
-    machineIds: ['m-macbook'],
     origin: 'local',
     sourceHarness: 'claude',
     sourceMachineId: 'm-macbook',
     machineAvailability: {
-      'm-mini': { available: false, reason: 'command_not_found', checkedAt: now },
+      'm-mini': { available: false, reason: 'command not found: npx', checkedAt: now },
       'm-macbook': { available: true, reason: null, checkedAt: now },
     },
     headerNames: ['API_KEY', 'LOG_LEVEL'],
     authKind: 'none',
     account: null,
-    status: 'unchecked',
+    status: 'error',
     statusReason: null,
     toolCount: null,
     checkedAt: null,
@@ -323,7 +316,7 @@ function setInputValue(input: ElementNode | undefined, value: string): void {
 }
 
 describe('ManageConnectorDialog stdio management', () => {
-  it('never renders blank URL input or 地址 label for stdio connectors, and displays command/args/envKeys/machineAvailability', () => {
+  it('never renders blank URL input or 地址 label for stdio connectors, and shows command/args/envKeys plus only the runners it failed on', () => {
     mockMachines.push(
       { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
       { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
@@ -349,29 +342,27 @@ describe('ManageConnectorDialog stdio management', () => {
     expect(envVal0?.value).toBe('');
     expect(envVal0?.type).toBe('password');
 
-    const availSection = findByTestId(container, 'mcp-machine-availability');
-    expect(availSection?.textContent).toContain('Ians-Mac-mini.local：未安装命令');
-    expect(availSection?.textContent).toContain('xmonsMac-3574.local：可用');
+    expect(findByTestId(container, 'mcp-runner-failures')?.textContent).toBe(
+      'Ians-Mac-mini.local：找不到命令 npx',
+    );
+    expect(container.textContent).not.toContain('xmonsMac-3574.local');
+    expect(container.textContent).not.toContain('生效范围');
+    expect(container.textContent).not.toContain('仅在指定执行机生效');
+    expect(findByTestId(container, 'mcp-scope-project')).toBeUndefined();
+    expect(findByTestId(container, 'mcp-machine-filter')).toBeUndefined();
 
     expect(findButtonByText(container, '完成')).toBeDefined();
     expect(findButtonByText(container, '重新连接')).toBeUndefined();
   });
 
-  it('submits stdio command/args/scope/projectId/machineIds/env to patchMcpConnector only when edited', () => {
+  it('submits only the edited stdio command/args/env to patchMcpConnector', () => {
     mockMachines.push(
       { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
       { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
     );
-    mockProjects.push(
-      { id: 'proj-arch', name: 'Archived', archivedAt: 1700000000000 },
-      { id: 'proj-live', name: 'Live Project', archivedAt: null },
-    );
     const updatedRecord = makeConnector({
       command: 'uvx',
       args: ['cua-driver', '--stdio'],
-      scope: 'project',
-      projectId: 'proj-live',
-      machineIds: ['m-macbook', 'm-mini'],
       envKeys: ['API_KEY'],
     });
     mockPatchMutate.mockImplementation(
@@ -384,9 +375,6 @@ describe('ManageConnectorDialog stdio management', () => {
 
     setInputValue(findByTestId(container, 'mcp-manage-command-input'), 'uvx');
     setInputValue(findByTestId(container, 'mcp-manage-args-input'), 'cua-driver --stdio');
-    clickEl(findByTestId(container, 'mcp-scope-project'));
-    expect(findByTestId(container, 'mcp-project-select')).toBeDefined();
-    clickEl(findByTestId(container, 'mcp-machine-filter-m-mini'));
     setInputValue(findByTestId(container, 'mcp-manage-env-value-0'), 'sk-new-secret');
 
     const saveBtn = findButtonByText(container, '保存');
@@ -399,9 +387,6 @@ describe('ManageConnectorDialog stdio management', () => {
       body: {
         command: 'uvx',
         args: ['cua-driver', '--stdio'],
-        scope: 'project',
-        projectId: 'proj-live',
-        machineIds: ['m-macbook', 'm-mini'],
         env: { API_KEY: 'sk-new-secret' },
       },
     });
@@ -409,25 +394,15 @@ describe('ManageConnectorDialog stdio management', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('omits env from patch payload when env inputs are left blank, and clears machineIds to null when unchecked', () => {
-    mockMachines.push({
-      id: 'm-macbook',
-      displayName: 'xmonsMac-3574.local',
-      online: true,
-      kind: 'local',
-    });
+  it('omits env from patch payload when env inputs are left blank', () => {
     const { container } = mountManageDialog(makeConnector());
 
     setInputValue(findByTestId(container, 'mcp-manage-command-input'), 'node');
-    clickEl(findByTestId(container, 'mcp-machine-filter-m-macbook'));
     clickEl(findButtonByText(container, '保存'));
 
     expect(mockPatchMutate).toHaveBeenCalledTimes(1);
     const sent = mockPatchMutate.mock.calls[0]?.[0] as { id: string; body: Record<string, unknown> };
-    expect(sent.body).toEqual({
-      command: 'node',
-      machineIds: null,
-    });
+    expect(sent.body).toEqual({ command: 'node' });
     expect('env' in sent.body).toBe(false);
   });
 
@@ -456,7 +431,7 @@ describe('ManageConnectorDialog stdio management', () => {
     );
   });
 
-  it('keeps OAuth reconnect flow intact and disables stdio save when project scope has no active projects', () => {
+  it('keeps OAuth reconnect flow intact', () => {
     const onSignIn = vi.fn();
     const oauthConnector = makeConnector({
       id: 'mcp-oauth',
@@ -496,18 +471,6 @@ describe('ManageConnectorDialog stdio management', () => {
     expect(host.textContent).toContain('https://mcp.cloudflare.com/mcp');
     clickEl(findButtonByText(host, '重新连接'));
     expect(onSignIn).toHaveBeenCalledWith({ kind: 'reconnect', connector: oauthConnector });
-
-    flushSync(() => {
-      root?.unmount();
-    });
-    root = null;
-
-    mockProjects.push({ id: 'proj-arch', name: 'Archived', archivedAt: 1700000000000 });
-    const { container } = mountManageDialog(makeConnector());
-    clickEl(findByTestId(container, 'mcp-scope-project'));
-    expect(findByTestId(container, 'mcp-project-empty')).toBeDefined();
-    const saveBtn = findButtonByText(container, '保存');
-    expect(saveBtn?.hasAttribute('disabled')).toBe(true);
   });
 });
 
@@ -591,7 +554,6 @@ describe('Skills & Custom MCP source display and multi-file skill detail', () =>
               machineAvailability: undefined,
             }),
           ],
-          local: [],
           onBack: () => {},
           onAddServer: () => {},
           onManageConnector: () => {},

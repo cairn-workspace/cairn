@@ -290,7 +290,7 @@ describe('skill lifecycle routes', () => {
     expect(afterArchive.status).toBe(404);
   });
 
-  test('skill state and mcp server routes validate machineIds against active machines in the team', async () => {
+  test('skill state routes validate machineIds against active machines in the team', async () => {
     s = bootServer();
     writeSkill('scoped-skill');
     const now = Date.now();
@@ -328,17 +328,6 @@ describe('skill lifecycle routes', () => {
         { machineIds: badIds },
       );
       expect(skillRes.status).toBe(400);
-
-      const mcpCreateRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-        kind: 'stdio',
-        slug: 'bad-mcp',
-        label: 'Bad MCP',
-        command: 'npx',
-        args: ['-y', '@example/mcp'],
-        scope: 'global',
-        machineIds: badIds,
-      });
-      expect(mcpCreateRes.status).toBe(400);
     }
 
     const dedupSkill = await req(
@@ -370,35 +359,5 @@ describe('skill lifecycle routes', () => {
         .all()
         .find((r) => r.skillId === 'scoped-skill')?.machineIds,
     ).toBeNull();
-
-    const createdMcp = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-      kind: 'stdio',
-      slug: 'good-mcp',
-      label: 'Good MCP',
-      command: 'npx',
-      args: ['-y', '@example/mcp'],
-      scope: 'global',
-      machineIds: ['m-active', 'm-active'],
-    });
-    expect(createdMcp.status).toBe(201);
-    const mcpBody = (await createdMcp.json()) as { id: string; machineIds: string[] | null };
-    expect(mcpBody.machineIds).toEqual(['m-active']);
-
-    const badPatchMcp = await req(
-      s.app,
-      'PATCH',
-      `/api/teams/${s.team.id}/mcp-connectors/${mcpBody.id}`,
-      { machineIds: ['m-foreign'] },
-    );
-    expect(badPatchMcp.status).toBe(400);
-
-    const clearPatchMcp = await req(
-      s.app,
-      'PATCH',
-      `/api/teams/${s.team.id}/mcp-connectors/${mcpBody.id}`,
-      { machineIds: [] },
-    );
-    expect(clearPatchMcp.status).toBe(200);
-    expect(((await clearPatchMcp.json()) as { machineIds: string[] | null }).machineIds).toBeNull();
   });
 });

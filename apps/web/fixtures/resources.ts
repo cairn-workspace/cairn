@@ -92,14 +92,6 @@ const PROVIDERS: ProviderRecord[] = [
 
 export const RESOURCES: ResourcesContent = {
   skills: [{ name: 'code-review', description: '按团队规范审查改动并给出修改建议' }],
-  mcpServers: [
-    {
-      name: 'r3-mcp',
-      kind: '远程（HTTP）',
-      url: 'https://example.invalid/mcp',
-      ago: '2 天前',
-    },
-  ],
   machines: [
     {
       id: MACHINE_ID,
@@ -131,6 +123,37 @@ export const resourcesDefault: FixtureSet = {
   todos: [legacyReview, legacyDone],
   now: r7(13, 14),
   resources: RESOURCES,
+};
+
+export const resourcesMcpLocal: FixtureSet = {
+  ...resourcesDefault,
+  resources: {
+    ...RESOURCES,
+    localMcp: [
+      {
+        key: 'local-playwright',
+        name: 'playwright',
+        transport: 'stdio',
+        command: 'npx',
+        args: ['@playwright/mcp@latest'],
+        url: null,
+        envKeys: [],
+        sources: [{ machineId: MACHINE_ID, harness: 'opencode' }],
+        importable: true,
+      },
+      {
+        key: 'local-browsermcp-mac',
+        name: 'browsermcp-mac',
+        transport: 'stdio',
+        command: 'ssh',
+        args: ['-T', 'macbook', 'npx -y @browsermcp/mcp'],
+        url: null,
+        envKeys: [],
+        sources: [{ machineId: MACHINE_ID, harness: 'claude' }],
+        importable: false,
+      },
+    ],
+  },
 };
 
 export const resourcesSkillsList: FixtureSet = {

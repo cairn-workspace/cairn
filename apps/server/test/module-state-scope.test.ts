@@ -41,6 +41,15 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-icons.ts:ICON_TYPES': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-package.ts:SCRIPT_RUNNERS': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-package.ts:NOT_A_PACKAGE': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-package.ts:NPX_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-package.ts:UVX_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-package.ts:DOCKER_VALUE_FLAGS':
+    'constant lookup table',
+  'apps/server/src/services/integrations/mcp-paste-parser.ts:CAIRN_MANAGED_MCP_PROGRAMS':
+    'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-parser.ts:CURL_VALUE_FLAGS':
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-parser.ts:FORBIDDEN_INLINE_EXEC_FLAGS':

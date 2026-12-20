@@ -238,7 +238,6 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
       workspacesDir: paths.workspacesDir,
       foreground: true,
       skillsDir: path.join(repo, 'skills'),
-      mcpConfigPath: path.join(repo, 'mcp.json'),
       hookTimeoutMs: 1000,
     };
     const tools = createOarHostTools(
@@ -363,7 +362,6 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
       workspacesDir: paths.workspacesDir,
       foreground: true,
       skillsDir: path.join(repo, 'skills'),
-      mcpConfigPath: path.join(repo, 'mcp.json'),
       hookTimeoutMs: 1000,
     };
     const worker = {

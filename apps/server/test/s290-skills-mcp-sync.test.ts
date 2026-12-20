@@ -6,7 +6,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
-import { mcpConnector, skillState, team } from '../src/db/schema.js';
+import { machine, mcpConnector, skillState, team } from '../src/db/schema.js';
+import { importLocalMcp, localMcpEntries } from '../src/services/integrations/mcp-local.js';
 import {
   buildMachineSyncBundle,
   computeSyncRevision,
@@ -22,14 +23,17 @@ const testBox: SecretBox = {
 };
 
 describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// dispatch', () => {
-  it('ingests local skill + stdio MCP from machine A, encrypts secrets, tracks availability, and syncs to machine B', () => {
+  it('ingests a local skill, imports a stdio MCP found on machine A, encrypts secrets, tracks per-runner checks and tools, and syncs to machine B', () => {
     const db = openMemoryDb();
     const now = Date.now();
     db.insert(team).values({ id: 'team-s290', name: 'S290 Team', createdAt: now }).run();
     const skillsDir = mkdtempSync(join(tmpdir(), 'cairn-s290-skills-'));
     const deps = { db, box: testBox, skillsDir };
 
-    const bundleA = ingestMachineSyncReport(
+    db.insert(machine)
+      .values(readyMachine({ id: 'm-a', teamId: 'team-s290', name: 'm-a', online: true }))
+      .run();
+    ingestMachineSyncReport(
       deps,
       { id: 'm-a', teamId: 'team-s290' },
       {
@@ -58,6 +62,10 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
         ],
       },
     );
+    for (const entry of localMcpEntries(deps, 'team-s290')) {
+      if (entry.importable) importLocalMcp(deps, 'team-s290', entry.key);
+    }
+    const bundleA = buildMachineSyncBundle(deps, { id: 'm-a', teamId: 'team-s290' });
 
     expect(bundleA.skills.some((s) => s.slug === 'local-deploy')).toBe(true);
     const mcpA = bundleA.mcpServers.find((m) => m.slug === 'local-github');
@@ -83,6 +91,26 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     const updatedRow = db.select().from(mcpConnector).where(eq(mcpConnector.id, mcpA!.id)).get();
     expect(updatedRow?.machineAvailability?.['m-b']?.available).toBe(false);
     expect(updatedRow?.machineAvailability?.['m-b']?.reason).toBe('command_not_found');
+    expect(updatedRow).toMatchObject({ status: 'error', statusReason: 'command_not_found' });
+
+    const tools = [{ name: 'search_issues', inputSchema: { type: 'object' } }];
+    ingestMachineSyncReport(
+      deps,
+      { id: 'm-a', teamId: 'team-s290' },
+      { availability: [{ connectorId: mcpA!.id, available: true, tools }] },
+    );
+    expect(db.select().from(mcpConnector).where(eq(mcpConnector.id, mcpA!.id)).get()).toMatchObject(
+      { status: 'error', toolsJson: tools, toolCount: 1 },
+    );
+
+    ingestMachineSyncReport(
+      deps,
+      { id: 'm-b', teamId: 'team-s290' },
+      { availability: [{ connectorId: mcpA!.id, available: true, tools }] },
+    );
+    expect(db.select().from(mcpConnector).where(eq(mcpConnector.id, mcpA!.id)).get()).toMatchObject(
+      { status: 'connected', statusReason: null },
+    );
 
     const freshBundle = buildMachineSyncBundle(deps, { id: 'm-b', teamId: 'team-s290' });
     expect(freshBundle.syncRevision).toBeTruthy();
@@ -281,7 +309,7 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(stRowAfter?.sourceHarness).toBe('cursor');
   });
 
-  it('preserves original MCP label (e.g. iphone_use), marks oauthProxied, and withholds OAuth headers from sync bundle', () => {
+  it('keeps the original MCP name as its label and sends runners only stdio servers, never HTTP connector secrets', () => {
     const db = openMemoryDb();
     const now = Date.now();
     db.insert(team).values({ id: 'team-mcp-meta', name: 'MCP Meta Team', createdAt: now }).run();
@@ -299,10 +327,6 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
         url: 'https://mcp.linear.app/mcp',
         command: null,
         args: null,
-        scope: 'global',
-        projectId: null,
-        enabled: true,
-        machineIds: null,
         origin: 'cairn',
         sourceHarness: null,
         sourceMachineId: null,
@@ -326,7 +350,10 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
       })
       .run();
 
-    const bundle = ingestMachineSyncReport(
+    db.insert(machine)
+      .values(readyMachine({ id: 'm-a', teamId: 'team-mcp-meta', name: 'm-a', online: true }))
+      .run();
+    ingestMachineSyncReport(
       deps,
       { id: 'm-a', teamId: 'team-mcp-meta' },
       {
@@ -352,23 +379,21 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
         ],
       },
     );
+    for (const entry of localMcpEntries(deps, 'team-mcp-meta')) {
+      if (entry.importable) importLocalMcp(deps, 'team-mcp-meta', entry.key);
+    }
+    const bundle = buildMachineSyncBundle(deps, { id: 'm-a', teamId: 'team-mcp-meta' });
 
-    const iphoneMcp = bundle.mcpServers.find((m) => m.slug === 'iphone-use');
-    expect(iphoneMcp?.label).toBe('iphone_use');
-    expect(iphoneMcp?.originalName).toBe('iphone_use');
-    expect(iphoneMcp?.oauthProxied).toBe(false);
-
-    const simpleMcp = bundle.mcpServers.find((m) => m.slug === 'simple');
-    expect(simpleMcp?.originalName).toBeNull();
-    expect(simpleMcp?.oauthProxied).toBe(false);
-
-    const linearMcp = bundle.mcpServers.find((m) => m.slug === 'linear');
-    expect(linearMcp?.oauthProxied).toBe(true);
-    expect(linearMcp?.originalName).toBe('Linear');
-    expect(linearMcp?.headers).toBeUndefined();
+    expect(bundle.mcpServers.map((m) => m.slug).sort()).toEqual(['iphone-use', 'simple']);
+    expect(
+      db.select().from(mcpConnector).where(eq(mcpConnector.slug, 'iphone-use')).get()?.label,
+    ).toBe('iphone_use');
+    const wire = JSON.stringify(bundle);
+    expect(wire).not.toContain('secret-header-value');
+    expect(wire).not.toContain('oauth_tok_secret');
   });
 
-  it('proxies HTTP MCP JSON-RPC via POST /api/machine/mcp-proxy/:slug, enforces machineIds, refreshes OAuth on 401, and streams SSE', async () => {
+  it('proxies HTTP MCP JSON-RPC via POST /api/machine/mcp-proxy/:slug, serves every runner, refreshes OAuth on 401, and streams SSE', async () => {
     let upstreamAccessToken = 'tok_expired';
     let upstreamCalls = 0;
     const seenHeaders: Array<Record<string, string>> = [];
@@ -469,10 +494,6 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
         url: 'https://mcp.example.com/mcp',
         command: null,
         args: null,
-        scope: 'global',
-        projectId: null,
-        enabled: true,
-        machineIds: [machineA.machineId],
         origin: 'cairn',
         sourceHarness: null,
         sourceMachineId: null,
@@ -519,16 +540,6 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     });
     expect(unauthRes.status).toBe(401);
 
-    const forbiddenRes = await s.app.request('/api/machine/mcp-proxy/linear-proxy', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineB.token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    });
-    expect(forbiddenRes.status).toBe(403);
-
     const proxyRes = await s.app.request('/api/machine/mcp-proxy/linear-proxy', {
       method: 'POST',
       headers: {
@@ -568,6 +579,17 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     expect(sseRes.headers.get('mcp-session-id')).toBe('sess-upstream-2');
     expect(await sseRes.text()).toContain('data: {"result":"ok"}');
+
+    const fromB = await s.app.request('/api/machine/mcp-proxy/linear-proxy', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${machineB.token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list' }),
+    });
+    expect(fromB.status).toBe(200);
   });
 
   it('preserves POSIX executable bit across skill sync and re-syncs when executable flag flips', () => {

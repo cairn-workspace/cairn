@@ -462,10 +462,6 @@ async function createSettingsMock(page: Page, options: SettingsMockOptions = {})
         await json(skills);
         return;
       }
-      if (path === '/api/teams/t1/mcp-servers') {
-        await json([]);
-        return;
-      }
       if (path === '/api/teams/t1/mcp-connectors') {
         await json([]);
         return;
@@ -572,7 +568,6 @@ async function createSettingsMock(page: Page, options: SettingsMockOptions = {})
       '/api/skills',
       '/api/teams/t1/archived-skills',
       '/api/teams/t1/skills/check-updates',
-      '/api/teams/t1/mcp-servers',
       '/api/teams/t1/mcp-connectors',
       '/api/teams/t1/mcp-connectors/github',
       '/api/teams/t1/mcp-connectors/composio',
@@ -1215,7 +1210,7 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     expect(mock.counts.get('/api/server/version') ?? 0).toBeGreaterThanOrEqual(1);
     expect(mock.counts.get('/api/teams/t1/routing-settings') ?? 0).toBe(0);
     expect(mock.counts.get('/api/teams/t1/model-sources') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/teams/t1/mcp-servers') ?? 0).toBe(0);
+    expect(mock.counts.get('/api/teams/t1/mcp-connectors') ?? 0).toBe(0);
     expect(mock.counts.get('/api/skills') ?? 0).toBe(0);
     expect(mock.counts.get('/api/teams/t1/secrets') ?? 0).toBe(0);
     expect(mock.counts.get('/api/remote/routes') ?? 0).toBe(0);

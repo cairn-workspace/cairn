@@ -2423,6 +2423,27 @@
       "when": 1797711451046,
       "tag": "0353_subscription_models",
       "breakpoints": true
+    },
+    {
+      "idx": 354,
+      "version": "6",
+      "when": 1797755138492,
+      "tag": "0354_mcp_global_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 355,
+      "version": "6",
+      "when": 1797759911163,
+      "tag": "0355_mcp_connector_icon",
+      "breakpoints": true
+    },
+    {
+      "idx": 356,
+      "version": "6",
+      "when": 1797760353320,
+      "tag": "0356_machine_detected_mcp",
+      "breakpoints": true
     }
   ]
 }

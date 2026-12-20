@@ -62,12 +62,12 @@ Linux headless runners, macOS desktops and laptops do not have identical behavio
 
 ## Canonical skills, MCP, instructions and per-account isolation
 
-The server owns the team's desired skills, MCP servers and global instructions. Each runner materializes one canonical copy on disk (`~/.agents/skills` and `~/.agents/AGENTS.md`) and projects it into every installed harness's default home location (symlinks for skills and instruction files; native format merges for MCP config files).
+The server owns the team's desired skills, MCP servers and global instructions. Each runner materializes one canonical copy of skills and instructions on disk (`~/.agents/skills` and `~/.agents/AGENTS.md`) and symlinks it into every installed harness's default home location.
 
 Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist solely to isolate authentication credentials across multiple logins on one runner. Any per-account environment override that redirects a harness away from its default home must preserve the full non-credential surface:
 
 - authentication tokens and login state stay strictly isolated per account;
-- synced global skills, global instruction files and global MCP servers remain visible inside every isolated account environment, including subsequent MCP additions and removals;
+- synced global skills and global instruction files remain visible inside every isolated account environment;
 - conversation history directories are shared across accounts on the same runner wherever the runtime stores resumable per-session files, so mid-task account switches can resume in place;
 - removing an account unlinks its symlinks and deletes its private credentials without touching canonical or shared targets.
 
@@ -76,6 +76,12 @@ A synced account (`account-sync-agent.ts`) shares one credential across runners:
 Any other account is signed out through the vendor's own logout (the OAR runtime's `logout` hook, with that account's environment) only when the removal reaches past this runner's copy: for a host login (the terminal login Cairn imported, and CodeBuddy's one login per runner) on any removal, and for every other account only when the server's delete event carries `everywhere`, which it sends only for 从全部执行机移除. Removing from one runner otherwise deletes that runner's account directory and nothing else. `ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT` in `packages/shared` is the source the web confirm text reads; `apps/daemon/test/account-removal-signs-out.test.ts` holds it equal to the runtimes that have a logout, minus the vendors whose login is copied between runners, and holds the one-runner and every-runner cases apart. A host-login sign-out that fails keeps the account, and the runner answers the server's change request with that refusal, so the owner never sees it removed.
 
 Doubao is a runner-only account vendor (`isRunnerOnlyAccountVendor`): it signs in once per OS user through the CLI's own `~/.doubao-cli`, so its accounts carry no per-account environment or directory surface, and it still runs as the ACP agent. `doubao-account-runtime.ts` supplies `installation`, `authStatus` (`auth status --verify`), phone-scan `login` (`login --qr=png`, QR PNG relayed as the `scan` login state) and `logout`; a runner without the CLI reports no doubao slot. A Doubao sign-in or removal re-probes the ACP catalog through the presence collector's `refresh` so its models follow the sign-in. `doubao-account-runtime.test.ts` locks this.
+
+## MCP servers
+
+The server's MCP list (已接入) is the one source, and every entry in it is global: each worker session on every runner and every harness receives it through the `cairn` bridge, and nothing else. Stdio servers run as children of the session on its runner: their tools are listed from the server's cached catalog, the process starts on the first call and starts again on the next call after it exits. Runners never write MCP entries into host harness config, and account dirs carry none (`accountEnvFor` strips them); host config files belong to the user. Discovery reports every host entry on each sync; the server keeps them per runner as 本机配置, and only the owner's 导入 adds one to the list, so a deleted server stays deleted. A stdio command is a launcher (npx, uvx, …) or a Cairn-managed program; `mcp-programs.ts` resolves a managed program such as `cua-driver` to this runner's own copy, whatever path the entry names.
+
+Each runner checks every stdio server itself in the background (start, list tools, stop; `mcp-checks.ts`) and reports per-runner availability and the tool catalog through the next sync; the server derives the status from those reports. `packages/oar-runtime/test/mcp-every-harness.test.ts` walks every harness in `OAR_HARNESS_CATALOG` and holds this.
 
 ## Agent runtimes
 

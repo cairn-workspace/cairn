@@ -1,5 +1,4 @@
 import {
-  type McpServerRecord,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSource,
   type ModelSourceRuntime,
@@ -7,11 +6,9 @@ import {
   type SkillRecord,
   type ScheduleRecord as WireSchedule,
 } from '@cairn/shared';
-import { relativeTime } from '../board/rel-time.js';
 import type {
   ScheduleRecord as DisplaySchedule,
   MachineRow,
-  McpRow,
   ModelOption,
   SkillRow,
 } from '../types/records.js';
@@ -95,15 +92,6 @@ export function mapSkills(rows: SkillRecord[]): SkillRow[] {
     ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
     ...(s.source !== undefined ? { source: s.source } : {}),
     ...(s.lifecycle !== undefined ? { lifecycle: s.lifecycle } : {}),
-  }));
-}
-
-export function mapMcpServers(rows: McpServerRecord[], now: number): McpRow[] {
-  return rows.map((m) => ({
-    name: m.label,
-    kind: m.transport === 'http' ? 'HTTP' : 'stdio',
-    url: m.transport === 'http' ? m.url : m.slug,
-    ago: relativeTime(m.createdAt, now),
   }));
 }
 

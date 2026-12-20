@@ -1255,7 +1255,6 @@ describe('OAR Coordinator Supervisor', () => {
         mcp: {
           db: s.db,
           box: s.secretBox,
-          mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
           fetch: globalThis.fetch,
           oauthFetch: globalThis.fetch,
           oauthState: newMcpOAuthState(),
@@ -2037,7 +2036,6 @@ describe('OAR Coordinator Supervisor', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },

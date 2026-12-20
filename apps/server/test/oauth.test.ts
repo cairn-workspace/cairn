@@ -64,7 +64,6 @@ function makeDeps(s: ReturnType<typeof bootServer>, overrides: Partial<OAuthDeps
     mcp: {
       db: s.db,
       box: s.secretBox,
-      mcpConfigPath: '/tmp/mcp-test.json',
       fetch: globalThis.fetch,
       oauthFetch: globalThis.fetch,
       oauthState: newMcpOAuthState(),

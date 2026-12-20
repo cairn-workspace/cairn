@@ -310,13 +310,6 @@ export interface SkillRow {
   lifecycle?: SkillLifecycle;
 }
 
-export interface McpRow {
-  name: string;
-  kind: string;
-  url: string;
-  ago: string;
-}
-
 export interface MachineRow {
   id?: string;
   kind?: 'local' | 'remote';
@@ -362,8 +355,8 @@ export type RunnerDesktop = import('@cairn/shared').MachineDesktop;
 export interface ResourcesContent {
   skills: SkillRow[];
   archivedSkills?: import('@cairn/shared').ArchivedSkill[];
-  mcpServers: McpRow[];
   mcpConnectors?: import('@cairn/shared').McpConnectorRecord[];
+  localMcp?: import('@cairn/shared').LocalMcpEntry[];
   githubConnector?: import('@cairn/shared').GithubConnectorAvailability;
   machines: MachineRow[];
   providerSources: ModelSource[];

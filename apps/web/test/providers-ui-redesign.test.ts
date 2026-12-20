@@ -116,7 +116,6 @@ describe('providers UI redesign invariants', () => {
       now: NOW,
       resources: {
         skills: [],
-        mcpServers: [],
         machines: [],
         providers: [
           {

@@ -58,7 +58,6 @@ export const ENV_VARS = {
   requireToken: 'CAIRN_REQUIRE_TOKEN',
   auth: 'CAIRN_AUTH',
   skillsDir: 'CAIRN_SKILLS_DIR',
-  mcpConfig: 'CAIRN_MCP_CONFIG',
   customModelReasoning: 'CAIRN_CUSTOM_MODEL_REASONING',
   piCacheRetention: 'CAIRN_PI_CACHE_RETENTION',
   hookTimeoutMs: 'CAIRN_HOOK_TIMEOUT_MS',

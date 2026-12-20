@@ -316,96 +316,38 @@ function extractAndStripTomlMcp(text: string): {
   };
 }
 
-function syncClaudeMcpServersFromHost(hostHome: string, accountDir: string): void {
-  const hostFile = join(hostHome, '.claude.json');
+function stripClaudeAccountMcp(accountDir: string): void {
   const acctFile = join(accountDir, '.claude.json');
-  let hostMcp: Record<string, unknown> | undefined;
-  if (existsSync(hostFile)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(hostFile, 'utf8'));
-      if (isPlainObject(parsed) && isPlainObject(parsed.mcpServers)) {
-        hostMcp = parsed.mcpServers;
-      }
-    } catch {}
-  }
-
-  if (!existsSync(acctFile)) {
-    if (hostMcp === undefined) return;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify({ mcpServers: hostMcp }, null, 2)}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   let acctObj: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(readFileSync(acctFile, 'utf8'));
-    if (!isPlainObject(parsed)) return;
+    if (!isPlainObject(parsed) || !('mcpServers' in parsed)) return;
     acctObj = { ...parsed };
   } catch {
     return;
   }
-
-  if (hostMcp !== undefined) {
-    acctObj.mcpServers = hostMcp;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
-  } else if ('mcpServers' in acctObj) {
-    delete acctObj.mcpServers;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
-  }
+  delete acctObj.mcpServers;
+  writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
 }
 
-function syncCodexMcpTomlFromHost(hostHome: string, accountDir: string): void {
-  const hostFile = join(hostHome, '.codex', 'config.toml');
+function stripCodexAccountMcp(accountDir: string): void {
   const acctFile = join(accountDir, 'config.toml');
-  const hostText = existsSync(hostFile) ? readFileSync(hostFile, 'utf8') : '';
-  const { mcpText: hostMcpText } = extractAndStripTomlMcp(hostText);
-
-  if (!existsSync(acctFile)) {
-    if (!hostMcpText) return;
-    writePrivateFileIfChanged(acctFile, `${hostMcpText}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   const acctText = readFileSync(acctFile, 'utf8');
-  const { nonMcpText } = extractAndStripTomlMcp(acctText);
-  const combined = [nonMcpText, hostMcpText].filter(Boolean).join('\n\n');
-  writePrivateFileIfChanged(acctFile, combined ? `${combined}\n` : '');
+  const { nonMcpText, mcpText } = extractAndStripTomlMcp(acctText);
+  if (mcpText === '') return;
+  writePrivateFileIfChanged(acctFile, nonMcpText ? `${nonMcpText}\n` : '');
 }
 
-function syncOpenCodeMcpFromHost(hostHome: string, opencodeConfigDir: string): void {
-  const hostJsonc = join(hostHome, '.config', 'opencode', 'opencode.jsonc');
-  const hostJson = join(hostHome, '.config', 'opencode', 'opencode.json');
-  const hostFile = existsSync(hostJsonc) ? hostJsonc : existsSync(hostJson) ? hostJson : null;
-  let hostMcp: Record<string, unknown> | undefined;
-  if (hostFile !== null) {
-    const parsed = parseJsoncObject(readFileSync(hostFile, 'utf8'));
-    if (parsed !== null && isPlainObject(parsed.mcp)) {
-      hostMcp = parsed.mcp;
-    }
-  }
-
+function stripOpenCodeAccountMcp(opencodeConfigDir: string): void {
   const acctFile = join(opencodeConfigDir, 'opencode.json');
-  if (!existsSync(acctFile)) {
-    if (hostMcp === undefined) return;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify({ mcp: hostMcp }, null, 2)}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   const acctObj = parseJsoncObject(readFileSync(acctFile, 'utf8'));
-  if (acctObj === null) return;
+  if (acctObj === null || !('mcp' in acctObj)) return;
   const nextObj: Record<string, unknown> = { ...acctObj };
-
-  if (hostMcp !== undefined) {
-    if (isPlainObject(hostMcp.servers)) {
-      const existingMcp = isPlainObject(nextObj.mcp) ? { ...nextObj.mcp } : {};
-      nextObj.mcp = { ...existingMcp, servers: hostMcp.servers };
-    } else {
-      nextObj.mcp = hostMcp;
-    }
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
-  } else if ('mcp' in nextObj) {
-    delete nextObj.mcp;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
-  }
+  delete nextObj.mcp;
+  writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
 }
 
 function syncAntigravityStoreSurface(
@@ -619,14 +561,12 @@ export function accountEnvFor(
 ): Record<string, string> {
   const dir = accountDirFor(home, vendor, accountId);
   ensureAccountInheritedSurfaceLinks(home, vendor, accountId, options);
-  const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
-
   switch (vendor) {
     case 'claude':
-      if (withinHostHome) syncClaudeMcpServersFromHost(effectiveHostHome, dir);
+      stripClaudeAccountMcp(dir);
       return { CLAUDE_CONFIG_DIR: dir };
     case 'codex':
-      if (withinHostHome) syncCodexMcpTomlFromHost(effectiveHostHome, dir);
+      stripCodexAccountMcp(dir);
       return { CODEX_HOME: dir };
     case 'antigravity': {
       const store = antigravityOwnStoreDir(dir);
@@ -640,9 +580,7 @@ export function accountEnvFor(
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');
       const configDir = join(dir, 'config');
-      if (vendor === 'opencode' && withinHostHome) {
-        syncOpenCodeMcpFromHost(effectiveHostHome, join(configDir, 'opencode'));
-      }
+      if (vendor === 'opencode') stripOpenCodeAccountMcp(join(configDir, 'opencode'));
       return {
         XDG_DATA_HOME: dataDir,
         XDG_STATE_HOME: stateDir,

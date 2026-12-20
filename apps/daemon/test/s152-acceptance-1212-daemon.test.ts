@@ -198,7 +198,6 @@ describe('s152 acceptance-1212 daemon defects', () => {
         name: 's152-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,

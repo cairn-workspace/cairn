@@ -270,7 +270,6 @@ describe('M4a F18: targeted Settings prefetch, per-section queries, and skills t
       '/machines',
       '/api/skills',
       '/archived-skills',
-      '/mcp-servers',
       '/mcp-connectors',
       '/secrets',
       '/remote/routes',
@@ -325,7 +324,6 @@ describe('M4a F18: targeted Settings prefetch, per-section queries, and skills t
     expect(skillsUrls.some((url) => url.includes('archived-skills'))).toBe(false);
 
     await runSection('mcp', [
-      '/api/teams/team-1/mcp-servers',
       '/api/teams/team-1/mcp-connectors',
       '/api/teams/team-1/mcp-connectors/github',
       '/api/teams/team-1/mcp-connectors/composio',

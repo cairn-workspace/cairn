@@ -433,7 +433,6 @@ export function pillOf(call: ToolCallRecord): string {
 
 export {
   mapMachines,
-  mapMcpServers,
   mapSkills,
   toModelOptions,
 } from './mappers-resources.js';

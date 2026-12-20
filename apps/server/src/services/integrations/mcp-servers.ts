@@ -1,26 +1,22 @@
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
-import { readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { DetachedStdioTransport } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import {
   BRAND,
-  CLAUDE_CONFIG_FILE_NAME,
   type CreateMcpConnectorBody,
   cachedConnectorToolsSchema,
+  type MachineOarStdioMcpServer,
   type MachineTokenResponse,
   type McpCatalogEntry,
   type McpConnectorAuthKind,
   type McpConnectorEndpoint,
+  type McpConnectorMachineAvailability,
   type McpConnectorOAuthMeta,
   type McpConnectorRecord,
   type McpConnectorStatus,
   type McpConnectorTool,
-  type McpServerRecord,
   mcpCatalogEntry,
   type PatchMcpConnectorBody,
-  parseClaudeMcpEntries,
   publicOrigin,
   publicUrl,
   registerSecretValues,
@@ -54,15 +50,12 @@ import {
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../../db/client.js';
-import { machine, mcpConnector, project } from '../../db/schema.js';
+import { machine, mcpConnector } from '../../db/schema.js';
 import { envProxyOf } from '../../lib/env-proxy.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/github.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
-import { normalizeTeamMachineIds } from '../machines/team-machines.js';
-import { listedProjects } from '../projects/project-scope.js';
-import { assertProjectWritable } from '../projects/project-writable.js';
 import { readComposioKey } from './composio.js';
 import {
   allowedPrivateMcpHosts,
@@ -83,118 +76,6 @@ import {
   type PasteProbeResult,
   parseMcpPasteWithSecretValues,
 } from './mcp-paste-parser.js';
-
-export interface McpServerDeps {
-  mcpConfigPath: string;
-}
-
-export function defaultMcpConfigPath(): string {
-  return join(homedir(), CLAUDE_CONFIG_FILE_NAME);
-}
-
-export interface ClaudeMcpRead {
-  records: Omit<
-    McpServerRecord,
-    'teamId' | 'id' | 'createdBy' | 'createdAt' | 'updatedAt' | 'source' | 'status'
-  >[];
-  mtimeMs: number;
-}
-
-export function readClaudeMcpServers(path: string): ClaudeMcpRead {
-  let text: string;
-  let mtimeMs: number;
-  try {
-    text = readFileSync(path, 'utf8');
-    mtimeMs = Math.floor(statSync(path).mtimeMs);
-  } catch {
-    return { records: [], mtimeMs: 0 };
-  }
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { records: [], mtimeMs };
-  }
-  const records: ClaudeMcpRead['records'] = [];
-  for (const { key, slug, entry } of parseClaudeMcpEntries(json)) {
-    if ('command' in entry) {
-      const credentialKeys = Object.keys(entry.env ?? {});
-      records.push({
-        label: key,
-        slug,
-        transport: 'stdio',
-        url: entry.command,
-        hasCredential: credentialKeys.length > 0,
-        credentialKeys,
-      });
-      continue;
-    }
-    const credentialKeys = Object.keys(entry.headers ?? {});
-    records.push({
-      label: key,
-      slug,
-      transport: 'http',
-      url: publicUrl(entry.url),
-      hasCredential: credentialKeys.length > 0,
-      credentialKeys,
-    });
-  }
-  return { records, mtimeMs };
-}
-
-export function listMcpServers(
-  deps: McpServerDeps & Pick<McpConnectorDeps, 'db'>,
-  teamId: string,
-): McpServerRecord[] {
-  const { records, mtimeMs } = readClaudeMcpServers(deps.mcpConfigPath);
-  return [
-    ...records.map((r) => ({
-      ...r,
-      teamId,
-      id: r.slug,
-      createdBy: '',
-      createdAt: mtimeMs,
-      updatedAt: mtimeMs,
-      source: 'local' as const,
-      status: null,
-    })),
-    ...connectorRows(deps.db, teamId).map((c) => {
-      if (c.transport === 'stdio') {
-        return {
-          teamId,
-          id: c.id,
-          label: c.label,
-          slug: c.slug,
-          transport: 'stdio' as const,
-          url: c.command ?? '',
-          hasCredential: c.headerNames.length > 0,
-          credentialKeys: c.headerNames,
-          createdBy: '',
-          createdAt: c.createdAt,
-          updatedAt: c.updatedAt,
-          source: 'connector' as const,
-          status: c.status,
-        };
-      }
-      return {
-        teamId,
-        id: c.id,
-        label: c.label,
-        slug: c.slug,
-        transport: 'http' as const,
-        url:
-          c.url === null ? '' : c.authKind === 'composio' ? publicOrigin(c.url) : publicUrl(c.url),
-        hasCredential: c.authKind !== 'none',
-        credentialKeys: c.headerNames,
-        createdBy: '',
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt,
-        source: 'connector' as const,
-        status: c.status,
-      };
-    }),
-  ];
-}
 
 const TOOL_CALL_TIMEOUT_MS = 10_000;
 const MAX_TOOL_PAGES = 10;
@@ -217,7 +98,6 @@ export type GithubAppRegistration = Readonly<{ clientId: string; slug: string }>
 export interface McpConnectorDeps {
   db: Db;
   box: SecretBox;
-  mcpConfigPath: string;
   fetch: typeof fetch;
   oauthFetch: typeof fetch;
   oauthState: McpOAuthState;
@@ -290,6 +170,60 @@ function githubAccountOf(
   return status.connected ? (status.login ?? null) : null;
 }
 
+export function safeStdioLaunch(
+  row: Pick<ConnectorRow, 'transport' | 'command' | 'args'>,
+): { command: string; args: string[] } | null {
+  if (row.transport !== 'stdio' || typeof row.command !== 'string') return null;
+  try {
+    return assertSafeStdioCommand(row.command, Array.isArray(row.args) ? row.args : []);
+  } catch {
+    return null;
+  }
+}
+
+function launcherRefused(row: ConnectorRow): boolean {
+  return row.transport === 'stdio' && row.command !== null && safeStdioLaunch(row) === null;
+}
+
+export const MCP_SYNC_GRACE_MS = 5 * 60_000;
+
+function runnerReach(
+  deps: Pick<McpConnectorDeps, 'db'>,
+  row: ConnectorRow,
+  now: number,
+): Pick<McpConnectorRecord, 'machineAvailability' | 'status' | 'statusReason'> {
+  const reports = row.machineAvailability ?? {};
+  const base = { machineAvailability: row.machineAvailability ?? undefined };
+  if (row.transport !== 'stdio')
+    return { ...base, status: row.status, statusReason: row.statusReason };
+  if (launcherRefused(row))
+    return { ...base, status: 'error', statusReason: 'launcher_not_allowed' };
+  const firstReportAt = Math.min(...Object.values(reports).map((report) => report.checkedAt));
+  const waitingSince = Number.isFinite(firstReportAt) ? firstReportAt : row.updatedAt;
+  if (now - waitingSince < MCP_SYNC_GRACE_MS)
+    return { ...base, status: row.status, statusReason: row.statusReason };
+  const unsynced = deps.db
+    .select({ id: machine.id })
+    .from(machine)
+    .where(and(eq(machine.teamId, row.teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+    .all()
+    .filter((runner) => reports[runner.id] === undefined);
+  if (unsynced.length === 0) return { ...base, status: row.status, statusReason: row.statusReason };
+  return {
+    machineAvailability: {
+      ...reports,
+      ...Object.fromEntries(
+        unsynced.map((runner) => [
+          runner.id,
+          { available: false, reason: 'not_synced', checkedAt: now },
+        ]),
+      ),
+    },
+    status: 'error',
+    statusReason: row.status === 'error' ? row.statusReason : 'not_synced',
+  };
+}
+
 export function toConnectorRecord(
   deps: Pick<McpConnectorDeps, 'db' | 'box'>,
   row: ConnectorRow,
@@ -310,20 +244,15 @@ export function toConnectorRecord(
     command: row.command ?? null,
     args: row.args ?? null,
     envKeys: row.transport === 'stdio' ? row.headerNames : [],
-    scope: row.scope,
-    projectId: row.projectId ?? null,
-    enabled: row.enabled,
-    machineIds: row.machineIds ?? null,
     origin: row.origin,
     sourceHarness: row.sourceHarness ?? null,
     sourceMachineId: row.sourceMachineId ?? null,
-    machineAvailability: row.machineAvailability ?? undefined,
+    ...runnerReach(deps, row, nowMs()),
     headerNames: row.headerNames,
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
-    status: row.status,
-    statusReason: row.statusReason,
     toolCount: row.toolCount,
+    iconUrl: row.iconUrl?.startsWith('data:image/') === true ? row.iconUrl : null,
     checkedAt: row.checkedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -402,18 +331,6 @@ function catalogState(
   return { token: auth?.startsWith('Bearer ') ? auth.slice(7) : undefined, options };
 }
 
-function localSlugs(deps: McpConnectorDeps, teamId: string): Set<string> {
-  const slugs = new Set(readClaudeMcpServers(deps.mcpConfigPath).records.map((r) => r.slug));
-  for (const { capabilities } of deps.db
-    .select({ capabilities: machine.capabilities })
-    .from(machine)
-    .where(eq(machine.teamId, teamId))
-    .all()) {
-    for (const slug of capabilities?.mcpServers ?? []) slugs.add(slug.toLowerCase());
-  }
-  return slugs;
-}
-
 function sealHeaders(deps: McpConnectorDeps, headers: Record<string, string>) {
   registerSecretValues(Object.values(headers));
   return {
@@ -427,8 +344,6 @@ function staticAuthKind(headers: Record<string, string>): McpConnectorAuthKind {
 }
 
 export function assertSlugFree(deps: McpConnectorDeps, teamId: string, slug: string): void {
-  if (localSlugs(deps, teamId).has(slug))
-    throw conflict(`${slug} is already a local MCP server; choose another name`);
   const taken = deps.db
     .select({ id: mcpConnector.id })
     .from(mcpConnector)
@@ -480,25 +395,6 @@ function sealStdioEnv(deps: McpConnectorDeps, env: Record<string, string>) {
   };
 }
 
-function resolveConnectorScope(
-  db: Db,
-  teamId: string,
-  scope: 'global' | 'project',
-  projectId: string | null | undefined,
-): { scope: 'global' | 'project'; projectId: string | null } {
-  if (scope !== 'project') return { scope: 'global', projectId: null };
-  const trimmed = projectId?.trim() ?? '';
-  if (trimmed === '') throw new HttpError(400, 'projectId is required when scope is project');
-  const owned = db
-    .select({ id: project.id })
-    .from(project)
-    .where(and(eq(project.id, trimmed), listedProjects(teamId)))
-    .get();
-  if (!owned) throw notFound(`project ${trimmed}`);
-  assertProjectWritable(db, teamId, trimmed);
-  return { scope: 'project', projectId: trimmed };
-}
-
 export function createMcpConnector(
   deps: McpConnectorDeps,
   teamId: string,
@@ -506,12 +402,6 @@ export function createMcpConnector(
 ): McpConnectorRecord {
   const now = nowMs();
   const id = newRecordId();
-  const resolvedScope = resolveConnectorScope(
-    deps.db,
-    teamId,
-    body.scope ?? 'global',
-    body.projectId,
-  );
   if (body.kind === 'stdio') {
     const safe = assertSafeStdioCommand(body.command, body.args ?? []);
     assertSlugFree(deps, teamId, body.slug);
@@ -527,10 +417,6 @@ export function createMcpConnector(
         url: null,
         command: safe.command,
         args: safe.args,
-        scope: resolvedScope.scope,
-        projectId: resolvedScope.projectId,
-        enabled: body.enabled ?? true,
-        machineIds: normalizeTeamMachineIds(deps.db, teamId, body.machineIds) ?? null,
         origin: 'cairn',
         ...sealStdioEnv(deps, body.env ?? {}),
         authKind: 'none',
@@ -570,10 +456,6 @@ export function createMcpConnector(
       url: target.url,
       command: null,
       args: null,
-      scope: resolvedScope.scope,
-      projectId: resolvedScope.projectId,
-      enabled: body.enabled ?? true,
-      machineIds: normalizeTeamMachineIds(deps.db, teamId, body.machineIds) ?? null,
       origin: 'cairn',
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
@@ -595,7 +477,6 @@ export function updateMcpConnector(
   patch: PatchMcpConnectorBody,
 ): { record: McpConnectorRecord; targetChanged: boolean } {
   const row = connectorRow(deps, teamId, id);
-  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   const oauth = row.authKind === 'oauth';
   if (
     row.authKind === 'github-app' &&
@@ -672,28 +553,17 @@ export function updateMcpConnector(
   if (target !== null) {
     assertAllowedMcpConnectorUrl(target.url);
   }
-  const resolvedScope =
-    patch.scope !== undefined || patch.projectId !== undefined
-      ? resolveConnectorScope(
-          deps.db,
-          teamId,
-          patch.scope ?? row.scope,
-          patch.projectId !== undefined ? patch.projectId : row.projectId,
-        )
-      : null;
   deps.db
     .update(mcpConnector)
     .set({
       ...(patch.label !== undefined ? { label: patch.label } : {}),
-      ...(resolvedScope !== null
-        ? { scope: resolvedScope.scope, projectId: resolvedScope.projectId }
+      ...(stdioPatch !== null
+        ? { command: stdioPatch.command, args: stdioPatch.args, iconUrl: null }
         : {}),
-      ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-      ...(patch.machineIds !== undefined
-        ? { machineIds: normalizeTeamMachineIds(deps.db, teamId, patch.machineIds) ?? null }
-        : {}),
-      ...(stdioPatch !== null ? { command: stdioPatch.command, args: stdioPatch.args } : {}),
       ...(stdioEnvPatch !== null ? stdioEnvPatch : {}),
+      ...(stdioPatch !== null || stdioEnvPatch !== null
+        ? { ...UNCHECKED, machineAvailability: null }
+        : {}),
       ...(target !== null
         ? {
             url: target.url,
@@ -716,13 +586,6 @@ export function updateMcpConnector(
 }
 
 export function deleteMcpConnector(deps: McpConnectorDeps, teamId: string, id: string): boolean {
-  const row = deps.db
-    .select({ projectId: mcpConnector.projectId })
-    .from(mcpConnector)
-    .where(and(eq(mcpConnector.id, id), eq(mcpConnector.teamId, teamId)))
-    .get();
-  if (row === undefined) return false;
-  if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
   return (
     deps.db
       .delete(mcpConnector)
@@ -1418,7 +1281,7 @@ async function deliverableConnector(
   teamId: string,
   row: ConnectorRow,
 ): Promise<McpConnectorEndpoint | null> {
-  if (!row.enabled || row.status === 'needs_auth' || row.status === 'revoked') return null;
+  if (row.status === 'needs_auth' || row.status === 'revoked') return null;
   if (row.url === null) return null;
   const headers = openHeaders(deps, row);
   if (!signsIn(row)) return { slug: row.slug, transport: 'http', url: row.url, headers };
@@ -1482,54 +1345,34 @@ export async function connectorEndpointBySlug(
 export function stdioMcpServerSpecs(
   deps: Pick<McpConnectorDeps, 'db' | 'box'>,
   teamId: string,
-  machineId?: string,
-): Array<{ slug: string; command: string; args: string[]; env: Record<string, string> }> {
-  const specs: Array<{
-    slug: string;
-    command: string;
-    args: string[];
-    env: Record<string, string>;
-  }> = [];
+  machineId: string | null,
+): MachineOarStdioMcpServer[] {
+  const specs: MachineOarStdioMcpServer[] = [];
   for (const row of connectorRows(deps.db, teamId)) {
-    if (
-      !row.enabled ||
-      row.transport !== 'stdio' ||
-      row.status === 'revoked' ||
-      typeof row.command !== 'string' ||
-      row.command.trim() === ''
-    ) {
-      continue;
-    }
-    if (machineId !== undefined) {
-      if (
-        Array.isArray(row.machineIds) &&
-        row.machineIds.length > 0 &&
-        !row.machineIds.includes(machineId)
-      ) {
-        continue;
-      }
-      if (row.machineAvailability?.[machineId]?.available === false) {
-        continue;
-      }
-    }
-    try {
-      const env =
-        row.valuesCipher === null
-          ? {}
-          : (JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>);
-      const command = row.command;
-      const args = Array.isArray(row.args) ? row.args : [];
-      // Defensive validation at the point of delivery (defense in depth).
-      const safe = assertSafeStdioCommand(command, args);
-      specs.push({
-        slug: row.slug,
-        command: safe.command,
-        args: safe.args,
-        env,
-      });
-    } catch {}
+    if (row.status === 'revoked') continue;
+    if (machineId !== null && row.machineAvailability?.[machineId]?.available === false) continue;
+    const safe = safeStdioLaunch(row);
+    if (safe === null) continue;
+    specs.push({
+      slug: row.slug,
+      command: safe.command,
+      args: safe.args,
+      env: openStdioEnv(deps, row),
+      ...(row.toolsJson !== null && row.toolsJson.length > 0 ? { tools: row.toolsJson } : {}),
+    });
   }
   return specs;
+}
+
+export function stdioConnectorStatus(
+  availability: Record<string, McpConnectorMachineAvailability> | null,
+): Pick<ConnectorRow, 'status' | 'statusReason'> {
+  const reports = Object.values(availability ?? {});
+  if (reports.length === 0) return { status: 'unchecked', statusReason: null };
+  const failed = reports.find((report) => !report.available);
+  return failed === undefined
+    ? { status: 'connected', statusReason: null }
+    : { status: 'error', statusReason: failed.reason ?? 'unavailable' };
 }
 
 async function callConnectorToolOnce(
@@ -1609,7 +1452,6 @@ export async function callConnectorTool(
 export interface McpConnectorHostDeps {
   db: Db;
   box: SecretBox;
-  mcpConfigPath?: string;
   mcpFetch?: typeof fetch;
   mcpOAuthState?: McpOAuthState;
   githubFetch?: FetchLike | undefined;
@@ -1621,7 +1463,6 @@ export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps
   return {
     db: deps.db,
     box: deps.box,
-    mcpConfigPath: deps.mcpConfigPath ?? defaultMcpConfigPath(),
     fetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthFetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthState: deps.mcpOAuthState ?? newMcpOAuthState(),

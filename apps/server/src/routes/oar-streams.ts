@@ -1115,7 +1115,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       mcp: mcpConnectorDepsOf({
         db: ctx.db,
         box: ctx.secretBox,
-        mcpConfigPath: ctx.mcpConfigPath,
         ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
         mcpOAuthState: ctx.mcpOAuthState,
         ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),

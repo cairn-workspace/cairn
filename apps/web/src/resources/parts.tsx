@@ -35,28 +35,20 @@ export function ResourceList({ className, children }: { className?: string; chil
 }
 
 export function ResourceRow({
-  mcp = false,
   className,
   onOpen,
   menu,
   children,
   ...rest
 }: {
-  mcp?: boolean;
   className?: string;
   onOpen?: () => void;
   menu?: ReactNode;
   children: ReactNode;
 } & Omit<ComponentProps<'div'>, 'className' | 'children' | 'onClick' | 'role'>) {
-  const mark = mcp ? { 'data-mcp': '' } : {};
   if (onOpen === undefined) {
     return (
-      <div
-        data-testid="resource-row"
-        {...mark}
-        className={cn(SETTINGS_ROW_CLS, className)}
-        {...rest}
-      >
+      <div data-testid="resource-row" className={cn(SETTINGS_ROW_CLS, className)} {...rest}>
         {children}
       </div>
     );
@@ -66,7 +58,6 @@ export function ResourceRow({
       <Button
         variant="ghost"
         data-testid="resource-row"
-        {...mark}
         className={cn(
           SETTINGS_ROW_CLS,
           'h-auto w-full rounded-none border-0 text-left font-normal first:rounded-t-(--radius-card) last:rounded-b-(--radius-card) hover:bg-menu-hover dark:hover:bg-menu-hover',
@@ -81,7 +72,6 @@ export function ResourceRow({
   return (
     <div
       data-testid="resource-row"
-      {...mark}
       className={cn(
         'flex items-center gap-1 pr-2 first:rounded-t-(--radius-card) last:rounded-b-(--radius-card) hover:bg-menu-hover dark:hover:bg-menu-hover',
         className,

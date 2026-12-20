@@ -9,6 +9,7 @@ import {
   team,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import type { MachineDeps } from './machine-deps.js';
 import { markOffline } from './machines.js';
 
@@ -36,15 +37,21 @@ export function deleteMachineRecord(
       .run();
 
     const connectors = tx
-      .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
+      .select({ id: mcpConnector.id, machineAvailability: mcpConnector.machineAvailability })
       .from(mcpConnector)
-      .where(and(eq(mcpConnector.teamId, teamId), isNotNull(mcpConnector.machineIds)))
+      .where(
+        and(
+          eq(mcpConnector.teamId, teamId),
+          eq(mcpConnector.transport, 'stdio'),
+          isNotNull(mcpConnector.machineAvailability),
+        ),
+      )
       .all();
     for (const row of connectors) {
-      if (!row.machineIds?.includes(machineId)) continue;
-      const filtered = row.machineIds.filter((entry) => entry !== machineId);
+      if (row.machineAvailability?.[machineId] === undefined) continue;
+      const { [machineId]: _revoked, ...remaining } = row.machineAvailability;
       tx.update(mcpConnector)
-        .set({ machineIds: filtered.length > 0 ? filtered : null, updatedAt: now })
+        .set({ machineAvailability: remaining, ...stdioConnectorStatus(remaining), updatedAt: now })
         .where(eq(mcpConnector.id, row.id))
         .run();
     }

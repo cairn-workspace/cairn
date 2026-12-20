@@ -231,7 +231,6 @@ describe('mcp-proxy CLI & runner steady-state fingerprint polling', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(skillsSyncHomeDir, '.agents', 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
