@@ -468,15 +468,29 @@ export function createSchedule(
     createdBy: input.createdBy,
   };
   if (todoId !== null) {
-    deps.db
-      .insert(schedule)
-      .values(values)
-      .onConflictDoUpdate({ target: schedule.todoId, set: values })
-      .run();
+    const { id: _id, createdAt: _createdAt, ...updateValues } = values;
+    deps.db.transaction(() => {
+      deps.db
+        .insert(schedule)
+        .values(values)
+        .onConflictDoUpdate({ target: schedule.todoId, set: updateValues })
+        .run();
+      const persisted = deps.db
+        .select({ id: schedule.id })
+        .from(schedule)
+        .where(eq(schedule.todoId, todoId))
+        .get();
+      if (persisted !== undefined && persisted.id !== id) {
+        clearScheduleDueEvent(deps.db, persisted.id);
+      }
+    });
   } else {
     deps.db.insert(schedule).values(values).run();
   }
-  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  const row =
+    todoId !== null
+      ? deps.db.select().from(schedule).where(eq(schedule.todoId, todoId)).get()
+      : deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   const record = row ? toScheduleRecord(deps, row) : null;
   if (!record) throw new Error('schedule missing after insert');
   notifyScheduleClock(deps.db, deps);
