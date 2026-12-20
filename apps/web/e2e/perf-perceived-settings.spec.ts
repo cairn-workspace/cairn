@@ -1207,9 +1207,12 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     }
     await expect(settingsBtn).toBeVisible({ timeout: 5000 });
     expect(elapsedFakeMs).toBeLessThan(650);
-    await expect
-      .poll(() => mock.counts.get('/api/teams/t1/model-sources') ?? 0)
-      .toBeGreaterThanOrEqual(1);
+    await expect(async () => {
+      await page.clock.runFor(20);
+      elapsedFakeMs += 20;
+      expect(mock.counts.get('/api/teams/t1/model-sources') ?? 0).toBeGreaterThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+    expect(elapsedFakeMs).toBeLessThan(1000);
     const beforeHover = new Map(mock.counts);
     const fetchedOnHover = (path: string) =>
       (mock.counts.get(path) ?? 0) - (beforeHover.get(path) ?? 0);
