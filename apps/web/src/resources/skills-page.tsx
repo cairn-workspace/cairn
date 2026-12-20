@@ -29,6 +29,7 @@ import { Empty } from '../components/ui/empty.js';
 import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
+import { isImeComposing } from '../lib/ime.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import { GlobalInstructionsCard } from './global-instructions-card.js';
@@ -391,6 +392,14 @@ export function SkillsPage() {
                   type="text"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (isImeComposing(event)) return;
+                    if (event.key === 'Escape' && query !== '') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setQuery('');
+                    }
+                  }}
                   placeholder={t('搜索技能')}
                   aria-label={t('搜索技能')}
                 />
