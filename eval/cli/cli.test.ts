@@ -15,8 +15,8 @@ import {
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.behavior.count).toBe(82);
-    expect(audit.suites.behavior.splits).toEqual({ dev: 49, holdout: 33 });
+    expect(audit.suites.behavior.count).toBe(90);
+    expect(audit.suites.behavior.splits).toEqual({ dev: 55, holdout: 35 });
     expect(audit.suites.memory.count).toBe(15);
     expect(audit.suites.proactivity.count).toBe(16);
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
