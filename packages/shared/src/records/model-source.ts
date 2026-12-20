@@ -2,11 +2,15 @@ import { z } from 'zod';
 
 export * from './model-source-version.js';
 
-import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '../oar-harnesses.js';
+import {
+  type ManagedInstallRuntime,
+  OAR_MANAGED_HARNESSES,
+  type OarManagedHarnessRuntime,
+} from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
 
-export const MANAGED_UPDATE_RUNTIMES = [
+const HARNESS_UPDATE_RUNTIMES = [
   'claude-code',
   'claude',
   'codex',
@@ -33,16 +37,17 @@ export const MANAGED_UPDATE_RUNTIMES = [
   'vibe',
   'oi',
 ] as const;
+export const MANAGED_UPDATE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'doubao'] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
 
-export const MODEL_SOURCE_RUNTIMES = [...MANAGED_UPDATE_RUNTIMES, 'acp'] as const;
+export const MODEL_SOURCE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'acp'] as const;
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
 export function normalizeManagedUpdateRuntime(
   runtime: ManagedUpdateRuntime,
-): OarManagedHarnessRuntime {
+): ManagedInstallRuntime {
   return runtime === 'claude-code' ? 'claude' : runtime;
 }
 

@@ -53,6 +53,7 @@ import {
   startTeamStreamSession,
   streamSessionsOf,
 } from '../services/conversations/team-stream-session.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/runtime-block.js';
 import { filterKnownSkillIds } from '../services/integrations/skills.js';
 import {
   AUTH_COOKIE,
@@ -616,6 +617,7 @@ export function createCoreRoutes(ctx: AppContext) {
       const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const saved = upsertRoutingRule(ctx.db, id, use, body);
+      if (use === 'coordinator') installMissingCoordinatorRuntime(ctx, id, saved.provider);
       return c.json(saved);
     })
     .patch('/api/teams/:id/work-policies/:use', zodJson(patchWorkPolicyBodySchema), (c) => {

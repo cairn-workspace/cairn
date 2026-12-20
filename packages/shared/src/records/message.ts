@@ -24,6 +24,7 @@ import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
 import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
+import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
 
@@ -176,6 +177,7 @@ export const chiefTurnErrorContentSchema = z.object({
   elapsedMs: z.number().nonnegative().optional(),
   failureCode: z.string().optional(),
   waitMs: z.number().int().positive().optional(),
+  block: runtimeBlockSchema.optional(),
 });
 export type ChiefTurnErrorContent = z.infer<typeof chiefTurnErrorContentSchema>;
 

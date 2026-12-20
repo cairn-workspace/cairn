@@ -4,25 +4,34 @@ import type {
   AuthStatus,
   AuthStatusOptions,
   AvailableInstallation,
+  InstallationProbeOptions,
   InstallationSnapshot,
+  InstallOptions,
+  InstallPlan,
+  InstallResult,
   LoginOptions,
   LoginResult,
   LogoutOptions,
   LogoutResult,
   ProviderLoginInteraction,
 } from '@botiverse/oar';
-import { resolveAcpSpawnCommand, terminateChildProcessTree } from '@cairn/oar-runtime/acp';
+import { ACCOUNT_LOGIN_QR_PNG_BASE64_MAX } from '@cairn/shared';
+import { resolveAcpSpawnCommand, terminateChildProcessTree } from './acp/platform.js';
 import {
-  ACCOUNT_LOGIN_QR_PNG_BASE64_MAX,
-  ACP_AUTO_DETECT_PRESETS,
-  DOUBAO_ACP_AGENT_ID,
-} from '@cairn/shared';
+  DOUBAO_INSTALL_SOURCE,
+  DOUBAO_NPM_PACKAGE,
+  type DoubaoLocationOptions,
+  doubaoInstallPrefix,
+  resolveDoubaoBinary,
+} from './doubao-binary.js';
 
 export interface ScanLoginInteraction extends ProviderLoginInteraction {
   onScan?(qrPngBase64: string): void;
 }
 
 const NO_UPDATE_CHECK_ENV = 'DOUBAO_CLI_NO_UPDATE_CHECK';
+const VERSION_TIMEOUT_MS = 20_000;
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const AUTH_STATUS_TIMEOUT_MS = 20_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 const LOGOUT_TIMEOUT_MS = 30_000;
@@ -34,14 +43,13 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const QR_PNG_MAX_BYTES = Math.floor((ACCOUNT_LOGIN_QR_PNG_BASE64_MAX / 4) * 3);
 const ERROR_CODE_LINE = /^([a-z][a-z0-9_]{2,40}):/;
 const USER_ID_LINE = /^用户 ID[：:]\s*(\d{1,32})$/;
+const VERSION_LINE = /\bdoubao\s+v?(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)/i;
 
-function doubaoCommand(): string {
-  const preset = ACP_AUTO_DETECT_PRESETS.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
-  return preset?.command ?? DOUBAO_ACP_AGENT_ID;
-}
-
-function cliEnv(overlay: Readonly<Record<string, string | null>> | undefined): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+function cliEnv(
+  overlay: Readonly<Record<string, string | null>> | undefined,
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base };
   for (const [key, value] of Object.entries(overlay ?? {})) {
     if (value === null) delete env[key];
     else env[key] = value;
@@ -59,11 +67,11 @@ interface CliRun {
 }
 
 function startCli(
-  installation: AvailableInstallation,
+  installation: Pick<AvailableInstallation, 'via'> & { readonly command?: string },
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ): CliRun | null {
-  if (installation.via !== 'executable') return null;
+  if (installation.via !== 'executable' || installation.command === undefined) return null;
   const resolved = resolveAcpSpawnCommand(installation.command, args, { env });
   if (resolved === null) return null;
   const child = spawn(resolved.command, [...resolved.args], {
@@ -188,12 +196,6 @@ function readQrPng(filePath: string): string | null {
   }
 }
 
-async function installation(): Promise<InstallationSnapshot> {
-  const resolved = resolveAcpSpawnCommand(doubaoCommand(), [], { env: process.env });
-  if (resolved === null) return { kind: 'not_found' };
-  return { kind: 'available', via: 'executable', command: resolved.resolvedPath };
-}
-
 async function authStatus(
   inst: AvailableInstallation,
   options?: AuthStatusOptions,
@@ -262,4 +264,83 @@ async function logout(inst: AvailableInstallation, options?: LogoutOptions): Pro
   };
 }
 
-export const doubaoAccountRuntime = { installation, authStatus, login, logout };
+export interface DoubaoRuntimeOptions extends DoubaoLocationOptions {}
+
+export function createDoubaoRuntime(opts: DoubaoRuntimeOptions = {}) {
+  const baseEnv = (): NodeJS.ProcessEnv => opts.env ?? process.env;
+
+  async function installation(options?: InstallationProbeOptions): Promise<InstallationSnapshot> {
+    const env = cliEnv(options?.env, baseEnv());
+    const command = resolveDoubaoBinary({ ...opts, env });
+    if (command === null) return { kind: 'not_found' };
+    const run = startCli({ via: 'executable', command }, ['--version'], env);
+    if (run === null) return { kind: 'available', via: 'executable', command };
+    const outcome = await awaitCli(run, options?.timeoutMs ?? VERSION_TIMEOUT_MS, undefined);
+    const version =
+      outcome.kind === 'exited' && outcome.code === 0
+        ? VERSION_LINE.exec(outcome.output)?.[1]
+        : undefined;
+    return { kind: 'available', via: 'executable', command, ...(version ? { version } : {}) };
+  }
+
+  const installArgs = (): string[] => [
+    'install',
+    '-g',
+    '--prefix',
+    doubaoInstallPrefix({ ...opts, env: baseEnv() }),
+    DOUBAO_NPM_PACKAGE,
+  ];
+
+  async function installPlan(options?: InstallOptions): Promise<InstallPlan> {
+    if (options?.line !== undefined) {
+      return { kind: 'unsupported', reason: 'unknown_line', detail: 'Doubao ships one line' };
+    }
+    const command = ['npm', ...installArgs()];
+    return {
+      kind: 'plan',
+      steps: [{ command, display: command.join(' ') }],
+      source: DOUBAO_INSTALL_SOURCE,
+      network: true,
+      privileges: false,
+    };
+  }
+
+  async function install(options?: InstallOptions): Promise<InstallResult> {
+    const plan = await installPlan(options);
+    if (plan.kind !== 'plan') return plan;
+    const env = cliEnv(undefined, baseEnv());
+    const npm = startCli({ via: 'executable', command: 'npm' }, installArgs(), env);
+    if (npm === null) {
+      return { kind: 'unsupported', reason: 'missing_tool', detail: 'npm', source: plan.source };
+    }
+    const outcome = await awaitCli(npm, options?.timeoutMs ?? INSTALL_TIMEOUT_MS, undefined);
+    const output = outcome.kind === 'exited' ? outcome.output.slice(-OUTPUT_CAP_BYTES) : '';
+    if (outcome.kind !== 'exited' || outcome.code !== 0) {
+      return {
+        kind: 'failed',
+        reason: outcome.kind === 'timed_out' ? 'timed_out' : 'installer_failed',
+        exitCode: outcome.kind === 'exited' ? outcome.code : null,
+        output,
+      };
+    }
+    const installed = await installation({ env: {} });
+    if (installed.kind !== 'available') {
+      return { kind: 'failed', reason: 'not_found_after_install', exitCode: 0, output };
+    }
+    return { kind: 'installed', installation: installed, output };
+  }
+
+  return {
+    id: 'doubao' as const,
+    installation,
+    installPlan,
+    install,
+    authStatus,
+    login,
+    logout,
+  };
+}
+
+export type DoubaoRuntime = ReturnType<typeof createDoubaoRuntime>;
+
+export const doubaoRuntime: DoubaoRuntime = createDoubaoRuntime();
