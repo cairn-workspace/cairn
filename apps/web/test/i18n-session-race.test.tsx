@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 const apiGetMock = vi.fn();
 const apiPatchMock = vi.fn();
@@ -68,7 +68,7 @@ describe('I18nProvider session sync race', () => {
     apiPatchMock.mockResolvedValue({});
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    root = createRoot(host as unknown as Element);
+    root = createHostRoot(host);
 
     flushSync(() => {
       root?.render(

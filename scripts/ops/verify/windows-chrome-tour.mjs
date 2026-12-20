@@ -101,8 +101,8 @@ class Tour {
     return false;
   }
 
-  check(name, ok, detail) {
-    this.checks.push({ name, ok: Boolean(ok), detail });
+  check(name, ok, detail, { gate = false } = {}) {
+    this.checks.push({ name, ok: Boolean(ok), gate, detail });
   }
 
   async shot(name) {
@@ -232,9 +232,15 @@ export async function runTour({ cdpPort, expectOrigin, pid, outDir, timeoutMs = 
     const height = Math.min(900, first.screen.height - 120);
     tour.desk('place', { X: 40, Y: 30, W: width, H: height });
     const placed = await tour.shot('10-open-light.png');
-    tour.check('no menu bar', !placed.hasMenu, { hasMenu: placed.hasMenu });
-    tour.check('no native caption', !placed.hasCaption, { hasCaption: placed.hasCaption });
-    tour.check('resizable frame', placed.hasSizeFrame, { hasSizeFrame: placed.hasSizeFrame });
+    const gate = { gate: true };
+    tour.check('no menu bar', !placed.hasMenu, { hasMenu: placed.hasMenu }, gate);
+    tour.check(
+      'no native caption',
+      !placed.hasCaption,
+      { captionHeight: placed.captionHeight },
+      gate,
+    );
+    tour.check('resizable frame', placed.hasSizeFrame, { hasSizeFrame: placed.hasSizeFrame }, gate);
 
     await tour.hoverEach('11-hover');
     const max = await tour.control('maximize');
@@ -244,6 +250,7 @@ export async function runTour({ cdpPort, expectOrigin, pid, outDir, timeoutMs = 
         'maximize answers HTMAXBUTTON (snap layouts)',
         hit.code === HIT.maximize || hit.rootCode === HIT.maximize,
         hit,
+        gate,
       );
       tour.desk('click', { X: max.x, Y: max.y });
       await sleep(900);
@@ -414,7 +421,10 @@ async function main() {
     path.join(getArg('--out-dir', 'win-chrome-tour'), 'chrome-tour.json'),
   );
   fs.writeFileSync(summary, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
-  for (const check of result.checks) console.log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
+  for (const check of result.checks) {
+    console.log(`${check.ok ? 'PASS' : 'FAIL'}${check.gate ? ' [gate]' : ''}  ${check.name}`);
+  }
+  if (result.checks.some((check) => check.gate && !check.ok)) process.exitCode = 1;
 }
 
 const isEntry =

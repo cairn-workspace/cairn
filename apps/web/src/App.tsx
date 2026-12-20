@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
 import { DelayedRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
+import { desktopWindowFrame, isWindowsDesktopShell } from './desktop-env.js';
 import { I18nProvider } from './i18n/provider.js';
 import {
   registerRoutePrefetchHandlers,
@@ -56,6 +57,9 @@ const LegacyModelRoutingRedirect = retryableLazy(
       default: m.LegacyModelRoutingRedirect,
     })),
   { warmup: false },
+);
+const WindowControls = retryableLazy(() =>
+  import('./components/window-controls.js').then((m) => ({ default: m.WindowControls })),
 );
 const ImPairingRequestBanner = retryableLazy(
   () =>
@@ -297,6 +301,8 @@ export function RoutePrefetchBridge() {
   return null;
 }
 
+const windowFrame = isWindowsDesktopShell() ? desktopWindowFrame() : null;
+
 export function App() {
   const [chromeReady, setChromeReady] = useState(false);
   useEffect(() => {
@@ -333,6 +339,11 @@ export function App() {
       <I18nProvider>
         <RoutePrefetchBridge />
         <RouterProvider router={router} />
+        {windowFrame !== null ? (
+          <Suspense fallback={null}>
+            <WindowControls frame={windowFrame} />
+          </Suspense>
+        ) : null}
         <Suspense fallback={null}>
           <TokenGate />
         </Suspense>

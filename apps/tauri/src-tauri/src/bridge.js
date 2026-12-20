@@ -465,6 +465,15 @@
       },
     },
     windowDrag: () => invoke('cairn_start_window_drag'),
+    // Windows only: the page's own minimize, maximize and close, and the Snap Layouts target over its maximize.
+    windowFrame: {
+      control: (action) => invoke('cairn_window_control', { action }),
+      isMaximized: async () => (await invoke('cairn_window_is_maximized')) === true,
+      onMaximizedChange: (listener) =>
+        listen('cairn:window-maximized', (value) => listener(value === true)),
+      setSnapTarget: (target) => invoke('cairn_window_snap_target', { target }),
+      onSnapPointer: (listener) => listen('cairn:snap-pointer', listener),
+    },
     navigate: {
       subscribe: (listener) => listen('cairn:navigate', listener),
     },

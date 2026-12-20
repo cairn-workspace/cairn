@@ -407,7 +407,7 @@ jobs:
           Write-Host "Chrome tour exit code: $tourExit"
 
           $summary = [ordered]@{
-            ok = $true
+            ok = ($tourExit -eq 0)
             version = $env:BUILD_VERSION
             sha = $env:BUILD_SHA
             msiName = $msiName
@@ -437,6 +437,9 @@ jobs:
             Remove-ItemProperty -Path $wv2PolicyKey -Name '*' -ErrorAction SilentlyContinue
           }
           Get-ChildItem $outDir | Format-Table Name, Length
+          if ($tourExit -ne 0) {
+            throw "Window chrome tour failed a frame check (chrome-tour/chrome-tour.json)"
+          }
 
       - name: Upload Windows verification screenshots and logs
         if: always()
