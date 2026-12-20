@@ -1,7 +1,6 @@
-import { EMPTY_STREAM_SUMMARY, foldStreamSummary, type OarSession, type StreamRecord } from '@cairn/shared';
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary, type StreamRecord } from '@cairn/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  listOarSessions,
   OarApiError,
   readOarSessionRecords,
   sendOarWorkerInput,
@@ -14,26 +13,6 @@ function jsonResponse(status: number, body: unknown): Response {
     statusText: status === 200 ? 'OK' : 'Error',
     json: async () => body,
   } as unknown as Response;
-}
-
-function session(id = 'session-1'): OarSession {
-  return {
-    id,
-    teamId: 'team-1',
-    kind: 'worker',
-    runtime: 'antigravity',
-    runtimeSessionId: null,
-    machineId: 'machine-1',
-    status: 'active',
-    runEpoch: 1,
-    nextGlobalSeq: 2,
-    epochCursors: { '1': 0 },
-    checkpointEveryRecords: 100,
-    disposeAfterIdleMs: null,
-    createdAt: 10,
-    updatedAt: 20,
-    closedAt: null,
-  };
 }
 
 function record(globalSeq: number): StreamRecord {
@@ -49,19 +28,6 @@ function record(globalSeq: number): StreamRecord {
 }
 
 describe('OAR typed API client', () => {
-  it('lists sessions with typed filters and parses the shared response schema', async () => {
-    const body = { sessions: [session()] };
-    const fetcher = vi.fn(async (_path: string, _init?: RequestInit) => jsonResponse(200, body));
-
-    const result = await listOarSessions({ kind: 'worker', status: 'active', limit: 25 }, fetcher);
-
-    expect(fetcher).toHaveBeenCalledWith(
-      '/api/oar/sessions?kind=worker&status=active&limit=25',
-      expect.objectContaining({ cache: 'no-store' }),
-    );
-    expect(result).toEqual(body);
-  });
-
   it('reads record windows with an encoded session id and typed paging parameters', async () => {
     const body = {
       sessionId: 'session/1?',
@@ -85,12 +51,6 @@ describe('OAR typed API client', () => {
     );
     expect(result.records).toHaveLength(1);
     expect(result.latestGlobalSeq).toBe(8);
-  });
-
-  it('rejects malformed successful responses instead of returning untyped data', async () => {
-    const fetcher = vi.fn(async () => jsonResponse(200, { sessions: [{ id: 'broken' }] }));
-
-    await expect(listOarSessions({}, fetcher)).rejects.toThrow();
   });
 
   it('raises a narrow API error with status and server message for failed responses', async () => {

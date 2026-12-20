@@ -1,7 +1,6 @@
 import {
   type AccountSwitchRecord,
   gitReceiptOfStreamPayload,
-  type OarSession,
   type OarSessionStatus,
   type Phase,
   type StreamSummary,
@@ -333,9 +332,6 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
     | undefined;
   account?: TaskAccount | null | undefined;
   onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
-  helpers?: readonly OarSession[] | undefined;
-  onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   endedEmpty?: ReactNode;
   todoGlances?: ReadonlyMap<string, TodoGlance> | undefined;
 }
@@ -357,9 +353,6 @@ export function WorkerConversation({
   changes,
   account = null,
   onAccountSwitch,
-  helpers = [],
-  onOpenHelper,
-  onStopHelper,
   endedEmpty = null,
   todoGlances,
   createController,
@@ -457,9 +450,6 @@ export function WorkerConversation({
       accountSwitch={accountSwitch}
       rateLimited={rateLimited || terminal === 'rate_limited'}
       changes={changesNode}
-      helpers={helpers}
-      onOpenHelper={onOpenHelper}
-      onStopHelper={onStopHelper}
       endedEmpty={endedEmpty}
       todoGlances={todoGlances}
       createClientMessageId={createClientMessageId}
@@ -480,9 +470,6 @@ export function WorkerConversationView({
   accountSwitch = null,
   rateLimited = false,
   changes = null,
-  helpers = [],
-  onOpenHelper,
-  onStopHelper,
   endedEmpty = null,
   todoGlances,
   createClientMessageId,
@@ -499,9 +486,6 @@ export function WorkerConversationView({
   accountSwitch?: AccountSwitchRecord | null;
   rateLimited?: boolean;
   changes?: ReactNode;
-  helpers?: readonly OarSession[];
-  onOpenHelper?: ((helper: OarSession) => void) | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
   endedEmpty?: ReactNode;
   todoGlances?: ReadonlyMap<string, TodoGlance> | undefined;
   createClientMessageId?: (() => string) | undefined;
@@ -542,24 +526,7 @@ export function WorkerConversationView({
     () => (rateLimited || switching ? limitResetsAt(state.items) : null),
     [rateLimited, switching, state.items],
   );
-  const handleStopHelper = useCallback(
-    (helperId: string) => {
-      if (onStopHelper !== undefined) {
-        onStopHelper(helperId);
-        return;
-      }
-      stopOarWorker(helperId).then(
-        (result) => {
-          if (!result.aborted) {
-            toast(result.status === 'stopping' ? t('正在停止') : t('这次运行已结束'));
-          }
-        },
-        (error: unknown) => toastError(t('停止失败，请重试。'), error),
-      );
-    },
-    [onStopHelper, t],
-  );
-  const hasHelpersBar = helpers.length > 0 || nativeSubagents.length > 0;
+  const hasHelpersBar = nativeSubagents.length > 0;
   const composerFacts = useMemo<ComposerFacts>(
     () => ({
       model,
@@ -758,14 +725,7 @@ export function WorkerConversationView({
         notice={
           notices.length > 0 || changes != null || hasHelpersBar ? (
             <div data-testid="oar-worker-notices" className={COMPOSER_NOTICE_WRAP_CLS}>
-              {hasHelpersBar && (
-                <WorkerHelpersBar
-                  helpers={helpers}
-                  nativeSubagents={nativeSubagents}
-                  onOpenHelper={onOpenHelper}
-                  onStopHelper={handleStopHelper}
-                />
-              )}
+              {hasHelpersBar && <WorkerHelpersBar nativeSubagents={nativeSubagents} />}
               {notices}
               {changes}
             </div>

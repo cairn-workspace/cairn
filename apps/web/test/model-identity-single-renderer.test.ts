@@ -21,8 +21,6 @@ const DRAWS_A_RUNTIME_VENDOR_OR_PROVIDER = new Set([
   'components/runtime-brand-icon.tsx',
   'design/components-more.tsx',
   'design/product-accounts.tsx',
-  'oar/helper-sub-rows.tsx',
-  'oar/runtime-brand-icon.tsx',
   'oar/worker-helpers-bar.tsx',
   'resources/create-provider-dialog.tsx',
   'resources/listed-providers.ts',

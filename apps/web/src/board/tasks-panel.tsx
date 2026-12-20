@@ -1,4 +1,4 @@
-import { IN_PROGRESS_PHASES, type OarSession, type TodoExecution } from '@cairn/shared';
+import { IN_PROGRESS_PHASES, type TodoExecution } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, ChevronRight, CircleCheck, RotateCw, X } from 'lucide-react';
 import {
@@ -30,9 +30,6 @@ import type { TaskHoverCardData } from '../detail/task-hover-card.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
-import { groupHelpersByParent } from '../oar/helper-sessions.js';
-import { HelperSubRows } from '../oar/helper-sub-rows.js';
-import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import { toastArchived } from './archive-toast.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
@@ -320,8 +317,6 @@ function PanelTaskRow({
   now,
   onOpenThread,
   onOpenQuestion,
-  helpers = [],
-  onOpenHelper,
   readOnly = false,
 }: {
   selected: boolean;
@@ -337,8 +332,6 @@ function PanelTaskRow({
   now: number;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
-  helpers?: readonly OarSession[];
-  onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
 }) {
   const { t } = useI18n();
@@ -350,27 +343,6 @@ function PanelTaskRow({
   const relationNode =
     relationLinks.length === 0 ? null : (
       <TaskRelationLine links={relationLinks} onOpenThread={onOpenThread} />
-    );
-  const helperNode =
-    helpers.length === 0 ? null : (
-      <HelperSubRows
-        helpers={helpers}
-        now={now}
-        onOpenHelper={(helper) => {
-          if (onOpenHelper !== undefined) {
-            onOpenHelper(helper, entry.todo);
-          } else {
-            onOpenThread(entry.todo.id);
-          }
-        }}
-      />
-    );
-  const below =
-    relationNode === null && helperNode === null ? null : (
-      <>
-        {relationNode}
-        {helperNode}
-      </>
     );
   const showWhat =
     entry.section === 'failed' ||
@@ -565,7 +537,7 @@ function PanelTaskRow({
             readOnly={readOnly}
           />
         }
-        below={below}
+        below={relationNode}
         hoverCard={hoverCard}
         onOpen={open}
         open={expanded}
@@ -634,8 +606,6 @@ export interface TasksPanelProps {
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
   query?: QueryLike;
-  helperSessions?: readonly OarSession[] | undefined;
-  onOpenHelper?: ((helper: OarSession, parentTodo: TaskEntry['todo']) => void) | undefined;
   readOnly?: boolean;
   active?: boolean;
 }
@@ -712,8 +682,6 @@ export function TasksPanel({
   onOpenThread,
   onOpenQuestion,
   query,
-  helperSessions = [],
-  onOpenHelper,
   readOnly = false,
   active = true,
 }: TasksPanelProps) {
@@ -837,10 +805,7 @@ export function TasksPanel({
   const moved = useMoved(entries, query === undefined || !query.isPending);
   const received = (section: TaskSection) =>
     groups[section].some((entry) => moved.has(entry.todo.id));
-  const helpersByParent = groupHelpersByParent(helperSessions);
   const row = (entry: TaskEntry) => {
-    const parentSessionId = oarSessionIdOfTodo(entry.todo);
-    const rowHelpers = parentSessionId === null ? [] : (helpersByParent.get(parentSessionId) ?? []);
     return (
       <div key={entry.todo.id} data-flip-id={entry.todo.id}>
         <PanelTaskRow
@@ -857,8 +822,6 @@ export function TasksPanel({
           now={now}
           onOpenThread={onOpenThread}
           onOpenQuestion={onOpenQuestion}
-          helpers={rowHelpers}
-          onOpenHelper={onOpenHelper}
           readOnly={readOnly}
         />
       </div>

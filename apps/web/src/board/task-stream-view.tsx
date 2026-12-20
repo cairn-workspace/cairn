@@ -1,8 +1,8 @@
-import type { AccountSwitchRecord, OarSession, StreamSummary } from '@cairn/shared';
+import type { AccountSwitchRecord, StreamSummary } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { useSessionModelControl, useTaskModelControl } from '../api/conversation-model.js';
+import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
@@ -14,8 +14,6 @@ import { StatusChip, type StatusTone } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useKeyCommand } from '../keymap/keymap.js';
-import { helperWorkspaceModeLabelKey } from '../oar/helper-sessions.js';
-import { RuntimeBrandIcon, runtimeDisplayName } from '../oar/runtime-brand-icon.js';
 import { oarSessionIdOfTodo, priorOarSessionIdsOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
@@ -87,9 +85,6 @@ export interface TaskStreamViewProps extends StreamDependencies {
   /** Closes the drawer, from the head's close button. */
   onClose: () => void;
   toolbarSlot: ReactNode;
-  helpers?: readonly OarSession[] | undefined;
-  initialHelper?: OarSession | null | undefined;
-  onStopHelper?: ((helperId: string) => void) | undefined;
 }
 
 export function headStatusOf(
@@ -184,27 +179,21 @@ export function TaskStreamView({
   onBack,
   onClose,
   toolbarSlot,
-  helpers = [],
-  initialHelper = null,
-  onStopHelper,
   createController,
   createClientMessageId,
   capabilities,
 }: TaskStreamViewProps) {
   const { t } = useI18n();
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
-  const [openedHelper, setOpenedHelper] = useState<OarSession | null>(initialHelper);
   const sessionId = oarSessionIdOfTodo(todo);
   const priorKey = priorOarSessionIdsOfTodo(todo).join('\n');
   const priorSessionIds = useMemo(() => (priorKey === '' ? [] : priorKey.split('\n')), [priorKey]);
   const sessionStatus = useOarSessionStatus(sessionId);
-  const helperSessionStatus = useOarSessionStatus(openedHelper?.id ?? null);
   const narrow = useNarrow();
   const model = useTaskModelControl(todo.id);
   const notStartedModel = useComposerModel(sessionId === null ? model : null, narrow, {
     mark: true,
   }).chip;
-  const helperModel = useSessionModelControl(openedHelper?.id ?? null);
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesState, setChangesState] = useState<ChangesBridgeState>({
     key: 'none:0',
@@ -241,87 +230,7 @@ export function TaskStreamView({
   useEffect(() => {
     if (changesState.view === null) setChangesOpen(false);
   }, [changesState.view]);
-  useKeyCommand(
-    'task.back',
-    () => {
-      if (openedHelper !== null) {
-        setOpenedHelper(null);
-        return;
-      }
-      onBack();
-    },
-    !covered,
-  );
-  if (openedHelper !== null) {
-    const modeKey = helperWorkspaceModeLabelKey(openedHelper.workspaceMode);
-    return (
-      <div
-        {...composeColumn}
-        data-testid="helper-stream-view"
-        data-session-id={openedHelper.id}
-        data-parent-session-id={openedHelper.parentSessionId ?? sessionId ?? ''}
-        className="@container/task-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-      >
-        <DrawerHead
-          toolbarSlot={toolbarSlot}
-          onClose={docked ? onBack : onClose}
-          closeLabel={docked ? t('收起') : t('关闭')}
-          closeTestId={docked ? 'task-stream-back' : 'side-panel-close'}
-        >
-          <IconTooltip
-            label={t('返回')}
-            side="bottom"
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-testid="helper-stream-back"
-                aria-label={t('返回')}
-                onClick={() => setOpenedHelper(null)}
-                className={PANE_ICON_BTN}
-              />
-            }
-          >
-            <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
-          </IconTooltip>
-          <RuntimeBrandIcon runtime={openedHelper.runtime} />
-          <h2
-            data-testid="helper-stream-title"
-            className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
-          >
-            {runtimeDisplayName(openedHelper.runtime)}
-          </h2>
-          <span className="flex-none text-caption text-content-secondary">{t(modeKey)}</span>
-        </DrawerHead>
-        <p
-          data-testid="helper-parent-link"
-          className="m-0 flex h-6 flex-none items-center gap-1 truncate px-4 text-caption leading-5 text-content-secondary"
-        >
-          <button
-            type="button"
-            onClick={() => setOpenedHelper(null)}
-            className="min-w-0 truncate text-left text-content-secondary hover:text-foreground"
-          >
-            {t('属于：{parent}', { parent: todo.title })}
-          </button>
-        </p>
-        <WorkerConversation
-          key={openedHelper.id}
-          sessionId={openedHelper.id}
-          draftScope={`helper:${openedHelper.id}`}
-          sessionStatus={helperSessionStatus}
-          onStreamStatus={setStreamStatus}
-          model={helperModel}
-          rateLimited={helperModel?.model?.out != null}
-          {...(capabilities !== undefined ? { capabilities } : {})}
-          {...(createController !== undefined ? { createController } : {})}
-          {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
-        />
-      </div>
-    );
-  }
-
+  useKeyCommand('task.back', onBack, !covered);
   return (
     <div
       {...composeColumn}
@@ -399,9 +308,6 @@ export function TaskStreamView({
               onAccountSwitch={setAccountSwitch}
               model={model}
               rateLimited={streamStatus === 'limited' || model?.model?.out != null}
-              helpers={helpers}
-              onOpenHelper={setOpenedHelper}
-              onStopHelper={onStopHelper}
               changes={renderChanges}
               endedEmpty={<TaskRunEnded todo={todo} />}
               {...(capabilities !== undefined ? { capabilities } : {})}

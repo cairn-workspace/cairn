@@ -1,9 +1,5 @@
 import {
-  type OarSessionKind,
-  type OarSessionListResponse,
   type OarSessionRecordsResponse,
-  type OarSessionStatus,
-  oarSessionListResponseSchema,
   oarSessionRecordsResponseSchema,
   type StreamRecord,
   type StreamRecordKind,
@@ -14,12 +10,6 @@ import {
 import { fetchWithSession } from '../api/auth.js';
 
 export type OarStreamViewKind = 'coordinator' | 'worker';
-
-export interface ListOarSessionsOptions {
-  kind?: OarSessionKind;
-  status?: OarSessionStatus;
-  limit?: number;
-}
 
 export interface ReadOarSessionRecordsOptions {
   viewKind: OarStreamViewKind;
@@ -102,19 +92,6 @@ async function responseJson(
     throw new OarApiError(response.status, message ?? fallback, reason);
   }
   return response.json();
-}
-
-export async function listOarSessions(
-  options: ListOarSessionsOptions = {},
-  fetcher: FetchWithSession = fetchWithSession,
-): Promise<OarSessionListResponse> {
-  const query = queryString([
-    ['kind', options.kind],
-    ['status', options.status],
-    ['limit', options.limit],
-  ]);
-  const body = await responseJson(`/api/oar/sessions${query}`, fetcher);
-  return oarSessionListResponseSchema.parse(body);
 }
 
 const VALID_RECORD_KINDS: ReadonlySet<string> = new Set<StreamRecordKind>([

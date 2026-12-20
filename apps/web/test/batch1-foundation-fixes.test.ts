@@ -158,9 +158,6 @@ describe('P0-02 destructive fills and WCAG AA contrast fixes', () => {
 
     const workerHelpers = readFileSync(join(SRC, 'oar/worker-helpers-bar.tsx'), 'utf8');
     expect(workerHelpers).not.toMatch(/<(?:span|p)\b[^>]*text-content-faint/);
-
-    const helperSubRows = readFileSync(join(SRC, 'oar/helper-sub-rows.tsx'), 'utf8');
-    expect(helperSubRows).not.toMatch(/text-caption text-content-faint/);
   });
 });
 

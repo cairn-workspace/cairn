@@ -1,6 +1,6 @@
 # 分层 Worker：Coordinator 只路由，Worker 负责实现，助手由 Worker 调用（2026-12-12）
 
-> **Status**：已落地（approved by owner 12-12，P0–P6 全部完成；s207 已退役 `Agent Profile` 与隐藏 `routing_rule.use='session'`，统一由 `常用模型` `team_top_models` 驱动 Coordinator `dispatch_task(model)` 与 Worker `call_helper` / `list_helper_options` 的模型池）。当前行为以 `docs/oar-vnext.md` 与代码为准。
+> **Status**：已落地（approved by owner 12-12，P0–P6 全部完成；s207 已退役 `Agent Profile` 与隐藏 `routing_rule.use='session'`，统一由 `常用模型` `team_top_models` 驱动 Coordinator `dispatch_task(model)` 与 Worker `call_helper` / `list_helper_options` 的模型池）。当前行为以 `docs/oar-vnext.md` 与代码为准。 网页端的助手界面（任务列表子行、助手药丸里的助手区、助手详情页）已于 12-20 删除：没有任何入口会取助手会话，只保留内置子智能体只读区；下文 P4 与「任务列表带子行」等网页描述作废。
 > **Scope**：Coordinator → Worker → 助手 三层的概念、数据、流程、失败行为、界面、分期。不含实现。
 > **Evidence labels**：每条事实标 **实测**（读过代码或源码）或 **推断**（由实测事实推出，未亲手验证）。
 > **Reference**：Paseo（`getpaseo/paseo` @ `49c2dcf`），owner 12-12 指示「直接跟 Paseo，不跟 OpenBot」。

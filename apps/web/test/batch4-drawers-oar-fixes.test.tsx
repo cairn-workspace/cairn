@@ -17,7 +17,6 @@ import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 import { shipOarSession } from '../src/oar/api.js';
-import { HelperSubRows } from '../src/oar/helper-sub-rows.js';
 import { scheduleCountdown } from '../src/pages/schedule-summary.js';
 import { WebhookUrlRevealDialog } from '../src/schedules/schedule-dialog.js';
 import { descendants, installDom, TestEvent } from './mini-dom.js';
@@ -131,7 +130,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(appCss).toContain('color: var(--page-preview-ink);');
   });
 
-  test('P1-07: TaskRelationLine and HelperSubRows align on pl-10.5 and MadeSearch renders clear button when non-empty', () => {
+  test('P1-07: TaskRelationLine aligns on pl-10.5 and MadeSearch renders clear button when non-empty', () => {
     const relHtml = render(
       <TaskRelationLine
         links={[{ kind: 'source', todoId: 't1', label: { key: '基于' } }]}
@@ -140,35 +139,6 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     );
     expect(relHtml).toContain('pl-10.5');
     expect(relHtml).toContain('left-4.5');
-
-    const now = 1_700_000_000_000;
-    const helperHtml = render(
-      <HelperSubRows
-        now={now}
-        helpers={[
-          {
-            id: 'h1',
-            teamId: 'team-1',
-            kind: 'worker',
-            status: 'active',
-            runtime: 'codex',
-            runtimeSessionId: null,
-            machineId: null,
-            parentSessionId: 'p1',
-            workspaceMode: 'shared',
-            runEpoch: 1,
-            nextGlobalSeq: 1,
-            epochCursors: {},
-            checkpointEveryRecords: 20,
-            disposeAfterIdleMs: null,
-            createdAt: now - 120_000,
-            updatedAt: now - 60_000,
-            closedAt: null,
-          },
-        ]}
-      />,
-    );
-    expect(helperHtml).toContain('pl-10.5');
 
     const searchWithValue = render(
       <MadeSearch value="报告" onChange={() => {}} onClose={() => {}} />,
