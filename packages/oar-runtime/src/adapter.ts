@@ -53,6 +53,7 @@ import {
   startHttpHostToolsBridge,
   supportsHttpMcpHostTools,
 } from './mcp.js';
+import { outputLimitStop } from './output-limit.js';
 import {
   isTerminalOarAppendError,
   type OarAppendRecords,
@@ -1218,6 +1219,11 @@ export async function runOarWorkerSession(
       return;
     }
     if (record.kind === 'frame') {
+      const outputLimitReason = outputLimitStop(record);
+      if (outputLimitReason !== undefined) {
+        signalRuntimeTerminal({ status: 'failed', error: outputLimitReason });
+        return;
+      }
       for (const event of record.body.events) {
         if (event.kind === 'turn_ended' && record.agentPath.length === 0) {
           if (typeof event.forkAnchor === 'string' && event.forkAnchor.trim() !== '') {
