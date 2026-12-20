@@ -152,13 +152,13 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
   assert.match(ci, /^ {2}browser-tests:$/m);
   assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
-  assert.match(ci, /range\(1, 9\)/, 'full browser verification stays capped at eight e2e shards');
+  assert.match(ci, /range\(1, 5\)/, 'full browser verification stays capped at four e2e shards');
   assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
   assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
-test('merge invariant: code pull requests run full eight-shard web e2e after ready_for_review, and check refuses drafts or partial e2e', () => {
+test('merge invariant: code pull requests remain non-draft while merge_group runs full four-shard web e2e', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -166,10 +166,11 @@ test('merge invariant: code pull requests run full eight-shard web e2e after rea
   );
   assert.match(
     ci,
-    /elif \[ "\$EVENT_NAME" = "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
+    /elif \[ "\$EVENT_NAME" = "merge_group" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
   );
   const checkBlock = ci.split('\n  check:')[1] ?? '';
-  assert.match(checkBlock, /pull_request\/true\/false\/full/);
+  assert.match(checkBlock, /pull_request\/true\/false\/\*/);
+  assert.match(checkBlock, /merge_group\/true\/\*\/full/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {
