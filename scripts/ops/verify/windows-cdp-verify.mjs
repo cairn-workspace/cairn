@@ -236,10 +236,34 @@ async function discoverPageTarget(cdpPort, expectOrigin, timeoutMs) {
   );
 }
 
+async function captureVersionFooter(cdp, href, versionOutPath) {
+  const origin = new URL(href).origin;
+  await cdp.send('Page.navigate', { url: `${origin}/app/account` });
+  const deadline = Date.now() + 30_000;
+  let text = null;
+  while (Date.now() < deadline) {
+    const res = await cdp.send('Runtime.evaluate', {
+      expression:
+        'document.querySelector(\'[data-testid="account-desktop-update-status"]\')?.innerText ?? null',
+      returnByValue: true,
+    });
+    text = res.result?.value ?? null;
+    if (text) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!text)
+    return { ok: false, reason: 'the account footer never showed the desktop update status' };
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(path.dirname(versionOutPath), { recursive: true });
+  fs.writeFileSync(versionOutPath, Buffer.from(shot.data, 'base64'));
+  return { ok: true, statusText: text };
+}
+
 export async function verifyWebView2OverCdp({
   cdpPort = 9222,
   expectOrigin = '',
   outPath,
+  versionOutPath = '',
   timeoutMs = 30_000,
 }) {
   const target = await discoverPageTarget(cdpPort, expectOrigin, timeoutMs);
@@ -373,8 +397,13 @@ export async function verifyWebView2OverCdp({
       );
     }
 
+    const versionFooter = versionOutPath
+      ? await captureVersionFooter(cdp, domState.href, versionOutPath)
+      : null;
+
     return {
       ok: true,
+      versionFooter,
       href: domState.href,
       title: domState.title,
       rootChildren: domState.rootChildren,
@@ -410,10 +439,17 @@ async function main() {
   const cdpPort = Number(getArg('--cdp-port', '9222'));
   const expectOrigin = getArg('--expect-origin', '');
   const outPath = getArg('--out', '02-windows-app-ui.png');
+  const versionOutPath = getArg('--version-out', '');
   const summaryPath = getArg('--summary', '');
   const timeoutMs = Number(getArg('--timeout-ms', '30000'));
 
-  const result = await verifyWebView2OverCdp({ cdpPort, expectOrigin, outPath, timeoutMs });
+  const result = await verifyWebView2OverCdp({
+    cdpPort,
+    expectOrigin,
+    outPath,
+    versionOutPath,
+    timeoutMs,
+  });
   if (summaryPath) {
     fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
     fs.writeFileSync(summaryPath, `${JSON.stringify(result, null, 2)}\n`, 'utf8');

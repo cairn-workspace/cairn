@@ -360,7 +360,7 @@ jobs:
             throw "Missing CDP verification script: $cdpScript"
           }
           Write-Host "Running WebView2 CDP verification against port $cdpPort ($serverOrigin)..."
-          & $nodeBin $cdpScript --cdp-port $cdpPort --expect-origin $serverOrigin --out $uiShot --summary $cdpSummaryPath --timeout-ms 45000
+          & $nodeBin $cdpScript --cdp-port $cdpPort --expect-origin $serverOrigin --out $uiShot --summary $cdpSummaryPath --version-out (Join-Path $outDir '03-windows-app-version.png') --timeout-ms 45000
           if ($LASTEXITCODE -ne 0) {
             throw "WebView2 CDP verification failed with exit code $LASTEXITCODE"
           }
@@ -394,6 +394,7 @@ jobs:
             sha = $env:BUILD_SHA
             msiName = $msiName
             installDir = $installDir
+            exeProductVersion = (Get-Item $cairnExe).VersionInfo.ProductVersion
             nodeVersion = $nodeVersion
             cairnPid = $appProc.Id
             serverOrigin = $serverOrigin
