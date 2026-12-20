@@ -65,10 +65,7 @@ describe('every provider opens in one detail, drawn by one frame', () => {
     const panels = sources.flatMap((file) =>
       childrenOf(file.text, 'ProviderPanel').map((children) => ({ rel: file.rel, children })),
     );
-    expect(panels.map((panel) => panel.rel).sort()).toEqual([
-      'design/product-accounts.tsx',
-      'resources/providers-page.tsx',
-    ]);
+    expect(panels.map((panel) => panel.rel).sort()).toEqual(['resources/providers-page.tsx']);
     for (const { rel, children } of panels) {
       const tags = [...children.matchAll(/<([A-Za-z][\w.]*)/g)].map((match) => match[1]);
       expect(tags, rel).toEqual(['ProviderDetail']);

@@ -17,8 +17,11 @@ mkdir -p "$STATE"
 if [ -z "${CAIRN_DEPLOY_WATCH_COPY_DIR:-}" ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-watch.running.XXXXXX")"
+  mkdir -p "$running_dir/landing" "$running_dir/security"
   cp "$0" "$running_dir/deploy-watch.sh"
-  cp "$ops_dir/deploy-self.sh" "$ops_dir/../landing/github-ci-evidence.mjs" "$ops_dir/../security/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
+  cp "$ops_dir/deploy-self.sh" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
+  cp "$ops_dir/../landing/github-ci-evidence.mjs" "$running_dir/landing/github-ci-evidence.mjs"
+  cp "$ops_dir/../security/secret-redaction.mjs" "$running_dir/security/secret-redaction.mjs"
   CAIRN_DEPLOY_WATCH_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-watch.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -134,7 +137,7 @@ while read -r sha; do
   superseded=()
   [ "$sha" = "$head_sha" ] || superseded=(--superseded)
   status=0
-  evidence_out="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" ${superseded[@]+"${superseded[@]}"} 2>&1)" || status=$?
+  evidence_out="$(node "$OPS_DIR/landing/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" ${superseded[@]+"${superseded[@]}"} 2>&1)" || status=$?
   if [ "$status" = 0 ]; then
     target="$sha"
     break

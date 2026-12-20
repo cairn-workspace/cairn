@@ -146,8 +146,16 @@ mkdir -p "$STATE" "$RELEASES" "$BACKUPS"
 if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-self.running.XXXXXX")"
+  mkdir -p "$running_dir/landing" "$running_dir/security"
   cp "$0" "$running_dir/deploy-self.sh"
-  cp "$ops_dir/../landing/github-ci-evidence.mjs" "$ops_dir/../security/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
+  if [ -f "$ops_dir/landing/github-ci-evidence.mjs" ]; then
+    cp "$ops_dir/landing/github-ci-evidence.mjs" "$running_dir/landing/github-ci-evidence.mjs"
+    cp "$ops_dir/security/secret-redaction.mjs" "$running_dir/security/secret-redaction.mjs"
+  else
+    cp "$ops_dir/../landing/github-ci-evidence.mjs" "$running_dir/landing/github-ci-evidence.mjs"
+    cp "$ops_dir/../security/secret-redaction.mjs" "$running_dir/security/secret-redaction.mjs"
+  fi
+  cp "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
   CAIRN_DEPLOY_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-self.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -810,7 +818,7 @@ fi
 
 if [ "$LOCAL_MODE" = 0 ]; then
   required_csv="${REQUIRED_CHECKS// /,}"
-  evidence_error="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$TARGET" --required "$required_csv" --state "$STATE" 2>&1)" ||
+  evidence_error="$(node "$OPS_DIR/landing/github-ci-evidence.mjs" --repo "$REPO" --sha "$TARGET" --required "$required_csv" --state "$STATE" 2>&1)" ||
     refuse "$evidence_error"
 fi
 

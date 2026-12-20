@@ -27,7 +27,12 @@ for entry in \
   deploy/fetch-server-artifact.mjs; do
   name="$(basename "$entry")"
   if git -C "$CHECKOUT" cat-file -e "$TARGET:scripts/ops/$entry" 2>/dev/null; then
-    git -C "$CHECKOUT" show "$TARGET:scripts/ops/$entry" >"$runner/$name"
+    if [ "$entry" = landing/github-ci-evidence.mjs ] || [ "$entry" = security/secret-redaction.mjs ]; then
+      mkdir -p "$runner/$(dirname "$entry")"
+      git -C "$CHECKOUT" show "$TARGET:scripts/ops/$entry" >"$runner/$entry"
+    else
+      git -C "$CHECKOUT" show "$TARGET:scripts/ops/$entry" >"$runner/$name"
+    fi
   else
     git -C "$CHECKOUT" show "$TARGET:scripts/ops/$name" >"$runner/$name"
   fi
