@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, type RouteObject, useLocation } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
+import { registerNotificationNavigator } from './api/sse.js';
 import { DelayedRouteFrame } from './components/route-frame.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
 import { I18nProvider } from './i18n/provider.js';
@@ -312,6 +313,9 @@ export function App() {
         });
       });
     };
+    registerNotificationNavigator((href) => {
+      void router.navigate(href);
+    });
     const timer = window.setTimeout(() => {
       if (typeof window.requestIdleCallback === 'function') {
         idleId = window.requestIdleCallback(mountChrome, { timeout: 1000 });
@@ -321,6 +325,7 @@ export function App() {
     }, 1000);
     return () => {
       disposed = true;
+      registerNotificationNavigator(null);
       stopPwa?.();
       window.clearTimeout(timer);
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {

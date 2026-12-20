@@ -525,7 +525,7 @@ export function ChiefRoot({
   const deepLink = useMemo(
     () => ({
       threadId: onHome ? chiefParam : null,
-      onConsumed: () => {
+      onConsumed: (resolvedProjectId?: string | null) => {
         if (!onHome || chiefParam === null) return;
         const liveSearch =
           typeof window !== 'undefined' && window.location.pathname === '/app'
@@ -533,6 +533,13 @@ export function ChiefRoot({
             : search;
         const rest = new URLSearchParams(liveSearch);
         rest.delete('chief');
+        if (
+          typeof resolvedProjectId === 'string' &&
+          resolvedProjectId.trim() !== '' &&
+          !rest.has('project')
+        ) {
+          rest.set('project', resolvedProjectId);
+        }
         const next = rest.toString();
         navigateRef.current(next === '' ? '/app' : `?${next}`, { replace: true });
       },

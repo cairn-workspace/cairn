@@ -21,6 +21,7 @@ import {
   cacheTtlMsFor,
   canonicalHarnessWireModel,
   classifyQuietNoop,
+  isAcpHistoryOnlySessionError,
   parseAcpWireModel,
   redactSecrets,
   resolveCacheRetentionTier,
@@ -1951,10 +1952,47 @@ export class OarCoordinatorSupervisor {
           }).text;
           continue;
         }
+        if (
+          attempt === 0 &&
+          terminalStatus === 'failed' &&
+          sealedSegments.length === 0 &&
+          assistantText.trim() === '' &&
+          isAcpHistoryOnlySessionError(terminalError)
+        ) {
+          this.deps.logger?.warn?.(
+            {
+              event: 'oar_coordinator_history_only_handoff',
+              sessionId: managed.sessionId,
+              threadId: managed.threadId,
+              previousRuntimeSessionId: managed.live.runtimeSessionId,
+            },
+            'ACP session became history-only after unconfirmed stop; opening fresh native session with bounded handoff',
+          );
+          await this.reopenFreshSession(managed);
+          resetTurn();
+          nextPrompt = this.composeTurnPrompt(managed, combinedPromptText, {
+            isHandoff: true,
+            includeMemoryTail: false,
+          }).text;
+          continue;
+        }
         break;
       }
 
       const finalStatus = terminalStatus ?? 'completed';
+      if (finalStatus === 'failed' && isAcpHistoryOnlySessionError(terminalError)) {
+        await this.reopenFreshSession(managed).catch((error: unknown) => {
+          this.deps.logger?.warn?.(
+            {
+              event: 'oar_coordinator_history_only_reset_failed',
+              sessionId: managed.sessionId,
+              threadId: managed.threadId,
+              error,
+            },
+            'Failed to reset history-only coordinator session after failed turn',
+          );
+        });
+      }
       const finalAssistantText = assistantText.trim();
       const measuredTtftMs =
         firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;

@@ -364,10 +364,10 @@ test.describe('push notification click loop (XMON-106)', () => {
     expect(calls[0].options.body).toBe('修一下按钮');
     expect(calls[0].options.tag).toBe('u1:todo-x');
     expect(calls[0].options.icon).toBe('/icon-192.png');
-    expect(calls[0].options.data).toEqual({ href: '/app?thread=todo-x' });
+    expect(calls[0].options.data).toEqual({ href: '/app?project=p1&thread=todo-x' });
 
     expect(calls[1].title).toBe('方案已就绪');
-    expect(calls[1].options.data).toEqual({ href: '/app?thread=todo-def' });
+    expect(calls[1].options.data).toEqual({ href: '/app?project=p1&thread=todo-def' });
 
     expect(calls[2].title).toBe('线程主题');
     expect(calls[2].options.body).toBe('消息全文');
@@ -406,7 +406,7 @@ test.describe('push notification click loop (XMON-106)', () => {
     expect(fallen.onclickType).toBe('function');
 
     await page.evaluate(() => window.__pageNotifs[0].onclick?.());
-    await page.waitForURL('**/app?thread=todo-fb');
+    await page.waitForURL('**/app?project=p1&thread=todo-fb');
   });
 
   test('T4: a chief deep link off the home navigates to the Coordinator page on the target thread, and the param is stripped', async ({ page }) => {
@@ -471,7 +471,7 @@ test.describe('push notification click loop (XMON-106)', () => {
     await fireTeamNotification(page, makeRecord({ entityId: 'todo-y', id: 'u1:todo-y' }));
     await expect.poll(() => page.evaluate(() => window.__swNotifs.length)).toBe(1);
     expect(await page.evaluate(() => window.__swNotifs[0].options.data)).toEqual({
-      href: '/app?thread=todo-y',
+      href: '/app?project=p1&thread=todo-y',
     });
     expect(await page.evaluate(() => window.__pageNotifs.length)).toBe(0);
   });
@@ -505,7 +505,7 @@ test.describe('push notification click loop (XMON-106)', () => {
     expect(calls[0]).toEqual({
       title: '构建待审核',
       body: '修一下按钮',
-      href: '/app?thread=todo-x',
+      href: '/app?project=p1&thread=todo-x',
       tag: 'u1:todo-x',
     });
     expect(calls[1]).toEqual({

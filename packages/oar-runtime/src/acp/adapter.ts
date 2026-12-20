@@ -8,6 +8,7 @@ import {
   type AcpAgentSource,
   type AcpAuthState,
   DOUBAO_ACP_AGENT_ID,
+  isAcpHistoryOnlySessionError,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
@@ -762,9 +763,14 @@ function isSessionMissingRpcError(error: unknown): boolean {
     if (error.rpc.code === ACP_RPC_ERROR_CODE.methodNotFound || error.rpc.code === -32002) {
       return true;
     }
+    if (isLooseRecord(error.rpc.data) && error.rpc.data.reason === 'stop_unconfirmed') {
+      return true;
+    }
   }
-  return /session.*not found|unknown session|does not exist|no such session/i.test(
-    messageOf(error),
+  const message = messageOf(error);
+  return (
+    isAcpHistoryOnlySessionError(message) ||
+    /session.*not found|unknown session|does not exist|no such session/i.test(message)
   );
 }
 
@@ -947,8 +953,12 @@ class AcpLiveSession implements AcpRuntimeSession {
       this.onRecord(this.turnEnded(turn));
       return turn;
     } catch (error) {
-      const turn: AcpTurnResult = { status: 'failed', error: messageOf(error) };
+      const message = messageOf(error);
+      const turn: AcpTurnResult = { status: 'failed', error: message };
       this.onRecord(this.turnEnded(turn));
+      if (isAcpHistoryOnlySessionError(message)) {
+        await this.dispose().catch(() => {});
+      }
       return turn;
     } finally {
       this.shared.turnInFlight = false;

@@ -27,6 +27,6 @@ export function notificationDisplayFor(
   return {
     title,
     body: nextBody === title ? '' : nextBody,
-    href: conversationAppHref(record.entityId),
+    href: conversationAppHref(record.entityId, record.entityRef.projectId),
   };
 }

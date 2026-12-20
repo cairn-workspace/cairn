@@ -57,7 +57,9 @@ export type OarGitCredentialContext = Pick<
   | 'githubFetch'
   | 'githubBaseFetch'
   | 'oauthClient'
->;
+> & {
+  logger?: AppContext['logger'];
+};
 
 export async function resolveOarSessionGitCredential(
   ctx: OarGitCredentialContext,
@@ -128,12 +130,25 @@ export async function resolveOarSessionGitCredential(
     { forceUserRefresh },
   );
   if (githubToken === null) return undefined;
-  const expiresAt = isAppToken(githubToken) ? githubAppTokenExpiry(githubToken) : undefined;
+  const appToken = isAppToken(githubToken);
+  if (!appToken) {
+    ctx.logger?.warn(
+      {
+        event: 'oar_git_credential_unattributed_fallback',
+        sessionId: input.sessionId,
+        teamId: input.teamId,
+        repo: `${ref.owner}/${ref.repo}`,
+        appSlug: ctx.githubAppIdentity?.name ?? null,
+      },
+      'OAR git credential fell back to unattributed user token; pushes fail with 403 if the GitHub App is not installed on the target org/repo',
+    );
+  }
+  const expiresAt = appToken ? githubAppTokenExpiry(githubToken) : undefined;
   return {
     username: GITHUB_ACCESS_TOKEN_USERNAME,
     password: tokenValue(githubToken),
     url: githubCloneUrl(ref),
-    kind: isAppToken(githubToken) ? 'app' : 'unattributed',
+    kind: appToken ? 'app' : 'unattributed',
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }

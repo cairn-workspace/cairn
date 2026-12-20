@@ -110,6 +110,8 @@ export const NEW_DEPLOY_QUIET_MS = 180_000;
 export const RELOAD_SAFE_SEL = '[data-reload-safe]';
 const NEW_DEPLOY_RELOADED_KEY = 'cairn.newDeployReloadedEntries';
 const RELOADED_ENTRIES_KEPT = 20;
+const VISIBILITY_FOCUS_GRACE_MS = 5_000;
+export const RELOAD_USER_ACTIVITY_EVENT = 'cairn:user-activity';
 const DRAG_OVER_FRESH_MS = 1_000;
 const INPUT_EVENTS = [
   'keydown',
@@ -250,6 +252,8 @@ export function reloadOnNewDeploy({
   let pendingEntry: string | null = null;
   let timer: TimerHandle | null = null;
   let lastInputAt = now();
+  let wasVisible = visible();
+  let lastVisibleAt = Number.NEGATIVE_INFINITY;
   let lastDragOverAt = Number.NEGATIVE_INFINITY;
   let draggingFromPage = false;
   let pickingFile = false;
@@ -290,7 +294,7 @@ export function reloadOnNewDeploy({
     if (disposed || pendingEntry === null || storage === null) return;
     if (reloadedEntries(storage).includes(pendingEntry)) return;
     if (inUseRegardlessOfFocus()) return;
-    if (visible() && focused()) {
+    if (visible() && (focused() || now() - lastVisibleAt < VISIBILITY_FOCUS_GRACE_MS)) {
       const quietFor = focusInFrame() ? 0 : now() - lastInputAt;
       if (quietFor < quietMs) {
         schedule(quietMs - quietFor);
@@ -350,9 +354,22 @@ export function reloadOnNewDeploy({
   const onWindowBlur = (event: Event) => {
     if (event.target === windowTarget && pendingEntry !== null) schedule(0);
   };
+  const onUserActivity = () => {
+    lastInputAt = now();
+  };
   const onVisibilityChange = () => {
-    if (visible()) void check();
-    else consider();
+    const nextVisible = visible();
+    if (nextVisible) {
+      if (!wasVisible) {
+        lastInputAt = now();
+        lastVisibleAt = now();
+      }
+      wasVisible = true;
+      void check();
+      return;
+    }
+    wasVisible = false;
+    consider();
   };
 
   const captured: [string, (event: Event) => void][] = [
@@ -371,6 +388,7 @@ export function reloadOnNewDeploy({
   }
   windowTarget.addEventListener('focus', onWindowFocus);
   windowTarget.addEventListener('blur', onWindowBlur);
+  windowTarget.addEventListener(RELOAD_USER_ACTIVITY_EVENT, onUserActivity);
   target.addEventListener('visibilitychange', onVisibilityChange);
   const stopEvery = every(() => {
     if (!disposed) void check();
@@ -384,6 +402,7 @@ export function reloadOnNewDeploy({
     }
     windowTarget.removeEventListener('focus', onWindowFocus);
     windowTarget.removeEventListener('blur', onWindowBlur);
+    windowTarget.removeEventListener(RELOAD_USER_ACTIVITY_EVENT, onUserActivity);
     target.removeEventListener('visibilitychange', onVisibilityChange);
     if (typeof stopEvery === 'function') stopEvery();
   };

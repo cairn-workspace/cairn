@@ -173,6 +173,26 @@ describe('isWindowDragPoint', () => {
     expect(isWindowDragPoint(root, 12, read, 8)).toBe(false);
     expect(isWindowDragPoint(button, 4, read, 8)).toBe(false);
   });
+
+  test('a dialog overlay drags inside the desktop titlebar band without blocking lower dismiss clicks or dialog controls', () => {
+    const overlay = node(null, '', '', {
+      tagName: 'DIV',
+      attrs: { 'data-slot': 'dialog-overlay' },
+    });
+    const dialog = node(overlay, '', '', {
+      tagName: 'DIV',
+      attrs: { 'data-slot': 'dialog-content' },
+    });
+    const button = node(dialog, '', '', { tagName: 'BUTTON' });
+
+    expect(isWindowDragPoint(overlay, 24, read, 8)).toBe(true);
+    expect(isWindowDragPoint(overlay, 43, read, 8)).toBe(true);
+    expect(isWindowDragPoint(overlay, 44, read, 8)).toBe(false);
+    expect(isWindowDragPoint(overlay, 120, read, 8)).toBe(false);
+    expect(isWindowDragPoint(dialog, 24, read, 8)).toBe(false);
+    expect(isWindowDragPoint(button, 24, read, 8)).toBe(false);
+    expect(isWindowDragPoint(overlay, 24, read, 0)).toBe(false);
+  });
 });
 
 describe('installWindowDrag', () => {

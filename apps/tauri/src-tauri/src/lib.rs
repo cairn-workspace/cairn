@@ -13,10 +13,31 @@ mod tray;
 mod unlock;
 mod updater;
 
-#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+static MAIN_WINDOW_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+fn next_fullscreen_emission(last: &AtomicBool, current: bool) -> Option<bool> {
+    let prev = last.swap(current, Ordering::Relaxed);
+    if prev != current {
+        Some(current)
+    } else {
+        None
+    }
+}
+
+fn emit_main_fullscreen_if_changed(app_handle: &tauri::AppHandle) {
+    let Some(win) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    if let Ok(fullscreen) = win.is_fullscreen() {
+        if let Some(next) = next_fullscreen_emission(&MAIN_WINDOW_FULLSCREEN, fullscreen) {
+            let _ = app_handle.emit("cairn:fullscreen", next);
+        }
+    }
+}
 
 const DESKTOP_USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CairnDesktop/mac";
@@ -361,6 +382,7 @@ pub fn run() {
                     .visible(false)
                     .focused(false)
                     .transparent(true)
+                    .accept_first_mouse(true)
                     .effects(macos_window_glass_effects())
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
@@ -430,12 +452,20 @@ pub fn run() {
             }
             RunEvent::WindowEvent {
                 label,
+                event: WindowEvent::Resized(_),
+                ..
+            } if label == "main" => {
+                emit_main_fullscreen_if_changed(app_handle);
+            }
+            RunEvent::WindowEvent {
+                label,
                 event: WindowEvent::Focused(focused),
                 ..
             } if label == "main" => {
                 presence::set_window_focused(app_handle, focused);
                 if focused {
                     notifications::refresh_authorization_status(app_handle);
+                    emit_main_fullscreen_if_changed(app_handle);
                 }
             }
             #[cfg(target_os = "macos")]
@@ -456,7 +486,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{STARTUP_WINDOW_SIZE, macos_window_glass_effects};
+    use std::sync::atomic::AtomicBool;
+    use super::{STARTUP_WINDOW_SIZE, macos_window_glass_effects, next_fullscreen_emission};
+
+    #[test]
+    fn fullscreen_emission_deduplicates_consecutive_states() {
+        let last = AtomicBool::new(false);
+        assert_eq!(next_fullscreen_emission(&last, false), None);
+        assert_eq!(next_fullscreen_emission(&last, true), Some(true));
+        assert_eq!(next_fullscreen_emission(&last, true), None);
+        assert_eq!(next_fullscreen_emission(&last, false), Some(false));
+        assert_eq!(next_fullscreen_emission(&last, false), None);
+    }
 
     #[test]
     fn startup_window_is_horizontal_landscape() {

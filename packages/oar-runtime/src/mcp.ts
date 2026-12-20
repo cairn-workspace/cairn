@@ -150,6 +150,7 @@ export interface StartHttpHostToolsBridgeOptions {
   readonly serverName?: string;
   readonly acl?: HostToolsSessionAcl;
   readonly signal?: AbortSignal;
+  readonly toolCallBudgetMs?: number | null;
 }
 
 export interface StartHostToolsBridgeOptions {
@@ -165,6 +166,7 @@ export interface StartHostToolsBridgeOptions {
   readonly acl?: HostToolsSessionAcl;
   readonly toolEconomy?: ToolEconomyOptions;
   readonly signal?: AbortSignal;
+  readonly toolCallBudgetMs?: number | null;
 }
 
 export interface HostToolsBridgeMcpServerOptions {
@@ -407,6 +409,34 @@ function parseQueryResultArgs(raw: Readonly<Record<string, unknown>>): QueryResu
   };
 }
 
+async function invokeWithBudget(
+  toolName: string,
+  invoke: () => unknown | Promise<unknown>,
+  budgetMs: number | null | undefined,
+): Promise<unknown> {
+  if (typeof budgetMs !== 'number' || !Number.isFinite(budgetMs) || budgetMs <= 0) {
+    return await invoke();
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(invoke),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `tool ${toolName} exceeded the ${Math.round(budgetMs / 1000)}s runtime tool-call budget; split the work into smaller steps or check the result separately`,
+            ),
+          );
+        }, budgetMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function createSessionMcpServer(
   serverName: string,
   getTools: () => readonly HostToolDefinition[],
@@ -417,6 +447,7 @@ function createSessionMcpServer(
   instructions: string | undefined,
   toolEconomy: ToolEconomyOptions | undefined,
   resultGate: McpResultGate,
+  toolCallBudgetMs?: number | null,
 ): Server {
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
   const isDynamicResources = typeof resources === 'function';
@@ -524,7 +555,11 @@ function createSessionMcpServer(
     }
     assertSecretAcl(tool.name, validated.arguments, acl);
     try {
-      const output = await tool.invoke(validated.arguments);
+      const output = await invokeWithBudget(
+        tool.name,
+        () => tool.invoke(validated.arguments),
+        toolCallBudgetMs,
+      );
       const passthrough = passthroughContent(output);
       if (passthrough !== null) return { content: passthrough };
       const text = toolText(output);
@@ -642,7 +677,11 @@ export async function startHttpHostToolsBridge(
         }
         try {
           assertSecretAcl(tool.name, validated.arguments, options.acl);
-          const output = await tool.invoke(validated.arguments);
+          const output = await invokeWithBudget(
+            tool.name,
+            () => tool.invoke(validated.arguments),
+            options.toolCallBudgetMs,
+          );
           const passthrough = passthroughContent(output);
           if (passthrough !== null) return { content: passthrough };
           const text = toolText(output);
@@ -850,6 +889,7 @@ export async function startHostToolsBridge(
       instructions,
       options.toolEconomy,
       resultGate,
+      options.toolCallBudgetMs,
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {
