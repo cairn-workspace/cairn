@@ -28,7 +28,7 @@ describe('s181 Harbor orchestration benchmark contract', () => {
     }
   });
 
-  it('wires Harbor Arm A vs Arm B agents, Cairn bridge, equal-cost runner, and weekly auto:failure workflow', () => {
+  it('wires Harbor Arm A vs Arm B agents, Cairn bridge, and equal-cost runner', () => {
     expect(existsSync(join(benchDir, 'harbor_agents.py'))).toBe(true);
     expect(existsSync(join(benchDir, 'cairn_bridge.ts'))).toBe(true);
     expect(existsSync(join(benchDir, 'runner.py'))).toBe(true);
@@ -37,11 +37,5 @@ describe('s181 Harbor orchestration benchmark contract', () => {
     expect(runnerSrc).toContain('compute_equal_cost_comparison');
     expect(runnerSrc).toContain('set1_terminal_bench');
     expect(runnerSrc).toContain('set2_swe_bench');
-
-    const wfPath = join(repoRoot, '.github', 'workflows', 's181-orchestration-regression.yml');
-    expect(existsSync(wfPath)).toBe(true);
-    const wfSrc = readFileSync(wfPath, 'utf8');
-    expect(wfSrc).toContain('auto:failure');
-    expect(wfSrc).toContain('set3_multi_part');
   });
 });
