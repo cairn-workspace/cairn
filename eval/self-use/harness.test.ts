@@ -746,14 +746,17 @@ describe('the stack and its runner', () => {
     expect(homedir()).toBe(ownerHome);
   });
 
-  it('removes SELF_USE_* variables from process.env while a stack is open and restores them after close and failed open', async () => {
+  it('removes SELF_USE_* variables and the sandbox git config from process.env while a stack is open and restores them after close and failed open', async () => {
     const prevKey = process.env[CREDENTIAL_ENV];
     const prevExtra = process.env.SELF_USE_X;
     process.env[CREDENTIAL_ENV] = 'sk-ant-eval-secret';
+    const prevGit = process.env.GIT_CONFIG_PARAMETERS;
     process.env.SELF_USE_X = 'extra-val';
+    process.env.GIT_CONFIG_PARAMETERS = "'http.proxyAuthMethod=basic'";
     try {
       const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
       try {
+        expect(process.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
         expect(process.env[CREDENTIAL_ENV]).toBeUndefined();
         expect(process.env.SELF_USE_X).toBeUndefined();
         const overlay = sanitizeWorkerEnvironment(process.env);
@@ -765,6 +768,7 @@ describe('the stack and its runner', () => {
       }
       expect(process.env[CREDENTIAL_ENV]).toBe('sk-ant-eval-secret');
       expect(process.env.SELF_USE_X).toBe('extra-val');
+      expect(process.env.GIT_CONFIG_PARAMETERS).toBe("'http.proxyAuthMethod=basic'");
 
       await expect(
         openStack({ apiKey: 'sk-ant-never-sent' }, { CAIRN_HOME: tmpdir() }),
@@ -776,6 +780,8 @@ describe('the stack and its runner', () => {
       else process.env[CREDENTIAL_ENV] = prevKey;
       if (prevExtra === undefined) delete process.env.SELF_USE_X;
       else process.env.SELF_USE_X = prevExtra;
+      if (prevGit === undefined) delete process.env.GIT_CONFIG_PARAMETERS;
+      else process.env.GIT_CONFIG_PARAMETERS = prevGit;
     }
   });
 

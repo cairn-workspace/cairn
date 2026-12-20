@@ -727,10 +727,12 @@ function useThrowawayHome(dir: string): () => void {
  * Removes every `SELF_USE_*` entry from `process.env` while the stack runs so the Coordinator's
  * pi child never inherits the metered eval key or runner settings.
  */
+const SANDBOX_GIT_ENV: ReadonlySet<string> = new Set(['GIT_CONFIG_PARAMETERS']);
+
 function hideSelfUseEnv(): () => void {
   const saved = new Map<string, string | undefined>();
   for (const key of Object.keys(process.env)) {
-    if (!key.startsWith('SELF_USE_')) continue;
+    if (!key.startsWith('SELF_USE_') && !SANDBOX_GIT_ENV.has(key)) continue;
     saved.set(key, process.env[key]);
     delete process.env[key];
   }
