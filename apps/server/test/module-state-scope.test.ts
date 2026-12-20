@@ -112,6 +112,13 @@ const ALLOWED: Record<string, string> = {
     'monotonic manual account selection counters keyed on unique teamId:machineId:vendor',
   'apps/server/src/services/automatic-account-switch.ts:settingDisableSeqByTeam':
     'monotonic automatic-switch disable counters keyed on unique teamId',
+  'apps/server/src/services/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:RASTER_IMAGE_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:HTML_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:SLIDES_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:DOCUMENT_EXTS': 'constant lookup table',
+  'apps/server/src/services/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
 };
 
 function sources(dir: string): string[] {
