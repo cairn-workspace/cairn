@@ -451,12 +451,25 @@ export async function startProviderTap(
   return tap;
 }
 
+export function catalogCost(model: string) {
+  return Object.values(PROVIDER_PRESET_DEFAULTS)
+    .flatMap((preset) => preset.models)
+    .find((m) => m.id === model)?.cost;
+}
+
+export function assignedModelsCostMoney(env: NodeJS.ProcessEnv = process.env): boolean {
+  const { coordinator, task } = assignedModels(env);
+  return [coordinator, task].some((model) => {
+    const cost = catalogCost(model);
+    return cost !== undefined && Object.values(cost).some((price) => price > 0);
+  });
+}
+
 /** Dollar cost of tapped calls at the catalog prices (per million tokens). */
 export function priceCalls(calls: readonly TappedProviderCall[]): number {
-  const models = Object.values(PROVIDER_PRESET_DEFAULTS).flatMap((preset) => preset.models);
   let usd = 0;
   for (const call of calls) {
-    const cost = models.find((m) => m.id === call.model)?.cost;
+    const cost = catalogCost(call.model);
     if (cost === undefined) continue;
     usd +=
       (call.inputTokens * cost.input +
@@ -541,6 +554,24 @@ export function installShellClockShim(dir: string): ShellClockShim {
 
 export interface CanaryDeps {
   probe: (model: string) => Promise<CanaryProbe>;
+  report?: (line: string) => void;
+}
+
+export function canaryFailureLine(probe: CanaryProbe): string {
+  return `canary failed: ${probe.model} status=${probe.status ?? 'no-response'}${probe.detail ? ` ${probe.detail}` : ''}`;
+}
+
+async function canaryDetail(response: Response): Promise<string | undefined> {
+  const body = await response.text();
+  if (response.ok) return undefined;
+  try {
+    const error = (JSON.parse(body) as { error?: { type?: unknown; message?: unknown } }).error;
+    return (
+      [error?.type, error?.message].filter((v) => typeof v === 'string').join(': ') || undefined
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 /** One-token call to each assigned model before any scenario runs. */
@@ -553,6 +584,11 @@ export async function runCanary(
   );
   const verdict = classifyCanary(probes);
   if (verdict === 'ok') return null;
+  const report = deps.report ?? console.error;
+  for (const probe of probes) {
+    if (probe.status === null || probe.status < 200 || probe.status >= 300)
+      report(canaryFailureLine(probe));
+  }
   return { schema: 'self-use-run/1', status: verdict, startedAt, scenarios: [] };
 }
 
@@ -573,8 +609,8 @@ export function anthropicCanaryProbe(apiKey: string, fetchImpl: typeof fetch = f
         }),
         signal: AbortSignal.timeout(30_000),
       });
-      await response.text();
-      return { model, status: response.status };
+      const detail = await canaryDetail(response);
+      return { model, status: response.status, ...(detail === undefined ? {} : { detail }) };
     } catch {
       return { model, status: null };
     }
@@ -602,8 +638,8 @@ export function openAiCompatibleCanaryProbe(
         }),
         signal: AbortSignal.timeout(30_000),
       });
-      await response.text();
-      return { model, status: response.status };
+      const detail = await canaryDetail(response);
+      return { model, status: response.status, ...(detail === undefined ? {} : { detail }) };
     } catch {
       return { model, status: null };
     }

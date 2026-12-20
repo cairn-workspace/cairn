@@ -114,6 +114,7 @@ export function classifyTrial(input: {
 export interface CanaryProbe {
   model: string;
   status: number | null;
+  detail?: string;
 }
 
 export type CanaryVerdict = 'ok' | 'infra' | 'infra:credentials';

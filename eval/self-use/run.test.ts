@@ -399,6 +399,32 @@ describe('the weekly spend limit', () => {
     expect(entry.scenarios).toEqual([]);
   });
 
+  it('does not stop a run on free models for a week of paid spend', async () => {
+    const started: string[] = [];
+    const done = await executeRun(plan('--weekly'), {
+      apiKey: 'unused',
+      canary: noCanary,
+      budget: { limitUsd: 6, spentBeforeUsd: 36.9 },
+      env: { SELF_USE_COORDINATOR_MODEL: 'iceman-contributor-free' },
+      startedAt: '2026-12-06T12:00:00.000Z',
+      runner: async (name) => async () => {
+        started.push(name);
+        return report({ costUsd: 0 });
+      },
+    });
+    expect(done.budgetStop).toBeNull();
+    expect(started).toHaveLength(5);
+    const paid = await executeRun(plan('--weekly'), {
+      apiKey: 'unused',
+      canary: noCanary,
+      budget: { limitUsd: 6, spentBeforeUsd: 36.9 },
+      env: {},
+      startedAt: '2026-12-06T12:00:00.000Z',
+      runner: async () => async () => report({ costUsd: 0 }),
+    });
+    expect(paid.budgetStop?.scenario).toBe('digest');
+  });
+
   it('runs all five active scenarios when the week has room for every cap, and with no limit set', async () => {
     const roomy = await weekly({ limitUsd: 6, spentBeforeUsd: 1 }, 0.1);
     expect(roomy.started).toHaveLength(5);

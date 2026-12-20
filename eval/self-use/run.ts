@@ -8,6 +8,7 @@ import {
 } from '../../scripts/ops/verify/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
+  assignedModelsCostMoney,
   canaryProbeForRun,
   HarnessInfraError,
   HarnessRefusal,
@@ -340,6 +341,7 @@ export function budgetFrom(
 export interface RunDeps {
   apiKey: string;
   budget?: Budget | null;
+  env?: NodeJS.ProcessEnv;
   runner: (scenario: ScenarioName) => Promise<ScenarioRunner>;
   canary?: () => Promise<ReturnType<typeof runResultSchema.parse> | null>;
   startedAt?: string;
@@ -389,8 +391,9 @@ export async function executeRun(
   const evidence: Record<string, unknown>[] = [];
   const scenarios: RunEntry['scenarios'] = [];
   let budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null = null;
+  const spendsMoney = assignedModelsCostMoney(deps.env);
   for (const name of plan.scenarios) {
-    if (deps.budget != null) {
+    if (deps.budget != null && spendsMoney) {
       const spent = scenarios.reduce((sum, s) => sum + s.costUsd, 0);
       const wouldSpendUsd = deps.budget.spentBeforeUsd + spent + CAPS_USD[name] * plan.repetitions;
       if (wouldSpendUsd > deps.budget.limitUsd) {
@@ -499,6 +502,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
     const { entry, evidence, budgetStop } = await executeRun(plan, {
       apiKey,
       budget,
+      env,
       runner: deps.runner ?? ((name) => RUNNERS[name]()),
       ...(deps.canary === undefined ? {} : { canary: deps.canary }),
     });

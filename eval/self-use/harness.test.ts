@@ -30,6 +30,7 @@ import {
 } from './classify.js';
 import { scorerCommandEnv } from './code-task.js';
 import {
+  anthropicCanaryProbe,
   assertBlinded,
   assertIsolatedStack,
   attachDaemon,
@@ -222,6 +223,23 @@ describe('missing or rejected credential is infra:credentials', () => {
     expect(down?.status).toBe('infra');
     const healthy = await runCanary({ probe: async (model) => ({ model, status: 200 }) });
     expect(healthy).toBeNull();
+  });
+
+  it('names the model, status and provider message of a rejected canary call', async () => {
+    const lines: string[] = [];
+    const rejected = JSON.stringify({
+      type: 'error',
+      error: { type: 'invalid_request_error', message: 'Your credit balance is too low' },
+    });
+    const probe = anthropicCanaryProbe(
+      'sk-ant-secret',
+      (async () => new Response(rejected, { status: 400 })) as unknown as typeof fetch,
+    );
+    const result = await runCanary({ probe, report: (line) => lines.push(line) });
+    expect(result?.status).toBe('infra');
+    expect(lines).toEqual([
+      `canary failed: ${SONNET} status=400 invalid_request_error: Your credit balance is too low`,
+    ]);
   });
 
   it('never lets the key into an output string', () => {
