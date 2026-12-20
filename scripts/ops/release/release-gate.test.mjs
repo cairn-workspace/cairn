@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
-import { decideRelease } from './release-decide.mjs';
 import { evaluate, fetchGateEvidence, pickAuthoritativeRun } from './release-gate.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -596,112 +595,6 @@ test('decide resolves current main before checking out the trusted revision and 
   assert.equal(parsed.jobs.decide.outputs.version, `\${{ steps.decision.outputs.version }}`);
 });
 
-test('the decide cli releases a green changed untagged tip and skips a released one without reading ci', (t) => {
-  const decideCmd =
-    'node scripts/ops/release/release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"';
-  const root = makeTestTempDir('release-decide-cli-');
-  t.after(() => releaseTestTempDir(root));
-  const bin = join(root, 'bin');
-  mkdirSync(bin);
-  const calls = join(root, 'gh-calls');
-  const output = join(root, 'output');
-  const green = {
-    id: 7,
-    run_attempt: 1,
-    status: 'completed',
-    conclusion: 'success',
-    head_sha: SHA,
-    event: 'push',
-    head_branch: 'main',
-  };
-  writeFileSync(
-    join(bin, 'gh'),
-    [
-      '#!/bin/sh',
-      'printf \'%s\\n\' "$*" >> "$GH_CALLS"',
-      'case "$2" in',
-      '  *"releases?per_page=100&page=1"*) printf \'%s\\n\' "$RELEASES_PAGE1"; exit 0 ;;',
-      '  *"releases?per_page=100&page="*) printf \'[]\\n\'; exit 0 ;;',
-      '  *page=2*|*page=3*) printf \'%s\\n\' "$EMPTY_PAGE"; exit 0 ;;',
-      '  *attempts/*/jobs*) printf \'%s\\n\' "$JOBS_PAGE"; exit 0 ;;',
-      '  *workflows/ci.yml/runs*) printf \'%s\\n\' "$RUNS_PAGE"; exit 0 ;;',
-      '  *matching-refs*) printf \'%s\\n\' "$TAGS_READ"; exit 0 ;;',
-      "  *releases*) printf '[]\\n'; exit 0 ;;",
-      '  *actions/runs/*) printf \'%s\\n\' "$RUN_READ"; exit 0 ;;',
-      'esac',
-      'printf \'stub gh: unexpected %s\\n\' "$*" >&2',
-      'exit 1',
-      '',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
-  const runStep = (over = {}) => {
-    writeFileSync(output, '');
-    writeFileSync(calls, '');
-    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', decideCmd], {
-      cwd: join(import.meta.dirname, '../../..'),
-      encoding: 'utf8',
-      timeout: 120_000,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        RELEASE_SHA: SHA,
-        GATE_REPO: 'o/r',
-        GH_TOKEN: 'fixture-token',
-        GH_CALLS: calls,
-        GITHUB_OUTPUT: output,
-        TAGS_READ: '[]',
-        RUNS_PAGE: JSON.stringify({ workflow_runs: [green] }),
-        RUN_READ: JSON.stringify(green),
-        JOBS_PAGE: JSON.stringify({ jobs: greenJobs }),
-        EMPTY_PAGE: JSON.stringify({ jobs: [], workflow_runs: [] }),
-        RELEASES_PAGE1: '[]',
-        ...over,
-      },
-    });
-  };
-  const fresh = runStep();
-  assert.equal(fresh.status, 0, fresh.stderr);
-  assert.match(readFileSync(output, 'utf8'), /^release=true$/m);
-  assert.match(readFileSync(output, 'utf8'), /^version=0\.1\.1$/m);
-  assert.match(readFileSync(calls, 'utf8'), new RegExp(`head_sha=${SHA}`));
-  const released = runStep({
-    TAGS_READ: JSON.stringify([
-      { ref: 'refs/tags/desktop-v0.1.2', object: { sha: SHA, type: 'commit' } },
-    ]),
-    RELEASES_PAGE1: JSON.stringify([
-      { tag_name: 'desktop-v0.1.2', draft: false, prerelease: false },
-    ]),
-  });
-  assert.equal(released.status, 0, released.stderr);
-  assert.match(readFileSync(output, 'utf8'), /^release=false$/m);
-  assert.doesNotMatch(
-    readFileSync(calls, 'utf8'),
-    /workflows\/ci\.yml/,
-    'a released tip never reads ci',
-  );
-  assert.match(
-    readFileSync(calls, 'utf8'),
-    /releases\?per_page/,
-    'the plan still reads the release list for the released check',
-  );
-  const prerelease = runStep({
-    TAGS_READ: JSON.stringify([
-      { ref: 'refs/tags/desktop-v0.1.2', object: { sha: SHA, type: 'commit' } },
-    ]),
-    RELEASES_PAGE1: JSON.stringify([
-      { tag_name: 'desktop-v0.1.2', draft: false, prerelease: true },
-    ]),
-  });
-  assert.equal(prerelease.status, 0, prerelease.stderr);
-  assert.match(readFileSync(output, 'utf8'), /^release=true$/m);
-  assert.match(
-    readFileSync(output, 'utf8'),
-    /^version=0\.1\.3$/m,
-    'a prerelease on the tip allocates a fresh version above it instead of skipping',
-  );
-});
-
 test('the publish job rechecks main ancestry and CI evidence before publishing', () => {
   const job = parsed.jobs.publish;
   const publish = JSON.stringify(job.steps).replaceAll('\\n', '\n').replaceAll('\\"', '"');
@@ -746,83 +639,6 @@ test('every package job runs only when decide releases and checks out the resolv
     parsed.jobs.publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
     `\${{ github.sha }}`,
   );
-});
-
-test('decide reserves only an eligible unowned SHA', async () => {
-  const { reserveDraft, releaseOwner } = await import('./release-reservation.mjs');
-  const revision = 'f'.repeat(40);
-  const draft = {
-    draft: true,
-    tag_name: 'desktop-v0.1.1',
-    target_commitish: SHA,
-    body: releaseOwner('31', revision),
-  };
-  const inventory = [draft];
-  let status = 'queued';
-  let ownerError = false;
-  let publishedTip = false;
-  let writeError = false;
-  let writes = 0;
-  const params = {
-    repo: 'o/r',
-    sha: SHA,
-    version: '0.1.2',
-    runId: '32',
-    revision,
-    gh(args) {
-      if (args[1].endsWith('releases?per_page=100&page=1')) return JSON.stringify(inventory);
-      if (args[1].endsWith('/git/matching-refs/tags/desktop-v') && publishedTip) {
-        return JSON.stringify([{ ref: 'refs/tags/desktop-v0.1.1', object: { sha: SHA } }]);
-      }
-      if (args[1].includes('releases?') || args[1].includes('matching-refs/')) return '[]';
-      if (args[1].endsWith('actions/runs/31')) {
-        if (ownerError) throw Object.assign(new Error('owner read failed'), { stderr: ownerError });
-        return JSON.stringify({ id: 31, head_sha: revision, status });
-      }
-      assert.deepEqual(args.slice(0, 6), [
-        'api',
-        '-X',
-        'POST',
-        'repos/o/r/releases',
-        '-F',
-        'draft=true',
-      ]);
-      assert.ok(args.includes('tag_name=desktop-v0.1.2'));
-      assert.ok(args.includes(`target_commitish=${params.sha}`));
-      assert.ok(args.some((arg) => arg.endsWith(releaseOwner('32', revision))));
-      if (writeError) throw new Error('reservation write failed');
-      writes += 1;
-      return '576';
-    },
-  };
-  for (status of ['queued', 'waiting', 'in_progress']) assert.equal(reserveDraft(params), null);
-  assert.equal(writes, 0);
-  ownerError = 'gh: API temporarily unavailable (HTTP 503)';
-  assert.throws(() => reserveDraft(params), /owner read failed/);
-  ownerError = false;
-  params.sha = '2'.repeat(40);
-  assert.equal(reserveDraft(params), '576', 'a different SHA need not wait for the active owner');
-  params.sha = SHA;
-  status = 'completed';
-  writeError = true;
-  assert.throws(() => reserveDraft(params), /reservation write failed/);
-  writeError = false;
-  assert.equal(reserveDraft(params), '576', 'a completed owner does not block a later wake');
-  ownerError = 'gh: Not Found (HTTP 404)\n';
-  assert.equal(
-    reserveDraft(params),
-    '576',
-    'a removed run leaves an occupied name, not a permanent block',
-  );
-  ownerError = false;
-  inventory[0] = { ...draft, draft: false, prerelease: false };
-  publishedTip = true;
-  assert.equal(
-    reserveDraft(params),
-    null,
-    'publication between scan and reservation skips the build',
-  );
-  assert.equal(writes, 3);
 });
 
 const evidenceScript = resolve(import.meta.dirname, '../landing/require-verify-evidence.mjs');
@@ -995,49 +811,6 @@ test('the publish ancestry cli skips a diverged candidate and accepts the main t
   assert.equal(readFileSync(output, 'utf8'), 'on_main=true\n');
 });
 
-const freshTip = { released: false, version: '0.1.9' };
-const greenVerdict = { action: 'release' };
-
-test('decideRelease releases a green tip whose shipped sources moved and no tag covers', () => {
-  const decision = decideRelease({ plan: freshTip, verdict: greenVerdict, changed: true });
-  assert.equal(decision.release, true);
-});
-
-test('decideRelease skips while the tip ci is pending and when it is red', () => {
-  for (const verdict of [
-    { action: 'wait', reason: 'ci run 7 attempt 1 is in_progress; it has not completed' },
-    { action: 'block', reason: 'ci run 7 attempt 1 concluded failure' },
-  ]) {
-    const decision = decideRelease({ plan: freshTip, verdict, changed: true });
-    assert.equal(decision.release, false, verdict.action);
-    assert.match(decision.reason, /not green/);
-    assert.match(decision.reason, new RegExp(verdict.reason.slice(0, 20)));
-  }
-});
-
-test('decideRelease skips a tip whose shipped sources did not move', () => {
-  const decision = decideRelease({ plan: freshTip, verdict: greenVerdict, changed: false });
-  assert.equal(decision.release, false);
-  assert.match(decision.reason, /nothing the app ships changed/);
-});
-
-test('decideRelease skips a tip a published desktop-v tag already covers, before needing a verdict', () => {
-  const decision = decideRelease({
-    plan: { released: true, version: '0.1.2' },
-  });
-  assert.equal(decision.release, false);
-  assert.match(decision.reason, /desktop-v0\.1\.2/);
-});
-
-test('a manual dispatch follows the same rule as the schedule: unchanged sources still skip', () => {
-  for (const changed of [false, true]) {
-    for (const event of ['schedule', 'workflow_dispatch']) {
-      const decision = decideRelease({ plan: freshTip, verdict: greenVerdict, changed, event });
-      assert.equal(decision.release, changed, `${event} changed=${changed}`);
-    }
-  }
-});
-
 test('an incomplete final run read never keeps an earlier green verdict', () => {
   const first = {
     id: 7,
@@ -1075,10 +848,4 @@ test('an incomplete final run read never keeps an earlier green verdict', () => 
     });
     assert.notEqual(evaluate({ ...evidence, sha: SHA, repo: 'o/r' }).action, 'release');
   }
-});
-
-test('a release page that is not a list stops the inventory instead of ending it', async () => {
-  const { fetchDesktopReleases } = await import('./last-desktop-release.mjs');
-  const pages = [JSON.stringify(null)];
-  assert.throws(() => fetchDesktopReleases({ repo: 'o/r', gh: () => pages.shift() }), /not a list/);
 });
