@@ -349,9 +349,11 @@ describe('renderWakeState resolves each token from the current todo', () => {
     expect(render({ phase: 'done', hasChanges: true }, null, ['closing'])).toContain(
       '交付状态不确定就说不确定',
     );
-    expect(render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing'])).toContain(
-      '主动询问用户接下来如何处理',
-    );
+    const waitingClosing = render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing']);
+    expect(waitingClosing).toContain('ask_user');
+    expect(waitingClosing).toContain('合并到主干并验收上线');
+    expect(waitingClosing).toContain('仅提 PR 暂不合并');
+    expect(waitingClosing).toContain('暂不合并，继续修改');
     expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
       '该任务没有完成，当前状态是 stopped',
     );

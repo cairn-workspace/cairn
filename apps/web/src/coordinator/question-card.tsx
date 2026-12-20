@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -303,6 +304,8 @@ export function QuestionCard({
   const question = questions[step] ?? questions[0];
   const draft = drafts[step];
   const headId = useId();
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [lockedMinHeight, setLockedMinHeight] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftsRef = useRef(drafts);
@@ -340,6 +343,7 @@ export function QuestionCard({
     setDragging(false);
     pendingByStepRef.current = {};
     setPendingByStep({});
+    setLockedMinHeight(null);
   }, [item.requestId]);
 
   useEffect(() => {
@@ -578,7 +582,7 @@ export function QuestionCard({
     }
     if (!completeIn(source)) {
       const open = firstOpen(source);
-      if (open >= 0) commit(source, open);
+      if (open >= 0) commitStep(source, open);
       return;
     }
     onAnswer?.({
@@ -598,6 +602,23 @@ export function QuestionCard({
     });
   };
 
+  const lockCardHeight = useCallback(() => {
+    if (questions.length <= 1 || cardRef.current === null) return;
+    const measured = Math.ceil(cardRef.current.getBoundingClientRect().height);
+    if (measured <= 0) return;
+    const maxCap = Math.floor(Math.min(window.innerHeight * 0.6, 560));
+    const clamped = Math.min(measured, maxCap);
+    if (clamped <= 0) return;
+    setLockedMinHeight((prev) => (prev !== null && prev >= clamped ? prev : clamped));
+  }, [questions.length]);
+  useLayoutEffect(() => {
+    if (questions.length <= 1) return;
+    lockCardHeight();
+  }, [item.requestId, step, questions.length, lockCardHeight]);
+  const commitStep = (nextDrafts: QuestionDraft[], nextStep: number) => {
+    if (nextStep !== step) lockCardHeight();
+    commit(nextDrafts, nextStep);
+  };
   const canAdvance = pending && stepComplete && !stepUploading && !(last && anyUploading);
   const advance = () => {
     if (!canAdvance) return;
@@ -605,7 +626,7 @@ export function QuestionCard({
       submitWith(drafts);
       return;
     }
-    commit(drafts, Math.min(lastStep, step + 1));
+    commitStep(drafts, Math.min(lastStep, step + 1));
   };
   const advanceRef = useRef(advance);
   advanceRef.current = advance;
@@ -618,7 +639,7 @@ export function QuestionCard({
       return;
     }
     if (!last) {
-      commit(picked, step + 1);
+      commitStep(picked, step + 1);
       return;
     }
     commit(picked, step);
@@ -754,11 +775,13 @@ export function QuestionCard({
 
   return (
     <section
+      ref={cardRef}
       data-testid="chief-question"
       data-request-id={item.requestId}
       data-multi={multi ? '' : undefined}
       data-drop-target={dragging ? 'true' : undefined}
       aria-label={t('待回答的提问')}
+      style={lockedMinHeight !== null ? { minHeight: `${lockedMinHeight}px` } : undefined}
       onKeyDown={onKeyDown}
       onPaste={canAttach ? onCardPaste : undefined}
       onDragEnter={canAttach ? onCardDragEnter : undefined}
@@ -792,7 +815,7 @@ export function QuestionCard({
                     'h-6 max-w-44 gap-1 rounded-(--radius-tile) px-2 font-medium text-content-secondary',
                     index === step && 'bg-(--menu-hover) text-foreground',
                   )}
-                  onClick={() => commit(drafts, index)}
+                  onClick={() => commitStep(drafts, index)}
                 >
                   {done ? (
                     <Check
@@ -810,7 +833,7 @@ export function QuestionCard({
               );
             })}
           </div>
-          <StepPager at={step} total={questions.length} onMove={(to) => commit(drafts, to)} />
+          <StepPager at={step} total={questions.length} onMove={(to) => commitStep(drafts, to)} />
         </div>
       )}
       <div className="flex min-h-0 flex-[0_1_auto] items-start gap-2 overflow-y-auto overscroll-contain px-4 pt-3 pb-1 [scrollbar-width:thin]">

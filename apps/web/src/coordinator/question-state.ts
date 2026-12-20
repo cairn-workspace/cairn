@@ -1,3 +1,4 @@
+import type { AskUserAnswer } from '@cairn/shared';
 import { toast } from '../components/ui/toaster.js';
 
 type Listener = () => void;
@@ -7,6 +8,7 @@ const DISMISS_UNDO_MS = 5000;
 const dismissing = new Map<string, ReturnType<typeof setTimeout>>();
 const committing = new Set<string>();
 const answerCommitting = new Set<string>();
+const committedAnswers = new Map<string, readonly AskUserAnswer[]>();
 const listeners = new Set<Listener>();
 let version = 0;
 
@@ -40,11 +42,15 @@ export const questionState = {
   isAnswerCommitting(requestId: string): boolean {
     return answerCommitting.has(requestId);
   },
-  commit(requestId: string): void {
+  committedAnswersOf(requestId: string): readonly AskUserAnswer[] | null {
+    return committedAnswers.get(requestId) ?? null;
+  },
+  commit(requestId: string, answers?: readonly AskUserAnswer[]): void {
     if (committing.has(requestId)) return;
     clearDismissing(requestId);
     committing.add(requestId);
     answerCommitting.add(requestId);
+    if (answers !== undefined) committedAnswers.set(requestId, answers);
     emit();
   },
   release(requestId: string): void {
@@ -52,6 +58,7 @@ export const questionState = {
     clearDismissing(requestId);
     committing.delete(requestId);
     answerCommitting.delete(requestId);
+    committedAnswers.delete(requestId);
     emit();
   },
   dismissWithUndo(

@@ -1886,7 +1886,8 @@ ${handBackText}`,
     expect(unmergedWake).toContain('waiting_merge');
     expect(unmergedWake).not.toContain('任务已标为 done');
     expect(unmergedWake).toContain('1–2 句');
-    expect(unmergedWake).toContain('需要我现在合并到 main、提个 PR，还是继续调整？');
+    expect(unmergedWake).toContain('ask_user');
+    expect(unmergedWake).toContain('合并到主干并验收上线');
     expect(unmergedWake).not.toContain('merge button');
 
     s.db

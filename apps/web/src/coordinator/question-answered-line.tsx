@@ -418,11 +418,17 @@ export function QuestionReceipt({
   );
 }
 
-export function ApprovalAnswered({ item }: { item: ChiefQuestionItem }) {
+export function ApprovalAnswered({
+  item,
+  releaseState = true,
+}: {
+  item: ChiefQuestionItem;
+  releaseState?: boolean;
+}) {
   const { t } = useI18n();
   useEffect(() => {
-    if (item.status !== 'pending') questionState.release(item.requestId);
-  }, [item.status, item.requestId]);
+    if (releaseState && item.status !== 'pending') questionState.release(item.requestId);
+  }, [releaseState, item.status, item.requestId]);
   const question = item.questions[0];
   if (question === undefined) return null;
   if (item.status === 'cancelled') {

@@ -1198,6 +1198,16 @@ export const ChiefConversation = memo(function ChiefConversation({
         latestInlineHtml !== null && rowKeyStr === latestInlineHtml.id
           ? latestInlineHtml.attachmentKey
           : undefined;
+      let settledFollowerKey: string | null | undefined;
+      if (entry.item.kind === 'question') {
+        settledFollowerKey = null;
+        for (let j = n + 1; j < layout.grouped.length; j += 1) {
+          const nextKind = layout.grouped[j]?.item.kind;
+          if (nextKind === 'robot' || nextKind === 'user') {
+            settledFollowerKey = String(layout.keys[j]);
+          }
+        }
+      }
       return (
         <>
           {at != null && (
@@ -1223,6 +1233,7 @@ export const ChiefConversation = memo(function ChiefConversation({
               continuesChannel={run?.continuesChannel === true}
               {...(started !== undefined ? { started } : {})}
               inlineHtmlKey={inlineHtmlKey}
+              {...(settledFollowerKey !== undefined ? { settledFollowerKey } : {})}
             />
           </MediaItemScope>
           {quickAfter !== undefined && entry.item === quickAfter && quickRepliesElement}

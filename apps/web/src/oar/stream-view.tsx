@@ -603,11 +603,55 @@ function QuestionRow({
 }) {
   const { t } = useI18n();
   const mapped = chiefQuestionItem(input, 'question');
+  const requestId = mapped?.item.requestId ?? '';
+  const status = mapped?.item.status ?? null;
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const pendingHeightRef = useRef(0);
+  const wasPendingRef = useRef(false);
+  const prevRequestIdRef = useRef(requestId);
+  const [lockedSlotHeight, setLockedSlotHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (prevRequestIdRef.current !== requestId) {
+      prevRequestIdRef.current = requestId;
+      pendingHeightRef.current = 0;
+      wasPendingRef.current = false;
+      setLockedSlotHeight(null);
+    }
+    if (status === 'pending') {
+      wasPendingRef.current = true;
+      const node = slotRef.current;
+      const measure = () => {
+        if (node === null) return;
+        const h = Math.ceil(node.getBoundingClientRect().height);
+        if (h > 0) pendingHeightRef.current = Math.max(pendingHeightRef.current, h);
+      };
+      measure();
+      if (lockedSlotHeight !== null) setLockedSlotHeight(null);
+      if (node !== null && typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        return () => observer.disconnect();
+      }
+      return undefined;
+    }
+    if (
+      status !== null &&
+      wasPendingRef.current &&
+      lockedSlotHeight === null &&
+      pendingHeightRef.current > 0
+    ) {
+      setLockedSlotHeight(pendingHeightRef.current);
+    }
+    return undefined;
+  }, [requestId, status, lockedSlotHeight]);
   if (mapped === null) return null;
   const displayItem = input as OarQuestionDisplay;
   return (
     <div
+      ref={slotRef}
       data-testid="oar-stream-question"
+      data-slot="question-transition-slot"
+      style={lockedSlotHeight !== null ? { minHeight: `${lockedSlotHeight}px` } : undefined}
       className="flex w-reply-bubble max-w-full min-w-0 flex-col gap-1.5"
     >
       {mapped.item.status === 'pending' &&
