@@ -107,6 +107,7 @@ import {
   IM_POLL_MS,
   imConnectionsQuery,
   imPairingRequestsQuery,
+  localMcpQuery,
   mcpConnectorsQuery,
   ownerPasswordStateQuery,
   pairingGrantsQuery,
@@ -880,22 +881,15 @@ export function useImMutations(teamId: string | undefined) {
   };
 }
 
-export const mcpServersQuery = (teamId: string | undefined) => ({
-  queryKey: ['mcpServers', teamId] as const,
-  queryFn: () =>
-    unwrapRpc(rpcClient.api.teams[':id']['mcp-servers'].$get({ param: { id: teamId ?? '' } })),
-  staleTime: STREAM_KEPT_FRESH_MS,
-});
-
-export const useMcpServers = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    ...mcpServersQuery(teamId),
-    enabled: enabled && teamId !== undefined,
-  });
-
 export const useMcpConnectors = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     ...mcpConnectorsQuery(teamId),
+    enabled: enabled && teamId !== undefined,
+  });
+
+export const useLocalMcp = (teamId: string | undefined, enabled: boolean) =>
+  useQuery({
+    ...localMcpQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1277,8 +1271,8 @@ export function useApiMutations(teamId: string | undefined) {
   const invalidateMcpScope = () => {
     invalidateKeys(qc, [
       ['mcpConnectors', teamId],
+      ['localMcp', teamId],
       ['githubConnector', teamId],
-      ['mcpServers', teamId],
       ['composioApps', teamId],
     ]);
   };
@@ -1998,6 +1992,17 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         ),
       onSuccess: invalidateMcpScope,
+    }),
+    importLocalMcp: useMutation({
+      meta: { action: '导入 MCP' },
+      mutationFn: (key: string) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'].local.import.$post({
+            param: { id: teamId ?? '' },
+            json: { key },
+          }),
+        ),
+      onSettled: invalidateMcpScope,
     }),
     patchSkillState: usePatchSkillState(teamId),
     patchMcpConnector: useMutation({

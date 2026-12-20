@@ -72,6 +72,13 @@ const DIRECT_COMMAND_EXECUTABLES = new Set([
   'pnpm',
 ]);
 
+const CAIRN_MANAGED_MCP_PROGRAMS = new Set(['cua-driver']);
+
+function isStdioLaunchProgram(command: string): boolean {
+  const key = executableKey(command);
+  return DIRECT_COMMAND_EXECUTABLES.has(key) || CAIRN_MANAGED_MCP_PROGRAMS.has(key);
+}
+
 const FORBIDDEN_SHELL_EXECUTABLES = new Set([
   'sh',
   'bash',
@@ -249,7 +256,7 @@ export function assertSafeStdioCommand(
   if (FORBIDDEN_SHELL_EXECUTABLES.has(exe)) {
     throw new PasteParseError(`shell wrapper "${exe}" is not allowed`);
   }
-  if (!DIRECT_COMMAND_EXECUTABLES.has(executableKey(trimmedCmd))) {
+  if (!isStdioLaunchProgram(trimmedCmd)) {
     throw new PasteParseError(`stdio command "${exe}" is not an allowed launcher`);
   }
 
@@ -269,7 +276,8 @@ export function assertSafeStdioCommand(
     cleanArgs.push(arg);
   }
 
-  return { command: trimmedCmd, args: cleanArgs };
+  const managed = CAIRN_MANAGED_MCP_PROGRAMS.has(executableKey(trimmedCmd));
+  return { command: managed ? executableKey(trimmedCmd) : trimmedCmd, args: cleanArgs };
 }
 
 function slugifyName(raw: string): string {
@@ -958,7 +966,7 @@ function parseMcpPasteInternal(
     cmdIdx += 1;
   }
   const cmdToken = tokens[cmdIdx];
-  if (cmdToken !== undefined && DIRECT_COMMAND_EXECUTABLES.has(executableKey(cmdToken))) {
+  if (cmdToken !== undefined && isStdioLaunchProgram(cmdToken)) {
     const server = buildStdioServer(
       'direct-command',
       '',

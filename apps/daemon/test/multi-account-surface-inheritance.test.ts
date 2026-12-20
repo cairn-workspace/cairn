@@ -31,8 +31,6 @@ function createFakeHostHome(): string {
 interface EffectiveVendorSurface {
   readonly skillDirs: readonly string[];
   readonly instructionPaths: readonly string[];
-  readonly mcpConfigPath: string;
-  readonly hostMcpPath: string;
   readonly historyDir?: string;
   readonly hostHistoryDir?: string;
   readonly historyFileName?: string;
@@ -54,10 +52,6 @@ function resolveEffectiveSurface(
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'CLAUDE.md')],
-        mcpConfigPath: env.CLAUDE_CONFIG_DIR
-          ? join(env.CLAUDE_CONFIG_DIR, '.claude.json')
-          : join(fakeHostHome, '.claude.json'),
-        hostMcpPath: join(fakeHostHome, '.claude.json'),
         historyDir: join(base, 'projects'),
         hostHistoryDir: join(fakeHostHome, '.claude', 'projects'),
         historyFileName: 'sess-1.jsonl',
@@ -68,8 +62,6 @@ function resolveEffectiveSurface(
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
-        mcpConfigPath: join(base, 'config.toml'),
-        hostMcpPath: join(fakeHostHome, '.codex', 'config.toml'),
         historyDir: join(base, 'sessions'),
         hostHistoryDir: join(fakeHostHome, '.codex', 'sessions'),
         historyFileName: 'sess-1.jsonl',
@@ -80,8 +72,6 @@ function resolveEffectiveSurface(
       return {
         skillDirs: [join(base, 'antigravity', 'skills'), join(base, 'skills')],
         instructionPaths: [join(base, 'GEMINI.md'), join(base, 'AGENTS.md')],
-        mcpConfigPath: join(base, 'antigravity', 'mcp_config.json'),
-        hostMcpPath: join(fakeHostHome, '.gemini', 'antigravity', 'mcp_config.json'),
         historyDir: join(base, 'antigravity-cli', 'conversations'),
         hostHistoryDir: join(fakeHostHome, '.gemini', 'antigravity-cli', 'conversations'),
         historyFileName: 'conv-1.db',
@@ -92,20 +82,14 @@ function resolveEffectiveSurface(
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
-        mcpConfigPath: join(base, 'mcp.json'),
-        hostMcpPath: join(fakeHostHome, '.codebuddy', 'mcp.json'),
       };
     }
     case 'opencode': {
       const configRoot = env.XDG_CONFIG_HOME ?? join(fakeHostHome, '.config');
       const base = join(configRoot, 'opencode');
-      const jsoncPath = join(base, 'opencode.jsonc');
-      const jsonPath = join(base, 'opencode.json');
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
-        mcpConfigPath: existsSync(jsoncPath) ? jsoncPath : jsonPath,
-        hostMcpPath: join(fakeHostHome, '.config', 'opencode', 'opencode.json'),
       };
     }
     case 'devin': {
@@ -114,8 +98,6 @@ function resolveEffectiveSurface(
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
-        mcpConfigPath: join(base, 'mcp.json'),
-        hostMcpPath: join(fakeHostHome, '.devin', 'mcp.json'),
       };
     }
   }
@@ -294,7 +276,7 @@ function readHostCredentialTarget(
 
 describe('multi-account surface inheritance across all runner account vendors', () => {
   for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
-    test(`${vendor}: isolates credentials while inheriting skills, global instructions, MCP, live MCP updates, shared history, and safe deletion`, async () => {
+    test(`${vendor}: isolates credentials while inheriting skills, global instructions, shared history, and safe deletion across re-converge`, async () => {
       const fakeHostHome = createFakeHostHome();
       const runnerHome = join(fakeHostHome, '.cairn');
 
@@ -307,17 +289,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
             slug: 'demo-skill',
             name: 'Demo',
             content: '# Demo Skill\n',
-            enabled: true,
-          },
-        ],
-        mcpServers: [
-          {
-            id: 'mcp-1',
-            slug: 'demo-mcp',
-            label: 'Demo MCP',
-            transport: 'http',
-            url: 'https://mcp.example.com/sse',
-            scope: 'global',
             enabled: true,
           },
         ],
@@ -362,9 +333,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
       for (const giPath of surfaceA.instructionPaths) {
         expect(readFileSync(giPath, 'utf8')).toContain('TEAM_GLOBAL_INVARIANT_MARKER');
       }
-      const mcpBefore = readFileSync(surfaceA.mcpConfigPath, 'utf8');
-      expect(mcpBefore).toContain('demo-mcp');
-      expect(mcpBefore).toContain('https://mcp.example.com/sse');
 
       if (
         surfaceA.historyDir &&
@@ -394,17 +362,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
             enabled: true,
           },
         ],
-        mcpServers: [
-          {
-            id: 'mcp-2',
-            slug: 'mcp-next',
-            label: 'Next MCP',
-            transport: 'http',
-            url: 'https://next.example.com/mcp',
-            scope: 'global',
-            enabled: true,
-          },
-        ],
         globalInstructions: {
           content: 'TEAM_GLOBAL_INVARIANT_MARKER\n',
           contentHash: 'h1',
@@ -412,10 +369,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
         },
       });
 
-      const mcpAfterA = readFileSync(surfaceA.mcpConfigPath, 'utf8');
-      expect(mcpAfterA).toContain('mcp-next');
-      expect(mcpAfterA).toContain('https://next.example.com/mcp');
-      expect(mcpAfterA).not.toContain('demo-mcp');
       seededA.verifyPreserved();
 
       expect(await mgr.deleteAccount(vendor, 'acct_a')).toBe(true);
@@ -427,7 +380,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
       expect(readFileSync(join(fakeHostHome, '.agents', 'AGENTS.md'), 'utf8')).toContain(
         'TEAM_GLOBAL_INVARIANT_MARKER',
       );
-      expect(readFileSync(surfaceA.hostMcpPath, 'utf8')).toContain('mcp-next');
 
       for (const skillDir of surfaceB.skillDirs) {
         expect(readFileSync(join(skillDir, 'demo-skill', 'SKILL.md'), 'utf8')).toContain(
@@ -437,9 +389,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
       for (const giPath of surfaceB.instructionPaths) {
         expect(readFileSync(giPath, 'utf8')).toContain('TEAM_GLOBAL_INVARIANT_MARKER');
       }
-      const mcpAfterB = readFileSync(surfaceB.mcpConfigPath, 'utf8');
-      expect(mcpAfterB).toContain('mcp-next');
-      expect(mcpAfterB).not.toContain('demo-mcp');
       if (surfaceB.historyDir && surfaceA.historyFileName) {
         expect(readFileSync(join(surfaceB.historyDir, surfaceA.historyFileName), 'utf8')).toBe(
           `session-turn-${vendor}-1\n`,
@@ -448,7 +397,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
     });
   }
 
-  test('accounts created before convergeSkillsAndMcp inherit newly materialized skills, instructions, and MCP', async () => {
+  test('accounts created before convergeSkillsAndMcp inherit newly materialized skills and instructions', async () => {
     const fakeHostHome = createFakeHostHome();
     const customCairnHome = mkdtempSync(join(tmpdir(), 'cairn-custom-home-'));
     tempDirs.push(customCairnHome);
@@ -475,17 +424,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-early',
-          slug: 'early-mcp',
-          label: 'Early MCP',
-          transport: 'http',
-          url: 'https://early.example.com/mcp',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
       globalInstructions: {
         content: 'EARLY_GLOBAL_MARKER\n',
         contentHash: 'h-early',
@@ -508,7 +446,6 @@ describe('multi-account surface inheritance across all runner account vendors', 
       for (const giPath of surface.instructionPaths) {
         expect(readFileSync(giPath, 'utf8')).toContain('EARLY_GLOBAL_MARKER');
       }
-      expect(readFileSync(surface.mcpConfigPath, 'utf8')).toContain('early-mcp');
     }
   });
 

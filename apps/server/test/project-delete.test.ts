@@ -383,43 +383,22 @@ describe('project deletion running guard', () => {
     }
   });
 
-  test('cascade removes project-scoped mcp_connector, memory_edit, and memory_fts_meta without touching team/sibling rows (#5502)', async () => {
+  test('cascade removes memory_edit and memory_fts_meta without touching team/sibling rows, and keeps every MCP server (#5502)', async () => {
     const s = bootServer();
     try {
       const doomedId = await postProject(s.app, 'Doomed Project');
       const siblingId = await postProject(s.app, 'Sibling Project');
 
-      const doomedMcp = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-        kind: 'stdio',
-        slug: 'shared-slug',
-        label: 'Doomed MCP',
-        command: 'npx',
-        args: ['-y', 'demo'],
-        scope: 'project',
-        projectId: doomedId,
-      });
-      expect(doomedMcp.status).toBe(201);
-
-      const globalMcp = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-        kind: 'stdio',
-        slug: 'global-slug',
-        label: 'Global MCP',
-        command: 'npx',
-        args: ['-y', 'demo'],
-        scope: 'global',
-      });
-      expect(globalMcp.status).toBe(201);
-
-      const siblingMcp = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-        kind: 'stdio',
-        slug: 'sibling-slug',
-        label: 'Sibling MCP',
-        command: 'npx',
-        args: ['-y', 'demo'],
-        scope: 'project',
-        projectId: siblingId,
-      });
-      expect(siblingMcp.status).toBe(201);
+      for (const slug of ['global-slug', 'sibling-slug']) {
+        const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
+          kind: 'stdio',
+          slug,
+          label: slug,
+          command: 'npx',
+          args: ['-y', 'demo'],
+        });
+        expect(created.status).toBe(201);
+      }
 
       const now = Date.now();
       s.db
@@ -518,25 +497,11 @@ describe('project deletion running guard', () => {
 
       expect((await req(s.app, 'DELETE', `/api/projects/${doomedId}`)).status).toBe(204);
 
-      const remainingConnectors = s.db
-        .select({ slug: mcpConnector.slug, projectId: mcpConnector.projectId })
-        .from(mcpConnector)
-        .all();
+      const remainingConnectors = s.db.select({ slug: mcpConnector.slug }).from(mcpConnector).all();
       expect(remainingConnectors.map((c) => c.slug).sort()).toEqual([
         'global-slug',
         'sibling-slug',
       ]);
-
-      const recreated = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
-        kind: 'stdio',
-        slug: 'shared-slug',
-        label: 'Reused MCP',
-        command: 'npx',
-        args: ['-y', 'demo'],
-        scope: 'project',
-        projectId: siblingId,
-      });
-      expect(recreated.status).toBe(201);
 
       const remainingEdits = s.db.select({ id: memoryEdit.id }).from(memoryEdit).all();
       expect(remainingEdits.map((e) => e.id).sort()).toEqual(['medit-sibling', 'medit-team']);

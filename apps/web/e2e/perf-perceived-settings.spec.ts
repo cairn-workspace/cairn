@@ -462,10 +462,6 @@ async function createSettingsMock(page: Page, options: SettingsMockOptions = {})
         await json(skills);
         return;
       }
-      if (path === '/api/teams/t1/mcp-servers') {
-        await json([]);
-        return;
-      }
       if (path === '/api/teams/t1/mcp-connectors') {
         await json([]);
         return;
@@ -572,7 +568,6 @@ async function createSettingsMock(page: Page, options: SettingsMockOptions = {})
       '/api/skills',
       '/api/teams/t1/archived-skills',
       '/api/teams/t1/skills/check-updates',
-      '/api/teams/t1/mcp-servers',
       '/api/teams/t1/mcp-connectors',
       '/api/teams/t1/mcp-connectors/github',
       '/api/teams/t1/mcp-connectors/composio',
@@ -1225,7 +1220,7 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     for (const section of [
       '/api/teams/t1/routing-settings',
       '/api/teams/t1/model-sources',
-      '/api/teams/t1/mcp-servers',
+      '/api/teams/t1/mcp-connectors',
       '/api/skills',
       '/api/teams/t1/secrets',
       '/api/remote/routes',

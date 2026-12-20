@@ -329,8 +329,6 @@ test('allows local and Tailscale http:// MCP URLs and submits them cleanly', asy
       slug: 'studio-mac',
       label: 'Studio Mac',
       url: 'http://studio-mac.tail4c2a.ts.net:8080/mcp',
-      scope: 'global',
-      enabled: true,
     },
   ]);
 });

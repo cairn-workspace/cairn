@@ -19,7 +19,7 @@ vi.mock('../src/components/ui/dialog-shell.js', () => ({
 }));
 
 describe('s290 unified Skills & MCP UI constraints', () => {
-  it('supports stdio transport, 2-tier global/project scope, and has ZERO os dropdown in McpConnectorDialog', () => {
+  it('supports stdio transport with no scope, runner filter or os dropdown in McpConnectorDialog', () => {
     const qc = new QueryClient();
     const html = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
@@ -36,12 +36,13 @@ describe('s290 unified Skills & MCP UI constraints', () => {
     );
     expect(html).not.toContain('当前仅支持');
     expect(html).toContain('stdio');
-    expect(html).toContain('全局');
-    expect(html).toContain('项目');
+    expect(html).not.toContain('全局');
+    expect(html).not.toContain('生效范围');
+    expect(html).not.toContain('仅在指定执行机生效');
     expect(html).not.toMatch(/name="os"|操作系统|目标系统/i);
   });
 
-  it('renders locally discovered stdio MCP with unavailable badge and zero per-machine sync toggles', () => {
+  it('renders locally discovered stdio MCP with the runner it failed on and zero per-machine sync toggles', () => {
     const now = Date.now();
     const html = renderToStaticMarkup(
       <I18nProvider initialLocale="zh">
@@ -57,10 +58,6 @@ describe('s290 unified Skills & MCP UI constraints', () => {
               url: null,
               command: 'npx',
               args: ['-y', '@modelcontextprotocol/server-filesystem'],
-              scope: 'global',
-              projectId: null,
-              enabled: true,
-              machineIds: null,
               origin: 'local',
               sourceHarness: 'claude',
               sourceMachineId: 'm-1',
@@ -70,7 +67,7 @@ describe('s290 unified Skills & MCP UI constraints', () => {
               headerNames: [],
               authKind: 'none',
               account: null,
-              status: 'unchecked',
+              status: 'error',
               statusReason: null,
               toolCount: null,
               checkedAt: null,
@@ -78,7 +75,7 @@ describe('s290 unified Skills & MCP UI constraints', () => {
               updatedAt: now,
             },
           ]}
-          local={[]}
+          runnerNames={new Map([['m-1', 'tw-dev']])}
           onBack={() => {}}
           onAddServer={() => {}}
           onManageConnector={() => {}}
@@ -88,7 +85,8 @@ describe('s290 unified Skills & MCP UI constraints', () => {
     expect(html).toContain('Local FS');
     expect(html).toContain('本机发现');
     expect(html).toContain('claude');
-    expect(html).toContain('本机未安装/不可用');
+    expect(html).toContain('tw-dev：找不到命令');
+    expect(html).not.toContain('全局');
     expect(html).not.toContain('暂停同步');
   });
   it("handles null machineAvailability without throwing and preserves skill origin/enabled in mapSkills", () => {
@@ -105,10 +103,6 @@ describe('s290 unified Skills & MCP UI constraints', () => {
               catalogId: null,
               transport: "http",
               url: "https://mcp.wiki.example.com",
-              scope: "project",
-              projectId: "p-1",
-              enabled: true,
-              machineIds: null,
               origin: "cairn",
               sourceHarness: null,
               sourceMachineId: null,
@@ -124,7 +118,6 @@ describe('s290 unified Skills & MCP UI constraints', () => {
               updatedAt: now,
             },
           ]}
-          local={[]}
           onBack={() => {}}
           onAddServer={() => {}}
           onManageConnector={() => {}}
@@ -132,7 +125,7 @@ describe('s290 unified Skills & MCP UI constraints', () => {
       </I18nProvider>,
     );
     expect(html).toContain("Team Wiki");
-    expect(html).toContain("项目");
+    expect(html).toContain("mcp.wiki.example.com · 4 个工具");
 
     const mapped = mapSkills([
       {

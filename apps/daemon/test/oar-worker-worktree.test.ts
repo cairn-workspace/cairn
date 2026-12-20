@@ -287,7 +287,6 @@ async function runFramesThroughRunner(
       name: 'wt-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,

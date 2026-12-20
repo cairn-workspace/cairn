@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
-import { mcpConnector, skillState, team } from '../src/db/schema.js';
+import { machine, mcpConnector, skillState, team } from '../src/db/schema.js';
+import { importLocalMcp, localMcpEntries } from '../src/services/integrations/mcp-local.js';
 import {
   buildMachineSyncBundle,
   computeSyncRevision,
@@ -19,6 +21,20 @@ const testBox: SecretBox = {
 };
 
 const tempDirs: string[] = [];
+
+function addRunner(deps: SkillsSyncDeps, teamId: string, id: string): void {
+  deps.db
+    .insert(machine)
+    .values(readyMachine({ id, teamId, name: id, online: true }))
+    .run();
+}
+
+function importFoundAndBundle(deps: SkillsSyncDeps, teamId: string, machineId: string) {
+  for (const entry of localMcpEntries(deps, teamId)) {
+    if (entry.importable) importLocalMcp(deps, teamId, entry.key);
+  }
+  return buildMachineSyncBundle(deps, { id: machineId, teamId });
+}
 
 function makeFixture(): { deps: SkillsSyncDeps; teamId: string } {
   const db = openMemoryDb();
@@ -87,7 +103,7 @@ describe('skills-sync', () => {
     expect(bundleDisabled.skills[0]?.enabled).toBe(false);
   });
 
-  it('enforces machineIds allowlists: null and [] allow all machines, non-empty restricts to listed machines', () => {
+  it('enforces skill machineIds allowlists and sends every MCP server to every runner', () => {
     const { deps, teamId } = makeFixture();
     const now = Date.now();
 
@@ -133,73 +149,39 @@ describe('skills-sync', () => {
 
     deps.db
       .insert(mcpConnector)
-      .values([
-        {
-          id: 'mcp-empty-list',
-          teamId,
-          slug: 'mcp-empty-list',
-          label: 'Empty List MCP',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'npx',
-          args: [],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: [],
-          origin: 'cairn',
-          sourceHarness: null,
-          sourceMachineId: null,
-          machineAvailability: null,
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: 'mcp-only-a',
-          teamId,
-          slug: 'mcp-only-a',
-          label: 'Only A MCP',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'npx',
-          args: [],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: ['m-a'],
-          origin: 'cairn',
-          sourceHarness: null,
-          sourceMachineId: null,
-          machineAvailability: null,
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ])
+      .values({
+        id: 'mcp-everywhere',
+        teamId,
+        slug: 'mcp-everywhere',
+        label: 'Everywhere MCP',
+        catalogId: null,
+        transport: 'stdio',
+        url: null,
+        command: 'npx',
+        args: [],
+        origin: 'cairn',
+        sourceHarness: null,
+        sourceMachineId: null,
+        machineAvailability: null,
+        headerNames: [],
+        valuesCipher: null,
+        authKind: 'none',
+        status: 'unchecked',
+        statusReason: null,
+        toolCount: null,
+        checkedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
       .run();
 
     const bundleA = buildMachineSyncBundle(deps, { id: 'm-a', teamId });
     expect(bundleA.skills.map((s) => s.slug).sort()).toEqual(['skill-all-empty', 'skill-only-a']);
-    expect(bundleA.mcpServers.map((m) => m.slug).sort()).toEqual(['mcp-empty-list', 'mcp-only-a']);
+    expect(bundleA.mcpServers.map((m) => m.slug)).toEqual(['mcp-everywhere']);
 
     const bundleB = buildMachineSyncBundle(deps, { id: 'm-b', teamId });
     expect(bundleB.skills.map((s) => s.slug)).toEqual(['skill-all-empty']);
-    expect(bundleB.mcpServers.map((m) => m.slug)).toEqual(['mcp-empty-list']);
+    expect(bundleB.mcpServers.map((m) => m.slug)).toEqual(['mcp-everywhere']);
   });
 
   it('ingests discovered skills into pre-existing empty directories with enabled=true and locked=false', () => {
@@ -244,10 +226,11 @@ describe('skills-sync', () => {
     });
   });
 
-  it('ingests HTTP and stdio MCP connectors with exact transport fields, authKind, secrets, and validation', () => {
+  it('imports HTTP and stdio MCP entries found on a runner with exact transport fields, authKind, secrets, and validation', () => {
     const { deps, teamId } = makeFixture();
 
-    const bundle = ingestMachineSyncReport(
+    addRunner(deps, teamId, 'm-a');
+    ingestMachineSyncReport(
       deps,
       { id: 'm-a', teamId },
       {
@@ -304,20 +287,16 @@ describe('skills-sync', () => {
         ],
       },
     );
+    const bundle = importFoundAndBundle(deps, teamId, 'm-a');
 
-    const slugs = bundle.mcpServers.map((m) => m.slug).sort();
-    expect(slugs).toEqual(['local-no-env', 'local-sqlite', 'remote-linear', 'remote-public']);
-
-    const linearBundle = bundle.mcpServers.find((m) => m.slug === 'remote-linear');
-    expect(linearBundle).toMatchObject({
-      transport: 'http',
-      url: 'https://mcp.linear.example/sse',
-      command: null,
-      args: null,
-      headers: { Authorization: 'Bearer lin_secret_123' },
-      enabled: true,
-    });
-    expect('env' in linearBundle!).toBe(false);
+    const imported = deps.db
+      .select({ slug: mcpConnector.slug })
+      .from(mcpConnector)
+      .all()
+      .map((row) => row.slug)
+      .sort();
+    expect(imported).toEqual(['local-no-env', 'local-sqlite', 'remote-linear', 'remote-public']);
+    expect(bundle.mcpServers.map((m) => m.slug).sort()).toEqual(['local-no-env', 'local-sqlite']);
 
     const linearRow = deps.db
       .select()
@@ -329,7 +308,6 @@ describe('skills-sync', () => {
       url: 'https://mcp.linear.example/sse',
       command: null,
       args: null,
-      enabled: true,
       authKind: 'static',
       headerNames: ['Authorization'],
     });
@@ -343,24 +321,19 @@ describe('skills-sync', () => {
     expect(publicRow).toMatchObject({
       transport: 'http',
       url: 'https://mcp.public.example/sse',
-      command: null,
-      args: null,
-      enabled: true,
       authKind: 'none',
       headerNames: [],
       valuesCipher: null,
     });
 
     const sqliteBundle = bundle.mcpServers.find((m) => m.slug === 'local-sqlite');
-    expect(sqliteBundle).toMatchObject({
-      transport: 'stdio',
-      url: null,
+    expect(sqliteBundle).toEqual({
+      id: expect.any(String),
+      slug: 'local-sqlite',
       command: 'uvx',
       args: ['mcp-server-sqlite', '--db', '/tmp/test.db'],
       env: { SQLITE_KEY: 'key_456' },
-      enabled: true,
     });
-    expect('headers' in sqliteBundle!).toBe(false);
 
     const sqliteRow = deps.db
       .select()
@@ -372,26 +345,24 @@ describe('skills-sync', () => {
       url: null,
       command: 'uvx',
       args: ['mcp-server-sqlite', '--db', '/tmp/test.db'],
-      enabled: true,
       authKind: 'none',
       headerNames: ['SQLITE_KEY'],
     });
 
-    const noEnvBundle = bundle.mcpServers.find((m) => m.slug === 'local-no-env');
-    expect(noEnvBundle).toMatchObject({
-      transport: 'stdio',
-      url: null,
+    expect(bundle.mcpServers.find((m) => m.slug === 'local-no-env')).toEqual({
+      id: expect.any(String),
+      slug: 'local-no-env',
       command: 'node',
       args: [],
-      enabled: true,
+      env: {},
     });
-    expect('env' in noEnvBundle!).toBe(false);
   });
 
-  it('quarantines discovered stdio MCP connectors whose launcher is disallowed instead of enabling them globally', () => {
+  it('imports only entries another runner can start from the same text: no ssh hops, app-private binaries or duplicates', () => {
     const { deps, teamId } = makeFixture();
 
-    const bundle = ingestMachineSyncReport(
+    addRunner(deps, teamId, 'm-a');
+    ingestMachineSyncReport(
       deps,
       { id: 'm-a', teamId },
       {
@@ -406,6 +377,33 @@ describe('skills-sync', () => {
             configPath: '/home/user/.claude.json',
           },
           {
+            name: 'computer-use',
+            transport: 'stdio',
+            command: './Codex Computer Use.app/Contents/MacOS/SkyComputerUseClient',
+            args: ['mcp'],
+            scope: 'global',
+            harness: 'codex',
+            configPath: '/home/user/.codex/config.toml',
+          },
+          {
+            name: 'node_repl',
+            transport: 'stdio',
+            command: '/usr/lib/chatgpt/resources/cua_node/bin/node_repl',
+            args: [],
+            scope: 'global',
+            harness: 'codex',
+            configPath: '/home/user/.codex/config.toml',
+          },
+          {
+            name: 'cua-driver',
+            transport: 'stdio',
+            command: '/Users/user/.local/bin/cua-driver',
+            args: ['mcp'],
+            scope: 'global',
+            harness: 'claude',
+            configPath: '/home/user/.claude.json',
+          },
+          {
             name: 'valid-playwright',
             transport: 'stdio',
             command: 'npx',
@@ -414,38 +412,34 @@ describe('skills-sync', () => {
             harness: 'pi',
             configPath: '/home/user/.pi/mcp.json',
           },
+          {
+            name: 'playwright-again',
+            transport: 'stdio',
+            command: 'npx',
+            args: ['@playwright/mcp@latest'],
+            scope: 'global',
+            harness: 'codex',
+            configPath: '/home/user/.codex/config.toml',
+          },
         ],
       },
     );
+    const bundle = importFoundAndBundle(deps, teamId, 'm-a');
 
-    expect(bundle.mcpServers.filter((m) => m.enabled).map((m) => m.slug)).toEqual([
-      'valid-playwright',
+    expect(bundle.mcpServers.map((m) => [m.slug, m.command])).toEqual([
+      ['cua-driver', 'cua-driver'],
+      ['valid-playwright', 'npx'],
     ]);
-    expect(bundle.mcpServers.find((m) => m.slug === 'browsermcp-mac')).toMatchObject({
-      slug: 'browsermcp-mac',
-      enabled: false,
-    });
-
-    const badRow = deps.db
-      .select()
-      .from(mcpConnector)
-      .where(eq(mcpConnector.slug, 'browsermcp-mac'))
-      .get();
-    expect(badRow).toMatchObject({
-      enabled: false,
-      status: 'error',
-      origin: 'local',
-    });
-    expect(badRow?.statusReason).toContain('not an allowed launcher');
-
-    const goodRow = deps.db
-      .select()
-      .from(mcpConnector)
-      .where(eq(mcpConnector.slug, 'valid-playwright'))
-      .get();
-    expect(goodRow).toMatchObject({
-      enabled: true,
-      status: 'unchecked',
-    });
+    expect(
+      deps.db
+        .select({ slug: mcpConnector.slug })
+        .from(mcpConnector)
+        .all()
+        .map((row) => row.slug)
+        .sort(),
+    ).toEqual(['cua-driver', 'valid-playwright']);
+    expect(
+      deps.db.select().from(mcpConnector).where(eq(mcpConnector.slug, 'valid-playwright')).get(),
+    ).toMatchObject({ status: 'unchecked', origin: 'local' });
   });
 });

@@ -161,6 +161,8 @@ There are three common server kinds:
 - remote HTTP/SSE servers reached over the network,
 - Cairn-native bridges that expose host, browser or product capabilities.
 
+Every `mcp_connector` row is global: no scope, project, enabled switch or runner filter. A row exists only because the owner added it or imported a 本机配置 entry (`mcp-local.ts`; runners report host entries into the `detectedMcp` column of `machine`, and sync never inserts rows). A stdio row reaches every runner except one whose own check reported it cannot start there (`machineAvailability`); its status is `error` when any runner failed, or when an online runner has not reported it once the first check window has passed (`not_synced`), and `connected` otherwise. Stdio servers launch only on runners; the Coordinator reaches HTTP connectors through the broker, read-only.
+
 ## Secrets and OAuth
 
 OAuth tokens and API keys live in the control-plane secret store or the approved machine credential path. A runner receives only the scoped environment/bridge access needed for the task. Control-plane Git writes include `workflows: write` (`apps/server/src/services/integrations/github-app-token.ts`) and OAuth `workflow` (`packages/shared/src/records/github.ts`), and `POST /api/machine/oar/credential` resolves session Git credentials via `apps/server/src/services/oar/oar-git-credential.ts` for `github`, `hosted`, and GitHub-backed `local` projects (`apps/server/test/oar-git-credential.test.ts`). Logs, event streams and error reports must redact secret-shaped values; `scripts/ops/security/secret-scan.mjs` and the public-content gate are the repository-level backstop, not the first line of defense.

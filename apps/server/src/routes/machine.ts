@@ -54,7 +54,6 @@ import {
 import {
   computeSyncRevision,
   ingestMachineSyncReport,
-  machineAllowed,
 } from '../services/integrations/skills-sync.js';
 import { redeemBrowserSecretGrant } from '../services/machines/browser-vault.js';
 import { getTeamDesiredHarnessVersions } from '../services/machines/desired-harness-versions.js';
@@ -271,7 +270,6 @@ export function createMachineRoutes(ctx: AppContext) {
     vapidKeys: ctx.vapidKeys,
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
-    mcpConfigPath: ctx.mcpConfigPath,
     skillsDir: ctx.skillsDir,
     dataDir: ctx.dataDir,
     convHub: ctx.convHub,
@@ -555,13 +553,6 @@ export function createMachineRoutes(ctx: AppContext) {
         .where(and(eq(mcpConnector.teamId, machineRow.teamId), eq(mcpConnector.slug, slug)))
         .get();
       if (!row) throw notFound(`mcp connector ${slug}`);
-      if (!row.enabled) throw new HttpError(403, `mcp connector ${slug} is disabled`);
-      if (!machineAllowed(row.machineIds, machineRow.id)) {
-        throw new HttpError(
-          403,
-          `machine ${machineRow.id} is not allowed to access connector ${slug}`,
-        );
-      }
       if (row.transport !== 'http' || row.url === null) {
         throw new HttpError(400, `mcp connector ${slug} is not an HTTP connector`);
       }
@@ -570,7 +561,6 @@ export function createMachineRoutes(ctx: AppContext) {
         ...mcpConnectorDepsOf({
           db: ctx.db,
           box: ctx.secretBox,
-          mcpConfigPath: ctx.mcpConfigPath,
           ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
           mcpOAuthState: ctx.mcpOAuthState,
           ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),

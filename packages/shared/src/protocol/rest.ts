@@ -127,7 +127,16 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'delete retained local host data after confirmed move',
   },
   { method: 'GET', path: '/api/teams/{id}/providers', note: 'presets[] 38 项原样（r3 §2）' },
-  { method: 'GET', path: '/api/teams/{id}/mcp-servers' },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/mcp-connectors/local',
+    note: "MCP entries found in runners' host harness configs, not yet added",
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/mcp-connectors/local/import',
+    note: 'add one found entry to the team MCP list',
+  },
   {
     method: 'GET',
     path: '/api/teams/{id}/mcp-connectors/directory',
@@ -466,7 +475,6 @@ export const DELETE_FACE = {
   resources: [
     'teams/{id}/machines',
     'teams/{id}/skills',
-    'teams/{id}/mcp-servers',
     'teams/{id}/providers',
     'teams/{id}/secrets',
     'todos',

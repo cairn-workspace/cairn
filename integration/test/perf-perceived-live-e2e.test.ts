@@ -1225,7 +1225,6 @@ function buildIsolatedServerEnv(scratchDir: string): NodeJS.ProcessEnv {
     CAIRN_AUTH: 'off',
     CAIRN_HOME: scratchDir,
     CAIRN_SKILLS_DIR: join(scratchDir, 'skills'),
-    CAIRN_MCP_CONFIG: join(scratchDir, 'mcp.json'),
     CAIRN_AGENT_IMPORT_HOME: join(scratchDir, 'no-agent-config'),
     PI_CODING_AGENT_DIR: join(scratchDir, 'pi'),
     CAIRN_WEB_DIR: WEB_DIST_DIR,
@@ -1701,12 +1700,11 @@ describe('Tier 1: Live-stack core contracts (bundle, SQLite, ETag/304, API schem
     }
   });
 
-  test('T1.5 HTTP ETag/304 contract holds across /api/bootstrap, /chief, /server/accounts, /mcp-servers, index.html, and toolkits.json', async () => {
+  test('T1.5 HTTP ETag/304 contract holds across /api/bootstrap, /chief, /server/accounts, index.html, and toolkits.json', async () => {
     const endpoints = [
       { path: '/api/bootstrap', expectedCache: null },
       { path: `/api/teams/${teamId}/chief?threadId=${primaryThreadId}`, expectedCache: null },
       { path: `/api/teams/${teamId}/machines/server/accounts`, expectedCache: null },
-      { path: `/api/teams/${teamId}/mcp-servers`, expectedCache: null },
       { path: '/', expectedCache: 'no-cache' },
       { path: '/data/composio/toolkits.json', expectedCache: 'max-age=3600' },
     ];

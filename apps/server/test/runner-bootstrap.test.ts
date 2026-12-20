@@ -48,7 +48,6 @@ function machineDeps(s: TestServer): MachineDeps {
     workspacesDir: s.workspacesDir,
     attachmentsDir: s.attachmentsDir,
     skillsDir: s.skillsDir,
-    mcpConfigPath: s.ctx.mcpConfigPath,
     githubFetch: s.svc.githubFetch,
   };
 }

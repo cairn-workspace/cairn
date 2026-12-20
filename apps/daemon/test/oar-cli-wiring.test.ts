@@ -172,7 +172,6 @@ function testConfig(home: string): DaemonConfig {
     workspacesDir: join(home, 'workspaces'),
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
 }

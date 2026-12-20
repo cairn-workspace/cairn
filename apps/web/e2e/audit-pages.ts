@@ -103,7 +103,11 @@ export const PAGES: AuditPage[] = [
     url: '/app/resources/secrets?scenario=01',
     ready: (p) => p.getByTestId('resource-empty'),
   },
-  { name: 'mcp servers', url: '/app/resources/mcp-servers?scenario=07', ready: row },
+  {
+    name: 'mcp servers',
+    url: '/app/resources/mcp-servers?scenario=07',
+    ready: (p) => p.getByTestId('mcp-local'),
+  },
   { name: 'account', url: '/app/account?scenario=13', ready: card },
   {
     name: 'usage',

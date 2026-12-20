@@ -99,11 +99,7 @@ import {
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/index.js';
-import {
-  type StdioMcpProxy,
-  type StdioMcpServerSpec,
-  startStdioMcpProxy,
-} from './stdio-mcp-proxy.js';
+import { type LazyStdioMcp, lazyStdioMcp, type StdioMcpServerSpec } from './stdio-mcp-proxy.js';
 import {
   classifyOarFailureClass,
   mapOarRawEvent,
@@ -1148,7 +1144,7 @@ export async function runOarWorkerSession(
   let unsubscribe: (() => void) | undefined;
   let voyageRecorder: VoyageRecorder | undefined;
   let hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
-  const stdioMcpProxies: StdioMcpProxy[] = [];
+  const stdioMcpServers: LazyStdioMcp[] = [];
   const hostToolsCleanups: Array<() => Promise<void> | void> = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
@@ -1416,18 +1412,12 @@ export async function runOarWorkerSession(
           ? (resolvedInput.model.split('/')[0] ?? '')
           : runtime;
       const toolCallBudgetMs = acpToolCallBudgetMs(rawRuntimeKey);
-      const failedStdioMcp = new Map<string, McpStartupStatus>();
-      for (const spec of stdioSpecs) {
-        try {
-          stdioMcpProxies.push(await startStdioMcpProxy(spec, { toolCallBudgetMs }));
-        } catch {
-          failedStdioMcp.set(spec.slug, 'failed');
-        }
-      }
-      if (failedStdioMcp.size > 0) {
-        options.onMcpStartupFailure?.(failedStdioMcp);
-      }
-      const extraTools = stdioMcpProxies.flatMap((proxy) => proxy.tools);
+      stdioMcpServers.push(
+        ...stdioSpecs.map((spec) =>
+          lazyStdioMcp(spec, toolCallBudgetMs !== null ? { callTimeoutMs: toolCallBudgetMs } : {}),
+        ),
+      );
+      const extraTools = stdioMcpServers.flatMap((server) => server.tools);
       const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
       const bridgeInstructions =
         bridgeOptions.instructions ??
@@ -1471,6 +1461,22 @@ export async function runOarWorkerSession(
             ...(bridgeOptions.serverName !== undefined ? { name: bridgeOptions.serverName } : {}),
           }),
         );
+      }
+      const bridge = hostToolsBridge;
+      const uncataloged = stdioMcpServers.filter((server) => server.tools.length === 0);
+      if (uncataloged.length > 0) {
+        void Promise.allSettled(uncataloged.map((server) => server.discover())).then((results) => {
+          const failed = new Map<string, McpStartupStatus>();
+          const discovered: HostToolDefinition[] = [];
+          results.forEach((result, index) => {
+            if (result.status === 'fulfilled') discovered.push(...result.value);
+            else failed.set(uncataloged[index]?.slug ?? 'unknown', 'failed');
+          });
+          if (failed.size > 0) options.onMcpStartupFailure?.(failed);
+          if (discovered.length > 0) {
+            void bridge.setTools([...hostTools, ...discovered]).catch(() => {});
+          }
+        });
       }
     }
     const runtimeEnv =
@@ -2152,7 +2158,7 @@ export async function runOarWorkerSession(
       await hostToolsBridge?.close();
     } catch {}
     await Promise.allSettled(
-      stdioMcpProxies.map((proxy) => Promise.resolve().then(() => proxy.close())),
+      stdioMcpServers.map((server) => Promise.resolve().then(() => server.close())),
     );
   }
 }

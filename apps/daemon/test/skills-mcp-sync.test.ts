@@ -15,11 +15,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkStdioCommandAvailable } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import { OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 
 describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
-  it('discovers local skills and MCP configs across all 24 harnesses and converges enabled items with manifest tracking', async () => {
+  it('discovers local skills and MCP configs across all 24 harnesses and converges skills without writing MCP into host configs', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     expect(typeof mod.discoverLocalSkillsAndMcp).toBe('function');
     expect(typeof mod.convergeSkillsAndMcp).toBe('function');
@@ -77,48 +78,17 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-ok',
-          slug: 'cairn-node-mcp',
-          label: 'cairn-node-mcp',
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['-e', 'setTimeout(() => {}, 1000)'],
-          env: { SECRET_KEY: 'top-secret' },
-          scope: 'global',
-          enabled: true,
-        },
-        {
-          id: 'mcp-missing',
-          slug: 'missing-bin-mcp',
-          label: 'missing-bin-mcp',
-          transport: 'stdio',
-          command: 'cairn_definitely_nonexistent_binary_xyz_290',
-          args: [],
-          scope: 'global',
-          enabled: true,
-        },
-      ],
     });
 
-    const missingAvail = result.availability.find(
-      (a: { connectorId: string }) => a.connectorId === 'mcp-missing',
-    );
-    expect(missingAvail).toBeDefined();
-    expect(missingAvail?.available).toBe(false);
-    expect(missingAvail?.reason).toBe('command_not_found');
-
+    expect(result.syncedSkillsCount).toBe(1);
     const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8'));
-    expect(claudeJson.mcpServers['user-local-mcp']).toBeDefined();
-    expect(claudeJson.mcpServers['cairn-node-mcp']).toBeDefined();
-    expect(claudeJson.mcpServers['missing-bin-mcp']).toBeUndefined();
+    expect(Object.keys(claudeJson.mcpServers)).toEqual(['user-local-mcp']);
     expect(existsSync(join(homeDir, '.claude', 'skills', 'cairn-global-skill', 'SKILL.md'))).toBe(
       true,
     );
   });
 
-  it('parses skill frontmatter, Codex TOML MCP configs, and stdio availability edge cases', async () => {
+  it('parses skill frontmatter, Codex TOML MCP configs, and stdio command availability edge cases', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s290-mut-'));
     const projectDir = mkdtempSync(join(tmpdir(), 'cairn-s290-mut-proj-'));
@@ -145,70 +115,21 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     expect(tomlMcp?.command).toBe('node');
     expect(tomlMcp?.args).toEqual(['-v']);
 
-    await mod.convergeSkillsAndMcp({
-      homeDir,
-      projectDir,
-      machineId: 'machine-1',
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-toml-stdio',
-          slug: 'toml-stdio',
-          label: 'toml-stdio',
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--version'],
-          env: { API_KEY: 'secret-123' },
-          scope: 'global',
-          enabled: true,
-        },
-        {
-          id: 'mcp-toml-stdio-minimal',
-          slug: 'toml-stdio-minimal',
-          label: 'toml-stdio-minimal',
-          transport: 'stdio',
-          command: process.execPath,
-          args: [],
-          env: {},
-          scope: 'global',
-          enabled: true,
-        },
-        {
-          id: 'mcp-toml-http',
-          slug: 'toml-http',
-          label: 'toml-http',
-          transport: 'http',
-          url: 'https://mcp.example.com/sse',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
-    });
-
-    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
-    expect(codexToml).toContain('args = [ "--version" ]');
-    expect(codexToml).toContain('[mcp_servers.toml-stdio.env]');
-    expect(codexToml).toContain('API_KEY = "secret-123"');
-    expect(codexToml).toContain('[mcp_servers.toml-stdio-minimal]');
-    expect(codexToml).not.toContain('args = []');
-    expect(codexToml).not.toContain('env = {  }');
-    expect(codexToml).toContain('url = "https://mcp.example.com/sse"');
-
-    expect(mod.checkStdioCommandAvailable('').available).toBe(false);
-    expect(mod.checkStdioCommandAvailable('   ').available).toBe(false);
-    expect(mod.checkStdioCommandAvailable(homeDir).available).toBe(false);
-    expect(mod.checkStdioCommandAvailable(join(homeDir, 'nonexistent-binary'))).toEqual({
+    expect(checkStdioCommandAvailable('').available).toBe(false);
+    expect(checkStdioCommandAvailable('   ').available).toBe(false);
+    expect(checkStdioCommandAvailable(homeDir).available).toBe(false);
+    expect(checkStdioCommandAvailable(join(homeDir, 'nonexistent-binary'))).toEqual({
       available: false,
       reason: 'command_not_found',
     });
-    expect(mod.checkStdioCommandAvailable(process.execPath).available).toBe(true);
-    expect(mod.checkStdioCommandAvailable('node')).toEqual({
+    expect(checkStdioCommandAvailable(process.execPath).available).toBe(true);
+    expect(checkStdioCommandAvailable('node')).toEqual({
       available: true,
       reason: null,
     });
   });
 
-  it('preserves JSONC config files, skips phantom directories for uninstalled harnesses, and discovers env/headers', async () => {
+  it('leaves host MCP config files untouched, skips phantom directories for uninstalled harnesses, and discovers env/headers', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-'));
     const projectDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-proj-'));
@@ -219,23 +140,20 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       '{\n  // user comment\n  "mcp": { "keep": { "type": "remote", "url": "https://keep.example" } },\n}\n';
     writeFileSync(join(opencodeDir, 'opencode.json'), jsoncOriginal, 'utf8');
 
-    writeFileSync(
-      join(homeDir, '.claude.json'),
-      JSON.stringify({
-        mcpServers: {
-          'secret-stdio': {
-            command: 'node',
-            args: ['-v'],
-            env: { MY_TOKEN: 'tok-stdio-1' },
-          },
-          'secret-http': {
-            url: 'https://mcp.example.com',
-            headers: { Authorization: 'Bearer tok-http-2' },
-          },
+    const claudeOriginal = JSON.stringify({
+      mcpServers: {
+        'secret-stdio': {
+          command: 'node',
+          args: ['-v'],
+          env: { MY_TOKEN: 'tok-stdio-1' },
         },
-      }),
-      'utf8',
-    );
+        'secret-http': {
+          url: 'https://mcp.example.com',
+          headers: { Authorization: 'Bearer tok-http-2' },
+        },
+      },
+    });
+    writeFileSync(join(homeDir, '.claude.json'), claudeOriginal, 'utf8');
 
     const discovered = await mod.discoverLocalSkillsAndMcp({ homeDir, projectDir });
     const stdioMcp = discovered.mcpServers.find((m: { name: string }) => m.name === 'secret-stdio');
@@ -256,28 +174,13 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-safe',
-          slug: 'safe-http',
-          label: 'Safe HTTP',
-          transport: 'http',
-          url: 'https://safe.example.com',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
     });
 
-    const opencodeAfter = readFileSync(join(opencodeDir, 'opencode.json'), 'utf8');
-    expect(opencodeAfter).toContain('// user comment');
-    expect(opencodeAfter).toContain('"keep"');
-    expect(opencodeAfter).toContain('"safe-http"');
+    expect(readFileSync(join(opencodeDir, 'opencode.json'), 'utf8')).toBe(jsoncOriginal);
     expect(existsSync(join(homeDir, '.bottega'))).toBe(false);
     expect(existsSync(join(homeDir, '.factory'))).toBe(false);
     expect(existsSync(join(homeDir, '.qoder'))).toBe(false);
-    const claudeAfter = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8'));
-    expect(claudeAfter.mcpServers['safe-http']).toBeDefined();
+    expect(readFileSync(join(homeDir, '.claude.json'), 'utf8')).toBe(claudeOriginal);
   });
 
   it('ignores malformed/non-string TOML inline tables, detects dotdir-only harnesses without phantom home files, and recursively removes stale skills', async () => {
@@ -324,17 +227,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-1',
-          slug: 'demo-http',
-          label: 'Demo HTTP',
-          transport: 'http',
-          url: 'https://demo.example.com',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
     });
     expect(existsSync(join(emptyHome, '.claude'))).toBe(false);
     expect(existsSync(join(emptyHome, '.claude.json'))).toBe(false);
@@ -354,7 +246,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [],
     });
     const syncedSkillDir = join(claudeParentHome, '.claude', 'skills', 'stale-demo');
     expect(existsSync(join(syncedSkillDir, 'SKILL.md'))).toBe(true);
@@ -364,7 +255,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       machineId: 'machine-1',
       harnesses: ['claude'],
       skills: [],
-      mcpServers: [],
     });
     expect(existsSync(syncedSkillDir)).toBe(false);
   });
@@ -375,6 +265,12 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     mkdirSync(join(homeDir, '.claude', 'skills', 'dup-sk'), { recursive: true });
     mkdirSync(join(homeDir, '.codex', 'skills', 'dup-sk'), { recursive: true });
     mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
+    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
+    writeFileSync(
+      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
+      JSON.stringify({ skillSlugs: [], mcpNames: ['managed-mcp'] }),
+      'utf8',
+    );
 
     await mod.convergeSkillsAndMcp({
       homeDir,
@@ -386,17 +282,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           slug: 'managed-sk',
           name: 'Managed Skill',
           content: '# Managed\n',
-          enabled: true,
-        },
-      ],
-      mcpServers: [
-        {
-          id: 'mcp-managed',
-          slug: 'managed-mcp',
-          label: 'Managed MCP',
-          transport: 'http',
-          url: 'https://managed.example.com',
-          scope: 'global',
           enabled: true,
         },
       ],
@@ -413,30 +298,31 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
       'utf8',
     );
 
-    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
-      mcpServers: Record<string, unknown>;
-    };
-    claudeJson.mcpServers['dup-mcp'] = { url: 'https://dup.example.com' };
-    writeFileSync(join(homeDir, '.claude.json'), JSON.stringify(claudeJson, null, 2), 'utf8');
-
-    const prevToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
     writeFileSync(
-      join(homeDir, '.codex', 'config.toml'),
-      prevToml +
-        '\n[mcp_servers."dup-mcp"]\nurl = "https://dup-codex.example.com"\n\n[mcp_servers."toml-http"]\nurl = "https://toml.example.com/mcp"\n',
+      join(homeDir, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          'managed-mcp': { url: 'https://managed.example.com' },
+          'dup-mcp': { url: 'https://dup.example.com' },
+        },
+      }),
       'utf8',
     );
-
-    const ocJson = JSON.parse(
-      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
-    ) as { mcp: Record<string, unknown> };
-    ocJson.mcp['dup-mcp'] = { url: 'https://dup-oc.example.com' };
-    ocJson.mcp['oc-stdio'] = { command: ['node', '-v'] };
-    ocJson.mcp['oc-http'] = { url: 'https://oc.example.com/mcp' };
-    ocJson.mcp['oc-empty'] = {};
+    writeFileSync(
+      join(homeDir, '.codex', 'config.toml'),
+      '[mcp_servers."managed-mcp"]\nurl = "https://managed.example.com"\n\n[mcp_servers."dup-mcp"]\nurl = "https://dup-codex.example.com"\n\n[mcp_servers."toml-http"]\nurl = "https://toml.example.com/mcp"\n',
+      'utf8',
+    );
     writeFileSync(
       join(homeDir, '.config', 'opencode', 'opencode.json'),
-      JSON.stringify(ocJson, null, 2),
+      JSON.stringify({
+        mcp: {
+          'dup-mcp': { url: 'https://dup-oc.example.com' },
+          'oc-stdio': { command: ['node', '-v'] },
+          'oc-http': { url: 'https://oc.example.com/mcp' },
+          'oc-empty': {},
+        },
+      }),
       'utf8',
     );
 
@@ -467,7 +353,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     });
   });
 
-  it('filters enabled and machineIds (including empty array) during convergence and reports HTTP MCP availability', async () => {
+  it('filters skills by enabled and machineIds (including empty array) during convergence', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s175-filter-'));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
@@ -502,45 +388,9 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           machineIds: ['machine-b'],
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-http-ok',
-          slug: 'http-ok',
-          label: 'HTTP OK',
-          transport: 'http',
-          url: 'https://ok.example.com',
-          scope: 'global',
-          enabled: true,
-          machineIds: [],
-        },
-        {
-          id: 'mcp-disabled',
-          slug: 'http-off',
-          label: 'HTTP Off',
-          transport: 'http',
-          url: 'https://off.example.com',
-          scope: 'global',
-          enabled: false,
-          machineIds: null,
-        },
-        {
-          id: 'mcp-other',
-          slug: 'http-other',
-          label: 'HTTP Other',
-          transport: 'http',
-          url: 'https://other.example.com',
-          scope: 'global',
-          enabled: true,
-          machineIds: ['machine-b'],
-        },
-      ],
     });
 
     expect(result.syncedSkillsCount).toBe(1);
-    expect(result.syncedMcpCount).toBe(1);
-    expect(result.availability).toEqual([
-      { connectorId: 'mcp-http-ok', available: true, reason: null },
-    ]);
     expect(existsSync(join(homeDir, '.claude', 'skills', 'sk-empty-machines', 'SKILL.md'))).toBe(
       true,
     );
@@ -603,17 +453,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-1',
-          slug: 'synced-http',
-          label: 'Synced HTTP',
-          transport: 'http',
-          url: 'https://synced.example.com/mcp',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
     });
 
     expect(lstatSync(danglingActive).isSymbolicLink()).toBe(true);
@@ -624,10 +463,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
 
     expect(readFileSync(fileConflict, 'utf8')).toBe('user regular file');
     expect(existsSync(join(codexSkillsRoot, 'file-conflict', 'SKILL.md'))).toBe(true);
-    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
-      mcpServers: Record<string, unknown>;
-    };
-    expect(claudeJson.mcpServers['synced-http']).toBeDefined();
+    expect(existsSync(join(homeDir, '.claude.json'))).toBe(false);
     expect(res1.warnings).toHaveLength(1);
     expect(res1.warnings[0]).toContain('file-conflict');
 
@@ -640,7 +476,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     const fixedPast = new Date('2024-01-01T00:00:00.000Z');
     const stableFiles = [
       join(homeDir, '.agents', 'skills', 'broken-active', 'SKILL.md'),
-      join(homeDir, '.claude.json'),
       join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
     ];
     for (const f of stableFiles) utimesSync(f, fixedPast, fixedPast);
@@ -672,17 +507,6 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
           enabled: true,
         },
       ],
-      mcpServers: [
-        {
-          id: 'mcp-1',
-          slug: 'synced-http',
-          label: 'Synced HTTP',
-          transport: 'http',
-          url: 'https://synced.example.com/mcp',
-          scope: 'global',
-          enabled: true,
-        },
-      ],
     });
 
     for (const f of stableFiles) {
@@ -702,105 +526,10 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
     });
     expect(discovered.skills.map((s) => s.slug)).toContain('good-discover');
   });
-
-  it('preserves surrounding TOML sections and converges stdio and HTTP MCP entries for opencode', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-toml-opencode-'));
-
-    mkdirSync(join(homeDir, '.codex'), { recursive: true });
-    writeFileSync(
-      join(homeDir, '.codex', 'config.toml'),
-      [
-        'model = "gpt-5"',
-        '',
-        '[mcp_servers.stale-one]',
-        'command = "old-bin"',
-        '',
-        '[profiles.default]',
-        'approval_policy = "never"',
-        '',
-      ].join('\n'),
-      'utf8',
-    );
-    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
-    writeFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), '{}', 'utf8');
-    mkdirSync(join(homeDir, '.cairn'), { recursive: true });
-    writeFileSync(
-      join(homeDir, '.cairn', 'cairn-sync-manifest.json'),
-      JSON.stringify({ skillSlugs: [], mcpNames: ['stale-one'] }),
-      'utf8',
-    );
-
-    const res = await mod.convergeSkillsAndMcp({
-      homeDir,
-      machineId: 'machine-1',
-      harnesses: ['codex', 'opencode'],
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-stdio',
-          slug: 'local-tool',
-          label: 'Local Tool',
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['-v'],
-          env: { FOO: 'bar' },
-          scope: 'global',
-          enabled: true,
-        },
-        {
-          id: 'mcp-http',
-          slug: 'remote-tool',
-          label: 'Remote Tool',
-          transport: 'http',
-          url: 'https://remote.example.com/mcp',
-          headers: { Authorization: 'Bearer tok' },
-          scope: 'global',
-          enabled: true,
-        },
-      ],
-    });
-
-    expect(res.warnings).toEqual([]);
-
-    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
-    expect(codexToml).toContain('model = "gpt-5"');
-    expect(codexToml).not.toContain('[mcp_servers.stale-one]');
-    expect(codexToml).toContain('[profiles.default]');
-    expect(codexToml).toContain('approval_policy = "never"');
-    expect(codexToml).toContain('[mcp_servers.local-tool]');
-
-    const opencodeJson = JSON.parse(
-      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
-    ) as {
-      mcp: {
-        servers?: Record<
-          string,
-          {
-            type: string;
-            command?: string[];
-            environment?: Record<string, string>;
-            url?: string;
-            headers?: Record<string, string>;
-          }
-        >;
-      };
-    };
-    expect(opencodeJson.mcp.servers?.['local-tool']).toEqual({
-      type: 'local',
-      command: [process.execPath, '-v'],
-      environment: { FOO: 'bar' },
-    });
-    expect(opencodeJson.mcp.servers?.['remote-tool']).toEqual({
-      type: 'remote',
-      url: 'https://remote.example.com/mcp',
-      headers: { Authorization: 'Bearer tok' },
-    });
-  });
 });
 
-describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP formats & oauth proxy', () => {
-  it('parses and updates opencode.jsonc losslessly with jsonc-parser while preserving comments and other keys', async () => {
+describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP discovery', () => {
+  it('discovers opencode.jsonc and legacy opencode.json MCP entries, skipping disabled and Cairn-written ones', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-jsonc-'));
     const opencodeDir = join(homeDir, '.config', 'opencode');
@@ -865,51 +594,9 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
       harnesses: ['opencode'],
     });
     expect(discovered.mcpServers.map((m) => m.name)).toEqual(['local-keep', 'user-unmanaged']);
-
-    await mod.convergeSkillsAndMcp({
-      homeDir,
-      machineId: 'machine-1',
-      harnesses: ['opencode'],
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-oc-new',
-          slug: 'remote-synced',
-          label: 'Remote Synced',
-          transport: 'http',
-          url: 'https://synced.example.com/mcp',
-          headers: { 'X-Custom': 'v2' },
-          scope: 'global',
-          enabled: true,
-        },
-      ],
-    });
-
-    const updatedJsonc = readFileSync(jsoncPath, 'utf8');
-    expect(updatedJsonc).toContain('// keep this header comment');
-    expect(updatedJsonc).toContain('// user local mcp');
-    expect(updatedJsonc).toContain('"$schema": "https://opencode.ai/config.json"');
-    expect(updatedJsonc).toContain('"local-keep"');
-    const parsedJsonc = (await import('jsonc-parser/lib/esm/main.js')).parse(updatedJsonc) as {
-      mcp: { servers?: Record<string, unknown>; 'remote-synced'?: unknown };
-    };
-    expect(parsedJsonc.mcp['remote-synced']).toBeUndefined();
-    expect(parsedJsonc.mcp.servers?.['remote-synced']).toEqual({
-      type: 'remote',
-      url: 'https://synced.example.com/mcp',
-      headers: { 'X-Custom': 'v2' },
-    });
-    const updatedLegacy = JSON.parse(readFileSync(legacyJsonPath, 'utf8')) as {
-      mcp: Record<string, unknown>;
-    };
-    expect(updatedLegacy.mcp['remote-synced']).toBeUndefined();
-    expect(updatedLegacy.mcp['user-unmanaged']).toEqual({
-      type: 'local',
-      command: ['echo', 'hi'],
-    });
   });
 
-  it('uses smol-toml for Codex: skips disabled entries, uses originalName, writes http_headers & env subtables, and cleans stale subtables', async () => {
+  it('discovers Codex TOML MCP entries with smol-toml, skipping disabled and Cairn-written ones and reading env subtables', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-toml-'));
     mkdirSync(join(homeDir, '.codex'), { recursive: true });
@@ -925,8 +612,8 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
         'enabled = false',
         '',
         '[mcp_servers.iphone_use]',
-        'command = "uvx"',
-        'args = ["iphone-mcp"]',
+        'command = "node"',
+        'args = ["iphone-mcp.js"]',
         '',
         '[mcp_servers.iphone_use.env]',
         'DEVICE_ID = "abc"',
@@ -956,50 +643,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     });
     expect(discovered.mcpServers.map((m) => m.name)).toEqual(['iphone_use']);
     expect(discovered.mcpServers[0]?.env).toEqual({ DEVICE_ID: 'abc' });
-
-    await mod.convergeSkillsAndMcp({
-      homeDir,
-      machineId: 'machine-1',
-      harnesses: ['codex'],
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-iphone',
-          slug: 'iphone-use',
-          originalName: 'iphone_use',
-          label: 'iphone_use',
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['-v'],
-          env: { DEVICE_ID: 'xyz' },
-          scope: 'global',
-          enabled: true,
-        } as never,
-        {
-          id: 'mcp-http',
-          slug: 'cloud-mcp',
-          label: 'cloud-mcp',
-          transport: 'http',
-          url: 'https://cloud.example.com/mcp',
-          headers: { Authorization: 'Bearer tok' },
-          scope: 'global',
-          enabled: true,
-        },
-      ],
-    });
-
-    const after = readFileSync(tomlPath, 'utf8');
-    expect(after).toContain('# top comment');
-    expect(after).toContain('[profiles.default]');
-    expect(after).not.toContain('stale_subtable');
-    expect(after).not.toContain('Bearer stale');
-    expect(after).toContain('[mcp_servers.iphone_use]');
-    expect(after).not.toContain('[mcp_servers.iphone-use]');
-    expect(after).toContain('[mcp_servers.iphone_use.env]');
-    expect(after).toContain('DEVICE_ID = "xyz"');
-    expect(after).toContain('[mcp_servers.cloud-mcp.http_headers]');
-    expect(after).toContain('Authorization = "Bearer tok"');
-    expect(after).toContain('enabled = true');
   });
 
   it('converges multi-file skills to canonical ~/.agents/skills, projects symlinks to harnesses + ~/.gemini/skills, handles EPERM fallback & safe stale cleanup', async () => {
@@ -1049,7 +692,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
           enabled: true,
         } as never,
       ],
-      mcpServers: [],
     });
 
     const canonicalDir = join(homeDir, '.agents', 'skills', 'multi-skill');
@@ -1102,142 +744,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(discovered.skills.find((s) => s.slug === 'gemini-only')?.harness).toBe('antigravity');
   });
 
-  it('writes type: "http" for Claude HTTP MCP and stdio mcp-proxy command for oauthProxied MCPs without writing tokens to disk', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-oauth-'));
-    mkdirSync(join(homeDir, '.claude'), { recursive: true });
-    mkdirSync(join(homeDir, '.codex'), { recursive: true });
-    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
-
-    const res = await mod.convergeSkillsAndMcp({
-      homeDir,
-      machineId: 'machine-1',
-      harnesses: ['claude', 'codex', 'opencode'],
-      cliEntryPath: '/opt/cairn/dist/cli.mjs',
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-http-plain',
-          slug: 'plain-http',
-          label: 'Plain HTTP',
-          transport: 'http',
-          url: 'https://plain.example.com/mcp',
-          headers: { 'X-Api-Key': 'key-1' },
-          scope: 'global',
-          enabled: true,
-        },
-        {
-          id: 'mcp-oauth',
-          slug: 'linear-oauth',
-          label: 'Linear OAuth',
-          transport: 'http',
-          url: 'https://mcp.linear.app/mcp',
-          headers: { Authorization: 'Bearer SHOULD_NOT_BE_ON_DISK' },
-          oauthProxied: true,
-          scope: 'global',
-          enabled: true,
-        } as never,
-      ],
-    } as never);
-
-    expect(res.availability).toEqual([
-      { connectorId: 'mcp-http-plain', available: true, reason: null },
-      { connectorId: 'mcp-oauth', available: true, reason: null },
-    ]);
-
-    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
-      mcpServers: Record<string, unknown>;
-    };
-    expect(claudeJson.mcpServers['plain-http']).toEqual({
-      type: 'http',
-      url: 'https://plain.example.com/mcp',
-      headers: { 'X-Api-Key': 'key-1' },
-    });
-    expect(claudeJson.mcpServers['linear-oauth']).toEqual({
-      command: process.execPath,
-      args: ['/opt/cairn/dist/cli.mjs', 'mcp-proxy', 'linear-oauth'],
-    });
-    expect(readFileSync(join(homeDir, '.claude.json'), 'utf8')).not.toContain(
-      'SHOULD_NOT_BE_ON_DISK',
-    );
-
-    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
-    expect(codexToml).not.toContain('SHOULD_NOT_BE_ON_DISK');
-    expect(codexToml).toContain('/opt/cairn/dist/cli.mjs');
-    expect(codexToml).toContain('mcp-proxy');
-
-    const opencodeJson = JSON.parse(
-      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
-    ) as { mcp: { servers?: Record<string, unknown> } };
-    expect(opencodeJson.mcp.servers?.['linear-oauth']).toEqual({
-      type: 'local',
-      command: [process.execPath, '/opt/cairn/dist/cli.mjs', 'mcp-proxy', 'linear-oauth'],
-    });
-    expect(opencodeJson.mcp.servers?.['plain-http']).toEqual({
-      type: 'remote',
-      url: 'https://plain.example.com/mcp',
-      headers: { 'X-Api-Key': 'key-1' },
-    });
-  });
-
-  it('converges static HTTP MCP with custom headers across Claude, Codex, OpenCode, and Pi', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-http-headers-'));
-    mkdirSync(join(homeDir, '.claude'), { recursive: true });
-    mkdirSync(join(homeDir, '.codex'), { recursive: true });
-    mkdirSync(join(homeDir, '.config', 'opencode'), { recursive: true });
-    mkdirSync(join(homeDir, '.pi', 'agent'), { recursive: true });
-
-    await mod.convergeSkillsAndMcp({
-      homeDir,
-      machineId: 'machine-1',
-      harnesses: ['claude', 'codex', 'opencode', 'pi'],
-      skills: [],
-      mcpServers: [
-        {
-          id: 'mcp-ctx7',
-          slug: 'custom-ctx7',
-          label: 'Custom Context7',
-          transport: 'http',
-          url: 'https://mcp.context7.com/mcp',
-          headers: { 'X-Probe-Key': 'ok' },
-          scope: 'global',
-          enabled: true,
-        },
-      ],
-    });
-
-    const claudeJson = JSON.parse(readFileSync(join(homeDir, '.claude.json'), 'utf8')) as {
-      mcpServers: Record<string, unknown>;
-    };
-    expect(claudeJson.mcpServers['custom-ctx7']).toEqual({
-      type: 'http',
-      url: 'https://mcp.context7.com/mcp',
-      headers: { 'X-Probe-Key': 'ok' },
-    });
-
-    const piJson = JSON.parse(readFileSync(join(homeDir, '.pi', 'agent', 'mcp.json'), 'utf8')) as {
-      mcpServers: Record<string, unknown>;
-    };
-    expect(piJson.mcpServers['custom-ctx7']).toEqual({
-      url: 'https://mcp.context7.com/mcp',
-      headers: { 'X-Probe-Key': 'ok' },
-    });
-
-    const codexToml = readFileSync(join(homeDir, '.codex', 'config.toml'), 'utf8');
-    expect(codexToml).toContain('[mcp_servers.custom-ctx7.http_headers]');
-    expect(codexToml).toContain('X-Probe-Key = "ok"');
-
-    const opencodeJson = JSON.parse(
-      readFileSync(join(homeDir, '.config', 'opencode', 'opencode.json'), 'utf8'),
-    ) as { mcp: { servers?: Record<string, unknown> } };
-    expect(opencodeJson.mcp.servers?.['custom-ctx7']).toEqual({
-      type: 'remote',
-      url: 'https://mcp.context7.com/mcp',
-      headers: { 'X-Probe-Key': 'ok' },
-    });
-  });
-
   it('falls back to copying full skill directory on symlink EPERM and updates computeLocalSkillsMcpFingerprint on disk edits', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-eperm-'));
@@ -1265,7 +771,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
           enabled: true,
         } as never,
       ],
-      mcpServers: [],
     });
 
     const projected = join(homeDir, '.claude', 'skills', 'win-skill');
@@ -1339,7 +844,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
             enabled: true,
           },
         ],
-        mcpServers: [],
       });
 
       const materializedScript = join(
@@ -1386,7 +890,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
       machineId: 'm-1',
       harnesses: allHarnesses,
       skills: [],
-      mcpServers: [],
       globalInstructions: {
         content: '# Team Canonical Rules\n',
         contentHash: 'hash-canonical-1',
@@ -1406,7 +909,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
       machineId: 'm-1',
       harnesses: allHarnesses,
       skills: [],
-      mcpServers: [],
       globalInstructions: {
         content: canonicalContentV1,
         contentHash: canonicalHashV1,
@@ -1448,7 +950,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
       machineId: 'm-1',
       harnesses: allHarnesses,
       skills: [],
-      mcpServers: [],
       globalInstructions: {
         content: '# Team Canonical Rules v2\n',
         contentHash: 'hash-canonical-2',
@@ -1499,19 +1000,19 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     writeFileSync(join(winBin, 'tool.exe'), 'mz', 'utf8');
 
     expect(
-      mod.checkStdioCommandAvailable('npx', {
+      checkStdioCommandAvailable('npx', {
         platform: 'win32',
         env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
       }),
     ).toEqual({ available: true, reason: null });
     expect(
-      mod.checkStdioCommandAvailable('tool', {
+      checkStdioCommandAvailable('tool', {
         platform: 'win32',
         env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
       }),
     ).toEqual({ available: true, reason: null });
     expect(
-      mod.checkStdioCommandAvailable('missingcmd', {
+      checkStdioCommandAvailable('missingcmd', {
         platform: 'win32',
         env: { PATH: winBin, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
       }),
@@ -1542,7 +1043,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
           enabled: true,
         },
       ],
-      mcpServers: [],
       globalInstructions: { content, contentHash, updatedAt: Date.now() },
     });
 
@@ -1568,7 +1068,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
           enabled: true,
         },
       ],
-      mcpServers: [],
       globalInstructions: { content, contentHash, updatedAt: Date.now() },
     });
 

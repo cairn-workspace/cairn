@@ -4,20 +4,20 @@ import { BackButton } from '../../components/back-button.js';
 import { SettingsCard } from '../../components/settings-list.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
-import { type LocalMcpRow, LocalMcpSection } from './local-mcp-section.js';
+import { connectorProblem, type RunnerNames } from '../mcp-connector-dialog.js';
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
 /** Direct Custom MCP panel: header and configured servers. */
 export function CustomMcpView({
   customConnectors,
-  local,
+  runnerNames,
   onBack,
   onAddServer,
   onManageConnector,
 }: {
   customConnectors: readonly McpConnectorRecord[];
-  local: readonly LocalMcpRow[];
+  runnerNames?: RunnerNames;
   onBack: () => void;
   onAddServer: () => void;
   onManageConnector: (connector: McpConnectorRecord) => void;
@@ -55,10 +55,7 @@ export function CustomMcpView({
                 connector.transport === 'stdio'
                   ? [connector.command ?? '', ...(connector.args ?? [])].join(' ').trim()
                   : hostOf(connector.url ?? '');
-              const unavailable =
-                connector.machineAvailability != null &&
-                Object.values(connector.machineAvailability).some((a) => !a.available);
-              const scopeLabel = connector.scope === 'project' ? t('项目') : t('全局');
+              const failures = connectorProblem(t, connector, runnerNames);
               const harnessLabel =
                 connector.sourceHarness === 'shared'
                   ? t('共享目录')
@@ -75,14 +72,7 @@ export function CustomMcpView({
                 connector.status === 'connected' && connector.toolCount !== null
                   ? t('{host} · {n} 个工具', { host: targetLabel, n: String(connector.toolCount) })
                   : targetLabel;
-              const meta = [
-                scopeLabel,
-                originLabel,
-                unavailable ? t('本机未安装/不可用') : null,
-                baseMeta,
-              ]
-                .filter(Boolean)
-                .join(' · ');
+              const meta = [originLabel, failures, baseMeta].filter(Boolean).join(' · ');
               return (
                 <div
                   key={connector.id}
@@ -122,8 +112,6 @@ export function CustomMcpView({
           {t('尚未添加自定义 MCP 服务器。')}
         </p>
       )}
-
-      <LocalMcpSection local={local} />
     </div>
   );
 }

@@ -67,6 +67,8 @@ import { MachineApiError, MachineClient } from './machine-client.js';
 import { RunnerCredential } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
+import { createStdioMcpChecker, type StdioMcpChecker } from './mcp-checks.js';
+import { withRunnerProgram } from './mcp-programs.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -180,6 +182,7 @@ export interface OarMachineRunnerOptions {
   readonly presenceIntervalMs?: number;
   readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
+  readonly mcpChecker?: StdioMcpChecker;
   readonly diskFloorMb?: number;
   readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
@@ -558,11 +561,8 @@ export async function connectOarMachineRunner(
   let dispatcherRef: DispatcherRef | undefined;
   let lastSyncedRevision: string | null = null;
   let lastLocalFingerprint: string | null = null;
-  let lastReportedAvailability: Array<{
-    connectorId: string;
-    available: boolean;
-    reason?: string | null;
-  }> = [];
+  const mcpChecker = options.mcpChecker ?? createStdioMcpChecker();
+  let desiredMcpCount = 0;
   let lastSyncHealthSummary: {
     syncedSkillsCount: number;
     syncedMcpCount: number;
@@ -936,10 +936,12 @@ export async function connectOarMachineRunner(
       const localFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
       const localChanged =
         lastLocalFingerprint !== null && localFingerprint !== lastLocalFingerprint;
+      const mcpReports = mcpChecker.unreported();
       if (
         authenticated.client.syncSkillsAndMcp &&
         (lastSyncedRevision === null ||
           localChanged ||
+          mcpReports.length > 0 ||
           (presence.syncRevision !== undefined && presence.syncRevision !== lastSyncedRevision))
       ) {
         try {
@@ -949,29 +951,30 @@ export async function connectOarMachineRunner(
               machineId: authenticated.machineId,
               discoveredSkills: discovered.skills,
               discoveredMcpServers: discovered.mcpServers,
-              availability: lastReportedAvailability,
+              ...(mcpReports.length > 0 ? { availability: mcpReports } : {}),
               globalInstructions: discovered.globalInstructions,
             },
             presenceRequestSignal(attemptController.signal),
           );
+          mcpChecker.markReported(mcpReports);
+          mcpChecker.update(
+            bundle.mcpServers.map((spec) => withRunnerProgram(spec, options.paths.home)),
+          );
+          desiredMcpCount = bundle.mcpServers.length;
           const converged = await convergeSkillsAndMcp({
             ...fingerprintOpts,
             cairnHomeDir: options.paths.home,
             machineId: authenticated.machineId,
             skills: bundle.skills,
-            mcpServers: bundle.mcpServers,
             globalInstructions: bundle.globalInstructions,
           });
           if (converged.warnings.length > 0) {
             options.logger.machine(`skills/mcp sync warnings: ${converged.warnings.join('; ')}`);
           }
           lastSyncedRevision = bundle.syncRevision;
-          const prevKey = JSON.stringify(lastReportedAvailability);
-          const nextKey = JSON.stringify(converged.availability);
-          lastReportedAvailability = converged.availability;
           const nextHealthKey = JSON.stringify([
             converged.syncedSkillsCount,
-            converged.syncedMcpCount,
+            desiredMcpCount,
             converged.globalInstructionsStatus,
             converged.warnings,
             converged.brokenSymlinks,
@@ -979,20 +982,18 @@ export async function connectOarMachineRunner(
           const nextSyncHealth = {
             syncedAt: Date.now(),
             syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: converged.syncedMcpCount,
+            syncedMcpCount: desiredMcpCount,
             globalInstructionsStatus: converged.globalInstructionsStatus,
             warnings: converged.warnings,
             brokenSymlinks: converged.brokenSymlinks,
           };
           lastSyncHealthSummary = {
             syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: converged.syncedMcpCount,
+            syncedMcpCount: desiredMcpCount,
             globalInstructionsStatus: converged.globalInstructionsStatus,
             warnings: converged.warnings,
           };
-          const needsImmediateFollowup =
-            (prevKey !== nextKey && converged.availability.length > 0) ||
-            bundle.globalInstructions?.forceApply === true;
+          const needsImmediateFollowup = bundle.globalInstructions?.forceApply === true;
           if (needsImmediateFollowup) {
             const postConverge =
               converged.globalInstructionsStatus === 'synced'
@@ -1001,9 +1002,6 @@ export async function connectOarMachineRunner(
             const followBundle = await authenticated.client.syncSkillsAndMcp(
               {
                 machineId: authenticated.machineId,
-                ...(converged.availability.length > 0
-                  ? { availability: converged.availability }
-                  : {}),
                 ...(postConverge ? { globalInstructions: postConverge } : {}),
                 syncHealth: nextSyncHealth,
               },

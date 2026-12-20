@@ -148,7 +148,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/teams/{id}/members'],
       ['GET', '/api/teams/{id}/machines'],
       ['GET', '/api/teams/{id}/providers'],
-      ['GET', '/api/teams/{id}/mcp-servers'],
       ['GET', '/api/teams/{id}/models'],
       ['GET', '/api/teams/{id}/notifications'],
       ['GET', '/api/teams/{id}/progress'],
@@ -379,7 +378,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       password,
       requireToken,
       auth,
-      mcpConfig,
       skillsDir,
       customModelReasoning,
       piCacheRetention,
@@ -410,7 +408,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(password).toBe('CAIRN_PASSWORD');
     expect(requireToken).toBe('CAIRN_REQUIRE_TOKEN');
     expect(auth).toBe('CAIRN_AUTH');
-    expect(mcpConfig).toBe('CAIRN_MCP_CONFIG');
     expect(skillsDir).toBe('CAIRN_SKILLS_DIR');
     expect(customModelReasoning).toBe('CAIRN_CUSTOM_MODEL_REASONING');
     expect(piCacheRetention).toBe('CAIRN_PI_CACHE_RETENTION');

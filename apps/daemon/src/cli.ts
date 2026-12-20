@@ -74,6 +74,7 @@ import {
   type MachineToolService,
   type MachineToolServiceOptions,
 } from './machine-tools/service.js';
+import { withRunnerProgram } from './mcp-programs.js';
 import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
@@ -222,7 +223,9 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
               runEpoch,
               requestId: randomUUID(),
             });
-            return cred.stdioMcpServers ?? [];
+            return (cred.stdioMcpServers ?? []).map((spec) =>
+              withRunnerProgram(spec, options.home),
+            );
           } catch {
             return [];
           }

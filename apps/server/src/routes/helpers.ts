@@ -185,7 +185,6 @@ export function svcOf(ctx: AppContext) {
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
     skillsDir: ctx.skillsDir,
-    mcpConfigPath: ctx.mcpConfigPath,
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
     oarWorkers: () => oarWorkerDispatchOf(ctx),

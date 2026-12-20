@@ -19,17 +19,17 @@ import {
   useApiMutations,
   useComposioApps,
   useGithubConnector,
+  useLocalMcp,
   useMachines,
   useMcpConnectors,
-  useMcpServers,
 } from '../api/hooks.js';
-import { mapMachines, mapMcpServers } from '../api/mappers.js';
+import { mapMachines } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { NoticeBanner } from '../components/notice-banner.js';
-import { mergeQueries, QueryBoundary } from '../components/query-state.js';
+import { QueryBoundary } from '../components/query-state.js';
 import { SyncHealthBanner } from '../components/sync-health-banner.js';
 import { Button } from '../components/ui/button.js';
-import { toast, toastError } from '../components/ui/toaster.js';
+import { toast, toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { openExternalUrl } from '../lib/open-external.js';
@@ -47,6 +47,7 @@ import {
   type McpOAuthRequest,
   type McpSignIn,
   McpSignInDialog,
+  runnerNamesOf,
 } from './mcp-connector-dialog.js';
 import { GithubDeviceDialog } from './mcp-github-device-dialog.js';
 
@@ -151,8 +152,8 @@ export function McpServersPage() {
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
-  const mcpQ = useMcpServers(teamId, live);
   const connectorsQ = useMcpConnectors(teamId, live);
+  const localMcpQ = useLocalMcp(teamId, live);
   const composioQ = useComposioApps(teamId, live);
   const machinesQ = useMachines(teamId, live);
   const machines = live ? mapMachines(machinesQ.data ?? []) : (fixture.resources?.machines ?? []);
@@ -162,14 +163,11 @@ export function McpServersPage() {
     retry: retryComposioSnapshot,
   } = useComposioSnapshot();
   const directoryItems = useMemo(() => mergeDirectoryApps(toolkits), [toolkits]);
-
-  const local = live
-    ? mapMcpServers(
-        (mcpQ.data ?? []).filter((row) => row.source === 'local'),
-        Date.now(),
-      )
-    : (fixture.resources?.mcpServers ?? []);
+  const runnerNames = useMemo(() => runnerNamesOf(machines), [machines]);
   const connectors = live ? (connectorsQ.data ?? []) : (fixture.resources?.mcpConnectors ?? []);
+  const localMcp = live ? (localMcpQ.data ?? []) : (fixture.resources?.localMcp ?? []);
+  const importLocal = mutations.importLocalMcp;
+  const importingKey = importLocal.isPending ? (importLocal.variables ?? null) : null;
   const composioConfigured = live ? (composioQ.data?.configured ?? false) : false;
   const customConnectors = useMemo(
     () => connectors.filter((c) => c.catalogId === null),
@@ -388,7 +386,7 @@ export function McpServersPage() {
   return (
     <PageShell route={MCP_HREF} title={t('应用')} selected={MCP_HREF} fixture={fixture}>
       <QueryBoundary
-        query={live ? mergeQueries(connectorsQ, mcpQ) : undefined}
+        query={live ? connectorsQ : undefined}
         isEmpty={false}
         errorWins
         loadingLabel={t('正在加载应用')}
@@ -429,8 +427,15 @@ export function McpServersPage() {
           <ConnectAppsView
             items={directoryItems}
             connectors={connectors}
-            local={local}
+            local={localMcp}
+            runnerNames={runnerNames}
             authorizing={authorizing}
+            importingKey={importingKey}
+            onImportLocal={(entry) =>
+              importLocal.mutate(entry.key, {
+                onSuccess: () => toastSuccess(t('已导入 {name}', { name: entry.name })),
+              })
+            }
             onConnectCatalog={connectCatalog}
             onConnectComposio={connectComposio}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
@@ -443,7 +448,7 @@ export function McpServersPage() {
         {layer === 'custom-mcp' && (
           <CustomMcpView
             customConnectors={customConnectors}
-            local={local}
+            runnerNames={runnerNames}
             onBack={() => setLayer('apps')}
             onAddServer={() => setDialog({ kind: 'custom' })}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}

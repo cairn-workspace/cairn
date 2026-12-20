@@ -31,7 +31,6 @@ import {
   computer,
   computerCall,
   machine,
-  mcpConnector,
   oarSessionFollowup,
   routingRule,
   session,
@@ -989,20 +988,6 @@ function reassignMachineReferencesInTx(
     .where(eq(oarSessionFollowup.machineId, dup.id))
     .run();
   const updatedAt = nowMs();
-  for (const connector of db
-    .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
-    .from(mcpConnector)
-    .where(and(eq(mcpConnector.teamId, dup.teamId), isNotNull(mcpConnector.machineIds)))
-    .all()) {
-    if (!connector.machineIds?.includes(dup.id)) continue;
-    const nextIds = Array.from(
-      new Set(connector.machineIds.map((id) => (id === dup.id ? target.id : id))),
-    );
-    db.update(mcpConnector)
-      .set({ machineIds: nextIds, updatedAt })
-      .where(eq(mcpConnector.id, connector.id))
-      .run();
-  }
   for (const state of db
     .select({ skillId: skillState.skillId, machineIds: skillState.machineIds })
     .from(skillState)

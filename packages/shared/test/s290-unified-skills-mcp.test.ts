@@ -2,28 +2,35 @@ import { describe, expect, it } from 'vitest';
 import * as shared from '../src/index.js';
 
 describe('s290 unified skills & mcp shared contracts', () => {
-  it('supports 2-tier global/project scope, stdio, enabled, origin, machineIds, and drops os in mcpConnectorRecordSchema', () => {
+  it('keeps every MCP global to all runners: no scope, project, enabled or runner fields', () => {
     const shape = shared.mcpConnectorRecordSchema.shape as Record<string, unknown>;
     expect(shape.os).toBeUndefined();
-    expect(shape.scope).toBeDefined();
-    expect(shape.enabled).toBeDefined();
-    expect(shape.machineIds).toBeDefined();
+    expect(shape.scope).toBeUndefined();
+    expect(shape.projectId).toBeUndefined();
+    expect(shape.enabled).toBeUndefined();
+    expect(shape.machineIds).toBeUndefined();
     expect(shape.origin).toBeDefined();
     expect(shape.machineAvailability).toBeDefined();
 
-    const parsed = shared.createMcpConnectorBodySchema.parse({
+    const stdio = {
       kind: 'stdio',
       slug: 'local-fs',
       label: 'Local FS',
       command: 'npx',
       args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp'],
       env: { API_TOKEN: 'secret-value' },
-      scope: 'global',
-      enabled: true,
-    });
-    expect(parsed.kind).toBe('stdio');
-    expect(parsed.scope).toBe('global');
-    expect(parsed.enabled).toBe(true);
+    };
+    expect(shared.createMcpConnectorBodySchema.parse(stdio).kind).toBe('stdio');
+    for (const extra of [
+      { scope: 'project', projectId: 'p-1' },
+      { machineIds: ['m-1'] },
+      { enabled: false },
+    ]) {
+      expect(shared.createMcpConnectorBodySchema.safeParse({ ...stdio, ...extra }).success).toBe(
+        false,
+      );
+      expect(shared.patchMcpConnectorBodySchema.safeParse(extra).success).toBe(false);
+    }
   });
 
   it('exports machineSyncPayloadSchema with bidirectional discovery and availability', () => {
@@ -56,14 +63,20 @@ describe('s290 unified skills & mcp shared contracts', () => {
           available: false,
           reason: 'command_not_found',
         },
+        {
+          connectorId: 'conn-2',
+          available: true,
+          tools: [{ name: 'navigate', inputSchema: { type: 'object' } }],
+        },
       ],
     });
     expect(parsed.discoveredSkills?.length).toBe(1);
     expect(parsed.discoveredMcpServers?.length).toBe(1);
     expect(parsed.availability?.[0]?.reason).toBe('command_not_found');
+    expect(parsed.availability?.[1]?.tools?.[0]?.name).toBe('navigate');
   });
 
-  it('supports multi-file skill files/updatedAt and MCP originalName/oauthProxied while keeping backwards compatibility', () => {
+  it('supports multi-file skill files/updatedAt and sends runners only the stdio MCP servers they check', () => {
     const discoveredWithFiles = shared.machineDiscoveredSkillSchema.parse({
       slug: 'multi-skill',
       name: 'Multi Skill',
@@ -106,32 +119,16 @@ describe('s290 unified skills & mcp shared contracts', () => {
         {
           id: 'mcp-1',
           slug: 'iphone-use',
-          label: 'iphone_use',
-          transport: 'stdio',
           command: 'npx',
           args: ['iphone-mcp'],
-          scope: 'global',
-          enabled: true,
-          originalName: 'iphone_use',
-          oauthProxied: false,
-        },
-        {
-          id: 'mcp-2',
-          slug: 'linear',
-          label: 'Linear',
-          transport: 'http',
-          url: 'https://mcp.linear.app/mcp',
-          scope: 'global',
-          enabled: true,
-          originalName: 'Linear',
-          oauthProxied: true,
         },
       ],
     });
     expect(desiredResponse.skills[0]?.files).toHaveLength(1);
     expect(desiredResponse.skills[0]?.updatedAt).toBe(1_700_000_001_000);
-    expect(desiredResponse.mcpServers[0]?.originalName).toBe('iphone_use');
-    expect(desiredResponse.mcpServers[1]?.oauthProxied).toBe(true);
+    expect(desiredResponse.mcpServers).toEqual([
+      { id: 'mcp-1', slug: 'iphone-use', command: 'npx', args: ['iphone-mcp'], env: {} },
+    ]);
   });
 
   it('supports executable skill bit, global instructions 3-way conflict protection, and machine syncHealth contracts', () => {

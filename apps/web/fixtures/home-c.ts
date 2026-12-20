@@ -203,7 +203,6 @@ export const homeC: FixtureSet = {
   ...boardDefault,
   resources: {
     skills: [],
-    mcpServers: [],
     providerSources: [],
     machines: [
       {
@@ -447,7 +446,6 @@ export const homeCMachines: FixtureSet = {
   ...homeC,
   resources: {
     skills: [],
-    mcpServers: [],
     providerSources: [],
     machines: [
       ...(homeC.resources?.machines ?? []),
@@ -477,7 +475,6 @@ export const homeCComputers: FixtureSet = {
   ...homeC,
   resources: {
     skills: [],
-    mcpServers: [],
     providerSources: [],
     machines: [
       ...(homeC.resources?.machines ?? []).filter((machine) => machine.kind === 'local'),
@@ -576,7 +573,6 @@ export const sessionsRef: FixtureSet = {
   ...homeC,
   resources: {
     skills: [],
-    mcpServers: [],
     providerSources: [],
     machines: [
       {

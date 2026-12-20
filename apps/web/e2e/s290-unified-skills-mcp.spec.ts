@@ -25,10 +25,6 @@ const CUSTOM_CONNECTORS: McpConnectorRecord[] = [
     url: null,
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-filesystem', '/workspace'],
-    scope: 'global',
-    projectId: null,
-    enabled: true,
-    machineIds: null,
     origin: 'local',
     sourceHarness: 'claude',
     sourceMachineId: 'm-macbook',
@@ -55,10 +51,6 @@ const CUSTOM_CONNECTORS: McpConnectorRecord[] = [
     url: null,
     command: 'pg-mcp-server',
     args: ['--readonly'],
-    scope: 'global',
-    projectId: null,
-    enabled: true,
-    machineIds: null,
     origin: 'local',
     sourceHarness: 'codex',
     sourceMachineId: 'm-mini',
@@ -68,7 +60,7 @@ const CUSTOM_CONNECTORS: McpConnectorRecord[] = [
     headerNames: [],
     authKind: 'none',
     account: null,
-    status: 'unchecked',
+    status: 'error',
     statusReason: null,
     toolCount: null,
     checkedAt: null,
@@ -85,10 +77,6 @@ const CUSTOM_CONNECTORS: McpConnectorRecord[] = [
     url: 'https://mcp.wiki.example.com/sse',
     command: null,
     args: null,
-    scope: 'project',
-    projectId: 'p1',
-    enabled: true,
-    machineIds: null,
     origin: 'cairn',
     sourceHarness: null,
     sourceMachineId: null,
@@ -179,8 +167,6 @@ async function setupRoutes(page: Page, createdPayloads: unknown[] = []) {
         transport: payload.kind === 'stdio' ? 'stdio' : 'http',
         command: payload.command ?? null,
         args: payload.args ?? null,
-        scope: payload.scope ?? 'global',
-        machineIds: payload.machineIds ?? null,
         status: 'connected',
       });
     }
@@ -211,7 +197,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${SCHEME}-${WIDTH}-${name}.png` });
 }
 
-test('custom MCP list shows stdio, 2-tier scope, local discovery, unavailable preflight, and advanced machine filter', async ({
+test('custom MCP list shows stdio, local discovery and the runner a server failed on; add dialog is global-only', async ({
   page,
 }) => {
   const createdPayloads: unknown[] = [];
@@ -221,7 +207,8 @@ test('custom MCP list shows stdio, 2-tier scope, local discovery, unavailable pr
   await expect(page.getByTestId('connect-apps-custom-mcp-view')).toBeVisible();
   await expect(page.getByText('Filesystem', { exact: true })).toBeVisible();
   await expect(page.getByText('本机发现 · claude')).toBeVisible();
-  await expect(page.getByText('本机未安装/不可用')).toBeVisible();
+  await expect(page.getByText(/：找不到命令/)).toBeVisible();
+  await expect(page.getByText('全局', { exact: true })).toHaveCount(0);
   await expect(page.getByText('暂停同步')).toHaveCount(0);
   await shot(page, 'mcp-list');
 
@@ -229,25 +216,22 @@ test('custom MCP list shows stdio, 2-tier scope, local discovery, unavailable pr
   const dialog = page.getByRole('dialog', { name: '添加 MCP 服务器' });
   await expect(dialog).toBeVisible();
   await dialog.getByTestId('mcp-transport-stdio').click();
-  await dialog.getByTestId('mcp-scope-project').click();
+  await expect(dialog.getByTestId('mcp-scope-project')).toHaveCount(0);
   await dialog.getByTestId('mcp-command-input').fill('npx');
   await dialog.getByTestId('mcp-args-input').fill('-y @modelcontextprotocol/server-filesystem /workspace');
   await dialog.getByTestId('mcp-advanced-toggle').click();
-  await expect(dialog.getByTestId('mcp-machine-filter')).toBeVisible();
-  await expect(dialog.getByText('仅在指定执行机生效')).toBeVisible();
-  await dialog.getByTestId('mcp-machine-filter-m-macbook').check();
+  await expect(dialog.getByTestId('mcp-machine-filter')).toHaveCount(0);
+  await expect(dialog.getByText('仅在指定执行机生效')).toHaveCount(0);
   await expect(dialog.getByText('操作系统')).toHaveCount(0);
   await shot(page, 'mcp-dialog-stdio');
 
   await dialog.getByRole('button', { name: '添加', exact: true }).click();
   await expect.poll(() => createdPayloads.length).toBe(1);
-  expect(createdPayloads[0]).toMatchObject({
-    kind: 'stdio',
-    command: 'npx',
-    scope: 'project',
-    projectId: 'p1',
-    machineIds: ['m-macbook'],
-  });
+  expect(createdPayloads[0]).toMatchObject({ kind: 'stdio', command: 'npx' });
+  expect(createdPayloads[0]).not.toHaveProperty('scope');
+  expect(createdPayloads[0]).not.toHaveProperty('projectId');
+  expect(createdPayloads[0]).not.toHaveProperty('machineIds');
+  expect(createdPayloads[0]).not.toHaveProperty('enabled');
 });
 
 test('skills page shows local discovered badge and disabled state', async ({ page }) => {

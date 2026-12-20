@@ -7,7 +7,6 @@ import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
   machine as machineTable,
-  mcpConnector,
   oarSessionFollowup,
   session,
   skillState,
@@ -498,24 +497,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         })
         .run();
       s.db
-        .insert(mcpConnector)
-        .values({
-          id: 'mcp-on-m1',
-          teamId: s.team.id,
-          slug: 'on-m1',
-          label: 'On M1',
-          transport: 'http',
-          authKind: 'none',
-          enabled: true,
-          scope: 'global',
-          headerNames: [],
-          status: 'unchecked',
-          machineIds: [m1.machineId],
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      s.db
         .insert(skillState)
         .values({
           skillId: 'skill-on-m1',
@@ -537,9 +518,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         s.db.select().from(oarSessionFollowup).where(eq(oarSessionFollowup.id, 'fu-on-m1')).get()
           ?.machineId,
       ).toBe(m2.machineId);
-      expect(
-        s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-on-m1')).get()?.machineIds,
-      ).toEqual([m2.machineId]);
       expect(
         s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-on-m1')).get()
           ?.machineIds,

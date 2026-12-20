@@ -1,12 +1,20 @@
-import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
+import {
+  type DirectoryCategory,
+  type HarnessRuntime,
+  type LocalMcpEntry,
+  type McpCatalogEntry,
+  type McpConnectorRecord,
+  OAR_HARNESS_CATALOG,
+} from '@cairn/shared';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/badge.js';
 import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
 import { RingSpinner } from '../../components/ui/ring-spinner.js';
 import { SearchField, SearchInput } from '../../components/ui/search-field.js';
 import { useI18n } from '../../i18n/provider.js';
+import { connectorProblem, type RunnerNames } from '../mcp-connector-dialog.js';
 import { AppTile } from './app-tile.js';
 import {
   CATEGORY_LABELS,
@@ -16,7 +24,6 @@ import {
   INLINE_CATEGORIES,
   MORE_CATEGORIES,
 } from './directory-merge.js';
-import { type LocalMcpRow, LocalMcpSection } from './local-mcp-section.js';
 
 const PAGE_SIZE = 40;
 const SCROLL_BATCH_SIZE = 60;
@@ -30,10 +37,9 @@ const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 function connectorStatusBadge(
   t: (text: string) => string,
   status: McpConnectorRecord['status'],
-): { label: string; variant: 'secondary' | 'destructive' | 'outline' } | null {
+): { label: string; variant: 'destructive' | 'outline' } | null {
   if (status === 'needs_auth') return { label: t('需要重新授权'), variant: 'outline' };
   if (status === 'error') return { label: t('无法连接'), variant: 'destructive' };
-  if (status === 'unchecked') return { label: t('未检查'), variant: 'secondary' };
   return null;
 }
 
@@ -51,12 +57,63 @@ function findConnectedRecord(
   return connectors.find((c) => c.catalogId === item.id);
 }
 
+function harnessLabel(harness: string): string {
+  return OAR_HARNESS_CATALOG[harness as HarnessRuntime]?.label ?? harness;
+}
+
+function ConnectorRow({
+  card,
+  tile,
+  title,
+  badge = null,
+  detail,
+  detailTitle,
+  action,
+}: {
+  card: string;
+  tile: ReactNode;
+  title: string;
+  badge?: { label: string; variant: 'destructive' | 'outline' } | null;
+  detail: string;
+  detailTitle?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div
+      data-connector-card={card}
+      className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
+    >
+      {tile}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-ui font-medium text-foreground">{title}</span>
+          {badge !== null && (
+            <Badge variant={badge.variant} className="shrink-0">
+              {badge.label}
+            </Badge>
+          )}
+        </div>
+        <p
+          className="m-0 truncate text-ui text-content-secondary"
+          {...(detailTitle !== undefined ? { title: detailTitle } : {})}
+        >
+          {detail}
+        </p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
 /** Layer 1: Connect Apps directory view with search, categories, connected list, and 2-col grid. */
 export function ConnectAppsView({
   items,
   connectors,
-  local,
+  local = [],
+  runnerNames,
   authorizing,
+  importingKey = null,
+  onImportLocal,
   onConnectCatalog,
   onConnectComposio,
   onManageConnector,
@@ -66,8 +123,11 @@ export function ConnectAppsView({
 }: {
   items: readonly DirectoryAppItem[];
   connectors: readonly McpConnectorRecord[];
-  local: readonly LocalMcpRow[];
+  local?: readonly LocalMcpEntry[];
+  runnerNames?: RunnerNames;
   authorizing: string | null;
+  importingKey?: string | null;
+  onImportLocal?: (entry: LocalMcpEntry) => void;
   onConnectCatalog: (entry: McpCatalogEntry) => void;
   onConnectComposio: (item: DirectoryAppItem) => void;
   onManageConnector: (connector: McpConnectorRecord) => void;
@@ -232,49 +292,100 @@ export function ConnectAppsView({
                   i.id === record.catalogId ||
                   (record.catalogId === 'composio' && i.composioSlug === record.slug),
               );
-              const badge = connectorStatusBadge(t, record.status);
+              const failures =
+                record.transport === 'stdio' ? connectorProblem(t, record, runnerNames) : null;
               return (
-                <div
+                <ConnectorRow
                   key={record.id}
-                  data-connector-card={record.label}
-                  className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
-                >
-                  <AppTile
-                    name={record.label}
-                    catalogId={record.catalogId}
-                    logoUrl={matched?.logoUrl ?? null}
-                    isNative={matched?.source === 'native'}
-                    eager
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-ui font-medium text-foreground">
-                        {record.label}
-                      </span>
-                      {badge !== null && (
-                        <Badge variant={badge.variant} className="shrink-0">
-                          {badge.label}
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="m-0 truncate text-ui text-content-secondary">
-                      {matched !== undefined
-                        ? matched.source === 'native'
-                          ? t(matched.description)
-                          : matched.description
-                        : hostOf(record.url ?? '')}
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="px-3"
-                    onClick={() => onManageConnector(record)}
-                    aria-label={t('管理 {name}', { name: record.label })}
-                  >
-                    {t('管理')}
-                  </Button>
-                </div>
+                  card={record.label}
+                  tile={
+                    <AppTile
+                      name={record.label}
+                      catalogId={record.catalogId}
+                      logoUrl={matched?.logoUrl ?? record.iconUrl ?? null}
+                      isNative={matched?.source === 'native'}
+                      eager
+                    />
+                  }
+                  title={record.label}
+                  badge={connectorStatusBadge(t, record.status)}
+                  detail={
+                    matched !== undefined
+                      ? matched.source === 'native'
+                        ? t(matched.description)
+                        : matched.description
+                      : (failures ?? hostOf(record.url ?? ''))
+                  }
+                  {...(failures !== null ? { detailTitle: failures } : {})}
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="px-3"
+                      onClick={() => onManageConnector(record)}
+                      aria-label={t('管理 {name}', { name: record.label })}
+                    >
+                      {t('管理')}
+                    </Button>
+                  }
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {local.length > 0 && (
+        <section aria-label={t('本机配置')} data-testid="mcp-local" className="flex flex-col gap-2">
+          <h3 className="m-0 text-ui font-medium text-content-secondary">{t('本机配置')}</h3>
+          <div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+            {local.map((entry) => {
+              const where = entry.sources
+                .map(
+                  (source) =>
+                    `${runnerNames?.get(source.machineId) ?? source.machineId} · ${harnessLabel(source.harness)}`,
+                )
+                .join(t('、'));
+              const hostOnly = t(
+                '只在这台执行机上能用：Cairn 只用 npx、uvx、bunx、node、python、docker、pnpm 或自带的 cua-driver 启动 MCP。',
+              );
+              const busy = importingKey === entry.key;
+              return (
+                <ConnectorRow
+                  key={entry.key}
+                  card={entry.name}
+                  tile={<AppTile name={entry.name} catalogId={null} logoUrl={null} eager />}
+                  title={entry.name}
+                  detail={entry.importable ? where : hostOnly}
+                  detailTitle={
+                    entry.importable
+                      ? where
+                      : t('{use}：{problem}', { use: where, problem: hostOnly })
+                  }
+                  action={
+                    entry.importable ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="px-3"
+                        disabled={importingKey !== null}
+                        aria-busy={busy ? 'true' : undefined}
+                        onClick={() => onImportLocal?.(entry)}
+                        aria-label={t('导入 {name}', { name: entry.name })}
+                      >
+                        {busy ? (
+                          <span className="relative inline-flex items-center justify-center">
+                            <span className="invisible">{t('导入')}</span>
+                            <RingSpinner className="absolute size-3.5" aria-hidden />
+                            <span className="sr-only">{t('导入中…')}</span>
+                          </span>
+                        ) : (
+                          t('导入')
+                        )}
+                      </Button>
+                    ) : null
+                  }
+                />
               );
             })}
           </div>
@@ -378,8 +489,6 @@ export function ConnectAppsView({
           />
         )}
       </section>
-
-      <LocalMcpSection local={local} />
     </div>
   );
 }

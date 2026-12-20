@@ -5,14 +5,13 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/client.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { descendants, type ElementNode, installDom, TestEvent, createHostRoot } from './mini-dom.js';
+import { errorWasSurfaced } from '../src/lib/mutation-error-report.js';
+import { createHostRoot, descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
 
 const mockCreateMutate = vi.fn();
-const mockProjects: Array<{ id: string; name: string; archivedAt: number | null }> = [];
 
 vi.mock('../src/api/hooks.js', () => ({
   useMachines: () => ({ data: [] }),
-  useProjects: () => ({ data: mockProjects }),
   useApiMutations: () => ({
     createMcpConnector: { isPending: false, mutate: mockCreateMutate },
     parseMcpPaste: { isPending: false, mutateAsync: vi.fn() },
@@ -66,33 +65,6 @@ vi.mock('../src/components/ui/input.js', () => ({
     h('input', { ...props, onInput: onChange as ComponentProps<'input'>['onInput'] }),
 }));
 
-vi.mock('../src/components/ui/select.js', () => ({
-  Select: ({
-    value,
-    onValueChange,
-    children,
-  }: {
-    value: string;
-    onValueChange?: (next: string) => void;
-    children: ReactNode;
-  }) =>
-    h(
-      'div',
-      {
-        'data-mock-select-value': value,
-        onClick: () => onValueChange?.(value),
-      },
-      children,
-    ),
-  SelectTrigger: ({ id, children, ...rest }: { id?: string; children: ReactNode }) =>
-    h('button', { type: 'button', id, ...rest }, children),
-  SelectValue: () => h('span', null),
-  SelectContent: ({ children }: { children: ReactNode }) => h('div', null, children),
-  SelectGroup: ({ children }: { children: ReactNode }) => h('div', null, children),
-  SelectItem: ({ value, children }: { value: string; children: ReactNode }) =>
-    h('div', { 'data-select-item': value }, children),
-}));
-
 import { McpConnectorDialog } from '../src/resources/mcp-connector-dialog.js';
 
 let root: Root | null = null;
@@ -105,7 +77,6 @@ afterEach(() => {
     root = null;
   }
   mockCreateMutate.mockReset();
-  mockProjects.length = 0;
 });
 
 function mountCustomDialog(): ElementNode {
@@ -159,49 +130,24 @@ function setInputValue(input: ElementNode | undefined, value: string): void {
   });
 }
 
-describe('McpConnectorDialog scope=project picker and error reporting (#5488)', () => {
-  it('disables Add and shows empty notice when scope=project and no active projects exist', () => {
-    mockProjects.push({ id: 'proj-arch', name: 'Archived Proj', archivedAt: 1700000000000 });
+describe('McpConnectorDialog global-only add and error reporting', () => {
+  it('offers no scope, project or runner choice and submits a global body', () => {
     const container = mountCustomDialog();
 
-    clickEl(findByTestId(container, 'mcp-scope-project'));
-
-    const urlInput = findByTestId(container, 'mcp-url-input');
-    setInputValue(urlInput, 'https://mcp.example.com');
-
-    expect(findByTestId(container, 'mcp-project-empty')).toBeDefined();
+    expect(findByTestId(container, 'mcp-scope-project')).toBeUndefined();
     expect(findByTestId(container, 'mcp-project-select')).toBeUndefined();
-    const addBtn = findButtonByText(container, '添加');
-    expect(addBtn?.hasAttribute('disabled')).toBe(true);
-  });
+    clickEl(findByTestId(container, 'mcp-advanced-toggle'));
+    expect(findByTestId(container, 'mcp-machine-filter')).toBeUndefined();
 
-  it('lists only active projects and submits projectId when scope=project', () => {
-    mockProjects.push(
-      { id: 'proj-arch', name: 'Archived Proj', archivedAt: 1700000000000 },
-      { id: 'proj-live', name: 'Live Proj', archivedAt: null },
-    );
-    const container = mountCustomDialog();
-
-    clickEl(findByTestId(container, 'mcp-scope-project'));
-
-    expect(findByTestId(container, 'mcp-project-select')).toBeDefined();
-    const items = descendants(container)
-      .filter((node) => node.getAttribute?.('data-select-item') != null)
-      .map((node) => node.getAttribute('data-select-item'));
-    expect(items).toEqual(['proj-live']);
-
-    const urlInput = findByTestId(container, 'mcp-url-input');
-    setInputValue(urlInput, 'https://mcp.example.com');
-
-    const addBtn = findButtonByText(container, '添加');
-    expect(addBtn?.hasAttribute('disabled')).toBe(false);
-    clickEl(addBtn);
+    setInputValue(findByTestId(container, 'mcp-url-input'), 'https://mcp.example.com');
+    clickEl(findButtonByText(container, '添加'));
 
     expect(mockCreateMutate).toHaveBeenCalledTimes(1);
-    expect(mockCreateMutate.mock.calls[0]?.[0]).toMatchObject({
+    expect(mockCreateMutate.mock.calls[0]?.[0]).toEqual({
       kind: 'custom',
-      scope: 'project',
-      projectId: 'proj-live',
+      slug: 'example',
+      label: 'Example',
+      url: 'https://mcp.example.com',
     });
   });
 
@@ -225,26 +171,56 @@ describe('McpConnectorDialog scope=project picker and error reporting (#5488)', 
     expect(alertText).toContain('启动命令');
   });
 
-  it('shows an archived-project error instead of a slug-conflict error on archived project 409', () => {
-    mockProjects.push({ id: 'proj-live', name: 'Live Proj', archivedAt: null });
+  it('names a stdio server after the package it runs, so a second npx server gets its own id', () => {
+    const container = mountCustomDialog();
+    clickEl(findByTestId(container, 'mcp-transport-stdio'));
+    setInputValue(findByTestId(container, 'mcp-command-input'), 'npx');
+    setInputValue(findByTestId(container, 'mcp-args-input'), '-y @browsermcp/mcp@latest');
+    clickEl(findButtonByText(container, '添加'));
+    setInputValue(findByTestId(container, 'mcp-args-input'), '@playwright/mcp@latest --background');
+    clickEl(findButtonByText(container, '添加'));
+    setInputValue(findByTestId(container, 'mcp-command-input'), 'node');
+    setInputValue(findByTestId(container, 'mcp-args-input'), '/opt/tools/my-tool.js');
+    clickEl(findButtonByText(container, '添加'));
+
+    expect(mockCreateMutate.mock.calls.map((call) => [call[0].slug, call[0].label])).toEqual([
+      ['browsermcp', 'browsermcp'],
+      ['playwright', 'playwright'],
+      ['my-tool', 'my-tool'],
+    ]);
+  });
+
+  it('takes the id from the name the owner typed', () => {
+    const container = mountCustomDialog();
+    clickEl(findByTestId(container, 'mcp-transport-stdio'));
+    setInputValue(findByTestId(container, 'mcp-command-input'), 'uvx');
+    setInputValue(findByTestId(container, 'mcp-args-input'), 'mcp-server-fetch');
+    clickEl(findByTestId(container, 'mcp-advanced-toggle'));
+    setInputValue(
+      descendants(container).find((node) => node.getAttribute('id') === 'mcp-label'),
+      'uvx tool',
+    );
+    clickEl(findButtonByText(container, '添加'));
+
+    expect(mockCreateMutate.mock.calls[0]?.[0]).toMatchObject({ slug: 'uvx-tool', label: 'uvx tool' });
+  });
+
+  it('a taken id is explained in the dialog alone, with no second refresh-and-retry toast', () => {
+    const taken = new ApiError(409, 'connector playwright already exists');
     mockCreateMutate.mockImplementation((_body, opts: { onError?: (err: unknown) => void }) => {
-      opts.onError?.(
-        new ApiError(409, 'project proj-live is archived; unarchive it before changing it'),
-      );
+      opts.onError?.(taken);
     });
     const container = mountCustomDialog();
-
-    clickEl(findByTestId(container, 'mcp-scope-project'));
-    const urlInput = findByTestId(container, 'mcp-url-input');
-    setInputValue(urlInput, 'https://mcp.example.com');
-
+    clickEl(findByTestId(container, 'mcp-transport-stdio'));
+    setInputValue(findByTestId(container, 'mcp-command-input'), 'npx');
+    setInputValue(findByTestId(container, 'mcp-args-input'), '@playwright/mcp@latest');
     clickEl(findButtonByText(container, '添加'));
 
     const alertText = descendants(container)
       .filter((node) => node.getAttribute?.('role') === 'alert')
       .map((node) => node.textContent ?? '')
       .join(' ');
-    expect(alertText).toContain('归档');
-    expect(alertText).not.toContain('标识已经被占用');
+    expect(alertText).toContain('已经被占用');
+    expect(errorWasSurfaced(taken)).toBe(true);
   });
 });

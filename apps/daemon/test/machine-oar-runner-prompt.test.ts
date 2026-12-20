@@ -169,7 +169,6 @@ async function runWorkspaceDispatchWithPrompt(
       name: 'prompt-test-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,

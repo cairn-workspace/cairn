@@ -197,22 +197,27 @@ export const EN: Record<string, string> = {
   '这台执行机的桌面接通后，会显示在这里': 'This Runner’s desktop shows here once it connects',
   '统一管理远程地址或本机命令（stdio）MCP 服务器，自动同步到所有已接入执行机。':
     'Manage remote HTTP and local stdio MCP servers in one place, synced automatically across all enrolled runners.',
-  全局: 'Global',
   '本机发现{harness}': 'Discovered locally{harness}',
-  '本机未安装/不可用': 'Not installed or unavailable on this runner',
   '已从粘贴的 stdio 配置填入 {name}': 'Filled from pasted stdio config for {name}',
   已从粘贴的配置填入本机命令: 'Filled local command from pasted config',
   '远程 HTTP': 'Remote HTTP',
   '本机命令 (stdio)': 'Local command (stdio)',
-  生效范围: 'Scope',
+  无法启动: 'Could not start',
+  找不到命令: 'Command not found',
+  '找不到命令 {command}': 'Command not found: {command}',
+  '启动后退出（代码 {code}）': 'Exited after start (code {code})',
+  '启动后退出（代码 {code}）：{detail}': 'Exited after start (code {code}): {detail}',
+  '启动后被 {signal} 终止': 'Stopped by {signal} after start',
+  '启动后被 {signal} 终止：{detail}': 'Stopped by {signal} after start: {detail}',
+  启动超时: 'Timed out while starting',
+  '列出工具失败：{detail}': 'Could not list tools: {detail}',
+  '无法启动 {command}：{detail}': 'Could not start {command}: {detail}',
   '例如：npx': 'e.g. npx',
   '例如：-y @modelcontextprotocol/server-filesystem /tmp':
     'e.g. -y @modelcontextprotocol/server-filesystem /tmp',
   启用: 'Enable',
   停用: 'Disable',
   已停用: 'Disabled',
-  仅在指定执行机生效: 'Limit to selected runners',
-  留空表示同步到全部执行机: 'Leave empty to sync to all runners',
   变量名: 'Variable name',
   变量值: 'Variable value',
   删除这个环境变量: 'Remove this environment variable',
@@ -1049,8 +1054,6 @@ export const EN: Record<string, string> = {
   '{name} 发起了交付验证': '{name} started delivery verification',
   '{name} 发起了拆解': '{name} started splitting the task',
   '运行在 ': 'Running on ',
-  '远程（HTTP）': 'Remote (HTTP)',
-  '2 天前': '2d ago',
   删除任务: 'Delete todo',
   '删除任务？': 'Delete todo?',
   删除定时: 'Delete schedule',
@@ -2092,6 +2095,14 @@ export const EN: Record<string, string> = {
     'The token works but lacks permissions. Grant the permissions it needs, then reconnect.',
   '{name} 10 秒内没有响应。稍后重新连接。':
     '{name} did not answer within 10 seconds. Reconnect later.',
+  本机配置: 'Local config',
+  '只在这台执行机上能用：Cairn 只用 npx、uvx、bunx、node、python、docker、pnpm 或自带的 cua-driver 启动 MCP。':
+    'Works only on this runner: Cairn starts MCP servers only with npx, uvx, bunx, node, python, docker, pnpm or its own cua-driver.',
+  '导入 {name}': 'Import {name}',
+  '导入 MCP': 'Import MCP',
+  '这个命令不会在任何执行机上运行：Cairn 只用 npx、uvx、bunx、node、python、docker、pnpm 或自带的 cua-driver 启动 MCP。':
+    'This command never runs on any runner: Cairn starts MCP servers only with npx, uvx, bunx, node, python, docker, pnpm or its own cua-driver.',
+  尚未同步到这台执行机: 'Not synced to this runner yet',
   '无法连接这个地址。请检查地址是否正确、服务器是否在线。':
     'Cannot connect to this address. Check the URL and that the server is online.',
   '{name} 的授权已失效，重新连接一次。': 'The sign-in for {name} is no longer valid. Reconnect it.',
@@ -2188,7 +2199,6 @@ export const EN: Record<string, string> = {
   '接入 {name}': 'Connect {name}',
   '正在准备…': 'Preparing…',
   接入: 'Connect',
-  本机配置: 'Local config',
   '仓库、议题、拉取请求与工作流': 'Repositories, issues, pull requests and workflows',
   '边缘函数、域名解析与对象存储': 'Edge functions, DNS and object storage',
   '议题、项目与迭代周期': 'Issues, projects and cycles',
@@ -2214,16 +2224,10 @@ export const EN: Record<string, string> = {
     'The server has not allowlisted this local or private http:// host yet. Add it to CAIRN_ALLOW_PRIVATE_MCP_HOSTS on the server and try again.',
   '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。':
     'A field is not valid. The URL must use https:// or a local, private network, or Tailscale http:// address, and the identifier may use only lowercase letters, digits and hyphens (-).',
-  '该项目已归档，请先取消归档后再修改。':
-    'This project is archived. Unarchive it before making changes.',
   '启动命令不受支持，请使用允许的启动器（如 npx、uvx、node、python3 等）。':
     'This command is not an allowed launcher. Use a supported launcher such as npx, uvx, node, or python3.',
-  '请选择一个所属项目。': 'Select a project.',
   '命令、参数或标识格式有误，请检查后重试。':
     'Command, arguments, or identifier is invalid. Check them and try again.',
-  所属项目: 'Project',
-  '暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。':
-    'No active projects available. Create or unarchive a project first, or use Global scope.',
   '例如：团队知识库': 'For example: Team wiki',
   '例如：team-wiki': 'For example: team-wiki',
   '例如：http://127.0.0.1:{port}{path}?code=…': 'For example: http://127.0.0.1:{port}{path}?code=…',
@@ -3463,10 +3467,6 @@ export const EN: Record<string, string> = {
   前往设置: 'Open Settings',
   新增: 'Added',
   修改: 'Modified',
-  执行机可用状态: 'Runner availability',
-  '{name}：可用': '{name}: Available',
-  '{name}：未安装命令': '{name}: Command not found',
-  '{name}：不可用': '{name}: Unavailable',
   '已保存，留空则保留当前值': 'Saved; leave blank to keep current value',
   '不回显已保存的密钥；仅输入非空的新值时才会覆盖。':
     'Saved values are hidden; only non-empty entries overwrite existing values.',
