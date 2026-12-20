@@ -161,18 +161,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'D60 PR8: routing_rule + work_policy settings (flag state included)',
   },
   {
-    method: 'POST',
-    path: '/api/teams/{id}/routing-settings/seed',
-    note: 'D60 PR8: seed missing session/review rules and policies from agents',
-  },
-  {
     method: 'GET',
     path: '/api/teams/{id}/usage/daily',
     note: 'tokens per local day, Coordinator and tasks apart (?days=1..371&tz=IANA)',
   },
   { method: 'GET', path: '/api/teams/{id}/top-models', note: 'team Top Models list or null' },
   { method: 'PUT', path: '/api/teams/{id}/top-models', note: 'replace the Top Models list' },
-  { method: 'DELETE', path: '/api/teams/{id}/top-models', note: 'reset to the suggested list' },
   {
     method: 'PATCH',
     path: '/api/teams/{id}/routing-rules/{use}',
@@ -300,11 +294,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'the task artifact this attachment is a version of: file, kind, version seq and count, open comments',
   },
   {
-    method: 'POST',
-    path: '/api/todos/{id}/design/versions/{versionId}/restore',
-    note: 'appends a restore version on the old version file',
-  },
-  {
     method: 'GET',
     path: '/api/design/versions/{versionId}/page',
     note: 'the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()',
@@ -319,45 +308,8 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/attachments/{id}/thumbnail',
     note: 'JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it',
   },
-  {
-    method: 'GET',
-    path: '/api/todos/{id}/design/{fileName}/comments',
-    note: 'all statuses, by pin',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/comments',
-    note: 'body {versionId, viewport, note, target fields, markAttachmentId?}; inserts an open comment with the next pin',
-  },
-  {
-    method: 'PATCH',
-    path: '/api/todos/{id}/design/comments/{commentId}',
-    note: 'body {note?} on an open comment, {status: resolved|open} to resolve or reopen; 409 otherwise',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/todos/{id}/design/comments/{commentId}',
-    note: 'open comments only; 409 once sent',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/marks',
-    note: 'body {pngBase64}; stores the baked mark-up PNG as a design-scope attachment',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/{fileName}/share',
-    note: 'returns the live share link through the relay or creates one; 409 relay-missing without a relay',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/todos/{id}/design/{fileName}/share',
-    note: 'revokes the live link',
-  },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },
-  { method: 'GET', path: '/api/builds/{id}' },
-  { method: 'GET', path: '/api/builds/{id}/steps' },
   { method: 'GET', path: '/api/conversations/{id}/messages', note: 'chief 会话同族（r5 §3.6）' },
   {
     method: 'POST',
@@ -396,11 +348,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'POST',
-    path: '/api/projects/{id}/builds',
-    note: '开始/重跑；body {todoIds[],assignment,withPlan}（r5 §3.4）',
-  },
-  {
-    method: 'POST',
     path: '/api/teams/{id}/notifications/{entityId}/read',
     note: 'flips readAt; 404 without a row',
   },
@@ -409,15 +356,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/teams/{id}/notifications/{entityId}/unread',
     note: 'clears readAt; creates the row for an existing todo',
   },
-  { method: 'POST', path: '/api/builds/{id}/merge', note: '→ 202 {delegated:true}（r3 §3.6）' },
-  {
-    method: 'POST',
-    path: '/api/builds/{id}/undo',
-    note: 'enqueues local-folder-action undo for a plain local folder build -> 202 {delegated:true}',
-  },
-  { method: 'POST', path: '/api/builds/{id}/steps', note: '确认/驳回回路（02 §4.2/r5 §4）' },
   { method: 'POST', path: '/api/teams/{id}/providers' },
-  { method: 'POST', path: '/api/teams/{id}/mcp-servers' },
   {
     method: 'GET',
     path: '/api/teams/{id}/push/key',
@@ -467,31 +406,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/providers/probe-models',
     note: 'pre-create key check and upstream model read; falls back to the preset catalog when the provider has no /models',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/{preset}/authorize',
-    note: '#231 [设计]：签发授权 URL（state 入册，TTL 10min 单次核销）',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/xai/device',
-    note: 'SuperGrok device-code start; device_code stays on the server',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/xai/device/poll',
-    note: 'SuperGrok device-code poll; stores the refresh token, not the access token',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/openai-codex/device',
-    note: 'ChatGPT Codex device-code start; device_auth_id stays on the server',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/providers/oauth/openai-codex/device/poll',
-    note: 'ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider',
   },
   {
     method: 'POST',
