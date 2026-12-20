@@ -842,7 +842,6 @@ export function generateFeatureMap(cwd) {
   // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
   const VERIFIED_FEATURE_TEST_ANCHORS = {
     'design-surface': [
-      'apps/server/test/chief-drop-design-comment-ids.test.ts',
       'apps/server/test/oar-artifacts.test.ts',
       'apps/web/test/preview-open-link.test.ts',
       'apps/web/test/slide-deck.test.ts',
