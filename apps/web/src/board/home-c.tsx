@@ -878,6 +878,15 @@ export const HomeC = memo(function HomeC({
     },
     [convKey, lifecycleCtx, closeFileLayer, searchParams, setSearchParams],
   );
+  const fullscreenOverKey = convPanel.fullscreenOver?.key ?? null;
+  const urlArtifactKey = urlArtifact?.key ?? null;
+  const escapeFileLayer = useCallback(() => {
+    if (fullscreenOverKey !== null && fullscreenOverKey === urlArtifactKey) {
+      closeSideFile(fullscreenOverKey);
+      return;
+    }
+    closeFileLayer();
+  }, [fullscreenOverKey, urlArtifactKey, closeSideFile, closeFileLayer]);
   const closeOtherTabs = useCallback(
     (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
       setKeptByConv((prev) => {
@@ -1517,7 +1526,7 @@ export const HomeC = memo(function HomeC({
                   target={activeFile}
                   keptTargets={keptArtifacts}
                   active={isArtifactOpen && !layout.panelHidden}
-                  closePanel={closeFileLayer}
+                  closePanel={escapeFileLayer}
                 />
               </Suspense>
             </SidePanelTabBar>

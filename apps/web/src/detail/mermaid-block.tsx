@@ -1,8 +1,11 @@
 import { cn } from 'cn';
 import type * as PeleLazy from 'pele/lazy';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { inlineArtifactKey, registerInlineArtifact } from '../board/artifact/inline-artifact.js';
 import { MIN_ZOOM, usePinchZoom, type Zoom } from '../board/artifact/viewers/zoom.js';
+import { type OpenFile, OpenFileContext } from '../board/file-pane.js';
 import { useI18n } from '../i18n/provider.js';
+import { FullscreenButton } from './fullscreen-button.js';
 
 const DRAWN_TYPES = new Set(['flowchart', 'sequence', 'state']);
 
@@ -91,15 +94,28 @@ function useDiagram(text: string) {
   return { host, outcome: outcome !== null && outcome.text === text ? outcome.result : null };
 }
 
+function diagramFileKey(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return inlineArtifactKey(`diagram-${(hash >>> 0).toString(36)}`, 'mmd');
+}
+
+function openDiagramFullscreen(openFile: OpenFile, text: string, title: string): void {
+  const key = diagramFileKey(text);
+  registerInlineArtifact(key, { title, markdown: text });
+  openFile({ name: `${title}.mmd`, key }, null, undefined, { maximize: true });
+}
+
 export function MermaidBlock({ text, source }: { text: string; source: ReactNode }) {
   const { t } = useI18n();
+  const openFile = useContext(OpenFileContext);
   const { host, outcome } = useDiagram(text);
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
   return (
     <div
       className={cn(
-        'relative flex min-w-0 flex-col gap-1.5',
+        'group/diagram relative flex min-w-0 flex-col gap-1.5',
         drawn && 'rounded-(--radius-card) border border-border bg-card dark:bg-background',
       )}
       data-testid="md-mermaid"
@@ -115,6 +131,14 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
         data-testid="md-mermaid-diagram"
         {...(drawn ? {} : { 'data-pending': '' })}
       />
+      {drawn && openFile !== undefined && (
+        <div className="absolute top-3 right-3 z-10 opacity-0 group-focus-within/diagram:opacity-100 group-hover/diagram:opacity-100">
+          <FullscreenButton
+            testId="md-mermaid-fullscreen"
+            onClick={() => openDiagramFullscreen(openFile, text, t('图表'))}
+          />
+        </div>
+      )}
       {!drawn && source}
       {failure !== null && (
         <p className="m-0 text-ui text-(--text-secondary)" data-testid="md-mermaid-notice">

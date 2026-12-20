@@ -1,4 +1,9 @@
-import { type ArtifactOfAttachment, artifactKindOf, artifactScopeOf } from '@cairn/shared';
+import {
+  type ArtifactOfAttachment,
+  artifactKindOf,
+  artifactScopeOf,
+  attachmentExtOf,
+} from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
 import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useTodo } from '../../api/hooks.js';
@@ -278,18 +283,19 @@ function FileView({
   });
   const { kind, src, downloadHref, readsText, size } = files;
   const textQ = files.text;
+  const inlineExt = `.${attachmentExtOf(fileKey)}`;
   const downloadName =
     inlineMeta === null
       ? name.slice(name.lastIndexOf('/') + 1)
-      : name.toLowerCase().endsWith('.md')
+      : name.toLowerCase().endsWith(inlineExt)
         ? name
-        : `${inlineMeta.title}.md`;
+        : `${inlineMeta.title}${inlineExt}`;
   const toolbarName =
     inlineMeta === null
       ? name
-      : inlineMeta.title.toLowerCase().endsWith('.md')
+      : inlineMeta.title.toLowerCase().endsWith(inlineExt)
         ? inlineMeta.title
-        : `${inlineMeta.title}.md`;
+        : `${inlineMeta.title}${inlineExt}`;
   const download = () => downloadFile(downloadHref, downloadName);
   const artifactKind = artifactKindOf(name);
   const { active: panelActive } = useArtifactPanelControl();
