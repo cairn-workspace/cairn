@@ -64,3 +64,39 @@ describe('artifact panel keep-alive LRU pool', () => {
     expect(isKeepAliveArtifactTarget({ key: 'att-3', name: 'build.log' })).toBe(false);
   });
 });
+
+import { computeInlineKeepAliveRect } from '../src/board/artifact/inline-html-keepalive.js';
+
+describe('inline HTML keep-alive viewport geometry & clipping', () => {
+  test('computes relative translation and clips against scroll container without overlapping chrome', () => {
+    const hostRect = { top: 0, left: 240, right: 1440, bottom: 900, width: 1200, height: 900 };
+    const clipRect = { top: 56, left: 240, right: 1440, bottom: 820, width: 1200, height: 764 };
+
+    const geom = computeInlineKeepAliveRect(
+      { top: 20, left: 400, right: 1168, bottom: 860, width: 768, height: 840 },
+      clipRect,
+      hostRect,
+    );
+    expect(geom.visible).toBe(true);
+    expect(geom.top).toBe(20);
+    expect(geom.left).toBe(160);
+    expect(geom.clipTop).toBe(36);
+    expect(geom.clipBottom).toBe(40);
+    expect(geom.clipLeft).toBe(0);
+    expect(geom.clipRight).toBe(0);
+
+    const offscreen = computeInlineKeepAliveRect(
+      { top: -600, left: 400, right: 1168, bottom: -40, width: 768, height: 560 },
+      clipRect,
+      hostRect,
+    );
+    expect(offscreen.visible).toBe(false);
+
+    const collapsed = computeInlineKeepAliveRect(
+      { top: 100, left: 400, right: 400, bottom: 660, width: 0, height: 560 },
+      clipRect,
+      hostRect,
+    );
+    expect(collapsed.visible).toBe(false);
+  });
+});

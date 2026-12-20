@@ -1,12 +1,28 @@
 import { attachmentExtOf, isVideoExt } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowUpRight, Globe, Maximize2 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { artifactTargetOf } from '../board/artifact/artifact-route.js';
+import {
+  findInlineScrollContainer,
+  useInlineHtmlKeepAlive,
+} from '../board/artifact/inline-html-keepalive.js';
 import { MediaGalleryScope } from '../board/artifact/media-gallery.js';
+import {
+  useInitialPreviewTheme,
+  useSyncPreviewIframeTheme,
+} from '../board/artifact/preview-theme-sync.js';
 import {
   designSrcdoc,
   FRAME_SANDBOX,
@@ -221,19 +237,59 @@ function HtmlInlinePreview({
           openFile({ name: targetName, key: attachmentKey }, null, undefined, { maximize: true });
   const files = useAttachmentFiles(attachmentKey, { name: displayFileName });
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const keepAlive = useInlineHtmlKeepAlive();
+  const initialTheme = useInitialPreviewTheme();
+  useSyncPreviewIframeTheme(frameRef);
   const fetchedHtml = files.text.data;
   const srcdoc = useMemo(
-    () => (fetchedHtml === undefined ? null : designSrcdoc(withPreviewCsp(fetchedHtml))),
-    [fetchedHtml],
+    () =>
+      fetchedHtml === undefined ? null : designSrcdoc(withPreviewCsp(fetchedHtml), initialTheme),
+    [fetchedHtml, initialTheme],
   );
 
   useEffect(() => {
+    if (keepAlive !== null) return;
     const onMessage = (event: MessageEvent) => {
       handlePreviewOpenLinkMessage(event, frameRef.current?.contentWindow);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [keepAlive]);
+
+  const versionSeq = artifact?.versionSeq;
+  const versionLabel =
+    versionSeq != null && versionSeq > 1 ? t('第 {n} 版', { n: versionSeq }) : undefined;
+  const openLabel = t('全屏');
+
+  useLayoutEffect(() => {
+    const slotEl = slotRef.current;
+    if (keepAlive === null || srcdoc === null || slotEl === null) return;
+    keepAlive.registerSlot({
+      key: attachmentKey,
+      title: displayFileName,
+      srcdoc,
+      slotEl,
+      scrollContainerEl: findInlineScrollContainer(slotEl),
+      onOpen: open,
+      openLabel,
+      versionSeq,
+      versionLabel,
+      frameAriaTitle: displayFileName,
+    });
+    return () => {
+      keepAlive.detachSlot(attachmentKey, slotEl);
+    };
+  }, [
+    attachmentKey,
+    displayFileName,
+    keepAlive,
+    open,
+    openLabel,
+    srcdoc,
+    versionLabel,
+    versionSeq,
+  ]);
 
   if (files.text.isError) {
     return (
@@ -256,15 +312,15 @@ function HtmlInlinePreview({
         active && 'ring-1 ring-(--text-secondary)',
       )}
     >
-      {open !== undefined && (
+      {keepAlive === null && open !== undefined && (
         <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-          {artifact != null && artifact.versionSeq > 1 && (
+          {versionLabel !== undefined && (
             <span className="rounded-(--radius-control) border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
-              {t('第 {n} 版', { n: artifact.versionSeq })}
+              {versionLabel}
             </span>
           )}
           <IconTooltip
-            label={t('全屏')}
+            label={openLabel}
             side="bottom"
             trigger={
               <Button
@@ -285,6 +341,12 @@ function HtmlInlinePreview({
           <div className="h-full w-full animate-pulse bg-(--surface-1)" />
         ) : srcdoc === null ? (
           <div className="h-full w-full bg-(--surface-1)" />
+        ) : keepAlive !== null ? (
+          <div
+            ref={slotRef}
+            data-testid="chat-artifact-html-slot"
+            className="h-full w-full bg-canvas"
+          />
         ) : (
           <iframe
             ref={frameRef}
