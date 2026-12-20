@@ -212,6 +212,39 @@ test('an invalid edit keeps the last good drawing, says what is wrong, and is no
   expect(saves[1]?.content).toBe(`${SOURCE}\n  H --> R[回滚演练]\n  R --> D[完成]`);
 });
 
+const LEFT_TO_RIGHT = [
+  'flowchart LR',
+  '  A[需求] --> B[执行机准备工作区]',
+  '  B --> C[运行测试]',
+  '  C --> D[健康检查]',
+  '  D --> E[上线]',
+].join('\n');
+
+test('a left-to-right source is drawn left to right in the editor preview and in the copied image', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { editor, diagram, panel } = await openEditor(page);
+
+  await editor.fill(LEFT_TO_RIGHT);
+  await expect(diagram).toContainText('执行机准备工作区');
+  await expect(diagram).not.toContainText('运行全部测试');
+  const drawn = await diagram.locator('svg').first().boundingBox();
+  expect(drawn?.width, 'flowchart LR is wider than tall').toBeGreaterThan((drawn?.height ?? 0) * 2);
+
+  const copyImage = panel.getByTestId('artifact-copy-image');
+  await copyImage.click();
+  await expect(copyImage).toHaveAttribute('data-copied', '');
+  const png = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    if (item === undefined) return null;
+    const bitmap = await createImageBitmap(await item.getType('image/png'));
+    return { width: bitmap.width, height: bitmap.height };
+  });
+  expect(png?.width, 'the copied image is the same left-to-right drawing').toBeGreaterThan((png?.height ?? 0) * 2);
+});
+
 test('a diagram in a task reply opens its file among that task\'s artifacts', async ({ page }) => {
   const file = diagramFile({ base: `/api/todos/${TASK.id}/design`, todoId: TASK.id, scopeKey: TASK.id });
   const record = (globalSeq: number, kind: string, payload: unknown) => ({

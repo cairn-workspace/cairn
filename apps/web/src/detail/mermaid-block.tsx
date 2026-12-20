@@ -51,13 +51,25 @@ const FAILURE_NOTICE: Record<Failure, string> = {
   load: '图表未能加载，显示源码',
 };
 
+type Direction = 'fit-width' | 'as-written';
+
+const DIRECTION_OPTIONS: Readonly<Record<Direction, PeleLazy.RenderOptions>> = {
+  'fit-width': {},
+  'as-written': { autoDirection: false },
+};
+
 interface Drawing {
   live: boolean;
   mounted: PeleLazy.Mounted | null;
   settle: (result: Outcome) => void;
 }
 
-async function draw(element: HTMLElement, text: string, drawing: Drawing): Promise<void> {
+async function draw(
+  element: HTMLElement,
+  text: string,
+  direction: Direction,
+  drawing: Drawing,
+): Promise<void> {
   let pele: Pele | null = null;
   try {
     pele = await loadPele();
@@ -67,6 +79,7 @@ async function draw(element: HTMLElement, text: string, drawing: Drawing): Promi
     if (!drawing.live) return;
     const loaded = pele;
     drawing.mounted = loaded.mount(element, text, {
+      ...DIRECTION_OPTIONS[direction],
       zoom: false,
       onRender: () => drawing.settle('drawn'),
       onError: (error) => drawing.settle(failureOf(loaded, error)),
@@ -76,7 +89,7 @@ async function draw(element: HTMLElement, text: string, drawing: Drawing): Promi
   }
 }
 
-function useDiagram(text: string) {
+function useDiagram(text: string, direction: Direction) {
   const host = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<{ text: string; result: Outcome } | null>(null);
   useEffect(() => {
@@ -89,13 +102,13 @@ function useDiagram(text: string) {
         if (drawing.live) setOutcome({ text, result });
       },
     };
-    void draw(element, text, drawing);
+    void draw(element, text, direction, drawing);
     return () => {
       drawing.live = false;
       drawing.mounted?.destroy();
       element.replaceChildren();
     };
-  }, [text]);
+  }, [text, direction]);
   return { host, outcome: outcome !== null && outcome.text === text ? outcome.result : null };
 }
 
@@ -152,6 +165,7 @@ function useLiveDiagram(text: string, onGood: (source: string) => void) {
         if (mounted.current !== null) return mounted.current.update(text);
         const loaded = pele;
         mounted.current = loaded.mount(element, text, {
+          ...DIRECTION_OPTIONS['as-written'],
           zoom: false,
           onRender: () => {
             good.current(requested.current);
@@ -254,7 +268,7 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
   const { t } = useI18n();
   const openFile = useContext(OpenFileContext);
   const scopeKey = useContext(ArtifactScopeContext);
-  const { host, outcome } = useDiagram(text);
+  const { host, outcome } = useDiagram(text, 'fit-width');
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
   const file = useDiagramFile(text, drawn);
@@ -432,7 +446,7 @@ export function DiagramView({
   source,
   ...view
 }: DiagramStageProps & { text: string; source: ReactNode }) {
-  const { host, outcome } = useDiagram(text);
+  const { host, outcome } = useDiagram(text, 'as-written');
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   return (
     <DiagramStage
