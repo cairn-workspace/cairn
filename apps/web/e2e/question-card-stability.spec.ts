@@ -1,6 +1,36 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
 
+interface StabilityProbe {
+  anchorTop0: number;
+  slotHeight0: number;
+  cardHeight0: number;
+  maxAnchorDriftPx: number;
+  minSlotHeight: number;
+  minCardHeight: number;
+  collapseFrames: number;
+  emptySlotFrames: number;
+  whiteFlashFrames: number;
+  frames: number;
+  active: boolean;
+  stop: () => void;
+}
+
+interface StackProbe {
+  bTop0: number;
+  slotAHeight0: number;
+  maxCardBDriftPx: number;
+  collapseFrames: number;
+  active: boolean;
+}
+
+declare global {
+  interface Window {
+    __stabilityProbe?: StabilityProbe;
+    __stackProbe?: StackProbe;
+  }
+}
+
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -85,22 +115,7 @@ async function waitRaf(page: Page, count = 2) {
 
 async function installStabilityProbe(page: Page, requestId: string) {
   return page.evaluate((targetRequestId) => {
-    const w = window as unknown as {
-      __stabilityProbe?: {
-        anchorTop0: number;
-        slotHeight0: number;
-        cardHeight0: number;
-        maxAnchorDriftPx: number;
-        minSlotHeight: number;
-        minCardHeight: number;
-        collapseFrames: number;
-        emptySlotFrames: number;
-        whiteFlashFrames: number;
-        frames: number;
-        active: boolean;
-        stop: () => void;
-      };
-    };
+
     const anchors = document.querySelectorAll('[data-testid="chief-bubble"]');
     const anchor = anchors[anchors.length - 1] as HTMLElement | undefined;
     const card = document.querySelector(
@@ -129,7 +144,7 @@ async function installStabilityProbe(page: Page, requestId: string) {
         probe.active = false;
       },
     };
-    w.__stabilityProbe = probe;
+    window.__stabilityProbe = probe;
     const tick = () => {
       if (!probe.active) return;
       probe.frames += 1;
@@ -164,22 +179,7 @@ async function installStabilityProbe(page: Page, requestId: string) {
 
 async function readStabilityProbe(page: Page) {
   return page.evaluate(() => {
-    const w = window as unknown as {
-      __stabilityProbe?: {
-        anchorTop0: number;
-        slotHeight0: number;
-        cardHeight0: number;
-        maxAnchorDriftPx: number;
-        minSlotHeight: number;
-        minCardHeight: number;
-        collapseFrames: number;
-        emptySlotFrames: number;
-        whiteFlashFrames: number;
-        frames: number;
-        stop: () => void;
-      };
-    };
-    const p = w.__stabilityProbe;
+    const p = window.__stabilityProbe;
     if (!p) throw new Error('Stability probe not initialized');
     p.stop();
     return {
@@ -386,15 +386,7 @@ test('stacked two pending cards keep second card top within 2px when first submi
     if (!cardBEl || !slotAEl) throw new Error('Missing stacked card targets');
     const bTop0 = cardBEl.getBoundingClientRect().top;
     const slotAHeight0 = slotAEl.getBoundingClientRect().height;
-    const w = window as unknown as {
-      __stackProbe?: {
-        bTop0: number;
-        slotAHeight0: number;
-        maxCardBDriftPx: number;
-        collapseFrames: number;
-        active: boolean;
-      };
-    };
+
     const probe = {
       bTop0,
       slotAHeight0,
@@ -402,7 +394,7 @@ test('stacked two pending cards keep second card top within 2px when first submi
       collapseFrames: 0,
       active: true,
     };
-    w.__stackProbe = probe;
+    window.__stackProbe = probe;
     const tick = () => {
       if (!probe.active) return;
       const bDrift = Math.abs(cardBEl.getBoundingClientRect().top - bTop0);
@@ -420,14 +412,7 @@ test('stacked two pending cards keep second card top within 2px when first submi
   await waitRaf(page, 5);
 
   const stackMetrics = await page.evaluate(() => {
-    const w = window as unknown as {
-      __stackProbe?: {
-        maxCardBDriftPx: number;
-        collapseFrames: number;
-        active: boolean;
-      };
-    };
-    const p = w.__stackProbe!;
+    const p = window.__stackProbe!;
     p.active = false;
     return { maxCardBDriftPx: p.maxCardBDriftPx, collapseFrames: p.collapseFrames };
   });
