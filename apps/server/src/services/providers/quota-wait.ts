@@ -170,6 +170,20 @@ function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
   return deps.db.select().from(session).where(eq(session.id, sessionId)).get();
 }
 
+function isQuotaWaitIneligibleSession(
+  db: Db,
+  row: typeof session.$inferSelect | undefined,
+  sessionId: string,
+): boolean {
+  if (row === undefined) return true;
+  if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return true;
+  if (isSupersededWorkerSession(db, sessionId)) return true;
+  const linkedTodo = db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (linkedTodo?.archivedAt != null) return true;
+  if (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)) return true;
+  return false;
+}
+
 function markSession(
   deps: QuotaWaitDeps,
   sessionId: string,
@@ -247,6 +261,7 @@ export function applyOarQuotaWait(
 ): QuotaWaitApplied | null {
   const row = sessionRow(deps, input.sessionId);
   if (row === undefined || row.teamId !== input.teamId) return null;
+  if (isQuotaWaitIneligibleSession(deps.db, row, input.sessionId)) return null;
   const now = nowMs();
   const prior = readControl(deps, input.sessionId);
   const sameLane = prior?.quota.providerId === input.block.providerId;
@@ -534,18 +549,7 @@ export async function sweepQuotaWaitSteps(
     if (control === null || control.state !== 'waiting') continue;
     handledSessionIds.add(control.sessionId);
     const sessionData = sessionRow(deps, control.sessionId);
-    const linkedTodo = deps.db
-      .select()
-      .from(todo)
-      .where(eq(todo.latestBuildId, control.sessionId))
-      .get();
-    if (
-      sessionData === undefined ||
-      isEndedOarSessionStatus(sessionData.status) ||
-      isSupersededWorkerSession(deps.db, control.sessionId) ||
-      linkedTodo?.archivedAt != null ||
-      (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
-    ) {
+    if (isQuotaWaitIneligibleSession(deps.db, sessionData, control.sessionId)) {
       settleControl(deps, { ...control, state: 'cancelled', updatedAt: now });
       continue;
     }
