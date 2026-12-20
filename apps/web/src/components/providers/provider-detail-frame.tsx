@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { Pencil, Play, X } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { failureOf, type ModelCheck } from '../../resources/provider-check-state.js';
@@ -16,8 +16,13 @@ import { type ProviderMark, ProviderMarkTile } from './provider-panel.js';
 function RenameTitle({ name, onRename }: { name: string; onRename: (next: string) => unknown }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
   if (draft !== null) {
     const commit = () => {
+      if (cancelledRef.current) {
+        cancelledRef.current = false;
+        return;
+      }
       const next = draft.trim();
       if (next === '' || next === name) {
         setDraft(null);
@@ -34,14 +39,25 @@ function RenameTitle({ name, onRename }: { name: string; onRename: (next: string
         aria-label={t('名称')}
         data-testid="provider-rename-input"
         value={draft}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setDraft(event.target.value)}
+        onFocus={(event) => {
+          cancelledRef.current = false;
+          event.currentTarget.select();
+        }}
+        onChange={(event) => {
+          cancelledRef.current = false;
+          setDraft(event.target.value);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (isImeComposing(event)) return;
-          if (event.key === 'Enter') commit();
+          if (event.key === 'Enter') {
+            cancelledRef.current = false;
+            commit();
+          }
           if (event.key === 'Escape') {
+            event.preventDefault();
             event.stopPropagation();
+            cancelledRef.current = true;
             setDraft(null);
           }
         }}
