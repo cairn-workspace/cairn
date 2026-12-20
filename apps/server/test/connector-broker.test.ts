@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -63,7 +62,6 @@ function world(opts: { untrustedTurn?: boolean; dnsLookupFn?: DnsLookupFn } = {}
     mcp: {
       db: s.db,
       box: s.secretBox,
-      mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
       fetch: mcp.fetch,
       oauthFetch: mcp.fetch,
       oauthState: newMcpOAuthState(),

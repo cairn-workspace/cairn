@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { mcpConnectorRecordSchema } from '@cairn/shared';
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
 import type { DnsLookupFn } from '../src/services/integrations/connector-url-safety.js';
 import {
@@ -74,17 +71,12 @@ const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', fa
 
 function boot(
   fetch: typeof globalThis.fetch,
-  claudeJson?: unknown,
   githubApp?: GithubAppRegistration,
   githubFetch?: McpConnectorDeps['githubFetch'],
 ) {
-  const dir = makeTestTempDir('cairn-mcp-conn-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  if (claudeJson !== undefined) writeFileSync(mcpConfigPath, JSON.stringify(claudeJson));
   const s = bootServer({
     mcpFetch: fetch,
     mcpDnsLookupFn: publicDnsLookup,
-    mcpConfigPath,
     ...(githubApp !== undefined ? { mcpGithubApp: githubApp } : {}),
     ...(githubFetch !== undefined ? { githubFetch } : {}),
   });
@@ -93,7 +85,6 @@ function boot(
   const deps: McpConnectorDeps = {
     db: s.db,
     box: s.secretBox,
-    mcpConfigPath,
     fetch,
     oauthFetch: fetch,
     oauthState: s.mcpOAuthState,
@@ -332,15 +323,12 @@ describe('MCP connectors', () => {
     expect(await context7.json()).toMatchObject({ headerNames: [], status: 'connected' });
   });
 
-  test('slugs: reserved, duplicate and local entries are refused', async () => {
-    const { s, base } = boot(fakeMcp().fetch, {
-      mcpServers: { Linear: { url: 'https://mcp.linear.app/mcp' } },
-    });
+  test('slugs: reserved and duplicate entries are refused', async () => {
+    const { s, base } = boot(fakeMcp().fetch);
     const custom = (slug: string) =>
       req(s.app, 'POST', base, { kind: 'custom', slug, label: slug, url: 'https://x.test/mcp' });
     expect((await custom('cairn')).status).toBe(400);
     expect((await custom('Bad_Slug')).status).toBe(400);
-    expect((await custom('linear')).status).toBe(409);
     expect((await custom('acme')).status).toBe(201);
     expect((await custom('acme')).status).toBe(409);
   });
@@ -966,7 +954,7 @@ function githubWorld(opts: GithubWorldOptions = {}) {
 
 function bootGithub(opts: GithubWorldOptions = {}, app: GithubAppRegistration = GH_APP) {
   const world = githubWorld(opts);
-  const booted = boot(world.fetch, undefined, app, world.fetch);
+  const booted = boot(world.fetch, app, world.fetch);
   const device = `${booted.base}/github/device`;
   const texts: string[] = [];
   const call = async (method: string, path: string, body?: unknown) => {

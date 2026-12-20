@@ -1,4 +1,3 @@
-import type { TodoDeliverables } from '@cairn/shared';
 import { useSyncExternalStore } from 'react';
 
 export const INLINE_ARTIFACT_PREFIX = 'inline:';
@@ -10,7 +9,6 @@ export interface InlineArtifactMeta {
   stage?: string | null;
   when?: string | null;
   markdown: string;
-  deliverables?: TodoDeliverables;
   todoId?: string;
   readOnly?: boolean;
 }
@@ -22,8 +20,8 @@ export function isInlineArtifactKey(key: string): boolean {
   return key.startsWith(INLINE_ARTIFACT_PREFIX);
 }
 
-export function inlineArtifactKey(id: string): string {
-  return `${INLINE_ARTIFACT_PREFIX}${encodeURIComponent(id)}.md`;
+export function inlineArtifactKey(id: string, ext = 'md'): string {
+  return `${INLINE_ARTIFACT_PREFIX}${encodeURIComponent(id)}.${ext}`;
 }
 
 export function registerInlineArtifact(key: string, meta: InlineArtifactMeta): void {

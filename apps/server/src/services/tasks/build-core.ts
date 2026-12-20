@@ -41,7 +41,6 @@ export interface BuildDeps extends CommitEffects {
   oauthClient?: OAuthClientConfig | null;
   attachmentsDir?: string;
   skillsDir?: string | undefined;
-  mcpConfigPath?: string | undefined;
   gitOps?: typeof systemGitOps;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }

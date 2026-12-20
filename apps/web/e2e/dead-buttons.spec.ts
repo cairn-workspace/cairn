@@ -81,7 +81,7 @@ test('resources empty state drops the `查看文档` link (#307); skills empty-s
   await expect(secretsEmpty.getByRole('button', { name: '添加', exact: true })).toBeVisible();
 });
 
-test('mcp page: catalog cards connect, add-server opens a form, local rows stay read-only (#4870)', async ({
+test('mcp page: catalog cards connect, add-server opens a form, only importable 本机配置 rows offer 导入', async ({
   page,
 }) => {
   await page.goto('/app/resources/mcp-servers?scenario=01');
@@ -118,8 +118,10 @@ test('mcp page: catalog cards connect, add-server opens a form, local rows stay 
   await expect(banner.getByRole('button', { name: '重试' })).toBeVisible();
 
   await page.goto('/app/resources/mcp-servers?scenario=07');
-  await expect(page.locator('[data-testid="resource-row"][data-mcp]')).toHaveCount(1);
-  await expect(page.locator('[data-testid="resource-row"] button')).toHaveCount(0);
+  const local = page.getByTestId('mcp-local');
+  await expect(local.getByRole('button')).toHaveCount(1);
+  await expect(local.getByRole('button', { name: '导入 playwright' })).toBeVisible();
+  await expect(local).toContainText('browsermcp-mac');
   await expect(page.getByRole('dialog', { name: '设置' })).toBeVisible();
 });
 

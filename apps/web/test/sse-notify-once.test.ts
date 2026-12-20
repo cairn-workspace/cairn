@@ -548,7 +548,7 @@ test('browser SSE notification passes the unified Cairn icon to ServiceWorker sh
     body: 'Unify notification icon',
     tag: 'user:todo-icon-sw',
     icon: '/icon-192.png',
-    data: { href: '/app?thread=todo-icon-sw' },
+    data: { href: '/app?project=proj&thread=todo-icon-sw' },
   });
   expect(StubNotification).not.toHaveBeenCalled();
 });

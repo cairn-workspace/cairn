@@ -45,6 +45,7 @@ import {
   project,
   provider,
   routingRule,
+  session,
   team,
   teamTopModels,
   todo,
@@ -844,13 +845,19 @@ function renameProviderReferences(db: Db, teamId: string, from: string, to: stri
     .where(eq(todo.teamId, teamId))
     .all()
     .map((row) => row.id);
+  const workerSessionIds = db
+    .select({ id: session.id })
+    .from(session)
+    .where(and(eq(session.teamId, teamId), eq(session.kind, 'worker')))
+    .all()
+    .map((row) => row.id);
   const threadIds = db
     .select({ id: chiefThread.id })
     .from(chiefThread)
     .where(eq(chiefThread.teamId, teamId))
     .all()
     .map((row) => row.id);
-  const scopeIds = [...buildIds, ...threadIds];
+  const scopeIds = [...new Set([...buildIds, ...workerSessionIds]), ...threadIds];
   if (scopeIds.length > 0) {
     renameTokenUsageKeys(db, scopeIds, from, to);
     renameChiefTurnUsageKeys(db, threadIds, from, to);

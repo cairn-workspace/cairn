@@ -1255,7 +1255,6 @@ describe('OAR Coordinator Supervisor', () => {
         mcp: {
           db: s.db,
           box: s.secretBox,
-          mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
           fetch: globalThis.fetch,
           oauthFetch: globalThis.fetch,
           oauthState: newMcpOAuthState(),
@@ -2037,7 +2036,6 @@ describe('OAR Coordinator Supervisor', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
@@ -2992,7 +2990,7 @@ describe('OAR Coordinator Supervisor', () => {
     expect(chatSpan?.traceId).toBe(expectedTraceId);
     expect(chatSpan?.parentSpanId).toBe(expectedParentId);
     const chatAttrs = Object.fromEntries(chatSpan!.attributes.map((a) => [a.key, a.value]));
-    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 250 });
+    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 200 });
     expect(chatAttrs['gen_ai.usage.output_tokens']).toEqual({ intValue: 40 });
     expect(toolSpan).toBeDefined();
     expect(toolSpan?.traceId).toBe(expectedTraceId);

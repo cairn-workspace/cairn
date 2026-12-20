@@ -2,8 +2,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { fetchDesktopReleases } from './last-desktop-release.mjs';
-import { compareVersions, desktopTagVersion } from './next-desktop-version.mjs';
 import { evaluate, fetchGateEvidence } from './release-gate.mjs';
 import { mainDecision } from './release-tip.mjs';
 
@@ -36,19 +34,8 @@ function parseVersionTriplet(raw) {
   return match.slice(1, 4).map(Number);
 }
 
-export function nextRunnerVersion({ runnerManifest, releases }) {
-  let highest = [0, 1, 0];
-  const manifestVersion = parseVersionTriplet(runnerManifest?.version);
-  if (manifestVersion !== null && compareVersions(manifestVersion, highest) > 0) {
-    highest = manifestVersion;
-  }
-  for (const release of releases ?? []) {
-    if (release?.draft === true) continue;
-    const desktopVersion = desktopTagVersion(release?.tag_name);
-    if (desktopVersion !== null && compareVersions(desktopVersion, highest) > 0) {
-      highest = desktopVersion;
-    }
-  }
+export function nextRunnerVersion({ runnerManifest }) {
+  const highest = parseVersionTriplet(runnerManifest?.version) ?? [0, 1, 0];
   return `${highest[0]}.${highest[1]}.${highest[2] + 1}`;
 }
 
@@ -183,9 +170,8 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     git(['rev-parse', 'HEAD']).trim();
 
   try {
-    const releases = fetchDesktopReleases({ repo, gh });
     const runnerManifest = fetchRunnerReleaseManifest({ repo, gh });
-    const version = nextRunnerVersion({ runnerManifest, releases });
+    const version = nextRunnerVersion({ runnerManifest });
     const rawRunnerSha = runnerManifest?.sha ?? null;
     const currentRunnerSha = ensureCommitPresent(rawRunnerSha, git) ? rawRunnerSha : null;
     let selected = null;

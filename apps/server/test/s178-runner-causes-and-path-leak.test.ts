@@ -324,7 +324,13 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
           capabilities: {
             mcpServers: [],
             skills: [],
-            workspaceDisk: { freeMb: 5104, floorMb: 5120, blocked: true, reclaimed: 0 },
+            workspaceDisk: {
+              freeMb: 5104,
+              floorMb: 5120,
+              blocked: true,
+              reclaimed: 0,
+              location: { volume: 'D:', totalMb: 500_000, path: 'D:\\Cairn\\workspaces' },
+            },
             runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           },
           lastSeenAt: now,
@@ -362,7 +368,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
     ).rejects.toMatchObject({
       status: 409,
       reason: 'runner_disk_low',
-      message: expect.stringContaining('tw-dev 磁盘只剩'),
+      message: expect.stringContaining('tw-dev 的 D: 只剩 5.0 GB'),
     });
 
     const autoResult = await dispatchOarWorker(dispatchDeps, {

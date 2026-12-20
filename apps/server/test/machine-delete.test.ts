@@ -105,13 +105,16 @@ describe('DELETE /api/machines/:id', () => {
           teamId: s.team.id,
           slug: 'only-del',
           label: 'Only Del',
-          transport: 'http',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['only-del-mcp'],
           authKind: 'none',
-          enabled: true,
-          scope: 'global',
           headerNames: [],
-          status: 'unchecked',
-          machineIds: ['mach-del'],
+          status: 'error',
+          statusReason: 'command not found: npx',
+          machineAvailability: {
+            'mach-del': { available: false, reason: 'command not found: npx', checkedAt: now },
+          },
           createdAt: now,
           updatedAt: now,
         },
@@ -120,13 +123,17 @@ describe('DELETE /api/machines/:id', () => {
           teamId: s.team.id,
           slug: 'both',
           label: 'Both',
-          transport: 'http',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['both-mcp'],
           authKind: 'none',
-          enabled: true,
-          scope: 'global',
           headerNames: [],
-          status: 'unchecked',
-          machineIds: ['mach-del', 'mach-keep'],
+          status: 'error',
+          statusReason: 'command not found: npx',
+          machineAvailability: {
+            'mach-del': { available: false, reason: 'command not found: npx', checkedAt: now },
+            'mach-keep': { available: true, reason: null, checkedAt: now },
+          },
           createdAt: now,
           updatedAt: now,
         },
@@ -172,11 +179,15 @@ describe('DELETE /api/machines/:id', () => {
       null,
     );
     expect(
-      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-only-del')).get()?.machineIds,
-    ).toBe(null);
+      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-only-del')).get(),
+    ).toMatchObject({ machineAvailability: {}, status: 'unchecked', statusReason: null });
     expect(
-      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-both')).get()?.machineIds,
-    ).toEqual(['mach-keep']);
+      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-both')).get(),
+    ).toMatchObject({
+      machineAvailability: { 'mach-keep': { available: true, reason: null, checkedAt: now } },
+      status: 'connected',
+      statusReason: null,
+    });
     expect(
       s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-only-del')).get()
         ?.machineIds,

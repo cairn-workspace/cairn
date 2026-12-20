@@ -10,6 +10,7 @@ import {
   createSkillBodySchema,
   desiredHarnessVersionsSchema,
   githubReposResponseSchema,
+  importLocalMcpBodySchema,
   importSkillBodySchema,
   isComposioSecretName,
   isDeprecatedPresetModel,
@@ -107,6 +108,8 @@ import {
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
 } from '../services/integrations/mcp-github-connector.js';
+import { refreshMcpIcons } from '../services/integrations/mcp-icons.js';
+import { importLocalMcp, localMcpEntries } from '../services/integrations/mcp-local.js';
 import { parseMcpPaste } from '../services/integrations/mcp-paste-parser.js';
 import {
   checkMcpConnector,
@@ -115,7 +118,6 @@ import {
   deleteMcpConnector,
   githubAppOfDeps,
   listMcpConnectors,
-  listMcpServers,
   type McpConnectorDeps,
   parseAndProbeMcpPaste,
   publicOAuthFetch,
@@ -177,6 +179,7 @@ import {
   moveMachineVendorSessions,
   parseAccountVendor,
   patchMachineVendorAccount,
+  refreshRunnerLogins,
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
 } from '../services/machines/machine-accounts.js';
@@ -295,11 +298,6 @@ export function createResourceRoutes(ctx: AppContext) {
   });
 
   const sub1 = new Hono()
-    .get('/api/teams/:id/mcp-servers', conditionalGet(), (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
-    })
-
     .post(
       '/api/teams/:id/mcp-servers/parse-paste',
       zodJson(
@@ -916,6 +914,11 @@ export function createResourceRoutes(ctx: AppContext) {
       });
     })
 
+    .post('/api/teams/:id/account-logins/refresh', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(refreshRunnerLogins(ctx, teamId), 202);
+    })
+
     .get('/api/teams/:id/account-syncs', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({ syncs: listAccountSyncs(ctx, teamId) });
@@ -985,6 +988,7 @@ export function createResourceRoutes(ctx: AppContext) {
           vendor,
           ...(body.label !== undefined ? { label: body.label } : {}),
           ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+          ...(body.mode !== undefined ? { mode: body.mode } : {}),
         },
       );
       return c.json(result, 202);
@@ -1199,7 +1203,14 @@ export function createResourceRoutes(ctx: AppContext) {
       async (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
         const vendor = parseAccountVendor(c.req.param('vendor'));
-        return c.json(await testSubscriptionModel(ctx, teamId, vendor, c.req.valid('json').model));
+        return c.json(
+          await testSubscriptionModel(
+            { db: ctx.db, machineHub: ctx.machineHub, coordinator: ctx.oarCoordinatorSupervisor },
+            teamId,
+            vendor,
+            c.req.valid('json').model,
+          ),
+        );
       },
     )
 
@@ -1478,7 +1489,6 @@ export function createResourceRoutes(ctx: AppContext) {
   const mcpDeps = (): McpConnectorDeps => ({
     db: ctx.db,
     box: ctx.secretBox,
-    mcpConfigPath: ctx.mcpConfigPath,
     fetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthFetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthState: ctx.mcpOAuthState,
@@ -1487,6 +1497,10 @@ export function createResourceRoutes(ctx: AppContext) {
     ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
     ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
   });
+
+  const refreshConnectorIcons = (): void => {
+    void refreshMcpIcons({ db: ctx.db, fetch: ctx.mcpIconFetch ?? publicOAuthFetch });
+  };
 
   const oauthDeps = (): OAuthDeps => ({
     db: ctx.db,
@@ -1740,13 +1754,31 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .get('/api/teams/:id/mcp-connectors', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
+      refreshConnectorIcons();
       return c.json(listMcpConnectors(mcpDeps(), teamId));
     })
+
+    .get('/api/teams/:id/mcp-connectors/local', conditionalGet(), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(localMcpEntries(mcpDeps(), teamId));
+    })
+
+    .post(
+      '/api/teams/:id/mcp-connectors/local/import',
+      zodJson(importLocalMcpBodySchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const id = importLocalMcp(mcpDeps(), teamId, c.req.valid('json').key);
+        refreshConnectorIcons();
+        return c.json(toConnectorRecord(mcpDeps(), connectorRow(mcpDeps(), teamId, id)), 201);
+      },
+    )
 
     .post('/api/teams/:id/mcp-connectors', zodJson(createMcpConnectorBodySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const created = createMcpConnector(mcpDeps(), teamId, body);
+      refreshConnectorIcons();
       return c.json(await checkMcpConnector(mcpDeps(), teamId, created.id), 201);
     })
 
@@ -1762,6 +1794,7 @@ export function createResourceRoutes(ctx: AppContext) {
           c.req.param('cid'),
           body,
         );
+        refreshConnectorIcons();
         return c.json(
           targetChanged ? await checkMcpConnector(mcpDeps(), teamId, record.id) : record,
         );

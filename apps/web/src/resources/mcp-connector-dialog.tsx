@@ -14,26 +14,18 @@ import { cn } from 'cn';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { type ClipboardEvent, type MouseEvent, type Ref, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
-import { useApiMutations, useMachines, useProjects } from '../api/hooks.js';
+import { useApiMutations, useMachines } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
-import type { NamedMachine } from '../components/machine-identity-context.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select.js';
 import { toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { openExternalUrl } from '../lib/open-external.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
@@ -68,8 +60,75 @@ export type McpOAuthRequest =
 
 type Translate = (text: string, vars?: Record<string, string | number>) => string;
 
-export function connectorProblem(t: Translate, record: McpConnectorRecord): string | null {
+export type RunnerNames = ReadonlyMap<string, string>;
+
+const NO_RUNNER_NAMES: RunnerNames = new Map();
+
+export function runnerFailureReason(t: Translate, reason: string | null | undefined): string {
+  const raw = (reason ?? '').trim();
+  if (raw === '') return t('无法启动');
+  if (raw === 'command_not_found') return t('找不到命令');
+  if (raw === 'not_synced') return t('尚未同步到这台执行机');
+  const notFound = /^command not found: ([\s\S]+)$/.exec(raw);
+  if (notFound) return t('找不到命令 {command}', { command: notFound[1] ?? '' });
+  const exited = /^exited with code (-?\d+)(?:: ([\s\S]+))?$/.exec(raw);
+  if (exited)
+    return exited[2] !== undefined
+      ? t('启动后退出（代码 {code}）：{detail}', { code: exited[1] ?? '', detail: exited[2] })
+      : t('启动后退出（代码 {code}）', { code: exited[1] ?? '' });
+  const stopped = /^stopped by (.+?)(?:: ([\s\S]+))?$/.exec(raw);
+  if (stopped)
+    return stopped[2] !== undefined
+      ? t('启动后被 {signal} 终止：{detail}', { signal: stopped[1] ?? '', detail: stopped[2] })
+      : t('启动后被 {signal} 终止', { signal: stopped[1] ?? '' });
+  if (raw.startsWith('no answer within')) return t('启动超时');
+  const listFailed = /^tools\/list failed: ([\s\S]+)$/.exec(raw);
+  if (listFailed)
+    return t('列出工具失败：{detail}', { detail: runnerFailureReason(t, listFailed[1]) });
+  const startFailed = /^could not start (.+?): ([\s\S]+)$/.exec(raw);
+  if (startFailed)
+    return t('无法启动 {command}：{detail}', {
+      command: startFailed[1] ?? '',
+      detail: startFailed[2] ?? '',
+    });
+  return raw;
+}
+
+function runnerFailures(
+  t: Translate,
+  record: McpConnectorRecord,
+  names: RunnerNames = NO_RUNNER_NAMES,
+): string | null {
+  if (record.transport !== 'stdio') return null;
+  const lines = Object.entries(record.machineAvailability ?? {})
+    .filter(([, availability]) => !availability.available)
+    .map(([machineId, availability]) =>
+      t('{use}：{problem}', {
+        use: names.get(machineId) ?? machineId,
+        problem: runnerFailureReason(t, availability.reason),
+      }),
+    );
+  return lines.length === 0 ? null : lines.join(t('；'));
+}
+
+export function runnerNamesOf(
+  machines: readonly { id?: string; displayName?: string }[],
+): RunnerNames {
+  const names = new Map<string, string>();
+  for (const machine of machines) {
+    if (machine.id !== undefined && machine.displayName) names.set(machine.id, machine.displayName);
+  }
+  return names;
+}
+
+export function connectorProblem(
+  t: Translate,
+  record: McpConnectorRecord,
+  names: RunnerNames = NO_RUNNER_NAMES,
+): string | null {
   if (record.status === 'connected' || record.status === 'unchecked') return null;
+  const failures = record.status === 'error' ? runnerFailures(t, record, names) : null;
+  if (failures !== null) return failures;
   const name = record.label;
   switch (record.statusReason) {
     case 'unauthorized':
@@ -89,6 +148,10 @@ export function connectorProblem(t: Translate, record: McpConnectorRecord): stri
       return t('{name} 收回了这次授权，重新连接一次。', { name });
     case 'refresh_failed':
       return t('刷新 {name} 的授权时出错，稍后重新连接。', { name });
+    case 'launcher_not_allowed':
+      return t(
+        '这个命令不会在任何执行机上运行：Cairn 只用 npx、uvx、bunx、node、python、docker、pnpm 或自带的 cua-driver 启动 MCP。',
+      );
     default:
       return t('{name} 返回了错误。稍后重新连接。', { name });
   }
@@ -102,6 +165,32 @@ const slugOf = (label: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 40);
+
+const GENERIC_PACKAGE_NAMES = ['mcp', 'server', 'mcp-server'];
+
+function stdioServerName(command: string, args: readonly string[]): string {
+  const program = command.split(/[\\/]/).pop() ?? command;
+  const positional = args.filter((arg) => !arg.startsWith('-'));
+  const target = (program === 'docker' ? positional.at(-1) : positional[0]) ?? program;
+  if (target.startsWith('@')) {
+    const [scope = '', name = ''] = target
+      .slice(1)
+      .replace(/@[^/]*$/, '')
+      .split('/');
+    return GENERIC_PACKAGE_NAMES.includes(name) || name === '' ? scope : name;
+  }
+  const last = (target.split(/[\\/]/).pop() ?? target).replace(/[@:][^@:]*$/, '');
+  return last.replace(/\.(c|m)?(js|ts)$|\.py$/, '');
+}
+
+export function deriveStdioIdentity(
+  command: string,
+  args: readonly string[],
+): { label: string; slug: string } {
+  if (command.trim() === '') return { label: '', slug: '' };
+  const name = stdioServerName(command.trim(), args);
+  return { label: name, slug: slugOf(name) || 'mcp-server' };
+}
 
 export function deriveServerIdentity(rawUrl: string): { label: string; slug: string } {
   const trimmed = rawUrl.trim();
@@ -145,11 +234,9 @@ function mcpUrlErrorMessage(t: Translate, issue: McpConnectorUrlIssue): string {
 }
 
 function submitError(t: Translate, error: unknown, transport: 'http' | 'stdio' = 'http'): string {
-  if (error instanceof ApiError && error.status === 409) {
-    if (error.message.toLowerCase().includes('archived'))
-      return t('该项目已归档，请先取消归档后再修改。');
+  markErrorSurfaced(error);
+  if (error instanceof ApiError && error.status === 409)
     return t('这个标识已经被占用了，换一个标识再试。');
-  }
   if (
     error instanceof ApiError &&
     error.status === 400 &&
@@ -164,7 +251,6 @@ function submitError(t: Translate, error: unknown, transport: 'http' | 'stdio' =
       error.message.includes('shell wrapper')
     )
       return t('启动命令不受支持，请使用允许的启动器（如 npx、uvx、node、python3 等）。');
-    if (error.message.includes('projectId')) return t('请选择一个所属项目。');
     if (transport === 'stdio') return t('命令、参数或标识格式有误，请检查后重试。');
     return t(
       '有字段格式有误。地址需为 https:// 或本机、内网、Tailscale 的 http://，标识只能使用小写字母、数字和连字符（-）。',
@@ -419,74 +505,8 @@ function parseArgsText(text: string): string[] {
   return trimmed === '' ? [] : trimmed.split(/\s+/);
 }
 
-function normalizeIdList(ids: readonly string[] | null | undefined): string[] {
-  return [...new Set(ids ?? [])].sort();
-}
-
 function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
-function resolveEffectiveProjectId(
-  scope: 'global' | 'project',
-  projectId: string,
-  activeProjects: readonly { id: string }[],
-): string {
-  if (scope !== 'project') return '';
-  return activeProjects.some((project) => project.id === projectId)
-    ? projectId
-    : (activeProjects[0]?.id ?? '');
-}
-
-function ProjectSelectField({
-  scope,
-  projectId,
-  activeProjects,
-  selectId,
-  onProjectChange,
-}: {
-  scope: 'global' | 'project';
-  projectId: string;
-  activeProjects: readonly { id: string; name: string }[];
-  selectId: string;
-  onProjectChange: (next: string) => void;
-}) {
-  const { t } = useI18n();
-  if (scope !== 'project') return null;
-  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
-  return activeProjects.length > 0 ? (
-    <FormField label={t('所属项目')} htmlFor={selectId}>
-      <Select
-        items={activeProjects.map((project) => ({
-          value: project.id,
-          label: project.name,
-        }))}
-        value={effectiveProjectId}
-        onValueChange={(next) => onProjectChange(next ?? '')}
-      >
-        <SelectTrigger id={selectId} data-testid="mcp-project-select">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {activeProjects.map((project) => (
-              <SelectItem key={project.id} value={project.id}>
-                {project.name}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </FormField>
-  ) : (
-    <p
-      data-testid="mcp-project-empty"
-      role="status"
-      className="m-0 rounded-(--radius-control) bg-muted px-3 py-2 text-ui text-content-secondary"
-    >
-      {t('暂无可用项目，请先创建或取消归档一个项目，或改用「全局」范围。')}
-    </p>
-  );
 }
 
 function KeyValueRowsField({
@@ -584,46 +604,6 @@ function KeyValueRowsField({
   );
 }
 
-function MachineFilterField({
-  machines,
-  selectedMachineIds,
-  idPrefix,
-  onToggle,
-}: {
-  machines: readonly (NamedMachine & { id: string })[];
-  selectedMachineIds: readonly string[];
-  idPrefix: string;
-  onToggle: (machineId: string) => void;
-}) {
-  const { t } = useI18n();
-  if (machines.length === 0) return null;
-  return (
-    <FormField
-      label={t('仅在指定执行机生效')}
-      htmlFor={`${idPrefix}-${machines[0]?.id ?? 'filter'}`}
-      help={t('留空表示同步到全部执行机')}
-    >
-      <div data-testid="mcp-machine-filter" className="flex flex-col gap-2">
-        {machines.map((machine) => (
-          <label
-            key={machine.id}
-            htmlFor={`${idPrefix}-${machine.id}`}
-            className="flex items-center gap-2 text-ui text-foreground select-none"
-          >
-            <Checkbox
-              id={`${idPrefix}-${machine.id}`}
-              data-testid={`mcp-machine-filter-${machine.id}`}
-              checked={selectedMachineIds.includes(machine.id)}
-              onCheckedChange={() => onToggle(machine.id)}
-            />
-            <span className="truncate">{machine.displayName}</span>
-          </label>
-        ))}
-      </div>
-    </FormField>
-  );
-}
-
 export function CustomServerDialog({
   live,
   teamId,
@@ -637,19 +617,10 @@ export function CustomServerDialog({
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
-  const { data: machines = [] } = useMachines(teamId, live && teamId !== undefined);
-  const { data: allProjects = [] } = useProjects(teamId, live && teamId !== undefined);
-  const activeProjects = useMemo(
-    () => allProjects.filter((project) => project.archivedAt === null),
-    [allProjects],
-  );
   const [transport, setTransport] = useState<'http' | 'stdio'>('http');
-  const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>([]);
   const [url, setUrl] = useState('');
   const [command, setCommand] = useState('');
   const [argsText, setArgsText] = useState('');
-  const [scope, setScope] = useState<'global' | 'project'>('global');
-  const [projectId, setProjectId] = useState('');
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
   const [headers, setHeaders] = useState<HeaderDraft[]>([]);
@@ -667,23 +638,16 @@ export function CustomServerDialog({
     urlValidation !== null && !urlValidation.ok ? mcpUrlErrorMessage(t, urlValidation.issue) : null;
   const derived =
     transport === 'stdio'
-      ? deriveServerIdentity(command ? `https://${command.split('/').pop() ?? 'stdio'}.local` : '')
+      ? deriveStdioIdentity(command, parseArgsText(argsText))
       : deriveServerIdentity(url);
   const effectiveLabel = label.trim() !== '' ? label.trim() : derived.label;
-  const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
+  const effectiveSlug = slug.trim() !== '' ? slug.trim() : slugOf(label.trim()) || derived.slug;
   const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
-  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
   const valid =
     (transport === 'stdio' ? command.trim() !== '' : urlValidation?.ok === true) &&
     effectiveLabel !== '' &&
-    mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
-    (scope === 'global' || effectiveProjectId !== '');
-
-  const toggleMachineId = (machineId: string) =>
-    setSelectedMachineIds((prev) =>
-      prev.includes(machineId) ? prev.filter((id) => id !== machineId) : [...prev, machineId],
-    );
+    mcpConnectorSlugSchema.safeParse(effectiveSlug).success;
 
   const handleUrlPaste = async (event: ClipboardEvent<HTMLInputElement>) => {
     const raw = event.clipboardData.getData('text').trim();
@@ -758,10 +722,6 @@ export function CustomServerDialog({
             label: effectiveLabel,
             command: command.trim(),
             args,
-            scope,
-            ...(scope === 'project' ? { projectId: effectiveProjectId } : {}),
-            enabled: true,
-            ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { env: kv } : {}),
           }
         : {
@@ -769,10 +729,6 @@ export function CustomServerDialog({
             slug: effectiveSlug,
             label: effectiveLabel,
             url: url.trim(),
-            scope,
-            ...(scope === 'project' ? { projectId: effectiveProjectId } : {}),
-            enabled: true,
-            ...(selectedMachineIds.length > 0 ? { machineIds: selectedMachineIds } : {}),
             ...(kv ? { headers: kv } : {}),
           },
       {
@@ -821,30 +777,7 @@ export function CustomServerDialog({
               { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
             ]}
           />
-          <SegmentedTabs
-            value={scope}
-            label={t('生效范围')}
-            onChange={(next) => {
-              setScope(next);
-              if (problem !== null) setProblem(null);
-            }}
-            options={[
-              { value: 'global', label: t('全局'), testId: 'mcp-scope-global' },
-              { value: 'project', label: t('项目'), testId: 'mcp-scope-project' },
-            ]}
-          />
         </div>
-
-        <ProjectSelectField
-          scope={scope}
-          projectId={projectId}
-          activeProjects={activeProjects}
-          selectId="mcp-project-select"
-          onProjectChange={(next) => {
-            setProjectId(next);
-            if (problem !== null) setProblem(null);
-          }}
-        />
 
         {transport === 'stdio' ? (
           <>
@@ -974,12 +907,6 @@ export function CustomServerDialog({
                 valuePlaceholder={transport === 'stdio' ? t('例如：sk-…') : 'Bearer …'}
                 onChange={setHeaders}
               />
-              <MachineFilterField
-                machines={machines}
-                selectedMachineIds={selectedMachineIds}
-                idPrefix="mcp-machine"
-                onToggle={toggleMachineId}
-              />
               {transport === 'http' && (
                 <label
                   htmlFor="mcp-use-oauth"
@@ -1020,11 +947,7 @@ function ManageConnectorDialog({
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
   const { data: machines = [] } = useMachines(teamId, live && teamId !== undefined);
-  const { data: allProjects = [] } = useProjects(teamId, live && teamId !== undefined);
-  const activeProjects = useMemo(
-    () => allProjects.filter((project) => project.archivedAt === null),
-    [allProjects],
-  );
+  const runnerNames = useMemo(() => runnerNamesOf(machines), [machines]);
   const entry = connector.catalogId !== null ? mcpCatalogEntry(connector.catalogId) : undefined;
   const [token, setToken] = useState('');
   const [current, setCurrent] = useState(connector);
@@ -1033,11 +956,6 @@ function ManageConnectorDialog({
   const [argsText, setArgsText] = useState((connector.args ?? []).join(' '));
   const [envRows, setEnvRows] = useState<HeaderDraft[]>(() =>
     (connector.envKeys ?? []).map((name) => ({ name, value: '' })),
-  );
-  const [scope, setScope] = useState<'global' | 'project'>(connector.scope ?? 'global');
-  const [projectId, setProjectId] = useState(connector.projectId ?? '');
-  const [selectedMachineIds, setSelectedMachineIds] = useState<string[]>(
-    connector.machineIds ?? [],
   );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [report, setReport] = useState<RecheckReport | null>(null);
@@ -1049,7 +967,8 @@ function ManageConnectorDialog({
   const oauth = current.authKind === 'oauth' || github;
   const needsAuth = oauth && current.status === 'needs_auth';
   const signInAgain = needsAuth || (oauth && SIGN_IN_REASONS.has(current.statusReason ?? ''));
-  const healthy = current.status === 'connected' && connectorProblem(t, current) === null;
+  const healthy =
+    current.status === 'connected' && connectorProblem(t, current, runnerNames) === null;
   const urlEditable = !isStdio && !oauth && current.catalogId === null;
   const trimmedUrl = url.trim();
   const manageUrlDirty = urlEditable && trimmedUrl !== (current.url ?? '');
@@ -1064,38 +983,22 @@ function ManageConnectorDialog({
   const currentArgs = current.args ?? [];
   const commandDirty = isStdio && trimmedCommand !== (current.command ?? '');
   const argsDirty = isStdio && !arraysEqual(parsedArgs, currentArgs);
-  const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
-  const currentScope = current.scope ?? 'global';
-  const currentProjectId = current.projectId ?? '';
-  const scopeDirty =
-    isStdio &&
-    (scope !== currentScope ||
-      (scope === 'project' &&
-        effectiveProjectId !== '' &&
-        effectiveProjectId !== currentProjectId));
   const filledEnv = envRows.filter((row) => row.name.trim() !== '' && row.value !== '');
   const invalidEnvKey = envRows.some(
     (row) => row.value !== '' && !STDIO_ENV_KEY_RE.test(row.name.trim()),
   );
   const envCleared = isStdio && (current.envKeys?.length ?? 0) > 0 && envRows.length === 0;
   const envDirty = isStdio && (filledEnv.length > 0 || envCleared);
-  const machineIdsDirty =
-    isStdio &&
-    !arraysEqual(normalizeIdList(current.machineIds), normalizeIdList(selectedMachineIds));
 
   const stdioEdit: PatchMcpConnectorBody = {
     ...(commandDirty ? { command: trimmedCommand } : {}),
     ...(argsDirty ? { args: parsedArgs } : {}),
-    ...(scopeDirty ? { scope, projectId: scope === 'project' ? effectiveProjectId : null } : {}),
     ...(envDirty
       ? {
           env: envCleared
             ? {}
             : Object.fromEntries(filledEnv.map((row) => [row.name.trim(), row.value])),
         }
-      : {}),
-    ...(machineIdsDirty
-      ? { machineIds: selectedMachineIds.length > 0 ? selectedMachineIds : null }
       : {}),
   };
   const httpEdit: PatchMcpConnectorBody = {
@@ -1104,18 +1007,12 @@ function ManageConnectorDialog({
   };
   const edit = isStdio ? stdioEdit : httpEdit;
   const dirty = Object.keys(edit).length > 0;
-  const stdioValid =
-    trimmedCommand !== '' && (scope === 'global' || effectiveProjectId !== '') && !invalidEnvKey;
+  const stdioValid = trimmedCommand !== '' && !invalidEnvKey;
   const canSubmit = isStdio ? stdioValid : manageUrlError === null;
   const pending =
     mutations.patchMcpConnector.isPending ||
     mutations.checkMcpConnector.isPending ||
     mutations.deleteMcpConnector.isPending;
-
-  const toggleMachineId = (machineId: string) =>
-    setSelectedMachineIds((prev) =>
-      prev.includes(machineId) ? prev.filter((id) => id !== machineId) : [...prev, machineId],
-    );
 
   const settle = (anchor: Element, failure: (error: unknown) => string | null) => ({
     onSuccess: (record: McpConnectorRecord) => {
@@ -1139,9 +1036,6 @@ function ManageConnectorDialog({
             setCommand(record.command ?? '');
             setArgsText((record.args ?? []).join(' '));
             setEnvRows((record.envKeys ?? []).map((name) => ({ name, value: '' })));
-            setScope(record.scope ?? 'global');
-            setProjectId(record.projectId ?? '');
-            setSelectedMachineIds(record.machineIds ?? []);
             toastSuccess(t('已保存'));
             onClose();
           },
@@ -1210,8 +1104,7 @@ function ManageConnectorDialog({
           : done;
   const nothingToSave = !dirty && (isStdio || healthy);
   const existingEnvKeySet = new Set(current.envKeys ?? []);
-  const machineById = new Map(machines.map((machine) => [machine.id, machine]));
-  const availabilityEntries = Object.entries(current.machineAvailability ?? {});
+  const failures = connectorProblem(t, current, runnerNames);
 
   if (confirmDelete)
     return (
@@ -1313,30 +1206,6 @@ function ManageConnectorDialog({
                 }}
               />
             </FormField>
-            <FormField label={t('生效范围')} htmlFor="mcp-manage-scope">
-              <SegmentedTabs
-                value={scope}
-                label={t('生效范围')}
-                onChange={(next) => {
-                  setScope(next);
-                  if (saveError !== null) setSaveError(null);
-                }}
-                options={[
-                  { value: 'global', label: t('全局'), testId: 'mcp-scope-global' },
-                  { value: 'project', label: t('项目'), testId: 'mcp-scope-project' },
-                ]}
-              />
-            </FormField>
-            <ProjectSelectField
-              scope={scope}
-              projectId={projectId}
-              activeProjects={activeProjects}
-              selectId="mcp-manage-project-select"
-              onProjectChange={(next) => {
-                setProjectId(next);
-                if (saveError !== null) setSaveError(null);
-              }}
-            />
             <KeyValueRowsField
               label={t('环境变量')}
               help={
@@ -1367,46 +1236,10 @@ function ManageConnectorDialog({
                 {t('变量名须以字母或下划线开头，只能含字母、数字和下划线。')}
               </p>
             )}
-            <MachineFilterField
-              machines={machines}
-              selectedMachineIds={selectedMachineIds}
-              idPrefix="mcp-manage-machine"
-              onToggle={toggleMachineId}
-            />
-            {availabilityEntries.length > 0 && (
-              <FormField label={t('执行机可用状态')} htmlFor="mcp-machine-availability">
-                <div
-                  id="mcp-machine-availability"
-                  data-testid="mcp-machine-availability"
-                  className="flex flex-col gap-1.5 rounded-(--radius-card) bg-group px-3 py-2"
-                >
-                  {availabilityEntries.map(([machineId, avail]) => {
-                    const machine = machineById.get(machineId);
-                    const machineName = machine === undefined ? machineId : machine.displayName;
-                    const statusText = avail.available
-                      ? t('{name}：可用', { name: machineName })
-                      : avail.reason === 'command_not_found'
-                        ? t('{name}：未安装命令', { name: machineName })
-                        : t('{name}：不可用', { name: machineName });
-                    return (
-                      <div
-                        key={machineId}
-                        className="flex items-center gap-2 text-ui text-foreground"
-                        title={!avail.available && avail.reason ? avail.reason : undefined}
-                      >
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'size-1.5 flex-none rounded-full',
-                            avail.available ? 'bg-running' : 'bg-destructive',
-                          )}
-                        />
-                        <span className="min-w-0 truncate">{statusText}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </FormField>
+            {failures !== null && (
+              <p data-testid="mcp-runner-failures" className="m-0 text-ui text-destructive">
+                {failures}
+              </p>
             )}
           </>
         ) : (
@@ -1484,6 +1317,7 @@ function ManageConnectorDialog({
           name={current.label}
           checkingMessage={checkingMessage}
           report={report}
+          runnerNames={runnerNames}
           onClose={closeReport}
         />
       )}
@@ -1503,16 +1337,18 @@ function RecheckResult({
   name,
   checkingMessage,
   report,
+  runnerNames,
   onClose,
 }: {
   name: string;
   checkingMessage: string;
   report: RecheckReport;
+  runnerNames: RunnerNames;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const record = report.phase === 'done' ? report.record : null;
-  const problem = record === null ? null : connectorProblem(t, record);
+  const problem = record === null ? null : connectorProblem(t, record, runnerNames);
   const ok = record?.status === 'connected' && problem === null;
   const sentence =
     report.phase === 'checking'
@@ -1569,7 +1405,7 @@ export function ConnectorStatus({ record }: { record: McpConnectorRecord }) {
         {t('无法连接')}
       </span>
     );
-  return <span className="text-ui text-content-secondary">{t('未检查')}</span>;
+  return null;
 }
 
 function relayValidationMessage(

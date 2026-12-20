@@ -1,5 +1,6 @@
 import type {
   ArchivedSkill,
+  ArtifactListEntry,
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
@@ -81,6 +82,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { threadTurnInFlight } from '../coordinator/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { artifactNotesKey } from './artifact-notes.js';
 import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
@@ -105,6 +107,7 @@ import {
   IM_POLL_MS,
   imConnectionsQuery,
   imPairingRequestsQuery,
+  localMcpQuery,
   mcpConnectorsQuery,
   ownerPasswordStateQuery,
   pairingGrantsQuery,
@@ -878,22 +881,15 @@ export function useImMutations(teamId: string | undefined) {
   };
 }
 
-export const mcpServersQuery = (teamId: string | undefined) => ({
-  queryKey: ['mcpServers', teamId] as const,
-  queryFn: () =>
-    unwrapRpc(rpcClient.api.teams[':id']['mcp-servers'].$get({ param: { id: teamId ?? '' } })),
-  staleTime: STREAM_KEPT_FRESH_MS,
-});
-
-export const useMcpServers = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    ...mcpServersQuery(teamId),
-    enabled: enabled && teamId !== undefined,
-  });
-
 export const useMcpConnectors = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     ...mcpConnectorsQuery(teamId),
+    enabled: enabled && teamId !== undefined,
+  });
+
+export const useLocalMcp = (teamId: string | undefined, enabled: boolean) =>
+  useQuery({
+    ...localMcpQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1255,6 +1251,7 @@ export function useApiMutations(teamId: string | undefined) {
       ['tasks', teamId],
       ['todos', teamId],
       ['design'],
+      artifactNotesKey(teamId),
     ]);
   };
   const invalidateProviderScope = () => {
@@ -1274,8 +1271,8 @@ export function useApiMutations(teamId: string | undefined) {
   const invalidateMcpScope = () => {
     invalidateKeys(qc, [
       ['mcpConnectors', teamId],
+      ['localMcp', teamId],
       ['githubConnector', teamId],
-      ['mcpServers', teamId],
       ['composioApps', teamId],
     ]);
   };
@@ -1698,7 +1695,6 @@ export function useApiMutations(teamId: string | undefined) {
         content: string;
         projectId?: string | null;
         clientMessageId?: string;
-        designCommentIds?: readonly string[];
         signal?: AbortSignal;
       }) => {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1707,9 +1703,6 @@ export function useApiMutations(teamId: string | undefined) {
           ...(input.projectId != null ? { projectId: input.projectId } : {}),
           ...(input.clientMessageId ? { clientMessageId: input.clientMessageId } : {}),
           ...(timeZone ? { tz: timeZone } : {}),
-          ...(input.designCommentIds !== undefined && input.designCommentIds.length > 0
-            ? { designCommentIds: input.designCommentIds }
-            : {}),
         };
         return input.threadId === null
           ? api.post<{ thread: ChiefThread; message: TranscriptRow }>(
@@ -1999,6 +1992,17 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         ),
       onSuccess: invalidateMcpScope,
+    }),
+    importLocalMcp: useMutation({
+      meta: { action: '导入 MCP' },
+      mutationFn: (key: string) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'].local.import.$post({
+            param: { id: teamId ?? '' },
+            json: { key },
+          }),
+        ),
+      onSettled: invalidateMcpScope,
     }),
     patchSkillState: usePatchSkillState(teamId),
     patchMcpConnector: useMutation({
@@ -2436,6 +2440,22 @@ export const artifactOfQuery = (attachmentId: string) => ({
   },
   staleTime: 30_000,
 });
+
+export const artifactListKey = (teamId: string | undefined, archived: boolean) =>
+  ['artifacts', teamId, archived ? 'archived' : 'current'] as const;
+
+export const useArtifactList = (teamId: string | undefined, archived: boolean, enabled: boolean) =>
+  useQuery({
+    queryKey: artifactListKey(teamId, archived),
+    queryFn: async () =>
+      (
+        await api.get<{ entries: ArtifactListEntry[] }>(
+          archived ? '/api/artifacts?archived=1' : '/api/artifacts',
+        )
+      ).entries,
+    enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
+  });
 
 export const useArtifactOf = (attachmentId: string, enabled: boolean) =>
   useQuery({ ...artifactOfQuery(attachmentId), enabled });

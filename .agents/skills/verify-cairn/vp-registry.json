@@ -664,21 +664,6 @@
         }
       }
     },
-    "mcp-servers": {
-      "recipe": "features/mcp-servers.md",
-      "cases": {
-        "readonly-config": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-mcp.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "The MCP page shows the local config read-only: the API projection hides secrets, write routes return 404, rows have no new or more entry points, and there is no mcp_server table.",
-          "usage": "launch with CAIRN_MCP_CONFIG=<fixture claude.json>; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
     "mentions": {
       "recipe": "features/mentions.md",
       "cases": {

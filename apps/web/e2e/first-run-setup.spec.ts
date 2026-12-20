@@ -32,6 +32,26 @@ interface World {
   verdicts?: Record<string, { status: 'ok' | 'failed'; failure: string | null }>;
   tests?: string[];
   mac?: { screenRecording: string; accessibility: string; stepDone?: boolean };
+  logins?: { machineId: string; vendor: string; body: unknown }[];
+}
+
+type DetectedSlot = {
+  activeAccountId: string | null;
+  accounts: Record<string, unknown>[];
+  detected?: { identity?: string };
+};
+
+function importOn(world: World, machineId: string, vendor: string): string | null {
+  const machine = (world.machines as { id: string; capabilities?: { accounts?: Record<string, DetectedSlot> } }[] | undefined)?.find(
+    (m) => m.id === machineId,
+  );
+  const slot = machine?.capabilities?.accounts?.[vendor];
+  if (slot?.detected === undefined) return null;
+  const id = `acct-${vendor}`;
+  slot.accounts.push({ id, label: slot.detected.identity ?? vendor, identity: slot.detected.identity, state: 'signed-in', paused: false, hostLogin: true });
+  slot.activeAccountId = id;
+  delete slot.detected;
+  return id;
 }
 
 const liveCreated = (world: World) =>
@@ -131,6 +151,21 @@ async function open(page: Page, world: World, path = '/app') {
         world.bound = liveCreated(world).length > 0;
         return route.fulfill({ status: 204 });
       }
+      const login = /^\/api\/teams\/t1\/machines\/([\w-]+)\/accounts\/(\w+)\/login$/.exec(p);
+      if (login?.[1] !== undefined && login[2] !== undefined && route.request().method() === 'POST') {
+        world.logins = [...(world.logins ?? []), { machineId: login[1], vendor: login[2], body: route.request().postDataJSON() }];
+        return json({ loginId: `L-${login[1]}-${login[2]}` });
+      }
+      const polled = /^\/api\/teams\/t1\/machines\/([\w-]+)\/accounts\/logins\/L-[\w-]+-(\w+)$/.exec(p);
+      if (polled?.[1] !== undefined && polled[2] !== undefined) {
+        const accountId = importOn(world, polled[1], polled[2]);
+        return json({
+          machineId: polled[1],
+          vendor: polled[2],
+          loginId: `L-${polled[1]}-${polled[2]}`,
+          ...(accountId === null ? { state: 'failed', error: 'nothing to import' } : { state: 'completed', accountId }),
+        });
+      }
       if (
         p === '/api/teams/t1/machines/m1/accounts/antigravity/active' &&
         route.request().method() === 'PUT'
@@ -179,15 +214,19 @@ async function open(page: Page, world: World, path = '/app') {
             ...(world.claudeCodeFound
               ? [{ runtime: 'claude-code', installed: true, hostname: 'mac', models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] }]
               : []),
-            {
-              runtime: 'pi',
-              provider: 'p1',
-              providerLabel: 'Claude token',
-              models: [
-                { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-                { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
-              ],
-            },
+            ...(world.bound
+              ? [
+                  {
+                    runtime: 'pi',
+                    provider: 'p1',
+                    providerLabel: 'Claude token',
+                    models: [
+                      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+                      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+                    ],
+                  },
+                ]
+              : []),
             ...liveCreated(world).map((c) => ({
               runtime: 'pi',
               provider: c.providerId,
@@ -343,6 +382,131 @@ test('the first-run picker says where a runner subscription is signed in, with n
   await row.click();
   await expect(page.getByRole('dialog', { name: '添加 Antigravity 账号' })).toBeVisible();
   expect(world.patches).toEqual([]);
+});
+
+const detectedWorld = (): World => ({
+  ...fresh(),
+  bound: false,
+  machines: [
+    {
+      id: 'm1',
+      name: 'DESKTOP-7K2Q',
+      kind: 'local',
+      online: true,
+      enabledRuntimes: ['pi', 'claude-code', 'codex'],
+      capabilities: {
+        osPlatform: 'windows',
+        accounts: {
+          doubao: { activeAccountId: null, accounts: [], detected: { identity: '豆包用户 12345' } },
+          codex: { activeAccountId: null, accounts: [], detected: { identity: 'dev@example.com' } },
+        },
+      },
+    },
+    {
+      id: 'm2',
+      name: 'mac-mini',
+      kind: 'remote',
+      online: false,
+      enabledRuntimes: ['pi', 'claude-code'],
+      capabilities: {
+        osPlatform: 'darwin',
+        accounts: { claude: { activeAccountId: null, accounts: [], detected: { identity: 'ian@example.com' } } },
+      },
+    },
+  ],
+});
+
+test('a fresh install lists the subscriptions it found, all ticked, and adds none until 导入', async ({ page }) => {
+  const world = detectedWorld();
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  await expect(picker.getByTestId('first-run-dir-subscription-status')).toHaveText('已检测到');
+  await picker.getByTestId('first-run-dir-subscription').click();
+  const found = picker.getByTestId('detected-subscriptions');
+  await expect(found.getByTestId('detected-subscription')).toHaveCount(3);
+  const doubao = found.locator('[data-testid="detected-subscription"][data-vendor="doubao"]');
+  const codex = found.locator('[data-testid="detected-subscription"][data-vendor="codex"]');
+  const claude = found.locator('[data-testid="detected-subscription"][data-vendor="claude"]');
+  await expect(doubao).toContainText('豆包用户 12345');
+  await expect(doubao.getByRole('checkbox')).toBeChecked();
+  await expect(codex.getByRole('checkbox')).toBeChecked();
+  await expect(claude.getByRole('checkbox')).toBeDisabled();
+  await expect(claude.getByTestId('account-host')).toHaveText('mac-mini');
+  await expect(claude).toContainText('离线，暂时不能导入');
+  await expect(picker.locator('[data-preset-id="doubao-subscription"]').getByTestId('subscription-tile-status')).toHaveText(
+    '已检测到登录',
+  );
+  await evidenceShot(page, 'first-run-detected-import.png');
+  expect(world.logins ?? []).toEqual([]);
+
+  await found.getByTestId('detected-subscriptions-import').click();
+  await expect(found).toHaveCount(0);
+  expect(world.logins).toEqual([
+    { machineId: 'm1', vendor: 'codex', body: { mode: 'import' } },
+    { machineId: 'm1', vendor: 'doubao', body: { mode: 'import' } },
+  ]);
+  await expect(picker.locator('[data-preset-id="doubao-subscription"]').getByTestId('subscription-tile-status')).toHaveText(
+    '已在 1 台执行机上登录',
+  );
+});
+
+for (const width of [1440, 800]) {
+  test(`at ${width}px the found subscriptions read in aligned columns: vendor, account, then the machine with its OS icon`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, detectedWorld());
+    const picker = page.getByTestId('first-run-add-provider');
+    await picker.getByTestId('first-run-dir-subscription').click();
+    const rows = picker.getByTestId('detected-subscriptions').getByTestId('detected-subscription');
+    await expect(rows).toHaveCount(3);
+    const columns = await rows.evaluateAll((els) =>
+      els.map((row) => {
+        const box = (id: string) => {
+          const el = row.querySelector(`[data-testid="${id}"]`);
+          if (el === null) return null;
+          const r = el.getBoundingClientRect();
+          return { left: Math.round(r.left), right: Math.round(r.right), weight: getComputedStyle(el).fontWeight };
+        };
+        const icon = row.querySelector('[data-testid="account-host"] [data-slot="machine-os-icon"]');
+        return {
+          vendor: box('detected-subscription-vendor'),
+          identity: box('detected-subscription-identity'),
+          host: box('account-host'),
+          os: icon?.getAttribute('title') ?? null,
+          hostText: row.querySelector('[data-testid="account-host"]')?.textContent ?? null,
+        };
+      }),
+    );
+    expect(columns.map((row) => [row.os, row.hostText])).toEqual([
+      ['Windows', 'DESKTOP-7K2Q'],
+      ['Windows', 'DESKTOP-7K2Q'],
+      ['macOS', 'mac-mini'],
+    ]);
+    for (const key of ['vendor', 'identity', 'host'] as const) {
+      expect(new Set(columns.map((row) => row[key]?.left)).size, `${key} column starts at one edge`).toBe(1);
+    }
+    for (const row of columns) {
+      expect(row.vendor && row.identity && row.host).toBeTruthy();
+      expect(row.vendor?.right ?? 0).toBeLessThan(row.identity?.left ?? 0);
+      expect(row.identity?.right ?? 0).toBeLessThan(row.host?.left ?? 0);
+      expect(row.vendor?.weight).not.toBe(row.identity?.weight);
+    }
+  });
+}
+
+test('跳过 adds nothing: the found subscriptions stay off the provider list', async ({ page }) => {
+  const world = detectedWorld();
+  await open(page, world);
+  const picker = page.getByTestId('first-run-add-provider');
+  await picker.getByTestId('first-run-dir-subscription').click();
+  const found = picker.getByTestId('detected-subscriptions');
+  await found.getByTestId('detected-subscriptions-skip').click();
+  await expect(found).toHaveCount(0);
+  expect(world.logins ?? []).toEqual([]);
+  await page.goto('/app/settings/routing');
+  await expect(page.getByTestId('routing-add-provider')).toBeVisible();
+  await expect(page.locator('[data-instance-id^="account:"]')).toHaveCount(0);
 });
 
 test('the provider directories start below the language switch', async ({ page }) => {

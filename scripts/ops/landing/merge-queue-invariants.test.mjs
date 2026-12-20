@@ -152,13 +152,13 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
   assert.match(ci, /^ {2}browser-tests:$/m);
   assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
-  assert.match(ci, /range\(1, 9\)/, 'full browser verification stays capped at eight e2e shards');
+  assert.match(ci, /range\(1, 5\)/, 'full browser verification stays capped at four e2e shards');
   assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
   assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: a pull request gets verify-core and vitest-light only, and every other heavy job runs on the SHA that lands', () => {
+test('merge invariant: a non-draft pull request gets verify-core and vitest-light only, while merge_group runs full four-shard web e2e', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -173,6 +173,8 @@ test('merge invariant: a pull request gets verify-core and vitest-light only, an
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
   }
   const checkBlock = ci.split('\n  check:')[1] ?? '';
+  assert.match(checkBlock, /pull_request\/true\/false\/\*/);
+  assert.match(checkBlock, /merge_group\/true\/\*\/full/);
   assert.match(checkBlock, /pull request: verify-core \+ vitest-light only/);
   assert.match(checkBlock, /\[ "\$result" = skipped \]/);
   const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';

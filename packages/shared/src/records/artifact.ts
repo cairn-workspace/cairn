@@ -205,7 +205,6 @@ export const artifactOfAttachmentSchema = z.object({
   versionId: z.string(),
   versionSeq: z.number().int().min(1),
   versionCount: z.number().int().min(1),
-  openComments: z.number().int().min(0),
 });
 export type ArtifactOfAttachment = z.infer<typeof artifactOfAttachmentSchema>;
 
@@ -238,4 +237,14 @@ export function isExcalidrawScene(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+export const PANEL_EDITABLE: Readonly<Partial<Record<ArtifactKind, (content: string) => boolean>>> =
+  {
+    whiteboard: isExcalidrawScene,
+    diagram: (content) => content.trim() !== '',
+  };
+
+export function panelEditable(fileName: string): boolean {
+  return PANEL_EDITABLE[artifactKindOf(fileName)] !== undefined;
 }

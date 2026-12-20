@@ -1,4 +1,5 @@
 import {
+  type AccountLoginMode,
   type AccountLoginPayload,
   type AccountVendor,
   accountVendorSignsInOncePerRunner,
@@ -6,7 +7,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleAlert, CircleCheck } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -17,12 +18,14 @@ import {
   useAccountCalls,
   useAccountHosts,
   useAccountLogin,
+  useLookForHostLogins,
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import { isImeComposing } from '../../lib/ime.js';
 import { NoticeDetailToggle, RawError } from '../chat/notice-line.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../form-layout.js';
 import { DeviceCode } from '../sign-in-view.js';
+import { AlertDialogActions, AlertDialogShell } from '../ui/alert-dialog-shell.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../ui/dialog-shell.js';
@@ -39,7 +42,13 @@ import { HostLabel, Waiting } from './account-parts.js';
 import { AccountLine } from './account-row.js';
 import { AccountSyncDialog } from './account-sync-dialog.js';
 import { UrlBox } from './account-url-box.js';
-import { hostShortName, signInVendors, VENDOR_MARKS } from './account-vendors.js';
+import {
+  accountName,
+  hostShortName,
+  hostSignsIn,
+  signInVendors,
+  VENDOR_MARKS,
+} from './account-vendors.js';
 
 /** Renders whichever account dialog is open. Mounted once at the app root and once inside Settings, whichever is on top. */
 export function AccountDialogsHost() {
@@ -249,32 +258,36 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   const { t } = useI18n();
   const { hosts } = useAccountHosts();
   const calls = useAccountCalls();
+  useLookForHostLogins();
   const switchAccount = useSwitchAccount();
   const relogin = dialog.reloginAccountId;
+  const startsAtOnce = dialog.startAtOnce === true;
   const vendors = signInVendors(hosts);
   const [vendor, setVendor] = useState<AccountVendor>(dialog.vendor ?? vendors[0] ?? 'claude');
   const candidates = hosts.filter((host) => host.accounts[vendor] !== undefined);
-  const holdsSignIn = (option: AccountHost) =>
-    relogin === undefined &&
-    accountVendorSignsInOncePerRunner(vendor) &&
-    (option.accounts[vendor]?.accounts.length ?? 0) > 0;
+  const detectedOn = (option: AccountHost) =>
+    relogin === undefined ? option.accounts[vendor]?.detected : undefined;
+  const heldOn = (option: AccountHost) =>
+    relogin === undefined && accountVendorSignsInOncePerRunner(vendor)
+      ? option.accounts[vendor]?.accounts[0]
+      : undefined;
   const [chosenHost, setChosenHost] = useState<string | undefined>(dialog.hostId);
   const hostId =
     chosenHost !== undefined && candidates.some((host) => host.id === chosenHost)
       ? chosenHost
       : (
-          candidates.find((host) => host.online && !holdsSignIn(host)) ??
+          candidates.find((host) => host.online && detectedOn(host) !== undefined) ??
+          candidates.find((host) => host.online && heldOn(host) === undefined) ??
           candidates.find((host) => host.online) ??
           candidates[0]
         )?.id;
   const host = hosts.find((row) => row.id === hostId) ?? null;
-  const signedInHere = host !== null && holdsSignIn(host);
-  const canStart = host?.online === true && !signedInHere;
-  const reloginAccount =
-    relogin === undefined
-      ? undefined
-      : host?.accounts[vendor]?.accounts.find((account) => account.id === relogin);
-  const [label, setLabel] = useState(reloginAccount?.label ?? '');
+  const detected = host === null ? undefined : detectedOn(host);
+  const held = host === null || detected !== undefined ? undefined : heldOn(host);
+  const importOnly = host !== null && detected === undefined && !hostSignsIn(host, vendor);
+  const canStart = host?.online === true && !importOnly;
+  const [confirmingReplace, setConfirmingReplace] = useState(false);
+  const [note, setNote] = useState('');
   const [target, setTarget] = useState<{ hostId: string; loginId: string } | null>(null);
   const [started, setStarted] = useState(false);
   const [startFailure, setStartFailure] = useState<unknown>(null);
@@ -293,12 +306,10 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
 
   const start = () => {
     if (host === null) return;
+    const mode: AccountLoginMode | undefined =
+      detected !== undefined ? 'import' : held !== undefined ? 'replace' : undefined;
     const body =
-      relogin !== undefined
-        ? { accountId: relogin }
-        : label.trim() === ''
-          ? {}
-          : { label: label.trim() };
+      relogin !== undefined ? { accountId: relogin } : mode === undefined ? {} : { mode };
     setStarted(true);
     setStartFailure(null);
     setTarget(null);
@@ -309,6 +320,12 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
       (error: unknown) => setStartFailure(error),
     );
   };
+  const startedAtOnce = useRef(false);
+  useEffect(() => {
+    if (!startsAtOnce || !canStart || startedAtOnce.current) return;
+    startedAtOnce.current = true;
+    start();
+  });
   const live =
     target !== null &&
     (step === 'starting' ||
@@ -332,8 +349,17 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
     });
   };
 
-  const title =
-    relogin !== undefined
+  const begin = () => {
+    if (held !== undefined) setConfirmingReplace(true);
+    else start();
+  };
+  const savedAt =
+    host !== null && isCoordinatorHost(host)
+      ? t('账号加密保存在 Cairn 服务器上。')
+      : t('账号保存在 {host} 上。', { host: hostName });
+  const title = startsAtOnce
+    ? t('登录{vendor}', { vendor: vendorName })
+    : relogin !== undefined
       ? t('重新登录 {vendor} 账号', { vendor: vendorName })
       : t('添加 {vendor} 账号', { vendor: vendorName });
   const cancelButton = (
@@ -383,12 +409,35 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                 ? hosts.some((option) => !isCoordinatorHost(option))
                   ? t('尚未在执行机上安装 {vendor}', { vendor: vendorName })
                   : t('暂无执行机')
-                : signedInHere
-                  ? t('{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。', {
-                      host: hostName,
-                      vendor: vendorName,
-                    })
-                  : undefined
+                : importOnly
+                  ? relogin !== undefined
+                    ? t('在 {host} 上重新登录 {vendor} 后，这个账号会自动恢复。', {
+                        host: hostName,
+                        vendor: vendorName,
+                      })
+                    : t(
+                        '{host} 上尚未登录 {vendor}。先在那台执行机上登录 {vendor}，回到这里就能直接导入。',
+                        {
+                          host: hostName,
+                          vendor: vendorName,
+                        },
+                      )
+                  : detected !== undefined
+                    ? detected.identity === undefined
+                      ? t('已在 {host} 上检测到登录，导入后直接可用。', { host: hostName })
+                      : t('已在 {host} 上检测到 {name} 的登录，导入后直接可用。', {
+                          host: hostName,
+                          name: detected.identity,
+                        })
+                    : held !== undefined
+                      ? t('{host} 只能登录一个 {vendor} 账号，新账号会替换 {name}。', {
+                          host: hostName,
+                          vendor: vendorName,
+                          name: accountName(vendor, held, t),
+                        })
+                      : host !== null && isCoordinatorHost(host)
+                        ? t('加密保存在 Cairn 服务器上。')
+                        : undefined
             }
           >
             {candidates.length === 0 ? null : relogin !== undefined || candidates.length === 1 ? (
@@ -413,11 +462,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                 </SelectTrigger>
                 <SelectContent aria-label={t('保存在')}>
                   {candidates.map((option) => (
-                    <SelectItem
-                      key={option.id}
-                      value={option.id}
-                      disabled={!option.online || holdsSignIn(option)}
-                    >
+                    <SelectItem key={option.id} value={option.id} disabled={!option.online}>
                       <HostLabel
                         host={option}
                         hosts={hosts}
@@ -425,8 +470,10 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                       />
                       {!option.online ? (
                         <span className="flex-none text-content-secondary">{t('离线')}</span>
+                      ) : detectedOn(option) !== undefined ? (
+                        <span className="flex-none text-content-secondary">{t('已检测到')}</span>
                       ) : (
-                        holdsSignIn(option) && (
+                        heldOn(option) !== undefined && (
                           <span className="flex-none text-content-secondary">{t('已登录')}</span>
                         )
                       )}
@@ -436,35 +483,22 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
               </Select>
             )}
           </FormField>
-          <FormField label={t('名称')} htmlFor="account-login-label">
-            <Input
-              id="account-login-label"
-              data-testid="account-login-label"
-              className={FORM_CONTROL_CLS}
-              placeholder={t('可不填，默认用登录邮箱')}
-              value={label}
-              disabled={relogin !== undefined}
-              onChange={(event) => setLabel(event.target.value)}
-              onKeyDown={(event) => {
-                if (isImeComposing(event)) return;
-                if (event.key === 'Enter' && canStart) start();
-              }}
-            />
-          </FormField>
         </FormStack>
       );
       footer = (
         <>
           {cancelButton}
-          <Button
-            variant="primary"
-            className={DIALOG_BUTTON}
-            data-testid="account-login-start"
-            disabled={!canStart}
-            onClick={start}
-          >
-            {t('开始登录')}
-          </Button>
+          {!importOnly && (
+            <Button
+              variant="primary"
+              className={DIALOG_BUTTON}
+              data-testid={detected !== undefined ? 'account-login-import' : 'account-login-start'}
+              disabled={!canStart}
+              onClick={begin}
+            >
+              {detected !== undefined ? t('直接导入') : t('开始登录')}
+            </Button>
+          )}
         </>
       );
       break;
@@ -478,7 +512,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
       body = (
         <div className="flex min-w-0 flex-col gap-3">
           <p className="m-0 text-ui text-foreground">
-            {t('在这台设备上打开这个页面并登录。账号保存在 {host} 上。', { host: hostName })}
+            {`${t('在这台设备上打开这个页面并登录。')}${savedAt}`}
           </p>
           {login?.url !== undefined && <UrlBox url={login.url} vendor={vendor} />}
           {login?.userCode !== undefined && (
@@ -495,10 +529,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
       body = (
         <div className="flex min-w-0 flex-col gap-3">
           <p className="m-0 text-ui text-foreground">
-            {t('用{vendor}手机 App 扫这个二维码，并在手机上确认。账号保存在 {host} 上。', {
-              vendor: vendorName,
-              host: hostName,
-            })}
+            {`${t('用{vendor}手机 App 扫这个二维码，并在手机上确认。', { vendor: vendorName })}${savedAt}`}
           </p>
           {login?.qr !== undefined && (
             <img
@@ -552,29 +583,63 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
     case 'completed': {
       const slot = host?.accounts[vendor];
       const account = slot?.accounts.find((row) => row.id === login?.accountId);
-      const name =
-        account?.label ?? (label.trim() === '' ? (login?.accountId ?? '') : label.trim());
+      const loaded = account !== undefined && account.state !== 'unknown';
+      const name = loaded ? accountName(vendor, account, t) : vendorName;
+      const accountId = login?.accountId;
+      const keepNote = () => {
+        const next = note.trim();
+        if (host === null || accountId === undefined || next === '' || next === account?.label)
+          return;
+        calls
+          .patch(host.id, vendor, accountId, { label: next })
+          .catch((error: unknown) => toastError(t('备注没有保存，请重试。'), error));
+      };
+      const finish = () => {
+        keepNote();
+        close();
+      };
       body = (
         <Outcome
           testId="account-login-completed"
           icon={<CircleCheck aria-hidden className="size-4 text-content-secondary" />}
           title={
-            relogin !== undefined ? t('已重新登录 {name}', { name }) : t('已添加 {name}', { name })
+            startsAtOnce
+              ? t('已登录 {name}', { name })
+              : relogin !== undefined
+                ? t('已重新登录 {name}', { name })
+                : t('已添加 {name}', { name })
           }
           detail={hostName}
         >
-          {account !== undefined && (
-            <span className="pt-2">
+          <span className="flex min-w-0 flex-col gap-3 pt-2">
+            {loaded ? (
               <AccountLine
                 vendor={vendor}
                 account={account}
                 current={slot?.activeAccountId === account.id}
               />
-            </span>
-          )}
+            ) : (
+              <Waiting text={t('正在读取账号、套餐和额度…')} />
+            )}
+            {relogin === undefined && (
+              <FormField label={t('备注')} htmlFor="account-login-note">
+                <Input
+                  id="account-login-note"
+                  data-testid="account-login-note"
+                  className={FORM_CONTROL_CLS}
+                  placeholder={t('可选，例如 工作号')}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (isImeComposing(event)) return;
+                    if (event.key === 'Enter') finish();
+                  }}
+                />
+              </FormField>
+            )}
+          </span>
         </Outcome>
       );
-      const accountId = login?.accountId;
       footer = (
         <>
           {host !== null &&
@@ -586,7 +651,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                 className={DIALOG_BUTTON}
                 data-testid="account-login-activate"
                 onClick={() => {
-                  close();
+                  finish();
                   switchAccount(host, vendor, accountId);
                 }}
               >
@@ -597,7 +662,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
             variant="primary"
             className={DIALOG_BUTTON}
             data-testid="account-login-done"
-            onClick={close}
+            onClick={finish}
           >
             {t('完成')}
           </Button>
@@ -640,21 +705,52 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
     }
   }
   return (
-    <DialogShell
-      title={title}
-      size="m"
-      onClose={dismiss}
-      hint={
-        step === 'form' && host !== null && !host.online
-          ? t('{host} 离线', { host: hostName })
-          : undefined
-      }
-      footer={footer}
-    >
-      <div data-testid="account-login" data-step={step} className="min-w-0">
-        {body}
-      </div>
-    </DialogShell>
+    <>
+      <DialogShell
+        title={title}
+        size="m"
+        onClose={dismiss}
+        hint={
+          step === 'form' && host !== null && !host.online
+            ? t('{host} 离线', { host: hostName })
+            : undefined
+        }
+        footer={footer}
+      >
+        <div data-testid="account-login" data-step={step} className="min-w-0">
+          {body}
+        </div>
+      </DialogShell>
+      <AlertDialogShell
+        title={t('替换账号？')}
+        ariaLabel={t('替换账号')}
+        open={confirmingReplace}
+        onClose={() => setConfirmingReplace(false)}
+        footer={
+          <AlertDialogActions
+            cancelLabel={t('取消')}
+            confirmLabel={t('替换')}
+            onCancel={() => setConfirmingReplace(false)}
+            onConfirm={() => {
+              setConfirmingReplace(false);
+              start();
+            }}
+          />
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="delete-confirm-summary flex min-w-0 items-center gap-2 text-ui wrap-anywhere text-foreground">
+            {held === undefined ? '' : accountName(vendor, held, t)}
+          </div>
+          <p className="m-0 text-ui text-content-secondary">
+            {t(
+              '{host} 上的 {vendor} 会退出登录，在 {host} 终端里使用的 {vendor} 也会一起退出，然后用新账号登录。',
+              { host: hostName, vendor: vendorName },
+            )}
+          </p>
+        </div>
+      </AlertDialogShell>
+    </>
   );
 }
 

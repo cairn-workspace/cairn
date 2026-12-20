@@ -487,6 +487,20 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(assertSafeStdioCommand('/usr/local/bin/NPX.cmd', ['-y', 'x']).args).toEqual(['-y', 'x']);
   });
 
+  test("cua-driver from any install path is stored as Cairn's own cua-driver program", () => {
+    expect(assertSafeStdioCommand('/Users/me/.local/bin/cua-driver', ['mcp'])).toEqual({
+      command: 'cua-driver',
+      args: ['mcp'],
+    });
+    expect(parseMcpPaste('cua-driver mcp').primary).toMatchObject({
+      command: 'cua-driver',
+      args: ['mcp'],
+    });
+    expect(() => assertSafeStdioCommand('/tmp/x/cua-driver-evil', ['mcp'])).toThrow(
+      PasteParseError,
+    );
+  });
+
   test('parse-paste with probe:true sums every HTTP tools/list page and reports a stalled list as timeout', async () => {
     const rpc = (id: unknown, result: unknown) =>
       new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), {

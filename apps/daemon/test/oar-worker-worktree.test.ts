@@ -287,7 +287,6 @@ async function runFramesThroughRunner(
       name: 'wt-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,
@@ -296,7 +295,7 @@ async function runFramesThroughRunner(
     release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
     probeCapabilities: async () => ({}),
     fetchImpl,
-    freeDiskMb: () => 50_000,
+    measureDisk: () => ({ freeMb: 50_000 }),
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,

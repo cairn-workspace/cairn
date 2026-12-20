@@ -36,7 +36,6 @@ function renderProvider(
     now: NOW,
     resources: {
       skills: [],
-      mcpServers: [],
       machines: [],
       providers,
       providerSources: [

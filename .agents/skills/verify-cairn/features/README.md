@@ -39,7 +39,6 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 - [Add-provider picker dialog](./provider-picker.md): provider catalog search, OAuth/API-key/custom forms.
 - [Skills page (local directory live-scan surface)](./skills-page.md): live directory projection and UI dialogs under `CAIRN_SKILLS_DIR`.
 - [Skill import channel](./skill-import.md): skill import, refresh, and `skill-sources.json`.
-- [MCP page (read-only local config surface)](./mcp-servers.md): `~/.claude.json` projection and read-only enforcement.
 - [Skills execution-surface injection (daemon)](./skills-injection.md): `<available_skills>` briefing injection, allowlist, native plugin channel.
 - [Agent detail edit surface](./agent-detail.md): historical agent detail/permissions surface notes.
 - [Hotkey group](./hotkeys.md): `C` new-task shortcut, `Space` Coordinator focus, `N` new theme.

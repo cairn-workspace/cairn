@@ -42,6 +42,7 @@ import {
   isImageAttachmentKey,
 } from './attachment-chip.js';
 import { ChatImage, MEDIA_FRAME } from './chat-image.js';
+import { FullscreenButton } from './fullscreen-button.js';
 import { InlineHtmlKeyContext, isHtmlAttachmentKey } from './inline-html-policy.js';
 
 export { isHtmlAttachmentKey };
@@ -317,21 +318,7 @@ function HtmlInlinePreview({
               {versionLabel}
             </span>
           )}
-          <IconTooltip
-            label={openLabel}
-            side="bottom"
-            trigger={
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                data-testid="chat-artifact-html-open"
-                onClick={open}
-                className="size-8 rounded-(--radius-control) border border-border/70 bg-card/95 text-content-secondary shadow-(--e1) hover:bg-card hover:text-foreground"
-              />
-            }
-          >
-            <Maximize2 aria-hidden className="size-3.5" />
-          </IconTooltip>
+          <FullscreenButton testId="chat-artifact-html-open" onClick={open} />
         </div>
       )}
       <div className={INLINE_HTML_FRAME_CLS}>

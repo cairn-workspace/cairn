@@ -198,7 +198,6 @@ describe('s152 acceptance-1212 daemon defects', () => {
         name: 's152-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,
@@ -207,7 +206,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
       fetchImpl,
-      freeDiskMb: () => 50_000,
+      measureDisk: () => ({ freeMb: 50_000 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -349,6 +348,8 @@ describe('s152 acceptance-1212 daemon defects', () => {
         antigravity: unavailableStub,
       },
     });
+    await mgr.importHostLogin('claude');
+    await mgr.importHostLogin('codex');
 
     const snap = await mgr.snapshot();
     const parsed = machineAccountsCapabilitiesSchema.parse(snap);

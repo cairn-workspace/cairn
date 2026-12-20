@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   BRAND,
@@ -59,7 +58,7 @@ import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
 import type { BuildDeps } from '../src/services/tasks/builds.js';
-import { rejectingGithubFetch } from './network-guard.js';
+import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 warmMemoryDbImage();
@@ -180,8 +179,8 @@ export function bootServer(
     webOrigin?: string;
     trustedProxies?: AppContext['trustedProxies'];
     pushEndpointHosts?: ReadonlySet<string>;
-    mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
+    mcpIconFetch?: AppContext['mcpIconFetch'];
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     oauthRelayFetch?: AppContext['oauthRelayFetch'];
@@ -336,8 +335,8 @@ export function bootServer(
       ownerChannel: opts.ownerChannel,
       accessVerifier: opts.accessVerifier ?? null,
       clerkAuth: opts.clerkAuth ?? null,
-      mcpConfigPath: opts.mcpConfigPath ?? join(tmpdir(), `cairn-mcp-absent-${randomUUID()}.json`),
       ...(opts.mcpFetch !== undefined ? { mcpFetch: opts.mcpFetch } : {}),
+      mcpIconFetch: opts.mcpIconFetch ?? offlineIconFetch,
       ...(opts.mcpDnsLookupFn !== undefined ? { mcpDnsLookupFn: opts.mcpDnsLookupFn } : {}),
       ...(opts.mcpGithubApp !== undefined ? { mcpGithubApp: opts.mcpGithubApp } : {}),
     };

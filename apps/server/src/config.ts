@@ -9,7 +9,6 @@ import {
   appBotIdentity,
   BRAND,
   CLAIM_POLL_INTERVAL_MS,
-  CLAUDE_CONFIG_FILE_NAME,
   ENV_VARS,
   formatAccessTokenFile,
   type IceServerConfig,
@@ -107,7 +106,6 @@ export const serverConfigSchema = z.object({
     .nullable()
     .default(null),
   webrtcIceServers: z.array(iceServerConfigSchema).default([]),
-  mcpConfigPath: z.string(),
   pushDigestTimes: z
     .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
     .length(2)
@@ -373,9 +371,6 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     trustedProxies: envTrustedProxies(),
     signalUrl,
     webrtcIceServers: envWebRtcIceServers(signalUrl),
-    mcpConfigPath: resolve(
-      process.env[ENV_VARS.mcpConfig] || join(homedir(), CLAUDE_CONFIG_FILE_NAME),
-    ),
     pushDigestTimes: (() => {
       const raw = envStr('CAIRN_PUSH_DIGEST_TIMES');
       if (raw === null) return ['09:00', '18:00'];

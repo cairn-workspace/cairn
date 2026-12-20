@@ -2,7 +2,6 @@ import { type QueryClient, QueryClientProvider, useQueryClient } from '@tanstack
 import {
   type ComponentType,
   type ContextType,
-  createContext,
   memo,
   type ReactNode,
   Suspense,
@@ -65,14 +64,10 @@ import { USAGE_PATH } from '../resources/hrefs.js';
 import { defaultSettingsHref, settingsSectionOf } from '../settings/settings-href.js';
 import { useSettingsOverlay } from '../settings/use-settings-overlay.js';
 import { useDesktopTraySync } from '../tray/tray-sync.js';
+import { type ChiefRootApi, ChiefRootContext } from './chief-root-context.js';
 import { useDesktopActivityReport } from './desktop-activity.js';
-import { type OriginChiefQuestion, originChiefQuestions } from './question-origin.js';
-import { type ChiefSurface, useChiefSurface } from './use-chief-surface.js';
-
-export interface ChiefRootApi {
-  surface: ChiefSurface;
-  pendingQuestions: OriginChiefQuestion[];
-}
+import { originChiefQuestions } from './question-origin.js';
+import { useChiefSurface } from './use-chief-surface.js';
 
 export interface SettingsDialogProps {
   open?: boolean;
@@ -90,19 +85,6 @@ function useOverlayFocusRestore(open: boolean): void {
     const el = openerRef.current;
     if (justClosed && el instanceof HTMLElement && document.contains(el)) el.focus();
   }, [open]);
-}
-
-const ChiefRootContext = createContext<ChiefRootApi | null>(null);
-
-export function useOptionalChiefRoot(): ChiefRootApi | null {
-  return useContext(ChiefRootContext);
-}
-
-export function useChiefRoot(): ChiefRootApi {
-  const api = useContext(ChiefRootContext);
-  if (api === null)
-    throw new Error('useChiefRoot must be consumed under the ChiefRoot layout route');
-  return api;
 }
 
 function useCoordinatorKeys(): void {
@@ -525,7 +507,7 @@ export function ChiefRoot({
   const deepLink = useMemo(
     () => ({
       threadId: onHome ? chiefParam : null,
-      onConsumed: () => {
+      onConsumed: (resolvedProjectId?: string | null) => {
         if (!onHome || chiefParam === null) return;
         const liveSearch =
           typeof window !== 'undefined' && window.location.pathname === '/app'
@@ -533,6 +515,13 @@ export function ChiefRoot({
             : search;
         const rest = new URLSearchParams(liveSearch);
         rest.delete('chief');
+        if (
+          typeof resolvedProjectId === 'string' &&
+          resolvedProjectId.trim() !== '' &&
+          !rest.has('project')
+        ) {
+          rest.set('project', resolvedProjectId);
+        }
         const next = rest.toString();
         navigateRef.current(next === '' ? '/app' : `?${next}`, { replace: true });
       },

@@ -131,7 +131,6 @@ describe('Connect Apps 3-layer views', () => {
       createElement(ConnectAppsView, {
         items,
         connectors: [],
-        local: [],
         authorizing: null,
         onConnectCatalog: vi.fn(),
         onConnectComposio: vi.fn(),
@@ -162,7 +161,6 @@ describe('Connect Apps 3-layer views', () => {
     const emptyHtml = renderStatic(
       createElement(CustomMcpView, {
         customConnectors: [],
-        local: [],
         onBack: vi.fn(),
         onAddServer: vi.fn(),
         onManageConnector: vi.fn(),
@@ -218,7 +216,6 @@ describe('Connect Apps 3-layer views', () => {
     const populatedHtml = renderStatic(
       createElement(CustomMcpView, {
         customConnectors: connectors,
-        local: [],
         onBack: vi.fn(),
         onAddServer: vi.fn(),
         onManageConnector: vi.fn(),

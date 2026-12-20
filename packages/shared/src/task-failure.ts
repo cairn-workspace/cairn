@@ -372,6 +372,8 @@ export const RETRY_REASON_CODES = [
   'disk',
   'runner_disconnect',
   'workspace_busy',
+  'not_installed',
+  'signed_out',
   'runtime_exited',
   'runtime_startup_timeout',
   'stream_timeout',
@@ -402,6 +404,8 @@ export const STEP_FAILURE_CODES = [
   'spend_limit',
   'runner_disconnect',
   'workspace_busy',
+  'not_installed',
+  'signed_out',
   'unknown',
 ] as const;
 export type StepFailureCode = (typeof STEP_FAILURE_CODES)[number];
@@ -427,6 +431,8 @@ export const STEP_FAILURE_CLASS_BY_CODE: Readonly<Record<StepFailureCode, RetryF
   gate_rejection: 'permanent',
   branch_divergence: 'permanent',
   spend_limit: 'permanent',
+  not_installed: 'permanent',
+  signed_out: 'permanent',
   rate_limit: 'rate_limit',
   quota: 'rate_limit',
   runtime_exited: 'transient',
@@ -1059,6 +1065,14 @@ function rateLimitTiming(
   return { retryAfterMs, resetAt };
 }
 
+const ACP_HISTORY_ONLY_SESSION_RE =
+  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped/i;
+
+export function isAcpHistoryOnlySessionError(message: string | undefined | null): boolean {
+  if (typeof message !== 'string' || message.trim() === '') return false;
+  return ACP_HISTORY_ONLY_SESSION_RE.test(message);
+}
+
 export function classifyRetryFailureWithCode(
   rawError: string,
   code: StepFailureCode | null | undefined,
@@ -1066,6 +1080,14 @@ export function classifyRetryFailureWithCode(
 ): RetryFailureClassification {
   if (isDiskFullFailure(rawError)) {
     return { failureClass: 'permanent', reasonCode: 'disk', retryAfterMs: null, resetAt: null };
+  }
+  if (isAcpHistoryOnlySessionError(rawError)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'runner_disconnect',
+      retryAfterMs: null,
+      resetAt: null,
+    };
   }
   if (code == null) return classifyRetryFailure(rawError, now);
   const failureClass = failureClassForCode(code);

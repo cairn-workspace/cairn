@@ -36,7 +36,6 @@ const PERSISTABLE_QUERY_ROOTS = new Set([
   'top-models',
   'imPairingRequests',
   'capabilities',
-  'mcpServers',
   'providers',
   'notifications',
   'prs',

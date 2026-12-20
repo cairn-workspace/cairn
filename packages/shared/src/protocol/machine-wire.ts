@@ -3,7 +3,7 @@ import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '..
 import { agentTodoReportSchema } from '../agent-todo.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
-import { addVendorLoginUrlIssue, vendorLoginUrlSchema } from '../external-url.js';
+import { addVendorLoginUrlIssue, httpsUrlSchema, vendorLoginUrlSchema } from '../external-url.js';
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
@@ -14,6 +14,7 @@ import {
   GITHUB_PUSH_MAX_REPOS,
   quotaGroupSchema,
 } from '../records/machine-capabilities.js';
+import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
 import {
   answerDeliveryViaSchema,
   messageRoleSchema,
@@ -395,9 +396,11 @@ export const localFolderActionReportSchema = z.object({
 });
 export type LocalFolderActionReport = z.infer<typeof localFolderActionReportSchema>;
 
-const MIB = 1024 * 1024;
+export const ACCOUNT_LOGIN_MODES = ['import', 'replace'] as const;
+export const accountLoginModeSchema = z.enum(ACCOUNT_LOGIN_MODES);
+export type AccountLoginMode = z.infer<typeof accountLoginModeSchema>;
 
-export { type DeliverableKind, deliverableKindSchema } from '../records/report.js';
+const MIB = 1024 * 1024;
 
 export const DELIVERABLE_LIMITS = {
   maxFiles: 5,
@@ -607,6 +610,7 @@ export const machineOarStdioMcpServerSchema = z.object({
   command: z.string().min(1).max(500),
   args: z.array(z.string().max(2000)).max(200).default([]),
   env: z.record(z.string().min(1).max(200), z.string().max(32_768)).default({}),
+  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
 });
 export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
 
@@ -770,6 +774,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     vendor: accountVendorSchema,
     label: z.string().min(1).max(120).optional(),
     accountId: z.string().min(1).max(64).optional(),
+    mode: accountLoginModeSchema.optional(),
   }),
   z.object({
     type: z.literal('machine.account.login.code'),
@@ -827,6 +832,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     limitedUntil: z.number().int().nonnegative().nullable().optional(),
     cooldownUntil: z.number().int().nonnegative().nullable().optional(),
     quotaGroup: quotaGroupSchema.optional(),
+    suspended: z.object({ appealUrl: httpsUrlSchema.optional() }).optional(),
     requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({
@@ -843,6 +849,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     requestId: accountChangeRequestIdSchema.optional(),
   }),
   z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
+  z.object({ type: z.literal('machine.accounts.refresh') }),
   ...machineAccountSyncStreamEventSchemas,
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
@@ -864,6 +871,7 @@ export type MachineAccountLoginEventBody = z.infer<typeof machineAccountLoginEve
 export const startAccountLoginBodySchema = z.object({
   label: z.string().trim().min(1).max(120).optional(),
   accountId: z.string().trim().min(1).max(64).optional(),
+  mode: accountLoginModeSchema.optional(),
 });
 export type StartAccountLoginBody = z.infer<typeof startAccountLoginBodySchema>;
 
@@ -1434,6 +1442,7 @@ export const machineConnectorAvailabilityReportSchema = z.object({
   connectorId: z.string().min(1).max(128),
   available: z.boolean(),
   reason: z.string().max(500).nullable().optional(),
+  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
 });
 export type MachineConnectorAvailabilityReport = z.infer<
   typeof machineConnectorAvailabilityReportSchema
@@ -1484,19 +1493,9 @@ export type MachineSyncDesiredSkill = z.infer<typeof machineSyncDesiredSkillSche
 export const machineSyncDesiredMcpSchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
-  label: z.string().min(1),
-  originalName: z.string().min(1).max(128).nullable().optional(),
-  transport: z.enum(['http', 'stdio']),
-  url: z.string().nullable().optional(),
-  command: z.string().nullable().optional(),
-  args: z.array(z.string()).nullable().optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  oauthProxied: z.boolean().optional(),
-  scope: z.enum(['global', 'project']),
-  projectId: z.string().nullable().optional(),
-  enabled: z.boolean(),
-  machineIds: z.array(z.string()).nullable().optional(),
+  command: z.string().min(1),
+  args: z.array(z.string()).default([]),
+  env: z.record(z.string(), z.string()).default({}),
 });
 export type MachineSyncDesiredMcp = z.infer<typeof machineSyncDesiredMcpSchema>;
 

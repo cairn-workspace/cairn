@@ -287,7 +287,6 @@ function readmeFixture(copy: Copy): FixtureSet {
     ...boardDefault,
     resources: {
       skills: [],
-      mcpServers: [],
       providerSources: [],
       machines: [
         {

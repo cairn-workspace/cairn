@@ -785,7 +785,6 @@ describe('foreground machine authentication', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1017,7 +1016,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1186,6 +1184,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onAccountDelete: () => {
         handled.push('machine.account.delete');
+      },
+      onAccountsRefresh: () => {
+        handled.push('machine.accounts.refresh');
       },
       onAccountSync: (event) => {
         handled.push(event.type);
@@ -1387,6 +1388,7 @@ describe('foreground OAR machine presence heartbeat', () => {
       'machine.sync.clean_broken_symlinks': {
         type: 'machine.sync.clean_broken_symlinks',
       },
+      'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
     };
 
     for (const literal of literals) {
@@ -1507,7 +1509,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1646,7 +1647,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,

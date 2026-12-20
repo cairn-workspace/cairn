@@ -3,7 +3,6 @@ import type { FetchQueryOptions, QueryClient, QueryKey } from '@tanstack/react-q
 import { frequentModelsQuery } from '../api/frequent-models.js';
 import {
   machinesQuery,
-  mcpServersQuery,
   modelSourcesQuery,
   providersQuery,
   serverVersionQuery,
@@ -114,7 +113,6 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
         .then((m) => m.loadComposioSnapshot())
         .catch(logPrefetchFailure);
       if (qc !== undefined && teamId !== undefined) {
-        prefetchQueryQuiet(qc, mcpServersQuery(teamId));
         prefetchQueryQuiet(qc, mcpConnectorsQuery(teamId));
         prefetchQueryQuiet(qc, githubConnectorQuery(teamId));
         prefetchQueryQuiet(qc, composioAppsQuery(teamId));

@@ -62,7 +62,7 @@ import { useTasksView } from '../board/use-tasks-view.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import { toast, toastError } from '../components/ui/toaster.js';
-import { useChiefRoot } from '../coordinator/chief-root.js';
+import { useChiefRoot } from '../coordinator/chief-root-context.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 
@@ -387,18 +387,6 @@ export const BoardPage = memo(function BoardPage() {
         : undefined,
     [live, machinesQ.isPending, machinesQ.isError, machinesQ.isFetching, machinesQ.refetch],
   );
-  const stableTodosQuery = useMemo<QueryLike | undefined>(
-    () =>
-      live
-        ? {
-            isPending: todosQ.isPending,
-            isError: todosQ.isError,
-            isFetching: todosQ.isFetching,
-            refetch: todosQ.refetch,
-          }
-        : undefined,
-    [live, todosQ.isPending, todosQ.isError, todosQ.isFetching, todosQ.refetch],
-  );
   const stableTasksQuery = useMemo<QueryLike | undefined>(
     () =>
       live
@@ -518,7 +506,6 @@ export const BoardPage = memo(function BoardPage() {
                   live ? (instanceQ.data?.instance?.defaultMachineId ?? null) : null
                 }
                 machinesQuery={stableMachinesQuery}
-                todosQuery={stableTodosQuery}
                 tasks={tasks}
                 tasksQuery={stableTasksQuery}
                 archived={archivedState}

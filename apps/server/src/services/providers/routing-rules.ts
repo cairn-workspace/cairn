@@ -40,6 +40,7 @@ import { coordinatorToolDefs } from '../coordinator/coordinator-tool-defs.js';
 import {
   activeServerPiProviderFor,
   activeServerPiProviders,
+  serverVendorForPiProvider,
 } from '../machines/server-host-accounts.js';
 import { isKeylessEndpoint } from '../projects/source-tiers.js';
 import {
@@ -511,6 +512,10 @@ export function providerRefusal(
     : 'rule-provider-has-no-key';
 }
 
+function signInKeepsChoice(providerId: string): boolean {
+  return serverVendorForPiProvider(providerId) !== null;
+}
+
 function withCoordinatorChoice<T extends RoutingRuleRow>(
   db: Pick<Db, 'select'>,
   rule: T,
@@ -520,6 +525,7 @@ function withCoordinatorChoice<T extends RoutingRuleRow>(
   if (choice === null) return rule;
   if (
     choice.provider !== rule.provider &&
+    !signInKeepsChoice(choice.provider) &&
     providerRefusal(db, rule.teamId, choice.provider, snapshot) !== null
   ) {
     return rule;
@@ -542,6 +548,7 @@ export function threadModelChoice(
       .get()?.modelChoice ?? null;
   if (
     choice === null ||
+    signInKeepsChoice(choice.provider) ||
     harnessRuntimeForTeamProvider(db, teamId, choice.provider, snapshot?.providers) !== 'pi'
   ) {
     return choice;

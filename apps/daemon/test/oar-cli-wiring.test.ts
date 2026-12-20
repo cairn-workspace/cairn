@@ -172,7 +172,6 @@ function testConfig(home: string): DaemonConfig {
     workspacesDir: join(home, 'workspaces'),
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
 }
@@ -1775,7 +1774,7 @@ setInterval(() => {
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
-        freeDiskMb: () => freeMb,
+        measureDisk: () => ({ freeMb }),
         diskFloorMb: 10,
         worker: {
           ...options.worker,

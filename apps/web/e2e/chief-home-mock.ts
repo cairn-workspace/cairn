@@ -158,6 +158,7 @@ export interface MockState {
   todos?: unknown[];
   archivedTodos?: unknown[];
   tasks?: unknown[];
+  artifacts?: unknown[];
   projects?: unknown[];
   machines?: unknown[];
   // The runner the server matches to this page's computer.
@@ -347,6 +348,7 @@ export async function mockLive(
       return json({ choice: null, next: null, projectDefault: null, fromNextTurn: false, out: null });
     }
     if (p === '/api/tasks') return json({ entries: [...(state.tasks ?? []), ...pendingQuestionEntries(state.messages)] });
+    if (p === '/api/artifacts') return json({ entries: state.artifacts ?? [] });
     if (p === '/api/projects') return json(state.projects ?? [PROJECT]);
     if (p === '/api/teams/t1/machines') return json(state.machines ?? [READY_MACHINE]);
     if (p === '/api/teams/t1/machines/here') return json({ machineId: state.hereMachineId ?? null });
@@ -362,6 +364,7 @@ export async function mockLive(
         update: { kind: 'unavailable' },
       });
     if (p === '/api/computers/steps') return json({ steps: [] });
+    if (/^\/api\/(todos|threads)\/[^/]+\/design$/.test(p)) return json({ pages: [], shareOrigin: null });
     if (p === '/api/teams/t1/providers') return json({ presets: [], providers: [READY_PROVIDER] });
     if (p === '/api/teams/t1/usage/daily') return json({ days: [], models: [], projects: [] });
     if (p === '/api/teams/t1/members' || p === '/api/skills') return json([]);

@@ -88,8 +88,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   },
   {
     section: 'mcp',
-    label: '本机配置',
-    keywords: ['mcp', 'local', 'stdio', 'config'],
+    label: '自定义 MCP',
+    keywords: ['mcp', 'custom', 'local', 'stdio', 'command', 'config'],
   },
   {
     section: 'secrets',

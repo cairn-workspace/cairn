@@ -34,7 +34,6 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
     workspacesDir: paths.workspacesDir,
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
   return { config, home, paths };

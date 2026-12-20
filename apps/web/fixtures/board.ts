@@ -38,7 +38,6 @@ export const boardMachinePicker: FixtureSet = {
   ...boardDefault,
   resources: {
     skills: [],
-    mcpServers: [],
     machines: [
       {
         id: MACHINE_ID,

@@ -154,6 +154,7 @@ import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
   settleAutomaticAccountSwitchOnTurnEnd,
+  suspendAccountOnProviderVerdict,
   withOarSessionAccount,
 } from '../services/providers/automatic-account-switch.js';
 import type { ProviderFailureEvidence } from '../services/providers/provider-state-machine.js';
@@ -191,6 +192,7 @@ export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {
     store: oarStreamStoreOf(ctx),
     homeDir: ctx.homeDir,
     dataDir: ctx.dataDir,
+    attachmentsDir: ctx.attachmentsDir,
     dispatchDeps: oarWorkerDispatchOf(ctx),
   };
 }
@@ -807,6 +809,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         }
         if (record.kind === 'error' && isPlainObject(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
+          suspendAccountOnProviderVerdict(ctx, { row, store: oarStreamStoreOf(ctx), payload });
           if (isQuotaOrRateLimitError(payload)) {
             const autoQueued = noteConfirmedQuotaLimitOnAppend(ctx, {
               row,
@@ -1115,7 +1118,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       mcp: mcpConnectorDepsOf({
         db: ctx.db,
         box: ctx.secretBox,
-        mcpConfigPath: ctx.mcpConfigPath,
         ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
         mcpOAuthState: ctx.mcpOAuthState,
         ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
@@ -1572,6 +1574,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               store: oarStreamStoreOf(ctx),
               homeDir: ctx.homeDir,
               dataDir: ctx.dataDir,
+              attachmentsDir: ctx.attachmentsDir,
             },
             { ...autoSwitched.session, kind: 'worker' },
             'rate_limited',

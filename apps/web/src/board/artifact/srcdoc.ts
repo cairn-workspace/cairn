@@ -1,3 +1,4 @@
+import { openInDefaultBrowser } from '../../lib/open-external.js';
 import {
   DEFAULT_DARK_PREVIEW_TOKENS,
   DEFAULT_LIGHT_PREVIEW_TOKENS,
@@ -77,9 +78,7 @@ export function safePreviewOpenLinkUrl(raw: unknown): string | null {
 export function handlePreviewOpenLinkMessage(
   event: Pick<MessageEvent, 'source' | 'data'>,
   frameWindow: MessageEventSource | null | undefined,
-  openUrl: (url: string) => void = (url) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  },
+  openUrl: (url: string) => void = openInDefaultBrowser,
 ): boolean {
   if (frameWindow == null || event.source !== frameWindow) return false;
   const data: unknown = event.data;

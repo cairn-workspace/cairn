@@ -56,7 +56,6 @@ export interface MachineDeps extends CommitEffects {
   attachmentsDir: string;
   skillsDir: string;
   dataDir?: string | undefined;
-  mcpConfigPath?: string;
   convHub?: ConversationStreamHub;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;

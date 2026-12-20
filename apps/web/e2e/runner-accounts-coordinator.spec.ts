@@ -75,10 +75,12 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await expect(step(page)).toHaveAttribute('data-step', 'form');
   // One place can hold an xAI account, so the form names it instead of offering a one-row choice.
   await expect(add.getByTestId('account-login-host')).toHaveCount(0);
-  await expect(add).toContainText('Coordinator');
+  await expect(add).toContainText('Cairn 服务器');
+  await expect(add).toContainText('加密保存在 Cairn 服务器上。');
+  await expect(add).not.toContainText('Coordinator');
   await add.getByTestId('account-login-start').click();
   await expect(step(page)).toHaveAttribute('data-step', 'starting');
-  await expect(add).toContainText('正在 Coordinator 上启动登录');
+  await expect(add).toContainText('正在 Cairn 服务器 上启动登录');
   expect(callsTo(server, 'POST', '/machines/server/accounts/xai/login').map((call) => call.body)).toEqual([{}]);
 
   await stepLogin(page, server, 'L1', {
@@ -89,7 +91,8 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await expect(step(page)).toHaveAttribute('data-step', 'open-url');
   await expect(add.getByTestId('account-login-url')).toContainText('https://accounts.x.ai/device');
   await expect(add).toContainText('ABCD-EFGH');
-  await expect(add).toContainText('账号保存在 Coordinator 上');
+  await expect(add).toContainText('账号加密保存在 Cairn 服务器上。');
+  await expect(add).not.toContainText('Coordinator');
 
   // pi finishes the login on the server, which makes the first signed-in account current on its own.
   const slot = server.serverAccounts?.xai;
@@ -105,13 +108,13 @@ test('an account added on the Coordinator signs in through the relay and becomes
   await expect(row(page, 'server', 'acct_1')).toHaveAttribute('data-active', 'true');
   await expect(entry(page, 'xai')).toHaveText('xAI');
   await expect(page).toHaveURL(/item=account%3Axai/);
-  await expect(page.getByTestId('provider-kind')).toHaveText('已在 Coordinator 上登录');
+  await expect(page.getByTestId('provider-kind')).toHaveText('已在 Cairn 服务器上登录');
 
   // Removing the only Coordinator account warns that Coordinator will have no xAI account.
   await row(page, 'server', 'acct_1').getByTestId('account-more').click();
   await page.getByTestId('account-remove').click();
   const confirm = page.getByRole('alertdialog', { name: '移除账号' });
-  await expect(confirm).toContainText('它是当前账号，移除后 Coordinator 将没有可用的 xAI 账号。');
+  await expect(confirm).toContainText('它是当前账号，移除后 Cairn 服务器 将没有可用的 xAI 账号。');
   await confirm.getByRole('button', { name: '移除' }).click();
   await expect(entry(page, 'xai')).toHaveCount(0);
 });

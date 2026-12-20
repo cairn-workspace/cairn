@@ -8,6 +8,7 @@ import {
   type AcpAgentSource,
   type AcpAuthState,
   DOUBAO_ACP_AGENT_ID,
+  isAcpHistoryOnlySessionError,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
@@ -43,6 +44,7 @@ import {
   mapAcpAgentNotification,
   mapAcpDisposed,
   mapAcpPermissionAnswer,
+  mapAcpPromptUsage,
   mapAcpQuestion,
   mapAcpSessionOpened,
   mapAcpTurnEnded,
@@ -334,6 +336,7 @@ interface SharedSessionState {
   sessionId: string | undefined;
   turnInFlight: boolean;
   disposed: boolean;
+  sawTurnUsageTokens: boolean;
 }
 
 function connectAcpAgent(args: {
@@ -361,14 +364,21 @@ function connectAcpAgent(args: {
         onRecord: args.onRecord,
       }),
       onNotification: (notification) => {
-        args.onRecord(
-          mapAcpAgentNotification({
-            method: notification.method,
-            params: notification.params,
-            agentId: args.agent.id,
-            runtimeSessionId: runtimeSessionId() ?? 'unopened',
-          }),
-        );
+        const record = mapAcpAgentNotification({
+          method: notification.method,
+          params: notification.params,
+          agentId: args.agent.id,
+          runtimeSessionId: runtimeSessionId() ?? 'unopened',
+        });
+        if (
+          args.shared.turnInFlight &&
+          record.kind === 'usage' &&
+          isLooseRecord(record.payload) &&
+          isLooseRecord(record.payload.tokens)
+        ) {
+          args.shared.sawTurnUsageTokens = true;
+        }
+        args.onRecord(record);
       },
       onUnparseableLine: (line) => {
         args.onRecord({
@@ -712,7 +722,12 @@ export async function probeAcpAgent(
       agent,
       cwd,
       policy: 'allow_once',
-      shared: { sessionId: undefined, turnInFlight: false, disposed: false },
+      shared: {
+        sessionId: undefined,
+        turnInFlight: false,
+        disposed: false,
+        sawTurnUsageTokens: false,
+      },
       onRecord: () => {},
     });
     initInfo = await initializeAcpProcess(proc, timeoutMs);
@@ -762,9 +777,14 @@ function isSessionMissingRpcError(error: unknown): boolean {
     if (error.rpc.code === ACP_RPC_ERROR_CODE.methodNotFound || error.rpc.code === -32002) {
       return true;
     }
+    if (isLooseRecord(error.rpc.data) && error.rpc.data.reason === 'stop_unconfirmed') {
+      return true;
+    }
   }
-  return /session.*not found|unknown session|does not exist|no such session/i.test(
-    messageOf(error),
+  const message = messageOf(error);
+  return (
+    isAcpHistoryOnlySessionError(message) ||
+    /session.*not found|unknown session|does not exist|no such session/i.test(message)
   );
 }
 
@@ -927,6 +947,7 @@ class AcpLiveSession implements AcpRuntimeSession {
       };
     }
     this.shared.turnInFlight = true;
+    this.shared.sawTurnUsageTokens = false;
     try {
       const prompt = toPromptContentBlocks(input, images);
       const result = await this.proc.sendRequest(ACP_METHOD.sessionPrompt, {
@@ -940,6 +961,13 @@ class AcpLiveSession implements AcpRuntimeSession {
           this.proc.stderrTailForDiagnostics(),
         );
       }
+      if (!this.shared.sawTurnUsageTokens) {
+        const usageRecord = mapAcpPromptUsage(result);
+        if (usageRecord !== undefined) {
+          this.shared.sawTurnUsageTokens = true;
+          this.onRecord(usageRecord);
+        }
+      }
       const turn: AcpTurnResult =
         stopReason === 'cancelled'
           ? { status: 'aborted', stopReason }
@@ -947,8 +975,12 @@ class AcpLiveSession implements AcpRuntimeSession {
       this.onRecord(this.turnEnded(turn));
       return turn;
     } catch (error) {
-      const turn: AcpTurnResult = { status: 'failed', error: messageOf(error) };
+      const message = messageOf(error);
+      const turn: AcpTurnResult = { status: 'failed', error: message };
       this.onRecord(this.turnEnded(turn));
+      if (isAcpHistoryOnlySessionError(message)) {
+        await this.dispose().catch(() => {});
+      }
       return turn;
     } finally {
       this.shared.turnInFlight = false;
@@ -1032,7 +1064,12 @@ async function openAcpLiveSession(args: {
   readonly policy: AcpPermissionPolicy;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
 }): Promise<AcpLiveSession> {
-  const shared: SharedSessionState = { sessionId: undefined, turnInFlight: false, disposed: false };
+  const shared: SharedSessionState = {
+    sessionId: undefined,
+    turnInFlight: false,
+    disposed: false,
+    sawTurnUsageTokens: false,
+  };
   const proc = connectAcpAgent({
     agent: args.agent,
     ...(args.env !== undefined ? { env: args.env } : {}),
@@ -1147,8 +1184,17 @@ async function openAcpLiveSession(args: {
     ) {
       throw error;
     }
-    throw new AcpOpenError(messageOf(error), proc.stderrTailForDiagnostics());
+    throw new AcpOpenError(openFailureOf(error), proc.stderrTailForDiagnostics());
   }
+}
+
+const OPEN_FAILURE_DATA_CHARS = 300;
+
+function openFailureOf(error: unknown): string {
+  const message = messageOf(error);
+  if (!(error instanceof AcpRequestRejectError) || error.rpc.data === undefined) return message;
+  const data = JSON.stringify(error.rpc.data);
+  return `${message} ${data.length > OPEN_FAILURE_DATA_CHARS ? `${data.slice(0, OPEN_FAILURE_DATA_CHARS)}…` : data}`;
 }
 
 export interface AcpSessionRuntimeOptions {

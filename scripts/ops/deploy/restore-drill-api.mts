@@ -42,7 +42,6 @@ const app = createApp({
   skillsDir: join(home, 'skills'),
   skillSourcesPath: join(home, 'skill-sources.json'),
   homeDir: home,
-  mcpConfigPath: join(home, 'mcp.json'),
 });
 
 if (mode === '--in-process-fixture') {

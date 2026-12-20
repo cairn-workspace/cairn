@@ -12,6 +12,10 @@ describe('conversationAppHref', () => {
   test('routes non-chief thread IDs to /app?thread= and encodes special characters', () => {
     expect(shared.conversationAppHref('todo-123')).toBe('/app?thread=todo-123');
     expect(shared.conversationAppHref('todo a+b&c')).toBe('/app?thread=todo%20a%2Bb%26c');
+    expect(shared.conversationAppHref('todo-123', 'proj-1')).toBe(
+      '/app?project=proj-1&thread=todo-123',
+    );
+    expect(shared.conversationAppHref('chief-019abc', 'proj-1')).toBe('/app?chief=chief-019abc');
   });
 });
 

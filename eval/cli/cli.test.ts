@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { renderHtmlReport } from './html-report.js';
@@ -15,8 +15,8 @@ import {
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.behavior.count).toBe(82);
-    expect(audit.suites.behavior.splits).toEqual({ dev: 49, holdout: 33 });
+    expect(audit.suites.behavior.count).toBe(90);
+    expect(audit.suites.behavior.splits).toEqual({ dev: 55, holdout: 35 });
     expect(audit.suites.memory.count).toBe(15);
     expect(audit.suites.proactivity.count).toBe(16);
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
@@ -32,7 +32,11 @@ describe('cairn-eval CLI', () => {
       'behavior',
       'memory',
       'proactivity',
+      'self-use',
+      'suggest-replies',
     ]);
+    expect(audit.suites.selfUse.codeExamCases).toBe(50);
+    expect(audit.suites.suggestReplies.count).toBe(8);
   });
 
   test('normalizeBehaviorReport separates PASS, FAIL, INFRA_ERROR and computes dev/holdout splits', () => {
@@ -258,5 +262,61 @@ describe('cairn-eval CLI', () => {
     expect(item?.trajectory?.toolCalls[0]?.result).toBe('OAR session has no runner.');
     expect(item?.trajectory?.toolCalls[0]?.isError).toBe(true);
     expect(item?.trials).toHaveLength(3);
+  });
+
+  test('help, cases listing, and intake bad-case deduplication work cleanly', () => {
+    expect(main(['--help'])).toBe(0);
+    expect(main(['cases', '--suite', 'unknown-suite'])).toBe(2);
+
+    const tmp = mkdtempSync('/tmp/cairn-eval-intake-test-');
+    try {
+      const casesOut = join(tmp, 'cases.json');
+      expect(
+        main(['cases', '--suite', 'behavior', '--split', 'dev', '--limit', '3', '--out', casesOut]),
+      ).toBe(0);
+      const parsedCases = JSON.parse(readFileSync(casesOut, 'utf8')) as {
+        returned: number;
+        cases: Array<{ suite: string; split: string }>;
+      };
+      expect(parsedCases.returned).toBe(3);
+      expect(parsedCases.cases.every((c) => c.suite === 'behavior' && c.split === 'dev')).toBe(
+        true,
+      );
+
+      const runFile = join(tmp, 'run.json');
+      const queueFile = join(tmp, 'bad-cases.json');
+      const intakeOut = join(tmp, 'intake.json');
+      const report: EvalRunReport = {
+        schema: 'cairn-eval-run/1',
+        generatedAt: '2026-12-20T00:00:00Z',
+        gitSha: 'sha111',
+        suite: 'behavior',
+        mode: 'live',
+        model: 'claude/haiku',
+        counts: { total: 3, pass: 1, fail: 1, infraError: 1, inconclusive: 0, passRate: 0.5 },
+        cases: [
+          { id: 'pass-case', split: 'dev', verdict: 'PASS', reasons: [] },
+          {
+            id: 'fail-case',
+            split: 'dev',
+            category: 'reflect',
+            verdict: 'FAIL',
+            reasons: ['missed-tool'],
+          },
+          { id: 'infra-case', split: 'holdout', verdict: 'INFRA_ERROR', reasons: ['timeout'] },
+        ],
+      };
+      writeFileSync(runFile, JSON.stringify(report));
+
+      expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
+      const res1 = JSON.parse(readFileSync(intakeOut, 'utf8'));
+      expect(res1).toMatchObject({ ok: true, added: 1, updated: 0, skippedInfra: 1, total: 1 });
+
+      expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
+      const res2 = JSON.parse(readFileSync(intakeOut, 'utf8'));
+      expect(res2).toMatchObject({ ok: true, added: 0, updated: 1, skippedInfra: 1, total: 1 });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

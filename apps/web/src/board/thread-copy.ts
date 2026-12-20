@@ -42,30 +42,6 @@ export function mergeQueuePhrase(todo: TodoRecord): {
     : { key: '排队合并' };
 }
 
-export type ThreadStatus = 'running' | 'needs-you' | 'failed' | 'done' | 'idle';
-
-export function threadStatus(todo: TodoRecord): ThreadStatus {
-  if (todo.owner === 'owner' && RUNNING_PHASES.has(todo.phase)) return 'needs-you';
-  switch (todo.phase) {
-    case 'queued':
-    case 'planning':
-    case 'building':
-      return 'running';
-    case 'confirm':
-    case 'needs_input':
-    case 'waiting_merge':
-      return 'needs-you';
-    case 'failed':
-      return 'failed';
-    case 'done':
-    case 'stopped':
-    case 'closed':
-      return 'done';
-    case 'todo':
-      return 'idle';
-  }
-}
-
 export const THREAD_PARAM = 'thread';
 
 export const VIEW_PARAM = 'view';
@@ -134,6 +110,8 @@ const FAILURE_CAUSE: Record<RetryReasonCode, string> = {
   silent_no_op: '没有产出结果，请补充说明后重试',
   rate_limit: '触发限流，请稍后重试',
   quota: '模型额度已用完，请更换模型或等待恢复后重试',
+  not_installed: '运行环境尚未安装，安装后会自动继续',
+  signed_out: '账号尚未登录，登录后会自动继续',
   unknown: UNKNOWN,
 };
 

@@ -124,8 +124,8 @@ export interface AppContext {
   ownerChannel?: OwnerChannel;
   accessVerifier?: AccessVerifier | null;
   clerkAuth?: ClerkAuthContext | null;
-  mcpConfigPath: string;
   mcpFetch?: typeof fetch;
+  mcpIconFetch?: typeof fetch;
   /** Test/harness resolver for connector DNS checks; production uses the system resolver. */
   mcpDnsLookupFn?: DnsLookupFn;
   composioFetch?: typeof fetch;

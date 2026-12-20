@@ -7,7 +7,7 @@ import { Skeleton } from '../../../components/ui/skeleton.js';
 import { useI18n } from '../../../i18n/provider.js';
 import { useKeyCommand } from '../../../keymap/keymap.js';
 import { useArtifactPanelControl } from '../artifact-panel-control.js';
-import type { WhiteboardSession } from '../whiteboard-session.js';
+import type { EditSession } from '../edit-session.js';
 
 const WhiteboardCanvas = retryableLazy(() => import('./whiteboard-canvas.js'));
 
@@ -22,7 +22,7 @@ export function WhiteboardViewer({
   onDownload,
 }: {
   text: string;
-  session: WhiteboardSession | null;
+  session: EditSession | null;
   onDownload: () => void;
 }) {
   const { t, locale } = useI18n();

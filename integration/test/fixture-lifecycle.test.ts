@@ -37,7 +37,6 @@ describe('bootRealServer fixture lifecycle', () => {
     await server.close();
     servers.pop();
     for (const dir of dirs) expect(existsSync(dir)).toBe(false);
-    expect(existsSync(server.mcpConfigPath)).toBe(false);
   });
 
   test('close() removes dirs only after server.close resolves', async () => {

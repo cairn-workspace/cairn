@@ -18,6 +18,7 @@ import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import { useArchivedTodos, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
+import { WindowControlsReserve } from '../components/window-controls.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -58,6 +59,7 @@ import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
+import { ComposerPrefillContext } from '../coordinator/composer-prefill.js';
 import { QuestionScopeContext } from '../coordinator/question-pending.js';
 import type { ChiefSurface } from '../coordinator/use-chief-surface.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
@@ -145,7 +147,7 @@ import {
   drawerSectionOf,
   PhoneTabs,
 } from './phone-tabs.js';
-import { splitProjectsByArchive, useArchivedProjectIds } from './project-archive.js';
+import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, type SetupStep, useSetupStep } from './setup-prompt.js';
 import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {
@@ -170,11 +172,11 @@ import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
   legacyPanelRedirect,
-  madeListOf,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
   TASKS_TAB_PARAM,
+  useMadeEntries,
   type WorkPane,
   WorkPanel,
 } from './work-panel.js';
@@ -262,7 +264,6 @@ interface HomeCProps {
   coordinatorMachineId?: string | null;
   defaultMachineId?: string | null;
   machinesQuery?: QueryLike;
-  todosQuery?: QueryLike;
   tasks: TasksView;
   tasksQuery?: QueryLike;
   archived?: ArchivedProjectState | null;
@@ -475,7 +476,6 @@ export const HomeC = memo(function HomeC({
   coordinatorMachineId = null,
   defaultMachineId = null,
   machinesQuery,
-  todosQuery,
   tasks,
   tasksQuery,
   archived = null,
@@ -673,6 +673,10 @@ export const HomeC = memo(function HomeC({
   });
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
+  );
+  const prefillComposer = useCallback(
+    (text: string) => setPrefill({ text, key: Date.now(), merge: true }),
+    [],
   );
   const openedTaskId =
     activePane === 'tasks' || paneUnderFile === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
@@ -878,6 +882,15 @@ export const HomeC = memo(function HomeC({
     },
     [convKey, lifecycleCtx, closeFileLayer, searchParams, setSearchParams],
   );
+  const fullscreenOverKey = convPanel.fullscreenOver?.key ?? null;
+  const urlArtifactKey = urlArtifact?.key ?? null;
+  const escapeFileLayer = useCallback(() => {
+    if (fullscreenOverKey !== null && fullscreenOverKey === urlArtifactKey) {
+      closeSideFile(fullscreenOverKey);
+      return;
+    }
+    closeFileLayer();
+  }, [fullscreenOverKey, urlArtifactKey, closeSideFile, closeFileLayer]);
   const closeOtherTabs = useCallback(
     (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
       setKeptByConv((prev) => {
@@ -928,10 +941,6 @@ export const HomeC = memo(function HomeC({
       { replace: true, state: null },
     );
   }, [composeAt, loaded, navigate, location.pathname, location.search]);
-  const scoped = useMemo(
-    () => todos.filter((todo) => projectId === null || todo.projectId === projectId),
-    [todos, projectId],
-  );
   const channelGreeting =
     projectName === null
       ? t('{greeting}，{name}。你想让我做什么？', {
@@ -1173,6 +1182,7 @@ export const HomeC = memo(function HomeC({
           <PanelRight aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
         </IconTooltip>
       </div>
+      <WindowControlsReserve />
     </header>
   );
 
@@ -1238,6 +1248,7 @@ export const HomeC = memo(function HomeC({
           onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
         />
       </Suspense>
+      <WindowControlsReserve />
     </div>
   ) : null;
   const load =
@@ -1311,14 +1322,11 @@ export const HomeC = memo(function HomeC({
         ? 'schedules'
         : 'overview';
 
-  const archivedProjects = useArchivedProjectIds(activeScenarioFixture);
-  const madeCount = useMemo(
-    () => madeListOf(scoped, archivedProjects, false).length,
-    [scoped, archivedProjects],
-  );
+  const made = useMadeEntries(projectId, false, drawerOpenForTabs);
+  const madeCount = made.entries.length;
   const madeCountPhase = queryPhase(
-    withInstanceFailure(todosQuery, instanceQuery),
-    scoped.length === 0,
+    withInstanceFailure(made.query, instanceQuery),
+    madeCount === 0,
   );
   const madeCountSkeleton = useDelayedLoading(madeCountPhase === 'loading');
   const madeCountShown: MadeCount =
@@ -1369,12 +1377,9 @@ export const HomeC = memo(function HomeC({
             {detailsSubPane === 'made' ? (
               <WorkPanel
                 hosted
-                todos={scoped}
                 projectId={projectId}
                 now={now}
                 onClose={collapsePanel}
-                onOpenThread={openTaskView}
-                todosQuery={todosQuery}
                 active={detailsInSection}
               />
             ) : (
@@ -1512,14 +1517,18 @@ export const HomeC = memo(function HomeC({
               onToggleMaximized={toggleMaximized}
               onCollapse={closeFileLayer}
             >
-              <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
-                <ArtifactBody
-                  target={activeFile}
-                  keptTargets={keptArtifacts}
-                  active={isArtifactOpen && !layout.panelHidden}
-                  closePanel={closeFileLayer}
-                />
-              </Suspense>
+              <ComposerPrefillContext.Provider value={prefillComposer}>
+                <Suspense
+                  fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}
+                >
+                  <ArtifactBody
+                    target={activeFile}
+                    keptTargets={keptArtifacts}
+                    active={isArtifactOpen && !layout.panelHidden}
+                    closePanel={escapeFileLayer}
+                  />
+                </Suspense>
+              </ComposerPrefillContext.Provider>
             </SidePanelTabBar>
           </div>
         )}

@@ -31,7 +31,10 @@ import {
   computer,
   computerCall,
   machine,
+  oarSessionFollowup,
   routingRule,
+  session,
+  skillState,
   team,
   todo,
 } from '../../db/schema.js';
@@ -811,6 +814,20 @@ export function authorizeEnrollmentMachine(
   return { machineId, token: token.plain, teamId: input.teamId, serverUrl: input.serverUrl };
 }
 
+function hostReadiness(capabilities: MachineCapabilities | null | undefined): string {
+  const accounts = Object.entries(capabilities?.accounts ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([vendor, slot]) => [
+      vendor,
+      slot?.activeAccountId ?? null,
+      (slot?.accounts ?? []).map((account) => [account.id, account.state]),
+    ]);
+  const runtimes = (capabilities?.runtimes ?? [])
+    .map((entry) => [entry.runtime, entry.installState, entry.authState].join(':'))
+    .sort();
+  return JSON.stringify([accounts, runtimes]);
+}
+
 export function markPresence(
   deps: MachineDeps,
   machineId: string,
@@ -920,6 +937,13 @@ export function markPresence(
     const online = admitOnline || row.online;
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online, facets }));
   }
+  if (
+    row.kind === 'local' &&
+    merged !== undefined &&
+    hostReadiness(merged) !== hostReadiness(previousCapabilities)
+  ) {
+    hub.publish(row.teamId, () => ({ type: 'chief.updated' }));
+  }
   if (computerChanged) hub.publish(row.teamId, () => ({ type: 'computer.state' }));
   if (githubPushChanged) {
     deps.machineHub.wake(row.teamId);
@@ -958,6 +982,26 @@ function reassignMachineReferencesInTx(
     .set({ machineId: target.id })
     .where(eq(computerCall.machineId, dup.id))
     .run();
+  db.update(session).set({ machineId: target.id }).where(eq(session.machineId, dup.id)).run();
+  db.update(oarSessionFollowup)
+    .set({ machineId: target.id })
+    .where(eq(oarSessionFollowup.machineId, dup.id))
+    .run();
+  const updatedAt = nowMs();
+  for (const state of db
+    .select({ skillId: skillState.skillId, machineIds: skillState.machineIds })
+    .from(skillState)
+    .where(isNotNull(skillState.machineIds))
+    .all()) {
+    if (!state.machineIds?.includes(dup.id)) continue;
+    const nextIds = Array.from(
+      new Set(state.machineIds.map((id) => (id === dup.id ? target.id : id))),
+    );
+    db.update(skillState)
+      .set({ machineIds: nextIds })
+      .where(eq(skillState.skillId, state.skillId))
+      .run();
+  }
 }
 
 function mergeMachineRowInTx(

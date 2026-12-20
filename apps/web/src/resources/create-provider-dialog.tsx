@@ -17,8 +17,11 @@ import {
   type ProviderApi,
   type ProviderModel,
 } from '@cairn/shared/provider-preset-meta';
+import { cn } from 'cn';
 import { ArrowLeft, ChevronRight, CreditCard, KeyRound, Server } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { AccountHost } from '../api/runner-accounts.js';
+import { HostLabel } from '../components/accounts/account-parts.js';
 import { providerMatchesVendor, VENDOR_MARKS } from '../components/accounts/account-vendors.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -204,9 +207,25 @@ interface CreateProviderDialogProps {
     vendors: readonly AccountVendor[];
     status: (vendor: AccountVendor) => string;
     onPick: (vendor: AccountVendor) => void;
+    detected?: DetectedSubscriptions;
   };
   signIn?: SignInParts | null;
   probeModels?: (body: ProbeProviderModelsRequest) => Promise<ProbeProviderModelsResult>;
+}
+
+export interface DetectedSubscription {
+  readonly key: string;
+  readonly host: AccountHost;
+  readonly vendor: AccountVendor;
+  readonly identity?: string;
+  readonly blocked?: string;
+}
+
+export interface DetectedSubscriptions {
+  readonly rows: readonly DetectedSubscription[];
+  readonly hosts: readonly AccountHost[];
+  readonly importing: boolean;
+  readonly importRows: (rows: readonly DetectedSubscription[]) => Promise<void>;
 }
 
 const OLLAMA_DEFAULT_BASE_URL = 'http://localhost:11434/v1';
@@ -236,6 +255,8 @@ export function CreateProviderDialog({
   const { t } = useI18n();
   const [view, setView] = useState<'picker' | 'form'>('picker');
   const [directory, setDirectory] = useState<PickerDirectory>('root');
+  const [skippedDetected, setSkippedDetected] = useState<ReadonlySet<string>>(() => new Set());
+  const [untickedDetected, setUntickedDetected] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState('');
   const [preset, setPreset] = useState<{ id: string; label: string } | null>(null);
   const [providerId, setProviderId] = useState('');
@@ -269,7 +290,7 @@ export function CreateProviderDialog({
       : providerId.trim() !== '' && label.trim() !== '' && baseUrlValid && modelIds.length > 0;
 
   useEffect(() => {
-    if (open) return;
+    if (inline || open !== false) return;
     setView('picker');
     setDirectory('root');
     setQuery('');
@@ -547,8 +568,102 @@ export function CreateProviderDialog({
         }}
       />
     ) : undefined;
+  const detectedRows = accounts?.detected?.rows ?? [];
   const anySubscriptionSignedIn =
     showSignedIn && tileVendors.some((vendor) => accounts?.status(vendor) !== '');
+  const offeredDetected = detectedRows.filter((row) => !skippedDetected.has(row.key));
+  const tickedDetected = offeredDetected.filter(
+    (row) => row.blocked === undefined && !untickedDetected.has(row.key),
+  );
+  const detectedBlock = offeredDetected.length > 0 && accounts?.detected !== undefined && (
+    <fieldset data-testid="detected-subscriptions" className={PICKER_GROUP_CLS}>
+      <legend className={PICKER_GROUP_HEAD_CLS}>{t('检测到的订阅')}</legend>
+      <div className="grid grid-cols-[auto_auto_max-content_minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-x-3">
+        {offeredDetected.map((row) => {
+          const { name, Mark } = VENDOR_MARKS[row.vendor];
+          const ticked = row.blocked === undefined && !untickedDetected.has(row.key);
+          return (
+            <label
+              key={row.key}
+              data-testid="detected-subscription"
+              data-vendor={row.vendor}
+              className={cn(
+                PICKER_ROW_CLS,
+                'col-span-full grid grid-cols-subgrid items-center',
+                row.blocked === undefined ? 'cursor-pointer' : 'text-content-secondary',
+              )}
+            >
+              <Checkbox
+                checked={ticked}
+                disabled={row.blocked !== undefined || accounts.detected?.importing === true}
+                onCheckedChange={(on) =>
+                  setUntickedDetected((prev) => {
+                    const next = new Set(prev);
+                    if (on) next.delete(row.key);
+                    else next.add(row.key);
+                    return next;
+                  })
+                }
+              />
+              <span aria-hidden className={PICKER_TILE_CLS}>
+                <Mark width={16} height={16} />
+              </span>
+              <span data-testid="detected-subscription-vendor" className="font-medium">
+                {name}
+              </span>
+              <span
+                data-testid="detected-subscription-identity"
+                className="min-w-0 truncate text-content-secondary"
+                title={row.identity}
+              >
+                {row.identity}
+              </span>
+              <HostLabel host={row.host} hosts={accounts.detected?.hosts ?? []} />
+              {row.blocked !== undefined && (
+                <span
+                  className="min-w-0 truncate text-caption text-content-secondary"
+                  title={row.blocked}
+                >
+                  {row.blocked}
+                </span>
+              )}
+            </label>
+          );
+        })}
+      </div>
+      <div className="flex justify-end gap-2 px-2.5 pt-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="detected-subscriptions-skip"
+          disabled={accounts.detected?.importing === true}
+          onClick={() =>
+            setSkippedDetected(new Set([...skippedDetected, ...offeredDetected.map((r) => r.key)]))
+          }
+        >
+          {t('跳过')}
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          data-testid="detected-subscriptions-import"
+          disabled={tickedDetected.length === 0 || accounts.detected?.importing === true}
+          onClick={() => {
+            void accounts.detected
+              ?.importRows(tickedDetected)
+              .then(() =>
+                setSkippedDetected(
+                  new Set([...skippedDetected, ...offeredDetected.map((r) => r.key)]),
+                ),
+              );
+          }}
+        >
+          {accounts.detected?.importing === true && <RingSpinner />}
+          {accounts.detected?.importing === true ? t('导入中…') : t('导入')}
+        </Button>
+      </div>
+    </fieldset>
+  );
   const subscriptionDirRows = rows.filter(
     (row) => pickerSectionForGroup(row.group) === 'subscription',
   );
@@ -585,7 +700,11 @@ export function CreateProviderDialog({
     </fieldset>
   );
   const renderAccountTileRow = ({ vendor, tileLabel, Mark }: (typeof accountTiles)[number]) => {
-    const status = accounts?.status(vendor) ?? '';
+    const signedIn = accounts?.status(vendor) ?? '';
+    const status =
+      signedIn === '' && detectedRows.some((row) => row.vendor === vendor)
+        ? t('已检测到登录')
+        : signedIn;
     return (
       <Button
         key={vendor}
@@ -638,12 +757,12 @@ export function CreateProviderDialog({
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex min-w-0 items-center gap-2">
                 <span className="text-ui font-medium text-foreground">{t('订阅')}</span>
-                {anySubscriptionSignedIn && (
+                {(anySubscriptionSignedIn || detectedRows.length > 0) && (
                   <span
                     data-testid="first-run-dir-subscription-status"
                     className="flex-none rounded-full bg-card px-2 py-0.5 text-caption text-content-secondary"
                   >
-                    {t('已登录')}
+                    {anySubscriptionSignedIn ? t('已登录') : t('已检测到')}
                   </span>
                 )}
               </span>
@@ -726,6 +845,7 @@ export function CreateProviderDialog({
         <div data-testid={`first-run-dir-panel-${directory}`} className="flex flex-col">
           {directory === 'subscription' ? (
             <>
+              {q === '' && detectedBlock}
               {accountTiles.map(renderAccountTileRow)}
               {subscriptionDirRows.map(renderPresetRow)}
               {accountTiles.length === 0 && subscriptionDirRows.length === 0 && (

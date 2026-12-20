@@ -74,6 +74,7 @@ import {
   accountIdentities,
   accountName,
   hostShortName,
+  hostSignsIn,
   pickBlocked,
   providerMatchesVendor,
   VENDOR_MARKS,
@@ -244,7 +245,9 @@ function AccountRow({
     eachOnline((place) =>
       calls.patch(place.host.id, vendor, place.account.id, { paused: paused.length === 0 }),
     ).catch((error: unknown) => toastError(t('设置未能保存，请重试。'), error));
-  const reloginTargets = online.filter((place) => accountNeedsSignIn(place.account));
+  const reloginTargets = online.filter(
+    (place) => accountNeedsSignIn(place.account) && hostSignsIn(place.host, vendor),
+  );
   const autoSync = sync?.auto === true && ACCOUNT_COPY_MODE[vendor] !== 'sign-in';
   const stopAutoSync = () =>
     sync === null
@@ -631,6 +634,7 @@ const SUBSCRIPTION_FAILURE_SENTENCE: Record<ProviderFailure, string> = {
   invalid: '回复不像模型回复',
   network: '没有能测试它的在线执行机',
   'no-model': '没有可测的模型',
+  tools: 'Coordinator 用它时 MCP 工具没有加载',
 };
 
 function unchosenModels(vendor: AccountVendor): SubscriptionModelsRecord {

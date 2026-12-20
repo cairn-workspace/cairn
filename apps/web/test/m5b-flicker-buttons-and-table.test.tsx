@@ -858,8 +858,11 @@ describe('M5b F21 & F22 regressions: button suspense, drawer continuity, channel
         hereHits += 1;
         return new Promise<Response>(() => {});
       }
-      if (url.includes('/projects') || url.includes('/todos')) {
+      if (url.includes('/projects') || url.includes('/todos') || url.includes('/skills')) {
         return jsonResponse([]);
+      }
+      if (url.includes('/api/artifacts')) {
+        return jsonResponse({ entries: [] });
       }
       return jsonResponse({});
     });

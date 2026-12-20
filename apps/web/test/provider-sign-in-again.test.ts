@@ -24,7 +24,6 @@ function renderProviders(opts: {
     now: NOW,
     resources: {
       skills: [],
-      mcpServers: [],
       machines: [],
       providers: opts.providers ?? [],
       providerSources: [],

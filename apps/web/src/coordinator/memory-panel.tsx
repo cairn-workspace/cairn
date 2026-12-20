@@ -2,7 +2,7 @@ import type { MemoryEditRecord, MemoryRecord, PatchMemoryBody, ProjectRecord } f
 import { cn } from 'cn';
 import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
 import {
   useApiMutations,
@@ -13,6 +13,7 @@ import {
   useProjectRepoInstructions,
   useProjects,
 } from '../api/hooks.js';
+import { type OpenFile, OpenFileContext } from '../board/file-pane.js';
 import { ProjectInstructionsField } from '../board/project-instructions-field.js';
 import { ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
@@ -106,6 +107,24 @@ function useCloseBeforeOpen<Layer>(layer: Layer | null): Layer | null {
   const [committed, setCommitted] = useState(layer);
   useLayoutEffect(() => setCommitted(() => layer), [layer]);
   return committed === layer ? layer : null;
+}
+
+function LeaveDetailOnOpenFile({
+  onLeave,
+  children,
+}: {
+  onLeave: () => void;
+  children: ReactNode;
+}) {
+  const openFile = useContext(OpenFileContext);
+  const openAboveDetail: OpenFile | undefined =
+    openFile === undefined
+      ? undefined
+      : (...args) => {
+          onLeave();
+          openFile(...args);
+        };
+  return <OpenFileContext.Provider value={openAboveDetail}>{children}</OpenFileContext.Provider>;
 }
 
 export function MemoryPanel({
@@ -757,7 +776,9 @@ export function MemoryPanel({
                 <div>
                   <dt className="text-ui text-content-secondary">{t('详情')}</dt>
                   <dd className="mt-1 text-ui break-words">
-                    <ChatMarkdown text={content.details} />
+                    <LeaveDetailOnOpenFile onLeave={() => setOpenId(null)}>
+                      <ChatMarkdown text={content.details} />
+                    </LeaveDetailOnOpenFile>
                   </dd>
                 </div>
               )}

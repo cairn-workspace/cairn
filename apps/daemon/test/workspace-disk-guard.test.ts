@@ -3,14 +3,14 @@ import { WorkspaceDiskGuard } from '../src/workspace-disk.js';
 
 function fakeFree(values: number[]) {
   let index = 0;
-  return () => values[Math.min(index++, values.length - 1)] as number;
+  return () => ({ freeMb: values[Math.min(index++, values.length - 1)] as number });
 }
 
 describe('the Runner disk floor', () => {
   test('below the floor it asks for reclamation once, and stays blocked when that does not free enough', async () => {
     const reclaimCalls: number[] = [];
     const guard = new WorkspaceDiskGuard({
-      freeMb: fakeFree([1024, 1024]),
+      measure: fakeFree([1024, 1024]),
       floorMb: 5120,
       reclaim: async () => {
         reclaimCalls.push(1);
@@ -28,7 +28,7 @@ describe('the Runner disk floor', () => {
   test('reclaiming finished workspaces above the floor unblocks it, and no reclaim runs when space is fine', async () => {
     const reclaimCalls: string[] = [];
     const recovering = new WorkspaceDiskGuard({
-      freeMb: fakeFree([2048, 8192]),
+      measure: fakeFree([2048, 8192]),
       floorMb: 5120,
       reclaim: async () => {
         reclaimCalls.push('recovering');
@@ -36,7 +36,7 @@ describe('the Runner disk floor', () => {
       },
     });
     const calm = new WorkspaceDiskGuard({
-      freeMb: () => 20_000,
+      measure: () => ({ freeMb: 20_000 }),
       floorMb: 5120,
       reclaim: async () => {
         reclaimCalls.push('calm');
@@ -59,9 +59,30 @@ describe('the Runner disk floor', () => {
     expect(reclaimCalls).toEqual(['recovering']);
   });
 
+  test('the reported disk names the volume, its size and the workspaces folder it measured', async () => {
+    const location = {
+      volume: 'C:',
+      totalMb: 243_000,
+      path: 'C:\\Users\\ian\\AppData\\Roaming\\com.xiechimon.cairn\\workspaces',
+    };
+    const guard = new WorkspaceDiskGuard({
+      measure: () => ({ freeMb: 76_800, location }),
+      floorMb: 5120,
+      reclaim: async () => 0,
+    });
+
+    expect(await guard.check()).toEqual({
+      freeMb: 76_800,
+      floorMb: 5120,
+      blocked: false,
+      reclaimed: 0,
+      location,
+    });
+  });
+
   test('an unreadable volume does not block claims', async () => {
     const guard = new WorkspaceDiskGuard({
-      freeMb: () => null,
+      measure: () => null,
       floorMb: 5120,
       reclaim: async () => 0,
     });
@@ -70,7 +91,7 @@ describe('the Runner disk floor', () => {
 
   test('reports consecutive failed reclaim sweeps until one succeeds, so a sweep that always fails is visible', async () => {
     const guard = new WorkspaceDiskGuard({
-      freeMb: () => 20_000,
+      measure: () => ({ freeMb: 20_000 }),
       floorMb: 5120,
       reclaim: async () => 0,
     });

@@ -11,7 +11,6 @@ import type {
   SecretBox,
   TaskMergeConflict,
   TaskShip,
-  TodoDeliverables,
   TodoExecution,
   TodoRecord,
   TodoSection,
@@ -20,8 +19,6 @@ import type {
 } from '@cairn/shared';
 import {
   BRAND,
-  DELIVERABLES_MESSAGE_PREFIX,
-  deliverablesMessageSchema,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
@@ -239,33 +236,6 @@ function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> 
   return groups;
 }
 
-const DELIVERABLE_KIND_ORDER = { slides: 0, page: 1, image: 2 } as const;
-
-function todoDeliverablesOf(content: unknown): TodoDeliverables | null {
-  let raw = content;
-  if (typeof raw === 'string') {
-    try {
-      raw = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-  }
-  const parsed = deliverablesMessageSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { items, skipped } = parsed.data;
-  if (items.length === 0 && skipped.length === 0) return null;
-  return {
-    items: items
-      .map(({ attachmentId, kind, name, sizeBytes }) => ({ attachmentId, kind, name, sizeBytes }))
-      .sort(
-        (a, b) =>
-          DELIVERABLE_KIND_ORDER[a.kind] - DELIVERABLE_KIND_ORDER[b.kind] ||
-          a.name.localeCompare(b.name),
-      ),
-    skipped,
-  };
-}
-
 function todoRelations(
   deps: OarStatusDeps,
   rows: readonly TodoRow[],
@@ -336,43 +306,52 @@ function todoRelations(
       if (cmd !== null) missingCommands.set(setupRow.conversationId, cmd);
     }
   }
-  const usage = new Map<string, TodoUsage>(
-    db
+  const buildRows = db
+    .select({ todoId: build.todoId, buildId: build.id })
+    .from(build)
+    .where(inArray(build.todoId, ids))
+    .all();
+  const todoOfOwner = new Map<string, string>([
+    ...buildRows.map((b): [string, string] => [b.buildId, b.todoId]),
+    ...rows.flatMap((row): [string, string][] =>
+      row.latestBuildId === null ? [] : [[row.latestBuildId, row.id]],
+    ),
+  ]);
+  const usage = new Map<string, TodoUsage>();
+  if (todoOfOwner.size > 0) {
+    for (const u of db
       .select({
-        todoId: build.todoId,
-        rows: sql<number>`count(*)`,
-        input: sql<number>`coalesce(sum(${tokenUsage.costInput}), 0)`,
-        output: sql<number>`coalesce(sum(${tokenUsage.costOutput}), 0)`,
-        cacheRead: sql<number>`coalesce(sum(${tokenUsage.costCacheRead}), 0)`,
-        cacheWrite: sql<number>`coalesce(sum(${tokenUsage.costCacheWrite}), 0)`,
-        total: sql<number>`coalesce(sum(${tokenUsage.costTotal}), 0)`,
-        priced: sql<number>`count(${tokenUsage.costTotal})`,
+        buildId: tokenUsage.buildId,
+        costInput: tokenUsage.costInput,
+        costOutput: tokenUsage.costOutput,
+        costCacheRead: tokenUsage.costCacheRead,
+        costCacheWrite: tokenUsage.costCacheWrite,
+        costTotal: tokenUsage.costTotal,
       })
       .from(tokenUsage)
-      .innerJoin(build, eq(build.id, tokenUsage.buildId))
-      .where(inArray(build.todoId, ids))
-      .groupBy(build.todoId)
-      .all()
-      .map(({ todoId, ...sums }) => [todoId, sums]),
-  );
-  const deliverables = new Map(
-    latestBuildIds.length === 0
-      ? []
-      : db
-          .select({ id: message.id, content: message.content })
-          .from(message)
-          .where(
-            inArray(
-              message.id,
-              latestBuildIds.map((id) => `${DELIVERABLES_MESSAGE_PREFIX}${id}`),
-            ),
-          )
-          .all()
-          .flatMap((m): [string, TodoDeliverables][] => {
-            const set = todoDeliverablesOf(m.content);
-            return set === null ? [] : [[m.id.slice(DELIVERABLES_MESSAGE_PREFIX.length), set]];
-          }),
-  );
+      .where(inArray(tokenUsage.buildId, [...todoOfOwner.keys()]))
+      .all()) {
+      const todoId = todoOfOwner.get(u.buildId);
+      if (todoId === undefined) continue;
+      const sums = usage.get(todoId) ?? {
+        rows: 0,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: 0,
+        priced: 0,
+      };
+      sums.rows += 1;
+      sums.input += u.costInput ?? 0;
+      sums.output += u.costOutput ?? 0;
+      sums.cacheRead += u.costCacheRead ?? 0;
+      sums.cacheWrite += u.costCacheWrite ?? 0;
+      sums.total += u.costTotal ?? 0;
+      if (u.costTotal !== null) sums.priced += 1;
+      usage.set(todoId, sums);
+    }
+  }
   const latestBuilds = new Map<string, RetryBuildSlice>(
     latestBuildIds.length === 0
       ? []
@@ -503,7 +482,6 @@ function todoRelations(
         ? (quotaWaits.get(row.latestBuildId) ?? null)
         : null;
     return {
-      deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
       githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
       history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({
         buildId,
@@ -680,7 +658,6 @@ function todoRecordOf(
   deps: OarStatusDeps,
   row: TodoRow,
   {
-    deliverables,
     githubLabelIds,
     history,
     oarSessionId,
@@ -761,7 +738,6 @@ function todoRecordOf(
           },
         }
       : {}),
-    ...(deliverables !== undefined ? { deliverables } : {}),
     ...(ship !== undefined ? { ship } : {}),
     ...taskMergeConflictOf(row, workerSession),
     ...(execution !== undefined ? { execution } : {}),

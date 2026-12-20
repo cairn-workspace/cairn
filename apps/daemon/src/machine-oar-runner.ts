@@ -67,6 +67,8 @@ import { MachineApiError, MachineClient } from './machine-client.js';
 import { RunnerCredential } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
+import { createStdioMcpChecker, type StdioMcpChecker } from './mcp-checks.js';
+import { withRunnerProgram } from './mcp-programs.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -118,7 +120,11 @@ import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+import {
+  WorkspaceDiskGuard,
+  type WorkspaceDiskReading,
+  workspaceDiskReading,
+} from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 import { testMergeWorkspace } from './workspace-test-merge.js';
 
@@ -176,8 +182,9 @@ export interface OarMachineRunnerOptions {
   readonly presenceIntervalMs?: number;
   readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
+  readonly mcpChecker?: StdioMcpChecker;
   readonly diskFloorMb?: number;
-  readonly freeDiskMb?: () => number | null;
+  readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
@@ -554,11 +561,8 @@ export async function connectOarMachineRunner(
   let dispatcherRef: DispatcherRef | undefined;
   let lastSyncedRevision: string | null = null;
   let lastLocalFingerprint: string | null = null;
-  let lastReportedAvailability: Array<{
-    connectorId: string;
-    available: boolean;
-    reason?: string | null;
-  }> = [];
+  const mcpChecker = options.mcpChecker ?? createStdioMcpChecker();
+  let desiredMcpCount = 0;
   let lastSyncHealthSummary: {
     syncedSkillsCount: number;
     syncedMcpCount: number;
@@ -673,7 +677,7 @@ export async function connectOarMachineRunner(
     return totalRemoved;
   };
   const diskGuard = new WorkspaceDiskGuard({
-    freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
+    measure: options.measureDisk ?? (() => workspaceDiskReading(options.paths.workspacesDir)),
     reclaim: () => reclaimFinishedWorkspaces({ forceOrphanSweep: true }),
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
@@ -738,10 +742,21 @@ export async function connectOarMachineRunner(
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
-  const unwatchAccounts = accounts.watch(() => {
+  const reportedRuntimeAuth = new Map<string, string>();
+  const runtimeSignInChanged = (runtimes: OarPresenceCapabilities['runtimes']): boolean => {
+    let changed = false;
+    for (const entry of runtimes ?? []) {
+      const previous = reportedRuntimeAuth.get(entry.runtime);
+      if (previous !== undefined && previous !== entry.authState) changed = true;
+      reportedRuntimeAuth.set(entry.runtime, entry.authState);
+    }
+    return changed;
+  };
+  const presentFreshAccounts = (): void => {
     accountProber.markDirty();
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-  });
+  };
+  const unwatchAccounts = accounts.watch(presentFreshAccounts);
   const applyAccountChange = async (
     event: { readonly vendor: string; readonly requestId?: string | undefined },
     label: string,
@@ -815,6 +830,7 @@ export async function connectOarMachineRunner(
     })
       .then((res) => {
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
+        if (res.repaired.length > 0) accountProber.markDirty();
         if (res.repaired.length > 0 && activeConnectionId !== undefined) {
           void sendPresence(activeConnectionId);
         }
@@ -862,6 +878,10 @@ export async function connectOarMachineRunner(
         probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      if (runtimeSignInChanged(runtimes.runtimes)) {
+        accountProber.markDirty();
+        presenceQueuedConnectionId = connectionId;
+      }
       if (desktopState.ready && lanDirectServer === undefined) {
         await ensureLanDirect();
       }
@@ -916,10 +936,12 @@ export async function connectOarMachineRunner(
       const localFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
       const localChanged =
         lastLocalFingerprint !== null && localFingerprint !== lastLocalFingerprint;
+      const mcpReports = mcpChecker.unreported();
       if (
         authenticated.client.syncSkillsAndMcp &&
         (lastSyncedRevision === null ||
           localChanged ||
+          mcpReports.length > 0 ||
           (presence.syncRevision !== undefined && presence.syncRevision !== lastSyncedRevision))
       ) {
         try {
@@ -929,29 +951,30 @@ export async function connectOarMachineRunner(
               machineId: authenticated.machineId,
               discoveredSkills: discovered.skills,
               discoveredMcpServers: discovered.mcpServers,
-              availability: lastReportedAvailability,
+              ...(mcpReports.length > 0 ? { availability: mcpReports } : {}),
               globalInstructions: discovered.globalInstructions,
             },
             presenceRequestSignal(attemptController.signal),
           );
+          mcpChecker.markReported(mcpReports);
+          mcpChecker.update(
+            bundle.mcpServers.map((spec) => withRunnerProgram(spec, options.paths.home)),
+          );
+          desiredMcpCount = bundle.mcpServers.length;
           const converged = await convergeSkillsAndMcp({
             ...fingerprintOpts,
             cairnHomeDir: options.paths.home,
             machineId: authenticated.machineId,
             skills: bundle.skills,
-            mcpServers: bundle.mcpServers,
             globalInstructions: bundle.globalInstructions,
           });
           if (converged.warnings.length > 0) {
             options.logger.machine(`skills/mcp sync warnings: ${converged.warnings.join('; ')}`);
           }
           lastSyncedRevision = bundle.syncRevision;
-          const prevKey = JSON.stringify(lastReportedAvailability);
-          const nextKey = JSON.stringify(converged.availability);
-          lastReportedAvailability = converged.availability;
           const nextHealthKey = JSON.stringify([
             converged.syncedSkillsCount,
-            converged.syncedMcpCount,
+            desiredMcpCount,
             converged.globalInstructionsStatus,
             converged.warnings,
             converged.brokenSymlinks,
@@ -959,20 +982,18 @@ export async function connectOarMachineRunner(
           const nextSyncHealth = {
             syncedAt: Date.now(),
             syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: converged.syncedMcpCount,
+            syncedMcpCount: desiredMcpCount,
             globalInstructionsStatus: converged.globalInstructionsStatus,
             warnings: converged.warnings,
             brokenSymlinks: converged.brokenSymlinks,
           };
           lastSyncHealthSummary = {
             syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: converged.syncedMcpCount,
+            syncedMcpCount: desiredMcpCount,
             globalInstructionsStatus: converged.globalInstructionsStatus,
             warnings: converged.warnings,
           };
-          const needsImmediateFollowup =
-            (prevKey !== nextKey && converged.availability.length > 0) ||
-            bundle.globalInstructions?.forceApply === true;
+          const needsImmediateFollowup = bundle.globalInstructions?.forceApply === true;
           if (needsImmediateFollowup) {
             const postConverge =
               converged.globalInstructionsStatus === 'synced'
@@ -981,9 +1002,6 @@ export async function connectOarMachineRunner(
             const followBundle = await authenticated.client.syncSkillsAndMcp(
               {
                 machineId: authenticated.machineId,
-                ...(converged.availability.length > 0
-                  ? { availability: converged.availability }
-                  : {}),
                 ...(postConverge ? { globalInstructions: postConverge } : {}),
                 syncHealth: nextSyncHealth,
               },
@@ -1629,6 +1647,7 @@ export async function connectOarMachineRunner(
         vendor: event.vendor,
         ...(event.label !== undefined ? { label: event.label } : {}),
         ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
+        ...(event.mode !== undefined ? { mode: event.mode } : {}),
         onEvent: async (ev) => {
           await authenticated.client.reportAccountLoginEvent(ev, options.signal);
           if (ev.state === 'completed') {
@@ -1657,6 +1676,8 @@ export async function connectOarMachineRunner(
         );
       } finally {
         options.machineTools.retryProvisioning?.();
+        if (target === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+        accountProber.markDirty();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },
@@ -1827,6 +1848,7 @@ export async function connectOarMachineRunner(
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
+          ...(event.suspended !== undefined ? { suspended: event.suspended } : {}),
         });
       }),
     onModelCheck: async (event) => {
@@ -1856,6 +1878,7 @@ export async function connectOarMachineRunner(
           options.logger.machine(`model check reply failed: ${messageOf(error)}`);
         });
     },
+    onAccountsRefresh: presentFreshAccounts,
     onAccountOrder: (event) =>
       applyAccountChange(event, 'order', (vendor) => {
         accounts.setOrder(vendor, event.accountIds);

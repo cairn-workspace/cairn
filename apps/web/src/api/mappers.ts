@@ -328,14 +328,6 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     owner: w.owner,
     output: w.output,
     section: w.section ?? null,
-    ...(w.deliverables !== undefined
-      ? {
-          deliverables: w.deliverables,
-          ...(w.deliverables.items[0] !== undefined
-            ? { madeKind: w.deliverables.items[0].kind }
-            : {}),
-        }
-      : {}),
     ...(w.routeOverride !== undefined ? { routeOverride: w.routeOverride } : {}),
     ...(w.execution !== undefined ? { execution: w.execution } : {}),
     ...(w.ship != null ? { ship: w.ship } : {}),
@@ -433,7 +425,6 @@ export function pillOf(call: ToolCallRecord): string {
 
 export {
   mapMachines,
-  mapMcpServers,
   mapSkills,
   toModelOptions,
 } from './mappers-resources.js';
@@ -444,7 +435,7 @@ export type {
   TurnFailureAction,
   TurnRole,
 } from './turn-error-copy.js';
-export { turnErrorCopy } from './turn-error-copy.js';
+export { messageWaits, turnErrorCopy } from './turn-error-copy.js';
 
 export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null {
   if (typeof content !== 'string') return null;
@@ -483,6 +474,7 @@ export function askQuestionOfContent(content: unknown): {
   cancelReason?: string;
   todoId?: string;
   forwardedTodoId?: string;
+  askingSessionId?: string;
 } | null {
   let parsed: unknown = content;
   if (typeof content === 'string') {
@@ -514,7 +506,17 @@ export function askQuestionOfContent(content: unknown): {
     ...(row.data.forwardedFrom !== undefined
       ? { forwardedTodoId: row.data.forwardedFrom.todoId }
       : {}),
+    ...askingSessionOf(row.data.askedFor),
   };
+}
+
+const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
+
+function askingSessionOf(askedFor: readonly string[] | undefined): { askingSessionId?: string } {
+  const marker = askedFor?.find((entry) => entry.startsWith(OAR_QUESTION_SESSION_PREFIX));
+  return marker === undefined
+    ? {}
+    : { askingSessionId: marker.slice(OAR_QUESTION_SESSION_PREFIX.length) };
 }
 
 function browserEntryUrlOf(call: ToolCallRecord): string | null {
@@ -1315,6 +1317,7 @@ function computeChiefStream(
         ...(ask.cancelReason !== undefined ? { cancelReason: ask.cancelReason } : {}),
         ...(ask.todoId !== undefined ? { todoId: ask.todoId } : {}),
         ...(ask.forwardedTodoId !== undefined ? { forwardedTodoId: ask.forwardedTodoId } : {}),
+        ...(ask.askingSessionId !== undefined ? { askingSessionId: ask.askingSessionId } : {}),
       });
       continue;
     }

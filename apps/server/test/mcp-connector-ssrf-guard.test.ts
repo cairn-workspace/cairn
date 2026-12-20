@@ -31,7 +31,6 @@ describe('MCP connector HTTPS private/metadata host guard', () => {
         slug,
         label: `Blocked ${index}`,
         url,
-        scope: 'global',
       });
       expect(res.status).toBe(403);
       const row = s.db.select().from(mcpConnector).where(eq(mcpConnector.slug, slug)).get();
@@ -46,7 +45,6 @@ describe('MCP connector HTTPS private/metadata host guard', () => {
       slug: 'public-mcp',
       label: 'Public MCP',
       url: 'https://mcp.example.com/sse',
-      scope: 'global',
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as { id: string; url: string };
@@ -76,7 +74,6 @@ describe('MCP connector HTTPS private/metadata host guard', () => {
         slug: 'allowlisted-https-loopback',
         label: 'Allowlisted Loopback',
         url: 'https://127.0.0.1:8443/mcp',
-        scope: 'global',
       });
       expect(allowedRes.status).toBe(201);
 
@@ -85,7 +82,6 @@ describe('MCP connector HTTPS private/metadata host guard', () => {
         slug: 'non-allowlisted-metadata',
         label: 'Metadata',
         url: 'https://169.254.169.254/latest/meta-data',
-        scope: 'global',
       });
       expect(blockedRes.status).toBe(403);
     } finally {

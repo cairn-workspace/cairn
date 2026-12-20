@@ -1,3 +1,4 @@
+import { createRoot, type Root } from 'react-dom/client';
 import { vi } from 'vitest';
 
 // A DOM just big enough for React roots, base-ui buttons and click/keyboard events in node tests.
@@ -261,4 +262,8 @@ export function installDom(): { host: ElementNode } {
   const host = document.createElement('div');
   document.body.appendChild(host);
   return { host };
+}
+
+export function createHostRoot(host: ElementNode): Root {
+  return createRoot(host as unknown as Element);
 }

@@ -45,6 +45,15 @@ export const mcpConnectorsQuery = (teamId: string | undefined) => ({
   staleTime: SETTINGS_STALE_MS,
 });
 
+export const localMcpQuery = (teamId: string | undefined) => ({
+  queryKey: ['localMcp', teamId] as const,
+  queryFn: () =>
+    unwrapRpc(
+      rpcClient.api.teams[':id']['mcp-connectors'].local.$get({ param: { id: teamId ?? '' } }),
+    ),
+  staleTime: SETTINGS_STALE_MS,
+});
+
 export const githubConnectorQuery = (teamId: string | undefined) => ({
   queryKey: ['githubConnector', teamId] as const,
   queryFn: () =>

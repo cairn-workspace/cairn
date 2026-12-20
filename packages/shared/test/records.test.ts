@@ -16,7 +16,6 @@ import {
   githubIssueSourceRef,
   isInfoOutput,
   machineJsonSchema,
-  mcpServerRecordSchema,
   memoryRecordSchema,
   mergeAcceptedResponseSchema,
   notificationRecordSchema,
@@ -350,28 +349,6 @@ describe('provider record (r3 §2 measured verbatim, key masked)', () => {
     expect(PROVIDER_PRESET_IDS).toContain('github-copilot');
     expect(PROVIDER_PRESET_IDS).toContain('openai-codex');
     expect(PROVIDER_PRESET_IDS).toContain('xai');
-  });
-});
-
-describe('mcp-server record (r3 §5.1 measured verbatim)', () => {
-  it('parses the observed record', () => {
-    const sample = {
-      teamId: 'BoZYfvqKSGanlxsXVbXSa',
-      label: 'r3mcp',
-      slug: 'r3mcp',
-      transport: 'http',
-      url: 'https://mcp.example.com/mcp',
-      hasCredential: false,
-      credentialKeys: [],
-      source: 'local',
-      status: null,
-      createdBy: 'usr_mon',
-      id: 'mcp_01',
-      createdAt: 1758260000000,
-      updatedAt: 1758260000000,
-    };
-    expect(mcpServerRecordSchema.parse(sample)).toEqual(sample);
-    expect(mcpServerRecordSchema.safeParse({ ...sample, transport: 'sse' }).success).toBe(false);
   });
 });
 

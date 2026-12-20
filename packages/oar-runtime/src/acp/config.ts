@@ -8,7 +8,9 @@ import {
   type AcpPublicRegistryPreset,
   acpAgentConfigSchema,
   acpConfigSchema,
+  DOUBAO_ACP_AGENT_ID,
 } from '@cairn/shared';
+import { resolveDoubaoBinary } from '../doubao-binary.js';
 import { resolveAcpSpawnCommand } from './platform.js';
 
 export { type AcpAgentConfig, type AcpConfig, acpAgentConfigSchema, acpConfigSchema };
@@ -122,6 +124,20 @@ export interface ResolveEffectiveAcpAgentsOptions {
   readonly resolveCommand?: (command: string, args: readonly string[]) => string | null;
 }
 
+export function resolveAutoDetectPresetCommand(
+  preset: Pick<AcpPublicRegistryPreset, 'id' | 'command' | 'args'>,
+  opts: Omit<ResolveEffectiveAcpAgentsOptions, 'autoDetect' | 'autoDetectPresets'> = {},
+): string | null {
+  if (opts.resolveCommand) return opts.resolveCommand(preset.command, preset.args);
+  const location = {
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.platform !== undefined ? { platform: opts.platform } : {}),
+    ...(opts.homeDir !== undefined ? { homeDir: opts.homeDir } : {}),
+  };
+  if (preset.id === DOUBAO_ACP_AGENT_ID) return resolveDoubaoBinary(location);
+  return resolveAcpSpawnCommand(preset.command, preset.args, location)?.resolvedPath ?? null;
+}
+
 export function resolveEffectiveAcpAgents(
   config: AcpConfig,
   opts: ResolveEffectiveAcpAgentsOptions = {},
@@ -139,18 +155,12 @@ export function resolveEffectiveAcpAgents(
 
   for (const preset of presets) {
     if (configuredIds.has(preset.id) || disabledIds.has(preset.id)) continue;
-    const found = opts.resolveCommand
-      ? opts.resolveCommand(preset.command, preset.args) !== null
-      : resolveAcpSpawnCommand(preset.command, preset.args, {
-          ...(opts.env !== undefined ? { env: opts.env } : {}),
-          ...(opts.platform !== undefined ? { platform: opts.platform } : {}),
-          ...(opts.homeDir !== undefined ? { homeDir: opts.homeDir } : {}),
-        }) !== null;
-    if (!found) continue;
+    const found = resolveAutoDetectPresetCommand(preset, opts);
+    if (found === null) continue;
     resolved.push({
       id: preset.id,
       name: preset.name,
-      command: preset.command,
+      command: preset.id === DOUBAO_ACP_AGENT_ID ? found : preset.command,
       args: [...preset.args],
       ...(preset.env !== undefined ? { env: { ...preset.env } } : {}),
       source: 'auto',

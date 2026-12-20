@@ -266,7 +266,7 @@ export class AcpRegistryService {
     const matrixById = new Map<string, AcpContractMatrixEntry>(
       (matrix?.agents ?? []).map((entry) => [entry.id, entry]),
     );
-    const fallbackPresets = ACP_PUBLIC_REGISTRY_PRESETS.map((preset) => {
+    const fallbackPresets = [...this.extraPresets, ...ACP_PUBLIC_REGISTRY_PRESETS].map((preset) => {
       const m = matrixById.get(preset.id);
       return {
         ...preset,

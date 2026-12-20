@@ -135,7 +135,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
     let freeMb = 100;
     const guard = new WorkspaceDiskGuard({
       floorMb: 1024,
-      freeMb: () => freeMb,
+      measure: () => ({ freeMb }),
       reclaim: async () => {
         const removed = await ws.reclaimFinished({
           workspacesRoot,
@@ -252,7 +252,6 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
         name: 'disk-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,
@@ -266,7 +265,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -387,7 +386,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
     // WorkspaceDiskGuard also survives a throwing reclaim callback without throwing
     const guard = new WorkspaceDiskGuard({
       floorMb: 1024,
-      freeMb: () => 100,
+      measure: () => ({ freeMb: 100 }),
       reclaim: async () => {
         throw new Error('simulated disk guard reclaim failure');
       },
@@ -482,7 +481,6 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
         name: 'presence-reaper-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,
@@ -497,7 +495,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 1,
-      freeDiskMb: () => 10_000,
+      measureDisk: () => ({ freeMb: 10_000 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -624,7 +622,6 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
         name: 'disk-guard-orphan-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,
@@ -639,7 +636,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -746,7 +743,6 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
         name: 'abort-log-runner',
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 5_000,
       },
       paths,
@@ -761,7 +757,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
