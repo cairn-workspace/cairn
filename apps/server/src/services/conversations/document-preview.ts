@@ -227,13 +227,24 @@ function parseAttrs(raw: string): XmlAttrs {
   return attrs;
 }
 
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&',
+};
+const MAX_CODE_POINT = 0x10ffff;
+
+function decodeEntity(entity: string, name: string): string {
+  if (!name.startsWith('#')) return NAMED_ENTITIES[name] ?? entity;
+  const hex = name[1] === 'x' || name[1] === 'X';
+  const code = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+  return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity;
+}
+
 function decodeXml(raw: unknown): string {
-  return String(raw)
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
+  return String(raw).replace(/&(#[xX][0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g, decodeEntity);
 }
 
 function assertZipPreviewSize(zip: Zip): void {

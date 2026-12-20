@@ -140,6 +140,16 @@ describe('an office file opens as its text', () => {
     });
   });
 
+  test('text a generator wrote as character references reads as the characters', async () => {
+    const escaped = zip({
+      'xl/worksheets/sheet1.xml':
+        '<worksheet><sheetData><row><c t="inlineStr"><is><t>&#20844;&#21496; A</t></is></c><c t="inlineStr"><is><t>52 &#x4E07;</t></is></c><c t="inlineStr"><is><t>&amp;#20844; &#xFFFFFFF;</t></is></c></row></sheetData></worksheet>',
+    });
+    expect((await preview(s, '导出.xlsx', escaped)).body.sections).toEqual([
+      { title: 'Sheet 1', lines: ['公司 A | 52 万 | &#20844; &#xFFFFFFF;'] },
+    ]);
+  });
+
   test('a workbook without a sheet list still reads its sheets in order', async () => {
     const bare = zip({
       'xl/worksheets/sheet2.xml':
