@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { doubaoAccountRuntime } from '../src/runtime/oar/doubao-account-runtime.js';
+import { doubaoRuntime as doubaoAccountRuntime } from '@cairn/oar-runtime';
 import {
   defaultRunnerAccountRuntime,
   RUNNER_ACCOUNT_VENDORS,
