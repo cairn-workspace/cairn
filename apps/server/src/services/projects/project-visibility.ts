@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, notExists, type SQL, sql } from 'drizzle-orm';
+import { and, eq, exists, isNotNull, isNull, notExists, or, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
 import { chiefThread, notification, project, todo } from '../../db/schema.js';
@@ -28,20 +28,53 @@ export function outsideArchivedThread(
 }
 
 export function activeNotificationProject(db: Db): SQL | undefined {
+  const refProjectId = sql`json_extract(${notification.entityRef}, '$.projectId')`;
   return and(
     outsideArchivedThread(db, notification.entityId),
-    outsideArchivedProject(
-      db,
-      sql`coalesce(
-      (select ${todo.projectId} from ${todo} where ${todo.id} = ${notification.entityId}),
-      json_extract(${notification.entityRef}, '$.projectId')
-    )`,
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(todo)
+        .where(
+          and(
+            eq(todo.id, notification.entityId),
+            or(
+              isNotNull(todo.archivedAt),
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(project)
+                  .where(and(eq(project.id, todo.projectId), isNull(project.archivedAt))),
+              ),
+            ),
+          ),
+        ),
     ),
-    outsideArchivedProject(
-      db,
-      sql`(
-      select ${chiefThread.projectId} from ${chiefThread} where ${chiefThread.id} = ${notification.entityId}
-    )`,
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(chiefThread)
+        .where(
+          and(
+            eq(chiefThread.id, notification.entityId),
+            isNotNull(chiefThread.projectId),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(project)
+                .where(and(eq(project.id, chiefThread.projectId), isNull(project.archivedAt))),
+            ),
+          ),
+        ),
+    ),
+    or(
+      isNull(refProjectId),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(project)
+          .where(and(eq(project.id, refProjectId), isNull(project.archivedAt))),
+      ),
     ),
   );
 }

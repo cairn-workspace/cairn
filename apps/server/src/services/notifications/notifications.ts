@@ -8,7 +8,7 @@ import {
   serverNotice,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import {
@@ -555,4 +555,30 @@ export function clearDismissibleNotifications(
     clearedIds.push(row.id);
   }
   return { clearedIds, lockedIds };
+}
+
+export function retireEntityNotifications(
+  db: Db,
+  teamId: string,
+  entityIds: readonly string[],
+): void {
+  if (entityIds.length === 0) return;
+  const rows = db
+    .select({ id: notification.id, deliveryId: notification.deliveryId })
+    .from(notification)
+    .where(and(eq(notification.teamId, teamId), inArray(notification.entityId, [...entityIds])))
+    .all();
+  for (const row of rows) {
+    cancelPendingNotificationDelivery(db, row.id, row.deliveryId);
+  }
+  if (rows.length > 0) {
+    db.delete(notification)
+      .where(
+        inArray(
+          notification.id,
+          rows.map((row) => row.id),
+        ),
+      )
+      .run();
+  }
 }
