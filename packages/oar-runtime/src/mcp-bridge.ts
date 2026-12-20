@@ -271,13 +271,27 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
 
   await transport.start();
   await new Promise<void>((resolve, reject) => {
-    input.once('end', () => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      input.off('end', onClose);
+      input.off('close', onClose);
+      input.off('error', onError);
       channel.close();
-      void transport.close().finally(resolve);
-    });
-    input.once('error', (error: Error) => {
-      channel.close();
-      void transport.close().finally(() => reject(error));
-    });
+      void transport.close().finally(() => {
+        if (error !== undefined) reject(error);
+        else resolve();
+      });
+    };
+    const onClose = () => finish();
+    const onError = (error: Error) => finish(error);
+    if (input.destroyed || input.readableEnded) {
+      onClose();
+      return;
+    }
+    input.once('end', onClose);
+    input.once('close', onClose);
+    input.once('error', onError);
   });
 }
