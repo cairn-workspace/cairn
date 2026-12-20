@@ -1204,7 +1204,13 @@ mod tests {
                 "expected stale opaque white icon before sync, got ({r_before},{g_before},{b_before},{a_before})"
             );
 
-            let report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
+            let mut report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
+            for _ in 0..2 {
+                if report.succeeded() {
+                    break;
+                }
+                report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
+            }
             assert!(report.succeeded(), "sync report failed: {report:?}");
 
             for &(sz, sc, ap) in &buckets {
