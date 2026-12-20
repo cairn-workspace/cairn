@@ -451,7 +451,7 @@ export async function startProviderTap(
   return tap;
 }
 
-export function catalogCost(model: string) {
+export function catalogCost(model: string | null) {
   return Object.values(PROVIDER_PRESET_DEFAULTS)
     .flatMap((preset) => preset.models)
     .find((m) => m.id === model)?.cost;

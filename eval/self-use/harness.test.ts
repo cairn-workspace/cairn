@@ -233,7 +233,7 @@ describe('missing or rejected credential is infra:credentials', () => {
     });
     const probe = anthropicCanaryProbe(
       'sk-ant-secret',
-      (async () => new Response(rejected, { status: 400 })) as unknown as typeof fetch,
+      (async () => new Response(rejected, { status: 400 })) as typeof fetch,
     );
     const result = await runCanary({ probe, report: (line) => lines.push(line) });
     expect(result?.status).toBe('infra');
