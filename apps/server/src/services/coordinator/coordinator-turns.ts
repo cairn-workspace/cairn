@@ -30,6 +30,7 @@ import {
 } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import { signalCoordinator } from './coordinator-signal.js';
+import { requireWritableThread } from './helpers.js';
 
 /**
  * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
@@ -249,7 +250,8 @@ export async function withdrawChiefMessage(
   threadId: string,
   messageId: string,
 ): Promise<{ ok: true }> {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const row = liveChiefSteps(deps.db, threadId).find((live) =>
     stepOwners(live).includes(messageId),
@@ -283,7 +285,8 @@ export function steerChiefMessage(
   threadId: string,
   messageId: string,
 ): { steered: boolean } {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
