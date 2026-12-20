@@ -62,7 +62,13 @@ export async function sweepFailedRetries(deps: BuildDeps): Promise<void> {
   const rows = deps.db
     .select()
     .from(todo)
-    .where(and(eq(todo.phase, 'failed'), isNull(todo.archivedAt)))
+    .where(
+      and(
+        eq(todo.phase, 'failed'),
+        isNull(todo.archivedAt),
+        outsideArchivedProject(deps.db, todo.projectId),
+      ),
+    )
     .all();
   for (const row of rows) {
     if (

@@ -54,13 +54,14 @@ import {
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../../db/client.js';
-import { machine, mcpConnector } from '../../db/schema.js';
+import { machine, mcpConnector, project } from '../../db/schema.js';
 import { envProxyOf } from '../../lib/env-proxy.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/github.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import { normalizeTeamMachineIds } from '../machines/team-machines.js';
+import { listedProjects } from '../projects/project-scope.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { readComposioKey } from './composio.js';
 import {
@@ -488,6 +489,12 @@ function resolveConnectorScope(
   if (scope !== 'project') return { scope: 'global', projectId: null };
   const trimmed = projectId?.trim() ?? '';
   if (trimmed === '') throw new HttpError(400, 'projectId is required when scope is project');
+  const owned = db
+    .select({ id: project.id })
+    .from(project)
+    .where(and(eq(project.id, trimmed), listedProjects(teamId)))
+    .get();
+  if (!owned) throw notFound(`project ${trimmed}`);
   assertProjectWritable(db, teamId, trimmed);
   return { scope: 'project', projectId: trimmed };
 }
