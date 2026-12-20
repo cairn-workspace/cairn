@@ -47,7 +47,8 @@ const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
   { event: { type: 'machine_presence', teamId: TEAM, facets: ['desktop'] }, cancel: ['machines', 'computers'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },
   { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread'] },
-  { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread'] },
+  { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread', 'todos', 'tasks', 'schedules'] },
+  { event: { type: 'todo.deleted', teamId: TEAM, todoId: doc.id }, cancel: ['todos', 'tasks', 'todo', 'design', 'taskModel', 'schedules', 'title', 'otherTitle', 'by', 'pr', 'otherPr'] },
 ];
 
 test.each(cases)('$event.type event × query key', ({ event, cancel, stale = [] }) => {
