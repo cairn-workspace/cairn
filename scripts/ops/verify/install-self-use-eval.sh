@@ -2,7 +2,6 @@
 set -euo pipefail
 
 OPS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UNITS_SRC="$(cd "$OPS_SRC/../../../infra/systemd" && pwd)"
 UNITS_DST="$HOME/.config/systemd/user"
 ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
 
@@ -18,14 +17,7 @@ JSON.parse(rendered);
 fs.writeFileSync(dst, rendered, { mode: 0o644 });
 ' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME"
 
-for unit in cairn-self-use-checkout.service cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
-  cairn-self-use-weekly.service cairn-self-use-weekly.timer \
-  cairn-code-exam-harvest-weekly.service cairn-code-exam-harvest-weekly.timer \
-  cairn-unknown-bugs-nightly.service cairn-unknown-bugs-nightly.timer \
-  cairn-agent-soak.service cairn-agent-soak.timer \
-  cairn-desktop-idle.service cairn-desktop-idle.timer; do
-  install -m 0644 "$UNITS_SRC/$unit" "$UNITS_DST/$unit"
-done
+bash "$OPS_SRC/../deploy/install-host-units.sh" --group eval --no-load
 systemctl --user daemon-reload
 
 "$HOME/cairn-eval/eval-checkout.sh" --install

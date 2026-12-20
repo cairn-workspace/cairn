@@ -96,6 +96,25 @@ alert_host_units() {
   touch "$STATE/alarms/host-units-$head"
 }
 
+apply_eval_units() {
+  [ -d "$HOME/cairn-eval/repo" ] || return 0
+  [ "$(cat "$STATE/eval-units-sha" 2>/dev/null || true)" != "$deployed" ] || return 0
+  local tree out
+  tree="$(mktemp -d "$STATE/eval-units-tree.XXXXXX")"
+  if ! git -C "$BUILD_CHECKOUT" archive "$deployed" scripts infra eval 2>/dev/null | tar -x -C "$tree" 2>/dev/null ||
+    [ ! -f "$tree/scripts/ops/deploy/install-host-units.sh" ]; then
+    rm -rf "$tree"
+    return 0
+  fi
+  if out="$(bash "$tree/scripts/ops/deploy/install-host-units.sh" --group eval 2>&1)"; then
+    printf '%s\n' "$deployed" >"$STATE/eval-units-sha"
+  else
+    log "eval units cannot follow the deployed commit: $out"
+    alert_host_units "$out"
+  fi
+  rm -rf "$tree"
+}
+
 if [ -e "$STATE/in-progress" ]; then
   log "recovering an interrupted deploy"
   CAIRN_DEPLOY_COPY_DIR= bash "$OPS_DIR/deploy-self.sh" --recover
@@ -132,6 +151,7 @@ deployed="$(git -C "$BUILD_CHECKOUT" rev-parse --verify "$raw^{commit}" 2>/dev/n
   echo "cannot resolve deployed SHA $raw" >&2
   exit 1
 }
+apply_eval_units || true
 check_lag || true
 if [ "$deployed" = "$(git -C "$BUILD_CHECKOUT" rev-parse origin/main)" ]; then
   rm -f "$STATE/deploy-now"
