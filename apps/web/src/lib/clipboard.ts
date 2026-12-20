@@ -96,3 +96,16 @@ export function copyTextWithFeedback(
     else onError(error);
   });
 }
+
+export function copyPngWithFeedback(
+  png: () => Promise<Blob>,
+  onCopied: () => void,
+  onError: (error: unknown) => void,
+): void {
+  const clipboard = asyncClipboard();
+  if (clipboard === undefined || typeof ClipboardItem === 'undefined') {
+    onError(null);
+    return;
+  }
+  void clipboard.write([new ClipboardItem({ 'image/png': png() })]).then(onCopied, onError);
+}

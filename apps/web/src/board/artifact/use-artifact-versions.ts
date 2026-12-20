@@ -1,4 +1,9 @@
-import type { ArtifactUserVersion, DesignPageRecord, DesignVersionRecord } from '@cairn/shared';
+import {
+  type ArtifactUserVersion,
+  artifactKindOf,
+  type DesignPageRecord,
+  type DesignVersionRecord,
+} from '@cairn/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
@@ -59,7 +64,7 @@ export function useArtifactVersions(
 export function useSaveArtifactVersion(scopeKey: string, fileName: string) {
   const qc = useQueryClient();
   const mutation = useMutation({
-    meta: { action: '保存白板' },
+    meta: { action: artifactKindOf(fileName) === 'diagram' ? '保存图表' : '保存白板' },
     mutationFn: (body: ArtifactUserVersion) =>
       api.post<DesignVersionRecord>(
         `${designBasePath(scopeKey)}/${encodeURIComponent(fileName)}/versions`,

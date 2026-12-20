@@ -239,3 +239,13 @@ export function isExcalidrawScene(text: string): boolean {
     return false;
   }
 }
+
+export const PANEL_EDITABLE: Readonly<Partial<Record<ArtifactKind, (content: string) => boolean>>> =
+  {
+    whiteboard: isExcalidrawScene,
+    diagram: (content) => content.trim() !== '',
+  };
+
+export function panelEditable(fileName: string): boolean {
+  return PANEL_EDITABLE[artifactKindOf(fileName)] !== undefined;
+}

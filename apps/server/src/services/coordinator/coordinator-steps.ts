@@ -46,6 +46,7 @@ import { coordinatorProfile } from '../providers/routing-rules.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
+import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
 import { getTodo } from '../tasks/todos.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import {
@@ -316,6 +317,13 @@ export function finishCoordinatorTurn(
       runAfterCommit(deps, 'sealCoordinatorTurnSnapshot', () =>
         sealCoordinatorTurnSnapshot(db, stepRow, teamId, outcome.status, nowMs()),
       );
+    runAfterCommit(deps, 'deliverReplyDiagrams', () =>
+      deliverThreadReplyDiagrams(deps, {
+        threadId: stepRow.buildId,
+        since: stepRow.createdAt,
+        createdBy: `step:${stepRow.id}`,
+      }),
+    );
   } catch {}
   const provenance = turnProvenance(stepRow.prompt);
   const reportedSessionId =

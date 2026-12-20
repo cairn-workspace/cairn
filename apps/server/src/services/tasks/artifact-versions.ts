@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import {
   type ArtifactOfAttachment,
   artifactKindOf,
+  attachmentExtOf,
   type DesignPageRecord,
   type DesignVersionRecord,
   isArtifactName,
-  isExcalidrawScene,
+  PANEL_EDITABLE,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -47,7 +48,7 @@ export function artifactScopeKey(input: {
   throw new HttpError(400, 'an artifact needs a todoId or a threadId');
 }
 
-function currentVersion(db: Db, scopeKey: string, fileName: string): VersionRow | undefined {
+export function currentVersion(db: Db, scopeKey: string, fileName: string): VersionRow | undefined {
   return db
     .select()
     .from(designVersion)
@@ -208,19 +209,20 @@ type UserVersionRequest =
   | { content: string; sessionVersionId?: string | undefined }
   | { restoredFromVersionId: string };
 
-function requireWhiteboard(
+function requirePanelEditable(
   db: Db,
   input: { teamId: string; scopeKey: string; fileName: string },
-): VersionRow {
-  if (artifactKindOf(input.fileName) !== 'whiteboard') {
-    throw new HttpError(400, 'only a whiteboard can be saved from the panel');
+): { current: VersionRow; valid: (content: string) => boolean } {
+  const valid = PANEL_EDITABLE[artifactKindOf(input.fileName)];
+  if (valid === undefined) {
+    throw new HttpError(400, 'only a whiteboard or a diagram can be saved from the panel');
   }
   const current = currentVersion(db, input.scopeKey, input.fileName);
   if (current === undefined || current.teamId !== input.teamId) {
     throw new HttpError(404, `artifact ${input.fileName}`);
   }
   requireWritableScope(db, current);
-  return current;
+  return { current, valid };
 }
 
 function appendVersion(
@@ -282,21 +284,22 @@ export function saveUserVersion(
   } & UserVersionRequest,
 ): DesignVersionRecord {
   const { db } = deps;
-  const current = requireWhiteboard(db, input);
+  const { current, valid } = requirePanelEditable(db, input);
   if ('restoredFromVersionId' in input) {
     return versionRecord(
       db,
       restoreVersion(db, current, input.restoredFromVersionId, input.userId),
     );
   }
-  if (!isExcalidrawScene(input.content)) throw new HttpError(400, 'not an Excalidraw scene');
+  if (!valid(input.content))
+    throw new HttpError(400, `not a valid ${artifactKindOf(input.fileName)}`);
   const bytes = Buffer.from(input.content, 'utf8');
   validateAttachmentUpload(
     { db, teamId: input.teamId },
     { fileName: input.fileName, mimeType: 'text/plain', size: bytes.length },
   );
   const id = newRecordId();
-  const storageKey = `${input.teamId}/${id}.excalidraw`;
+  const storageKey = `${input.teamId}/${id}.${attachmentExtOf(input.fileName)}`;
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   writeAttachmentFile(deps.attachmentsDir, storageKey, bytes);
   let replacedKey: string | null = null;
