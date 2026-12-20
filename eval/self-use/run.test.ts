@@ -339,7 +339,7 @@ describe('the test-model chain', () => {
     });
     expect(done.canaryFailed).toBe(true);
     expect(done.entry.status).toBe('infra');
-    expect(done.entry.fallbacks.map((f) => f.to)).toEqual([flashFree, flash]);
+    expect((done.entry.fallbacks ?? []).map((f) => f.to)).toEqual([flashFree, flash]);
   });
 
   it('does not fall back for a rejected credential or a canary that is not about availability', async () => {

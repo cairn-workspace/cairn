@@ -933,7 +933,10 @@ const SETTLED_WORKER_STATUSES: ReadonlySet<string> = new Set([
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function settleDispatchedWork(stack: SelfUseStack): Promise<boolean> {
+export async function settleDispatchedWork(stack: {
+  s: { db: SelfUseStack['s']['db'] };
+  coordinator: Pick<SelfUseStack['coordinator'], 'idle'>;
+}): Promise<boolean> {
   const workers = () =>
     stack.s.db
       .select({ id: session.id, status: session.status })

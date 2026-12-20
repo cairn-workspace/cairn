@@ -18,7 +18,7 @@ import {
   sourcedHeadlinesOfDay,
   startHeadlinesServer,
 } from './fixtures/headlines-server.js';
-import { assertBlinded, type SelfUseStack, settleDispatchedWork } from './harness.js';
+import { assertBlinded, settleDispatchedWork } from './harness.js';
 
 const THREAD = 'thread-1';
 const REQUESTED_AT = Date.parse('2026-12-04T10:00:00Z');
@@ -423,16 +423,12 @@ describe('a digest the Coordinator delegates to a worker', () => {
       where: () => ({ all: () => rows[name] }),
       all: () => rows[name],
     });
-    const stack = {
-      coordinator: { idle: async () => undefined },
-      s: {
-        db: {
-          select: () => ({
-            from: (t: unknown) => table(t === coordinatorInput ? 'inputs' : 'workers'),
-          }),
-        },
-      },
-    } as unknown as SelfUseStack;
+    const db = {
+      select: () => ({
+        from: (t: unknown) => table(t === coordinatorInput ? 'inputs' : 'workers'),
+      }),
+    };
+    const stack = { coordinator: { idle: async () => undefined }, s: { db: db as never } };
     return { stack, rows };
   };
 

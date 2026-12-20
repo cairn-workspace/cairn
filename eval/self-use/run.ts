@@ -255,7 +255,7 @@ export const runEntrySchema = runResultSchema.extend({
   mode: z.enum(['change', 'weekly', 'signoff', 'flake-check']),
   commit: z.string().optional(),
   coordinatorModel: z.string().optional(),
-  fallbacks: z.array(modelFallbackSchema).default([]),
+  fallbacks: z.array(modelFallbackSchema).optional(),
   scenarios: z.array(scenarioResultSchema.extend({ costUsd: z.number() })),
 });
 export type RunEntry = z.infer<typeof runEntrySchema>;
