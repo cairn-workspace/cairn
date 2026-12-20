@@ -384,6 +384,11 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
     expect([...have].filter((route) => !canon.has(route)).sort()).toEqual([]);
   });
 
+  test('the vocabulary lists no route the server no longer serves', () => {
+    const listed = WEB_REST_ENDPOINTS.map((e) => `${e.method} ${e.path}`);
+    expect(listed.filter((route) => !have.has(route)).sort()).toEqual([]);
+  });
+
   test('every registry action has a generated face on its declared surfaces and none on mcp/cli', () => {
     const WEB_ACTION_ROUTES: Record<string, string> = {
       'project.archive': 'POST /api/projects/{id}/archive',
