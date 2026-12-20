@@ -7,6 +7,8 @@ import {
 } from '../task-failure.js';
 
 export const TURN_ERROR_KINDS = [
+  'sign-in',
+  'install',
   'no-model',
   'runtime-no-model',
   'mcp-startup',
@@ -61,6 +63,8 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
 
 export function turnErrorKind(message: string, failureCode?: string | null): TurnErrorKind {
   if (failureCode === 'workspace_busy') return 'workspace-wait';
+  if (failureCode === 'signed_out') return 'sign-in';
+  if (failureCode === 'not_installed') return 'install';
   for (const [kind, re] of RULES) if (re.test(message)) return kind;
   return 'unknown';
 }

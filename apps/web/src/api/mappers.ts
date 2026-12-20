@@ -443,7 +443,7 @@ export type {
   TurnFailureAction,
   TurnRole,
 } from './turn-error-copy.js';
-export { turnErrorCopy } from './turn-error-copy.js';
+export { messageWaits, turnErrorCopy } from './turn-error-copy.js';
 
 export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null {
   if (typeof content !== 'string') return null;
@@ -482,6 +482,7 @@ export function askQuestionOfContent(content: unknown): {
   cancelReason?: string;
   todoId?: string;
   forwardedTodoId?: string;
+  askingSessionId?: string;
 } | null {
   let parsed: unknown = content;
   if (typeof content === 'string') {
@@ -513,7 +514,17 @@ export function askQuestionOfContent(content: unknown): {
     ...(row.data.forwardedFrom !== undefined
       ? { forwardedTodoId: row.data.forwardedFrom.todoId }
       : {}),
+    ...askingSessionOf(row.data.askedFor),
   };
+}
+
+const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
+
+function askingSessionOf(askedFor: readonly string[] | undefined): { askingSessionId?: string } {
+  const marker = askedFor?.find((entry) => entry.startsWith(OAR_QUESTION_SESSION_PREFIX));
+  return marker === undefined
+    ? {}
+    : { askingSessionId: marker.slice(OAR_QUESTION_SESSION_PREFIX.length) };
 }
 
 function browserEntryUrlOf(call: ToolCallRecord): string | null {
@@ -1314,6 +1325,7 @@ function computeChiefStream(
         ...(ask.cancelReason !== undefined ? { cancelReason: ask.cancelReason } : {}),
         ...(ask.todoId !== undefined ? { todoId: ask.todoId } : {}),
         ...(ask.forwardedTodoId !== undefined ? { forwardedTodoId: ask.forwardedTodoId } : {}),
+        ...(ask.askingSessionId !== undefined ? { askingSessionId: ask.askingSessionId } : {}),
       });
       continue;
     }

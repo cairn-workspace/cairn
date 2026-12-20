@@ -705,6 +705,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     const geminiLink = join(homeDir, '.gemini', 'skills', 'multi-skill');
     const agyLink = join(homeDir, '.gemini', 'antigravity', 'skills', 'multi-skill');
     expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true);
+    expect(res.warnings.join('\n')).toContain('本机副本已并入 Cairn');
     expect(lstatSync(geminiLink).isSymbolicLink()).toBe(true);
     expect(lstatSync(agyLink).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(geminiLink, 'scripts', 'run.sh'), 'utf8')).toContain('echo ok');

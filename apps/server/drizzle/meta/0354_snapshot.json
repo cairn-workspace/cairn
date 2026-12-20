@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ba8cbf8a-0c78-474d-957e-3b15c5f5d354",
+  "id": "fdd17bf0-55dd-4d88-a0a7-240b4f288748",
   "prevId": "01071ca8-daa8-4c6e-b735-f6bdabb4d5b3",
   "tables": {
     "step": {
@@ -2816,6 +2816,150 @@
           "value": "\n      (\"coordinator_turn_snapshot\".\"status\" = 'sealed' AND \"coordinator_turn_snapshot\".\"reason\" IS NULL AND \"coordinator_turn_snapshot\".\"redactionCount\" = 0\n       AND \"coordinator_turn_snapshot\".\"payload\" IS NOT NULL AND json_valid(\"coordinator_turn_snapshot\".\"payload\")\n       AND \"coordinator_turn_snapshot\".\"payloadBytes\" = length(cast(\"coordinator_turn_snapshot\".\"payload\" AS blob))\n       AND \"coordinator_turn_snapshot\".\"payloadBytes\" <= 2097152\n       AND \"coordinator_turn_snapshot\".\"digest\" IS NOT NULL AND length(\"coordinator_turn_snapshot\".\"digest\") = 64\n       AND \"coordinator_turn_snapshot\".\"digest\" NOT GLOB '*[^0-9a-f]*')\n      OR (\"coordinator_turn_snapshot\".\"status\" = 'unusable' AND \"coordinator_turn_snapshot\".\"payload\" IS NULL AND \"coordinator_turn_snapshot\".\"payloadBytes\" = 0\n       AND \"coordinator_turn_snapshot\".\"digest\" IS NULL AND \"coordinator_turn_snapshot\".\"reason\" IS NOT NULL\n       AND length(\"coordinator_turn_snapshot\".\"reason\") BETWEEN 1 AND 128)"
         }
       }
+    },
+    "artifact_note": {
+      "name": "artifact_note",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "teamId": {
+          "name": "teamId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "scopeKey": {
+          "name": "scopeKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fileName": {
+          "name": "fileName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "versionLabel": {
+          "name": "versionLabel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "n": {
+          "name": "n",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "anchor": {
+          "name": "anchor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attachmentKey": {
+          "name": "attachmentKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sentAt": {
+          "name": "sentAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "artifact_note_owner_idx": {
+          "name": "artifact_note_owner_idx",
+          "columns": [
+            "teamId",
+            "userId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "artifact_note_teamId_team_id_fk": {
+          "name": "artifact_note_teamId_team_id_fk",
+          "tableFrom": "artifact_note",
+          "tableTo": "team",
+          "columnsFrom": [
+            "teamId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "artifact_note_userId_user_id_fk": {
+          "name": "artifact_note_userId_user_id_fk",
+          "tableFrom": "artifact_note",
+          "tableTo": "user",
+          "columnsFrom": [
+            "userId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "attachment": {
       "name": "attachment",
@@ -6084,6 +6228,36 @@
         },
         "args": {
           "name": "args",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'global'"
+        },
+        "projectId": {
+          "name": "projectId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "machineIds": {
+          "name": "machineIds",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

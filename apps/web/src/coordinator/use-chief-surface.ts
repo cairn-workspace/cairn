@@ -88,11 +88,7 @@ export interface ChiefSurface {
   chiefFresh: boolean;
   channel?: ChiefChannelState;
   onBackToCoordinator?: () => void;
-  onSend?: (
-    text: string,
-    projectId: string | null,
-    designCommentIds?: readonly string[],
-  ) => void | Promise<void>;
+  onSend?: (text: string, projectId: string | null) => void | Promise<void>;
   onRetryTurn?: () => void | Promise<unknown>;
   onAnswerQuestion?: (input: {
     requestId: string;
@@ -747,9 +743,6 @@ export function useChiefSurface(
         content: entry.text,
         projectId: entry.projectId,
         clientMessageId: entry.key,
-        ...(entry.designCommentIds !== undefined
-          ? { designCommentIds: entry.designCommentIds }
-          : {}),
         ...(signal !== undefined ? { signal } : {}),
       })
       .then(
@@ -1005,7 +998,7 @@ export function useChiefSurface(
   const onSend = useMemo(
     () =>
       live
-        ? (text: string, projectId: string | null, designCommentIds?: readonly string[]) => {
+        ? (text: string, projectId: string | null) => {
             const cur = actionsRef.current;
             const namedChannel = cur.channel !== null || cur.pinnedThreadProjectId !== null;
             if (
@@ -1024,9 +1017,6 @@ export function useChiefSurface(
                 threadId: cur.activeThread?.id ?? null,
                 projectId,
                 text,
-                ...(designCommentIds !== undefined && designCommentIds.length > 0
-                  ? { designCommentIds }
-                  : {}),
               },
               cur.deliver,
               { onFailed: cur.sendFailed },

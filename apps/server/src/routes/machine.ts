@@ -43,6 +43,7 @@ import {
 } from '../lib/request-origin.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { isAuthenticatedCaller } from '../lib/token-auth.js';
+import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
 import {
   brokerConnectorFetch,
   connectorEndpointBySlug,
@@ -432,6 +433,10 @@ export function createMachineRoutes(ctx: AppContext) {
           }
           if (admission !== 'ignore') {
             reconcileAccountSyncsForRunner(ctx, row.id);
+            sweepCoordinatorQuotaRetries(
+              { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub, user: ctx.user },
+              Date.now(),
+            );
             if (reconcileTeamLiveRunnerQuotaStates(ctx.db, row.teamId)) {
               void sweepQuotaWaitSteps({
                 db: ctx.db,

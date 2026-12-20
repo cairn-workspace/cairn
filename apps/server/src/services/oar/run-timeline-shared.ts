@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { RawEvent } from '@botiverse/oar';
-import { contextUsageOf, usageOf } from '@botiverse/oar/observe';
 import {
   isChiefSideThreadId,
   RUN_TRACE_VALUE_CAP,
@@ -10,16 +8,15 @@ import {
 } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import { messageText } from '../conversations/conversation-page.js';
+import { uncachedTokenTotals } from './oar-token-totals.js';
 import type { RunTarget } from './run-target.js';
 import {
   extractUsageFields,
-  finiteNumber,
   firstNumberField,
   firstStringField,
   type PlainObject,
   plainObject,
   redactAndCapValue,
-  redactAndClip,
   ZERO_RUN_USAGE,
 } from './run-timeline.js';
 
@@ -230,47 +227,8 @@ export function sumRunUsage(rows: readonly RunUsage[]): RunUsage {
   };
 }
 
-/** Derive session usage and model directly from OAR raw events via `@botiverse/oar/observe`. */
-export function extractOarSessionUsage(
-  records: readonly RawEvent[],
-  sessionId?: string,
-): { usage: RunUsage | null; model: string | null } {
-  const total = usageOf(records, sessionId).value.total;
-  const context = contextUsageOf(records, sessionId).value;
-  let model: string | null = null;
-  for (const record of records) {
-    if (sessionId !== undefined && record.sessionId !== sessionId) continue;
-    if (record.kind === 'frame' && record.agentPath.length === 0) {
-      for (const event of record.body.events) {
-        if (event.kind === 'model' && typeof event.model === 'string') {
-          model = event.model;
-        }
-      }
-    }
-  }
-
-  const contextTokens =
-    context !== null && context.tokens !== null && context.tokens > 0 ? context.tokens : null;
-  const contextWindow =
-    context !== null && context.contextWindow !== null && context.contextWindow > 0
-      ? context.contextWindow
-      : null;
-
-  if (total === null && contextTokens === null && contextWindow === null) {
-    return { usage: null, model };
-  }
-
-  return {
-    usage: {
-      input: total?.input ?? 0,
-      output: total?.output ?? 0,
-      cacheRead: total?.cacheRead ?? 0,
-      cacheWrite: total?.cacheWrite ?? 0,
-      ...(contextTokens !== null ? { contextTokens } : {}),
-      ...(contextWindow !== null ? { contextWindow } : {}),
-    },
-    model,
-  };
+function uncachedOf(usage: RunUsage | null): RunUsage | null {
+  return usage === null ? null : { ...usage, ...uncachedTokenTotals(usage) };
 }
 
 /** Extract cumulative, per-call, context, and model fields from a usage stream record. */
@@ -296,7 +254,7 @@ export function extractRecordUsage(record: StreamRecord): {
         ? null
         : firstNumberField(topLevelContext, ['contextWindow', 'context_window', 'size']);
     return {
-      cumulative: extractUsageFields(topLevelTokens),
+      cumulative: uncachedOf(extractUsageFields(topLevelTokens)),
       perCall: null,
       contextTokens,
       contextWindow,
@@ -325,7 +283,7 @@ export function extractRecordUsage(record: StreamRecord): {
     firstStringField(payload, ['model', 'modelId', 'model_id']);
   if (tokens !== null) {
     return {
-      cumulative: extractUsageFields(tokens),
+      cumulative: uncachedOf(extractUsageFields(tokens)),
       perCall: null,
       contextTokens,
       contextWindow,

@@ -2427,22 +2427,29 @@
     {
       "idx": 354,
       "version": "6",
-      "when": 1797755138492,
-      "tag": "0354_mcp_global_only",
+      "when": 1797762861016,
+      "tag": "0354_artifact_notes",
       "breakpoints": true
     },
     {
       "idx": 355,
       "version": "6",
-      "when": 1797759911163,
-      "tag": "0355_mcp_connector_icon",
+      "when": 1797762862016,
+      "tag": "0355_mcp_global_only",
       "breakpoints": true
     },
     {
       "idx": 356,
       "version": "6",
-      "when": 1797760353320,
-      "tag": "0356_machine_detected_mcp",
+      "when": 1797762863016,
+      "tag": "0356_mcp_connector_icon",
+      "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "6",
+      "when": 1797762864016,
+      "tag": "0357_machine_detected_mcp",
       "breakpoints": true
     }
   ]

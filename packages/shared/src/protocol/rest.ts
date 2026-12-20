@@ -295,7 +295,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/todos/{id}/design',
-    note: 'artifacts of the task with their kind: current version, version count, open comments, live share token; shareOrigin is the relay origin or null',
+    note: 'artifacts of the task with their kind: current version, version count, live share token; shareOrigin is the relay origin or null',
   },
   { method: 'GET', path: '/api/todos/{id}/design/{fileName}/versions', note: 'by seq descending' },
   {
@@ -306,7 +306,22 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/attachments/{id}/artifact',
-    note: 'the task artifact this attachment is a version of: file, kind, version seq and count, open comments',
+    note: 'the task artifact this attachment is a version of: file, kind, version seq and count',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/artifact-notes',
+    note: "the caller's pinned artifact notes; status draft, sent, or handled once a later delivery lands in the same scope",
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/artifact-notes',
+    note: 'body {scopeKey, fileName, versionLabel, n, anchor, body, token, route}; token is one image attachment',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/teams/{id}/artifact-notes/{noteId}',
+    note: 'unsent notes only',
   },
   {
     method: 'POST',
@@ -327,41 +342,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'GET',
     path: '/api/attachments/{id}/thumbnail',
     note: 'JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it',
-  },
-  {
-    method: 'GET',
-    path: '/api/todos/{id}/design/{fileName}/comments',
-    note: 'all statuses, by pin',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/comments',
-    note: 'body {versionId, viewport, note, target fields, markAttachmentId?}; inserts an open comment with the next pin',
-  },
-  {
-    method: 'PATCH',
-    path: '/api/todos/{id}/design/comments/{commentId}',
-    note: 'body {note?} on an open comment, {status: resolved|open} to resolve or reopen; 409 otherwise',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/todos/{id}/design/comments/{commentId}',
-    note: 'open comments only; 409 once sent',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/marks',
-    note: 'body {pngBase64}; stores the baked mark-up PNG as a design-scope attachment',
-  },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/design/{fileName}/share',
-    note: 'returns the live share link through the relay or creates one; 409 relay-missing without a relay',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/todos/{id}/design/{fileName}/share',
-    note: 'revokes the live link',
   },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },

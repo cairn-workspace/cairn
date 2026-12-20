@@ -2,6 +2,7 @@ import {
   type AgentTurnKind,
   agentTurnKindOf,
   type MachineDoneBody,
+  type RuntimeBlock,
   type StepKind,
   type TranscriptUserOrigin,
 } from '@cairn/shared';
@@ -137,6 +138,7 @@ export function settleCoordinatorTurn(
     stopComputer?: boolean;
     endedToReadMessage?: boolean;
     assistantText?: string;
+    runtimeBlock?: RuntimeBlock;
   },
 ): { fellBack: boolean } {
   if (opts?.recordUsage) recordStepUsage(deps, stepRow, outcome.usage ?? []);
@@ -155,6 +157,7 @@ export function settleCoordinatorTurn(
   finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation, {
     endedToReadMessage: opts?.endedToReadMessage ?? false,
     ...(opts?.assistantText !== undefined ? { assistantText: opts.assistantText } : {}),
+    ...(opts?.runtimeBlock !== undefined ? { runtimeBlock: opts.runtimeBlock } : {}),
   });
   if (opts?.stopComputer) {
     // stopStepComputer removed with VNC/desktop computer stack

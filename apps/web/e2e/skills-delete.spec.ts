@@ -108,7 +108,7 @@ test('row menu: 删除 opens one confirm naming the skill; 取消 keeps the row 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.delete-confirm-title')).toHaveText('删除技能？');
   await expect(dialog.locator('.delete-confirm-summary')).toHaveText('deploy');
-  await expect(dialog).toContainText('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。');
+  await expect(dialog).toContainText('技能会从所有电脑和智能体里一起移除，包括你本机自己的文件夹；可在「已归档」里恢复。');
   const primary = dialog.getByRole('button', { name: '删除' });
   await expect(primary).toBeVisible();
   await expect(dialog.getByRole('button', { name: '取消' })).toBeVisible();
