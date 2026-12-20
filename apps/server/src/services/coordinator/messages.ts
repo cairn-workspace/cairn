@@ -118,7 +118,7 @@ export function submitChiefMessage(
     if (!found || found.teamId !== teamId || isChiefSideThreadId(found.id)) {
       throw new HttpError(404, `chief thread ${body.threadId}`);
     }
-    requireWritableThread(found);
+    requireWritableThread(deps.db, found);
     threadRow = found;
   } else {
     threadRow = coordinatorThreadRow(deps, chiefRow);

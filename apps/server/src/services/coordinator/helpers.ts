@@ -113,8 +113,9 @@ export function requireCoordinatorRule(deps: ChiefDeps, teamId: string): RoutePr
   return profile;
 }
 
-export function requireWritableThread(row: ThreadRow): void {
+export function requireWritableThread(db: Db, row: ThreadRow): void {
   if (row.archivedAt !== null) throw new HttpError(409, `chief thread ${row.id} is archived`);
+  if (row.projectId !== null) requireUnarchivedProject(db, row.projectId);
 }
 
 export function requireWritableQuestionTarget(
@@ -122,7 +123,7 @@ export function requireWritableQuestionTarget(
   thread: ThreadRow,
   projectIds: readonly (string | null | undefined)[] = [],
 ): void {
-  requireWritableThread(thread);
+  requireWritableThread(db, thread);
   const seen = new Set<string>();
   for (const projectId of [thread.projectId, ...projectIds]) {
     if (projectId == null || seen.has(projectId)) continue;

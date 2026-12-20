@@ -216,7 +216,7 @@ export function retryFailedChiefTurns(
     if (!threadRow || threadRow.teamId !== teamId || isChiefSideThreadId(threadRow.id)) {
       throw new HttpError(404, `chief thread ${threadId}`);
     }
-    requireWritableThread(threadRow);
+    requireWritableThread(tx, threadRow);
     if (threadRow.activeRun !== null) {
       throw new HttpError(409, 'chief thread turn in flight');
     }

@@ -21,6 +21,7 @@ export {
   pickedProjectOf,
   requireUnarchivedProject,
   requireWritableQuestionTarget,
+  requireWritableThread,
   safeTaskLink,
   type ThreadTurnErrorRecord,
   taskLink,
