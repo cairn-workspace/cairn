@@ -93,14 +93,3 @@ test('preflight pushes get per-commit groups so a newer push never cancels the r
   assert.equal(first.cancel, false);
   assert.equal(second.cancel, false);
 });
-
-test('main-guard wakes on every completed ci run on main and never cancels a running guard', () => {
-  const text = readFileSync(join(WORKFLOWS, 'main-guard.yml'), 'utf8');
-  assert.match(
-    text,
-    /workflow_run:\s*\n\s*workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/,
-  );
-  const { group, cancel } = concurrencyOf('main-guard');
-  assert.equal(group, 'main-guard');
-  assert.equal(cancel, 'false');
-});

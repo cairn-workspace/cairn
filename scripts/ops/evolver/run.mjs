@@ -5,7 +5,6 @@ export const IMMUTABLE_EVOLVER_PREFIXES = [
   'eval/',
   'scripts/ops/evolver/',
   'scripts/ops/landing/push-queue.mjs',
-  'scripts/ops/landing/main-guard.mjs',
   '.github/workflows/',
 ];
 

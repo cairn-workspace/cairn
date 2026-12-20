@@ -5,7 +5,9 @@ import { realpathSync } from 'node:fs';
 import { failedGreenContexts, GREEN_CONTEXTS } from '../landing/push-queue.mjs';
 
 const CI_WORKFLOW = 'ci.yml';
-const MAIN_REF = 'main';
+const QUEUE_BRANCH_PREFIX = 'gh-readonly-queue/main/';
+const isQueueRun = (run) =>
+  run?.event === 'merge_group' && String(run.head_branch ?? '').startsWith(QUEUE_BRANCH_PREFIX);
 const PAGE = 100;
 const FALLBACK_MAX_PAGES = 3;
 const GREEN_JOB_CONCLUSIONS = new Map([['check', new Set(['success'])]]);
@@ -26,7 +28,7 @@ export function pickAuthoritativeRun(runs) {
   let newest = null;
   for (const run of runs ?? []) {
     if (run?.id == null) continue;
-    if (run.event !== 'push' || run.head_branch !== MAIN_REF) continue;
+    if (!isQueueRun(run)) continue;
     if (newest === null || run.id > newest.id) newest = run;
   }
   return newest;
@@ -35,7 +37,7 @@ export function pickAuthoritativeRun(runs) {
 export function fetchGateEvidence({ repo, sha, gh }) {
   let runs = listPages(
     gh,
-    `repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=push&branch=${MAIN_REF}`,
+    `repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=merge_group`,
     'workflow_runs',
   );
   if (runs.length === 0) {
@@ -44,9 +46,7 @@ export function fetchGateEvidence({ repo, sha, gh }) {
       `repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs`,
       'workflow_runs',
       FALLBACK_MAX_PAGES,
-    ).filter(
-      (run) => run?.head_sha === sha && run?.event === 'push' && run?.head_branch === MAIN_REF,
-    );
+    ).filter((run) => run?.head_sha === sha && isQueueRun(run));
   }
   const picked = pickAuthoritativeRun(runs);
   if (picked === null) return { run: null, jobs: [] };
@@ -88,15 +88,15 @@ export function evaluate({ run, jobs, sha, repo }) {
       action: 'wait',
       missing: [...GREEN_CONTEXTS],
       failed: [],
-      reason: `no push-to-main ci run exists on this SHA yet; the ${GREEN_CONTEXTS.join(' + ')} evidence is absent`,
+      reason: `no merge-queue ci run exists on this SHA yet; the ${GREEN_CONTEXTS.join(' + ')} evidence is absent`,
     };
   }
-  if (run.event !== 'push' || run.head_branch !== MAIN_REF) {
+  if (!isQueueRun(run)) {
     return {
       action: 'block',
       missing,
       failed,
-      reason: `ci run ${run.id} is a ${run.event ?? 'non-push'} run on ${run.head_branch ?? 'an unknown branch'}, not a push to main; its green jobs are not release evidence`,
+      reason: `ci run ${run.id} is a ${run.event ?? 'unknown'} run on ${run.head_branch ?? 'an unknown branch'}, not a merge-queue run for main; its green jobs are not release evidence`,
     };
   }
   if (run.repository != null && run.repository !== repo) {

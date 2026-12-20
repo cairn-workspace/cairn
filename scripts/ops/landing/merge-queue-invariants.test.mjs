@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -18,19 +18,21 @@ test('safety invariant: merge-gate-paths protects CI workflows, ops scripts, and
 
 test('safety invariant: ci runs on main and preflight pushes only, never reuses a verdict, and keeps its own gates', () => {
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /push:\s*\n\s*branches: \[main, 'preflight\/\*\*'\]/);
+  assert.match(ci, /push:\s*\n\s*branches: \['preflight\/\*\*'\]/);
+  assert.match(ci, /merge_group:/);
   assert.match(ci, /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}/);
   assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\//);
   assert.match(ci, /scripts\/ops\/landing\/merge-queue-invariants\.test\.mjs/);
-  assert.match(ci, /scripts\/ops\/landing\/main-guard\.test\.mjs/);
+  assert.doesNotMatch(ci, /main-guard/);
 });
 
-test('safety invariant: push-queue lands only a green or patch-equivalent head, by fast-forward, never by force', () => {
+test('safety invariant: push-queue lands only a green or patch-equivalent head, through a merge-queue pull request, never by pushing main or by force', () => {
   const pushQueue = read('scripts/ops/landing/push-queue.mjs');
   assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
   assert.match(pushQueue, /isCleanRebaseOf/);
-  assert.match(pushQueue, /'push', '--no-follow-tags', 'origin', `\$\{head\}:refs\/heads\/main`/);
-  assert.doesNotMatch(pushQueue, /--force|\+\$\{head\}:refs\/heads\/main/);
+  assert.match(pushQueue, /'pr',\s*'merge'[\s\S]*'--auto',\s*'--squash'/);
+  assert.match(pushQueue, /landThroughMergeQueue\(\{/);
+  assert.doesNotMatch(pushQueue, /refs\/heads\/main|--force|pushToMain/);
   assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
 });
 
@@ -66,22 +68,18 @@ test('safety invariant: preflight and push-queue linearize merge commits before 
   );
 });
 
-test('safety invariant: main-guard reruns once, then names the owner for fix-forward and never reverts', () => {
-  const guard = read('.github/workflows/main-guard.yml');
-  assert.match(guard, /workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
-  assert.match(guard, /group:\s*main-guard\s*\n\s*cancel-in-progress:\s*false/);
-  const script = read('scripts/ops/landing/main-guard.mjs');
-  assert.match(script, /rerun-failed-jobs/);
-  assert.match(script, /fix-forward/);
-  assert.doesNotMatch(script, /buildRevert/);
-  assert.match(guard, /pull-requests:\s*read/);
-  assert.match(script, /passedLaterRuns/);
-  assert.match(script, /isFullE2ePass/);
-  assert.match(script, /::warning::could not look up PRs/);
-  assert.doesNotMatch(script, /fixedSince/);
-  assert.match(script, /NO OWNER COULD BE DERIVED/);
-  assert.doesNotMatch(guard, /push-queue/);
-  assert.doesNotMatch(script, /refs\/heads\/main/);
+test('safety invariant: the merge-queue ci run is the only tested-SHA gate; a push to main starts no ci run', () => {
+  const ci = read('.github/workflows/ci.yml');
+  assert.doesNotMatch(ci, /branches: \[main/);
+  assert.match(ci, /heavy: \$\{\{ steps\.classify\.outputs\.heavy \}\}/);
+  assert.match(ci, /EVENT_NAME" = pull_request/);
+  const evidence = read('scripts/ops/landing/github-ci-evidence.mjs');
+  assert.match(evidence, /event: 'merge_group'/);
+  assert.doesNotMatch(evidence, /event: 'push'/);
+  const gate = read('scripts/ops/release/release-gate.mjs');
+  assert.match(gate, /event=merge_group/);
+  assert.doesNotMatch(gate, /event=push/);
+  assert.equal(existsSync(join(ROOT, '.github/workflows/main-guard.yml')), false);
 });
 
 test('safety invariant: no ci job can fail while the required aggregate check stays green', () => {
@@ -154,11 +152,11 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
   assert.match(ci, /range\(1, 5\)/, 'full browser verification stays capped at four e2e shards');
   assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
-  assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
-  assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
+  assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: code pull requests remain non-draft while merge_group runs full four-shard web e2e', () => {
+test('merge invariant: a non-draft pull request gets verify-core and vitest-light only, while merge_group runs full four-shard web e2e', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -166,11 +164,19 @@ test('merge invariant: code pull requests remain non-draft while merge_group run
   );
   assert.match(
     ci,
-    /elif \[ "\$EVENT_NAME" = "merge_group" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
+    /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+e2e_tier=full/,
   );
+  for (const job of ['ops-tests', 'vitest-integration', 'browser-tests', 'pack-smoke']) {
+    const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+    assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
+  }
   const checkBlock = ci.split('\n  check:')[1] ?? '';
   assert.match(checkBlock, /pull_request\/true\/false\/\*/);
   assert.match(checkBlock, /merge_group\/true\/\*\/full/);
+  assert.match(checkBlock, /pull request: verify-core \+ vitest-light only/);
+  assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {

@@ -3,7 +3,6 @@
   ".agents/skills/verify-merge-gate/",
   ".agents/skills/verify-step-claim/",
   ".github/workflows/ci.yml",
-  ".github/workflows/main-guard.yml",
   ".github/workflows/runner-release.yml",
   "AGENTS.md",
   "Dockerfile",

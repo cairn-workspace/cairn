@@ -439,8 +439,8 @@ if (args[0] === 'issue' && args[1] === 'close') rmSync(open, { force: true });
               ? [
                   {
                     head_sha: sha,
-                    head_branch: 'main',
-                    event: 'push',
+                    head_branch: 'gh-readonly-queue/main/pr-1-abc',
+                    event: 'merge_group',
                     status: 'completed',
                     conclusion: 'success',
                   },
@@ -573,12 +573,13 @@ test('refuses a malformed SHA and a SHA outside main before touching the service
   }
 });
 
-test('admits only exact main push CI success with every required check green', async () => {
+test('admits only exact main merge-queue CI success with every required check green', async () => {
   for (const run of [
     null,
     { status: 'in_progress', conclusion: null },
     { conclusion: 'failure' },
     { event: 'pull_request' },
+    { event: 'push', head_branch: 'main' },
     { head_branch: 'feature' },
     { head_sha: ZERO },
   ]) {
@@ -587,15 +588,15 @@ test('admits only exact main push CI success with every required check green', a
       const target = pushTarget(f);
       const success = {
         head_sha: target,
-        head_branch: 'main',
-        event: 'push',
+        head_branch: 'gh-readonly-queue/main/pr-1-abc',
+        event: 'merge_group',
         status: 'completed',
         conclusion: 'success',
       };
       f.evidenceState.set(`ci:${target}`, run === null ? [] : [{ ...success, ...run }]);
       const result = await f.run(DEPLOY, [target]);
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, /main push CI is not successful/);
+      assert.match(result.stderr, /main merge-queue CI is not successful/);
       assert.equal(serviceLog(f), '');
     } finally {
       f.close();
