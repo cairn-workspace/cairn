@@ -1,4 +1,3 @@
-import { Maximize2 } from 'lucide-react';
 import {
   createContext,
   type ReactNode,
@@ -10,8 +9,6 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { IconTooltip } from '../../components/icon-tooltip.js';
-import { Button } from '../../components/ui/button.js';
 import {
   EMPTY_KEEP_ALIVE_POOL,
   type KeepAliveArtifactPool,
@@ -21,16 +18,13 @@ import {
 import { useSyncPreviewIframeTheme } from './preview-theme-sync.js';
 import { FRAME_SANDBOX, handlePreviewOpenLinkMessage } from './srcdoc.js';
 
-export interface InlineHtmlSlotRegistration {
+interface InlineHtmlSlotRegistration {
   readonly key: string;
   readonly title: string;
   readonly srcdoc: string;
   readonly slotEl: HTMLElement;
   readonly scrollContainerEl: HTMLElement | null;
-  readonly onOpen: (() => void) | undefined;
-  readonly openLabel: string;
-  readonly versionSeq: number | undefined;
-  readonly versionLabel: string | undefined;
+  readonly controlsEl: HTMLElement | null;
   readonly frameAriaTitle: string;
 }
 
@@ -43,7 +37,7 @@ export interface RectLike {
   readonly height: number;
 }
 
-export interface InlineKeepAliveGeometry {
+interface InlineKeepAliveGeometry {
   readonly visible: boolean;
   readonly top: number;
   readonly left: number;
@@ -101,6 +95,29 @@ export function computeInlineKeepAliveRect(
   };
 }
 
+export function buildInlineKeepAliveClipPath(
+  geom: InlineKeepAliveGeometry,
+  controlsRel: RectLike | null,
+): string {
+  const x0 = geom.clipLeft;
+  const y0 = geom.clipTop;
+  const x1 = Math.max(x0, geom.width - geom.clipRight);
+  const y1 = Math.max(y0, geom.height - geom.clipBottom);
+
+  if (controlsRel !== null && controlsRel.width > 0 && controlsRel.height > 0) {
+    const margin = 2;
+    const cx0 = Math.max(x0, controlsRel.left - margin);
+    const cy0 = Math.max(y0, controlsRel.top - margin);
+    const cx1 = Math.min(x1, controlsRel.right + margin);
+    const cy1 = Math.min(y1, controlsRel.bottom + margin);
+    if (cx1 > cx0 && cy1 > cy0) {
+      return `polygon(evenodd, ${x0}px ${y0}px, ${x1}px ${y0}px, ${x1}px ${y1}px, ${x0}px ${y1}px, ${x0}px ${y0}px, ${cx0}px ${cy0}px, ${cx0}px ${cy1}px, ${cx1}px ${cy1}px, ${cx1}px ${cy0}px, ${cx0}px ${cy0}px)`;
+    }
+  }
+
+  return `inset(${geom.clipTop}px ${geom.clipRight}px ${geom.clipBottom}px ${geom.clipLeft}px)`;
+}
+
 function isSlotInHiddenSubtree(slotEl: HTMLElement): boolean {
   if (!slotEl.isConnected) return true;
   if (slotEl.closest('[inert], [aria-hidden="true"], [hidden]') !== null) return true;
@@ -111,10 +128,7 @@ interface AttachedSlotState {
   readonly key: string;
   readonly slotEl: HTMLElement;
   readonly scrollContainerEl: HTMLElement | null;
-  onOpen: (() => void) | undefined;
-  readonly openLabel: string;
-  readonly versionSeq: number | undefined;
-  readonly versionLabel: string | undefined;
+  readonly controlsEl: HTMLElement | null;
   readonly frameAriaTitle: string;
 }
 
@@ -185,10 +199,9 @@ function createInlineHtmlKeepAliveStore(): InlineHtmlKeepAliveStore {
         cur.key === reg.key &&
         cur.slotEl === reg.slotEl &&
         cur.scrollContainerEl === reg.scrollContainerEl &&
-        cur.versionSeq === reg.versionSeq &&
-        cur.openLabel === reg.openLabel
+        cur.controlsEl === reg.controlsEl &&
+        cur.frameAriaTitle === reg.frameAriaTitle
       ) {
-        cur.onOpen = reg.onOpen;
         return;
       }
 
@@ -199,10 +212,7 @@ function createInlineHtmlKeepAliveStore(): InlineHtmlKeepAliveStore {
           key: reg.key,
           slotEl: reg.slotEl,
           scrollContainerEl: reg.scrollContainerEl,
-          onOpen: reg.onOpen,
-          openLabel: reg.openLabel,
-          versionSeq: reg.versionSeq,
-          versionLabel: reg.versionLabel,
+          controlsEl: reg.controlsEl,
           frameAriaTitle: reg.frameAriaTitle,
         },
         syncTick: snapshot.syncTick + 1,
@@ -222,7 +232,7 @@ function createInlineHtmlKeepAliveStore(): InlineHtmlKeepAliveStore {
   };
 }
 
-export interface InlineHtmlKeepAliveHandle {
+interface InlineHtmlKeepAliveHandle {
   readonly store: InlineHtmlKeepAliveStore;
   registerSlot: (reg: InlineHtmlSlotRegistration) => void;
   detachSlot: (key: string, slotEl: HTMLElement) => void;
@@ -316,10 +326,23 @@ function KeptInlineHtmlFrame({
       return;
     }
 
+    let controlsRel: RectLike | null = null;
+    if (attachedMeta.controlsEl?.isConnected) {
+      const cr = attachedMeta.controlsEl.getBoundingClientRect();
+      controlsRel = {
+        top: cr.top - slotRect.top,
+        left: cr.left - slotRect.left,
+        right: cr.right - slotRect.left,
+        bottom: cr.bottom - slotRect.top,
+        width: cr.width,
+        height: cr.height,
+      };
+    }
+
     wrapEl.style.width = `${geom.width}px`;
     wrapEl.style.height = `${geom.height}px`;
     wrapEl.style.transform = `translate3d(${geom.left}px, ${geom.top}px, 0)`;
-    wrapEl.style.clipPath = `inset(${geom.clipTop}px ${geom.clipRight}px ${geom.clipBottom}px ${geom.clipLeft}px)`;
+    wrapEl.style.clipPath = buildInlineKeepAliveClipPath(geom, controlsRel);
     wrapEl.style.visibility = 'visible';
     wrapEl.style.pointerEvents = 'auto';
   }, [active, attachedMeta, hostElRef]);
@@ -344,6 +367,7 @@ function KeptInlineHtmlFrame({
     window.addEventListener('resize', schedule, { passive: true });
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => schedule()) : null;
     ro?.observe(attachedMeta.slotEl);
+    if (attachedMeta.controlsEl !== null) ro?.observe(attachedMeta.controlsEl);
     if (scrollTarget !== null) ro?.observe(scrollTarget);
     if (hostElRef.current !== null) ro?.observe(hostElRef.current);
 
@@ -383,32 +407,6 @@ function KeptInlineHtmlFrame({
       }}
       className="overflow-hidden rounded-b-(--radius-card) bg-canvas"
     >
-      {active && attachedMeta.onOpen !== undefined && (
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-          {attachedMeta.versionSeq !== undefined &&
-            attachedMeta.versionSeq > 1 &&
-            attachedMeta.versionLabel !== undefined && (
-              <span className="rounded-(--radius-control) border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
-                {attachedMeta.versionLabel}
-              </span>
-            )}
-          <IconTooltip
-            label={attachedMeta.openLabel}
-            side="bottom"
-            trigger={
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                data-testid="chat-artifact-html-open"
-                onClick={() => attachedMeta.onOpen?.()}
-                className="size-8 rounded-(--radius-control) border border-border/70 bg-card/95 text-content-secondary shadow-(--e1) hover:bg-card hover:text-foreground"
-              />
-            }
-          >
-            <Maximize2 aria-hidden className="size-3.5" />
-          </IconTooltip>
-        </div>
-      )}
       <iframe
         ref={frameRef}
         title={attachedMeta?.frameAriaTitle ?? doc.title}

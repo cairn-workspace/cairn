@@ -102,6 +102,10 @@ import {
 } from './artifact/artifact-keepalive.js';
 import { artifactFromOf, artifactTargetOf, withArtifact } from './artifact/artifact-route.js';
 import { returnFocusToFileLayerOpener } from './artifact/file-layer-opener.js';
+import {
+  InlineHtmlKeepAliveHost,
+  InlineHtmlKeepAliveProvider,
+} from './artifact/inline-html-keepalive.js';
 import { useAgentBrowser } from './browser-pane.js';
 import { DetailsLinks, type MadeCount } from './details-links.js';
 import { DrawerHead } from './drawer-head.js';
@@ -1787,122 +1791,106 @@ export const HomeC = memo(function HomeC({
   useEffect(() => {
     if (prefill !== null) setPrefill(null);
   }, [prefill]);
-  if (channelMissing || load !== 'ready') {
-    return scopeQuestions(
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+  const bodyContent = channelMissing ? (
+    <EmptyState
+      testId="chief-conversation-missing"
+      icon={MessageSquareWarning}
+      title={t('这个对话不存在')}
+      description={t('它可能已被删除或归档。你的草稿不会发到别的对话。')}
+      action={{
+        label: t('回到 Coordinator'),
+        onClick: () => surface.onBackToCoordinator?.(),
+      }}
+      className="mt-[12vh]"
+    />
+  ) : load === 'loading' ? (
+    <>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <ConversationSkeleton />
+      </div>
+      {archived === null ? (
+        <LoadingComposer
+          key={convKey}
+          draft={loadingText}
+          onDraftChange={setLoadingText}
+          placeholder={composerPlaceholder}
+        />
+      ) : (
+        archivedBar
+      )}
+    </>
+  ) : load !== 'ready' ? (
+    <EmptyState
+      testId="home-c-error"
+      icon={MessageSquareWarning}
+      title={t('对话加载失败')}
+      description={t('对话记录已保留，请重试。')}
+      action={{
+        label: t('重试'),
+        onClick: teamId === undefined ? () => void instanceQuery?.refetch() : surface.retry,
+      }}
+      className="mt-[12vh]"
+    />
+  ) : (
+    <>
+      {banner != null && (
+        <div
+          data-home-banner=""
+          className="max-h-[40dvh] w-full flex-none overflow-y-auto px-4 pt-3 pb-1"
+        >
+          <div className="mx-auto w-full max-w-chat">{banner}</div>
+        </div>
+      )}
+      <OpenTaskContext.Provider value={openTaskFromCoordinator}>
+        <ConversationBoundary resetKey={conversationResetKey}>
+          <ChiefConversation
+            mentionGroups={mentionGroups}
+            focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
+            onFocusMessage={handleFocusMessage}
+            chief={chiefConversationData}
+            onSend={resolvedOnSend}
+            onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
+            onRetryTurn={archived === null ? surface.onRetryTurn : undefined}
+            onWithdraw={archived === null ? surface.onWithdraw : undefined}
+            unsent={archived === null ? surface.unsent : undefined}
+            onStop={archived === null ? surface.onStop : undefined}
+            composerReplacement={archivedBar}
+            hideComposer={setupEmpty}
+            earlier={surface.earlier}
+            onSettings={openChiefModelSetup}
+            todoGlances={todoGlances}
+            draftScope={chiefDraftScope}
+            draftStorageKey={chiefDraftStorageKey}
+            prefill={prefill}
+            placeholder={composerPlaceholder}
+            notice={conversationNotice}
+            composerRef={setComposerNode}
+          />
+        </ConversationBoundary>
+      </OpenTaskContext.Provider>
+    </>
+  );
+
+  return scopeQuestions(
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <InlineHtmlKeepAliveProvider>
           <section
             ref={stageRef}
+            {...(channelMissing || load !== 'ready' ? {} : composeColumn)}
             data-testid="home-c"
             inert={layout.chatInert || taskFloating}
             aria-hidden={layout.chatInert || taskFloating || undefined}
+            aria-label={channelMissing || load !== 'ready' ? undefined : t('与 Coordinator 的对话')}
             data-slot="sheet"
             className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
             {artifactChatBar}
             {paneButtons}
-            {channelMissing ? (
-              <EmptyState
-                testId="chief-conversation-missing"
-                icon={MessageSquareWarning}
-                title={t('这个对话不存在')}
-                description={t('它可能已被删除或归档。你的草稿不会发到别的对话。')}
-                action={{
-                  label: t('回到 Coordinator'),
-                  onClick: () => surface.onBackToCoordinator?.(),
-                }}
-                className="mt-[12vh]"
-              />
-            ) : load === 'loading' ? (
-              <>
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  <ConversationSkeleton />
-                </div>
-                {archived === null ? (
-                  <LoadingComposer
-                    key={convKey}
-                    draft={loadingText}
-                    onDraftChange={setLoadingText}
-                    placeholder={composerPlaceholder}
-                  />
-                ) : (
-                  archivedBar
-                )}
-              </>
-            ) : (
-              <EmptyState
-                testId="home-c-error"
-                icon={MessageSquareWarning}
-                title={t('对话加载失败')}
-                description={t('对话记录已保留，请重试。')}
-                action={{
-                  label: t('重试'),
-                  onClick:
-                    teamId === undefined ? () => void instanceQuery?.refetch() : surface.retry,
-                }}
-                className="mt-[12vh]"
-              />
-            )}
+            {bodyContent}
+            <InlineHtmlKeepAliveHost />
           </section>
-          {dockedTaskPanel}
-          {workPanel}
-        </div>
-        {phoneChrome}
-      </div>,
-    );
-  }
-
-  return scopeQuestions(
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative flex min-h-0 min-w-0 flex-1">
-        <section
-          ref={stageRef}
-          {...composeColumn}
-          data-testid="home-c"
-          inert={layout.chatInert || taskFloating}
-          aria-hidden={layout.chatInert || taskFloating || undefined}
-          aria-label={t('与 Coordinator 的对话')}
-          data-slot="sheet"
-          className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
-        >
-          {artifactChatBar}
-          {paneButtons}
-          {banner != null && (
-            <div
-              data-home-banner=""
-              className="max-h-[40dvh] w-full flex-none overflow-y-auto px-4 pt-3 pb-1"
-            >
-              <div className="mx-auto w-full max-w-chat">{banner}</div>
-            </div>
-          )}
-          <OpenTaskContext.Provider value={openTaskFromCoordinator}>
-            <ConversationBoundary resetKey={conversationResetKey}>
-              <ChiefConversation
-                mentionGroups={mentionGroups}
-                focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
-                onFocusMessage={handleFocusMessage}
-                chief={chiefConversationData}
-                onSend={resolvedOnSend}
-                onBlockedSend={archived === null && modelsBlocked ? notifyModelsBlocked : undefined}
-                onRetryTurn={archived === null ? surface.onRetryTurn : undefined}
-                onWithdraw={archived === null ? surface.onWithdraw : undefined}
-                unsent={archived === null ? surface.unsent : undefined}
-                onStop={archived === null ? surface.onStop : undefined}
-                composerReplacement={archivedBar}
-                hideComposer={setupEmpty}
-                earlier={surface.earlier}
-                onSettings={openChiefModelSetup}
-                todoGlances={todoGlances}
-                draftScope={chiefDraftScope}
-                draftStorageKey={chiefDraftStorageKey}
-                prefill={prefill}
-                placeholder={composerPlaceholder}
-                notice={conversationNotice}
-                composerRef={setComposerNode}
-              />
-            </ConversationBoundary>
-          </OpenTaskContext.Provider>
-        </section>
+        </InlineHtmlKeepAliveProvider>
         {dockedTaskPanel}
         {workPanel}
       </div>

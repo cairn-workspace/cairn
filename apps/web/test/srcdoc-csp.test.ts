@@ -81,11 +81,13 @@ describe('pagePreviewSrcdoc & artifactScopeOf', () => {
 });
 
 import {
+  readHostPreviewTheme,
+} from '../src/board/artifact/srcdoc.js';
+import {
   buildPreviewThemeSyncPayload,
   designSrcdoc,
   PREVIEW_THEME_SYNC_TYPE,
-  readHostPreviewTheme,
-} from '../src/board/artifact/srcdoc.js';
+} from '../src/board/artifact/srcdoc-html.js';
 
 describe('Native Token Sync in srcdoc', () => {
   it('injects Cairn CSS tokens and postMessage theme-sync listener without mutating withPreviewCsp', () => {

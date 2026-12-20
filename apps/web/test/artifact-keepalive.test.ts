@@ -100,3 +100,33 @@ describe('inline HTML keep-alive viewport geometry & clipping', () => {
     expect(collapsed.visible).toBe(false);
   });
 });
+
+import { buildInlineKeepAliveClipPath } from '../src/board/artifact/inline-html-keepalive.js';
+
+describe('inline HTML keep-alive controls cutout clip-path', () => {
+  test('cuts out top-right floating controls region using evenodd polygon while falling back to inset when absent', () => {
+    const geom = {
+      visible: true,
+      top: 40,
+      left: 100,
+      width: 600,
+      height: 560,
+      clipTop: 0,
+      clipRight: 0,
+      clipBottom: 20,
+      clipLeft: 0,
+    };
+    expect(buildInlineKeepAliveClipPath(geom, null)).toBe('inset(0px 0px 20px 0px)');
+    const cut = buildInlineKeepAliveClipPath(geom, {
+      top: 12,
+      left: 556,
+      right: 588,
+      bottom: 44,
+      width: 32,
+      height: 32,
+    });
+    expect(cut.startsWith('polygon(evenodd,')).toBe(true);
+    expect(cut).toContain('554px 10px');
+    expect(cut).toContain('590px 46px');
+  });
+});

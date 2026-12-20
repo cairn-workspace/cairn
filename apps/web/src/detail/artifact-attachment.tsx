@@ -238,6 +238,7 @@ function HtmlInlinePreview({
   const files = useAttachmentFiles(attachmentKey, { name: displayFileName });
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const slotRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
   const keepAlive = useInlineHtmlKeepAlive();
   const initialTheme = useInitialPreviewTheme();
   useSyncPreviewIframeTheme(frameRef);
@@ -271,10 +272,7 @@ function HtmlInlinePreview({
       srcdoc,
       slotEl,
       scrollContainerEl: findInlineScrollContainer(slotEl),
-      onOpen: open,
-      openLabel,
-      versionSeq,
-      versionLabel,
+      controlsEl: controlsRef.current,
       frameAriaTitle: displayFileName,
     });
     return () => {
@@ -312,8 +310,8 @@ function HtmlInlinePreview({
         active && 'ring-1 ring-(--text-secondary)',
       )}
     >
-      {keepAlive === null && open !== undefined && (
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+      {open !== undefined && (
+        <div ref={controlsRef} className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
           {versionLabel !== undefined && (
             <span className="rounded-(--radius-control) border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
               {versionLabel}

@@ -8,13 +8,9 @@ import {
 } from './srcdoc-html.js';
 
 export {
-  buildPreviewSandboxShim,
-  buildPreviewThemeSyncPayload,
   designSrcdoc,
   FRAME_SANDBOX,
   injectBeforeBodyEnd,
-  PREVIEW_THEME_SYNC_TYPE,
-  type PreviewThemeMode,
   type PreviewThemeSync,
   withPreviewCsp,
 } from './srcdoc-html.js';

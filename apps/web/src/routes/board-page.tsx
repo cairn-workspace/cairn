@@ -40,10 +40,6 @@ import {
   useFixtureArchiveEdits,
 } from '@fixtures/project-archive-edits.js';
 import { resolveScenario } from '@fixtures/scenario.js';
-import {
-  InlineHtmlKeepAliveHost,
-  InlineHtmlKeepAliveProvider,
-} from '../board/artifact/inline-html-keepalive.js';
 import { withoutConversationParams } from '../board/conversation-params.js';
 import { HomeC } from '../board/home-c.js';
 import { MESSAGE_PARAM } from '../board/message-jump.js';
@@ -470,72 +466,69 @@ export const BoardPage = memo(function BoardPage() {
         onSearch={openSearch}
         menuTrigger={!homeShown}
       />
-      <InlineHtmlKeepAliveProvider>
-        <div className={`board-sheet flex-col ${SHEET_ROW}`}>
+      <div className={`board-sheet flex-col ${SHEET_ROW}`}>
+        <div className="relative flex min-h-0 min-w-0 flex-1">
           <div className="relative flex min-h-0 min-w-0 flex-1">
-            <div className="relative flex min-h-0 min-w-0 flex-1">
-              {projectLookup === 'loading' ? (
-                <div data-slot="sheet" className={`${SHEET} flex-col`}>
-                  <SheetTitleRow />
-                  <ProjectsLoading />
-                </div>
-              ) : projectLookup === 'failed' ? (
-                <div data-slot="sheet" className={`${SHEET} flex-col`}>
-                  <SheetTitleRow />
-                  <ProjectsFailed
-                    retrying={instanceQ.isFetching || projectsQ.isFetching}
-                    onRetry={() => {
-                      if (teamId === undefined) {
-                        void instanceQ.refetch();
-                        return;
-                      }
-                      void projectsQ.refetch();
-                    }}
-                  />
-                </div>
-              ) : projectLookup === 'unknown' && homeProjectId !== null ? (
-                <div data-slot="sheet" className={`${SHEET} flex-col`}>
-                  <SheetTitleRow />
-                  <ProjectNotFound
-                    unknownId={homeProjectId}
-                    suggestions={suggestProjects(homeProjectId, knownProjects)}
-                    projectHref={(id) => {
-                      const params = withoutConversationParams(searchParams);
-                      params.set('project', id);
-                      params.set('chat', '1');
-                      return `/app?${params.toString()}`;
-                    }}
-                  />
-                </div>
-              ) : (
-                <HomeC
-                  surface={chief}
-                  todos={todos}
-                  now={now}
-                  projectId={resolvedProjectId}
-                  draftProjectId={resolvedProjectId}
-                  projectName={resolvedProjectName}
-                  banner={homeBanner}
-                  waitNotice={waitNotice}
-                  machines={machines}
-                  coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
-                  defaultMachineId={
-                    live ? (instanceQ.data?.instance?.defaultMachineId ?? null) : null
-                  }
-                  machinesQuery={stableMachinesQuery}
-                  todosQuery={stableTodosQuery}
-                  tasks={tasks}
-                  tasksQuery={stableTasksQuery}
-                  archived={archivedState}
-                  channelMissing={chiefChannel?.missing === true}
-                  fixtureProjects={live ? undefined : fixtureActive}
+            {projectLookup === 'loading' ? (
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
+                <ProjectsLoading />
+              </div>
+            ) : projectLookup === 'failed' ? (
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
+                <ProjectsFailed
+                  retrying={instanceQ.isFetching || projectsQ.isFetching}
+                  onRetry={() => {
+                    if (teamId === undefined) {
+                      void instanceQ.refetch();
+                      return;
+                    }
+                    void projectsQ.refetch();
+                  }}
                 />
-              )}
-              <InlineHtmlKeepAliveHost />
-            </div>
+              </div>
+            ) : projectLookup === 'unknown' && homeProjectId !== null ? (
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
+                <ProjectNotFound
+                  unknownId={homeProjectId}
+                  suggestions={suggestProjects(homeProjectId, knownProjects)}
+                  projectHref={(id) => {
+                    const params = withoutConversationParams(searchParams);
+                    params.set('project', id);
+                    params.set('chat', '1');
+                    return `/app?${params.toString()}`;
+                  }}
+                />
+              </div>
+            ) : (
+              <HomeC
+                surface={chief}
+                todos={todos}
+                now={now}
+                projectId={resolvedProjectId}
+                draftProjectId={resolvedProjectId}
+                projectName={resolvedProjectName}
+                banner={homeBanner}
+                waitNotice={waitNotice}
+                machines={machines}
+                coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
+                defaultMachineId={
+                  live ? (instanceQ.data?.instance?.defaultMachineId ?? null) : null
+                }
+                machinesQuery={stableMachinesQuery}
+                todosQuery={stableTodosQuery}
+                tasks={tasks}
+                tasksQuery={stableTasksQuery}
+                archived={archivedState}
+                channelMissing={chiefChannel?.missing === true}
+                fixtureProjects={live ? undefined : fixtureActive}
+              />
+            )}
           </div>
         </div>
-      </InlineHtmlKeepAliveProvider>
+      </div>
       <SearchPanel
         open={search.open}
         fixture={searchFixture}
