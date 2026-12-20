@@ -13,9 +13,16 @@ interface InvokeRecord {
   args: Record<string, unknown>;
 }
 
-function bootBusyStateBridge(options: { withTimers?: boolean } = {}) {
+function bootBusyStateBridge(
+  options: {
+    withTimers?: boolean;
+    onBusyInvoke?: (args: Record<string, unknown>) => Promise<unknown>;
+    querySelectorAll?: (selector: string) => unknown[];
+  } = {},
+) {
   const listeners = new Map<string, Set<() => void>>();
   const invocations: InvokeRecord[] = [];
+  const selectorsSeen: string[] = [];
   let inputValues: string[] = [];
   let dialogOpen = false;
 
@@ -30,6 +37,9 @@ function bootBusyStateBridge(options: { withTimers?: boolean } = {}) {
       core: {
         invoke: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
           invocations.push({ cmd, args });
+          if (cmd === 'report_ui_busy_state' && options.onBusyInvoke) {
+            return options.onBusyInvoke(args);
+          }
           return null;
         }),
       },
@@ -39,7 +49,11 @@ function bootBusyStateBridge(options: { withTimers?: boolean } = {}) {
 
   const doc = {
     hidden: false,
-    querySelectorAll: () => inputValues.map((value) => ({ value })),
+    querySelectorAll: (selector: string) => {
+      selectorsSeen.push(selector);
+      if (options.querySelectorAll) return options.querySelectorAll(selector);
+      return inputValues.map((value) => ({ value }));
+    },
     querySelector: () => (dialogOpen ? { role: 'dialog' } : null),
   };
 
@@ -73,6 +87,7 @@ function bootBusyStateBridge(options: { withTimers?: boolean } = {}) {
   return {
     dispatch,
     busyCalls,
+    selectorsSeen,
     setInputs: (next: string[]) => {
       inputValues = next;
     },
@@ -170,5 +185,69 @@ describe('tauri bridge.js report_ui_busy_state debounce and deduplication', () =
     bridge.dispatch('input');
     bridge.dispatch('pagehide');
     expect(bridge.busyCalls()).toEqual([{ composerDirty: true, dialogOpen: false }]);
+  });
+
+  test('queries plaintext-only contenteditable, bare input without type, and text-like input types', async () => {
+    vi.useFakeTimers();
+    const bridge = bootBusyStateBridge({
+      querySelectorAll: (selector) => {
+        const parts = selector.split(',').map((part) => part.trim());
+        const matchesPlaintextOnly = parts.some(
+          (part) =>
+            part === '[contenteditable]:not([contenteditable="false"])' ||
+            part === '[contenteditable="plaintext-only"]',
+        );
+        const matchesBareInput = parts.includes('input:not([type])');
+        const matchesUrlInput = parts.includes('input[type="url"]');
+        const matchesSearchInput = parts.includes('input[type="search"]');
+        const matchesEmailInput = parts.includes('input[type="email"]');
+        const matchesPasswordInput = parts.includes('input[type="password"]');
+        const matchesTelInput = parts.includes('input[type="tel"]');
+        const matchesNumberInput = parts.includes('input[type="number"]');
+        if (
+          matchesPlaintextOnly &&
+          matchesBareInput &&
+          matchesUrlInput &&
+          matchesSearchInput &&
+          matchesEmailInput &&
+          matchesPasswordInput &&
+          matchesTelInput &&
+          matchesNumberInput
+        ) {
+          return [{ textContent: 'draft message' }];
+        }
+        return [];
+      },
+    });
+
+    bridge.dispatch('input');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(bridge.busyCalls()).toEqual([{ composerDirty: true, dialogOpen: false }]);
+  });
+
+  test('does not latch dedupe cache when report_ui_busy_state IPC rejects, retrying on next 15s tick', async () => {
+    vi.useFakeTimers();
+    let attempt = 0;
+    const bridge = bootBusyStateBridge({
+      onBusyInvoke: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('ipc_temporarily_unavailable');
+        return null;
+      },
+    });
+
+    bridge.setInputs(['unsent draft']);
+    bridge.dispatch('input');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(bridge.busyCalls()).toEqual([{ composerDirty: true, dialogOpen: false }]);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(bridge.busyCalls()).toEqual([
+      { composerDirty: true, dialogOpen: false },
+      { composerDirty: true, dialogOpen: false },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(bridge.busyCalls()).toHaveLength(2);
   });
 });

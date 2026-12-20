@@ -346,6 +346,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       );
     }
     dispatchHostedCleanup(deps.db, deps.reposDir);
+    if (outcome.deletedProjectId !== undefined) {
+      const deletedProjectId = outcome.deletedProjectId;
+      deps.hub.publish(input.teamId, () => ({
+        type: 'project.updated',
+        projectId: deletedProjectId,
+      }));
+    }
   }
   if (outcome.switchedSessionId !== undefined) {
     deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));

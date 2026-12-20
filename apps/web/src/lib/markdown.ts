@@ -96,7 +96,7 @@ const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 const RELATIVE_PATH = /^\.{1,2}[\\/]/;
 const AGENT_PROGRESS = /^\[([~/])\]\s+/;
 const ITEM_MARKER = /^\[[ xX~/]\]\s+/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 const FENCE_TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)'|([^\s"'`]+))/;
 const FILE_NAME =
@@ -137,15 +137,20 @@ function normalizeSource(text: string): string {
   const out: string[] = [];
   let fence: string | null = null;
   for (const line of text.replace(/\r\n|\r/g, '\n').split('\n')) {
-    const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
       out.push(line);
-      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length)
+      const closeMarker = CLOSING_FENCE.exec(line)?.[1];
+      if (
+        closeMarker !== undefined &&
+        closeMarker[0] === fence[0] &&
+        closeMarker.length >= fence.length
+      )
         fence = null;
       continue;
     }
-    if (marker !== undefined) {
-      fence = marker;
+    const openMarker = FENCE.exec(line)?.[1];
+    if (openMarker !== undefined) {
+      fence = openMarker;
       out.push(line);
       continue;
     }
