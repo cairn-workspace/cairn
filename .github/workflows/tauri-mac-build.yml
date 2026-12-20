@@ -5,9 +5,6 @@ on:
     # Preview channel builds at most every 6 hours from the newest green main commit,
     # and only when app bundle inputs actually changed.
     - cron: '0 */6 * * *'
-    # Stable channel publishes daily from the newest green main commit. The resulting
-    # non-prerelease release becomes GitHub's "Latest" and feeds desktop-stable endpoints.
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       arch:
@@ -18,14 +15,6 @@ on:
         options:
           - arm64
           - x64
-      channel:
-        description: Release channel (stable is also published daily by the schedule)
-        required: false
-        default: preview
-        type: choice
-        options:
-          - preview
-          - stable
       publish_release:
         description: Publish a GitHub Release with DMG + Tauri updater artifacts and latest.json
         required: false
@@ -37,7 +26,7 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: Optional explicit release tag override; defaults to desktop-<channel>
+        description: Optional explicit release tag override; defaults to desktop-preview
         required: false
         type: string
 
@@ -46,7 +35,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: tauri-mac-build-${{ github.ref }}-${{ inputs.channel || (github.event.schedule == '0 3 * * *' && 'stable' || 'preview') }}
+  group: tauri-mac-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -57,7 +46,6 @@ jobs:
       release: ${{ steps.decision.outputs.release }}
       sha: ${{ steps.decision.outputs.sha }}
       version: ${{ steps.decision.outputs.version }}
-      channel: ${{ steps.decision.outputs.channel }}
       tag: ${{ steps.decision.outputs.tag }}
     steps:
       - name: Resolve main tip SHA
@@ -80,9 +68,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
-          DESKTOP_CHANNEL: ${{ inputs.channel }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE_CRON: ${{ github.event.schedule }}
           DESKTOP_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x86_64' || 'darwin-aarch64' }}
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
         run: node scripts/ops/release/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
@@ -123,7 +108,7 @@ jobs:
       - name: Stamp preview semver version and channel into Tauri config
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
-          BUILD_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          BUILD_CHANNEL: preview
         run: |
           node -e '
             const fs = require("node:fs");
@@ -157,7 +142,6 @@ jobs:
       - name: Run cargo check and cargo test
         working-directory: apps/tauri/src-tauri
         env:
-          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
         run: |
           cargo check
           cargo test -- --skip macos_repro
@@ -167,7 +151,6 @@ jobs:
       - name: Build Tauri macOS bundle (.dmg + updater .app.tar.gz + .sig) and verify signature
         env:
           ARCH: ${{ inputs.arch || 'arm64' }}
-          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: apps/tauri/scripts/bundle-mac.sh "$ARCH"
@@ -241,7 +224,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
-          DESKTOP_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
         run: node scripts/ops/release/desktop-preview-onboarding-gate.mjs --dmg-dir release-assets --out-dir onboarding-gate-out --skip-pack
 
       - name: Upload onboarding soak gate artifacts
@@ -275,7 +257,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.release_tag }}
-          CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          CHANNEL: preview
           DEFAULT_TAG: ${{ needs.decide.outputs.tag || 'desktop-preview' }}
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
@@ -333,22 +315,16 @@ jobs:
             );
           '
           platform_manifest="release-assets/latest-${platform_key}.json"
-          prerelease_flag=""
-          prerelease_value="false"
-          if [ "$CHANNEL" = "preview" ]; then
-            prerelease_flag="--prerelease"
-            prerelease_value="true"
-          fi
           title="Cairn ${CHANNEL} (${BUILD_VERSION})"
           notes="Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri macOS ${ARCH})."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json "$platform_manifest" release-assets/SHA256SUMS.txt --clobber
             node scripts/ops/release/desktop-release-prune.mjs "$tag" "$platform_key" "$BUILD_VERSION"
             gh release edit "$tag" --draft=true
-            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease="$prerelease_value" --draft=false
+            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease=false --latest --draft=false
           else
             gh release create "$tag" release-assets/*.dmg "release-assets/${tar_name}" "release-assets/${sig_name}" release-assets/latest.json "$platform_manifest" release-assets/SHA256SUMS.txt \
               --title "$title" \
               --notes "$notes" \
-              $prerelease_flag
+              --latest
           fi

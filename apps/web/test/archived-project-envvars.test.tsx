@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { descendants, installDom } from './mini-dom.js';
+import { descendants, installDom, createHostRoot } from './mini-dom.js';
 
 const ACTIVE_PROJECT = {
   id: 'proj-active-1',
@@ -170,7 +170,7 @@ describe('SecretsPage archived project scope and read-only state', () => {
   it('shows archived project scope, disables its action menu, and excludes archived projects from creation dialogs', () => {
     const { host } = installDom();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    root = createRoot(host as unknown as Element);
+    root = createHostRoot(host);
 
     flushSync(() => {
       root?.render(

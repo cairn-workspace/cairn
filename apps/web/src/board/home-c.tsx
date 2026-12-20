@@ -18,6 +18,7 @@ import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import { useArchivedTodos, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
+import { WindowControlsReserve } from '../components/window-controls.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -58,6 +59,7 @@ import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
+import { ComposerPrefillContext } from '../coordinator/composer-prefill.js';
 import { QuestionScopeContext } from '../coordinator/question-pending.js';
 import type { ChiefSurface } from '../coordinator/use-chief-surface.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
@@ -674,6 +676,10 @@ export const HomeC = memo(function HomeC({
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
+  const prefillComposer = useCallback(
+    (text: string) => setPrefill({ text, key: Date.now(), merge: true }),
+    [],
+  );
   const openedTaskId =
     activePane === 'tasks' || paneUnderFile === 'tasks' ? (urlThreadId ?? urlTaskId) : null;
   const detailsList = useDetailsListMemory(convKey, openedTaskId);
@@ -1173,6 +1179,7 @@ export const HomeC = memo(function HomeC({
           <PanelRight aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
         </IconTooltip>
       </div>
+      <WindowControlsReserve />
     </header>
   );
 
@@ -1238,6 +1245,7 @@ export const HomeC = memo(function HomeC({
           onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
         />
       </Suspense>
+      <WindowControlsReserve />
     </div>
   ) : null;
   const load =
@@ -1512,14 +1520,18 @@ export const HomeC = memo(function HomeC({
               onToggleMaximized={toggleMaximized}
               onCollapse={closeFileLayer}
             >
-              <Suspense fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}>
-                <ArtifactBody
-                  target={activeFile}
-                  keptTargets={keptArtifacts}
-                  active={isArtifactOpen && !layout.panelHidden}
-                  closePanel={closeFileLayer}
-                />
-              </Suspense>
+              <ComposerPrefillContext.Provider value={prefillComposer}>
+                <Suspense
+                  fallback={<DelayedArtifactFrame testId="artifact-loading" mode="panel" />}
+                >
+                  <ArtifactBody
+                    target={activeFile}
+                    keptTargets={keptArtifacts}
+                    active={isArtifactOpen && !layout.panelHidden}
+                    closePanel={closeFileLayer}
+                  />
+                </Suspense>
+              </ComposerPrefillContext.Provider>
             </SidePanelTabBar>
           </div>
         )}

@@ -1,4 +1,9 @@
-import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
+import {
+  MANAGED_CLI_DESCRIPTORS,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedInstallRuntime,
+  OAR_MANAGED_HARNESSES,
+} from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
   ensureStandardCliPathsInEnv,
@@ -64,8 +69,8 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
 
   it('probes models for every available harness in OAR_MANAGED_HARNESSES when includeModels is true', async () => {
     const overrides = Object.fromEntries(
-      OAR_MANAGED_HARNESSES.map((descriptor) => {
-        const id = descriptor.id as OarManagedHarnessRuntime;
+      [...OAR_MANAGED_HARNESSES, ...MANAGED_CLI_DESCRIPTORS].map((descriptor) => {
+        const id = descriptor.id as ManagedInstallRuntime;
         return [
           id,
           {
@@ -96,7 +101,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
       runtimes: overrides as never,
     });
 
-    expect(entries).toHaveLength(OAR_MANAGED_HARNESSES.length);
+    expect(entries).toHaveLength(MANAGED_INSTALL_RUNTIME_IDS.length);
     for (const entry of entries) {
       expect(entry.installState).toBe('available');
       expect(entry.authState).toBe('logged_in');

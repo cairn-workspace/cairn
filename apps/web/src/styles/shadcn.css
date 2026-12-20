@@ -160,6 +160,7 @@
   --z-popover: 55;
   --z-tooltip: 58;
   --z-gate: 60;
+  --z-window-controls: 61;
 
   --font-sans:
     -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB",

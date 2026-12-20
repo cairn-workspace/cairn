@@ -1,9 +1,16 @@
 import type { ChiefTurnErrorContent } from '@cairn/shared';
-import { runtimeUpdateRequired, type TurnErrorKind, turnErrorKind } from '@cairn/shared';
+import {
+  ACCOUNT_VENDOR_NAMES,
+  runtimeUpdateRequired,
+  type TurnErrorKind,
+  turnErrorKind,
+} from '@cairn/shared';
 
 export type TurnErrorFacts = Omit<ChiefTurnErrorContent, 'kind'>;
 
 export type TurnFailureAction =
+  | 'sign-in'
+  | 'install'
   | 'update'
   | 'retry'
   | 'continue'
@@ -23,6 +30,10 @@ export interface TurnErrorCopy {
 
 export type TurnRole = 'coordinator' | 'worker';
 
+export function messageWaits(error: TurnErrorFacts): boolean {
+  return error.message !== '';
+}
+
 export function turnErrorCopy(
   error: TurnErrorFacts,
   onMac: boolean,
@@ -36,6 +47,8 @@ export function turnErrorCopy(
     model: error.model ?? '',
     minutes: String(Math.round((error.elapsedMs ?? 0) / 60_000)),
     seconds: String(Math.max(1, Math.round((error.waitMs ?? 60_000) / 1000))),
+    machine: error.block?.machineName ?? '',
+    vendor: error.block === undefined ? '' : ACCOUNT_VENDOR_NAMES[error.block.vendor],
   };
   const copy = (title: string, why: string, actions: TurnFailureAction[]): TurnErrorCopy => ({
     kind,
@@ -45,6 +58,22 @@ export function turnErrorCopy(
     actions,
   });
   switch (kind) {
+    case 'sign-in':
+      return copy(
+        error.model !== undefined
+          ? '用 {model} 要先在 {machine} 上登录{vendor}'
+          : 'Coordinator 要先在 {machine} 上登录{vendor}',
+        messageWaits(error) ? '登录完成后，这条消息会自动发出。' : '登录完成后就能用。',
+        ['sign-in', 'settings'],
+      );
+    case 'install':
+      return copy(
+        error.model !== undefined
+          ? '用 {model} 要先在 {machine} 上安装{vendor}'
+          : 'Coordinator 要先在 {machine} 上安装{vendor}',
+        messageWaits(error) ? '安装并登录后，这条消息会自动发出。' : '安装并登录后就能用。',
+        ['install', 'settings'],
+      );
     case 'workspace-wait':
       return copy(
         '另一个对话占用了这个工作区',

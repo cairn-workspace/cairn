@@ -30,7 +30,6 @@ function makeSignedComment(version, file = 'Cairn.app.tar.gz') {
 
 test('channelReleaseTag parameterizes release channel cleanly', () => {
   assert.equal(channelReleaseTag('preview'), 'desktop-preview');
-  assert.equal(channelReleaseTag('stable'), 'desktop-stable');
   assert.equal(channelReleaseTag(''), 'desktop-preview');
 });
 

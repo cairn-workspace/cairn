@@ -13,35 +13,7 @@ const LANDING = `<!doctype html><html><body><h1>Cairn 定价</h1><section class=
 
 const SHORT = `<!doctype html><html data-slides><body><section class="slide"><h1>只剩封面</h1></section></body></html>`;
 
-type Comment = Record<string, unknown> & { id: string; pin: number; status: string };
-
-function seeded(id: string, pin: number, anchor: Record<string, unknown> | null, note: string): Comment {
-  return {
-    id,
-    todoId: DECK_TASK.id,
-    fileName: 'q3-review.html',
-    versionId: 'ver-s2',
-    versionSeq: 2,
-    pin,
-    viewport: 'desktop',
-    selector: 'h1',
-    elementId: '',
-    label: 'h1',
-    text: 'Q3 复盘',
-    note,
-    markAttachmentId: null,
-    anchor,
-    status: 'open',
-    messageId: null,
-    sentAt: null,
-    handledSeq: null,
-    createdAt: Date.now() - 30_000,
-    updatedAt: Date.now() - 30_000,
-  };
-}
-
-async function openFile(page: Page, fileName: string, html: string, comments: Comment[] = []) {
-  const state = { comments, posts: [] as Record<string, unknown>[] };
+async function openFile(page: Page, fileName: string, html: string) {
   const version = (seq: number, body: string) => ({
     id: `ver-s${seq}`,
     todoId: DECK_TASK.id,
@@ -58,7 +30,6 @@ async function openFile(page: Page, fileName: string, html: string, comments: Co
   const pages: Record<string, string> = { [older.id]: SHORT, [current.id]: html };
   const base = `/api/todos/${DECK_TASK.id}/design`;
   await mockLive(page, { threads: [THREAD], messages: [], todos: [DECK_TASK] } as Parameters<typeof mockLive>[1], (path, route, json) => {
-    const method = route.request().method();
     if (path === '/api/attachments/att-deck/artifact')
       return json({
         todoId: DECK_TASK.id,
@@ -67,38 +38,14 @@ async function openFile(page: Page, fileName: string, html: string, comments: Co
         versionId: current.id,
         versionSeq: 2,
         versionCount: 2,
-        openComments: 0,
       });
     if (path === `/api/todos/${DECK_TASK.id}`) return json(DECK_TASK);
     if (path === base)
       return json({
-        pages: [{ fileName, current, versionCount: 2, openComments: 0, shareToken: null }],
+        pages: [{ fileName, current, versionCount: 2, shareToken: null }],
         shareOrigin: null,
       });
     if (path === `${base}/${fileName}/versions`) return json([older, current]);
-    if (path === `${base}/${fileName}/comments`) return json(state.comments);
-    if (path === `${base}/comments` && method === 'POST') {
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      state.posts.push(body);
-      const row: Comment = {
-        ...body,
-        id: `cmt-${state.comments.length + 1}`,
-        todoId: DECK_TASK.id,
-        fileName,
-        versionSeq: 2,
-        pin: state.comments.length + 1,
-        markAttachmentId: null,
-        anchor: body.anchor ?? null,
-        status: 'open',
-        messageId: null,
-        sentAt: null,
-        handledSeq: null,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      state.comments = [...state.comments, row];
-      return json(row, 201);
-    }
     const pageId = /^\/api\/design\/versions\/([^/]+)\/page$/.exec(path)?.[1];
     if (pageId !== undefined && pages[pageId] !== undefined)
       return route.fulfill({ status: 200, contentType: 'text/html', body: pages[pageId] });
@@ -106,7 +53,7 @@ async function openFile(page: Page, fileName: string, html: string, comments: Co
   });
   await page.goto(`/app?artifact=att-deck.html&artifactName=${encodeURIComponent(fileName)}`);
   const panel = page.getByTestId('artifact-panel');
-  return { panel, frame: panel.getByTestId('design-frame').contentFrame(), state };
+  return { panel, frame: panel.getByTestId('design-frame').contentFrame() };
 }
 
 test('a page whose carousel uses section.slide, without the deck mark, opens as a page', async ({ page }) => {
@@ -291,10 +238,10 @@ test('thread-scoped HTML artifact keeps PageArtifact viewport switcher and versi
   };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [] } as Parameters<typeof mockLive>[1], (path, route, json) => {
     if (path === '/api/attachments/att-t2/artifact') {
-      return json({ todoId: '', scopeKey: `thread:${THREAD.id}`, fileName: 'thread-page.html', kind: 'page', versionId: v2.id, versionSeq: 2, versionCount: 2, openComments: 0 });
+      return json({ todoId: '', scopeKey: `thread:${THREAD.id}`, fileName: 'thread-page.html', kind: 'page', versionId: v2.id, versionSeq: 2, versionCount: 2 });
     }
     if (path === `/api/threads/${THREAD.id}/design`) {
-      return json({ pages: [{ fileName: 'thread-page.html', kind: 'page', current: v2, versionCount: 2, openComments: 0, shareToken: null }], shareOrigin: null });
+      return json({ pages: [{ fileName: 'thread-page.html', kind: 'page', current: v2, versionCount: 2, shareToken: null }], shareOrigin: null });
     }
     if (path === `/api/threads/${THREAD.id}/design/thread-page.html/versions`) return json([v2, v1]);
     const pageId = /^\/api\/design\/versions\/([^/]+)\/page$/.exec(path)?.[1];

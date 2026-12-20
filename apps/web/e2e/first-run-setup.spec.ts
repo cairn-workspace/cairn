@@ -179,15 +179,19 @@ async function open(page: Page, world: World, path = '/app') {
             ...(world.claudeCodeFound
               ? [{ runtime: 'claude-code', installed: true, hostname: 'mac', models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] }]
               : []),
-            {
-              runtime: 'pi',
-              provider: 'p1',
-              providerLabel: 'Claude token',
-              models: [
-                { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-                { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
-              ],
-            },
+            ...(world.bound
+              ? [
+                  {
+                    runtime: 'pi',
+                    provider: 'p1',
+                    providerLabel: 'Claude token',
+                    models: [
+                      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+                      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+                    ],
+                  },
+                ]
+              : []),
             ...liveCreated(world).map((c) => ({
               runtime: 'pi',
               provider: c.providerId,

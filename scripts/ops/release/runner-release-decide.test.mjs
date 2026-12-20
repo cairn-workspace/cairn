@@ -9,27 +9,11 @@ import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.m
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const workflowPath = join(repoRoot, '.github/workflows/runner-release.yml');
 
-test('nextRunnerVersion allocates strictly newer 0.1.(maxPatch + 1) across runner-artifacts and desktop-v* releases', async () => {
+test('nextRunnerVersion continues from the runner-artifacts manifest and needs no desktop-v* release', async () => {
   const { nextRunnerVersion } = await import('./runner-release-decide.mjs');
-  assert.equal(nextRunnerVersion({ runnerManifest: null, releases: [] }), '0.1.1');
-  assert.equal(
-    nextRunnerVersion({
-      runnerManifest: { version: '0.1.1200' },
-      releases: [
-        { tag_name: 'desktop-v0.1.1195', draft: false, prerelease: false },
-        { tag_name: 'desktop-v0.1.1204', draft: false, prerelease: false },
-        { tag_name: 'desktop-v0.1.9999', draft: true, prerelease: false },
-      ],
-    }),
-    '0.1.1205',
-  );
-  assert.equal(
-    nextRunnerVersion({
-      runnerManifest: { version: '0.1.1210' },
-      releases: [{ tag_name: 'desktop-v0.1.1204', draft: false, prerelease: false }],
-    }),
-    '0.1.1211',
-  );
+  assert.equal(nextRunnerVersion({ runnerManifest: null }), '0.1.1');
+  assert.equal(nextRunnerVersion({ runnerManifest: { version: '0.1.1200' } }), '0.1.1201');
+  assert.equal(nextRunnerVersion({ runnerManifest: { version: 'not-a-version' } }), '0.1.1');
 });
 
 test('runnerSourcesChanged filters strictly to runner paths and skips docs/web changes', (t) => {

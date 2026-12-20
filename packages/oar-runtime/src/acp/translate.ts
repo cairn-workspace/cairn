@@ -388,3 +388,19 @@ export function mapAcpTurnEnded(args: {
     ...(error !== undefined ? { error } : {}),
   });
 }
+
+export function mapAcpPromptUsage(result: unknown): AcpStreamRecordPart | undefined {
+  if (!isLooseRecord(result)) return undefined;
+  const usageObj = looseAt(result, 'usage') ?? (looseAt(result, 'tokens') ? result : undefined);
+  if (usageObj === undefined) return undefined;
+  const tokens = extractUsageTokens(usageObj);
+  if (tokens === undefined) return undefined;
+  const cost = looseAt(usageObj, 'cost');
+  return part('usage', {
+    event: 'prompt_usage',
+    used: typeof usageObj.used === 'number' ? usageObj.used : null,
+    size: typeof usageObj.size === 'number' ? usageObj.size : null,
+    tokens,
+    ...(cost !== undefined ? { cost: { amount: cost.amount, currency: cost.currency } } : {}),
+  });
+}

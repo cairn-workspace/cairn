@@ -164,8 +164,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/projects/{id}/preview-token'],
       ['GET', '/api/todos'],
       ['GET', '/api/todos/{id}'],
-      ['GET', '/api/builds/{id}'],
-      ['GET', '/api/builds/{id}/steps'],
       ['GET', '/api/conversations/{id}/messages'],
       ['GET', '/api/conversations/{id}/stream'],
       ['PUT', '/api/streams/{connectionId}/conversations'],
@@ -197,11 +195,7 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
   it('covers the observed POST/PATCH list', () => {
     for (const [method, path] of [
       ['POST', '/api/projects/{id}/todos'],
-      ['POST', '/api/projects/{id}/builds'],
-      ['POST', '/api/builds/{id}/merge'],
-      ['POST', '/api/builds/{id}/steps'],
       ['POST', '/api/teams/{id}/providers'],
-      ['POST', '/api/teams/{id}/mcp-servers'],
       ['POST', '/api/schedules'],
       ['PATCH', '/api/teams/{id}/providers/{pid}'],
     ] as const) {
@@ -454,7 +448,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
 describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; #310 +attachment; #319 +branch_sync; spec 12 +github_connection; spec 13 −skill −mcp_server; XMON-109 +skill_audit; XMON-108 +shell_command; #1029 −document_diff; #1137 +webhook_token; #1404 +gate_*; #1491 +autonomy_state +member_activity; #1686 +push_subscription; #2243 +claude_subscription; +devin_subscription; #2233 +queued_message; #2592 +chief_report +retro_proposal; D75 +computer +computer_call; #2501 +client_message; 5346 −chief_report −retro_proposal; seq-13 +computer_browser_lease; −computer_browser_lease; 5349 −chief_summary; 5348 −harness_* −thread_*; seq-11 +external_effect +im_seen_inbound +im_turn_origin; +phone; −autonomy_state −member_activity −schedule_report; +pairing_request; +memory_write_receipt; −pairing_request; +skill_state)', () => {
   it('DB table registry keeps schedules and drops whats_new, webhook_token, shell_command, and memory_candidate (#1796)', () => {
-    expect(DB_TABLES).toHaveLength(78);
+    expect(DB_TABLES).toHaveLength(77);
     expect(DB_TABLES).toContain('skill_state');
     expect(INTERNAL_ONLY_TABLES).toContain('skill_state');
     expect(DB_TABLES).toContain('skill_learning_event');

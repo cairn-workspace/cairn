@@ -39,7 +39,7 @@ describe('notification display in the viewer language', () => {
     expect(en.body).toContain('out of quota');
     expect(en.body).toContain('12 min');
     expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_gate_block');
-    expect(en.href).toBe('/app?thread=todo-1');
+    expect(en.href).toBe('/app?project=project-1&thread=todo-1');
 
     const zh = notificationDisplayFor(structured, 'zh');
     expect(zh.body).toMatch(HAN);

@@ -13,7 +13,12 @@ import {
 } from '../oar/oar-worker-wake-coalesce.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import type { ChiefDeps } from './coordinator-store.js';
-import { getChiefThread, requireUnarchivedProject, requireWritableThread } from './helpers.js';
+import {
+  getChiefThread,
+  requireUnarchivedProject,
+  requireWritableThread,
+  turnErrorRecordOf,
+} from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 
 export const TURN_ERROR_ID_PREFIX = 'chief-err-';
@@ -204,6 +209,23 @@ export function requeueMissedWorkerWakes(db: Db, threadId: string, endedStepId: 
   queueTurns(db, threadId, requeued, now);
   deleteTurnErrors(db, threadId, missed);
   return requeued.length;
+}
+
+export function requeueParkedTurnsAhead(db: Db, threadId: string, headStepId: string): number {
+  const parked = failedTurnsSinceLastRun(db, threadId, { endedStepId: headStepId }).filter(
+    (turn) => turnErrorRecordOf(db, turn.stepId)?.error.block !== undefined,
+  );
+  if (parked.length === 0) return 0;
+  const head = db
+    .select({ createdAt: coordinatorInput.createdAt })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, headStepId), eq(coordinatorInput.kind, 'initial')))
+    .get();
+  if (head === undefined) return 0;
+  const turns = requeuedTurns(parked);
+  queueTurns(db, threadId, turns, head.createdAt - turns.length);
+  deleteTurnErrors(db, threadId, parked);
+  return turns.length;
 }
 
 export function retryFailedChiefTurns(

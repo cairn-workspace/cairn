@@ -1,12 +1,12 @@
 import { createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopHostBridge, DesktopMacosUnlockBridge } from '../src/desktop-shell.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { DesktopHostPanel } from '../src/resources/desktop-host-panel.js';
 import { LocalKeychainPanel } from '../src/resources/local-keychain-panel.js';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 const harness = vi.hoisted(() => ({
   bridge: null as DesktopHostBridge | null,
@@ -90,7 +90,7 @@ describe('DesktopHostPanel', () => {
 
   function mountNode(node: ReactNode) {
     const { host } = installDom();
-    root = createRoot(host as unknown as Element);
+    root = createHostRoot(host);
     flushSync(() => {
       root?.render(h(I18nProvider, { initialLocale: 'zh', children: node }));
     });

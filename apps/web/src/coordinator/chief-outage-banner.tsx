@@ -1,3 +1,4 @@
+import type { ServiceOutage } from '@cairn/shared';
 import { Clock, WifiOff } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { ModelChoices } from '../board/model-choice-chips.js';
@@ -6,12 +7,8 @@ import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/c
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { settingsHref } from '../settings/settings-href.js';
-import type { ChiefContent } from '../types/records.js';
 
-function outageWhy(
-  outage: NonNullable<ChiefContent['outage']>,
-  t: ReturnType<typeof useI18n>['t'],
-): string {
+function outageWhy(outage: ServiceOutage, t: ReturnType<typeof useI18n>['t']): string {
   const model = outage.model;
   switch (outage.reason) {
     case 'quota':
@@ -60,7 +57,7 @@ export function ChiefOutageBanner({
   onSettings,
   className,
 }: {
-  outage: NonNullable<ChiefContent['outage']>;
+  outage: ServiceOutage;
   thread?: { teamId: string; threadId: string } | null;
   onSettings?: (() => void) | undefined;
   className?: string | undefined;

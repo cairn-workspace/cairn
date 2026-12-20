@@ -135,7 +135,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
     let freeMb = 100;
     const guard = new WorkspaceDiskGuard({
       floorMb: 1024,
-      freeMb: () => freeMb,
+      measure: () => ({ freeMb }),
       reclaim: async () => {
         const removed = await ws.reclaimFinished({
           workspacesRoot,
@@ -266,7 +266,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -387,7 +387,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
     // WorkspaceDiskGuard also survives a throwing reclaim callback without throwing
     const guard = new WorkspaceDiskGuard({
       floorMb: 1024,
-      freeMb: () => 100,
+      measure: () => ({ freeMb: 100 }),
       reclaim: async () => {
         throw new Error('simulated disk guard reclaim failure');
       },
@@ -497,7 +497,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 1,
-      freeDiskMb: () => 10_000,
+      measureDisk: () => ({ freeMb: 10_000 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -639,7 +639,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,
@@ -761,7 +761,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       }),
       fetchImpl,
       diskFloorMb: 10_000,
-      freeDiskMb: () => 256,
+      measureDisk: () => ({ freeMb: 256 }),
       worker: {
         initialBackoffMs: 10,
         maxBackoffMs: 20,

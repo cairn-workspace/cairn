@@ -88,11 +88,7 @@ export interface ChiefSurface {
   chiefFresh: boolean;
   channel?: ChiefChannelState;
   onBackToCoordinator?: () => void;
-  onSend?: (
-    text: string,
-    projectId: string | null,
-    designCommentIds?: readonly string[],
-  ) => void | Promise<void>;
+  onSend?: (text: string, projectId: string | null) => void | Promise<void>;
   onRetryTurn?: () => void | Promise<unknown>;
   onAnswerQuestion?: (input: {
     requestId: string;
@@ -108,7 +104,7 @@ export interface ChiefSurface {
 
 export interface ChiefDeepLink {
   threadId: string | null;
-  onConsumed: () => void;
+  onConsumed: (resolvedProjectId?: string | null) => void;
 }
 
 export type ChiefActionErrorKind = 'answer' | 'cancel' | 'retry';
@@ -340,32 +336,44 @@ export function useChiefSurface(
       : null;
   const pendingDeepQ = useChiefThreadById(teamId, live ? pendingDeepId : null);
   const deepStatus = pendingDeepQ.error instanceof ApiError ? pendingDeepQ.error.status : null;
+  const resolvedDeepLinkProjectId = useCallback(
+    (thread: { projectId?: string | null; archived?: boolean } | null | undefined) => {
+      const pid = thread?.projectId ?? null;
+      if (pid === null || thread?.archived === true) return null;
+      const proj = projectsQ.data?.find((row) => row.id === pid);
+      if (proj?.archivedAt != null) return null;
+      return pid;
+    },
+    [projectsQ.data],
+  );
   useEffect(() => {
     if (!live || deepLinkId === null || !chiefThreadsQ.isSuccess) return;
     if (channel !== null) {
-      onDeepLinkConsumed();
+      onDeepLinkConsumed(channel);
       return;
     }
-    if (deepLinkInList) {
+    const matched = liveThreads.find((thread) => thread.id === deepLinkId);
+    if (matched !== undefined) {
       setPinned({ threadId: deepLinkId, place });
       setDeepMissing(null);
-      onDeepLinkConsumed();
+      onDeepLinkConsumed(resolvedDeepLinkProjectId(matched));
     }
   }, [
     live,
     deepLinkId,
     channel,
     chiefThreadsQ.isSuccess,
-    deepLinkInList,
+    liveThreads,
     place,
     onDeepLinkConsumed,
+    resolvedDeepLinkProjectId,
   ]);
   useEffect(() => {
     if (pendingDeepId === null) return;
     if (pendingDeepQ.isSuccess) {
       setPinned({ threadId: pendingDeepId, place });
       setDeepMissing(null);
-      onDeepLinkConsumed();
+      onDeepLinkConsumed(resolvedDeepLinkProjectId(pendingDeepQ.data));
       return;
     }
     if (pendingDeepQ.isError && deepStatus === 404) {
@@ -375,10 +383,12 @@ export function useChiefSurface(
   }, [
     pendingDeepId,
     pendingDeepQ.isSuccess,
+    pendingDeepQ.data,
     pendingDeepQ.isError,
     deepStatus,
     place,
     onDeepLinkConsumed,
+    resolvedDeepLinkProjectId,
   ]);
   const pinnedInList =
     pinnedId === null ? undefined : liveThreads.find((thread) => thread.id === pinnedId);
@@ -747,9 +757,6 @@ export function useChiefSurface(
         content: entry.text,
         projectId: entry.projectId,
         clientMessageId: entry.key,
-        ...(entry.designCommentIds !== undefined
-          ? { designCommentIds: entry.designCommentIds }
-          : {}),
         ...(signal !== undefined ? { signal } : {}),
       })
       .then(
@@ -1005,7 +1012,7 @@ export function useChiefSurface(
   const onSend = useMemo(
     () =>
       live
-        ? (text: string, projectId: string | null, designCommentIds?: readonly string[]) => {
+        ? (text: string, projectId: string | null) => {
             const cur = actionsRef.current;
             const namedChannel = cur.channel !== null || cur.pinnedThreadProjectId !== null;
             if (
@@ -1024,9 +1031,6 @@ export function useChiefSurface(
                 threadId: cur.activeThread?.id ?? null,
                 projectId,
                 text,
-                ...(designCommentIds !== undefined && designCommentIds.length > 0
-                  ? { designCommentIds }
-                  : {}),
               },
               cur.deliver,
               { onFailed: cur.sendFailed },

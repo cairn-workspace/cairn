@@ -6,7 +6,6 @@ import { evaluate, fetchGateEvidence } from './release-gate.mjs';
 
 export const DEFAULT_CHANNEL = 'preview';
 export const PREVIEW_SCHEDULE_CRON = '0 */6 * * *';
-export const STABLE_SCHEDULE_CRON = '0 3 * * *';
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 const MAX_BACKTRACK_COMMITS = 50;
 
@@ -32,17 +31,6 @@ export function channelReleaseTag(channel = DEFAULT_CHANNEL) {
   return `desktop-${clean}`;
 }
 
-// Scheduled events cannot carry workflow_dispatch inputs, so the stable cron identifies
-// the stable channel; an explicit dispatch input still wins over either cron.
-export function resolveReleaseChannel({ input, eventName, schedule }) {
-  const clean = String(input ?? '').trim();
-  if (clean === 'preview' || clean === 'stable') return clean;
-  if (eventName === 'schedule' && String(schedule ?? '').trim() === STABLE_SCHEDULE_CRON) {
-    return 'stable';
-  }
-  return DEFAULT_CHANNEL;
-}
-
 export function extractPublishedSha(manifest, platform = null) {
   if (manifest === null || manifest === undefined || typeof manifest !== 'object') return null;
   if (platform) {
@@ -62,10 +50,8 @@ export function extractPublishedSha(manifest, platform = null) {
   return match ? match[1].toLowerCase() : null;
 }
 
-export function computePreviewVersion({ commitCount, channel = DEFAULT_CHANNEL }) {
+export function computePreviewVersion({ commitCount }) {
   const count = Math.max(1, Number.parseInt(String(commitCount), 10) || 1);
-  const cleanChannel = String(channel ?? '').trim() || DEFAULT_CHANNEL;
-  if (cleanChannel === 'stable') return `0.1.${count}`;
   return `0.1.${count}`;
 }
 
@@ -343,11 +329,7 @@ export function selectGreenCandidate({
 
 function main() {
   const repo = process.env.GATE_REPO || 'xiechimon/cairn';
-  const channel = resolveReleaseChannel({
-    input: process.env.DESKTOP_CHANNEL,
-    eventName: process.env.GITHUB_EVENT_NAME,
-    schedule: process.env.SCHEDULE_CRON,
-  });
+  const channel = DEFAULT_CHANNEL;
   const force = process.env.FORCE_RELEASE === 'true';
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/i.test(tipSha)) {
@@ -381,7 +363,6 @@ function main() {
 
   if (!chosenSha) {
     console.log('release=false');
-    console.log(`channel=${channel}`);
     console.log(`tag=${channelReleaseTag(channel)}`);
     console.log('reason=no green main commit found in backtrack window');
     return;
@@ -400,12 +381,11 @@ function main() {
     force,
   });
   const commitCount = defaultGit(['rev-list', '--count', chosenSha]);
-  const version = computePreviewVersion({ commitCount, channel });
+  const version = computePreviewVersion({ commitCount });
 
   console.log(`release=${decision.release ? 'true' : 'false'}`);
   console.log(`sha=${chosenSha}`);
   console.log(`version=${version}`);
-  console.log(`channel=${channel}`);
   console.log(`tag=${channelReleaseTag(channel)}`);
   console.log(`reason=${decision.reason.replace(/\r?\n/g, ' ')}`);
 }

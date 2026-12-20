@@ -22,9 +22,9 @@ test.each(['zh', 'en'] as const)(
   (locale) => {
     const error = { message: 'an unexpected problem' };
     const notice = failureCardNotice(error, translateFor(locale));
-    expect(notice.detail.lines.join(' ')).not.toMatch(/点击「详情」|open Details/i);
-    expect(notice.detail.lines.join(' ')).toMatch(locale === 'zh' ? /重试/ : /try again/i);
-    expect(notice.detail.raw).toBe(error.message);
+    expect(notice.detail?.lines.join(' ')).not.toMatch(/点击「详情」|open Details/i);
+    expect(notice.detail?.lines.join(' ')).toMatch(locale === 'zh' ? /重试/ : /try again/i);
+    expect(notice.detail?.raw).toBe(error.message);
   },
 );
 
@@ -148,3 +148,48 @@ test('a busy provider is one short sentence in zh and en, with retry ahead of th
     'Your settings are fine. Retry shortly, or switch the Coordinator to another model.',
   );
 });
+
+test.each([
+  ['signed_out', 'sign-in', '用 {model} 要先在 {machine} 上登录{vendor}', '登录{vendor}'],
+  ['not_installed', 'install', '用 {model} 要先在 {machine} 上安装{vendor}', '安装{vendor}'],
+] as const)(
+  'a Coordinator host that is %s guides the owner to fix it there',
+  (reason, kind, title, action) => {
+    const error = {
+      message: 'Coordinator runtime acp is unavailable: not_found',
+      failureCode: reason,
+      model: 'DeepSeek V4.1 Flash',
+      block: {
+        reason,
+        machineId: 'machine-tw-dev',
+        machineName: 'tw-dev',
+        vendor: 'doubao',
+        runtime: 'doubao',
+      },
+    } as const;
+    const copy = turnErrorCopy(error, false);
+    expect(copy).toMatchObject({
+      kind,
+      title,
+      vars: { model: 'DeepSeek V4.1 Flash', machine: 'tw-dev', vendor: '豆包' },
+    });
+    expect(copy.actions[0]).toBe(kind);
+    const zh = failureCardNotice(error, translateFor('zh'));
+    expect(zh.title).toBe(
+      `用 DeepSeek V4.1 Flash 要先在 tw-dev 上${reason === 'signed_out' ? '登录' : '安装'}豆包`,
+    );
+    expect(translateFor('zh')(action, zh.vars)).toBe(
+      reason === 'signed_out' ? '登录豆包' : '安装豆包',
+    );
+    expect(failureCardNotice(error, translateFor('en')).title).toBe(
+      reason === 'signed_out'
+        ? 'Sign in to 豆包 on tw-dev to use DeepSeek V4.1 Flash'
+        : 'Install 豆包 on tw-dev to use DeepSeek V4.1 Flash',
+    );
+    expect(zh.why).toContain('这条消息会自动发出');
+    const picked = failureCardNotice({ ...error, message: '' }, translateFor('zh'));
+    expect(picked.title).toBe(zh.title);
+    expect(picked.why).not.toContain('这条消息');
+    expect(picked.detail).toBeUndefined();
+  },
+);

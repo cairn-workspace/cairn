@@ -118,7 +118,11 @@ import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+import {
+  WorkspaceDiskGuard,
+  type WorkspaceDiskReading,
+  workspaceDiskReading,
+} from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 import { testMergeWorkspace } from './workspace-test-merge.js';
 
@@ -177,7 +181,7 @@ export interface OarMachineRunnerOptions {
   readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
   readonly diskFloorMb?: number;
-  readonly freeDiskMb?: () => number | null;
+  readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
@@ -673,7 +677,7 @@ export async function connectOarMachineRunner(
     return totalRemoved;
   };
   const diskGuard = new WorkspaceDiskGuard({
-    freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
+    measure: options.measureDisk ?? (() => workspaceDiskReading(options.paths.workspacesDir)),
     reclaim: () => reclaimFinishedWorkspaces({ forceOrphanSweep: true }),
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
@@ -738,6 +742,16 @@ export async function connectOarMachineRunner(
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
+  const reportedRuntimeAuth = new Map<string, string>();
+  const runtimeSignInChanged = (runtimes: OarPresenceCapabilities['runtimes']): boolean => {
+    let changed = false;
+    for (const entry of runtimes ?? []) {
+      const previous = reportedRuntimeAuth.get(entry.runtime);
+      if (previous !== undefined && previous !== entry.authState) changed = true;
+      reportedRuntimeAuth.set(entry.runtime, entry.authState);
+    }
+    return changed;
+  };
   const unwatchAccounts = accounts.watch(() => {
     accountProber.markDirty();
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
@@ -815,6 +829,7 @@ export async function connectOarMachineRunner(
     })
       .then((res) => {
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
+        if (res.repaired.length > 0) accountProber.markDirty();
         if (res.repaired.length > 0 && activeConnectionId !== undefined) {
           void sendPresence(activeConnectionId);
         }
@@ -862,6 +877,10 @@ export async function connectOarMachineRunner(
         probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      if (runtimeSignInChanged(runtimes.runtimes)) {
+        accountProber.markDirty();
+        presenceQueuedConnectionId = connectionId;
+      }
       if (desktopState.ready && lanDirectServer === undefined) {
         await ensureLanDirect();
       }
@@ -1657,6 +1676,8 @@ export async function connectOarMachineRunner(
         );
       } finally {
         options.machineTools.retryProvisioning?.();
+        if (target === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+        accountProber.markDirty();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },

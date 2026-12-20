@@ -1,17 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as liveData from '../src/api/provider.js';
 import { useAttachmentFiles } from '../src/board/file-data.js';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 afterEach(() => vi.restoreAllMocks());
 
 function mountRoot(host: ReturnType<typeof installDom>['host']) {
-  return createRoot(host as unknown as HTMLElement);
+  return createHostRoot(host);
 }
 
 it('a missing attachment stays failed when its chat row remounts instead of loading again', async () => {

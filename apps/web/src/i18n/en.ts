@@ -464,6 +464,9 @@ export const EN: Record<string, string> = {
   返回: 'Back',
   更多: 'More',
   关闭: 'Close',
+  最小化: 'Minimize',
+  最大化: 'Maximize',
+  还原: 'Restore',
   滚动到最新: 'Scroll to latest',
   滚动到最早: 'Scroll to earliest',
   通知: 'Notifications',
@@ -525,7 +528,10 @@ export const EN: Record<string, string> = {
   '白板文件已损坏，请下载查看': 'This whiteboard file is damaged. Download it to view.',
   保存白板: 'Save the whiteboard',
   '音频未能加载，请下载查看': 'The audio did not load. Download to view',
+  文稿: 'Document',
+  演示文稿: 'Presentation',
   表格: 'Spreadsheet',
+  工作表: 'Sheets',
   上一个: 'Previous',
   下一个: 'Next',
   上一张: 'Previous',
@@ -918,8 +924,8 @@ export const EN: Record<string, string> = {
   '有什么可以帮你的？': 'How can I help?',
   记忆: 'Memory',
   '删除技能？': 'Delete skill?',
-  '技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。':
-    'The skill leaves Cairn and its files go to the Trash; your own folder is untouched.',
+  '技能会从所有电脑和智能体里一起移除，包括你本机自己的文件夹；可在「已归档」里恢复。':
+    'The skill is removed from every computer and agent, including your own local folder. You can restore it from Archived.',
   '副本不在废纸篓，已移到 {path}': 'The Trash would not take it, so the copy is at {path}',
   '删除技能失败，请重试。': 'Could not delete the skill. Try again.',
   删除技能: 'Delete skill',
@@ -1468,10 +1474,25 @@ export const EN: Record<string, string> = {
   '选 Coordinator 模型': 'Choose Coordinator model',
   '检查 {provider}': 'Check {provider}',
   打开模型设置: 'Open model settings',
+  '用 {model} 要先在 {machine} 上登录{vendor}': 'Sign in to {vendor} on {machine} to use {model}',
+  '用 {model} 要先在 {machine} 上安装{vendor}': 'Install {vendor} on {machine} to use {model}',
+  'Coordinator 要先在 {machine} 上登录{vendor}':
+    'Sign in to {vendor} on {machine} for the Coordinator',
+  'Coordinator 要先在 {machine} 上安装{vendor}':
+    'Install {vendor} on {machine} for the Coordinator',
+  '登录完成后，这条消息会自动发出。': 'Your message sends by itself once you sign in.',
+  '登录完成后就能用。': 'Ready once you sign in.',
+  '安装并登录后，这条消息会自动发出。':
+    'Your message sends by itself once it is installed and signed in.',
+  '安装并登录后就能用。': 'Ready once it is installed and signed in.',
+  '登录{vendor}': 'Sign in to {vendor}',
+  '安装{vendor}': 'Install {vendor}',
   复制原始错误: 'Copy original error',
   '更新 Cairn': 'Update Cairn',
   '需要更新 Cairn': 'Needs a Cairn update',
   '更新 Cairn 后才能接新任务': 'Takes new tasks after a Cairn update',
+  '{volume} 剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
+    '{volume} has {free} GB free (floor {floor} GB): new tasks are paused while finished workspaces are reclaimed',
   '磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
     'Disk has {free} GB free (floor {floor} GB): new tasks are paused while finished workspaces are reclaimed',
   '更新 Cairn 后再重试。': 'Update Cairn, then try again.',
@@ -1633,22 +1654,23 @@ export const EN: Record<string, string> = {
   '内存压力 {mem}%；CPU {cpu}%；剩余磁盘 {disk} GB':
     'Memory pressure {mem}%; CPU {cpu}%; {disk} GB disk free',
   '内存压力 {mem}%；剩余磁盘 {disk} GB': 'Memory pressure {mem}%; {disk} GB disk free',
-  '内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}%; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
-  '内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
+  '内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}%; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk}',
+  '内存压力 {mem}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}%; Load {load} / {cores#1 core|# cores}; {disk}',
   '内存 {mem}%': 'Memory {mem}%',
   '内存 {mem}% / {total} GB': 'Memory {mem}% / {total} GB',
   '内存压力 {mem}% / {total} GB；CPU {cpu}%；剩余磁盘 {disk} GB':
     'Memory pressure {mem}% / {total} GB; CPU {cpu}%; {disk} GB disk free',
   '内存压力 {mem}% / {total} GB；剩余磁盘 {disk} GB':
     'Memory pressure {mem}% / {total} GB; {disk} GB disk free',
-  '内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
-  '内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}% / {total} GB; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
+  '内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk}',
+  '内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}% / {total} GB; Load {load} / {cores#1 core|# cores}; {disk}',
   '负载 {load} / {cores} 核': 'Load {load} / {cores#1 core|# cores}',
   '剩余磁盘 {disk} GB': '{disk} GB disk free',
+  '{volume} 剩余 {disk} GB': '{disk} GB free on {volume}',
   '离线 · 最后在线 {ago}': 'Offline · Last seen {ago}',
   '离线时读数已过期，不显示': 'Readings are stale while offline, so none are shown',
   尚未上报内存和负载: 'No memory or load reported yet',
@@ -1669,6 +1691,9 @@ export const EN: Record<string, string> = {
   '触发限流，请稍后重试': 'Rate limited; please retry shortly',
   '模型额度已用完，请更换模型或等待恢复后重试':
     'Model quota exhausted; switch model or retry after reset',
+  '运行环境尚未安装，安装后会自动继续':
+    'The runtime is not installed yet; it continues once installed',
+  '账号尚未登录，登录后会自动继续': 'The account is not signed in yet; it continues after sign-in',
   '已达费用上限，请调整预算后重试': 'Spend limit reached; adjust budget and retry',
   '所选模型不可用，请更换模型后重试': 'Selected model is unavailable; switch model and retry',
   '配置或参数有误，请检查后重试': 'Invalid configuration or parameters; check and retry',
@@ -2363,6 +2388,7 @@ export const EN: Record<string, string> = {
   上游返回的内容不像模型回复: 'The upstream reply does not look like a model reply',
   '无法连接上游，请检查地址': 'Cannot connect to the upstream; check the address',
   没有可测的模型: 'No model to test',
+  'Coordinator 用它时 MCP 工具没有加载': 'The MCP tools did not load when the Coordinator used it',
   测试未完成: 'Test not finished',
   没有运行: 'Did not run',
   '正在测试 {id}…': 'Testing {id}…',
@@ -2545,7 +2571,26 @@ export const EN: Record<string, string> = {
   文字: 'Text',
   '发给 Coordinator': 'Send to Coordinator',
   重新打开: 'Reopen',
-  评论: 'Comments',
+  批注: 'Annotate',
+  '批注 {n}': 'Note {n}',
+  '批注-{n}.png': 'note-{n}.png',
+  添加批注: 'Add note',
+  删除批注: 'Delete note',
+  批注内容: 'Note',
+  写下要改的地方: 'What should change here',
+  '会附在「{q}」的回答里': 'Goes with your answer to “{q}”',
+  会附在下一条消息里: 'Goes with your next message',
+  '未发送 · 随回答一起发出': 'Not sent · goes with your answer',
+  '未发送 · 随下一条消息发出': 'Not sent · goes with your next message',
+  '图上 {x}%, {y}%': 'at {x}%, {y}% of the image',
+  点图上的位置加批注: 'Click a spot on the image to add a note',
+  按钮: 'Button',
+  输入框: 'Input',
+  下拉框: 'Select',
+  区块: 'Block',
+  已处理: 'Handled',
+  已发送: 'Sent',
+  提问: 'Question',
   反馈: 'Feedback',
   反馈问题: 'Report an issue',
   '自动附带系统平台、当前页面与脱敏状态，不会上传密钥或代码。':
@@ -3277,6 +3322,7 @@ export const EN: Record<string, string> = {
   '执行机未能完成这次修改，账号保持原样。':
     'The runner did not make the change, so the account is unchanged.',
   '已重新登录 {name}': 'Signed in to {name} again',
+  '已登录 {name}': 'Signed in to {name}',
   开启自动切换: 'Turn on automatic switching',
   '开启自动切换？': 'Turn on automatic switching?',
   开始登录: 'Start sign-in',
@@ -3478,6 +3524,10 @@ export const EN: Record<string, string> = {
   确认运行: 'Run now',
   系统与同步: 'System & sync',
   硬件配置: 'Hardware',
+  数据磁盘: 'Data disk',
+  数据位置: 'Data location',
+  '{volume} 剩余 {free} GB，共 {total} GB': '{free} GB free of {total} GB on {volume}',
+  '剩余 {free} GB': '{free} GB free',
   版本状态: 'Version status',
   运行环境对齐: 'Harness alignment',
   同步状态: 'Sync status',

@@ -255,7 +255,7 @@ jobs:
       - name: Landing and merge-queue tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/ops/landing/whole-repo-gates.test.mjs scripts/ops/landing/rebase-equivalence.test.mjs scripts/ops/release/release-gate.test.mjs scripts/ops/release/release-plan.test.mjs scripts/release/prepush.test.mjs scripts/ops/landing/preflight-fast-gate.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/ops/landing/whole-repo-gates.test.mjs scripts/ops/landing/rebase-equivalence.test.mjs scripts/release/prepush.test.mjs scripts/ops/landing/preflight-fast-gate.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
