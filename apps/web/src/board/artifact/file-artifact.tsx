@@ -4,7 +4,7 @@ import {
   artifactScopeOf,
   attachmentExtOf,
 } from '@cairn/shared';
-import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
+import { Check, Copy, Download, FileText, Globe, Image } from 'lucide-react';
 import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useTodo } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
@@ -15,7 +15,7 @@ import { IconTooltip } from '../../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { QueryBoundary } from '../../components/query-state.js';
 import { Button } from '../../components/ui/button.js';
-import { DiagramView } from '../../detail/mermaid-block.js';
+import { DiagramView, diagramPng } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, mediaKindOf, OpenFileContext } from '../file-pane.js';
@@ -303,6 +303,7 @@ function FileView({
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [fitScale, setFitScale] = useState(1);
   const [pdfPosition, setPdfPosition] = useState<PdfPosition | null>(null);
+  const [drawnDiagram, setDrawnDiagram] = useState<HTMLElement | null>(null);
   const zoomSupported =
     kind === 'image' ||
     kind === 'pdf' ||
@@ -351,6 +352,7 @@ function FileView({
           zoom={zoom}
           onFitScale={setFitScale}
           onZoomChange={setZoom}
+          onDrawn={setDrawnDiagram}
         />
       ))
     ) : artifactKind === 'whiteboard' ? (
@@ -436,10 +438,32 @@ function FileView({
       {(kind === 'markdown' || kind === 'svg' || SOURCE_KINDS.has(artifactKind)) && (
         <ViewModeSwitch value={mode} onChange={setMode} />
       )}
+      {drawnDiagram !== null && (
+        <CopyIconButton
+          png={() => diagramPng(drawnDiagram)}
+          label={t('复制图片')}
+          copiedLabel={t('已复制')}
+          side="bottom"
+          size="icon-sm"
+          testId="artifact-copy-image"
+          replaceClassName
+          className={`${TOOL_BUTTON} w-7 px-0`}
+          icons={{
+            copy: <Image aria-hidden className="size-4" />,
+            copied: <Check aria-hidden className="size-4" />,
+          }}
+        />
+      )}
       {readsText && (
         <CopyIconButton
           text={text ?? ''}
-          label={kind === 'markdown' && mode === 'preview' ? t('复制为 Markdown') : t('复制')}
+          label={
+            artifactKind === 'diagram'
+              ? t('复制源码')
+              : kind === 'markdown' && mode === 'preview'
+                ? t('复制为 Markdown')
+                : t('复制')
+          }
           copiedLabel={t('已复制')}
           side="bottom"
           size="icon-sm"
@@ -494,7 +518,7 @@ function FileView({
                 size="icon-sm"
                 data-testid="artifact-download-button"
                 aria-label={t('下载')}
-                className={`${TOOL_BUTTON} w-7 px-0`}
+                className={`${TOOL_BUTTON} w-7 px-0${drawnDiagram === null ? '' : ' @max-[362px]:hidden'}`}
                 render={<a href={downloadHref} download={downloadName} />}
               />
             }

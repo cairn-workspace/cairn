@@ -517,6 +517,8 @@ export const EN: Record<string, string> = {
   已复制: 'Copied',
   '未能复制，请重试': 'Could not copy. Try again.',
   '复制为 Markdown': 'Copy as Markdown',
+  复制图片: 'Copy image',
+  复制源码: 'Copy source',
   正在加载文件: 'Loading the file',
   文件未能加载: 'The file did not load',
   '无法预览，下载查看': 'No preview. Download to view',

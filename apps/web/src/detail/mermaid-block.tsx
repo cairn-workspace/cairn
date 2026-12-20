@@ -94,6 +94,70 @@ function useDiagram(text: string) {
   return { host, outcome: outcome !== null && outcome.text === text ? outcome.result : null };
 }
 
+const PNG_SCALE = 2;
+const PNG_MARGIN = 16;
+
+const PELE_PROPERTIES = [
+  '--pele-bg',
+  '--pele-fg',
+  '--pele-muted',
+  '--pele-line',
+  '--pele-surface',
+  '--pele-surface-alt',
+  '--pele-border',
+  '--pele-accent',
+  '--pele-critical',
+  '--pele-error',
+  '--pele-font',
+  '--pele-font-mono',
+  '--pele-radius',
+];
+
+function lightDiagramLook(): { properties: [string, string][]; ground: string } {
+  const probe = document.createElement('div');
+  probe.className = 'light chat-md-diagram';
+  probe.hidden = true;
+  document.body.append(probe);
+  const style = getComputedStyle(probe);
+  const properties = PELE_PROPERTIES.map((name): [string, string] => [
+    name,
+    style.getPropertyValue(name).trim(),
+  ]).filter(([, value]) => value !== '');
+  const ground = style.getPropertyValue('--card').trim();
+  probe.remove();
+  return { properties, ground };
+}
+
+export async function diagramPng(diagram: HTMLElement): Promise<Blob> {
+  const drawn = diagram.querySelector('svg');
+  if (drawn === null) throw new Error('no drawn diagram');
+  const { width, height } = drawn.viewBox.baseVal;
+  const svg = drawn.cloneNode(true) as SVGSVGElement;
+  const look = lightDiagramLook();
+  for (const [name, value] of look.properties) svg.style.setProperty(name, value);
+  svg.style.removeProperty('max-width');
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(height));
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil((width + PNG_MARGIN * 2) * PNG_SCALE);
+  canvas.height = Math.ceil((height + PNG_MARGIN * 2) * PNG_SCALE);
+  const context = canvas.getContext('2d');
+  if (context === null) throw new Error('no 2d canvas');
+  context.fillStyle = look.ground;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.scale(PNG_SCALE, PNG_SCALE);
+  context.drawImage(image, PNG_MARGIN, PNG_MARGIN, width, height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob === null ? reject(new Error('diagram png is empty')) : resolve(blob)),
+      'image/png',
+    ),
+  );
+}
+
 function diagramFileKey(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
@@ -155,17 +219,23 @@ export function DiagramView({
   zoom = 'fit',
   onFitScale,
   onZoomChange,
+  onDrawn,
 }: {
   text: string;
   source: ReactNode;
   zoom?: Zoom;
   onFitScale?: (scale: number) => void;
   onZoomChange?: (next: Zoom) => void;
+  onDrawn?: (diagram: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
   const { host, outcome } = useDiagram(text);
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
+  useEffect(() => {
+    onDrawn?.(drawn ? host.current : null);
+    return () => onDrawn?.(null);
+  }, [drawn, host, onDrawn]);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);

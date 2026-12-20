@@ -1,8 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockLive, sessionRecordsBody, TASK, THREAD } from './chief-home-mock.js';
 
-const FENCE = [
-  '```mermaid',
+const SOURCE = [
   'flowchart TD',
   '  C[Coordinator 收到需求] --> M1[Mac mini 执行机]',
   '  C --> M2[tw-dev 执行机]',
@@ -15,8 +14,8 @@ const FENCE = [
   '  M4 --> W4[打包桌面版]',
   '  M5 --> W5[部署生产]',
   '  W5 --> H[健康检查]',
-  '```',
 ].join('\n');
+const FENCE = `\`\`\`mermaid\n${SOURCE}\n\`\`\``;
 const LABEL = '运行全部测试';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const AT = Date.now() - 60_000;
@@ -186,3 +185,50 @@ for (const surface of SURFACES) {
     await expect(surface.shownAfterClose?.(page) ?? block).toBeVisible();
   });
 }
+
+test('full screen copies the diagram as a sharp PNG that reads on white, and copies its exact source', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const scope = await SURFACES[0].open(page);
+  const block = scope.getByTestId('md-mermaid').first();
+  await expect(block).toHaveAttribute('data-state', 'drawn');
+  await block.hover();
+  await block.getByTestId('md-mermaid-fullscreen').click();
+  const full = page.locator('aside[data-maximized="true"]');
+  const diagram = full.getByTestId('artifact-diagram');
+  await expect(diagram).toHaveAttribute('data-state', 'drawn');
+  const drawnWidth = Number((await diagram.locator('svg').first().getAttribute('viewBox'))?.split(' ')[2]);
+
+  const copyImage = full.getByTestId('artifact-copy-image');
+  await expect(copyImage).toHaveAccessibleName('复制图片');
+  await copyImage.click();
+  await expect(copyImage).toHaveAttribute('data-copied', '');
+  const png = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    if (item === undefined) return null;
+    const bitmap = await createImageBitmap(await item.getType('image/png'));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    if (context === null) return null;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let darkest = 255;
+    for (let i = 0; i < pixels.length; i += 4)
+      darkest = Math.min(darkest, ((pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0)) / 3);
+    return { types: item.types, width: bitmap.width, corner: [...pixels.slice(0, 3)], darkest };
+  });
+  expect(png?.types).toContain('image/png');
+  expect(png?.width, 'two image pixels per diagram pixel').toBeGreaterThanOrEqual(drawnWidth * 2);
+  expect(Math.min(...(png?.corner ?? [0])), 'a light ground even from the dark theme').toBeGreaterThan(230);
+  expect(png?.darkest, 'dark ink on that ground').toBeLessThan(90);
+
+  const copySource = full.getByTestId('artifact-copy');
+  await expect(copySource).toHaveAccessibleName('复制源码');
+  await copySource.click();
+  await expect(copySource).toHaveAttribute('data-copied', '');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(SOURCE);
+});
