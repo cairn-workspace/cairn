@@ -341,6 +341,8 @@ test('project instructions save from the project memory tab', async ({ page }) =
   await input.fill('  仓库内容用英文。  ');
   await expect(list.getByText('12 / 16,000')).toBeVisible();
   await input.blur();
+  expect(projectPatches).toEqual([]);
+  await list.getByTestId('project-instructions-save').click();
   await expect.poll(() => projectPatches).toEqual([{ instructions: '仓库内容用英文。' }]);
 });
 
@@ -686,7 +688,7 @@ test('saved instructions survive a failed projects refresh and a tab remount', a
   const input = page.getByRole('textbox', { name: '项目说明' });
   await input.fill('  保存后仍然显示。  ');
   const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/projects' && response.status() === 500);
-  await input.blur();
+  await page.getByTestId('project-instructions-save').click();
   await failed;
   await expect(input).toHaveValue('保存后仍然显示。');
   await page.getByRole('link', { name: '通用', exact: true }).click();
@@ -702,7 +704,7 @@ test('edits made while instructions are saving remain a draft', async ({ page })
   const input = page.getByRole('textbox', { name: '项目说明' });
   await input.fill('本次保存的内容。');
   const pending = page.waitForRequest(request => request.method() === 'PATCH');
-  await input.blur();
+  await page.getByTestId('project-instructions-save').click();
   await pending;
   await input.fill('保存期间补充的草稿。');
   release();

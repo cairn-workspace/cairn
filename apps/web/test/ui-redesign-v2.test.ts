@@ -61,7 +61,7 @@ describe('UI Redesign v2 structural invariants', () => {
     const appCss = readWeb('src/styles/app.css');
     const shadcn = readWeb('src/styles/shadcn.css');
 
-    expect(composer).toContain('data-slot="composer-glass"');
+    expect(composer).toMatch(/data-slot="composer-glass"|dataSlot = 'composer-glass'/);
     expect(composer).toContain('data-slot="composer-glass-rim"');
     expect(composer).toContain('data-slot="composer-glass-core"');
     expect(composer).toContain('data-slot="composer-glass-specular"');

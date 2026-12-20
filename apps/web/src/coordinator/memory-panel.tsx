@@ -539,6 +539,7 @@ export function MemoryPanel({
               project={project}
               teamId={teamId}
               disabled={projectArchived}
+              confirmActions
               testId="project-instructions-input"
             />
           </div>
