@@ -400,6 +400,7 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
   contextBreakdown?(): Promise<ContextBreakdown | null>;
@@ -805,6 +806,9 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
+    },
+    abort() {
+      return activeSession.abort();
     },
     ...(activeSession.withdraw !== undefined
       ? {
