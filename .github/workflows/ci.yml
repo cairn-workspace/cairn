@@ -111,7 +111,7 @@ jobs:
           if needs_perf:
               entries.append({"kind": "perf"})
           if tier == "full":
-              entries += [{"kind": "e2e", "shard": shard, "total": 8} for shard in range(1, 9)]
+              entries += [{"kind": "e2e", "shard": shard, "total": 4} for shard in range(1, 5)]
           elif tier == "affected":
               try:
                   shards = json.loads(sys.argv[2])
@@ -275,7 +275,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -400,6 +400,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
+          case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
+            pull_request/true/false/* | pull_request/false/*/* | push/*/*/* | merge_group/true/*/full | merge_group/false/*/*) ;;
+            *)
+              echo "::error::code pull requests must be non-draft and merge_group must pass full four-shard e2e (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
+              exit 1
+              ;;
+          esac
           [ "$VERIFY_CORE_RESULT" = success ]
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
