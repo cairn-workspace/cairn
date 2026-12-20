@@ -31,7 +31,7 @@ after(() => {
 
 const DEPLOY = join(import.meta.dirname, 'deploy-self.sh');
 const WATCH = join(import.meta.dirname, 'deploy-watch.sh');
-const INSTALL = join(import.meta.dirname, 'install-self-deploy.sh');
+const INSTALL = join(import.meta.dirname, 'install-host-units.sh');
 const SYSTEM_PATH = '/usr/bin:/bin';
 const NODE_BIN = dirname(process.execPath);
 const OWNER_TOKEN = 'fixture-owner-token';
@@ -214,6 +214,8 @@ async function fixture({
   git(work, 'push', '-q', 'origin', 'main');
   git(dir, 'clone', '-q', origin, checkout);
   git(checkout, 'checkout', '-q', '--detach', previous);
+  mkdirSync(join(checkout, 'scripts', 'ops', 'deploy'), { recursive: true });
+  writeFileSync(join(checkout, 'scripts', 'ops', 'deploy', 'install-host-units.sh'), 'exit 0\n');
 
   const previousRelease = writeRelease(releases, previous, 'previous');
   symlinkSync(previousRelease, root, 'dir');
@@ -1170,7 +1172,7 @@ test('the self-deploy timer runs the watcher right away when the user manager re
     writeFileSync(join(home, 'deploy.env'), '');
     execFileSync('bash', [INSTALL, '--env-file', join(home, 'deploy.env'), '--no-load'], {
       encoding: 'utf8',
-      env: { PATH: SYSTEM_PATH, HOME: home },
+      env: { PATH: `${dirname(process.execPath)}:${SYSTEM_PATH}`, HOME: home },
     });
     const repo = join(import.meta.dirname, '../../..');
     const timers = [

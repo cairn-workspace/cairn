@@ -1,0 +1,8 @@
+[Unit]
+Description=Cairn self-deployment watcher
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=@ENV_FILE@
+ExecStart=/bin/bash %h/deploy-build/scripts/ops/deploy/deploy-watch.sh

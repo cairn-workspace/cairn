@@ -19,7 +19,7 @@ if [ -z "${CAIRN_DEPLOY_WATCH_COPY_DIR:-}" ]; then
   running_dir="$(mktemp -d "$STATE/deploy-watch.running.XXXXXX")"
   mkdir -p "$running_dir/landing" "$running_dir/security"
   cp "$0" "$running_dir/deploy-watch.sh"
-  cp "$ops_dir/deploy-self.sh" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
+  cp "$ops_dir/deploy-self.sh" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$ops_dir/reapply-host-units.sh" "$running_dir/"
   cp "$ops_dir/../landing/github-ci-evidence.mjs" "$running_dir/landing/github-ci-evidence.mjs"
   cp "$ops_dir/../security/secret-redaction.mjs" "$running_dir/security/secret-redaction.mjs"
   CAIRN_DEPLOY_WATCH_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-watch.sh" "$@"
@@ -79,6 +79,23 @@ check_lag() {
   touch "$STATE/alarms/$head"
 }
 
+alert_host_units() {
+  command -v gh >/dev/null 2>&1 || return 0
+  local head title open_issue body
+  head="$(git -C "$BUILD_CHECKOUT" rev-parse origin/main)"
+  [ ! -e "$STATE/alarms/host-units-$head" ] || return 0
+  title="deploy host units: $MACHINE_NAME units cannot follow main"
+  open_issue="$(gh issue list -R "$REPO" --state open --author "@me" --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null)" || return 0
+  body="$(printf 'origin/main `%s` moved or deleted files that installed %s units run, and the units could not be re-installed from it. The checkout stays on the previous commit, so the watcher keeps running but deploys are stalled.\n\n```\n%s\n```\n\nOpened by deploy-watch (scripts/ops/deploy/reapply-host-units.sh).' "$head" "$MACHINE_NAME" "$1")"
+  mkdir -p "$STATE/alarms"
+  if [ -n "$open_issue" ]; then
+    gh issue comment "$open_issue" -R "$REPO" -b "$body" >/dev/null 2>&1 || return 0
+  else
+    gh issue create -R "$REPO" -t "$title" -b "$body" >/dev/null 2>&1 || return 0
+  fi
+  touch "$STATE/alarms/host-units-$head"
+}
+
 if [ -e "$STATE/in-progress" ]; then
   log "recovering an interrupted deploy"
   CAIRN_DEPLOY_COPY_DIR= bash "$OPS_DIR/deploy-self.sh" --recover
@@ -87,7 +104,13 @@ fi
 
 git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main
 if [ ! -e "$STATE/lock" ]; then
+  previous_head="$(git -C "$BUILD_CHECKOUT" rev-parse HEAD 2>/dev/null || true)"
   git -C "$BUILD_CHECKOUT" checkout -q --detach origin/main >/dev/null 2>&1 || true
+  if [ -n "$previous_head" ] && ! reapply_out="$(bash "$OPS_DIR/reapply-host-units.sh" "$BUILD_CHECKOUT" "$previous_head" 2>&1)"; then
+    log "host units cannot follow origin/main: $reapply_out"
+    alert_host_units "$reapply_out"
+    exit 0
+  fi
 fi
 if [ -e "$STATE/hold" ]; then
   hold_first="$(head -n1 "$STATE/hold")"

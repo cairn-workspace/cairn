@@ -17,6 +17,11 @@ test('deploy-watch waits 900s (15m) after the last deploy', (t) => {
   for (const dir of [state, join(home, 'deploy-build'), appRoot, dataDir, bin]) {
     mkdirSync(dir, { recursive: true });
   }
+  mkdirSync(join(home, 'deploy-build', 'scripts', 'ops', 'deploy'), { recursive: true });
+  writeFileSync(
+    join(home, 'deploy-build', 'scripts', 'ops', 'deploy', 'install-host-units.sh'),
+    'exit 0\n',
+  );
   writeFileSync(join(appRoot, 'DEPLOYED_SHA'), `${'0'.repeat(40)}\n`);
   execFileSync('sqlite3', [join(dataDir, 'server.db'), 'create table if not exists t(x int);']);
 
