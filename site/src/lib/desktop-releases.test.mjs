@@ -82,7 +82,7 @@ test('selectPreviewPackages falls back cleanly when a platform asset is missing'
         'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.8100_x64_en-US.msi',
     },
   ]);
-  assert.equal(picked[0].file, FALLBACK_PACKAGES[0].file);
+  assert.deepEqual(picked[0], FALLBACK_PACKAGES[0]);
   assert.equal(picked[1].file, 'Cairn_0.1.8100_x64_en-US.msi');
   assert.equal(picked[1].version, 'v0.1.8100');
   assert.equal(picked[1].sizeMb, 150);
@@ -134,9 +134,9 @@ test('renderPackagesHtml emits mac-arm64 DMG and win-x64 MSI without stale .exe 
   assert.match(html, /^<div id="packages">.*<\/div>$/s);
   assert.ok(html.includes('data-system="mac-arm64"'));
   assert.ok(html.includes('data-system="win-x64"'));
-  assert.ok(html.includes('Cairn_0.1.7982_aarch64.dmg'));
-  assert.ok(html.includes('Cairn_0.1.7993_x64_en-US.msi'));
-  assert.ok(html.includes('<small>v0.1.7993 · 139 MB</small>'));
+  assert.ok(html.includes('releases/tag/desktop-preview'));
+  assert.ok(!html.includes('download='));
+  assert.ok(html.includes('<small>preview</small>'));
   assert.ok(!html.includes('linux-x64'));
   assert.ok(!html.includes('mac-x64'));
   assert.ok(!html.includes('.exe'));

@@ -530,7 +530,9 @@ jobs:
                 .trim();
               process.stdout.write(filtered ? `${filtered}\n\n${line}\n` : `${line}\n`);
             ')"
-            gh release edit "$tag" --notes "$updated_notes"
+            node scripts/ops/release/desktop-release-prune.mjs "$tag" windows-x86_64 "$BUILD_VERSION"
+            gh release edit "$tag" --draft=true
+            gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "$updated_notes" --prerelease="$([ "$CHANNEL" = "preview" ] && echo true || echo false)" --draft=false
           else
             gh release create "$tag" "${upload_files[@]}" \
               --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
