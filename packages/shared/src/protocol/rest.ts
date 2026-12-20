@@ -280,7 +280,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/todos/{id}/design',
-    note: 'artifacts of the task with their kind: current version, version count, open comments, live share token; shareOrigin is the relay origin or null',
+    note: 'artifacts of the task with their kind: current version, version count, live share token; shareOrigin is the relay origin or null',
   },
   { method: 'GET', path: '/api/todos/{id}/design/{fileName}/versions', note: 'by seq descending' },
   {
@@ -291,7 +291,22 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/attachments/{id}/artifact',
-    note: 'the task artifact this attachment is a version of: file, kind, version seq and count, open comments',
+    note: 'the task artifact this attachment is a version of: file, kind, version seq and count',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/artifact-notes',
+    note: "the caller's pinned artifact notes; status draft, sent, or handled once a later delivery lands in the same scope",
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/artifact-notes',
+    note: 'body {scopeKey, fileName, versionLabel, n, anchor, body, token, route}; token is one image attachment',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/teams/{id}/artifact-notes/{noteId}',
+    note: 'unsent notes only',
   },
   {
     method: 'GET',

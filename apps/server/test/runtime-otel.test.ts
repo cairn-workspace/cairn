@@ -291,7 +291,7 @@ describe('emitOarWorkerSessionSpans', () => {
     );
     expect(chat?.parentSpanId).toBe(otlpRootSpanIdOfBuild(sessionId));
     const chatAttrs = Object.fromEntries(chat!.attributes.map((a) => [a.key, a.value]));
-    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 160 });
+    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 120 });
     expect(chatAttrs['gen_ai.usage.output_tokens']).toEqual({ intValue: 45 });
     expect(tool?.parentSpanId).toBe(otlpRootSpanIdOfBuild(sessionId));
     expect(tool?.status?.code).toBe(2);

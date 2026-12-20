@@ -1,6 +1,7 @@
 import type {
   MachineDoneBody,
   ModelUsage,
+  RuntimeBlock,
   StepFailureCode,
   StepFailureDetail,
 } from '@cairn/shared';
@@ -40,7 +41,8 @@ import {
 import { settleMemoryEditTurn } from '../memory/memory-edit-turns.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
-import { ranModel } from '../providers/model-fallback.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
+import { modelKey, ranModel } from '../providers/model-fallback.js';
 import { convertProviderSchedules } from '../providers/provider-schedule-conversion.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
@@ -302,9 +304,11 @@ export function finishCoordinatorTurn(
   {
     endedToReadMessage = false,
     assistantText,
+    runtimeBlock,
   }: {
     endedToReadMessage?: boolean;
     assistantText?: string;
+    runtimeBlock?: RuntimeBlock;
   } = {},
 ): void {
   const { db } = deps;
@@ -422,6 +426,7 @@ export function finishCoordinatorTurn(
           ...(outcome.failureCode !== undefined ? { code: outcome.failureCode } : {}),
           ...(outcome.failureDetail !== undefined ? { detail: outcome.failureDetail } : {}),
         }),
+        ...(runtimeBlock !== undefined ? { block: runtimeBlock } : {}),
       }),
       createdAt: nowMs(),
     });
@@ -488,7 +493,16 @@ function turnErrorFacts(
     provider: row?.label ?? ran.provider,
     ...(modelId === null
       ? {}
-      : { model: row?.models.find((m) => m.id === modelId)?.name || modelId }),
+      : {
+          model:
+            row?.models.find((m) => m.id === modelId)?.name ||
+            resolveTeamModelEntry(
+              loadTeamModelCatalog(deps.db, teamId),
+              modelKey({ provider: ran.provider, modelId }),
+              null,
+              { formatFallback: false },
+            ).modelName,
+        }),
   };
 }
 

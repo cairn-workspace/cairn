@@ -331,6 +331,7 @@ export const FAILURE_SHORT: Record<ProviderFailure, string> = {
   invalid: '响应异常',
   network: '无法连接',
   'no-model': '没有模型',
+  tools: 'MCP 工具没有加载',
 };
 
 export const FAILURE_SENTENCE: Record<ProviderFailure, string> = {
@@ -342,6 +343,7 @@ export const FAILURE_SENTENCE: Record<ProviderFailure, string> = {
   invalid: '上游返回的内容不像模型回复',
   network: '无法连接上游，请检查地址',
   'no-model': '没有可测的模型',
+  tools: 'Coordinator 用它时 MCP 工具没有加载',
 };
 
 const TEST_CONCURRENCY = 3;

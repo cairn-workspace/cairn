@@ -67,8 +67,17 @@ import {
 } from './question-item.js';
 import { questionState } from './question-state.js';
 
+export interface PinnedAttachment {
+  step: number;
+  token: string;
+  remove: () => void;
+}
+
+const NO_PINNED: readonly PinnedAttachment[] = [];
+
 export interface QuestionCardProps {
   item: ChiefQuestionItem;
+  pinned?: readonly PinnedAttachment[];
   onAnswer?: (input: { requestId: string; answers: AskUserAnswer[] }) => void;
   onCancel?: (requestId: string) => unknown;
   onAttach?: ((files: File[]) => string[] | Promise<string[]>) | undefined;
@@ -101,10 +110,37 @@ const KEY_CLS =
 
 const SKIP_CLS = 'flex-none font-normal text-content-secondary pointer-coarse:h-11';
 
+function withPinned(drafts: QuestionDraft[], pinned: readonly PinnedAttachment[]): QuestionDraft[] {
+  if (pinned.length === 0) return drafts;
+  return drafts.map((draft, index) => {
+    const own = draftAttachmentsOf(draft);
+    const extra = pinned
+      .filter((pin) => Math.min(pin.step, drafts.length - 1) === index && !own.includes(pin.token))
+      .map((pin) => pin.token);
+    return extra.length === 0
+      ? draft
+      : withDraftAttachments(draft, [...own, ...extra].slice(0, ASK_USER_ANSWER_MAX_ATTACHMENTS));
+  });
+}
+
+function withoutPinned(
+  drafts: QuestionDraft[],
+  pinned: readonly PinnedAttachment[],
+): QuestionDraft[] {
+  if (pinned.length === 0) return drafts;
+  const tokens = new Set(pinned.map((pin) => pin.token));
+  return drafts.map((draft) => {
+    const own = draftAttachmentsOf(draft);
+    const kept = own.filter((token) => !tokens.has(token));
+    return kept.length === own.length ? draft : withDraftAttachments(draft, kept);
+  });
+}
+
 function useQuestionDrafts(
   item: ChiefQuestionItem,
   questions: ChiefQuestionPrompt[],
-  draftKey?: string,
+  draftKey: string | undefined,
+  pinned: readonly PinnedAttachment[],
 ) {
   const stored = useSyncExternalStore(
     questionDraftStore.subscribe,
@@ -116,15 +152,16 @@ function useQuestionDrafts(
     () => null,
   );
   const [local, setLocal] = useState(() => ({ drafts: emptyQuestionDrafts(questions), step: 0 }));
-  const drafts = stored?.drafts ?? local.drafts;
+  const ownDrafts = stored?.drafts ?? local.drafts;
+  const drafts = useMemo(() => withPinned(ownDrafts, pinned), [ownDrafts, pinned]);
   const step = stored?.step ?? local.step;
   useEffect(() => {
     if (draftKey !== undefined && item.status !== 'pending') questionDraftStore.clear(draftKey);
   }, [draftKey, item.status]);
   const commit = (nextDrafts: QuestionDraft[], nextStep: number) => {
-    if (draftKey !== undefined)
-      questionDraftStore.set(draftKey, { drafts: nextDrafts, step: nextStep });
-    else setLocal({ drafts: nextDrafts, step: nextStep });
+    const own = withoutPinned(nextDrafts, pinned);
+    if (draftKey !== undefined) questionDraftStore.set(draftKey, { drafts: own, step: nextStep });
+    else setLocal({ drafts: own, step: nextStep });
   };
   return { drafts, step, commit };
 }
@@ -276,6 +313,7 @@ function splitQuestionImageFiles(
 
 export function QuestionCard({
   item,
+  pinned = NO_PINNED,
   onAnswer,
   onCancel,
   onAttach,
@@ -292,7 +330,7 @@ export function QuestionCard({
         : item.questions.map(recommendedFirst),
     [approvalRequest, item.questions],
   );
-  const { drafts, step, commit } = useQuestionDrafts(item, questions, draftKey);
+  const { drafts, step, commit } = useQuestionDrafts(item, questions, draftKey, pinned);
   const submitting = useSyncExternalStore(
     questionDraftStore.subscribe,
     () => (draftKey === undefined ? false : questionSubmitStore.get(draftKey).submitting),
@@ -495,6 +533,7 @@ export function QuestionCard({
     const current = draftAttachmentsOf(currentDraft);
     const removed = current[index];
     const next = current.filter((_, idx) => idx !== index);
+    pinned.find((pin) => pin.token === removed)?.remove();
     if (removed !== undefined && !next.includes(removed)) {
       const url = blobUrlsRef.current.get(removed);
       if (url !== undefined) {

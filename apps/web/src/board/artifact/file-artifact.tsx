@@ -498,7 +498,6 @@ function FileView({
           </>
         }
         controls={controls}
-        comments={null}
         history={history}
         exportMenu={
           <IconTooltip

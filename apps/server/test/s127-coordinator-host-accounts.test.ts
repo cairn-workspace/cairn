@@ -256,6 +256,7 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
       const presenceEv = await sse.next(
         (ev) => ev.type === 'machine_presence' && ev.machineId === 'server',
       );
+      await sse.next((ev) => ev.type === 'chief.updated');
       expect(presenceEv).toMatchObject({
         type: 'machine_presence',
         machineId: 'server',

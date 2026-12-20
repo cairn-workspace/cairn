@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, chiefThread, todo, tokenUsage } from '../../db/schema.js';
+import { chiefThread, todo, tokenUsage } from '../../db/schema.js';
 import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
@@ -16,6 +16,7 @@ import {
 } from '../providers/model-catalog.js';
 import { costFromRates, ratesForModel } from '../providers/token-usage-cost.js';
 import { activeThreadScope, activeTodoScope } from '../tasks/active-records.js';
+import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 
 interface UsageSum {
   buildId: string;
@@ -78,13 +79,7 @@ function recentConversations(db: Db, teamId: string): Conversation[] {
       and(
         eq(todo.teamId, teamId),
         activeTodoScope(db),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(build)
-            .innerJoin(tokenUsage, eq(tokenUsage.buildId, build.id))
-            .where(eq(build.todoId, todo.id)),
-        ),
+        sql`EXISTS (SELECT 1 FROM ${TASK_USAGE_OWNERS} o JOIN token_usage tu ON tu.buildId = o.ownerId WHERE o.todoId = ${todo.id})`,
       ),
     )
     .orderBy(desc(sql`coalesce(${todo.lastRunAt}, ${todo.phaseAt})`))
@@ -142,12 +137,13 @@ export function conversationUsage(db: Db, teamId: string): ConversationUsage {
   const taskIds = conversations.filter((c) => c.kind === 'task').map((c) => c.id);
   const buildsOf = new Map<string, string[]>();
   if (taskIds.length > 0) {
-    for (const row of db
-      .select({ id: build.id, todoId: build.todoId })
-      .from(build)
-      .where(inArray(build.todoId, taskIds))
-      .all()) {
-      buildsOf.set(row.todoId, [...(buildsOf.get(row.todoId) ?? []), row.id]);
+    for (const row of db.all<{ ownerId: string; todoId: string }>(
+      sql`SELECT ownerId, todoId FROM ${TASK_USAGE_OWNERS} WHERE todoId IN (${sql.join(
+        taskIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    )) {
+      buildsOf.set(row.todoId, [...(buildsOf.get(row.todoId) ?? []), row.ownerId]);
     }
   }
   const sourceIds = (c: Conversation) => (c.kind === 'task' ? (buildsOf.get(c.id) ?? []) : [c.id]);

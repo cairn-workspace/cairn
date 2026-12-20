@@ -10,8 +10,9 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
-import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
+import { HttpError, notFound } from '../../lib/errors.js';
 import { requireWritableThread } from '../coordinator/helpers.js';
+import { installMissingCoordinatorRuntime } from '../coordinator/host-runtime-block.js';
 import type { ChiefDeps } from '../coordinator/service.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
@@ -152,6 +153,7 @@ export function setThreadModel(
   const before = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
   saveThreadModel(deps.db, threadId, model);
   const after = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
+  installMissingCoordinatorRuntime(deps, teamId, after?.provider);
   const idle = thread.activeRun === null;
   if (idle && before?.provider !== after?.provider) {
     deps.db.update(chiefThread).set({ sessionId: '' }).where(eq(chiefThread.id, threadId)).run();

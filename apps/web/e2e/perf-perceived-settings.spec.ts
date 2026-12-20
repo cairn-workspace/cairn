@@ -1207,19 +1207,32 @@ test.describe('Tier 2: Settings boundary and corner cases', () => {
     }
     await expect(settingsBtn).toBeVisible({ timeout: 5000 });
     expect(elapsedFakeMs).toBeLessThan(650);
+    await expect(async () => {
+      await page.clock.runFor(20);
+      elapsedFakeMs += 20;
+      expect(mock.counts.get('/api/teams/t1/model-sources') ?? 0).toBeGreaterThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+    expect(elapsedFakeMs).toBeLessThan(1000);
+    const beforeHover = new Map(mock.counts);
+    const fetchedOnHover = (path: string) =>
+      (mock.counts.get(path) ?? 0) - (beforeHover.get(path) ?? 0);
 
     await settingsBtn.hover();
     await page.clock.runFor(250);
     await delayMs(200);
 
     expect(mock.counts.get('/api/server/version') ?? 0).toBeGreaterThanOrEqual(1);
-    expect(mock.counts.get('/api/teams/t1/routing-settings') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/teams/t1/model-sources') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/teams/t1/mcp-servers') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/skills') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/teams/t1/secrets') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/remote/routes') ?? 0).toBe(0);
-    expect(mock.counts.get('/api/teams/t1/im/connections') ?? 0).toBe(0);
+    for (const section of [
+      '/api/teams/t1/routing-settings',
+      '/api/teams/t1/model-sources',
+      '/api/teams/t1/mcp-servers',
+      '/api/skills',
+      '/api/teams/t1/secrets',
+      '/api/remote/routes',
+      '/api/teams/t1/im/connections',
+    ]) {
+      expect(fetchedOnHover(section), section).toBe(0);
+    }
 
     await page.clock.resume();
     await settingsBtn.click();

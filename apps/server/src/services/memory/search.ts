@@ -15,19 +15,12 @@ import {
 import { and, asc, desc, eq, inArray, isNull, not, notLike, or, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
-import {
-  build,
-  chiefMessage,
-  chiefThread,
-  project,
-  todo,
-  tokenUsage,
-  user,
-} from '../../db/schema.js';
+import { build, chiefMessage, chiefThread, project, todo, user } from '../../db/schema.js';
 import { foldSearchText, snippetAround } from '../coordinator/coordinator-history.js';
 import { listedProjects } from '../projects/project-scope.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
 import { HAS_PENDING_QUESTION } from '../system/owner-state.js';
+import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 
 const SEARCH_THREAD_SCAN_CAP = 2000;
 const SEARCH_TOTAL_SCAN_CAP = 10_000;
@@ -119,34 +112,20 @@ function resolveFilter(
     case 'after':
       return { parsed, condition: sql`${todo.phaseAt} >= ${cond.sinceMs}`, reason: undefined };
     case 'cost': {
-      const totals = deps.db
-        .select({
-          todoId: build.todoId,
-          total: sql<number>`sum(${tokenUsage.costTotal})`.as('total'),
-          unpriced:
-            sql<number>`max(case when ${tokenUsage.buildId} IS NOT NULL AND ${tokenUsage.costTotal} IS NULL then 1 else 0 end)`.as(
-              'unpriced',
-            ),
-        })
-        .from(build)
-        .leftJoin(tokenUsage, eq(build.id, tokenUsage.buildId))
-        .groupBy(build.todoId)
-        .as('thread_costs');
-      const total = sql`COALESCE(${totals.total}, 0)`;
-      const matches = deps.db
-        .select({ id: todo.id })
-        .from(todo)
-        .leftJoin(totals, eq(todo.id, totals.todoId))
-        .where(
-          and(
-            eq(todo.teamId, teamId),
-            sql`COALESCE(${totals.unpriced}, 0) = 0`,
-            cond.op === '>' ? sql`${total} > ${cond.dollars}` : sql`${total} < ${cond.dollars}`,
-          ),
-        );
+      const matches = sql`SELECT t.id FROM todo t
+        LEFT JOIN (
+          SELECT o.todoId AS todoId, sum(tu.costTotal) AS total,
+            max(case when tu.buildId IS NOT NULL AND tu.costTotal IS NULL then 1 else 0 end) AS unpriced
+          FROM ${TASK_USAGE_OWNERS} o
+          LEFT JOIN token_usage tu ON tu.buildId = o.ownerId
+          GROUP BY o.todoId
+        ) totals ON totals.todoId = t.id
+        WHERE t.teamId = ${teamId}
+          AND COALESCE(totals.unpriced, 0) = 0
+          AND COALESCE(totals.total, 0) ${sql.raw(cond.op)} ${cond.dollars}`;
       return {
         parsed,
-        condition: inArray(todo.id, matches),
+        condition: sql`${todo.id} IN (${matches})`,
         reason: undefined,
       };
     }
