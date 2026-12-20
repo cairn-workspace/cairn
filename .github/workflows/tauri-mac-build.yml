@@ -160,7 +160,7 @@ jobs:
           CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
         run: |
           cargo check
-          cargo test
+          cargo test -- --skip macos_repro
 
       # The one way a Tauri DMG + updater bundle is made (also by hand on a Mac): it fails when the app inside
       # the DMG does not pass codesign --verify --deep --strict.

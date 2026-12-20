@@ -1126,7 +1126,7 @@ mod tests {
         where
             F: Fn(u8, u8, u8) -> bool,
         {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             loop {
                 let rgba = sample_bundle_id_icon_rgba(bundle_id, size, scale, appearance, false);
                 if rgba.3 > 200 && predicate(rgba.0, rgba.1, rgba.2) {
@@ -1204,13 +1204,7 @@ mod tests {
                 "expected stale opaque white icon before sync, got ({r_before},{g_before},{b_before},{a_before})"
             );
 
-            let mut report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
-            for _ in 0..2 {
-                if report.succeeded() {
-                    break;
-                }
-                report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
-            }
+            let report = crate::icon_cache::macos::sync_bundle_icon_cache(&app_path, &bundle_id);
             assert!(report.succeeded(), "sync report failed: {report:?}");
 
             for &(sz, sc, ap) in &buckets {
