@@ -31,7 +31,11 @@ import {
   computer,
   computerCall,
   machine,
+  mcpConnector,
+  oarSessionFollowup,
   routingRule,
+  session,
+  skillState,
   team,
   todo,
 } from '../../db/schema.js';
@@ -979,6 +983,40 @@ function reassignMachineReferencesInTx(
     .set({ machineId: target.id })
     .where(eq(computerCall.machineId, dup.id))
     .run();
+  db.update(session).set({ machineId: target.id }).where(eq(session.machineId, dup.id)).run();
+  db.update(oarSessionFollowup)
+    .set({ machineId: target.id })
+    .where(eq(oarSessionFollowup.machineId, dup.id))
+    .run();
+  const updatedAt = nowMs();
+  for (const connector of db
+    .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
+    .from(mcpConnector)
+    .where(and(eq(mcpConnector.teamId, dup.teamId), isNotNull(mcpConnector.machineIds)))
+    .all()) {
+    if (!connector.machineIds?.includes(dup.id)) continue;
+    const nextIds = Array.from(
+      new Set(connector.machineIds.map((id) => (id === dup.id ? target.id : id))),
+    );
+    db.update(mcpConnector)
+      .set({ machineIds: nextIds, updatedAt })
+      .where(eq(mcpConnector.id, connector.id))
+      .run();
+  }
+  for (const state of db
+    .select({ skillId: skillState.skillId, machineIds: skillState.machineIds })
+    .from(skillState)
+    .where(isNotNull(skillState.machineIds))
+    .all()) {
+    if (!state.machineIds?.includes(dup.id)) continue;
+    const nextIds = Array.from(
+      new Set(state.machineIds.map((id) => (id === dup.id ? target.id : id))),
+    );
+    db.update(skillState)
+      .set({ machineIds: nextIds })
+      .where(eq(skillState.skillId, state.skillId))
+      .run();
+  }
 }
 
 function mergeMachineRowInTx(

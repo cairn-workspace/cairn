@@ -1,9 +1,8 @@
 import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { useNewGroupDialog } from '../src/board/sidebar-project-menu.js';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,7 +16,7 @@ it('a 新建分组 dialog left open in one conversation does not reopen in the n
     setOpen = set;
     return null;
   }
-  const root = createRoot(host as unknown as HTMLElement);
+  const root = createHostRoot(host);
   flushSync(() => root.render(h(Probe, { conversationKey: 'demo-web-app' })));
   flushSync(() => setOpen(true));
   expect(open).toBe(true);

@@ -163,8 +163,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/projects/{id}/preview-token'],
       ['GET', '/api/todos'],
       ['GET', '/api/todos/{id}'],
-      ['GET', '/api/builds/{id}'],
-      ['GET', '/api/builds/{id}/steps'],
       ['GET', '/api/conversations/{id}/messages'],
       ['GET', '/api/conversations/{id}/stream'],
       ['PUT', '/api/streams/{connectionId}/conversations'],
@@ -196,9 +194,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
   it('covers the observed POST/PATCH list', () => {
     for (const [method, path] of [
       ['POST', '/api/projects/{id}/todos'],
-      ['POST', '/api/projects/{id}/builds'],
-      ['POST', '/api/builds/{id}/merge'],
-      ['POST', '/api/builds/{id}/steps'],
       ['POST', '/api/teams/{id}/providers'],
       ['POST', '/api/schedules'],
       ['PATCH', '/api/teams/{id}/providers/{pid}'],

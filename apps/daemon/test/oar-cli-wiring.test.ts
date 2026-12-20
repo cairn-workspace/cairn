@@ -1774,7 +1774,7 @@ setInterval(() => {
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
-        freeDiskMb: () => freeMb,
+        measureDisk: () => ({ freeMb }),
         diskFloorMb: 10,
         worker: {
           ...options.worker,

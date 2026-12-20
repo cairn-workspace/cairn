@@ -16,18 +16,28 @@ import {
   MIN_SUPPORTED_BRIDGE_VERSION,
   type NativeTrayMenu,
   type RemoteVersionState,
+  WINDOWS_DESKTOP_SHELL_USER_AGENT,
 } from '@cairn/shared';
 import { useEffect } from 'react';
+import { desktopWindowFrame } from './desktop-env.js';
 import { currentEnDict } from './i18n/dict.js';
 import { readStoredLocale } from './i18n/locale.js';
 import { type TVars, translate } from './i18n/translate.js';
 import { safeLocalStorage } from './safe-storage.js';
 
 export const MAC_DESKTOP_SHELL = 'mac-desktop';
+export const WINDOWS_DESKTOP_SHELL = 'windows-desktop';
+
+function desktopShellOf(userAgent: string): string | null {
+  if (userAgent.includes(WINDOWS_DESKTOP_SHELL_USER_AGENT)) return WINDOWS_DESKTOP_SHELL;
+  if (userAgent.includes(DESKTOP_SHELL_USER_AGENT)) return MAC_DESKTOP_SHELL;
+  return null;
+}
 
 export function markDesktopShell(root: HTMLElement, userAgent: string): boolean {
-  if (!userAgent.includes(DESKTOP_SHELL_USER_AGENT)) return false;
-  root.dataset.shell = MAC_DESKTOP_SHELL;
+  const shell = desktopShellOf(userAgent);
+  if (shell === null) return false;
+  root.dataset.shell = shell;
   const strip = root.ownerDocument.createElement('div');
   strip.className = 'desktop-drag-strip';
   strip.setAttribute('aria-hidden', 'true');
@@ -37,6 +47,7 @@ export function markDesktopShell(root: HTMLElement, userAgent: string): boolean 
 }
 
 const DESKTOP_DRAG_STRIP_HEIGHT = 8;
+const DESKTOP_OVERLAY_DRAG_HEIGHT = 44;
 
 const DRAG_INTERACTIVE_TAGS = new Set([
   'A',
@@ -126,6 +137,16 @@ export function isWindowDragPoint(
     }
     if (own === 'drag') return true;
   }
+  if (
+    topStripHeight > 0 &&
+    clientY >= 0 &&
+    clientY < DESKTOP_OVERLAY_DRAG_HEIGHT &&
+    target !== null &&
+    typeof target.getAttribute === 'function' &&
+    target.getAttribute('data-slot') === 'dialog-overlay'
+  ) {
+    return true;
+  }
   return topStripHeight > 0 && clientY >= 0 && clientY < topStripHeight;
 }
 
@@ -145,7 +166,9 @@ export function installWindowDrag(doc: Document): void {
   doc.addEventListener(
     'mousedown',
     (event) => {
-      if (event.button !== 0 || event.defaultPrevented || event.detail > 1) return;
+      const windows = doc.documentElement?.dataset?.shell === WINDOWS_DESKTOP_SHELL;
+      if (event.button !== 0 || event.defaultPrevented) return;
+      if (event.detail > (windows ? 2 : 1)) return;
       if (doc.documentElement?.hasAttribute('data-fullscreen')) return;
       const target =
         event.target instanceof Element
@@ -154,11 +177,15 @@ export function installWindowDrag(doc: Document): void {
             ? event.target.parentElement
             : null;
       const stripHeight =
-        doc.documentElement?.dataset?.shell === MAC_DESKTOP_SHELL ? DESKTOP_DRAG_STRIP_HEIGHT : 0;
+        doc.documentElement?.dataset?.shell !== undefined ? DESKTOP_DRAG_STRIP_HEIGHT : 0;
       if (!isWindowDragPoint(target, event.clientY, readStyle, stripHeight)) return;
       event.preventDefault?.();
       event.stopImmediatePropagation?.();
       const win = doc.defaultView ?? window;
+      if (event.detail === 2) {
+        void desktopWindowFrame(win)?.control('toggle-maximize');
+        return;
+      }
       const windowDrag = (win as Window & { cairnDesktop?: { windowDrag?: () => unknown } })
         .cairnDesktop?.windowDrag;
       if (typeof windowDrag === 'function') {
@@ -272,7 +299,12 @@ interface DesktopNavigateBridge {
 export function followDesktopNavigation(navigate: (path: string) => void): void {
   (
     window as Window & { cairnDesktop?: { navigate?: DesktopNavigateBridge } }
-  ).cairnDesktop?.navigate?.subscribe(navigate);
+  ).cairnDesktop?.navigate?.subscribe((path) => {
+    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+      window.dispatchEvent(new Event('cairn:user-activity'));
+    }
+    navigate(path);
+  });
 }
 
 export interface DesktopTrayBridge {

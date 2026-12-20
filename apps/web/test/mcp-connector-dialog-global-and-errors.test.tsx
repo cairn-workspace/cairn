@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ComponentProps, createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/client.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { errorWasSurfaced } from '../src/lib/mutation-error-report.js';
-import { descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
+import { createHostRoot, descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
 
 const mockCreateMutate = vi.fn();
 
@@ -82,7 +82,7 @@ afterEach(() => {
 function mountCustomDialog(): ElementNode {
   const { host } = installDom();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  root = createRoot(host as unknown as Element);
+  root = createHostRoot(host);
   flushSync(() => {
     root?.render(
       h(

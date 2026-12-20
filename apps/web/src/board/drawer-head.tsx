@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
+import { WindowControlsReserve } from '../components/window-controls.js';
 import { useI18n } from '../i18n/provider.js';
 
 /**
@@ -51,6 +52,7 @@ export function DrawerHead({
       >
         <X aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
       </IconTooltip>
+      <WindowControlsReserve />
     </div>
   );
 }

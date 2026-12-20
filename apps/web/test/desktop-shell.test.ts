@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DESKTOP_SHELL_USER_AGENT } from '@cairn/shared';
+import { DESKTOP_SHELL_USER_AGENT, WINDOWS_DESKTOP_SHELL_USER_AGENT } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   installWindowDrag,
@@ -7,6 +7,7 @@ import {
   MAC_DESKTOP_SHELL,
   markDesktopShell,
   syncDesktopFullScreen,
+  WINDOWS_DESKTOP_SHELL,
 } from '../src/desktop-shell.js';
 
 interface FakeElement {
@@ -48,6 +49,14 @@ describe('markDesktopShell', () => {
     expect(appended).toHaveLength(1);
     expect(appended[0]?.className).toBe('desktop-drag-strip');
     expect(appended[0]?.attributes['aria-hidden']).toBe('true');
+  });
+
+  test('the Windows app user agent marks the root as the Windows shell, which draws its own window controls', () => {
+    const { root, appended, element } = fakeRoot();
+    const windowsUa = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ${WINDOWS_DESKTOP_SHELL_USER_AGENT}`;
+    expect(markDesktopShell(element, windowsUa)).toBe(true);
+    expect(root.dataset.shell).toBe(WINDOWS_DESKTOP_SHELL);
+    expect(appended).toHaveLength(1);
   });
 
   test('a browser user agent leaves the page untouched', () => {
@@ -173,6 +182,26 @@ describe('isWindowDragPoint', () => {
     expect(isWindowDragPoint(root, 12, read, 8)).toBe(false);
     expect(isWindowDragPoint(button, 4, read, 8)).toBe(false);
   });
+
+  test('a dialog overlay drags inside the desktop titlebar band without blocking lower dismiss clicks or dialog controls', () => {
+    const overlay = node(null, '', '', {
+      tagName: 'DIV',
+      attrs: { 'data-slot': 'dialog-overlay' },
+    });
+    const dialog = node(overlay, '', '', {
+      tagName: 'DIV',
+      attrs: { 'data-slot': 'dialog-content' },
+    });
+    const button = node(dialog, '', '', { tagName: 'BUTTON' });
+
+    expect(isWindowDragPoint(overlay, 24, read, 8)).toBe(true);
+    expect(isWindowDragPoint(overlay, 43, read, 8)).toBe(true);
+    expect(isWindowDragPoint(overlay, 44, read, 8)).toBe(false);
+    expect(isWindowDragPoint(overlay, 120, read, 8)).toBe(false);
+    expect(isWindowDragPoint(dialog, 24, read, 8)).toBe(false);
+    expect(isWindowDragPoint(button, 24, read, 8)).toBe(false);
+    expect(isWindowDragPoint(overlay, 24, read, 0)).toBe(false);
+  });
 });
 
 describe('installWindowDrag', () => {
@@ -180,7 +209,11 @@ describe('installWindowDrag', () => {
     vi.unstubAllGlobals();
   });
 
-  function setupWindowDragHarness(windowDrag?: () => unknown) {
+  function setupWindowDragHarness(
+    windowDrag?: () => unknown,
+    shell: string = MAC_DESKTOP_SHELL,
+    windowFrame?: { control: (action: string) => unknown },
+  ) {
     class MockNode {
       parentElement: MockElement | null = null;
     }
@@ -207,9 +240,9 @@ describe('installWindowDrag', () => {
     let onMouseDown: ((event: Record<string, unknown>) => void) | undefined;
     let mouseDownCapture = false;
     const html = new MockElement('HTML');
-    const htmlWithDataset = Object.assign(html, { dataset: { shell: MAC_DESKTOP_SHELL } });
+    const htmlWithDataset = Object.assign(html, { dataset: { shell } });
     const mockWindow = {
-      ...(windowDrag ? { cairnDesktop: { windowDrag } } : {}),
+      ...(windowDrag || windowFrame ? { cairnDesktop: { windowDrag, windowFrame } } : {}),
       __TAURI__: { window: { getCurrentWindow: () => ({ startDragging }) } },
       getComputedStyle: (el: MockElement, pseudo?: string) => ({
         getPropertyValue: (prop: string) =>
@@ -327,6 +360,38 @@ describe('installWindowDrag', () => {
     expect(dragEvent.stopImmediatePropagation).toHaveBeenCalledTimes(1);
     expect(windowDrag).toHaveBeenCalledTimes(1);
     expect(startDragging).not.toHaveBeenCalled();
+  });
+
+  test('on Windows a double-click on blank top bar space maximizes or restores the window, as a title bar does', () => {
+    const windowDrag = vi.fn();
+    const control = vi.fn();
+    const { MockElement, onMouseDown } = setupWindowDragHarness(windowDrag, WINDOWS_DESKTOP_SHELL, {
+      control,
+    });
+    const header = new MockElement('HEADER');
+    header.attrs.set('data-tauri-drag-region', 'deep');
+    header.region = 'drag';
+    const button = new MockElement('BUTTON');
+    button.parentElement = header;
+    const event = (target: unknown, detail: number) => ({
+      button: 0,
+      detail,
+      defaultPrevented: false,
+      clientY: 20,
+      target,
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    });
+
+    onMouseDown?.(event(header, 1));
+    expect(windowDrag).toHaveBeenCalledTimes(1);
+    onMouseDown?.(event(header, 2));
+    expect(control).toHaveBeenCalledWith('toggle-maximize');
+    expect(windowDrag).toHaveBeenCalledTimes(1);
+
+    onMouseDown?.(event(button, 2));
+    onMouseDown?.(event(header, 3));
+    expect(control).toHaveBeenCalledTimes(1);
   });
 
   test('app.css uses --app-region for all shared desktop topbars with zero dead -webkit-app-region rules', () => {

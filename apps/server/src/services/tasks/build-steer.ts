@@ -1,4 +1,5 @@
 import {
+  AGENT_TURN_END_REASON,
   ANSWERS_CONTINUE_PROMPT,
   buildFailureRowContent,
   buildReworkNewBranchNote,
@@ -183,11 +184,17 @@ async function relayLiveOarSteer(
       if (fencedDeps.oarWorkers?.() === undefined) {
         throw new HttpError(503, 'OAR worker dispatch is unavailable.');
       }
-      closeTaskCardsForSession(fencedDeps, sessionRow.id, ASK_CLOSED_BY_MESSAGE_REASON, {
-        includeParked: true,
-        parkedOnly: true,
-        cancelKind: 'superseded_by_message',
-      });
+      const humanOrigin = messageRow.origin === 'user';
+      closeTaskCardsForSession(
+        fencedDeps,
+        sessionRow.id,
+        humanOrigin ? ASK_CLOSED_BY_MESSAGE_REASON : AGENT_TURN_END_REASON,
+        {
+          includeParked: true,
+          parkedOnly: true,
+          cancelKind: humanOrigin ? 'superseded_by_message' : 'turn_ended',
+        },
+      );
       if (deliverySessionRow.machineId === null) {
         if (deliverySessionRow.status !== 'parked_offline') {
           throw new HttpError(409, 'OAR session has no runner.');

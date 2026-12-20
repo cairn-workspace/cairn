@@ -2,7 +2,7 @@ import type { TeamGlobalInstructionsRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
@@ -12,7 +12,7 @@ import { I18nProvider } from '../src/i18n/provider.js';
 import { GlobalInstructionsCard } from '../src/resources/global-instructions-card.js';
 import { MachineDetailView } from '../src/resources/machine-detail-view.js';
 import { MachineRowView } from '../src/resources/machine-row.js';
-import { descendants, ElementNode, installDom, TestEvent } from './mini-dom.js';
+import { descendants, ElementNode, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 const mockUpdateGiMutate = vi.fn();
 const mockResolveGiMutate = vi.fn();
@@ -53,7 +53,7 @@ let activeRoot: Root | null = null;
 function mount(node: ReactNode): ElementNode {
   const { host } = installDom();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const root = createRoot(host as unknown as Element);
+  const root = createHostRoot(host);
   activeRoot = root;
   flushSync(() => {
     root.render(

@@ -1,14 +1,14 @@
 import type { StreamRecord } from '@cairn/shared';
 import { act, createElement } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { displayItemOfStreamRecord } from '../src/oar/stream-model.js';
 import { OarStreamView } from '../src/oar/stream-view.js';
-import { descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
+import { descendants, type ElementNode, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 function step(kind: StreamRecord['kind'], payload: unknown, globalSeq: number) {
   return displayItemOfStreamRecord({
@@ -36,7 +36,7 @@ describe('a task step trace', () => {
   test('starts collapsed, opening it shows each step still collapsed, and a step opens to its input and output', async () => {
     const { host } = installDom();
     vi.stubGlobal('getComputedStyle', () => ({ overflowY: 'visible' }));
-    root = createRoot(host as unknown as HTMLElement);
+    root = createHostRoot(host);
     await act(async () => {
       root?.render(
         createElement(MemoryRouter, {

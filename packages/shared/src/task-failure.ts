@@ -1065,6 +1065,14 @@ function rateLimitTiming(
   return { retryAfterMs, resetAt };
 }
 
+const ACP_HISTORY_ONLY_SESSION_RE =
+  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped/i;
+
+export function isAcpHistoryOnlySessionError(message: string | undefined | null): boolean {
+  if (typeof message !== 'string' || message.trim() === '') return false;
+  return ACP_HISTORY_ONLY_SESSION_RE.test(message);
+}
+
 export function classifyRetryFailureWithCode(
   rawError: string,
   code: StepFailureCode | null | undefined,
@@ -1072,6 +1080,14 @@ export function classifyRetryFailureWithCode(
 ): RetryFailureClassification {
   if (isDiskFullFailure(rawError)) {
     return { failureClass: 'permanent', reasonCode: 'disk', retryAfterMs: null, resetAt: null };
+  }
+  if (isAcpHistoryOnlySessionError(rawError)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'runner_disconnect',
+      retryAfterMs: null,
+      resetAt: null,
+    };
   }
   if (code == null) return classifyRetryFailure(rawError, now);
   const failureClass = failureClassForCode(code);

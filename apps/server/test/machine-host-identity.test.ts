@@ -5,7 +5,13 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { machine as machineTable } from '../src/db/schema.js';
+import {
+  machine as machineTable,
+  mcpConnector,
+  oarSessionFollowup,
+  session,
+  skillState,
+} from '../src/db/schema.js';
 import { seedLocalMachine } from '../src/services/machines/machines.js';
 import {
   bootServer,
@@ -453,6 +459,91 @@ describe('one computer keeps one identity across runner homes and X.local / X na
       }
 
       expect(machineRow(s, remote.machineId)?.kind).toBe('remote');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('merging a reinstalled machine via retireToken migrates historical session, followup, and machineIds references', async () => {
+    const s = bootServer({ claimHoldMs: 200 });
+    try {
+      const m1 = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_A);
+      const now = Date.now();
+      s.db
+        .insert(session)
+        .values({
+          id: 'sess-on-m1',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          machineId: m1.machineId,
+          status: 'completed',
+          epochCursors: {},
+          createdAt: now - 10_000,
+          updatedAt: now - 5_000,
+        })
+        .run();
+      s.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: 'fu-on-m1',
+          sessionId: 'sess-on-m1',
+          teamId: s.team.id,
+          machineId: m1.machineId,
+          clientMessageId: 'cm-merge-1',
+          text: 'queued followup',
+          state: 'queued_offline',
+          createdAt: now - 2_000,
+          updatedAt: now - 2_000,
+        })
+        .run();
+      s.db
+        .insert(mcpConnector)
+        .values({
+          id: 'mcp-on-m1',
+          teamId: s.team.id,
+          slug: 'on-m1',
+          label: 'On M1',
+          transport: 'http',
+          authKind: 'none',
+          enabled: true,
+          scope: 'global',
+          headerNames: [],
+          status: 'unchecked',
+          machineIds: [m1.machineId],
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      s.db
+        .insert(skillState)
+        .values({
+          skillId: 'skill-on-m1',
+          enabled: true,
+          machineIds: [m1.machineId],
+          trackedSince: now,
+        })
+        .run();
+
+      const m2 = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_B, {
+        retireToken: m1.token,
+      });
+
+      expect(machineRow(s, m1.machineId)).toBeUndefined();
+      expect(s.db.select().from(session).where(eq(session.id, 'sess-on-m1')).get()?.machineId).toBe(
+        m2.machineId,
+      );
+      expect(
+        s.db.select().from(oarSessionFollowup).where(eq(oarSessionFollowup.id, 'fu-on-m1')).get()
+          ?.machineId,
+      ).toBe(m2.machineId);
+      expect(
+        s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-on-m1')).get()?.machineIds,
+      ).toEqual([m2.machineId]);
+      expect(
+        s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-on-m1')).get()
+          ?.machineIds,
+      ).toEqual([m2.machineId]);
     } finally {
       s.dispose();
     }
