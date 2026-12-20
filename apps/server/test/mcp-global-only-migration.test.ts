@@ -19,7 +19,7 @@ describe('MCP servers saved before every MCP became global', () => {
     migrateDatabase(
       drizzle(source, { schema }),
       source,
-      migrationsBefore(dir, '0354_mcp_global_only'),
+      migrationsBefore(dir, '0355_mcp_global_only'),
     );
     source.prepare("INSERT INTO team (id, name, createdAt) VALUES ('team-a', 'A', 1)").run();
     const insert = source.prepare(

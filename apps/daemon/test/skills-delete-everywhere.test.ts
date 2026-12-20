@@ -46,7 +46,6 @@ async function converge(homeDir: string, skills: (typeof skill)[]) {
     machineId: 'machine-1',
     harnesses: [...HARNESSES],
     skills,
-    mcpServers: [],
   });
 }
 
