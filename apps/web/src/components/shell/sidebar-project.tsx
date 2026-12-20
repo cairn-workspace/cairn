@@ -167,15 +167,34 @@ export function ProjectIconSlot({
   );
 }
 
+function useRenameFocusReturn(renaming: boolean) {
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusReturn = useRef(false);
+  useEffect(() => {
+    if (!renaming && pendingFocusReturn.current) {
+      pendingFocusReturn.current = false;
+      rowRef.current?.focus();
+    }
+  }, [renaming]);
+  return {
+    rowRef,
+    markKeyboardDismiss: () => {
+      pendingFocusReturn.current = true;
+    },
+  };
+}
+
 function SidebarNameField({
   name,
   rename,
+  onKeyboardDismiss,
   className,
   textClassName = 'text-ui md:text-ui',
   children,
 }: {
   name: string;
   rename: SidebarRename;
+  onKeyboardDismiss?: () => void;
   className?: string;
   textClassName?: string;
   children?: ReactNode;
@@ -212,11 +231,13 @@ function SidebarNameField({
           if (isImeComposing(event)) return;
           if (event.key === 'Enter') {
             event.preventDefault();
+            onKeyboardDismiss?.();
             finish(event.currentTarget.value);
           } else if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
             settled.current = true;
+            onKeyboardDismiss?.();
             rename.onCancel();
           }
         }}
@@ -259,10 +280,12 @@ export function SidebarProjectRow({
   rename = null,
   grow = false,
 }: SidebarProjectRowProps) {
-  if (rename !== null && !rail) {
+  const renaming = rename !== null && !rail;
+  const { rowRef, markKeyboardDismiss } = useRenameFocusReturn(renaming);
+  if (renaming) {
     return (
       <div className="group/row relative flex flex-none">
-        <SidebarNameField name={name} rename={rename}>
+        <SidebarNameField name={name} rename={rename} onKeyboardDismiss={markKeyboardDismiss}>
           <ProjectIconSlot icon={icon} name={name} />
         </SidebarNameField>
       </div>
@@ -272,6 +295,7 @@ export function SidebarProjectRow({
   const description = status ?? archived;
   const button = (
     <Button
+      ref={rowRef}
       variant="ghost"
       onClick={onClick}
       onPointerDown={onRowPointerDown}
@@ -404,12 +428,15 @@ export function SidebarProjectGroupHeader({
   menu?: ReactNode;
   rename?: SidebarRename | null;
 }) {
-  if (rename !== null && !rail) {
+  const renaming = rename !== null && !rail;
+  const { rowRef, markKeyboardDismiss } = useRenameFocusReturn(renaming);
+  if (renaming) {
     return (
       <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
         <SidebarNameField
           name={name}
           rename={rename}
+          onKeyboardDismiss={markKeyboardDismiss}
           className="h-7"
           textClassName="text-caption md:text-caption"
         />
@@ -437,6 +464,7 @@ export function SidebarProjectGroupHeader({
         content={railFolder ? [name, String(count), waiting].filter(Boolean).join(' · ') : null}
       >
         <Button
+          ref={rowRef}
           variant="ghost"
           data-slot="sidebar-group-row"
           data-testid="project-group-header"
