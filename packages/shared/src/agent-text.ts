@@ -16,7 +16,7 @@ export const OAR_WORKER_ASK_PARKED_REASON =
   'No answer yet. The question card remains open for the owner; when they answer, this same session resumes with their answer. End this turn quietly now without repeating the question, options, or attachments; do not keep waiting.';
 
 export const AGENT_ASK_PARKED_REASON =
-  '用户还没有回答。问题已留在用户的待办和对话里，用户回答后会开新一轮把问题和答复一起带给你。请现在简短说明在等用户回答，然后结束本轮，不要继续等待。';
+  '用户还没有回答。问题卡片已留在用户的待办和对话里，用户回答后会开新一轮把问题和答复一起带给你。请用一句陈述句简短说明正在等用户在上方卡片确认，然后直接结束本轮——严禁再次调用 ask_user，也不要用纯文字把问题或选项再问一遍。';
 
 export const AGENT_ASK_CLOSED_BY_MESSAGE_REASON =
   '用户没有在卡片上回答，而是直接发了一条新消息，这张问题卡已关闭。按那条消息做；那条消息若不在你这一轮的输入里，就简短收尾结束本轮，它会作为下一轮开始。只有仍然需要这个答案时才再问一次。';

@@ -231,5 +231,15 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
       const text = settleText({ hasChanges: false, ship: null });
       expect(text).toContain('无代码分支改动，未生成提交或 PR');
     });
+
+    test('failed wake facts forbid appending trailing offer questions when reporting root cause', () => {
+      const text = wakeFacts(
+        'failed',
+        todo({ title: 'Migrate orders index', phase: 'failed' }),
+        'duplicate key idx_orders_uid',
+      );
+      expect(text).toContain('陈述句');
+      expect(text).toContain('不要在结尾追问');
+    });
   });
 });

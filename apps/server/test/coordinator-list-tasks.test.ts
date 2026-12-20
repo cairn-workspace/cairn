@@ -485,6 +485,31 @@ describe('coordinator list_tasks', () => {
     const inspected = (await h.invoke('inspect_task', { todoId: 't-gh' })) as { link?: string };
     expect(inspected.link).toBe('[#42](todo:t-gh)');
   });
+
+  test('list_tasks falls back to majority-token match when bilingual mixed query has zero exact-all hits', async () => {
+    const h = await harness();
+    await h.addTask({
+      id: 't-login-500',
+      title: '修复登录 500 报错',
+      phase: 'building',
+      machineId: h.laptop,
+    });
+    await h.addTask({
+      id: 't-unrelated-pay',
+      title: '优化支付回调超时重试',
+      phase: 'building',
+      machineId: h.laptop,
+    });
+
+    const bilingual = (await h.invoke('list_tasks', { query: '登录 500 login' })) as Listed;
+    expect(bilingual.tasks.map((t) => t.todoId)).toEqual(['t-login-500']);
+
+    const unrelated = (await h.invoke('list_tasks', { query: '账单 退款 invoice' })) as Listed;
+    expect(unrelated.tasks).toEqual([]);
+
+    const exact = (await h.invoke('list_tasks', { query: '修复登录 500' })) as Listed;
+    expect(exact.tasks.map((t) => t.todoId)).toEqual(['t-login-500']);
+  });
 });
 
 describe('taskMatchesQuery', () => {
