@@ -408,7 +408,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
                         vendor: vendorName,
                       })
                     : t(
-                        '{host} 上还没有 {vendor} 登录。先在那台机器上登录 {vendor}，回到这里就能直接导入。',
+                        '{host} 上尚未登录 {vendor}。先在那台执行机上登录 {vendor}，回到这里就能直接导入。',
                         {
                           host: hostName,
                           vendor: vendorName,

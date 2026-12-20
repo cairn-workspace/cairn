@@ -578,7 +578,7 @@ export function CreateProviderDialog({
   const detectedBlock = offeredDetected.length > 0 && accounts?.detected !== undefined && (
     <fieldset data-testid="detected-subscriptions" className={PICKER_GROUP_CLS}>
       <legend className={PICKER_GROUP_HEAD_CLS}>{t('检测到的订阅')}</legend>
-      <div className="grid grid-cols-[auto_auto_max-content_minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-x-2.5">
+      <div className="grid grid-cols-[auto_auto_max-content_minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)] gap-x-3">
         {offeredDetected.map((row) => {
           const { name, Mark } = VENDOR_MARKS[row.vendor];
           const ticked = row.blocked === undefined && !untickedDetected.has(row.key);

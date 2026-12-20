@@ -1286,11 +1286,11 @@ export const EN: Record<string, string> = {
   '已在 {host} 上检测到 {name} 的登录，导入后直接可用。':
     '{name} is signed in on {host}; import it and it works right away.',
   已检测到: 'Found',
-  '{host} 上还没有 {vendor} 登录。先在那台机器上登录 {vendor}，回到这里就能直接导入。':
+  '{host} 上尚未登录 {vendor}。先在那台执行机上登录 {vendor}，回到这里就能直接导入。':
     'No {vendor} sign-in on {host} yet. Sign in to {vendor} on that machine, then come back here to import it.',
   '在 {host} 上重新登录 {vendor} 后，这个账号会自动恢复。':
     'Sign in to {vendor} again on {host} and this account comes back by itself.',
-  '在这台机器上重新登录 {vendor} 后自动恢复':
+  '在这台执行机上重新登录 {vendor} 后自动恢复':
     'comes back once {vendor} is signed in again on this machine',
   直接导入: 'Import',
   '替换账号？': 'Replace account?',

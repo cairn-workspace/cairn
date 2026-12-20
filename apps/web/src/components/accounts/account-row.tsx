@@ -277,7 +277,7 @@ export function AccountLine({
           host={place.host}
           hosts={where.hosts}
           needsYou
-          word={`${placeWord} · ${t('在这台机器上重新登录 {vendor} 后自动恢复', { vendor: VENDOR_MARKS[vendor].name })}`}
+          word={`${placeWord} · ${t('在这台执行机上重新登录 {vendor} 后自动恢复', { vendor: VENDOR_MARKS[vendor].name })}`}
         />,
       ];
     }
