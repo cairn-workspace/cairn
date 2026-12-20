@@ -5,8 +5,8 @@ on:
     # Preview channel builds at most every 6 hours from the newest green main commit,
     # and only when app bundle inputs changed since the last published windows-x86_64 SHA.
     - cron: '0 */6 * * *'
-    # Stable channel publishes daily from the newest green main commit. The resulting
-    # non-prerelease release becomes GitHub's "Latest" and feeds desktop-stable endpoints.
+    # Stable channel publishes daily from the newest green main commit to desktop-stable. Only the
+    # preview release is marked GitHub "Latest", so releases/latest always lands on the shipped app.
     - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
@@ -511,9 +511,9 @@ jobs:
           if [ "$updater_asset" != "$msi_name" ]; then
             upload_files+=("release-assets/${updater_asset}")
           fi
-          prerelease_flag=""
+          latest_flag="--latest=false"
           if [ "$CHANNEL" = "preview" ]; then
-            prerelease_flag="--prerelease"
+            latest_flag="--latest"
           fi
           verify_run_url="https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}"
           verify_note="Windows x64 MSI smoke verification (${BUILD_VERSION}, ${BUILD_SHA}): ${verify_run_url} (artifact: \`cairn-tauri-windows-verify-x64\`)"
@@ -532,10 +532,10 @@ jobs:
             ')"
             node scripts/ops/release/desktop-release-prune.mjs "$tag" windows-x86_64 "$BUILD_VERSION"
             gh release edit "$tag" --draft=true
-            gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "$updated_notes" --prerelease="$([ "$CHANNEL" = "preview" ] && echo true || echo false)" --draft=false
+            gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "$updated_notes" --prerelease=false "$latest_flag" --draft=false
           else
             gh release create "$tag" "${upload_files[@]}" \
               --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
               --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri Windows x64 MSI).\n\n${verify_note}" \
-              $prerelease_flag
+              "$latest_flag"
           fi
