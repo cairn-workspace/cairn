@@ -521,6 +521,7 @@ export const oarSessionStreamMetadataSchema = z.object({
   ownerInputs: z
     .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
     .optional(),
+  parkedFollowupIds: z.array(z.string()).optional(),
   pendingShip: oarWorkerShipSpecSchema
     .extend({
       startedAt: z.number().int().nonnegative(),

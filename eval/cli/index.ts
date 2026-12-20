@@ -13,6 +13,39 @@ export const DEFAULT_BASELINES_DIR =
 
 export type EvalVerdict = 'PASS' | 'FAIL' | 'INFRA_ERROR' | 'INCONCLUSIVE';
 
+export interface EvalObservedToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+  result?: string;
+  isError?: boolean;
+}
+
+export interface EvalCreatedTodoSummary {
+  id: string;
+  project: string;
+  title: string;
+  phase: string;
+}
+
+export interface EvalTrajectory {
+  toolCalls: EvalObservedToolCall[];
+  createdTodos: EvalCreatedTodoSummary[];
+  replyTexts: string[];
+  askQuestions: string[];
+  plainQuestions: string[];
+  ownerInterruptions: number;
+}
+
+export interface EvalTrialSummary {
+  repeatIndex: number;
+  passed: boolean;
+  incomplete?: boolean;
+  failures: string[];
+  ownerInterruptions: number;
+  toolCalls: EvalObservedToolCall[];
+  replyTexts: string[];
+}
+
 export interface EvalCaseOutcome {
   id: string;
   split?: string;
@@ -21,6 +54,15 @@ export interface EvalCaseOutcome {
   reasons: string[];
   tokens?: number;
   wallMs?: number;
+  repeats?: {
+    total: number;
+    passed: number;
+    failed: number;
+    infraError: number;
+    passRate: number;
+  };
+  trajectory?: EvalTrajectory;
+  trials?: EvalTrialSummary[];
 }
 
 export interface SplitSummary {
@@ -209,38 +251,178 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
   ];
 }
 
+interface RawBehaviorTrial {
+  caseId: string;
+  split?: string;
+  pillar?: string;
+  repeatIndex?: number;
+  passed: boolean;
+  incomplete?: boolean;
+  failures?: string[];
+  tokens?: number;
+  wallMs?: number;
+  ownerInterruptions?: number;
+  toolCalls?: Array<{
+    name: string;
+    arguments?: Record<string, unknown>;
+    result?: string;
+    isError?: boolean;
+  }>;
+  createdTodos?: Array<{ id: string; project: string; title: string; phase: string }>;
+  replyTexts?: string[];
+  askQuestions?: string[];
+  plainQuestions?: string[];
+}
+
+function clipResultText(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  return raw.length > 1500 ? `${raw.slice(0, 1500)}…` : raw;
+}
+
+function sanitizeToolCalls(calls: RawBehaviorTrial['toolCalls']): EvalObservedToolCall[] {
+  return (calls ?? []).map((tc) => ({
+    name: tc.name,
+    arguments: tc.arguments ?? {},
+    ...(tc.result !== undefined ? { result: clipResultText(tc.result) } : {}),
+    ...(tc.isError === true ? { isError: true } : {}),
+  }));
+}
+
+function trialTrajectory(trial: RawBehaviorTrial): EvalTrajectory {
+  return {
+    toolCalls: sanitizeToolCalls(trial.toolCalls),
+    createdTodos: (trial.createdTodos ?? []).map((td) => ({
+      id: td.id,
+      project: td.project,
+      title: td.title,
+      phase: td.phase,
+    })),
+    replyTexts: [...(trial.replyTexts ?? [])],
+    askQuestions: [...(trial.askQuestions ?? [])],
+    plainQuestions: [...(trial.plainQuestions ?? [])],
+    ownerInterruptions: trial.ownerInterruptions ?? 0,
+  };
+}
+
 export function normalizeBehaviorReport(
   raw: {
     model?: string;
+    repeats?: number;
     skippedForGaps?: unknown[];
-    trials?: Array<{
-      caseId: string;
-      split?: string;
-      pillar?: string;
-      passed: boolean;
-      incomplete?: boolean;
-      failures?: string[];
-      tokens?: number;
-      wallMs?: number;
-    }>;
+    trials?: RawBehaviorTrial[];
   },
   suiteName: string,
   gitSha: string,
 ): EvalRunReport {
-  const cases: EvalCaseOutcome[] = (raw.trials ?? []).map((t) => ({
-    id: t.caseId,
-    ...(t.split ? { split: t.split } : {}),
-    ...(t.pillar ? { category: t.pillar } : {}),
-    verdict: t.incomplete ? 'INFRA_ERROR' : t.passed ? 'PASS' : 'FAIL',
-    reasons: t.failures ?? [],
-    ...(t.tokens !== undefined ? { tokens: t.tokens } : {}),
-    ...(t.wallMs !== undefined ? { wallMs: t.wallMs } : {}),
-  }));
+  const byCase = new Map<string, RawBehaviorTrial[]>();
+  for (const trial of raw.trials ?? []) {
+    const group = byCase.get(trial.caseId);
+    if (group) group.push(trial);
+    else byCase.set(trial.caseId, [trial]);
+  }
+
+  let passAtAnyCount = 0;
+  let flakyCount = 0;
+  const cases: EvalCaseOutcome[] = [];
+
+  for (const [id, group] of byCase) {
+    const sorted = [...group].sort((a, b) => (a.repeatIndex ?? 0) - (b.repeatIndex ?? 0));
+    const head = sorted[0];
+    const infraTrials = sorted.filter((t) => Boolean(t.incomplete));
+    const validTrials = sorted.filter((t) => !t.incomplete);
+    const passedTrials = validTrials.filter((t) => t.passed);
+    const failedTrials = validTrials.filter((t) => !t.passed);
+
+    let verdict: EvalVerdict;
+    if (validTrials.length === 0) {
+      verdict = 'INFRA_ERROR';
+    } else if (failedTrials.length === 0) {
+      verdict = 'PASS';
+    } else {
+      verdict = 'FAIL';
+    }
+
+    if (passedTrials.length > 0) passAtAnyCount += 1;
+    if (passedTrials.length > 0 && failedTrials.length > 0) flakyCount += 1;
+
+    const reasons: string[] = [];
+    if (sorted.length === 1) {
+      reasons.push(...(head?.failures ?? []));
+    } else if (validTrials.length === 0) {
+      reasons.push(...(head?.failures ?? ['incomplete']));
+    } else if (failedTrials.length > 0) {
+      const counts = new Map<string, number>();
+      for (const ft of failedTrials) {
+        for (const r of new Set(ft.failures ?? ['failed'])) {
+          counts.set(r, (counts.get(r) ?? 0) + 1);
+        }
+      }
+      for (const [r, n] of counts) {
+        reasons.push(`${r} (${n}/${validTrials.length})`);
+      }
+    }
+
+    const repTrial = failedTrials[0] ?? validTrials[0] ?? head;
+    const totalTokens = sorted.reduce((acc, t) => acc + (t.tokens ?? 0), 0);
+    const avgWallMs = Math.round(
+      sorted.reduce((acc, t) => acc + (t.wallMs ?? 0), 0) / Math.max(1, sorted.length),
+    );
+    const hasAnyTrace = sorted.some(
+      (t) =>
+        t.toolCalls !== undefined ||
+        t.createdTodos !== undefined ||
+        t.replyTexts !== undefined ||
+        t.ownerInterruptions !== undefined,
+    );
+
+    const outcome: EvalCaseOutcome = {
+      id,
+      ...(head?.split ? { split: head.split } : {}),
+      ...(head?.pillar ? { category: head.pillar } : {}),
+      verdict,
+      reasons,
+      ...(sorted.some((t) => t.tokens !== undefined) ? { tokens: totalTokens } : {}),
+      ...(sorted.some((t) => t.wallMs !== undefined) ? { wallMs: avgWallMs } : {}),
+      ...(sorted.length > 1
+        ? {
+            repeats: {
+              total: sorted.length,
+              passed: passedTrials.length,
+              failed: failedTrials.length,
+              infraError: infraTrials.length,
+              passRate:
+                validTrials.length > 0
+                  ? Math.round((passedTrials.length / validTrials.length) * 1000) / 1000
+                  : 0,
+            },
+          }
+        : {}),
+      ...(hasAnyTrace && repTrial ? { trajectory: trialTrajectory(repTrial) } : {}),
+      ...(sorted.length > 1 && hasAnyTrace
+        ? {
+            trials: sorted.map((t, idx) => ({
+              repeatIndex: t.repeatIndex ?? idx,
+              passed: t.passed,
+              ...(t.incomplete ? { incomplete: true } : {}),
+              failures: [...(t.failures ?? [])],
+              ownerInterruptions: t.ownerInterruptions ?? 0,
+              toolCalls: sanitizeToolCalls(t.toolCalls),
+              replyTexts: [...(t.replyTexts ?? [])],
+            })),
+          }
+        : {}),
+    };
+    cases.push(outcome);
+  }
+
   const devCases = cases.filter((c) => c.split === 'dev');
   const holdoutCases = cases.filter((c) => c.split === 'holdout');
   const splits: Record<string, SplitSummary> = {};
   if (devCases.length > 0) splits.dev = summarizeCases(devCases);
   if (holdoutCases.length > 0) splits.holdout = summarizeCases(holdoutCases);
+
+  const inferredRepeats =
+    raw.repeats ?? (cases.length > 0 ? Math.max(...cases.map((c) => c.repeats?.total ?? 1)) : 1);
 
   return {
     schema: 'cairn-eval-run/1',
@@ -252,7 +434,12 @@ export function normalizeBehaviorReport(
     counts: summarizeCases(cases),
     ...(Object.keys(splits).length > 0 ? { splits } : {}),
     cases,
-    ...(raw.skippedForGaps ? { meta: { skippedForGaps: raw.skippedForGaps.length } } : {}),
+    meta: {
+      ...(raw.skippedForGaps ? { skippedForGaps: raw.skippedForGaps.length } : {}),
+      repeats: inferredRepeats,
+      passAtAnyCount,
+      flakyCount,
+    },
   };
 }
 

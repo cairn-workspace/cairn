@@ -12,6 +12,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -368,6 +369,116 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     expect(
       published.mock.calls.some(
         ([, record]) => record.id === dispatched.id && record.waitingOn === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  test('Coordinator steer_task and sendBuildSteer queue follow-ups onto unassigned parked_offline workers before runner reconnects', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-parked-steer';
+    seedCoordinatorThread(s, threadId);
+    const project = ensureResearchProject(s.db, s.team.id);
+
+    const machineId = insertMachine(s, { name: 'delayed-mac-mini' });
+    const token = machineToken(s, machineId);
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, machineId)).run();
+
+    const dispatched = (await testCoordinatorMcpTool(s, 'dispatch_task', {
+      threadId,
+      sessionId: 'coord-session-parked-steer',
+      projectId: project.id,
+    }).invoke({
+      title: 'Offline login button color task',
+      prompt: 'Change login primary button to blue.',
+      projectId: project.id,
+    })) as {
+      id: string;
+      status: string;
+      workerSessionId: string;
+      machineId: string | null;
+    };
+
+    expect(dispatched.status).toBe('parked_offline');
+    expect(dispatched.machineId).toBeNull();
+
+    const steerTool = testCoordinatorMcpTool(s, 'steer_task', {
+      threadId,
+      sessionId: 'coord-session-parked-steer',
+      projectId: project.id,
+    });
+    const steerRes = (await steerTool.invoke({
+      todoId: dispatched.id,
+      text: '更正：主按钮不要蓝色，改成绿色。',
+      clientMessageId: 'parked-steer-idem-1',
+    })) as { ok: boolean; mode: string; sessionId: string; summary: string };
+
+    expect(steerRes).toMatchObject({
+      ok: true,
+      mode: 'followup_queued',
+      sessionId: dispatched.workerSessionId,
+    });
+
+    await steerTool.invoke({
+      todoId: dispatched.id,
+      text: '更正：主按钮不要蓝色，改成绿色。',
+      clientMessageId: 'parked-steer-idem-1',
+    });
+
+    await sendBuildSteer(
+      s.svc,
+      dispatched.workerSessionId,
+      { content: '补充：顺便检查移动端按钮间距。', clientMessageId: 'build-steer-parked-1' },
+      { human: true },
+    );
+
+    const events: MachineStreamEvent[] = [];
+    const streamCtrl = new AbortController();
+    disposables.push(() => streamCtrl.abort());
+    const streamRes = await s.app.request('/api/machine/stream', {
+      headers: { authorization: `Bearer ${token}` },
+      signal: streamCtrl.signal,
+    });
+    expect(streamRes.status).toBe(200);
+    const reader = streamRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 100)),
+      ]);
+      if (next === null || next.done) break;
+      buf += decoder.decode(next.value, { stream: true });
+      let idx = buf.indexOf('\n\n');
+      while (idx >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('data:')) {
+            events.push(JSON.parse(line.slice(5).trim()) as MachineStreamEvent);
+          }
+        }
+        idx = buf.indexOf('\n\n');
+      }
+      if (events.some((event) => event.type === 'oar.worker')) break;
+    }
+    reader.releaseLock();
+
+    const workerEvents = events.filter((event) => event.type === 'oar.worker');
+    expect(workerEvents).toHaveLength(1);
+    const workerPrompt = String((workerEvents[0] as { prompt?: string }).prompt ?? '');
+    expect(workerPrompt).toContain('Change login primary button to blue.');
+    expect(workerPrompt.match(/更正：主按钮不要蓝色，改成绿色。/g)).toHaveLength(1);
+    expect(workerPrompt).toContain('补充：顺便检查移动端按钮间距。');
+
+    const records = oarStreamStoreOf(s.ctx).readAll(dispatched.workerSessionId);
+    expect(
+      records.some(
+        (r) =>
+          r.kind === 'user' &&
+          (r.payload as { text?: string })?.text?.includes('更正：主按钮不要蓝色，改成绿色。'),
       ),
     ).toBe(true);
   });
