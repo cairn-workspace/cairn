@@ -106,6 +106,7 @@ export const providerFailureSchema = z.enum([
   'invalid',
   'network',
   'no-model',
+  'tools',
 ]);
 export type ProviderFailure = z.infer<typeof providerFailureSchema>;
 

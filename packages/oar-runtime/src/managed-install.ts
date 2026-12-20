@@ -13,11 +13,14 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  isManagedCliRuntime,
+  MANAGED_CLI_DESCRIPTORS,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedCliRuntime,
+  type ManagedInstallRuntime,
   normalizeModelDisplayName,
   normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
-  OAR_MANAGED_HARNESSES,
-  type OarManagedHarnessRuntime,
   type OarRuntimeAuthState,
   type OarRuntimeInstallState,
   type OarRuntimeInventoryEntry,
@@ -27,6 +30,7 @@ import {
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
 import { augmentPathEnv } from './acp/platform.js';
+import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
@@ -85,8 +89,15 @@ export interface CollectMacOsQuarantineTargetsOptions {
   readonly realpath?: (targetPath: string) => string;
 }
 
+function cliCommandOf(runtime: ManagedInstallRuntime): string | undefined {
+  if (isManagedCliRuntime(runtime)) {
+    return MANAGED_CLI_DESCRIPTORS.find((descriptor) => descriptor.id === runtime)?.cliCommand;
+  }
+  return OAR_HARNESS_CATALOG[runtime]?.cliCommand ?? undefined;
+}
+
 export function collectMacOsQuarantineTargets(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts: CollectMacOsQuarantineTargetsOptions = {},
 ): string[] {
   const env = opts.env ?? process.env;
@@ -124,7 +135,7 @@ export function collectMacOsQuarantineTargets(
   ) {
     addCommand(opts.snapshot.command);
   }
-  addCommand(OAR_HARNESS_CATALOG[runtime]?.cliCommand);
+  addCommand(cliCommandOf(runtime));
 
   const expanded = new Set<string>();
   for (const target of candidates) {
@@ -210,7 +221,7 @@ const MAX_MODELS = 200;
 
 export interface ManagedRuntimeRegistryOverrides {
   readonly piRuntime?: ManagedRuntimeLike;
-  readonly runtimes?: Readonly<Partial<Record<OarManagedHarnessRuntime, ManagedRuntimeLike>>>;
+  readonly runtimes?: Readonly<Partial<Record<ManagedInstallRuntime, ManagedRuntimeLike>>>;
 }
 
 export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -220,9 +231,7 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly forceRefresh?: boolean;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
-  readonly envForRuntime?: (
-    runtime: OarManagedHarnessRuntime,
-  ) => Record<string, string> | undefined;
+  readonly envForRuntime?: (runtime: ManagedInstallRuntime) => Record<string, string> | undefined;
 }
 
 export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -237,7 +246,7 @@ export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOver
 
 export interface ManagedRuntimeInstallOutcome {
   readonly ok: boolean;
-  readonly runtime: OarManagedHarnessRuntime;
+  readonly runtime: ManagedInstallRuntime;
   readonly action: 'installed' | 'updated' | 'already_available' | 'unsupported' | 'failed';
   readonly before: OarRuntimeInventoryEntry;
   readonly after: OarRuntimeInventoryEntry;
@@ -283,12 +292,19 @@ function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel
   return out.length > 0 ? out : undefined;
 }
 
+const MANAGED_CLI_RUNTIME_IMPLS: Readonly<Record<ManagedCliRuntime, ManagedRuntimeLike>> = {
+  doubao: doubaoRuntime,
+};
+
 export function getManagedOarRuntime(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts?: ManagedRuntimeRegistryOverrides,
 ): ManagedRuntimeLike {
   const override = opts?.runtimes?.[runtime] ?? (runtime === 'pi' ? opts?.piRuntime : undefined);
-  return override ?? resolveOarHarnessRuntime(runtime);
+  if (override !== undefined) return override;
+  return isManagedCliRuntime(runtime)
+    ? MANAGED_CLI_RUNTIME_IMPLS[runtime]
+    : resolveOarHarnessRuntime(runtime);
 }
 
 function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
@@ -322,7 +338,7 @@ function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
 }
 
 export async function probeManagedRuntime(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry> {
   const env = opts?.env ?? process.env;
@@ -521,9 +537,7 @@ export async function probeAllManagedRuntimes(
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry[]> {
   return Promise.all(
-    OAR_MANAGED_HARNESSES.map((descriptor) =>
-      probeManagedRuntime(descriptor.id as OarManagedHarnessRuntime, opts),
-    ),
+    MANAGED_INSTALL_RUNTIME_IDS.map((runtime) => probeManagedRuntime(runtime, opts)),
   );
 }
 
@@ -532,8 +546,23 @@ export async function probeAllManagedRuntimes(
  * Calls OAR's `update()` (when already installed and supported) or `install()`,
  * then re-probes installation so callers always receive verified post-install state.
  */
-export async function installManagedRuntime(
-  runtime: OarManagedHarnessRuntime,
+const installsInFlight = new Map<ManagedInstallRuntime, Promise<ManagedRuntimeInstallOutcome>>();
+
+export function installManagedRuntime(
+  runtime: ManagedInstallRuntime,
+  opts?: InstallManagedRuntimeOptions,
+): Promise<ManagedRuntimeInstallOutcome> {
+  const running = installsInFlight.get(runtime);
+  if (running !== undefined) return running;
+  const install = installManagedRuntimeNow(runtime, opts).finally(() => {
+    installsInFlight.delete(runtime);
+  });
+  installsInFlight.set(runtime, install);
+  return install;
+}
+
+async function installManagedRuntimeNow(
+  runtime: ManagedInstallRuntime,
   opts?: InstallManagedRuntimeOptions,
 ): Promise<ManagedRuntimeInstallOutcome> {
   const env = opts?.env ?? process.env;
