@@ -18,6 +18,29 @@ interface World {
 
 const BOUND_AGENT = { id: 'agent-1', displayName: 'scribe', modelId: 'm', tools: [] };
 
+function modelSourcesOf(world: World) {
+  const apiKeys = world.providers.map((provider) => ({
+    runtime: 'pi',
+    provider: (provider as { id: string }).id,
+    installed: true,
+    hostname: 'server',
+    runnable: true,
+    models: [{ id: 'm', name: 'm' }],
+  }));
+  const subscriptions = (world.connections ?? []).map((connection) => {
+    const { models, available } = connection as { models: string[]; available?: boolean };
+    return {
+      runtime: 'claude-code',
+      installed: true,
+      hostname: 'omarchy',
+      machineId: 'm1',
+      runnable: available !== false,
+      models: models.map((id) => ({ id, name: id })),
+    };
+  });
+  return [...apiKeys, ...subscriptions];
+}
+
 async function open(page: Page, world: World, history = false, delayMachines = false) {
   await mockLive(
     page,
@@ -31,6 +54,9 @@ async function open(page: Page, world: World, history = false, delayMachines = f
       }
       if (path === '/api/teams/t1/model-routing') {
         return json({ connections: world.connections ?? [], settings: {} });
+      }
+      if (path === '/api/teams/t1/model-sources') {
+        return json({ sources: modelSourcesOf(world) });
       }
       if (path === '/api/teams/t1/machines') {
         return delayMachines ? new Promise(() => undefined) : json(world.machines);
@@ -131,6 +157,16 @@ test('with models on both sides one card asks for a machine and says what it is 
   await expect(action(page)).toHaveText('添加执行机');
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/machines/);
   await expect(page.getByTestId('composer-notice-command')).toHaveCount(0);
+});
+
+test('a Coordinator with a model but no 常用模型 shows no model-source card and a writable composer', async ({
+  page,
+}) => {
+  await open(page, { ...fresh(), bound: true, machines: [ONLINE] }, true);
+  await expect(page.getByTestId('chief-composer-input')).toBeVisible();
+  await expect(page.getByTestId('chief-composer-input')).not.toHaveAttribute('aria-readonly', 'true');
+  await expect(prompt(page)).toHaveCount(0);
+  await expect(page.getByText('尚未接入模型来源')).toHaveCount(0);
 });
 
 test('a model source the Coordinator cannot use still asks for a provider', async ({ page }) => {
@@ -307,7 +343,11 @@ test('every status read is scoped to the current team', async ({ page }) => {
   await open(page, world);
   await expect(prompt(page)).toBeVisible();
   expect(world.teamPaths).toEqual(
-    expect.arrayContaining(['/api/teams/t1/providers', '/api/teams/t1/machines', '/api/teams/t1/chief']),
+    expect.arrayContaining([
+      '/api/teams/t1/model-sources',
+      '/api/teams/t1/machines',
+      '/api/teams/t1/chief',
+    ]),
   );
 });
 

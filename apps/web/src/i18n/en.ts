@@ -2378,6 +2378,7 @@ export const EN: Record<string, string> = {
   上游返回的内容不像模型回复: 'The upstream reply does not look like a model reply',
   '无法连接上游，请检查地址': 'Cannot connect to the upstream; check the address',
   没有可测的模型: 'No model to test',
+  'Coordinator 用它时 MCP 工具没有加载': 'The MCP tools did not load when the Coordinator used it',
   测试未完成: 'Test not finished',
   没有运行: 'Did not run',
   '正在测试 {id}…': 'Testing {id}…',
