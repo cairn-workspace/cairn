@@ -86,7 +86,7 @@ Code tasks normally use isolated runner workspaces/worktrees. Completion may pro
 
 ## Review and merge
 
-Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue/preflight contracts rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
+Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue contract rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
 
 A project merges one task at a time per target branch. The line is every task whose current run (`latestBuildId`) has its session's `ship` `queued` or `shipping`, ordered in `merge-queue.ts`; `task-ship.ts` starts and ends merges. A merge that can no longer progress ends there and the next task starts: every server-side stop, archive, dispose or retire of the session calls `endMergeOfStoppedSession`; `advanceMergeQueues` sweeps any `shipping` entry that fails `shippingCanProgress` (archived, settled, `needs_attention` or `interrupted`) through `settleStoppedMerge`; a ship or catch-up prompt that cannot be relayed ends it (`endMergeIfNotRelayed`); the catch-up turn is the epoch its catch-up follow-up landed in (`isCatchUpTurn`). `merge-queue.test.ts` and `merge-queue-and-stop-task-recovery.test.ts` lock this.
 

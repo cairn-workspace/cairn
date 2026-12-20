@@ -1,10 +1,7 @@
 name: ci
-run-name: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/preflight/') && contains(github.event.head_commit.message, 'Preflight-Reason:') && github.event.head_commit.message || '' }}
 
 # Third-party actions are pinned to full commit SHAs (#1076); the trailing version is Dependabot's anchor.
 on:
-  push:
-    branches: ['preflight/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
@@ -14,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('ci-push-{0}-{1}', github.ref, github.sha) || format('ci-ref-{0}', github.ref) }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-ref-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -42,20 +39,13 @@ jobs:
       - name: Classify changes
         id: classify
         env:
-          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           base_ref=""
-          case "$GITHUB_REF" in
-            refs/heads/preflight/*)
-              base_ref=$(git merge-base origin/main HEAD 2>/dev/null || true)
-              ;;
-            *)
-              if [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
-                base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
-              fi
-              ;;
-          esac
+          if [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
+            base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
+          fi
           if [ -z "$base_ref" ]; then
             changed='package.json'
           else
@@ -135,7 +125,7 @@ jobs:
 
   verify-core:
     needs: changes
-    runs-on: ${{ (github.event_name == 'push' && vars.TW_DEV_RUNNER == 'true') && 'tw-dev' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -255,7 +245,7 @@ jobs:
       - name: Landing and merge-queue tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/ops/landing/whole-repo-gates.test.mjs scripts/ops/landing/rebase-equivalence.test.mjs scripts/ops/release/release-gate.test.mjs scripts/ops/release/release-plan.test.mjs scripts/release/prepush.test.mjs scripts/ops/landing/preflight-fast-gate.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/release/release-gate.test.mjs scripts/ops/release/release-plan.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
@@ -339,7 +329,7 @@ jobs:
       - name: E2E specs affected by this change
         if: matrix.entry.kind == 'e2e' && needs.changes.outputs.e2e-tier == 'affected'
         env:
-          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha || github.event.before }}
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha }}
         run: node scripts/testing/e2e-affected.mjs --shard=${{ matrix.entry.shard }}/${{ matrix.entry.total }}
       - name: Build the web UI
         if: matrix.entry.kind == 'journeys'

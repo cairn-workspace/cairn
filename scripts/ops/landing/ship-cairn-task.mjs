@@ -186,8 +186,7 @@ function buildIntegrateEnv(evidenceDir, worktreeDir) {
   for (const key of [
     'CAIRN_S175_GATES_SCRIPT',
     'CAIRN_GITHUB_CI_EVIDENCE_SCRIPT',
-    'CAIRN_PREFLIGHT_SCRIPT',
-    'CAIRN_PUSH_QUEUE_SCRIPT',
+    'CAIRN_LAND_SCRIPT',
     'CAIRN_INTEGRATE_LOCAL_ONLY',
   ]) {
     if (process.env[key] !== undefined) {

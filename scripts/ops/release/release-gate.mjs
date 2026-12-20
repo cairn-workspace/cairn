@@ -2,9 +2,15 @@
 
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { failedGreenContexts, GREEN_CONTEXTS } from '../landing/push-queue.mjs';
 
 const CI_WORKFLOW = 'ci.yml';
+const GREEN_CONTEXTS = ['check'];
+const RED_CONCLUSIONS = ['failure', 'timed_out', 'cancelled'];
+
+const failedGreenContexts = (jobs) => {
+  const byName = new Map((jobs ?? []).map((job) => [job.name, job.conclusion]));
+  return GREEN_CONTEXTS.filter((name) => RED_CONCLUSIONS.includes(byName.get(name) ?? ''));
+};
 const QUEUE_BRANCH_PREFIX = 'gh-readonly-queue/main/';
 const isQueueRun = (run) =>
   run?.event === 'merge_group' && String(run.head_branch ?? '').startsWith(QUEUE_BRANCH_PREFIX);

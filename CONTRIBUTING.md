@@ -44,7 +44,7 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 ## Pull requests
 
-Pull requests are the flow for external contributors. Maintainers and agents working in this repository do not open pull requests; they land on `main` through `scripts/ops/landing/push-queue.mjs`, as the "Ship" section of [AGENTS.md](./AGENTS.md) describes.
+Pull requests are the flow for external contributors. Maintainers and agents working in this repository do not open pull requests; they land on `main` through `scripts/ops/landing/land.mjs`, as the "Ship" section of [AGENTS.md](./AGENTS.md) describes.
 
 Describe what changed, why, and how you verified it; the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md) is an optional outline. When the change finishes a ticket, put `Closes #N` on its own line, or `Part of #N` for one segment.
 

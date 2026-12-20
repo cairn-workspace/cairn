@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './push-queue.mjs';
+import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './land.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
@@ -16,56 +16,58 @@ test('safety invariant: merge-gate-paths protects CI workflows, ops scripts, and
   assert.ok(gatePaths.humanQueue.evalConfig.includes('eval/**'));
 });
 
-test('safety invariant: ci runs on main and preflight pushes only, never reuses a verdict, and keeps its own gates', () => {
+test('safety invariant: ci runs on pull requests and the merge queue only, never reuses a verdict, and keeps its own gates', () => {
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /push:\s*\n\s*branches: \['preflight\/\*\*'\]/);
+  assert.doesNotMatch(ci, /^ {2}push:/m);
   assert.match(ci, /merge_group:/);
   assert.match(ci, /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}/);
-  assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\//);
+  assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\/|preflight/);
   assert.match(ci, /scripts\/ops\/landing\/merge-queue-invariants\.test\.mjs/);
   assert.doesNotMatch(ci, /main-guard/);
 });
 
-test('safety invariant: push-queue lands only a green or patch-equivalent head, through a merge-queue pull request, never by pushing main or by force', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
-  assert.match(pushQueue, /isCleanRebaseOf/);
-  assert.match(pushQueue, /'pr',\s*'merge'[\s\S]*'--auto',\s*'--squash'/);
-  assert.match(pushQueue, /landThroughMergeQueue\(\{/);
-  assert.doesNotMatch(pushQueue, /refs\/heads\/main|--force|pushToMain/);
-  assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
+test('safety invariant: land opens a pull request and waits for the merge queue, never pushing main or forcing', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  assert.match(land, /'pr',\s*'merge'[\s\S]*'--auto',\s*'--squash'/);
+  assert.match(land, /landThroughMergeQueue\(\{/);
+  assert.doesNotMatch(land, /refs\/heads\/main|--force|pushToMain/);
+  assert.doesNotMatch(land, /enqueue\/|queue\/try|promote\.yml/);
+  assert.doesNotMatch(land, /preflight|checkRunsOf|resolveRebaseOnlyEvidence|markReusedGreen/);
 });
 
-test('safety invariant: push-queue refuses commits that change no files, and preflight reruns instead of pushing the same SHA', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  assert.match(pushQueue, /emptyCommitsAhead\(\)/);
+test('safety invariant: one landing is one full ci run; no script or workflow may need a preflight run', () => {
+  for (const gone of [
+    'preflight.mjs',
+    'preflight-rework.mjs',
+    'preflight-run-state.mjs',
+    'preflight-fast-gate.mjs',
+    'push-queue.mjs',
+    'rebase-equivalence.mjs',
+    'whole-repo-gates.mjs',
+    'lane-overlap.mjs',
+    'run-poll.mjs',
+  ]) {
+    assert.equal(existsSync(join(ROOT, 'scripts/ops/landing', gone)), false, gone);
+  }
+  const integrate = read('scripts/ops/landing/integrate-slice.mjs');
+  assert.doesNotMatch(integrate, /preflight|push-queue/);
+  assert.match(integrate, /land\.mjs/);
+});
+
+test('safety invariant: land refuses commits that change no files before it rebases or pushes', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  assert.ok(land.indexOf('emptyCommitsAhead()') > 0);
   assert.ok(
-    pushQueue.indexOf('emptyCommitsAhead()') <
-      pushQueue.indexOf("spawnSync('git', ['rebase', 'origin/main']"),
+    land.indexOf('emptyCommitsAhead()') <
+      land.indexOf("spawnSync('git', ['rebase', 'origin/main']"),
   );
-  assert.match(read('scripts/ops/landing/preflight.mjs'), /rerun-failed-jobs/);
 });
 
-test('safety invariant: push-queue runs the whole-repo gates on a rebased head before marking it green by reuse', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  const gates = pushQueue.indexOf('runWholeRepoGates({');
-  assert.ok(gates > 0);
-  assert.ok(gates < pushQueue.indexOf('markReusedGreen({ repo, sha: head'));
-  assert.match(pushQueue, /OPS_LANDING_GATE/);
-  assert.doesNotMatch(read('scripts/ops/landing/preflight.mjs'), /refuseIfOpsScriptsStale/);
-  assert.doesNotMatch(pushQueue, /refuseIfOpsScriptsStale/);
-});
-
-test('safety invariant: preflight and push-queue linearize merge commits before judging or landing a head', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  const preflight = read('scripts/ops/landing/preflight.mjs');
-  const loop = pushQueue.slice(pushQueue.indexOf('fetchMain();\n    if (!linearizeOntoUpstream'));
-  assert.ok(loop.indexOf('linearizeOntoUpstream') < loop.indexOf('stampUnownedCommits'));
-  assert.ok(loop.indexOf('stampUnownedCommits') < loop.indexOf('checkRunsOf(head)'));
-  assert.match(preflight, /linearizeOntoUpstream\(\{ prefix: '\[preflight\]' \}\)/);
-  assert.ok(
-    preflight.indexOf('linearizeOntoUpstream({') < preflight.indexOf('repairMigrations({ cwd'),
-  );
+test('safety invariant: land linearizes merge commits and stamps the owner before opening the pull request', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  const main = land.slice(land.indexOf('process.argv[1]'));
+  assert.ok(main.indexOf('linearizeOntoUpstream') < main.indexOf('stampUnownedCommits'));
+  assert.ok(main.indexOf('stampUnownedCommits') < main.indexOf('landThroughMergeQueue'));
 });
 
 test('safety invariant: the merge-queue ci run is the only tested-SHA gate; a push to main starts no ci run', () => {

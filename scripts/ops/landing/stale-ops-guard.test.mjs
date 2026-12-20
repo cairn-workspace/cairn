@@ -60,7 +60,7 @@ test('main moving outside scripts/ops, or the branch editing its own ops scripts
   }
 });
 
-test('preflight and push-queue never refuse on stale ops scripts; agent-passage still does', () => {
+test('agent-passage refuses on stale ops scripts', () => {
   const f = fixture();
   try {
     const repoRoot = new URL('../../..', import.meta.url).pathname;
@@ -73,11 +73,7 @@ test('preflight and push-queue never refuse on stale ops scripts; agent-passage 
     git(f.clone, 'push', '-q', 'origin', 'HEAD:main');
     git(f.work, 'pull', '-q', 'origin', 'main');
     advanceMain(f.work, 'scripts/ops/check.mjs', 'v2\n');
-    for (const [script, args, refuses] of [
-      ['agent-passage.mjs', ['health'], true],
-      ['preflight.mjs', ['--stamp-only'], false],
-      ['push-queue.mjs', ['--stamp-only'], false],
-    ]) {
+    for (const [script, args, refuses] of [['verify/agent-passage.mjs', ['health'], true]]) {
       const run = spawnSync(process.execPath, [join(f.clone, 'scripts/ops', script), ...args], {
         cwd: f.clone,
         encoding: 'utf8',
