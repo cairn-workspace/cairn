@@ -192,6 +192,7 @@ export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {
     store: oarStreamStoreOf(ctx),
     homeDir: ctx.homeDir,
     dataDir: ctx.dataDir,
+    attachmentsDir: ctx.attachmentsDir,
     dispatchDeps: oarWorkerDispatchOf(ctx),
   };
 }
@@ -1573,6 +1574,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               store: oarStreamStoreOf(ctx),
               homeDir: ctx.homeDir,
               dataDir: ctx.dataDir,
+              attachmentsDir: ctx.attachmentsDir,
             },
             { ...autoSwitched.session, kind: 'worker' },
             'rate_limited',

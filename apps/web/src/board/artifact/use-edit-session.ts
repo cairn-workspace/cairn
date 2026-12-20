@@ -1,23 +1,23 @@
 import type { DesignVersionRecord } from '@cairn/shared';
 import { useEffect, useRef, useState } from 'react';
+import { EditSession } from './edit-session.js';
 import type { useSaveArtifactVersion } from './use-artifact-versions.js';
-import { WhiteboardSession } from './whiteboard-session.js';
 
 interface SessionView {
-  canvasKey: string;
+  viewKey: string;
   fileKey: string;
-  session: WhiteboardSession;
+  session: EditSession;
 }
 
-export interface WhiteboardView {
-  canvasKey: string;
+export interface EditView {
+  viewKey: string;
   fileKey: string;
-  session: WhiteboardSession | null;
+  session: EditSession | null;
 }
 
 let sessionCount = 0;
 
-export function useWhiteboardSession({
+export function useEditSession({
   editable,
   liveKey,
   shown,
@@ -27,13 +27,13 @@ export function useWhiteboardSession({
   liveKey: string;
   shown: DesignVersionRecord | undefined;
   saver: ReturnType<typeof useSaveArtifactVersion>;
-}): WhiteboardView {
+}): EditView {
   const io = useRef(saver);
   io.current = saver;
   const start = (key: string): SessionView => ({
-    canvasKey: `${key}#session-${++sessionCount}`,
+    viewKey: `${key}#session-${++sessionCount}`,
     fileKey: key,
-    session: new WhiteboardSession({
+    session: new EditSession({
       post: (save) => io.current.post(save),
       landed: (version, content) => void io.current.landed(version, content),
     }),
@@ -49,5 +49,5 @@ export function useWhiteboardSession({
   useEffect(() => {
     if (holding) next.session.flush();
   }, [holding, next.session]);
-  return editable ? next : { canvasKey: `${liveKey}#view`, fileKey: liveKey, session: null };
+  return editable ? next : { viewKey: `${liveKey}#view`, fileKey: liveKey, session: null };
 }

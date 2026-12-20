@@ -20,8 +20,8 @@ export function isInlineArtifactKey(key: string): boolean {
   return key.startsWith(INLINE_ARTIFACT_PREFIX);
 }
 
-export function inlineArtifactKey(id: string): string {
-  return `${INLINE_ARTIFACT_PREFIX}${encodeURIComponent(id)}.md`;
+export function inlineArtifactKey(id: string, ext = 'md'): string {
+  return `${INLINE_ARTIFACT_PREFIX}${encodeURIComponent(id)}.${ext}`;
 }
 
 export function registerInlineArtifact(key: string, meta: InlineArtifactMeta): void {

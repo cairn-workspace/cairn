@@ -22,6 +22,7 @@ import { WorkerConversation } from '../oar/worker-conversation.js';
 import { composeColumn } from '../overlay/compose-column.js';
 import { isEndPhase, taskStatus } from '../phase.js';
 import type { TodoRecord } from '../types/records.js';
+import { ArtifactScopeContext } from './artifact/artifact-scope.js';
 import { DrawerHead } from './drawer-head.js';
 import { quotaWaitWord, STATUS_WORDS, type StatusWord } from './status-words.js';
 import { TaskChangesPanel, TaskChangesToggle } from './task-changes-panel.js';
@@ -296,24 +297,26 @@ export function TaskStreamView({
           className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden"
         >
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <WorkerConversation
-              key={sessionId}
-              sessionId={sessionId}
-              priorSessionIds={priorSessionIds}
-              draftScope={`todo:${todo.id}`}
-              taskPhase={todo.phase}
-              sessionStatus={sessionStatus}
-              onStreamStatus={setStreamStatus}
-              account={account}
-              onAccountSwitch={setAccountSwitch}
-              model={model}
-              rateLimited={streamStatus === 'limited' || model?.model?.out != null}
-              changes={renderChanges}
-              endedEmpty={<TaskRunEnded todo={todo} />}
-              {...(capabilities !== undefined ? { capabilities } : {})}
-              {...(createController !== undefined ? { createController } : {})}
-              {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
-            />
+            <ArtifactScopeContext.Provider value={todo.id}>
+              <WorkerConversation
+                key={sessionId}
+                sessionId={sessionId}
+                priorSessionIds={priorSessionIds}
+                draftScope={`todo:${todo.id}`}
+                taskPhase={todo.phase}
+                sessionStatus={sessionStatus}
+                onStreamStatus={setStreamStatus}
+                account={account}
+                onAccountSwitch={setAccountSwitch}
+                model={model}
+                rateLimited={streamStatus === 'limited' || model?.model?.out != null}
+                changes={renderChanges}
+                endedEmpty={<TaskRunEnded todo={todo} />}
+                {...(capabilities !== undefined ? { capabilities } : {})}
+                {...(createController !== undefined ? { createController } : {})}
+                {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
+              />
+            </ArtifactScopeContext.Provider>
           </div>
           {changesOpen && changesState.view !== null && (
             <TaskChangesPanel

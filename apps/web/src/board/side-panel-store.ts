@@ -18,6 +18,12 @@ export interface ConversationSidePanelState {
   files: readonly FileTarget[];
   file: string | null;
   maximized: boolean;
+  fullscreenOver: FullscreenOver | null;
+}
+
+export interface FullscreenOver {
+  key: string;
+  file: string;
 }
 
 interface PersistedStore {
@@ -31,6 +37,7 @@ const EMPTY_CONVERSATION_STATE: ConversationSidePanelState = {
   files: [],
   file: null,
   maximized: false,
+  fullscreenOver: null,
 };
 
 let storeCache: PersistedStore | null = null;
@@ -101,6 +108,7 @@ function sanitizeConversationState(value: unknown): ConversationSidePanelState {
     files,
     file,
     maximized: raw.maximized === true && (panes.length > 0 || files.length > 0),
+    fullscreenOver: null,
   };
 }
 
@@ -326,8 +334,12 @@ export const sidePanelStore = {
     replaces: string | null = null,
     options?: { maximize?: boolean },
   ): ConversationSidePanelState {
-    return updateConversation(conversationKey, (current) => {
+    return updateConversation(conversationKey, (current, store) => {
       const files = tabsWithFile(current.files, target, replaces);
+      const docked =
+        store.keepShown && !current.maximized && current.selected === 'artifact'
+          ? current.file
+          : null;
       return {
         keepShown: true,
         state: {
@@ -336,6 +348,10 @@ export const sidePanelStore = {
           file: target.key,
           selected: 'artifact',
           ...(options?.maximize !== undefined ? { maximized: options.maximize } : {}),
+          fullscreenOver:
+            options?.maximize === true && docked !== null && docked !== target.key
+              ? { key: target.key, file: docked }
+              : null,
         },
       };
     });
@@ -351,6 +367,8 @@ export const sidePanelStore = {
           files,
           file: target.key,
           selected: 'artifact',
+          fullscreenOver:
+            current.fullscreenOver?.key === target.key ? current.fullscreenOver : null,
         },
       };
     });
@@ -382,6 +400,7 @@ export const sidePanelStore = {
             file: null,
             selected: nextPane,
             maximized: nextPane !== null ? state.maximized : false,
+            fullscreenOver: null,
           },
         };
       }
@@ -428,6 +447,19 @@ export const sidePanelStore = {
     return updateConversation(conversationKey, (state, store) => {
       const index = state.files.findIndex((item) => item.key === key);
       const files = state.files.filter((item) => item.key !== key);
+      const over = state.fullscreenOver;
+      if (over?.key === key && state.file === key && files.some((item) => item.key === over.file)) {
+        return {
+          state: {
+            ...state,
+            files,
+            file: over.file,
+            selected: 'artifact',
+            maximized: false,
+            fullscreenOver: null,
+          },
+        };
+      }
       const wasActiveFile = state.file === key;
       const wasArtifactActive = state.selected === 'artifact';
       let file = state.file;
@@ -452,6 +484,7 @@ export const sidePanelStore = {
           file,
           selected,
           maximized: hasAny ? state.maximized : false,
+          fullscreenOver: over?.key === key ? null : over,
         },
       };
     });
@@ -503,6 +536,7 @@ export const sidePanelStore = {
       state: {
         ...current,
         maximized,
+        fullscreenOver: null,
       },
     }));
   },

@@ -17,6 +17,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
+import { runAfterCommit } from '../../db/commit-effects.js';
 import { attachment, chief, chiefMessage, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
@@ -42,6 +43,7 @@ import {
 import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { canTransitionPhase } from '../tasks/phase.js';
+import { deliverReplyDiagrams } from '../tasks/reply-diagrams.js';
 import {
   advanceMergeQueueOfSession,
   continueMergeAfterCatchUp,
@@ -201,6 +203,7 @@ const HEAD_RATIO = 0.75;
 
 export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   store: OarStreamStore;
+  attachmentsDir?: string;
   homeDir?: string | null;
   dataDir?: string;
   wakeCoalesceMs?: number;
@@ -502,6 +505,28 @@ function announceDeliverables(
     announcedAttachmentIds: [...announced, ...fresh.map((item) => item.id)],
   });
   return fresh;
+}
+
+function deliverWorkerReplyDiagrams(
+  deps: OarWorkerTodoSyncDeps,
+  reply: { sessionId: string; record: TodoRecord; text: string },
+): void {
+  const { attachmentsDir } = deps;
+  if (attachmentsDir === undefined) return;
+  try {
+    runAfterCommit(deps, 'deliverReplyDiagrams', () =>
+      deliverReplyDiagrams(
+        { db: deps.db, attachmentsDir },
+        { teamId: reply.record.teamId, todoId: reply.record.id, threadId: null },
+        { text: reply.text, createdBy: `session:${reply.sessionId}` },
+      ),
+    );
+  } catch (error) {
+    deps.dispatchDeps?.logger?.warn(
+      { err: error, sessionId: reply.sessionId },
+      'turning a task reply diagram into a file failed',
+    );
+  }
 }
 
 export function surfaceWorkerDeliverables(
@@ -1003,6 +1028,11 @@ async function syncOarWorkerTodoStatusInner(
           threadId,
         });
   const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
+  deliverWorkerReplyDiagrams(deps, {
+    sessionId: sessionRow.id,
+    record: currentRecord,
+    text: joinAssistantText(recordsForEpoch(records, targetEpoch)),
+  });
   if (status === 'completed') {
     if (
       hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||

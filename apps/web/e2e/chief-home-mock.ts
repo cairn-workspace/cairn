@@ -364,6 +364,7 @@ export async function mockLive(
         update: { kind: 'unavailable' },
       });
     if (p === '/api/computers/steps') return json({ steps: [] });
+    if (/^\/api\/(todos|threads)\/[^/]+\/design$/.test(p)) return json({ pages: [], shareOrigin: null });
     if (p === '/api/teams/t1/providers') return json({ presets: [], providers: [READY_PROVIDER] });
     if (p === '/api/teams/t1/usage/daily') return json({ days: [], models: [], projects: [] });
     if (p === '/api/teams/t1/members' || p === '/api/skills') return json([]);
