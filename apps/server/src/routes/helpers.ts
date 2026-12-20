@@ -4,10 +4,10 @@ import {
   nonBlankText,
   phaseSchema,
   routeOverrideInputSchema,
-  SECRET_NAME_PATTERN,
-  SECRET_NAME_RULE,
   secretDeliverySchema,
+  secretDescriptionSchema,
   secretHttpPolicySchema,
+  secretNameSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -66,9 +66,9 @@ export const patchTodoBodySchema = z.object({
 });
 
 export const patchSecretBodySchema = z.object({
-  name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE).optional(),
+  name: secretNameSchema.optional(),
   kind: z.enum(['secret']).optional(),
-  description: z.string().nullish(),
+  description: secretDescriptionSchema,
   value: z.string().optional(),
   delivery: secretDeliverySchema.optional(),
   http: secretHttpPolicySchema.optional(),

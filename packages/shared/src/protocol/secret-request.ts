@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { recordId } from '../records/common.js';
-import { SECRET_NAME_PATTERN, SECRET_NAME_RULE } from '../records/secret.js';
+import { secretNameSchema } from '../records/secret.js';
 import type { RemoteToolDef } from './chief-tools.js';
 
 export const REQUEST_SECRET_TOOL = 'request_secret';
@@ -36,7 +36,7 @@ export const REQUEST_SECRET_TOOL_DEF: RemoteToolDef = {
 
 export const secretRequestParamsSchema = z
   .strictObject({
-    name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE),
+    name: secretNameSchema,
     scope: z.enum(SECRET_REQUEST_SCOPES),
     projectId: recordId.optional(),
     description: z.string().trim().min(1).max(SECRET_REQUEST_DESCRIPTION_MAX_CHARS),
@@ -47,7 +47,7 @@ export const secretRequestParamsSchema = z
 export type SecretRequestParams = z.infer<typeof secretRequestParamsSchema>;
 
 const secretRequestTarget = {
-  name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE),
+  name: secretNameSchema,
   projectId: recordId.nullable(),
 };
 
