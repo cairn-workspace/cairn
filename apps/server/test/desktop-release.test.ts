@@ -63,7 +63,7 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
 
   test('reads the rolling desktop-preview release and takes its version from the title', async () => {
     const fetchMock = vi.fn(
-      async () =>
+      async (_url: string) =>
         new Response(
           JSON.stringify({
             tag_name: 'desktop-preview',
