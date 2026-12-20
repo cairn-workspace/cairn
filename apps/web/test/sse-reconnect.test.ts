@@ -229,4 +229,95 @@ describe('openFastReconnectSse', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchCalls).toBe(1);
   });
+
+  test('preserves multi-line frame across chunk-split CRLF and dispatches complete CR-only frame at EOF', async () => {
+    const frames: SseFrame[] = [];
+    let attempt = 0;
+
+    const fetchMock: typeof fetch = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(
+          sseStream(['id: 10\r\ndata: line1\r', '\ndata: line2\r\n\r\n', 'id: 11\rdata: ok\r\r']),
+          {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          },
+        );
+      }
+      return new Response(sseStream([], true), { status: 200 });
+    });
+
+    const handle = openFastReconnectSse({
+      url: '/api/chief/stream',
+      baseBackoffMs: 1_000,
+      fetchImpl: fetchMock,
+      windowTarget: null,
+      documentTarget: null,
+      onEvent: (frame) => frames.push(frame),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toEqual([
+      { id: '10', event: 'message', data: 'line1\nline2' },
+      { id: '11', event: 'message', data: 'ok' },
+    ]);
+    expect(handle.getLastEventId()).toBe('11');
+    expect(handle.getAfterSeq()).toBe(11);
+
+    handle.close();
+  });
+
+  test('discards truncated frame on EOF without advancing Last-Event-ID or afterSeq', async () => {
+    const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const frames: SseFrame[] = [];
+    let attempt = 0;
+
+    const fetchMock: typeof fetch = vi.fn(async (input, init) => {
+      attempt += 1;
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      requests.push({ url, headers });
+      if (attempt === 1) {
+        return new Response(
+          sseStream(['id: 41\ndata: ok\n\nid: 42\ndata: {"type":"delta","text":"trunc']),
+          {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          },
+        );
+      }
+      return new Response(sseStream(['id: 42\ndata: {"type":"delta","text":"full"}\n\n'], true), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+
+    const handle = openFastReconnectSse({
+      url: '/api/chief/stream',
+      baseBackoffMs: 100,
+      fetchImpl: fetchMock,
+      windowTarget: null,
+      documentTarget: null,
+      onEvent: (frame) => frames.push(frame),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toEqual([{ id: '41', event: 'message', data: 'ok' }]);
+    expect(handle.getLastEventId()).toBe('41');
+    expect(handle.getAfterSeq()).toBe(41);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.url).toBe('/api/chief/stream?afterSeq=41');
+    expect(requests[1]?.headers['Last-Event-ID']).toBe('41');
+    expect(frames).toEqual([
+      { id: '41', event: 'message', data: 'ok' },
+      { id: '42', event: 'message', data: '{"type":"delta","text":"full"}' },
+    ]);
+    expect(handle.getLastEventId()).toBe('42');
+    expect(handle.getAfterSeq()).toBe(42);
+
+    handle.close();
+  });
 });
