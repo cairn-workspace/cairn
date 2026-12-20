@@ -54,6 +54,7 @@ const STREAMS: Record<string, () => ProviderStreams> = {
 
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
 const DEFAULT_MAX_TOKENS = 8_192;
+export const MAX_OUTPUT_TOKENS_PER_REQUEST = 32_000;
 const KEYLESS_PLACEHOLDER = 'cairn-keyless';
 
 export function isBuiltinProvider(providerId: string): providerId is BuiltinProvider {
@@ -212,7 +213,8 @@ function stepModelFields(config: StepModelSource, model: ProviderModel) {
     maxTokens: DEFAULT_MAX_TOKENS,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   });
-  return { entry, resolved };
+  const maxTokens = model.maxTokens ?? Math.min(resolved.maxTokens, MAX_OUTPUT_TOKENS_PER_REQUEST);
+  return { entry, resolved: { ...resolved, maxTokens } };
 }
 
 export function stepModelContextWindow(

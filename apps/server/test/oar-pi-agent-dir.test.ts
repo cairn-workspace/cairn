@@ -29,7 +29,10 @@ import {
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { catalogContextWindow } from '../src/services/providers/provider-catalog.js';
+import {
+  catalogContextWindow,
+  MAX_OUTPUT_TOKENS_PER_REQUEST,
+} from '../src/services/providers/provider-catalog.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -357,7 +360,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const credModel = credProvider.models[0];
     expect(credModel?.id).toBe('claude-sonnet-5-5');
     expect(credModel?.contextWindow).toBe(1_000_000);
-    expect(credModel?.maxTokens).toBe(128_000);
+    expect(credModel?.maxTokens).toBe(MAX_OUTPUT_TOKENS_PER_REQUEST);
     expect(credModel?.reasoning).toBe(true);
     expect(credModel?.input).toEqual(['text', 'image']);
     expect(credModel?.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
@@ -396,7 +399,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     };
     const coordModel = modelsJson.providers['anthropic-ultra']?.models[0];
     expect(coordModel?.contextWindow).toBe(1_000_000);
-    expect(coordModel?.maxTokens).toBe(128_000);
+    expect(coordModel?.maxTokens).toBe(MAX_OUTPUT_TOKENS_PER_REQUEST);
     expect(coordModel?.reasoning).toBe(true);
     expect(coordModel?.input).toEqual(['text', 'image']);
     expect(coordModel?.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
