@@ -43,6 +43,7 @@ import {
   mapAcpAgentNotification,
   mapAcpDisposed,
   mapAcpPermissionAnswer,
+  mapAcpPromptUsage,
   mapAcpQuestion,
   mapAcpSessionOpened,
   mapAcpTurnEnded,
@@ -334,6 +335,7 @@ interface SharedSessionState {
   sessionId: string | undefined;
   turnInFlight: boolean;
   disposed: boolean;
+  sawTurnUsageTokens: boolean;
 }
 
 function connectAcpAgent(args: {
@@ -361,14 +363,21 @@ function connectAcpAgent(args: {
         onRecord: args.onRecord,
       }),
       onNotification: (notification) => {
-        args.onRecord(
-          mapAcpAgentNotification({
-            method: notification.method,
-            params: notification.params,
-            agentId: args.agent.id,
-            runtimeSessionId: runtimeSessionId() ?? 'unopened',
-          }),
-        );
+        const record = mapAcpAgentNotification({
+          method: notification.method,
+          params: notification.params,
+          agentId: args.agent.id,
+          runtimeSessionId: runtimeSessionId() ?? 'unopened',
+        });
+        if (
+          args.shared.turnInFlight &&
+          record.kind === 'usage' &&
+          isLooseRecord(record.payload) &&
+          isLooseRecord(record.payload.tokens)
+        ) {
+          args.shared.sawTurnUsageTokens = true;
+        }
+        args.onRecord(record);
       },
       onUnparseableLine: (line) => {
         args.onRecord({
@@ -712,7 +721,12 @@ export async function probeAcpAgent(
       agent,
       cwd,
       policy: 'allow_once',
-      shared: { sessionId: undefined, turnInFlight: false, disposed: false },
+      shared: {
+        sessionId: undefined,
+        turnInFlight: false,
+        disposed: false,
+        sawTurnUsageTokens: false,
+      },
       onRecord: () => {},
     });
     initInfo = await initializeAcpProcess(proc, timeoutMs);
@@ -927,6 +941,7 @@ class AcpLiveSession implements AcpRuntimeSession {
       };
     }
     this.shared.turnInFlight = true;
+    this.shared.sawTurnUsageTokens = false;
     try {
       const prompt = toPromptContentBlocks(input, images);
       const result = await this.proc.sendRequest(ACP_METHOD.sessionPrompt, {
@@ -939,6 +954,13 @@ class AcpLiveSession implements AcpRuntimeSession {
           'the ACP agent returned a prompt response without stopReason',
           this.proc.stderrTailForDiagnostics(),
         );
+      }
+      if (!this.shared.sawTurnUsageTokens) {
+        const usageRecord = mapAcpPromptUsage(result);
+        if (usageRecord !== undefined) {
+          this.shared.sawTurnUsageTokens = true;
+          this.onRecord(usageRecord);
+        }
       }
       const turn: AcpTurnResult =
         stopReason === 'cancelled'
@@ -1032,7 +1054,12 @@ async function openAcpLiveSession(args: {
   readonly policy: AcpPermissionPolicy;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
 }): Promise<AcpLiveSession> {
-  const shared: SharedSessionState = { sessionId: undefined, turnInFlight: false, disposed: false };
+  const shared: SharedSessionState = {
+    sessionId: undefined,
+    turnInFlight: false,
+    disposed: false,
+    sawTurnUsageTokens: false,
+  };
   const proc = connectAcpAgent({
     agent: args.agent,
     ...(args.env !== undefined ? { env: args.env } : {}),

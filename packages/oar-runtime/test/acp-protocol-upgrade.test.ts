@@ -42,6 +42,8 @@ function setupUpgradeFixture() {
     "const LOAD_SUPPORTED = process.env.FAKE_LOAD_SESSION !== '0';",
     "const HTTP_SUPPORTED = process.env.FAKE_HTTP_MCP !== '0';",
     "const IMAGE_SUPPORTED = process.env.FAKE_IMAGE !== '0';",
+    "const EMIT_STREAM_USAGE = process.env.FAKE_STREAM_USAGE !== '0';",
+    'const PROMPT_USAGE = process.env.FAKE_PROMPT_USAGE ? JSON.parse(process.env.FAKE_PROMPT_USAGE) : null;',
     "const KNOWN_SESSION = 'sess-known-1';",
     "let activeModel = 'doubao-seed-2.0';",
     "let activeEffort = 'medium';",
@@ -153,8 +155,8 @@ function setupUpgradeFixture() {
     '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "model=" + activeModel + ";effort=" + activeEffort } } } });',
     '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "shell", rawInput: { cmd: "pwd" } } } });',
     '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "/tmp" } }] } } });',
-    '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "usage_update", used: 500, size: 2000, tokens: { input: 300, output: 200 } } } });',
-    '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
+    '    if (EMIT_STREAM_USAGE) send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "usage_update", used: 500, size: 2000, tokens: { input: 300, output: 200 } } } });',
+    '    send({ jsonrpc: "2.0", id: msg.id, result: PROMPT_USAGE ? { stopReason: "end_turn", usage: PROMPT_USAGE } : { stopReason: "end_turn" } });',
     '    return;',
     '  }',
     '});',
@@ -507,3 +509,82 @@ describe('ACP protocol upgrades and OAR runtime integration', () => {
     ).toBe(true);
   }, 25_000);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'emits usage from session/prompt result.usage when stream omitted usage_update, without double-counting when streamed',
+  async () => {
+    const { dir, scriptPath } = setupUpgradeFixture();
+
+    const fallbackRuntime = new AcpSessionRuntime({
+      agents: [
+        {
+          id: 'doubao',
+          name: '豆包',
+          command: process.execPath,
+          args: [scriptPath],
+          env: {
+            FAKE_STREAM_USAGE: '0',
+            FAKE_PROMPT_USAGE: JSON.stringify({
+              inputTokens: 1200,
+              outputTokens: 340,
+              cachedReadTokens: 800,
+              cachedWriteTokens: 100,
+            }),
+          },
+          source: 'config',
+        },
+      ],
+    });
+
+    const fallbackRecords: Array<{ kind: string; payload?: unknown }> = [];
+    const fallbackSession = await fallbackRuntime.openSession({
+      agentId: 'doubao',
+      cwd: dir,
+      events: { onRecord: (part) => fallbackRecords.push(part) },
+    });
+    const fallbackTurn = await fallbackSession.prompt('hello');
+    await fallbackSession.dispose();
+
+    expect(fallbackTurn).toEqual({ status: 'completed', stopReason: 'end_turn' });
+    const fallbackUsage = fallbackRecords.filter((r) => r.kind === 'usage');
+    expect(fallbackUsage).toHaveLength(1);
+    expect(fallbackUsage[0]?.payload).toMatchObject({
+      tokens: {
+        input: 1200,
+        output: 340,
+        cacheRead: 800,
+        cacheWrite: 100,
+      },
+    });
+
+    const dedupRuntime = new AcpSessionRuntime({
+      agents: [
+        {
+          id: 'doubao',
+          name: '豆包',
+          command: process.execPath,
+          args: [scriptPath],
+          env: {
+            FAKE_STREAM_USAGE: '1',
+            FAKE_PROMPT_USAGE: JSON.stringify({
+              inputTokens: 300,
+              outputTokens: 200,
+            }),
+          },
+          source: 'config',
+        },
+      ],
+    });
+    const dedupRecords: Array<{ kind: string; payload?: unknown }> = [];
+    const dedupSession = await dedupRuntime.openSession({
+      agentId: 'doubao',
+      cwd: dir,
+      events: { onRecord: (part) => dedupRecords.push(part) },
+    });
+    await dedupSession.prompt('hello again');
+    await dedupSession.dispose();
+
+    expect(dedupRecords.filter((r) => r.kind === 'usage')).toHaveLength(1);
+  },
+  25_000,
+);
