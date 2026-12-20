@@ -16,6 +16,7 @@ import {
   type QuotaWaitRow,
   session,
   todo,
+  todoRun,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
@@ -475,6 +476,10 @@ async function releaseOne(
   const current = readControl(deps, control.sessionId);
   if (current?.state !== 'waiting') return false;
   const row = sessionRow(deps, control.sessionId);
+  if (isQuotaWaitStaleForSession(deps, control.sessionId, row)) {
+    settleControl(deps, { ...current, state: 'cancelled', updatedAt: nowMs() });
+    return false;
+  }
   if (row === undefined) return false;
   if (row.status !== 'rate_limited' && row.status !== 'parked_offline') return false;
   const dispatchDeps = deps.oarWorkers?.();
@@ -532,6 +537,33 @@ async function releaseOne(
   }
 }
 
+function linkedTodoForSession(db: Db, sessionId: string) {
+  const byLatest = db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (byLatest !== undefined) return byLatest;
+  const run = db
+    .select({ todoId: todoRun.todoId })
+    .from(todoRun)
+    .where(eq(todoRun.runId, sessionId))
+    .get();
+  if (run === undefined) return undefined;
+  return db.select().from(todo).where(eq(todo.id, run.todoId)).get();
+}
+
+function isQuotaWaitStaleForSession(
+  deps: QuotaWaitDeps,
+  sessionId: string,
+  sessionData: ReturnType<typeof sessionRow>,
+): boolean {
+  if (isQuotaWaitIneligibleSession(deps.db, sessionData, sessionId)) return true;
+  const linkedTodo = linkedTodoForSession(deps.db, sessionId);
+  return (
+    linkedTodo?.archivedAt != null ||
+    (linkedTodo !== undefined &&
+      (TERMINAL_QUOTA_PHASES.has(linkedTodo.phase) ||
+        (linkedTodo.latestBuildId !== null && linkedTodo.latestBuildId !== sessionId)))
+  );
+}
+
 export async function sweepQuotaWaitSteps(
   deps: QuotaWaitDeps,
   now: number = nowMs(),
@@ -549,7 +581,7 @@ export async function sweepQuotaWaitSteps(
     if (control === null || control.state !== 'waiting') continue;
     handledSessionIds.add(control.sessionId);
     const sessionData = sessionRow(deps, control.sessionId);
-    if (isQuotaWaitIneligibleSession(deps.db, sessionData, control.sessionId)) {
+    if (isQuotaWaitStaleForSession(deps, control.sessionId, sessionData)) {
       settleControl(deps, { ...control, state: 'cancelled', updatedAt: now });
       continue;
     }

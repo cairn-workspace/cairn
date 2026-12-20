@@ -49,7 +49,11 @@ import { retireTodoPushState } from '../notifications/push.js';
 import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
-import { cancelQuotaWaitControl, TERMINAL_QUOTA_PHASES } from '../providers/quota-classifier.js';
+import {
+  cancelQuotaWaitControl,
+  cancelQuotaWaitControlsForTodo,
+  TERMINAL_QUOTA_PHASES,
+} from '../providers/quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
@@ -124,7 +128,7 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
     .run();
   if (archived) {
     pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-    if (row.latestBuildId !== null) cancelQuotaWaitControl(deps.db, row.latestBuildId);
+    cancelQuotaWaitControlsForTodo(deps.db, id, [row.latestBuildId]);
   }
   reconcileOwners(deps, [id]);
   const record = getTodo(deps, id);
@@ -549,8 +553,7 @@ export function setTodoPhase(
   return withCommitEffects(deps, (txDeps) => {
     const at = nowMs();
     if (TERMINAL_QUOTA_PHASES.has(to)) {
-      const buildId = extra.latestBuildId ?? row.latestBuildId;
-      if (buildId !== null) cancelQuotaWaitControl(txDeps.db, buildId, at);
+      cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
     }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
       cancelPendingWorkerQuestions(

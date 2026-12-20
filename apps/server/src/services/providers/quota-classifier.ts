@@ -1,7 +1,7 @@
 import type { Phase, QuotaWait } from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefMessage, type QuotaWaitRow } from '../../db/schema.js';
+import { chiefMessage, type QuotaWaitRow, todoRun } from '../../db/schema.js';
 
 export const OAR_QUOTA_CONTROL_PREFIX = 'oar-quota-wait-';
 export const OAR_QUOTA_CONTROL_KIND = 'oar_quota_wait';
@@ -100,4 +100,29 @@ export function cancelQuotaWaitControl(
   } catch {
     return false;
   }
+}
+
+export function cancelQuotaWaitControlsForTodo(
+  db: Db,
+  todoId: string,
+  extraSessionIds: ReadonlyArray<string | null | undefined> = [],
+  now: number = Date.now(),
+): number {
+  const sessionIds = new Set<string>();
+  for (const sid of extraSessionIds) {
+    if (typeof sid === 'string' && sid !== '') sessionIds.add(sid);
+  }
+  const runRows = db
+    .select({ runId: todoRun.runId })
+    .from(todoRun)
+    .where(eq(todoRun.todoId, todoId))
+    .all();
+  for (const runRow of runRows) {
+    if (runRow.runId !== '') sessionIds.add(runRow.runId);
+  }
+  let cancelled = 0;
+  for (const sid of sessionIds) {
+    if (cancelQuotaWaitControl(db, sid, now)) cancelled += 1;
+  }
+  return cancelled;
 }
