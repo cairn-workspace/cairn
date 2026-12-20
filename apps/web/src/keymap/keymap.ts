@@ -37,7 +37,7 @@ export const isEditableTarget = (target: EventTarget | null): boolean =>
 
 const BLOCKING_LAYER = [
   '.overlay',
-  '[role="dialog"]',
+  '[role="dialog"]:not([data-maximized="true"])',
   '[role="alertdialog"]',
   '[role="menu"]',
   '[role="listbox"]',

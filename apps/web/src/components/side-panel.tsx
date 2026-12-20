@@ -13,7 +13,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useI18n } from '../i18n/provider.js';
+import { hasBlockingLayer } from '../keymap/keymap.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
+import { getTabbableElements, trapDialogTab } from './focus-trap.js';
 import { IconTooltip } from './icon-tooltip.js';
 import {
   clampPanelWidth,
@@ -514,6 +516,49 @@ export function SidePanel({
     onFloatingChange?.(true);
     return () => onFloatingChange?.(false);
   }, [floating, onFloatingChange]);
+  const isModalOverlay = !docked && maximized && !hidden;
+  useEffect(() => {
+    if (!isModalOverlay || node === null) return;
+    const panel = node;
+    const hasLayerAbove = () =>
+      panel.closest('[inert]') !== null || hasBlockingLayer('--z-panel-max');
+    const focusInside = () => {
+      if (hasLayerAbove()) return;
+      if (document.activeElement !== null && panel.contains(document.activeElement)) return;
+      const preferred = panel.querySelector<HTMLElement>('[data-panel-close]:not([disabled])');
+      const target =
+        preferred !== null &&
+        (preferred.getClientRects().length > 0 || preferred.offsetParent !== null)
+          ? preferred
+          : (getTabbableElements(panel)[0] ?? panel);
+      target.focus({ preventScroll: true });
+    };
+    focusInside();
+    const raf =
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(focusInside) : 0;
+    const onKeyDown = (event: globalThis.KeyboardEvent) =>
+      trapDialogTab(panel, event, hasLayerAbove, { captureOutside: true });
+    const onFocusIn = (event: FocusEvent) => {
+      if (hasLayerAbove()) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || panel.contains(target)) return;
+      if (
+        target.closest(
+          '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="status"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]',
+        ) !== null
+      ) {
+        return;
+      }
+      (getTabbableElements(panel)[0] ?? panel).focus({ preventScroll: true });
+    };
+    panel.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      if (raf !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      panel.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, [isModalOverlay, node]);
   const setRef = (element: HTMLElement | null) => {
     asideRef.current = element;
     setNode(element);
@@ -589,27 +634,64 @@ export function SidePanel({
           className="inset-0 hidden max-[1100px]:block"
         />
       )}
-      <aside
-        ref={setRef}
-        aria-label={label}
-        data-testid={testId}
-        data-phone-tab={phoneTab || undefined}
-        data-maximized={maximized ? 'true' : undefined}
-        hidden={hidden}
-        style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
-        className={cn(
-          'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-col',
-          expanded
-            ? 'absolute inset-0 z-(--z-panel-max)'
-            : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
-          hidden && 'hidden',
-        )}
-      >
-        {!expanded && (
-          <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
-        )}
-        {children}
-      </aside>
+      {isModalOverlay ? (
+        <div
+          ref={setRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={label}
+          tabIndex={-1}
+          data-testid={testId}
+          data-phone-tab={phoneTab || undefined}
+          data-maximized="true"
+          className="side-panel sheet @container/side-panel absolute inset-0 z-(--z-panel-max) flex min-h-0 min-w-0 flex-col outline-none"
+        >
+          <button
+            type="button"
+            data-focus-guard="start"
+            className="sr-only"
+            onFocus={() => {
+              const panel = asideRef.current;
+              if (panel === null) return;
+              const items = getTabbableElements(panel);
+              (items[items.length - 1] ?? panel).focus({ preventScroll: true });
+            }}
+          />
+          {children}
+          <button
+            type="button"
+            data-focus-guard="end"
+            className="sr-only"
+            onFocus={() => {
+              const panel = asideRef.current;
+              if (panel === null) return;
+              (getTabbableElements(panel)[0] ?? panel).focus({ preventScroll: true });
+            }}
+          />
+        </div>
+      ) : (
+        <aside
+          ref={setRef}
+          aria-label={label}
+          data-testid={testId}
+          data-phone-tab={phoneTab || undefined}
+          data-maximized={maximized ? 'true' : undefined}
+          hidden={hidden}
+          style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
+          className={cn(
+            'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-col',
+            expanded
+              ? 'absolute inset-0 z-(--z-panel-max)'
+              : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
+            hidden && 'hidden',
+          )}
+        >
+          {!expanded && (
+            <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
+          )}
+          {children}
+        </aside>
+      )}
     </>
   );
 }
