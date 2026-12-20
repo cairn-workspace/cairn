@@ -1147,8 +1147,17 @@ async function openAcpLiveSession(args: {
     ) {
       throw error;
     }
-    throw new AcpOpenError(messageOf(error), proc.stderrTailForDiagnostics());
+    throw new AcpOpenError(openFailureOf(error), proc.stderrTailForDiagnostics());
   }
+}
+
+const OPEN_FAILURE_DATA_CHARS = 300;
+
+function openFailureOf(error: unknown): string {
+  const message = messageOf(error);
+  if (!(error instanceof AcpRequestRejectError) || error.rpc.data === undefined) return message;
+  const data = JSON.stringify(error.rpc.data);
+  return `${message} ${data.length > OPEN_FAILURE_DATA_CHARS ? `${data.slice(0, OPEN_FAILURE_DATA_CHARS)}…` : data}`;
 }
 
 export interface AcpSessionRuntimeOptions {

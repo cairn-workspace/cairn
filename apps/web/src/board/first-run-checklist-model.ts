@@ -19,13 +19,10 @@ export interface FirstRunStep {
 }
 
 export function modelSourceCount(
-  providers: readonly { id: string }[] | undefined,
-  connections: readonly { id: string; available?: boolean | undefined }[] | undefined,
+  sources: readonly { runnable?: boolean | undefined; models: readonly unknown[] }[] | undefined,
 ): number | undefined {
-  if (providers === undefined || connections === undefined) return undefined;
-  return (
-    providers.length + connections.filter((connection) => connection.available !== false).length
-  );
+  if (sources === undefined) return undefined;
+  return sources.filter((source) => source.runnable === true && source.models.length > 0).length;
 }
 
 export function coordinatorCanAnswer(chief: ChiefGetResponse | undefined): boolean | undefined {
@@ -49,7 +46,7 @@ export function firstRunSteps(facts: FirstRunFacts): FirstRunStep[] | null {
   const { models, machinesReady } = facts;
   if (models === undefined || machinesReady === undefined) return null;
   return [
-    { id: 'models', done: bothSidesHaveModels(models) },
+    { id: 'models', done: models.coordinator },
     { id: 'machine', done: machinesReady > 0 },
   ];
 }

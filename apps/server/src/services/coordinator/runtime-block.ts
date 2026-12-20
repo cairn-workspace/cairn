@@ -5,6 +5,8 @@ import {
   accountVendorSignsInOncePerRunner,
   acpAgentIdFromProvider,
   DOUBAO_ACP_AGENT_ID,
+  type HarnessRuntime,
+  isHarnessRuntime,
   type MachineCapabilities,
   managedUpdateRuntimeSchema,
   normalizeManagedUpdateRuntime,
@@ -26,6 +28,7 @@ import {
   harnessRuntimeForTeamProvider,
   providerHasServerApiKey,
 } from '../tasks/dispatch-eligibility.js';
+import { coordinatorRoute } from './coordinator-route.js';
 
 export const SERVER_HOST_NAME = 'Coordinator';
 
@@ -52,6 +55,18 @@ function runnerVendorOf(
     return acpAgentIdFromProvider(providerId) === DOUBAO_ACP_AGENT_ID ? 'doubao' : null;
   }
   return accountVendorOfHarnessRuntime(runtime);
+}
+
+export function coordinatorHarnessForVendor(
+  db: Db,
+  teamId: string,
+  vendor: AccountVendor,
+): { readonly runtime: Exclude<HarnessRuntime, 'pi'>; readonly provider: string } | null {
+  const rule = coordinatorRoute(db, teamId);
+  if (rule === null || runnerVendorOf(db, teamId, rule.provider) !== vendor) return null;
+  const runtime = harnessRuntimeForTeamProvider(db, teamId, rule.provider);
+  if (runtime === undefined || !isHarnessRuntime(runtime) || runtime === 'pi') return null;
+  return { runtime, provider: rule.provider };
 }
 
 function hostBlock(
