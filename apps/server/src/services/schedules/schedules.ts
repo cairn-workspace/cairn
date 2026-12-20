@@ -787,6 +787,7 @@ export function updateNextRunAtIfUnmoved(
     .where(
       and(
         eq(schedule.id, id),
+        eq(schedule.enabled, true),
         expected === null ? isNull(schedule.nextRunAt) : eq(schedule.nextRunAt, expected),
       ),
     )
