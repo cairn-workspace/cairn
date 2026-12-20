@@ -53,7 +53,7 @@ import {
   startTeamStreamSession,
   streamSessionsOf,
 } from '../services/conversations/team-stream-session.js';
-import { installMissingCoordinatorRuntime } from '../services/coordinator/runtime-block.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { filterKnownSkillIds } from '../services/integrations/skills.js';
 import {
   AUTH_COOKIE,

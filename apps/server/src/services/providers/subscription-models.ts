@@ -13,7 +13,7 @@ import {
 } from '@cairn/shared';
 import { machineDisplayName } from '@cairn/shared/machine-display-name';
 import type { Db } from '../../db/client.js';
-import { coordinatorHarnessForVendor } from '../coordinator/runtime-block.js';
+import { coordinatorHarnessForVendor } from '../coordinator/host-runtime-block.js';
 import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
 import {
   listActiveTeamMachines,

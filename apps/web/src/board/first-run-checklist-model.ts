@@ -22,7 +22,7 @@ export function modelSourceCount(
   sources: readonly { runnable?: boolean | undefined; models: readonly unknown[] }[] | undefined,
 ): number | undefined {
   if (sources === undefined) return undefined;
-  return sources.filter((source) => source.runnable === true && source.models.length > 0).length;
+  return sources.filter((source) => source.runnable !== false && source.models.length > 0).length;
 }
 
 export function coordinatorCanAnswer(chief: ChiefGetResponse | undefined): boolean | undefined {

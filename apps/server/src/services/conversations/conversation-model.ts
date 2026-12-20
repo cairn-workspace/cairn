@@ -12,7 +12,7 @@ import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { requireWritableThread } from '../coordinator/helpers.js';
-import { installMissingCoordinatorRuntime } from '../coordinator/runtime-block.js';
+import { installMissingCoordinatorRuntime } from '../coordinator/host-runtime-block.js';
 import type { ChiefDeps } from '../coordinator/service.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';

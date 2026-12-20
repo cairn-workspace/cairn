@@ -67,6 +67,11 @@ import {
 } from './coordinator-workspace.js';
 import { coordinatorProviders, scrubProviderError, suggestedRepliesRoute } from './credentials.js';
 import {
+  coordinatorRuntimeBlock,
+  installMissingCoordinatorRuntime,
+  runtimeBlockMessage,
+} from './host-runtime-block.js';
+import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
@@ -76,11 +81,6 @@ import {
   OarCoordinatorSupervisor,
 } from './oar-coordinator-supervisor.js';
 import { requeueParkedTurnsAhead } from './retry.js';
-import {
-  coordinatorRuntimeBlock,
-  installMissingCoordinatorRuntime,
-  runtimeBlockMessage,
-} from './runtime-block.js';
 import { eventReplyUnseen } from './steps.js';
 import { renderWakeState } from './wake-state.js';
 
