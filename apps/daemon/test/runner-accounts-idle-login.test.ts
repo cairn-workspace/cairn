@@ -102,7 +102,7 @@ describe('account state transitions are logged once each', () => {
 
     await mgr.snapshot();
     await mgr.snapshot();
-    const codexLines = () => lines.filter((l) => l.includes(' codex '));
+    const codexLines = () => lines.filter((l) => l.includes(' codex acct_x '));
     expect(codexLines()).toEqual(['[accounts] codex acct_x unseen -> signed-in (ok)']);
 
     vi.useFakeTimers({ toFake: ['Date'] });

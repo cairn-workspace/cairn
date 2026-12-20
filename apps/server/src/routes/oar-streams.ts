@@ -154,6 +154,7 @@ import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
   settleAutomaticAccountSwitchOnTurnEnd,
+  suspendAccountOnProviderVerdict,
   withOarSessionAccount,
 } from '../services/providers/automatic-account-switch.js';
 import type { ProviderFailureEvidence } from '../services/providers/provider-state-machine.js';
@@ -808,6 +809,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         }
         if (record.kind === 'error' && isPlainObject(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
+          suspendAccountOnProviderVerdict(ctx, { row, store: oarStreamStoreOf(ctx), payload });
           if (isQuotaOrRateLimitError(payload)) {
             const autoQueued = noteConfirmedQuotaLimitOnAppend(ctx, {
               row,

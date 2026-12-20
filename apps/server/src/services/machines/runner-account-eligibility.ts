@@ -120,7 +120,10 @@ export function runnerHasUsableVendorAccount(
   const vendorState = accountsMap[vendor];
   if (vendorState === undefined) return null;
   const active = vendorState.accounts.find((entry) => entry.id === vendorState.activeAccountId);
-  if (active === undefined || (active.state !== 'signed-in' && active.state !== 'limited')) {
+  if (
+    active === undefined ||
+    (active.state !== 'signed-in' && active.state !== 'limited' && active.state !== 'suspended')
+  ) {
     return false;
   }
   const scope: AccountQuotaScope = { vendor, model: options.model };

@@ -1,4 +1,3 @@
-import type { TodoDeliverables } from '@cairn/shared';
 import { useSyncExternalStore } from 'react';
 
 export const INLINE_ARTIFACT_PREFIX = 'inline:';
@@ -10,7 +9,6 @@ export interface InlineArtifactMeta {
   stage?: string | null;
   when?: string | null;
   markdown: string;
-  deliverables?: TodoDeliverables;
   todoId?: string;
   readOnly?: boolean;
 }

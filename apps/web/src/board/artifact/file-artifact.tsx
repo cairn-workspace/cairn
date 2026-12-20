@@ -6,7 +6,7 @@ import {
   panelEditable,
 } from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe, Image } from 'lucide-react';
-import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTodo } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { WorkspaceFileProblem } from '../../api/workspace-file.js';
@@ -19,8 +19,7 @@ import { Button } from '../../components/ui/button.js';
 import { DiagramView, diagramPng } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
 import { DocumentPreviewUnavailable, useAttachmentFiles } from '../file-data.js';
-import { downloadFile, type FileTarget, mediaKindOf, OpenFileContext } from '../file-pane.js';
-import { MadeFiles } from '../made-files.js';
+import { downloadFile, type FileTarget } from '../file-pane.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel-control.js';
 import { artifactKey } from './artifact-route.js';
 import { ArtifactToolbar, OldVersionBar, TOOL_BUTTON, VersionHistory } from './artifact-toolbar.js';
@@ -30,7 +29,6 @@ import {
   isInlineArtifactKey,
   useInlineArtifact,
 } from './inline-artifact.js';
-import { MediaGalleryScope } from './media-gallery.js';
 import { useInitialPreviewTheme, useSyncPreviewIframeTheme } from './preview-theme-sync.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
@@ -153,35 +151,10 @@ function VersionedFile({
   );
 }
 
-function ReportMadeFiles({ deliverables }: { deliverables: InlineArtifactMeta['deliverables'] }) {
-  const openFile = useContext(OpenFileContext);
-  return (
-    <MadeFiles
-      deliverables={deliverables}
-      {...(openFile === undefined
-        ? {}
-        : {
-            onOpen: (item) =>
-              openFile({ name: item.name, key: artifactKey(item.attachmentId, item.name) }),
-          })}
-    />
-  );
-}
-
 function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
   const { t } = useI18n();
   const stage = meta.stage ?? null;
   const when = meta.when ?? null;
-  const deliverablesRef = useRef(meta.deliverables);
-  deliverablesRef.current = meta.deliverables;
-  const getMediaDeliverables = useCallback(
-    () =>
-      (deliverablesRef.current?.items ?? []).flatMap((item) => {
-        const target = { name: item.name, key: artifactKey(item.attachmentId, item.name) };
-        return mediaKindOf(target) !== null ? [target] : [];
-      }),
-    [],
-  );
   return (
     <header className="mb-7 border-b border-border pb-6">
       <p
@@ -204,9 +177,6 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
         )}
       </p>
       <h2 className="mt-3 m-0 voice-title text-title text-foreground">{meta.title}</h2>
-      <MediaGalleryScope mode="fallback" getItems={getMediaDeliverables}>
-        <ReportMadeFiles deliverables={meta.deliverables} />
-      </MediaGalleryScope>
     </header>
   );
 }

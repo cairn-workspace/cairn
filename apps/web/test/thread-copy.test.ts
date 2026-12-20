@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatRetryWhen } from '../src/board/retry-copy.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
-import { threadCopy, threadStatus } from '../src/board/thread-copy.js';
+import { threadCopy } from '../src/board/thread-copy.js';
 import type { TodoRecord } from '../src/types/records.js';
 
 function todo(over: Partial<TodoRecord>): TodoRecord {
@@ -55,7 +55,6 @@ describe('threadCopy', () => {
 
   it('a building task whose worker question waits for the owner reads as waiting for him', () => {
     const asking = todo({ owner: 'owner', section: 'needs_input' });
-    expect(threadStatus(asking)).toBe('needs-you');
     expect(threadCopy(asking)).toEqual({
       state: '待你决定',
       reason: '在问你一个问题',

@@ -31,6 +31,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only unified runner account login relay cancellation and fresh dir cleanup',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/account-logins/refresh',
+    note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',
@@ -276,6 +281,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/todos/{id}/messages',
     note: 'body {content, clientMessageId}; a repeated clientMessageId returns the first response and delivers nothing again; a person messages the thread directly (steer, plan revision or restart by phase) and the Coordinator gets a thread-message row (D65)',
+  },
+  {
+    method: 'GET',
+    path: '/api/artifacts',
+    note: 'every file an agent delivered to the team (task and Coordinator chat), one entry per file with its newest version; archived=1 lists the archived ones',
   },
   {
     method: 'GET',

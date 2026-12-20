@@ -85,6 +85,7 @@ describe('a login the owner also uses in his terminal', () => {
     const vendor = vendorWhoseRefreshInvalidatesEveryOtherCopy(userHome);
     vendor.seedHostLogin();
     const mgr = new RunnerAccountsManager({ home, runtimes: { claude: vendor.runtime as never } });
+    await mgr.importHostLogin('claude');
     const first = (await mgr.snapshot()).claude?.accounts[0];
     expect(first?.state).toBe('signed-in');
 
@@ -101,24 +102,26 @@ describe('a login the owner also uses in his terminal', () => {
     const vendor = vendorWhoseRefreshInvalidatesEveryOtherCopy(userHome);
     vendor.seedHostLogin();
     const mgr = new RunnerAccountsManager({ home, runtimes: { claude: vendor.runtime as never } });
-    await mgr.snapshot();
-    const id = mgr.listVendorAccounts('claude')[0]?.id ?? '';
+    const id = (await mgr.importHostLogin('claude')) ?? '';
+    expect(id).not.toBe('');
     expect(existsSync(join(home, 'accounts', 'claude', id, '.credentials.json'))).toBe(false);
   });
 
-  it('a removed host login that Cairn could not sign out comes back with one click on Add account', async () => {
+  it('a removed host login that Cairn could not sign out is offered again and comes back with one import', async () => {
     const vendor = vendorWhoseRefreshInvalidatesEveryOtherCopy(userHome);
     vendor.seedHostLogin();
     const mgr = new RunnerAccountsManager({ home, runtimes: { claude: vendor.runtime as never } });
-    await mgr.snapshot();
-    await mgr.deleteAccount('claude', mgr.listVendorAccounts('claude')[0]?.id ?? '');
+    await mgr.deleteAccount('claude', (await mgr.importHostLogin('claude')) ?? '');
     expect(mgr.listVendorAccounts('claude')).toEqual([]);
-    expect((await mgr.snapshot()).claude?.accounts).toEqual([]);
+    const removed = (await mgr.snapshot()).claude;
+    expect(removed?.accounts).toEqual([]);
+    expect(removed?.detected).toEqual({ identity: 'ian@example.com' });
 
     const events: Array<{ state: string; accountId?: string }> = [];
     await mgr.startLogin({
       loginId: 'login-1',
       vendor: 'claude',
+      mode: 'import',
       onEvent: (ev) => {
         events.push(ev as never);
       },

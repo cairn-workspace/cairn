@@ -1,4 +1,4 @@
-import type { TokenUsage } from '@cairn/shared';
+import { type ArtifactListEntry, artifactKindOf, type TokenUsage } from '@cairn/shared';
 import { formatRetryClock, formatRetryWhen } from '../src/board/retry-copy.js';
 import type { ChiefContent, FixtureSet, TodoRecord } from '../src/types/records.js';
 import { boardDefault } from './board.js';
@@ -170,6 +170,35 @@ const conversation: ChiefContent = {
 
 const planDetail = detailConfirm(false).detail;
 
+interface MadeFileInput {
+  fileName: string;
+  at: number;
+  projectId: string | null;
+  task?: { id: string; title: string };
+  versions?: number;
+  sizeBytes?: number;
+  archived?: boolean;
+}
+
+function madeFile(input: MadeFileInput): ArtifactListEntry {
+  const id = `att-${input.fileName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+  return {
+    scopeKey: input.task?.id ?? 'thread:chief-home-c',
+    fileName: input.fileName,
+    kind: artifactKindOf(input.fileName),
+    attachmentId: id,
+    sizeBytes: input.sizeBytes ?? 48_000,
+    versionCount: input.versions ?? 1,
+    updatedAt: input.at,
+    projectId: input.projectId,
+    archived: input.archived ?? false,
+    source:
+      input.task === undefined
+        ? { type: 'chat', threadId: 'chief-home-c', title: 'Coordinator' }
+        : { type: 'task', todoId: input.task.id, title: input.task.title },
+  };
+}
+
 export const homeC: FixtureSet = {
   ...boardDefault,
   resources: {
@@ -228,6 +257,15 @@ export const homeC: FixtureSet = {
     ),
     homeTodo('home-c-idle', 2240, 'Sidebar status groups', 'todo', PROJECT_ID),
     homeTodo('home-c-done', 2201, 'Unread dot on threads', 'done', PROJECT_ID),
+  ],
+  artifacts: [
+    madeFile({
+      fileName: 'unread-dot-acceptance-report.html',
+      at: r7(18, 10),
+      projectId: PROJECT_ID,
+      task: { id: 'home-c-done', title: 'Unread dot on threads' },
+      versions: 2,
+    }),
   ],
   chief: conversation,
   chiefChannels: {
@@ -298,6 +336,7 @@ export const homeCEmpty: FixtureSet = {
   ...boardDefault,
   projectNames: { [PROJECT_ID]: 'cairn' },
   todos: [],
+  artifacts: [],
   chief: { ...conversation, stream: [], streamAt: [], hasEarlier: false },
   now: r7(9, 0),
 };
@@ -315,27 +354,89 @@ function madeTodo(
   title: string,
   projectId: string,
   phaseAt: number,
-  archivedAt: number | null = null,
 ): TodoRecord {
-  return { ...homeTodo(id, seqNum, title, 'done', projectId), phaseAt, archivedAt };
+  return { ...homeTodo(id, seqNum, title, 'done', projectId), phaseAt, output: 'code' };
 }
+
+const MADE_TASKS = {
+  guide: { id: 'made-today', title: 'Contributing guide' },
+  overview: { id: 'made-yesterday', title: 'Repository overview' },
+  relay: { id: 'made-credential', title: 'Relay probe report' },
+  snake: { id: 'made-earlier', title: 'Snake web game' },
+  onboarding: { id: 'made-archived', title: 'Retired onboarding checklist' },
+};
 
 export const homeCMade: FixtureSet = {
   ...homeC,
   todos: [
     ...(homeC.todos ?? []),
-    madeTodo('made-today', 2310, 'Contributing guide', PROJECT_ID, at(MADE_DAY, 19, 40)),
-    madeTodo('made-yesterday', 2309, 'Repository overview', PROJECT_ID, at('2026-09-23', 15, 5)),
-    madeTodo('made-credential', 78, 'Relay probe report', HOME_C_CRED, at('2026-09-22', 11, 0)),
-    madeTodo('made-earlier', 2150, 'Snake web game', HOME_C_CRED, at('2026-09-12', 9, 30)),
+    madeTodo(MADE_TASKS.guide.id, 2310, MADE_TASKS.guide.title, PROJECT_ID, at(MADE_DAY, 19, 40)),
     madeTodo(
-      'made-archived',
-      2101,
-      'Retired onboarding checklist',
+      MADE_TASKS.overview.id,
+      2309,
+      MADE_TASKS.overview.title,
       PROJECT_ID,
-      at('2026-09-02', 10, 0),
-      at('2026-09-10', 10, 0),
+      at('2026-09-23', 15, 5),
     ),
+    madeTodo(MADE_TASKS.relay.id, 78, MADE_TASKS.relay.title, HOME_C_CRED, at('2026-09-22', 11, 0)),
+    madeTodo(
+      MADE_TASKS.snake.id,
+      2150,
+      MADE_TASKS.snake.title,
+      HOME_C_CRED,
+      at('2026-09-12', 9, 30),
+    ),
+    {
+      ...madeTodo(
+        MADE_TASKS.onboarding.id,
+        2101,
+        MADE_TASKS.onboarding.title,
+        PROJECT_ID,
+        at('2026-09-02', 10, 0),
+      ),
+      archivedAt: at('2026-09-10', 10, 0),
+    },
+  ],
+  artifacts: [
+    madeFile({
+      fileName: 'CONTRIBUTING.md',
+      at: at(MADE_DAY, 19, 40),
+      projectId: PROJECT_ID,
+      task: MADE_TASKS.guide,
+    }),
+    madeFile({
+      fileName: 'contributing-acceptance-report.html',
+      at: at(MADE_DAY, 19, 38),
+      projectId: PROJECT_ID,
+      task: MADE_TASKS.guide,
+      versions: 3,
+    }),
+    madeFile({ fileName: 'speed-explained.html', at: at(MADE_DAY, 16, 5), projectId: null }),
+    madeFile({
+      fileName: 'repo-map.mmd',
+      at: at('2026-09-23', 15, 5),
+      projectId: PROJECT_ID,
+      task: MADE_TASKS.overview,
+    }),
+    madeFile({
+      fileName: 'relay-probe-report.md',
+      at: at('2026-09-22', 11, 0),
+      projectId: HOME_C_CRED,
+      task: MADE_TASKS.relay,
+    }),
+    madeFile({
+      fileName: 'snake.html',
+      at: at('2026-09-12', 9, 30),
+      projectId: HOME_C_CRED,
+      task: MADE_TASKS.snake,
+    }),
+    madeFile({
+      fileName: 'onboarding-checklist.md',
+      at: at('2026-09-02', 10, 0),
+      projectId: PROJECT_ID,
+      task: MADE_TASKS.onboarding,
+      archived: true,
+    }),
   ],
   now: at(MADE_DAY, 20, 30),
 };
@@ -426,38 +527,46 @@ export const homeCComputers: FixtureSet = {
   },
 };
 
-const MADE_MANY: [string, Pick<TodoRecord, 'madeKind' | 'output'>][] = [
-  ['Contributing guide', { madeKind: 'document' }],
-  ['Repository overview', { madeKind: 'document' }],
-  ['Release notes for 0.9', { madeKind: 'document' }],
-  ['Relay probe report', { madeKind: 'document' }],
-  ['Retry budget table', { output: 'dataset' }],
-  ['Snake web game', { madeKind: 'page' }],
-  ['Onboarding checklist', { madeKind: 'document' }],
-  ['Queue latency chart', { madeKind: 'image' }],
-  ['Settings search index', { output: 'dataset' }],
-  ['Archive toast copy', { madeKind: 'document' }],
-  ['Thread unread dot', { madeKind: 'design' }],
-  ['Model routing table', { output: 'dataset' }],
-  ['Machine offline banner', { madeKind: 'design' }],
-  ['changelog-generator.ts', {}],
+const MADE_MANY: [title: string, fileName: string][] = [
+  ['Contributing guide', 'CONTRIBUTING.md'],
+  ['Repository overview', 'repository-overview.md'],
+  ['Release notes for 0.9', 'release-notes-0.9.md'],
+  ['Relay probe report', 'relay-probe-report.html'],
+  ['Retry budget table', 'retry-budget.csv'],
+  ['Snake web game', 'snake.html'],
+  ['Onboarding checklist', 'onboarding-checklist.md'],
+  ['Queue latency chart', 'queue-latency.svg'],
+  ['Settings search index', 'settings-search-index.csv'],
+  ['Archive toast copy', 'archive-toast-copy.md'],
+  ['Thread unread dot', 'thread-unread-dot.excalidraw'],
+  ['Model routing table', 'model-routing-flow.mmd'],
+  ['Machine offline banner', 'machine-offline-banner.svg'],
+  ['changelog-generator.ts', 'changelog-generator.ts'],
+  ['Export review notes', 'export-review-notes.md'],
 ];
 
 export const homeCMadeMany: FixtureSet = {
   ...homeC,
   todos: [
     ...(homeC.todos ?? []),
-    ...MADE_MANY.map(([title, kind], index) => ({
-      ...madeTodo(
+    ...MADE_MANY.map(([title], index) =>
+      madeTodo(
         `made-many-${index}`,
         2400 + index,
         title,
         index % 3 === 0 ? HOME_C_CRED : PROJECT_ID,
         at(MADE_DAY, 19, 40) - index * 14 * HOUR_MS,
       ),
-      ...kind,
-    })),
+    ),
   ],
+  artifacts: MADE_MANY.map(([title, fileName], index) =>
+    madeFile({
+      fileName,
+      at: at(MADE_DAY, 19, 40) - index * 14 * HOUR_MS,
+      projectId: index % 3 === 0 ? HOME_C_CRED : PROJECT_ID,
+      task: { id: `made-many-${index}`, title },
+    }),
+  ),
   now: at(MADE_DAY, 20, 30),
 };
 
@@ -490,86 +599,75 @@ export const sessionsRef: FixtureSet = {
   },
 };
 
-const PREVIEW_INK = 'rgb(38 38 38)';
-const PREVIEW_LINE = 'rgb(214 214 214)';
-const PREVIEW_FILL = 'rgb(236 236 236)';
-
-function svgPreview(body: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260" viewBox="0 0 400 260"><rect width="400" height="260" fill="rgb(255 255 255)"/>${body}</svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
-function docPreview(title: string): string {
-  const lines = [70, 92, 114, 136, 158]
-    .map(
-      (y, i) =>
-        `<rect x="36" y="${y}" width="${i % 2 === 0 ? 300 : 240}" height="8" rx="4" fill="${PREVIEW_LINE}"/>`,
-    )
-    .join('');
-  return svgPreview(
-    `<text x="36" y="44" font-family="sans-serif" font-size="20" font-weight="600" fill="${PREVIEW_INK}">${title}</text>${lines}`,
-  );
-}
-
-function designPreview(): string {
-  return svgPreview(
-    `<circle cx="80" cy="96" r="44" fill="${PREVIEW_FILL}"/><rect x="150" y="52" width="88" height="88" rx="18" fill="${PREVIEW_FILL}"/><polyline points="270,140 300,96 330,112 364,52" fill="none" stroke="${PREVIEW_LINE}" stroke-width="4"/>`,
-  );
-}
-
-function refMade(
-  id: string,
-  seqNum: number,
-  title: string,
-  madeKind: TodoRecord['madeKind'],
-  phaseAt: number,
-  previewUrl?: string,
-): TodoRecord {
-  return {
-    ...madeTodo(id, seqNum, title, PROJECT_ID, phaseAt),
-    ...(madeKind === undefined ? {} : { madeKind }),
-    ...(previewUrl === undefined ? {} : { previewUrl }),
-    visibility: 'private',
-  };
-}
-
-const REF_DOCS = [
-  '发布会演讲稿（15 分钟）与时长分配',
-  '产品路线图梳理（负责人速读版）',
-  'cairn 贡献指南',
-  '仓库结构总览',
-  '0.9 版本发布说明',
-  '中继探针复盘报告',
+const REF_DOCS: [title: string, fileName: string][] = [
+  ['发布会演讲稿（15 分钟）与时长分配', '发布会演讲稿.md'],
+  ['产品路线图梳理（负责人速读版）', 'roadmap-brief.md'],
+  ['cairn 贡献指南', 'CONTRIBUTING.md'],
+  ['仓库结构总览', 'repo-overview.md'],
+  ['0.9 版本发布说明', 'release-notes-0.9.md'],
+  ['中继探针复盘报告', 'relay-probe-postmortem.pdf'],
 ];
 
-const REF_DESIGNS = ['卡片质感原型 + 自动更新', 'Design System', '设置页搜索草图'];
+const REF_DESIGNS: [title: string, fileName: string][] = [
+  ['卡片质感原型 + 自动更新', 'card-texture.svg'],
+  ['Design System', 'design-system.svg'],
+  ['设置页搜索草图', 'settings-search-sketch.svg'],
+];
 
 export const makeRef: FixtureSet = {
   ...homeC,
   todos: [
     ...(homeC.todos ?? []).filter((todo) => todo.phase !== 'done'),
-    ...REF_DOCS.map((title, index) =>
-      refMade(
+    ...REF_DOCS.map(([title], index) =>
+      madeTodo(
         `ref-doc-${index}`,
         2500 + index,
         title,
-        'document',
+        PROJECT_ID,
         at(MADE_DAY, 2, 30) - index * 3 * HOUR_MS,
-        index < 4 ? docPreview(title) : undefined,
       ),
     ),
-    ...REF_DESIGNS.map((title, index) =>
-      refMade(
+    ...REF_DESIGNS.map(([title], index) =>
+      madeTodo(
         `ref-design-${index}`,
         2520 + index,
         title,
-        'design',
+        PROJECT_ID,
         at('2026-09-18', 15, 0) - index * HOUR_MS,
-        index < 2 ? designPreview() : undefined,
       ),
     ),
-    refMade('ref-other', 2530, '手帐模板', undefined, at('2026-09-20', 10, 0)),
-    refMade('ref-earlier-page', 2531, '0.8 版本发布落地页', 'page', at('2026-09-08', 11, 0)),
+    madeTodo('ref-other', 2530, '手帐模板', PROJECT_ID, at('2026-09-20', 10, 0)),
+    madeTodo('ref-earlier-page', 2531, '0.8 版本发布落地页', PROJECT_ID, at('2026-09-08', 11, 0)),
+  ],
+  artifacts: [
+    ...REF_DOCS.map(([title, fileName], index) =>
+      madeFile({
+        fileName,
+        at: at(MADE_DAY, 2, 30) - index * 3 * HOUR_MS,
+        projectId: PROJECT_ID,
+        task: { id: `ref-doc-${index}`, title },
+      }),
+    ),
+    ...REF_DESIGNS.map(([title, fileName], index) =>
+      madeFile({
+        fileName,
+        at: at('2026-09-18', 15, 0) - index * HOUR_MS,
+        projectId: PROJECT_ID,
+        task: { id: `ref-design-${index}`, title },
+      }),
+    ),
+    madeFile({
+      fileName: 'journal-template.csv',
+      at: at('2026-09-20', 10, 0),
+      projectId: PROJECT_ID,
+      task: { id: 'ref-other', title: '手帐模板' },
+    }),
+    madeFile({
+      fileName: 'launch-0.8.html',
+      at: at('2026-09-08', 11, 0),
+      projectId: PROJECT_ID,
+      task: { id: 'ref-earlier-page', title: '0.8 版本发布落地页' },
+    }),
   ],
   now: at(MADE_DAY, 20, 30),
 };

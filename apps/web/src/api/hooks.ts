@@ -1,5 +1,6 @@
 import type {
   ArchivedSkill,
+  ArtifactListEntry,
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
@@ -2434,6 +2435,22 @@ export const artifactOfQuery = (attachmentId: string) => ({
   },
   staleTime: 30_000,
 });
+
+export const artifactListKey = (teamId: string | undefined, archived: boolean) =>
+  ['artifacts', teamId, archived ? 'archived' : 'current'] as const;
+
+export const useArtifactList = (teamId: string | undefined, archived: boolean, enabled: boolean) =>
+  useQuery({
+    queryKey: artifactListKey(teamId, archived),
+    queryFn: async () =>
+      (
+        await api.get<{ entries: ArtifactListEntry[] }>(
+          archived ? '/api/artifacts?archived=1' : '/api/artifacts',
+        )
+      ).entries,
+    enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
+  });
 
 export const useArtifactOf = (attachmentId: string, enabled: boolean) =>
   useQuery({ ...artifactOfQuery(attachmentId), enabled });
