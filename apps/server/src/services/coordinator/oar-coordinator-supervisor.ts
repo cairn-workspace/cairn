@@ -73,6 +73,7 @@ import {
   writeTurnLockFile,
 } from '../oar/oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import { uncachedTokenTotals } from '../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../oar/oar-worker-dispatch.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
@@ -2930,10 +2931,14 @@ export class OarCoordinatorSupervisor {
       context?: { tokens?: number | null; contextWindow?: number | null };
     };
     const rawTokens = payload.tokens;
-    const totIn = typeof rawTokens?.input === 'number' ? rawTokens.input : 0;
-    const totOut = typeof rawTokens?.output === 'number' ? rawTokens.output : 0;
     const totCr = typeof rawTokens?.cacheRead === 'number' ? rawTokens.cacheRead : 0;
     const totCw = typeof rawTokens?.cacheWrite === 'number' ? rawTokens.cacheWrite : 0;
+    const { input: totIn, output: totOut } = uncachedTokenTotals({
+      input: typeof rawTokens?.input === 'number' ? rawTokens.input : 0,
+      output: typeof rawTokens?.output === 'number' ? rawTokens.output : 0,
+      cacheRead: totCr,
+      cacheWrite: totCw,
+    });
     const totCw1h = typeof rawTokens?.cacheWrite1h === 'number' ? rawTokens.cacheWrite1h : 0;
 
     const prev = managed.lastUsageTotals ?? {

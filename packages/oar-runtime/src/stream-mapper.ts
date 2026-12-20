@@ -122,6 +122,34 @@ function optionalText(payload: Payload, key: string, value: string | undefined):
   return value === undefined ? payload : { ...payload, [key]: value };
 }
 
+function numberAt(value: unknown, key: string): number | null {
+  const field = (value as Record<string, unknown> | null)?.[key];
+  return typeof field === 'number' && Number.isFinite(field) && field >= 0 ? field : null;
+}
+
+function requestTokensOf(
+  native: unknown,
+  event: Extract<RuntimeEventBody, { kind: 'usage' }>,
+): Payload {
+  const update = (native as { update?: { sessionUpdate?: unknown; _meta?: { usage?: unknown } } })
+    ?.update;
+  const usage = update?.sessionUpdate === 'usage_update' ? update._meta?.usage : undefined;
+  const prompt = numberAt(usage, 'prompt_tokens');
+  const completion = numberAt(usage, 'completion_tokens');
+  if (prompt === null || completion === null) return {};
+  const cacheRead = numberAt(usage, 'prompt_cache_hit_tokens') ?? 0;
+  const cacheWrite = numberAt(usage, 'prompt_cache_write_tokens') ?? 0;
+  return {
+    usage: {
+      ...event.usage,
+      input: Math.max(0, prompt - cacheRead - cacheWrite),
+      output: completion,
+      cacheRead,
+      cacheWrite,
+    },
+  };
+}
+
 function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecordPart {
   const frameType = record.body.type;
   switch (event.kind) {
@@ -142,7 +170,11 @@ function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecor
     case 'tool_call_ended':
       return part(record, 'tool', { frameType, stage: 'ended', ...detailsOf(event) });
     case 'usage':
-      return part(record, 'usage', { frameType, ...detailsOf(event) });
+      return part(record, 'usage', {
+        frameType,
+        ...detailsOf(event),
+        ...requestTokensOf(record.body.native, event),
+      });
     case 'turn_ended': {
       const { kind: eventKind, outcome, ...eventDetails } = event;
       const { kind: outcomeKind, ...outcomeDetails } = outcome;
