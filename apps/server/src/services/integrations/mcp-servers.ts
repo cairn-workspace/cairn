@@ -63,6 +63,7 @@ import {
   type DnsLookupFn,
   isBlockedHostname,
   isPrivateOrTailnetHost,
+  normalizeHost,
 } from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
@@ -114,14 +115,25 @@ export function assertAllowedMcpConnectorUrl(
   rawUrl: string,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  const url = new URL(rawUrl);
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new HttpError(400, 'invalid connector url');
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new HttpError(400, 'connector url must not contain embedded credentials');
+  }
+  if (url.hash !== '') {
+    throw new HttpError(400, 'connector url must not contain a fragment');
+  }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new HttpError(
       400,
       'connector url must use https (or http for an allowlisted private host)',
     );
   }
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const host = normalizeHost(url.hostname);
   const allowlisted = allowedPrivateMcpHosts(env).has(host);
   if (url.protocol === 'http:') {
     if (!isPrivateOrTailnetHost(host) || !allowlisted) {
