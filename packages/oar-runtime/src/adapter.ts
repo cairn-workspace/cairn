@@ -2151,9 +2151,15 @@ export async function runOarWorkerSession(
       unackedRecords: pump?.unackedRecords ?? [],
     };
   } finally {
-    await Promise.allSettled(hostToolsCleanups.map((cleanup) => Promise.resolve(cleanup())));
-    await hostToolsBridge?.close();
-    await Promise.allSettled(stdioMcpServers.map((server) => server.close()));
+    await Promise.allSettled(
+      hostToolsCleanups.map((cleanup) => Promise.resolve().then(() => cleanup())),
+    );
+    try {
+      await hostToolsBridge?.close();
+    } catch {}
+    await Promise.allSettled(
+      stdioMcpServers.map((server) => Promise.resolve().then(() => server.close())),
+    );
   }
 }
 
