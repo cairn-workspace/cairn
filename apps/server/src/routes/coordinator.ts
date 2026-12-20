@@ -64,6 +64,7 @@ import {
   openProjectChannel,
   requireUnarchivedProject,
   requireWritableQuestionTarget,
+  requireWritableThread,
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
@@ -265,6 +266,7 @@ export function createChiefRoutes(ctx: AppContext) {
         const tid = c.req.param('tid');
         const row = getChiefThread(svc, tid);
         if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
+        requireWritableThread(ctx.db, row);
         const body = c.req.valid('json');
         if (!ctx.oarCoordinatorSupervisor) {
           return c.json({ kind: 'failed' as const, reason: 'coordinator_unavailable' }, 503);

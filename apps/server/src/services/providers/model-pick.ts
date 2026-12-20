@@ -26,8 +26,10 @@ import {
   type ChiefDeps,
   getChiefThread,
   latestThreadTurnError,
+  requireWritableThread,
   retryFailedChiefTurns,
 } from '../coordinator/service.js';
+import { assertTodoWritable } from '../projects/project-writable.js';
 import { getTodo } from '../tasks/todos.js';
 import { taskRunnableSources } from './providers.js';
 import { readWaitingQuotaWaits } from './quota-classifier.js';
@@ -241,7 +243,7 @@ function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
   }
   const todoRecord = getTodo(deps, row.todoId);
   if (!todoRecord) throw notFound(`todo ${row.todoId}`);
-  if (todoRecord.archivedAt != null) throw taskArchived();
+  assertTodoWritable(deps.db, todoRecord);
   if (todoRecord.latestBuildId !== buildId) return null;
   return stoppedOarSession(deps.db, todoRecord.teamId, buildId, null);
 }
@@ -355,6 +357,9 @@ export function pickChiefTurnModel(
   threadId: string,
   body: PickModelBody,
 ): { mode: 'released' | 'rerun' } {
+  const thread = getChiefThread(deps, threadId);
+  if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
+  requireWritableThread(deps.db, thread);
   const stopped = stoppedChiefTurn(deps, teamId, threadId);
   if (stopped === null) {
     throw new HttpError(409, 'The latest turn did not stop on its model', 'conflict');
