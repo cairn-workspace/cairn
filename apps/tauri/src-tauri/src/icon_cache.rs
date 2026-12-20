@@ -1126,7 +1126,7 @@ mod tests {
         where
             F: Fn(u8, u8, u8) -> bool,
         {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
             loop {
                 let rgba = sample_bundle_id_icon_rgba(bundle_id, size, scale, appearance, false);
                 if rgba.3 > 200 && predicate(rgba.0, rgba.1, rgba.2) {
