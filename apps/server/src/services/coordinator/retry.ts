@@ -26,6 +26,7 @@ export const TURN_ERROR_ID_PREFIX = 'chief-err-';
 interface FailedTurn {
   readonly stepId: string;
   readonly initialContent: string;
+  readonly steerContents: readonly string[];
   readonly content: string;
   readonly ownerMessageIds: readonly string[];
   readonly projectId: string | null;
@@ -37,9 +38,15 @@ interface RequeuedTurn {
   readonly fromStepIds: readonly string[];
 }
 
-function turnText(db: Db, stepId: string, initial: string): string {
+function consumedSteers(
+  db: Db,
+  stepId: string,
+): { readonly contents: readonly string[]; readonly ownerMessageIds: readonly string[] } {
   const steers = db
-    .select({ content: coordinatorInput.content })
+    .select({
+      content: coordinatorInput.content,
+      ownerMessageIds: coordinatorInput.ownerMessageIds,
+    })
     .from(coordinatorInput)
     .where(
       and(
@@ -50,7 +57,10 @@ function turnText(db: Db, stepId: string, initial: string): string {
     )
     .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
     .all();
-  return [initial, ...steers.map((steer) => steer.content)].join('\n\n');
+  return {
+    contents: steers.map((steer) => steer.content),
+    ownerMessageIds: steers.flatMap((steer) => steer.ownerMessageIds),
+  };
 }
 
 export function failedTurnsSinceLastRun(
@@ -88,11 +98,14 @@ export function failedTurnsSinceLastRun(
       if (input.state === 'released') continue;
       break;
     }
+    const steers = consumedSteers(db, input.stepId);
+    const ownerMessageIds = [...new Set([...input.ownerMessageIds, ...steers.ownerMessageIds])];
     failed.unshift({
       stepId: input.stepId,
       initialContent: input.content,
-      content: turnText(db, input.stepId, input.content),
-      ownerMessageIds: input.ownerMessageIds,
+      steerContents: steers.contents,
+      content: [input.content, ...steers.contents].join('\n\n'),
+      ownerMessageIds,
       projectId: error.projectId,
     });
   }
@@ -101,7 +114,10 @@ export function failedTurnsSinceLastRun(
 
 function requeuedTurns(failed: readonly FailedTurn[]): RequeuedTurn[] {
   const wakes = failed.filter(
-    (turn) => turn.ownerMessageIds.length === 0 && isWatchWake(turn.content),
+    (turn) =>
+      turn.ownerMessageIds.length === 0 &&
+      turn.steerContents.length === 0 &&
+      isWatchWake(turn.content),
   );
   const folded = wakes.length > 1 ? foldWatchWakes(wakes.map((turn) => turn.content)) : null;
   const out: RequeuedTurn[] = [];
@@ -176,6 +192,7 @@ function queueTurns(db: Db, threadId: string, turns: readonly RequeuedTurn[], no
 }
 
 function deleteTurnErrors(db: Db, threadId: string, failed: readonly FailedTurn[]): void {
+  if (failed.length === 0) return;
   db.delete(chiefMessage)
     .where(
       and(
@@ -202,12 +219,24 @@ export function requeueMissedWorkerWakes(db: Db, threadId: string, endedStepId: 
   const covered = new Set(watchWakeProvenances(ended?.content ?? ''));
   const unseen = missed.flatMap((turn) => {
     const content = withoutWatchBlocks(turn.initialContent, covered);
-    return content === null ? [] : [{ ...turn, content, ownerMessageIds: [] as readonly string[] }];
+    return content === null
+      ? []
+      : [
+          {
+            ...turn,
+            content,
+            steerContents: [] as readonly string[],
+            ownerMessageIds: [] as readonly string[],
+          },
+        ];
   });
+  const pureWatchOnly = missed.filter(
+    (turn) => turn.ownerMessageIds.length === 0 && turn.steerContents.length === 0,
+  );
   const requeued = unseen.length === 0 ? [] : requeuedTurns(unseen);
   const now = nowMs();
   queueTurns(db, threadId, requeued, now);
-  deleteTurnErrors(db, threadId, missed);
+  deleteTurnErrors(db, threadId, pureWatchOnly);
   return requeued.length;
 }
 
