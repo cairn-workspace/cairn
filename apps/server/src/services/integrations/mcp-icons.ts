@@ -34,7 +34,7 @@ async function getJson(
 }
 
 function npmRegistryUrl(name: string): string {
-  return `https://registry.npmjs.org/${name.replace('/', '%2f')}/latest`;
+  return `https://registry.npmjs.org/${name.replaceAll('/', '%2f')}/latest`;
 }
 
 async function npmOwner(fetchImpl: typeof fetch, name: string): Promise<Lookup> {
@@ -48,9 +48,7 @@ async function npmOwner(fetchImpl: typeof fetch, name: string): Promise<Lookup> 
         ? (repository as { url: string }).url
         : null;
   if (ref === null) return 'missing';
-  const owner = githubOwnerOf(
-    ref.includes(':') || ref.includes('github.com') ? ref : `github:${ref}`,
-  );
+  const owner = githubOwnerOf(ref) ?? (ref.includes(':') ? null : githubOwnerOf(`github:${ref}`));
   return owner === null ? 'missing' : { found: owner };
 }
 
