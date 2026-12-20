@@ -2378,3 +2378,21 @@ test('project-local-path fails when the local base has commits origin lacks', as
   assert.equal(check?.ok, false);
   assert.match(check?.detail ?? '', /1 commit\(s\) not on origin\/main; it cannot fast-forward/);
 });
+
+test('evaluateHealth fails when a desktop platform stopped publishing', () => {
+  const report = evaluateHealth({
+    target: 'prod',
+    userMe: { status: 200, data: { displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    desktopLag: [
+      {
+        id: 'desktop-release-current:darwin-aarch64',
+        ok: false,
+        detail: 'missing changes from 49h ago',
+      },
+    ],
+  });
+  assert.equal(report.ok, false);
+  assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:darwin-aarch64' && !c.ok));
+  assert.ok(report.errors.some((e) => /Desktop release stalled/.test(e)));
+});

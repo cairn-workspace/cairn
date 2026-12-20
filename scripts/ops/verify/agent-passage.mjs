@@ -25,6 +25,7 @@ import {
 export { parseAccessTokenContent };
 
 import { refuseIfOpsScriptsStale } from '../landing/stale-ops-guard.mjs';
+import { probeDesktopReleaseLag } from '../release/desktop-release-lag.mjs';
 import { RUNNER_PATHS } from '../release/runner-release-decide.mjs';
 import { redactError, redactReport, redactSecrets } from '../security/secret-redaction.mjs';
 
@@ -661,6 +662,7 @@ export function evaluateHealth({
   realMacRunner = false,
   runnerFloor = { protocol: 0, latestRelease: null, latestPublishedAt: null },
   hostDisk = null,
+  desktopLag = [],
   now = Date.now(),
 }) {
   const checks = [];
@@ -693,6 +695,11 @@ export function evaluateHealth({
   if (deployAlignment) {
     checks.push(...deployAlignment.checks);
     errors.push(...deployAlignment.errors);
+  }
+
+  for (const lag of desktopLag) {
+    checks.push(lag);
+    if (!lag.ok) errors.push(`Desktop release stalled: ${lag.detail}`);
   }
 
   if (hostDisk !== null && hostDisk.freeMb !== null) {
@@ -1503,6 +1510,9 @@ export async function createTargetClient(
       async readRunnerLatestMeta() {
         return readRunnerLatestManifest(env, fetchImpl);
       },
+      async readDesktopReleaseLag() {
+        return probeDesktopReleaseLag({ repoRoot: REPO_ROOT, fetchImpl });
+      },
       tailLogs(lines = 40) {
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
           env,
@@ -1741,6 +1751,7 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
   });
 
   const hostDisk = probeHostDiskFree(client.repoRoot ?? REPO_ROOT);
+  const desktopLag = (await client.readDesktopReleaseLag?.()) ?? [];
   const health = evaluateHealth({
     target: client.target,
     userMe,
@@ -1755,6 +1766,7 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
       latestPublishedAt: runnerLatestMeta?.publishedAt ?? null,
     },
     hostDisk,
+    desktopLag,
     now: now(),
   });
 
