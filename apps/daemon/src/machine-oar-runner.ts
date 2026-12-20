@@ -815,6 +815,7 @@ export async function connectOarMachineRunner(
     })
       .then((res) => {
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
+        if (res.repaired.length > 0) accountProber.markDirty();
         if (res.repaired.length > 0 && activeConnectionId !== undefined) {
           void sendPresence(activeConnectionId);
         }
@@ -1657,6 +1658,8 @@ export async function connectOarMachineRunner(
         );
       } finally {
         options.machineTools.retryProvisioning?.();
+        if (target === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+        accountProber.markDirty();
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       }
     },

@@ -1,8 +1,10 @@
 import {
   ACP_PUBLIC_REGISTRY_PRESETS,
   acpProviderId,
+  isManagedCliRuntime,
+  MANAGED_CLI_DESCRIPTORS,
   type MachineCapabilities,
-  type ManagedUpdateRuntime,
+  type ManagedInstallRuntime,
   OAR_MANAGED_HARNESSES,
   type OarRuntimeInventoryEntry,
 } from '@cairn/shared';
@@ -48,6 +50,29 @@ function authStatusLabel(entry: OarRuntimeInventoryEntry | undefined, t: TFunc):
   return t('登录未知');
 }
 
+interface ManagedRuntimeRow {
+  readonly id: ManagedInstallRuntime;
+  readonly label: string;
+  readonly community?: boolean;
+}
+
+const MANAGED_RUNTIME_ROWS: readonly ManagedRuntimeRow[] = [
+  ...OAR_MANAGED_HARNESSES.map((harness) => ({
+    id: harness.id as ManagedInstallRuntime,
+    label: harness.label,
+    community: harness.community,
+  })),
+  ...MANAGED_CLI_DESCRIPTORS,
+];
+
+function ManagedRuntimeMark({ runtime }: { runtime: ManagedInstallRuntime }) {
+  return isManagedCliRuntime(runtime) ? (
+    <SourceMark provider={acpProviderId(runtime)} />
+  ) : (
+    <RuntimeBrandIcon runtime={runtime} size={16} />
+  );
+}
+
 export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; online: boolean }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -70,16 +95,16 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
   const acpAgents = capabilities?.acp?.agents ?? [];
   const acpIds = new Set(acpAgents.map((agent) => agent.id));
 
-  const installedHarnesses = OAR_MANAGED_HARNESSES.filter(
+  const installedHarnesses = MANAGED_RUNTIME_ROWS.filter(
     (descriptor) => byRuntime.get(descriptor.id)?.installState === 'available',
   );
-  const uninstalledHarnesses = OAR_MANAGED_HARNESSES.filter(
+  const uninstalledHarnesses = MANAGED_RUNTIME_ROWS.filter(
     (descriptor) => byRuntime.get(descriptor.id)?.installState !== 'available',
   );
   const primaryHarnesses =
-    installedHarnesses.length > 0 ? installedHarnesses : [...OAR_MANAGED_HARNESSES];
+    installedHarnesses.length > 0 ? installedHarnesses : [...MANAGED_RUNTIME_ROWS];
 
-  const handleInstall = (runtime: ManagedUpdateRuntime) => {
+  const handleInstall = (runtime: ManagedInstallRuntime) => {
     if (!live) {
       blockDemoWrite();
       return;
@@ -165,7 +190,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
     );
   };
 
-  const renderRuntimeRow = (descriptor: (typeof OAR_MANAGED_HARNESSES)[number]) => {
+  const renderRuntimeRow = (descriptor: ManagedRuntimeRow) => {
     const entry = byRuntime.get(descriptor.id);
     const installable = entry?.installable ?? false;
     const isInstalled = entry?.installState === 'available';
@@ -176,7 +201,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
         className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-ui"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <RuntimeBrandIcon runtime={descriptor.id} size={16} />
+          <ManagedRuntimeMark runtime={descriptor.id} />
           <span className="truncate font-medium text-foreground">{descriptor.label}</span>
           {descriptor.community && (
             <Badge variant="outline" className="font-normal text-content-secondary">
@@ -198,7 +223,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
               size="sm"
               data-testid={`runner-runtime-action-${descriptor.id}`}
               disabled={!online || !machineId || installMutation.isPending}
-              onClick={() => handleInstall(descriptor.id as ManagedUpdateRuntime)}
+              onClick={() => handleInstall(descriptor.id)}
             >
               {isInstalled ? t('更新') : t('安装')}
             </Button>
@@ -217,7 +242,7 @@ export function RunnerRuntimesPanel({ machine, online }: { machine: MachineRow; 
             <span className="text-caption tabular-nums text-content-secondary">
               {t('{installed}/{total} 已安装', {
                 installed: installedHarnesses.length,
-                total: OAR_MANAGED_HARNESSES.length,
+                total: MANAGED_RUNTIME_ROWS.length,
               })}
             </span>
           </>
