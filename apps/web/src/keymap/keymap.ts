@@ -24,6 +24,11 @@ interface Registration {
 
 // Newest first: the surface that opened last answers a shared key (Escape) before the ones under it.
 const stack: Registration[] = [];
+interface DispatchState {
+  consumed: boolean;
+  tried: Set<Registration>;
+}
+const dispatchState = new WeakMap<KeyboardEvent, DispatchState>();
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
@@ -98,11 +103,14 @@ function apple(): boolean {
 
 function dispatch(event: KeyboardEvent, capturing: boolean): void {
   if (event.defaultPrevented) return;
+  let state = dispatchState.get(event);
+  if (state?.consumed) return;
   // An IME keystroke reaches only the typing binding, which moves the composition into the field it focuses.
   const ime = isImeKeyEvent(event);
   const onApple = apple();
   const menuBar = shellMenu() !== undefined && !isWindowsDesktopShell();
   for (const registration of [...stack]) {
+    if (!capturing && state?.tried.has(registration)) continue;
     const binding: KeyBinding = KEYMAP[registration.id];
     if (ime && !binding.keys.includes('Printable')) continue;
     if (event.repeat && binding.repeat !== true) continue;
@@ -110,13 +118,14 @@ function dispatch(event: KeyboardEvent, capturing: boolean): void {
     // The shell's menu bar carries this key and sends the command (or does the work) itself.
     if (binding.menu !== undefined && menuBar) continue;
     if (!whenHolds(registration.id, event)) continue;
-    // The newest binding that wants the key decides the phase: a bubbling one is left for the bubble phase,
-    // and a capturing one has already had its turn there.
-    if ((binding.capture === true) !== capturing) {
-      if (capturing) return;
-      continue;
+    if (capturing && binding.capture !== true) return;
+    if (state === undefined) {
+      state = { consumed: false, tried: new Set() };
+      dispatchState.set(event, state);
     }
+    state.tried.add(registration);
     if (registration.run.current(event) === false) continue;
+    state.consumed = true;
     if (binding.native !== true) event.preventDefault();
     return;
   }
