@@ -3,7 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FixtureSet } from '../src/fixtures/records.js';
+import type { FixtureSet } from '../src/types/records.js';
 import { installDom } from './mini-dom.js';
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
