@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -122,13 +123,17 @@ describe('stale mediaFileProblem probes do not overwrite switched media', () => 
       { key: 'att-broken', name: 'slide-1-broken.png' },
       { key: 'att-healthy', name: 'slide-2-healthy.png' },
     ];
+    const queryClient = new QueryClient();
     const renderGallery = (index: number) =>
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(MediaLightbox, {
-          gallery: { items, index },
-          onSelect: () => {},
-          onClose: () => {},
+      createElement(QueryClientProvider, {
+        client: queryClient,
+        children: createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(MediaLightbox, {
+            gallery: { items, index },
+            onSelect: () => {},
+            onClose: () => {},
+          }),
         }),
       });
 

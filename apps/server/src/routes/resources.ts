@@ -1206,7 +1206,14 @@ export function createResourceRoutes(ctx: AppContext) {
       async (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
         const vendor = parseAccountVendor(c.req.param('vendor'));
-        return c.json(await testSubscriptionModel(ctx, teamId, vendor, c.req.valid('json').model));
+        return c.json(
+          await testSubscriptionModel(
+            { db: ctx.db, machineHub: ctx.machineHub, coordinator: ctx.oarCoordinatorSupervisor },
+            teamId,
+            vendor,
+            c.req.valid('json').model,
+          ),
+        );
       },
     )
 

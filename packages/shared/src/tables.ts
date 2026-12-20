@@ -74,8 +74,7 @@ export const DB_TABLES = [
   'im_seen_inbound',
   'im_turn_origin',
   'design_version',
-  'design_comment',
-  'design_share',
+  'artifact_note',
   'conversation_workspace_snapshot',
 ] as const;
 
@@ -138,7 +137,6 @@ export const INTERNAL_ONLY_TABLES = [
   'im_seen_inbound',
   'im_turn_origin',
   'design_version',
-  'design_comment',
-  'design_share',
+  'artifact_note',
   'conversation_workspace_snapshot',
 ] as const;

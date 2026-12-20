@@ -27,6 +27,25 @@ test('the models step needs a model on both sides, not just any model source', (
   expect(firstRunSteps({ models: both, machinesReady: 1 })?.every((s) => s.done)).toBe(true);
 });
 
+test('a Coordinator that can answer needs no model notice, even with no 常用模型 set', () => {
+  const coordinatorOnly = { coordinator: true, tasks: false };
+  expect(
+    firstRunSteps({ models: coordinatorOnly, machinesReady: 1 })?.map((s) => [s.id, s.done]),
+  ).toEqual([
+    ['models', true],
+    ['machine', true],
+  ]);
+  expect(
+    resolveLiveSetupStep({
+      live: true,
+      connected: true,
+      anyError: false,
+      models: coordinatorOnly,
+      machinesReady: 1,
+    }),
+  ).toBeNull();
+});
+
 test('the composer chip names models before an offline Runner', () => {
   expect(nextOpenStep(firstRunSteps({ models: tasksOnly, machinesReady: 0 }))).toBe('models');
   expect(nextOpenStep(firstRunSteps({ models: both, machinesReady: 0 }))).toBe('machine');
@@ -53,12 +72,15 @@ test('the Coordinator needs a routing facade with a model to answer', () => {
   expect(coordinatorCanAnswer({ ...base, agentActor: { modelId: 'm' } } as never)).toBe(true);
 });
 
-test('provider records and available connections are model sources; unavailable ones are not', () => {
-  expect(modelSourceCount([{ id: 'p1' }], [])).toBe(1);
-  expect(modelSourceCount([], [{ id: 'sub-1', available: true }])).toBe(1);
-  expect(modelSourceCount([], [{ id: 'sub-1', available: false }])).toBe(0);
-  expect(modelSourceCount([], [{ id: 'c1' }])).toBe(1);
-  expect(modelSourceCount(undefined, [])).toBeUndefined();
+test('every runnable model source counts, a runner ACP agent such as Doubao included', () => {
+  const models = [{ id: 'm', name: 'm' }];
+  const doubao = { runtime: 'acp', provider: 'acp:doubao', runnable: true, models };
+  expect(modelSourceCount([doubao])).toBe(1);
+  const apiKey = { runtime: 'pi', provider: 'p1', runnable: true, models };
+  expect(modelSourceCount([apiKey])).toBe(1);
+  expect(modelSourceCount([{ ...doubao, runnable: false }])).toBe(0);
+  expect(modelSourceCount([{ ...doubao, models: [] }])).toBe(0);
+  expect(modelSourceCount(undefined)).toBeUndefined();
 });
 
 test('models are confirmed once the coordinator rule is stored; tasks follow it', () => {

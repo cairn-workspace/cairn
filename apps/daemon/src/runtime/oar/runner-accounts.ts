@@ -21,6 +21,7 @@ import {
   claudeRuntime,
   createAntigravityOwnStore,
   defaultRuntimeProbeTimeoutMs,
+  doubaoRuntime,
   ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
@@ -30,6 +31,7 @@ import {
   resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
+  type ScanLoginInteraction,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
@@ -72,13 +74,12 @@ import {
   type SyncableVendor,
   writeSecretInsideAccount,
 } from './account-sync-material.js';
-import { doubaoAccountRuntime, type ScanLoginInteraction } from './doubao-account-runtime.js';
 import type { SessionlessRuntime } from './sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
 
 export function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
-  if (vendor === 'doubao') return doubaoAccountRuntime;
+  if (vendor === 'doubao') return doubaoRuntime;
   return resolveOarHarnessRuntime(
     vendor as OarManagedHarnessRuntime,
   ) as unknown as RunnerAccountRuntime;

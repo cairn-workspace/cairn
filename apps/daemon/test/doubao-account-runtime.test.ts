@@ -9,9 +9,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { doubaoRuntime as doubaoAccountRuntime } from '@cairn/oar-runtime';
 import type { MachineAccountLoginEventBody } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { doubaoAccountRuntime } from '../src/runtime/oar/doubao-account-runtime.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
@@ -70,6 +70,7 @@ function installFake(): void {
   writeFileSync(join(bin, 'doubao'), FAKE_DOUBAO);
   chmodSync(join(bin, 'doubao'), 0o755);
   process.env.PATH = `${bin}${delimiter}${savedPath ?? ''}`;
+  process.env.OAR_DOUBAO_BIN = join(bin, 'doubao');
 }
 
 function newManager(): RunnerAccountsManager {
@@ -118,6 +119,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env.PATH = savedPath;
+  delete process.env.OAR_DOUBAO_BIN;
   if (savedFakeDir === undefined) delete process.env.FAKE_DOUBAO_DIR;
   else process.env.FAKE_DOUBAO_DIR = savedFakeDir;
   if (savedHome === undefined) delete process.env.HOME;

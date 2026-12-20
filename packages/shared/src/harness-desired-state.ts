@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ManagedCliRuntime } from './oar-harnesses.js';
 import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
 
 export const HARNESS_AUTO_UPDATE_DISABLE_ENV: Readonly<Record<string, string>> = Object.freeze({
@@ -48,7 +49,7 @@ export function normalizeHarnessVersion(version: string): string {
 export interface MachineHarnessFacts {
   readonly capabilities?: {
     readonly runtimes?: ReadonlyArray<{
-      readonly runtime: HarnessRuntime;
+      readonly runtime: HarnessRuntime | ManagedCliRuntime;
       readonly installState: string;
       readonly version?: string | undefined;
       readonly verifiedVersion?: string | undefined;

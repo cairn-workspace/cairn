@@ -111,6 +111,7 @@ const LIST_FAILURE: Record<ProviderFailure | 'unavailable', string> = {
   invalid: '上游返回的不是模型清单。',
   network: '无法连接上游。请检查地址后重试。',
   'no-model': '上游没有提供模型清单。',
+  tools: '未能获取上游模型，请重试。',
   unavailable: '未能获取上游模型，请重试。',
 };
 
@@ -123,6 +124,7 @@ const FALLBACK_REASON: Record<ProviderFailure, string> = {
   invalid: '上游未返回模型清单，请稍后重试。',
   network: '无法连接上游，未能获取模型清单。请检查网络后重试。',
   'no-model': '上游未返回模型清单，请稍后重试。',
+  tools: '上游未返回模型清单，请稍后重试。',
 };
 
 function ModelOptionRow({

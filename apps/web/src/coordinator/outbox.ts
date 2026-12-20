@@ -21,7 +21,6 @@ export interface OutboxEntry {
   threadId: string | null;
   projectId: string | null;
   text: string;
-  designCommentIds?: readonly string[];
   task?: TaskSend;
   state: OutboxState;
   messageId: string | null;
@@ -37,7 +36,6 @@ export interface StoredOutboxEntry {
   threadId: string | null;
   projectId: string | null;
   text: string;
-  designCommentIds?: readonly string[];
   task?: TaskSend;
   state: 'sending' | 'failed';
   createdAt: number;
@@ -80,7 +78,6 @@ export interface Outbox {
       threadId: string | null;
       projectId: string | null;
       text: string;
-      designCommentIds?: readonly string[];
       task?: TaskSend;
     },
     deliver: Deliver,
@@ -287,9 +284,6 @@ export function createOutbox({
           threadId: entry.threadId,
           projectId: entry.projectId,
           text: entry.text,
-          ...(entry.designCommentIds !== undefined
-            ? { designCommentIds: entry.designCommentIds }
-            : {}),
           ...(entry.task !== undefined ? { task: entry.task } : {}),
           state,
           createdAt: entry.createdAt,

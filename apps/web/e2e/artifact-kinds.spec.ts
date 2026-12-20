@@ -237,7 +237,6 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
         versionId: boardCurrent().id,
         versionSeq: boardCurrent().seq,
         versionCount: boardVersions.length,
-        openComments: 0,
       });
     if (boardFile !== null) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: boardFiles.get(boardFile[1]!) ?? SCENE });
@@ -267,25 +266,22 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
         versionId: 'ver-p1',
         versionSeq: 1,
         versionCount: 1,
-        openComments: 0,
       });
     if (path === `/api/todos/${BOARD_TASK.id}`) return json(BOARD_TASK);
     if (path === base)
       return json({
         pages: [
-          { fileName: 'page.html', current: pageCurrent, versionCount: 1, openComments: 0, shareToken: null },
+          { fileName: 'page.html', current: pageCurrent, versionCount: 1, shareToken: null },
           {
             fileName: 'flow.excalidraw',
             current: boardCurrent(),
             versionCount: boardVersions.length,
-            openComments: 0,
             shareToken: null,
           },
         ],
         shareOrigin: null,
       });
     if (path === `${base}/page.html/versions`) return json([pageCurrent]);
-    if (path === `${base}/page.html/comments`) return json([]);
     if (path === '/api/design/versions/ver-p1/page') {
       return route.fulfill({ status: 200, contentType: 'text/html', body: FILES['att-page']!.body });
     }
