@@ -4,7 +4,15 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
-import { missingTreePaths, REPO_ROOT, referencedTreePaths, TEMPLATE_DIR } from './host-units.mjs';
+import {
+  groupUnits,
+  missingForUnits,
+  missingTreePaths,
+  REPO_ROOT,
+  referencedTreePaths,
+  TEMPLATE_DIR,
+  unregisteredTreeUnits,
+} from './host-units.mjs';
 
 const SYSTEM_PATH = process.env.PATH;
 
@@ -86,6 +94,8 @@ test('the installed units follow a move, and a move that strands them is refused
       'bash',
       [
         join(tree, 'scripts/ops/deploy/install-host-units.sh'),
+        '--group',
+        'deploy-build',
         '--env-file',
         join(home, 'deploy.env'),
         '--no-load',
@@ -124,6 +134,83 @@ test('the installed units follow a move, and a move that strands them is refused
       'the checkout goes back to the last commit the units match',
     );
     assert.match(installed(), /deploy-watch-moved\.sh/);
+  } finally {
+    releaseTestTempDir(home);
+  }
+});
+
+test('the four eval script moves of 2026-12-20 are caught, and the eval units run only existing paths', () => {
+  const dir = makeTestTempDir('host-units-eval-incident-');
+  try {
+    const old = [
+      'self-use-scorecard.mjs',
+      'agent-soak-fuzz.mjs',
+      'desktop-idle-cost.mjs',
+      'unknown-bugs-runner.mjs',
+    ];
+    const files = old.map((name, index) => {
+      const file = join(dir, `cairn-eval-${index}.service`);
+      writeFileSync(
+        file,
+        `[Service]\nExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/${name}\n`,
+      );
+      return file;
+    });
+    assert.deepEqual(
+      missingForUnits(files, REPO_ROOT).map(({ path }) => path),
+      old.map((name) => `scripts/ops/${name}`),
+    );
+  } finally {
+    releaseTestTempDir(dir);
+  }
+  assert.deepEqual(missingForUnits(groupUnits('eval'), REPO_ROOT), []);
+});
+
+test('every infra unit that runs repo code is registered with an installer group', () => {
+  assert.deepEqual(unregisteredTreeUnits(), []);
+});
+
+test('an eval unit whose path is gone is refused and the installed unit stays as it was', () => {
+  const home = makeTestTempDir('host-units-eval-refuse-');
+  try {
+    const tree = join(home, 'tree');
+    const unitDir = join(home, 'units');
+    mkdirSync(unitDir);
+    mkdirSync(join(tree, 'infra/systemd'), { recursive: true });
+    mkdirSync(join(tree, 'scripts/ops/deploy'), { recursive: true });
+    for (const name of ['host-units.mjs', 'install-host-units.sh']) {
+      writeFileSync(
+        join(tree, 'scripts/ops/deploy', name),
+        readFileSync(join(REPO_ROOT, 'scripts/ops/deploy', name)),
+      );
+    }
+    for (const unit of groupUnits('eval')) {
+      const text = readFileSync(unit, 'utf8').replace(
+        /scripts\/ops\/verify\//g,
+        'scripts/ops/gone/',
+      );
+      writeFileSync(join(tree, 'infra/systemd', unit.split('/').pop()), text);
+    }
+    const installed = join(unitDir, 'cairn-agent-soak.service');
+    writeFileSync(installed, 'previous\n');
+    const result = spawnSync(
+      'bash',
+      [
+        join(tree, 'scripts/ops/deploy/install-host-units.sh'),
+        '--group',
+        'eval',
+        '--unit-dir',
+        unitDir,
+        '--no-load',
+      ],
+      { env: { PATH: SYSTEM_PATH, HOME: home }, encoding: 'utf8' },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(
+      result.stderr,
+      /cairn-agent-soak\.service: scripts\/ops\/gone\/agent-soak-fuzz\.mjs/,
+    );
+    assert.equal(readFileSync(installed, 'utf8'), 'previous\n');
   } finally {
     releaseTestTempDir(home);
   }
