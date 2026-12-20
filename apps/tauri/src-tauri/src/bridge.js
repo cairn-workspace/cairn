@@ -611,8 +611,24 @@
   };
 
   const UI_BUSY_DEBOUNCE_MS = 250;
+  const COMPOSER_INPUT_SELECTOR = [
+    'textarea',
+    '[contenteditable]:not([contenteditable="false"])',
+    'input:not([type])',
+    'input[type=""]',
+    'input[type="text"]',
+    'input[type="search"]',
+    'input[type="url"]',
+    'input[type="email"]',
+    'input[type="password"]',
+    'input[type="tel"]',
+    'input[type="number"]',
+  ].join(', ');
+  let confirmedComposerDirty = null;
+  let confirmedDialogOpen = null;
   let lastReportedComposerDirty = null;
   let lastReportedDialogOpen = null;
+  let pendingBusySeq = 0;
   let uiBusyDebounceTimer = null;
   const clearUiBusyTimer = () => {
     if (uiBusyDebounceTimer === null) return;
@@ -623,9 +639,7 @@
   };
   const reportUiBusyState = () => {
     try {
-      const inputs = document.querySelectorAll(
-        'textarea, [contenteditable="true"], input[type="text"]',
-      );
+      const inputs = document.querySelectorAll(COMPOSER_INPUT_SELECTOR);
       let composerDirty = false;
       for (const el of inputs) {
         const val = typeof el.value === 'string' ? el.value : (el.textContent ?? '');
@@ -639,9 +653,23 @@
       if (composerDirty === lastReportedComposerDirty && dialogOpen === lastReportedDialogOpen) {
         return;
       }
+      const seq = ++pendingBusySeq;
       lastReportedComposerDirty = composerDirty;
       lastReportedDialogOpen = dialogOpen;
-      invoke('report_ui_busy_state', { composerDirty, dialogOpen }).catch(() => {});
+      invoke('report_ui_busy_state', { composerDirty, dialogOpen }).then(
+        () => {
+          if (seq === pendingBusySeq) {
+            confirmedComposerDirty = composerDirty;
+            confirmedDialogOpen = dialogOpen;
+          }
+        },
+        () => {
+          if (seq === pendingBusySeq) {
+            lastReportedComposerDirty = confirmedComposerDirty;
+            lastReportedDialogOpen = confirmedDialogOpen;
+          }
+        },
+      );
     } catch {
       void 0;
     }
