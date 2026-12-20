@@ -10,7 +10,7 @@ const readPrs = (file) =>
         .map((line) => JSON.parse(line))
     : [];
 const writePrs = (file, prs) =>
-  fs.writeFileSync(file, prs.map((pr) => JSON.stringify(pr)).join('\n') + '\n');
+  fs.writeFileSync(file, `${prs.map((pr) => JSON.stringify(pr)).join('\n')}\n`);
 
 function handle(args, { prs, bare }) {
   const value = (flag) => args[args.indexOf(flag) + 1];

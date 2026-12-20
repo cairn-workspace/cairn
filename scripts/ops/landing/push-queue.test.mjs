@@ -51,7 +51,6 @@ import {
   preflightRef,
   resolveRebaseOnlyEvidence,
   stampCommand,
-  stampUnownedCommits,
   unownedCommits,
 } from './push-queue.mjs';
 import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
