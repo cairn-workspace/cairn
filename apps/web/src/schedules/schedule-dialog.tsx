@@ -254,6 +254,7 @@ function ScheduleEditor({
           projectId: target.projectId,
           tz,
           enabled: record?.enabled ?? true,
+          ...(record !== null ? { kind: record.kind, triggerSpec: record.triggerSpec } : {}),
         },
         now,
       );
@@ -289,6 +290,9 @@ function ScheduleEditor({
           prompt: draft.prompt,
           enabled: record?.enabled ?? true,
           kind: 'webhook',
+          ...(record?.kind === 'webhook' && record.triggerSpec != null
+            ? { triggerSpec: record.triggerSpec }
+            : {}),
           rotateWebhook: true,
         },
       });

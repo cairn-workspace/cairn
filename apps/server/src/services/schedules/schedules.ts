@@ -539,7 +539,13 @@ export function updateSchedule(
     isWebhook && (existing.kind !== 'webhook' || existing.webhookTokenHash === null || rotate);
   const issuedToken = needsFreshWebhook ? (options.webhookToken ?? newWebhookToken().token) : null;
   const webhook = issuedToken !== null ? webhookSecretOf(issuedToken) : null;
-  const triggerSpec = isTriggerKind(input.kind) ? (input.triggerSpec ?? null) : null;
+  const triggerSpec = !isTriggerKind(input.kind)
+    ? null
+    : input.triggerSpec !== undefined
+      ? input.triggerSpec
+      : existing.kind === input.kind
+        ? existing.triggerSpec
+        : null;
   const triggerSpecChanged = JSON.stringify(triggerSpec) !== JSON.stringify(existing.triggerSpec);
   const timingChanged =
     input.kind !== existing.kind ||
