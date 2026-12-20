@@ -339,6 +339,7 @@ export const EN: Record<string, string> = {
   '例如：仓库内容用英文；改动后运行 pnpm lint；不要 force push。':
     'For example: repository content is English; run pnpm lint after changes; never force push.',
   '项目说明保存失败，请重试。': 'Could not save the instructions. Try again.',
+  已保存项目说明: 'Project instructions saved.',
   暂无成果: 'Nothing delivered yet',
   新建项目: 'New project',
   接入模型来源: 'Connect a model source',

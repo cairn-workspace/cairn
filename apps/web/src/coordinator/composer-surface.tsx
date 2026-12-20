@@ -50,9 +50,9 @@ export const TOOL_BTN_CLS =
 // The fill comes from the Button variant (ghost or primary) so the shared press rules paint hover and press.
 export const SEND_BTN_CLS =
   'ml-auto size-7 flex-none cursor-pointer rounded-full border-0 p-0 aria-expanded:bg-transparent';
-const SEND_OFF_CLS =
+export const SEND_OFF_CLS =
   'bg-tonal text-content-secondary hover:bg-(--menu-hover) hover:text-content-secondary';
-const STOP_BTN_CLS =
+export const STOP_BTN_CLS =
   'size-7 flex-none cursor-pointer rounded-full border-0 bg-foreground p-0 text-background hover:bg-foreground/85 dark:hover:bg-foreground/85';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
@@ -60,6 +60,55 @@ export const ROUND_HIT_CLS =
 export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
 export const COMPOSER_FIELD_CLS = 'shadow-(--e1)';
+
+export function ComposerGlass({
+  dataSlot = 'composer-glass',
+  expanded = false,
+  dropActive = false,
+  className,
+  onPointerDown,
+  children,
+}: {
+  dataSlot?: string;
+  expanded?: boolean;
+  dropActive?: boolean;
+  className?: string;
+  onPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  children: ReactNode;
+}) {
+  const specularRef = useRef<HTMLSpanElement | null>(null);
+  return (
+    <div
+      data-slot={dataSlot}
+      data-expanded={expanded ? 'true' : undefined}
+      data-drop-target={dropActive ? '' : undefined}
+      onPointerMove={(event) => {
+        if (event.pointerType === 'touch') return;
+        const spec = specularRef.current;
+        if (spec === null) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const mx = ((event.clientX - rect.left) / rect.width) * 100;
+        const my = ((event.clientY - rect.top) / rect.height) * 100;
+        spec.style.setProperty('--glass-mx', `${mx.toFixed(1)}%`);
+        spec.style.setProperty('--glass-my', `${my.toFixed(1)}%`);
+      }}
+      onPointerDown={onPointerDown}
+      className={cn(
+        '@container/composer relative z-1 border-0 bg-transparent shadow-(--composer-glass-edge) data-drop-target:ring-2 data-drop-target:ring-(--focus-ring)',
+        expanded ? 'rounded-(--radius-window)' : 'rounded-full',
+        className,
+      )}
+    >
+      <span aria-hidden="true" data-slot="composer-glass-rim" />
+      <span aria-hidden="true" data-slot="composer-glass-core" />
+      <span aria-hidden="true" ref={specularRef} data-slot="composer-glass-specular" />
+      <div data-slot="composer-glass-body" className="relative z-1">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function composerPlusVisible(input: {
   editable: boolean;
@@ -216,7 +265,6 @@ export const ComposerSurface = memo(function ComposerSurface({
     editorRef,
   } = wire;
   const [wrappedLines, setWrappedLines] = useState(false);
-  const specularRef = useRef<HTMLSpanElement | null>(null);
   const attachRef = useRef(wire.attachFiles);
   attachRef.current = wire.attachFiles;
   useImperativeHandle(
@@ -362,21 +410,9 @@ export const ComposerSurface = memo(function ComposerSurface({
       className={HOME_COMPOSER_CLS}
     >
       {tab}
-      <div
-        data-slot="composer-glass"
-        data-expanded={expandedShape ? 'true' : undefined}
-        data-drop-target={dropActive && active && attachBlocked === undefined ? '' : undefined}
-        onPointerMove={(event) => {
-          if (event.pointerType === 'touch') return;
-          const spec = specularRef.current;
-          if (spec === null) return;
-          const rect = event.currentTarget.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return;
-          const mx = ((event.clientX - rect.left) / rect.width) * 100;
-          const my = ((event.clientY - rect.top) / rect.height) * 100;
-          spec.style.setProperty('--glass-mx', `${mx.toFixed(1)}%`);
-          spec.style.setProperty('--glass-my', `${my.toFixed(1)}%`);
-        }}
+      <ComposerGlass
+        expanded={expandedShape}
+        dropActive={dropActive && active && attachBlocked === undefined}
         onPointerDown={(event) => {
           if (!editable || event.button !== 0) return;
           const target = event.target;
@@ -393,222 +429,210 @@ export const ComposerSurface = memo(function ComposerSurface({
           if (event.pointerType === 'mouse') event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className={cn(
-          active && 'chief-composer',
-          '@container/composer relative z-1 border-0 bg-transparent shadow-(--composer-glass-edge) data-drop-target:ring-2 data-drop-target:ring-(--focus-ring)',
-          expandedShape ? 'rounded-(--radius-window)' : 'rounded-full',
-          narrow ? 'px-2 py-2' : 'px-3.5 py-2.25',
-        )}
+        className={cn(active && 'chief-composer', narrow ? 'px-2 py-2' : 'px-3.5 py-2.25')}
       >
-        <span aria-hidden="true" data-slot="composer-glass-rim" />
-        <span aria-hidden="true" data-slot="composer-glass-core" />
-        <span aria-hidden="true" ref={specularRef} data-slot="composer-glass-specular" />
-        <div data-slot="composer-glass-body" className="relative z-1">
-          {narrow && modelParts.chip}
-          {above}
-          <ComposerAttachments
-            slots={attachmentSlots}
-            previews={localPreviews}
-            onRemove={wire.removeToken}
-            onDismissPending={wire.dismissPending}
-            seeded={seeded}
-            onDismissSeeded={(index) =>
-              setSeeded((current) => current.filter((_, i) => i !== index))
-            }
-          />
-          <div data-slot="composer-input-row" className="flex items-end gap-2">
-            {showPlus && plusMenu}
-            <div className="relative min-w-0 flex-1">
-              <PlainEditor
-                ref={attachComposer}
-                data-testid={active ? (inputTestId ?? 'chief-composer-input') : undefined}
-                data-compose-target=""
-                className={`min-h-7 max-h-30 overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums outline-none focus-visible:outline-none ${MENTION_EDITOR_CLS}`}
-                readOnly={!editable}
-                value={wire.draft}
-                onValueChange={wire.handleValueChange}
-                onKeyDown={(event) => {
-                  if (
-                    onCancelReply !== undefined &&
-                    !isImeComposing(event) &&
-                    event.key === 'Escape' &&
-                    wire.draft === '' &&
-                    wire.tokens.length === 0
-                  ) {
-                    event.preventDefault();
-                    onCancelReply();
-                    return;
+        {narrow && modelParts.chip}
+        {above}
+        <ComposerAttachments
+          slots={attachmentSlots}
+          previews={localPreviews}
+          onRemove={wire.removeToken}
+          onDismissPending={wire.dismissPending}
+          seeded={seeded}
+          onDismissSeeded={(index) => setSeeded((current) => current.filter((_, i) => i !== index))}
+        />
+        <div data-slot="composer-input-row" className="flex items-end gap-2">
+          {showPlus && plusMenu}
+          <div className="relative min-w-0 flex-1">
+            <PlainEditor
+              ref={attachComposer}
+              data-testid={active ? (inputTestId ?? 'chief-composer-input') : undefined}
+              data-compose-target=""
+              className={`min-h-7 max-h-30 overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums outline-none focus-visible:outline-none ${MENTION_EDITOR_CLS}`}
+              readOnly={!editable}
+              value={wire.draft}
+              onValueChange={wire.handleValueChange}
+              onKeyDown={(event) => {
+                if (
+                  onCancelReply !== undefined &&
+                  !isImeComposing(event) &&
+                  event.key === 'Escape' &&
+                  wire.draft === '' &&
+                  wire.tokens.length === 0
+                ) {
+                  event.preventDefault();
+                  onCancelReply();
+                  return;
+                }
+                wire.handleKeyDown(event);
+              }}
+              onPaste={handlePaste}
+              onKeyUp={handleCaretMoved}
+              onClick={handleCaretMoved}
+              onSelect={handleCaretMoved}
+              onCompositionStart={handleCompositionStart}
+              onCompositionEnd={handleCompositionEnd}
+              onFocus={onFocusEnter}
+              onBlur={(event) => {
+                handleBlur();
+                const node = event.currentTarget;
+                if (node.isConnected && node.checkVisibility()) onFocusLeave?.();
+              }}
+              placeholder={placeholder}
+              {...(inlineOpen
+                ? {
+                    role: 'combobox',
+                    'aria-expanded': true,
+                    'aria-controls': inlineListboxId,
+                    'aria-autocomplete': 'list' as const,
                   }
-                  wire.handleKeyDown(event);
-                }}
-                onPaste={handlePaste}
-                onKeyUp={handleCaretMoved}
-                onClick={handleCaretMoved}
-                onSelect={handleCaretMoved}
-                onCompositionStart={handleCompositionStart}
-                onCompositionEnd={handleCompositionEnd}
-                onFocus={onFocusEnter}
-                onBlur={(event) => {
-                  handleBlur();
-                  const node = event.currentTarget;
-                  if (node.isConnected && node.checkVisibility()) onFocusLeave?.();
-                }}
-                placeholder={placeholder}
-                {...(inlineOpen
-                  ? {
-                      role: 'combobox',
-                      'aria-expanded': true,
-                      'aria-controls': inlineListboxId,
-                      'aria-autocomplete': 'list' as const,
-                    }
-                  : {})}
-                {...(inlineOpen && inlineHighlight != null
-                  ? { 'aria-activedescendant': `${inlineListboxId}-opt-${inlineHighlight}` }
-                  : {})}
-              />
-              {wire.draft === '' && (
-                <span
-                  aria-hidden
-                  data-testid={active ? 'chief-composer-placeholder' : undefined}
-                  className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
-                >
-                  {dropActive ? (attachBlocked ?? t('松开即可添加附件')) : placeholder}
-                </span>
-              )}
-              <MentionHighlight
-                text={wire.draft}
-                registry={wire.mentionRegistry}
-                editorRef={wire.editorRef}
-                suppressedListLines={suppressedListLines}
-              />
-              <MentionInline
-                open={inlineOpen}
-                rows={inlineRows}
-                caret={inlineCaret}
-                query={inlineQuery}
-                highlight={inlineHighlight}
-                onHover={setInlineHighlight}
-                onPick={acceptInlineRow}
-                listboxRef={inlineListboxRef}
-                listboxId={inlineListboxId}
-              />
-            </div>
-            {trailing}
-            {!narrow && (modelParts.chip !== null || showMeter) && (
-              <div
-                ref={pillGlide.trackRef}
-                data-slot="composer-status-pill"
-                data-testid="composer-status-pill"
-                data-engaged={pillGlide.engaged ? 'true' : undefined}
-                data-open={pillGlide.isOpen ? 'true' : undefined}
-                {...pillGlide.bind}
-                className="relative inline-flex h-7 min-w-0 max-w-[clamp(7rem,calc(100cqi-17rem),26rem)] shrink items-center gap-0.5 overflow-hidden rounded-full p-0.5"
+                : {})}
+              {...(inlineOpen && inlineHighlight != null
+                ? { 'aria-activedescendant': `${inlineListboxId}-opt-${inlineHighlight}` }
+                : {})}
+            />
+            {wire.draft === '' && (
+              <span
+                aria-hidden
+                data-testid={active ? 'chief-composer-placeholder' : undefined}
+                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
               >
+                {dropActive ? (attachBlocked ?? t('松开即可添加附件')) : placeholder}
+              </span>
+            )}
+            <MentionHighlight
+              text={wire.draft}
+              registry={wire.mentionRegistry}
+              editorRef={wire.editorRef}
+              suppressedListLines={suppressedListLines}
+            />
+            <MentionInline
+              open={inlineOpen}
+              rows={inlineRows}
+              caret={inlineCaret}
+              query={inlineQuery}
+              highlight={inlineHighlight}
+              onHover={setInlineHighlight}
+              onPick={acceptInlineRow}
+              listboxRef={inlineListboxRef}
+              listboxId={inlineListboxId}
+            />
+          </div>
+          {trailing}
+          {!narrow && (modelParts.chip !== null || showMeter) && (
+            <div
+              ref={pillGlide.trackRef}
+              data-slot="composer-status-pill"
+              data-testid="composer-status-pill"
+              data-engaged={pillGlide.engaged ? 'true' : undefined}
+              data-open={pillGlide.isOpen ? 'true' : undefined}
+              {...pillGlide.bind}
+              className="relative inline-flex h-7 min-w-0 max-w-[clamp(7rem,calc(100cqi-17rem),26rem)] shrink items-center gap-0.5 overflow-hidden rounded-full p-0.5"
+            >
+              <span
+                aria-hidden="true"
+                data-slot="composer-pill-indicator"
+                data-visible={pillGlide.indicator.visible ? 'true' : 'false'}
+                data-glide={pillGlide.indicator.glide ? 'true' : 'false'}
+                style={
+                  pillGlide.indicator.height > 0
+                    ? {
+                        left: `${pillGlide.indicator.left}px`,
+                        right: `${pillGlide.indicator.right}px`,
+                        top: `${pillGlide.indicator.top}px`,
+                        height: `${pillGlide.indicator.height}px`,
+                      }
+                    : { width: 0, height: 0 }
+                }
+              />
+              {modelParts.chip}
+              {modelParts.chip !== null && showMeter && (
                 <span
                   aria-hidden="true"
-                  data-slot="composer-pill-indicator"
-                  data-visible={pillGlide.indicator.visible ? 'true' : 'false'}
-                  data-glide={pillGlide.indicator.glide ? 'true' : 'false'}
-                  style={
-                    pillGlide.indicator.height > 0
-                      ? {
-                          left: `${pillGlide.indicator.left}px`,
-                          right: `${pillGlide.indicator.right}px`,
-                          top: `${pillGlide.indicator.top}px`,
-                          height: `${pillGlide.indicator.height}px`,
-                        }
-                      : { width: 0, height: 0 }
-                  }
+                  data-slot="composer-pill-divider"
+                  className="relative z-1 h-3 w-px flex-none rounded-full bg-border"
                 />
-                {modelParts.chip}
-                {modelParts.chip !== null && showMeter && (
-                  <span
-                    aria-hidden="true"
-                    data-slot="composer-pill-divider"
-                    className="relative z-1 h-3 w-px flex-none rounded-full bg-border"
-                  />
-                )}
-                {showMeter && (
-                  <ContextMeterRing
-                    inPill
-                    context={meterContext}
-                    running={running}
-                    loading={contextLoading}
-                    breakdown={breakdown}
-                    onPopoverOpenChange={setMeterOpen}
-                    onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
-                  />
-                )}
-              </div>
-            )}
-            {showStop && (
-              <IconTooltip
-                label={t('停止')}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    data-testid="chief-composer-stop"
-                    aria-label={t('停止')}
-                    className={narrow ? cn(ROUND_HIT_CLS, 'ml-auto') : cn(STOP_BTN_CLS, 'ml-auto')}
-                    onClick={() => stop?.onStop()}
-                  />
-                }
-              >
-                {narrow ? (
-                  <span className={cn(ROUND_FACE_CLS, 'bg-foreground text-background')}>
-                    <Square className="size-3 fill-current" />
-                  </span>
-                ) : (
+              )}
+              {showMeter && (
+                <ContextMeterRing
+                  inPill
+                  context={meterContext}
+                  running={running}
+                  loading={contextLoading}
+                  breakdown={breakdown}
+                  onPopoverOpenChange={setMeterOpen}
+                  onLoadBreakdown={live && thread && threadId ? handleLoadBreakdown : undefined}
+                />
+              )}
+            </div>
+          )}
+          {showStop && (
+            <IconTooltip
+              label={t('停止')}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-testid="chief-composer-stop"
+                  aria-label={t('停止')}
+                  className={narrow ? cn(ROUND_HIT_CLS, 'ml-auto') : cn(STOP_BTN_CLS, 'ml-auto')}
+                  onClick={() => stop?.onStop()}
+                />
+              }
+            >
+              {narrow ? (
+                <span className={cn(ROUND_FACE_CLS, 'bg-foreground text-background')}>
                   <Square className="size-3 fill-current" />
-                )}
-              </IconTooltip>
-            )}
-            {showSend && (
-              <IconTooltip
-                label={send?.label ?? t('发送')}
-                trigger={
-                  <Button
-                    variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
-                    size={send?.text !== undefined ? 'sm' : 'icon'}
-                    data-testid={send?.testId ?? 'chief-composer-send'}
-                    disabled={send !== undefined && !send.enabled}
-                    className={
-                      send?.text !== undefined
-                        ? cn(
-                            'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
-                            hasDraft ? 'text-foreground' : 'text-content-secondary',
-                          )
-                        : narrow
-                          ? cn(ROUND_HIT_CLS, 'ml-auto')
-                          : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
-                    }
-                    onClick={() => (send?.onClick ?? wire.send)()}
-                  />
-                }
-              >
-                {send?.text !== undefined ? (
-                  <>
-                    {send.icon}
-                    {send.text}
-                  </>
-                ) : narrow ? (
-                  <span
-                    className={cn(
-                      ROUND_FACE_CLS,
-                      hasDraft
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-tonal text-content-secondary',
-                    )}
-                  >
-                    <ArrowUp className={SEND_ICON_CLS} />
-                  </span>
-                ) : (
+                </span>
+              ) : (
+                <Square className="size-3 fill-current" />
+              )}
+            </IconTooltip>
+          )}
+          {showSend && (
+            <IconTooltip
+              label={send?.label ?? t('发送')}
+              trigger={
+                <Button
+                  variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
+                  size={send?.text !== undefined ? 'sm' : 'icon'}
+                  data-testid={send?.testId ?? 'chief-composer-send'}
+                  disabled={send !== undefined && !send.enabled}
+                  className={
+                    send?.text !== undefined
+                      ? cn(
+                          'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
+                          hasDraft ? 'text-foreground' : 'text-content-secondary',
+                        )
+                      : narrow
+                        ? cn(ROUND_HIT_CLS, 'ml-auto')
+                        : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
+                  }
+                  onClick={() => (send?.onClick ?? wire.send)()}
+                />
+              }
+            >
+              {send?.text !== undefined ? (
+                <>
+                  {send.icon}
+                  {send.text}
+                </>
+              ) : narrow ? (
+                <span
+                  className={cn(
+                    ROUND_FACE_CLS,
+                    hasDraft
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-tonal text-content-secondary',
+                  )}
+                >
                   <ArrowUp className={SEND_ICON_CLS} />
-                )}
-              </IconTooltip>
-            )}
-          </div>
+                </span>
+              ) : (
+                <ArrowUp className={SEND_ICON_CLS} />
+              )}
+            </IconTooltip>
+          )}
         </div>
         {/* deliberate-native: hidden file picker trigger (display:none, opened programmatically); the visible skin is the attachment Button */}
         {onAttachment != null && (
@@ -621,7 +645,7 @@ export const ComposerSurface = memo(function ComposerSurface({
             accept={ATTACHMENT_ACCEPT}
           />
         )}
-      </div>
+      </ComposerGlass>
     </div>
   );
 });

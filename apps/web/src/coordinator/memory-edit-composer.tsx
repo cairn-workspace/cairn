@@ -6,6 +6,7 @@ import { ArrowUp, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
 import { useApiMutations, useCurrentMemoryEdit } from '../api/hooks.js';
+import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { formatClock } from '../components/chat/live-row.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -15,7 +16,13 @@ import { useIntervalNow } from '../hooks/use-interval-now.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { isImeComposing } from '../lib/ime.js';
-import { COMPOSER_FIELD_CLS } from './composer-surface.js';
+import {
+  ComposerGlass,
+  SEND_BTN_CLS,
+  SEND_ICON_CLS,
+  SEND_OFF_CLS,
+  STOP_BTN_CLS,
+} from './composer-surface.js';
 
 type DiffLine = { sign: '-' | '+' | ' '; text: string } | { sign: 'gap' };
 
@@ -142,10 +149,24 @@ export function MemoryEditComposer({
   };
   const restoredFor = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [wrappedLines, setWrappedLines] = useState(false);
   const working = edit?.status === 'working';
   const now = useIntervalNow(working);
   const elapsed =
     working && edit !== null ? Math.max(0, Math.floor((now - edit.updatedAt) / 1000)) : null;
+
+  useEffect(() => {
+    const node = textareaRef.current;
+    if (node === null || typeof ResizeObserver === 'undefined') {
+      setWrappedLines(false);
+      return;
+    }
+    const syncWrapped = () => setWrappedLines(node.offsetHeight > 36);
+    syncWrapped();
+    const observer = new ResizeObserver(syncWrapped);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const receiptCount = edit?.receipts.length ?? 0;
   const editStatus = edit?.status ?? null;
@@ -168,6 +189,12 @@ export function MemoryEditComposer({
   const stopping = mutations.stopMemoryEdit.isPending;
   const canSend = connected && !sending && !otherScopeWorking && draft.trim() !== '';
   const line = edit !== null ? statusLine(edit, elapsed, t) : null;
+  const hasBanner =
+    (edit !== null && line !== null) ||
+    !connected ||
+    otherScopeWorking ||
+    mutations.submitMemoryEdit.isError;
+  const expandedShape = (wrappedLines && draft !== '') || draft.includes('\n') || hasBanner;
 
   const send = () => {
     const text = draft.trim();
@@ -198,17 +225,22 @@ export function MemoryEditComposer({
     <div
       data-testid="memory-edit-composer"
       className={cn(
-        embedded ? 'w-full' : 'sticky bottom-0 -mx-3 mt-auto bg-dialog-surface px-3 pt-4 pb-4',
+        embedded
+          ? 'w-full'
+          : 'sticky bottom-0 -mx-3 mt-auto bg-dialog-surface px-3 pt-3 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-5 before:bg-gradient-to-t before:from-dialog-surface before:to-transparent',
         'z-1',
       )}
     >
-      <div
-        data-slot="memory-edit-composer"
+      <ComposerGlass
+        dataSlot="memory-edit-composer"
+        expanded={expandedShape}
         onPointerDown={(event) => {
           if (!connected || sending || event.button !== 0) return;
           const target = event.target;
           if (!(target instanceof Element)) return;
-          const onShellPadding = target === event.currentTarget;
+          const onShellPadding =
+            target === event.currentTarget ||
+            target.getAttribute('data-slot') === 'composer-glass-body';
           const onInputRowSpace =
             target.closest('[data-slot="composer-input-row"]') !== null &&
             target.closest(
@@ -218,10 +250,7 @@ export function MemoryEditComposer({
           if (event.pointerType === 'mouse') event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={cn(
-          COMPOSER_FIELD_CLS,
-          'rounded-(--radius-card) border-0 bg-(--composer-fill) px-3.5 py-2.5',
-        )}
+        className="px-3.5 py-2.25"
       >
         {edit !== null && line !== null && (
           <div
@@ -268,9 +297,10 @@ export function MemoryEditComposer({
           <div className="relative min-w-0 flex-1">
             <Textarea
               ref={textareaRef}
+              rows={1}
               data-testid="memory-edit-input"
               data-compose-target=""
-              className="h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 tabular-nums shadow-none field-sizing-fixed placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"
+              className={`max-h-30 min-h-7 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums shadow-none placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent`}
               readOnly={!connected || sending}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
@@ -294,7 +324,7 @@ export function MemoryEditComposer({
                   size="icon"
                   data-testid="memory-edit-stop"
                   disabled={stopping}
-                  className="ml-auto size-7 flex-none cursor-pointer rounded-full border-0 bg-foreground p-0 text-background hover:bg-foreground/85 pointer-coarse:size-11 dark:hover:bg-foreground/85"
+                  className={cn(STOP_BTN_CLS, 'ml-auto pointer-coarse:size-11')}
                   onClick={stop}
                 />
               }
@@ -310,15 +340,12 @@ export function MemoryEditComposer({
                   size="icon"
                   data-testid="memory-edit-send"
                   disabled={!canSend}
-                  className={cn(
-                    'ml-auto size-7 flex-none cursor-pointer rounded-full border-0 p-0 pointer-coarse:size-11',
-                    !canSend && 'bg-tonal text-content-secondary hover:bg-(--menu-hover)',
-                  )}
+                  className={cn(SEND_BTN_CLS, 'pointer-coarse:size-11', !canSend && SEND_OFF_CLS)}
                   onClick={send}
                 />
               }
             >
-              <ArrowUp className="size-4.5" />
+              <ArrowUp className={SEND_ICON_CLS} />
             </IconTooltip>
           )}
         </div>
@@ -327,7 +354,7 @@ export function MemoryEditComposer({
             {t('未能发送，内容仍在输入框里，请重试。')}
           </p>
         )}
-      </div>
+      </ComposerGlass>
     </div>
   );
 }
