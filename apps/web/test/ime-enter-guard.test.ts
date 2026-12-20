@@ -148,7 +148,6 @@ describe('IME recurrence guard', () => {
       'overlay/composer-wire.ts',
       'coordinator/composer-surface.tsx',
       'overlay/plain-editor.tsx',
-      'coordinator/memory-edit-composer.tsx',
       'coordinator/selection-reply.tsx',
       'components/thread/thread-reply.tsx',
       'coordinator/question-card.tsx',

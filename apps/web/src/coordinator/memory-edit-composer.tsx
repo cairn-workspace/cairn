@@ -2,27 +2,17 @@ import type { MemoryEditRecord } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { diffLines } from 'diff';
-import { ArrowUp, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
 import { useApiMutations, useCurrentMemoryEdit } from '../api/hooks.js';
-import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { formatClock } from '../components/chat/live-row.js';
-import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
-import { Textarea } from '../components/ui/textarea.js';
 import { toastError } from '../components/ui/toaster.js';
 import { useIntervalNow } from '../hooks/use-interval-now.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { isImeComposing } from '../lib/ime.js';
-import {
-  ComposerGlass,
-  SEND_BTN_CLS,
-  SEND_ICON_CLS,
-  SEND_OFF_CLS,
-  STOP_BTN_CLS,
-} from './composer-surface.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { ComposerSurface } from './composer-surface.js';
 
 type DiffLine = { sign: '-' | '+' | ' '; text: string } | { sign: 'gap' };
 
@@ -148,25 +138,10 @@ export function MemoryEditComposer({
     });
   };
   const restoredFor = useRef<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [wrappedLines, setWrappedLines] = useState(false);
   const working = edit?.status === 'working';
   const now = useIntervalNow(working);
   const elapsed =
     working && edit !== null ? Math.max(0, Math.floor((now - edit.updatedAt) / 1000)) : null;
-
-  useEffect(() => {
-    const node = textareaRef.current;
-    if (node === null || typeof ResizeObserver === 'undefined') {
-      setWrappedLines(false);
-      return;
-    }
-    const syncWrapped = () => setWrappedLines(node.offsetHeight > 36);
-    syncWrapped();
-    const observer = new ResizeObserver(syncWrapped);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
 
   const receiptCount = edit?.receipts.length ?? 0;
   const editStatus = edit?.status ?? null;
@@ -189,29 +164,29 @@ export function MemoryEditComposer({
   const stopping = mutations.stopMemoryEdit.isPending;
   const canSend = connected && !sending && !otherScopeWorking && draft.trim() !== '';
   const line = edit !== null ? statusLine(edit, elapsed, t) : null;
-  const hasBanner =
-    (edit !== null && line !== null) ||
-    !connected ||
-    otherScopeWorking ||
-    mutations.submitMemoryEdit.isError;
-  const expandedShape = (wrappedLines && draft !== '') || draft.includes('\n') || hasBanner;
 
-  const send = () => {
-    const text = draft.trim();
-    if (!canSend) return;
-    mutations.submitMemoryEdit.mutate(
-      continuable && edit !== null
-        ? { text, editId: edit.id, attempt: edit.attempt }
-        : {
-            text,
-            ...(file !== null ? { file } : {}),
-            ...(projectId !== null ? { projectId } : {}),
-          },
-      {
-        onSuccess: () => setDraft(''),
-        onError: () => setDraft((current) => (current === '' ? text : current)),
-      },
-    );
+  const send = (raw?: string) => {
+    const text = (raw ?? draft).trim();
+    if (!connected || sending || otherScopeWorking || text === '') return Promise.resolve();
+    return mutations.submitMemoryEdit
+      .mutateAsync(
+        continuable && edit !== null
+          ? { text, editId: edit.id, attempt: edit.attempt }
+          : {
+              text,
+              ...(file !== null ? { file } : {}),
+              ...(projectId !== null ? { projectId } : {}),
+            },
+      )
+      .then(
+        () => {
+          setDraft('');
+        },
+        (error: unknown) => {
+          markErrorSurfaced(error);
+          throw error;
+        },
+      );
   };
   const stop = () => {
     if (edit === null || stopping) return;
@@ -221,37 +196,9 @@ export function MemoryEditComposer({
     );
   };
 
-  return (
-    <div
-      data-testid="memory-edit-composer"
-      className={cn(
-        embedded
-          ? 'w-full'
-          : 'sticky bottom-0 -mx-3 mt-auto bg-dialog-surface px-3 pt-3 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-5 before:bg-gradient-to-t before:from-dialog-surface before:to-transparent',
-        'z-1',
-      )}
-    >
-      <ComposerGlass
-        dataSlot="memory-edit-composer"
-        expanded={expandedShape}
-        onPointerDown={(event) => {
-          if (!connected || sending || event.button !== 0) return;
-          const target = event.target;
-          if (!(target instanceof Element)) return;
-          const onShellPadding =
-            target === event.currentTarget ||
-            target.getAttribute('data-slot') === 'composer-glass-body';
-          const onInputRowSpace =
-            target.closest('[data-slot="composer-input-row"]') !== null &&
-            target.closest(
-              'button, a, input, textarea, [role="button"], [role="combobox"], [role="listbox"], [role="menu"], [data-compose-target]',
-            ) === null;
-          if (!onShellPadding && !onInputRowSpace) return;
-          if (event.pointerType === 'mouse') event.preventDefault();
-          textareaRef.current?.focus({ preventScroll: true });
-        }}
-        className="px-3.5 py-2.25"
-      >
+  const above =
+    (edit !== null && line !== null) || !connected || (connected && otherScopeWorking) ? (
+      <>
         {edit !== null && line !== null && (
           <div
             data-testid="memory-edit-status"
@@ -293,68 +240,57 @@ export function MemoryEditComposer({
             {t('其他范围有一条记忆修改正在进行。')}
           </p>
         )}
-        <div data-slot="composer-input-row" className="flex items-end gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Textarea
-              ref={textareaRef}
-              rows={1}
-              data-testid="memory-edit-input"
-              data-compose-target=""
-              className={`max-h-30 min-h-7 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums shadow-none placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent`}
-              readOnly={!connected || sending}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (isImeComposing(event)) return;
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  send();
-                }
-              }}
-              placeholder={t('告诉 Coordinator 要记住或改什么')}
-              aria-label={t('告诉 Coordinator 要记住或改什么')}
-            />
-          </div>
-          {working ? (
-            <IconTooltip
-              label={t('停止')}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  data-testid="memory-edit-stop"
-                  disabled={stopping}
-                  className={cn(STOP_BTN_CLS, 'ml-auto pointer-coarse:size-11')}
-                  onClick={stop}
-                />
+      </>
+    ) : null;
+
+  const below = mutations.submitMemoryEdit.isError ? (
+    <p role="alert" className="mt-1.5 text-ui text-destructive">
+      {t('未能发送，内容仍在输入框里，请重试。')}
+    </p>
+  ) : null;
+
+  return (
+    <div
+      data-testid="memory-edit-composer"
+      className={cn(
+        embedded
+          ? 'w-full'
+          : 'sticky bottom-0 -mx-3 mt-auto bg-dialog-surface px-3 pt-3 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-5 before:bg-gradient-to-t before:from-dialog-surface before:to-transparent',
+        'z-1',
+      )}
+    >
+      <ComposerSurface
+        bare
+        showStatusPill={false}
+        dataSlot="memory-edit-composer"
+        inputTestId="memory-edit-input"
+        binding={{ draft, setDraft }}
+        editable={connected && !sending && !otherScopeWorking}
+        onSend={send}
+        stop={
+          working
+            ? {
+                available: true,
+                onStop: stop,
+                testId: 'memory-edit-stop',
+                disabled: stopping,
+                alwaysShow: true,
               }
-            >
-              <Square className="size-3 fill-current" />
-            </IconTooltip>
-          ) : (
-            <IconTooltip
-              label={t('发送')}
-              trigger={
-                <Button
-                  variant={canSend ? 'primary' : 'ghost'}
-                  size="icon"
-                  data-testid="memory-edit-send"
-                  disabled={!canSend}
-                  className={cn(SEND_BTN_CLS, 'pointer-coarse:size-11', !canSend && SEND_OFF_CLS)}
-                  onClick={send}
-                />
+            : undefined
+        }
+        send={
+          working
+            ? undefined
+            : {
+                label: t('发送'),
+                testId: 'memory-edit-send',
+                enabled: canSend,
               }
-            >
-              <ArrowUp className={SEND_ICON_CLS} />
-            </IconTooltip>
-          )}
-        </div>
-        {mutations.submitMemoryEdit.isError && (
-          <p role="alert" className="mt-1.5 text-ui text-destructive">
-            {t('未能发送，内容仍在输入框里，请重试。')}
-          </p>
-        )}
-      </ComposerGlass>
+        }
+        placeholder={t('告诉 Coordinator 要记住或改什么')}
+        above={above}
+        below={below}
+      />
     </div>
   );
 }
