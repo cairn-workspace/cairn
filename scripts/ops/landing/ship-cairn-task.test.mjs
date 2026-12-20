@@ -762,10 +762,11 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.notEqual(landRes.status, 0);
       const landOut = `${landRes.stderr}\n${landRes.stdout}`;
       assert.equal(ansiRe.test(landOut), false, 'expected ANSI escapes to be stripped');
-      assert.ok(
-        landOut.includes('https://github.com/xiechimon/cairn/actions/runs/49221700710'),
-        'expected GitHub Actions run URL from stdout',
-      );
+      const runUrlMatch = landOut.match(/https:\/\/[^\s\\"]+/);
+      assert.ok(runUrlMatch, 'expected GitHub Actions run URL from stdout');
+      const runUrl = new URL(runUrlMatch[0]);
+      assert.equal(runUrl.hostname, 'github.com');
+      assert.equal(runUrl.pathname, '/xiechimon/cairn/actions/runs/49221700710');
       assert.ok(landOut.includes('TAIL_LAND_ERROR'), 'expected tail failure reason from stdout');
       assert.ok(landOut.length < 40_000, `expected bounded output, got ${landOut.length}`);
 
