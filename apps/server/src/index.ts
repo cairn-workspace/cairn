@@ -132,6 +132,7 @@ import {
 } from './services/system/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/system/shutdown-sequence.js';
 import { fillSystemAvatar } from './services/system/system-avatar.js';
+import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -286,6 +287,11 @@ const infoReportsBackfilled = runDataMigrationOnce(db, 'info-report-design-versi
 );
 if ((infoReportsBackfilled ?? 0) > 0)
   logger.info({ versions: infoReportsBackfilled }, 'legacy info report versions backfilled');
+const replyDiagramsBackfilled = runDataMigrationOnce(db, 'reply-diagram-files-backfill', () =>
+  backfillReplyDiagrams({ db, attachmentsDir }),
+);
+if ((replyDiagramsBackfilled ?? 0) > 0)
+  logger.info({ diagrams: replyDiagramsBackfilled }, 'Coordinator reply diagrams became files');
 const githubFetch = refreshingGithubFetch(
   { db, box: secretBox, oauthClient: config.githubOauth },
   globalThis.fetch,

@@ -3,11 +3,19 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 
-export function FullscreenButton({ testId, onClick }: { testId: string; onClick: () => void }) {
+export function FullscreenButton({
+  testId,
+  label,
+  onClick,
+}: {
+  testId: string;
+  label?: string;
+  onClick: () => void;
+}) {
   const { t } = useI18n();
   return (
     <IconTooltip
-      label={t('全屏')}
+      label={label ?? t('全屏')}
       side="bottom"
       trigger={
         <Button

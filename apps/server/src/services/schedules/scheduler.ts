@@ -640,6 +640,7 @@ export function createScheduler(
             ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
             store: oarWorkers.store,
             ...(oarWorkers.dataDir !== undefined ? { dataDir: oarWorkers.dataDir } : {}),
+            ...(deps.attachmentsDir !== undefined ? { attachmentsDir: deps.attachmentsDir } : {}),
             dispatchDeps: oarWorkers,
           },
           now,

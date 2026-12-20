@@ -1,6 +1,11 @@
+import { type DesignPageRecord, replyDiagramFileName } from '@cairn/shared';
 import { cn } from 'cn';
 import type * as PeleLazy from 'pele/lazy';
-import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
+import { useDesignPages } from '../api/hooks.js';
+import { useLiveData } from '../api/provider.js';
+import { artifactKey } from '../board/artifact/artifact-route.js';
+import { ArtifactScopeContext } from '../board/artifact/artifact-scope.js';
 import { inlineArtifactKey, registerInlineArtifact } from '../board/artifact/inline-artifact.js';
 import { MIN_ZOOM, usePinchZoom, type Zoom } from '../board/artifact/viewers/zoom.js';
 import { type OpenFile, OpenFileContext } from '../board/file-pane.js';
@@ -94,6 +99,78 @@ function useDiagram(text: string) {
   return { host, outcome: outcome !== null && outcome.text === text ? outcome.result : null };
 }
 
+export interface DiagramProblem {
+  failure: Failure;
+  line: number | null;
+  detail: string | null;
+}
+
+function problemOf(pele: Pele | null, error: unknown): DiagramProblem {
+  const failure = failureOf(pele, error);
+  if (pele === null || !(error instanceof pele.PeleError))
+    return { failure, line: null, detail: null };
+  return { failure, line: error.line > 0 ? error.line : null, detail: error.message };
+}
+
+interface LiveDrawing {
+  drawn: boolean;
+  renders: number;
+  problem: DiagramProblem | null;
+}
+
+function useLiveDiagram(text: string, onGood: (source: string) => void) {
+  const host = useRef<HTMLDivElement>(null);
+  const mounted = useRef<PeleLazy.Mounted | null>(null);
+  const requested = useRef(text);
+  const good = useRef(onGood);
+  good.current = onGood;
+  const [state, setState] = useState<LiveDrawing>({ drawn: false, renders: 0, problem: null });
+  useEffect(() => {
+    const element = host.current;
+    return () => {
+      mounted.current?.destroy();
+      mounted.current = null;
+      element?.replaceChildren();
+    };
+  }, []);
+  useEffect(() => {
+    const element = host.current;
+    if (element === null) return;
+    let current = true;
+    const fail = (problem: DiagramProblem) => {
+      if (current) setState((prior) => ({ ...prior, problem }));
+    };
+    void (async () => {
+      let pele: Pele | null = null;
+      try {
+        pele = await loadPele();
+        const type = drawnType(pele, text);
+        if (type === null) return fail({ failure: 'unsupported', line: null, detail: null });
+        await pele.load(type);
+        if (!current) return;
+        requested.current = text;
+        if (mounted.current !== null) return mounted.current.update(text);
+        const loaded = pele;
+        mounted.current = loaded.mount(element, text, {
+          zoom: false,
+          onRender: () => {
+            good.current(requested.current);
+            setState((prior) => ({ drawn: true, renders: prior.renders + 1, problem: null }));
+          },
+          onError: (error) =>
+            setState((prior) => ({ ...prior, problem: problemOf(loaded, error) })),
+        });
+      } catch (error) {
+        fail(problemOf(pele, error));
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [text]);
+  return { host, ...state };
+}
+
 const PNG_SCALE = 2;
 const PNG_MARGIN = 16;
 
@@ -158,24 +235,38 @@ export async function diagramPng(diagram: HTMLElement): Promise<Blob> {
   );
 }
 
-function diagramFileKey(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-  return inlineArtifactKey(`diagram-${(hash >>> 0).toString(36)}`, 'mmd');
-}
-
 function openDiagramFullscreen(openFile: OpenFile, text: string, title: string): void {
-  const key = diagramFileKey(text);
+  const key = inlineArtifactKey(replyDiagramFileName(text).replace(/\.mmd$/, ''), 'mmd');
   registerInlineArtifact(key, { title, markdown: text });
   openFile({ name: `${title}.mmd`, key }, null, undefined, { maximize: true });
+}
+
+function useDiagramFile(text: string, drawn: boolean): DesignPageRecord | null {
+  const { live } = useLiveData();
+  const scopeKey = useContext(ArtifactScopeContext);
+  const pages = useDesignPages(scopeKey ?? '', live && drawn && scopeKey !== null);
+  if (scopeKey === null) return null;
+  const fileName = replyDiagramFileName(text);
+  return pages.data?.pages.find((page) => page.fileName === fileName) ?? null;
 }
 
 export function MermaidBlock({ text, source }: { text: string; source: ReactNode }) {
   const { t } = useI18n();
   const openFile = useContext(OpenFileContext);
+  const scopeKey = useContext(ArtifactScopeContext);
   const { host, outcome } = useDiagram(text);
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
+  const file = useDiagramFile(text, drawn);
+  const openDiagram = (open: OpenFile) => {
+    if (file === null) return openDiagramFullscreen(open, text, t('图表'));
+    open(
+      { name: file.fileName, key: artifactKey(file.current.attachmentId, file.fileName) },
+      scopeKey?.startsWith('thread:') === true ? scopeKey.slice('thread:'.length) : null,
+      undefined,
+      { maximize: true },
+    );
+  };
   return (
     <div
       className={cn(
@@ -198,8 +289,9 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
       {drawn && openFile !== undefined && (
         <div className="absolute top-3 right-3 z-10 opacity-0 group-focus-within/diagram:opacity-100 group-hover/diagram:opacity-100">
           <FullscreenButton
-            testId="md-mermaid-fullscreen"
-            onClick={() => openDiagramFullscreen(openFile, text, t('图表'))}
+            testId={file === null ? 'md-mermaid-fullscreen' : 'md-mermaid-open'}
+            label={file === null ? t('全屏') : t('打开')}
+            onClick={() => openDiagram(openFile)}
           />
         </div>
       )}
@@ -213,25 +305,32 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
   );
 }
 
-export function DiagramView({
-  text,
+interface DiagramStageProps {
+  zoom?: Zoom;
+  onFitScale?: ((scale: number) => void) | undefined;
+  onZoomChange?: ((next: Zoom) => void) | undefined;
+  onDrawn?: ((diagram: HTMLElement | null) => void) | undefined;
+}
+
+function DiagramStage({
+  host,
+  render,
+  failure,
   source,
+  hideHostProblem = false,
   zoom = 'fit',
   onFitScale,
   onZoomChange,
   onDrawn,
-}: {
-  text: string;
+}: DiagramStageProps & {
+  host: RefObject<HTMLDivElement | null>;
+  render: number | null;
+  failure: Failure | null;
   source: ReactNode;
-  zoom?: Zoom;
-  onFitScale?: (scale: number) => void;
-  onZoomChange?: (next: Zoom) => void;
-  onDrawn?: (diagram: HTMLElement | null) => void;
+  hideHostProblem?: boolean;
 }) {
   const { t } = useI18n();
-  const { host, outcome } = useDiagram(text);
-  const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
-  const drawn = outcome === 'drawn';
+  const drawn = render !== null;
   useEffect(() => {
     onDrawn?.(drawn ? host.current : null);
     return () => onDrawn?.(null);
@@ -240,9 +339,13 @@ export function DiagramView({
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [fitScale, setFitScale] = useState(1);
+  const scale = zoom === 'fit' ? fitScale : zoom;
+  const scaled = drawn && natural !== null && zoom !== 'fit';
+  const applied = useRef(1);
+  applied.current = scaled ? scale : 1;
 
   useEffect(() => {
-    if (!drawn || host.current === null) {
+    if (render === null || host.current === null) {
       setNatural(null);
       return;
     }
@@ -250,9 +353,9 @@ export function DiagramView({
     if (svg === null) return;
     const rect = svg.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      setNatural({ width: rect.width, height: rect.height });
+      setNatural({ width: rect.width / applied.current, height: rect.height / applied.current });
     }
-  }, [drawn, host]);
+  }, [render, host]);
 
   useEffect(() => {
     if (stage === null || natural === null) return;
@@ -274,7 +377,6 @@ export function DiagramView({
     return () => observer.disconnect();
   }, [stage, natural, onFitScale]);
 
-  const scale = zoom === 'fit' ? fitScale : zoom;
   usePinchZoom({
     stage,
     content,
@@ -282,7 +384,6 @@ export function DiagramView({
     onChange: (next) => onZoomChange?.(next),
   });
 
-  const scaled = drawn && natural !== null && zoom !== 'fit';
   return (
     <div
       ref={setStage}
@@ -313,12 +414,57 @@ export function DiagramView({
           role="img"
           aria-label={t('图表')}
           hidden={failure !== null}
-          className="chat-md-diagram origin-top-left data-[pending]:invisible"
+          className={cn(
+            'chat-md-diagram origin-top-left data-[pending]:invisible',
+            hideHostProblem && '[&>.pele-error]:hidden',
+          )}
           style={scaled ? { transform: `scale(${scale})`, width: natural.width } : undefined}
           {...(drawn ? {} : { 'data-pending': '' })}
         />
       </div>
       {failure !== null && source}
     </div>
+  );
+}
+
+export function DiagramView({
+  text,
+  source,
+  ...view
+}: DiagramStageProps & { text: string; source: ReactNode }) {
+  const { host, outcome } = useDiagram(text);
+  const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
+  return (
+    <DiagramStage
+      {...view}
+      host={host}
+      render={outcome === 'drawn' ? 0 : null}
+      failure={failure}
+      source={source}
+    />
+  );
+}
+
+export function LiveDiagramView({
+  text,
+  onGood,
+  onProblem,
+  ...view
+}: DiagramStageProps & {
+  text: string;
+  onGood: (source: string) => void;
+  onProblem: (problem: DiagramProblem | null) => void;
+}) {
+  const { host, drawn, renders, problem } = useLiveDiagram(text, onGood);
+  useEffect(() => onProblem(problem), [onProblem, problem]);
+  return (
+    <DiagramStage
+      {...view}
+      host={host}
+      render={drawn ? renders : null}
+      failure={drawn || problem === null ? null : problem.failure}
+      source={null}
+      hideHostProblem
+    />
   );
 }

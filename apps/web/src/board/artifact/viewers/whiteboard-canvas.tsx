@@ -7,7 +7,7 @@ import type {
 } from '@excalidraw/excalidraw/types';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Locale } from '../../../i18n/locale.js';
-import type { WhiteboardSession } from '../whiteboard-session.js';
+import type { EditSession } from '../edit-session.js';
 
 declare global {
   interface Window {
@@ -45,7 +45,7 @@ export default function WhiteboardCanvas({
   locale,
 }: {
   text: string;
-  session: WhiteboardSession | null;
+  session: EditSession | null;
   locale: Locale;
 }) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme);

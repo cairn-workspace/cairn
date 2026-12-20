@@ -526,6 +526,15 @@ export const EN: Record<string, string> = {
   '视频未能加载，请下载查看': 'The video did not load. Download to view',
   '白板文件已损坏，请下载查看': 'This whiteboard file is damaged. Download it to view.',
   保存白板: 'Save the whiteboard',
+  保存图表: 'Save the diagram',
+  图表源码: 'Diagram source',
+  '暂不支持这种图表，改好之前不会保存':
+    "This kind of diagram isn't supported yet; nothing is saved until it is fixed",
+  '图表语法有误，改好之前不会保存':
+    'The diagram has a syntax error; nothing is saved until it is fixed',
+  '图表太大，改好之前不会保存': 'The diagram is too large; nothing is saved until it is fixed',
+  '图表未能加载，改好之前不会保存': "The diagram didn't load; nothing is saved until it is fixed",
+  '第 {line} 行：{notice}': 'Line {line}: {notice}',
   '音频未能加载，请下载查看': 'The audio did not load. Download to view',
   表格: 'Spreadsheet',
   上一个: 'Previous',

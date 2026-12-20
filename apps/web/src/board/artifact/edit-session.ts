@@ -1,31 +1,31 @@
 import type { DesignVersionRecord } from '@cairn/shared';
 
-export const WHITEBOARD_IDLE_MS = 1500;
+export const EDIT_IDLE_MS = 1500;
 
-export interface WhiteboardSave {
+export interface EditSave {
   content: string;
   sessionVersionId?: string;
 }
 
-export interface WhiteboardSessionIo {
-  post: (save: WhiteboardSave) => Promise<DesignVersionRecord>;
+export interface EditSessionIo {
+  post: (save: EditSave) => Promise<DesignVersionRecord>;
   landed: (version: DesignVersionRecord, content: string) => void;
 }
 
-export type SceneReader = () => string | null;
+export type ContentReader = () => string | null;
 
-export class WhiteboardSession {
+export class EditSession {
   private readonly own = new Set<string>();
   private versionId: string | null = null;
   private savedSeq = 0;
   private lastSaved: string | null = null;
-  private read: SceneReader | null = null;
+  private read: ContentReader | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pending = false;
   private inFlight = false;
   private flushAfterFlight = false;
 
-  constructor(private readonly io: WhiteboardSessionIo) {}
+  constructor(private readonly io: EditSessionIo) {}
 
   owns(versionId: string | undefined): boolean {
     return versionId !== undefined && this.own.has(versionId);
@@ -39,14 +39,14 @@ export class WhiteboardSession {
     return this.unsaved || this.savedSeq > seq;
   }
 
-  attach(read: SceneReader): void {
+  attach(read: ContentReader): void {
     this.read = read;
   }
 
   changed(): void {
     this.pending = true;
     if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), WHITEBOARD_IDLE_MS);
+    this.timer = setTimeout(() => this.flush(), EDIT_IDLE_MS);
   }
 
   flush(): void {
