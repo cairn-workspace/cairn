@@ -3294,6 +3294,7 @@ export const EN: Record<string, string> = {
   '执行机未能完成这次修改，账号保持原样。':
     'The runner did not make the change, so the account is unchanged.',
   '已重新登录 {name}': 'Signed in to {name} again',
+  '已登录 {name}': 'Signed in to {name}',
   开启自动切换: 'Turn on automatic switching',
   '开启自动切换？': 'Turn on automatic switching?',
   开始登录: 'Start sign-in',

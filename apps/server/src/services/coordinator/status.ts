@@ -139,10 +139,11 @@ function blockedModelName(
   profile: { provider: string | null; modelId: string | null } | null,
 ): string | null {
   if (profile?.provider == null || profile.modelId == null) return null;
-  return resolveTeamModelEntry(
+  const { modelName, modelId } = resolveTeamModelEntry(
     loadTeamModelCatalog(db, teamId),
     modelKey({ provider: profile.provider, modelId: profile.modelId }),
-  ).modelName;
+  );
+  return modelName === modelId ? null : modelName;
 }
 
 function errorMatchesProfile(
@@ -232,7 +233,7 @@ function chiefOutage(
   if (block !== null) {
     return {
       reason: 'runtime-block',
-      model: blockedModelName(db, chiefRow.teamId, profile) ?? model,
+      model: blockedModelName(db, chiefRow.teamId, profile),
       retryAt: null,
       block,
     };

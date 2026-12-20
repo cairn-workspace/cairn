@@ -602,6 +602,7 @@ export class ServerAccountsManager {
       online: true,
       facets: ['accounts'] satisfies MachinePresenceFacet[],
     }));
+    this.hub?.publish(teamId, () => ({ type: 'chief.updated' }));
   }
 
   private publishLoginState(session: ServerLoginSession): void {

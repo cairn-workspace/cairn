@@ -18,6 +18,7 @@ import pino from 'pino';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { chief, chiefMessage, chiefThread, machine as machineTable } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import * as coordinatorWaits from '../src/services/coordinator/coordinator-quota-resume.js';
@@ -98,7 +99,7 @@ function coordinatorHostCapabilities(opts: {
             doubao: opts.signedIn
               ? {
                   activeAccountId: 'doubao-1',
-                  accounts: [{ id: 'doubao-1', label: '豆包', state: 'ready', paused: false }],
+                  accounts: [{ id: 'doubao-1', label: '豆包', state: 'signed-in', paused: false }],
                 }
               : opts.expired === true
                 ? {
@@ -223,11 +224,13 @@ function turnErrors(s: TestServer, threadId: string) {
 
 function setup(
   threadId: string,
-  host: { installed: boolean; signedIn: boolean; expired?: boolean },
+  host: { installed: boolean; signedIn: boolean; expired?: boolean; alone?: boolean },
 ) {
   const s = bootServer({ claimHoldMs: 100 });
   disposables.push(() => s.dispose());
-  insertMachine(s, { name: 'laptop', kind: 'remote', capabilities: laptopWithDoubao() });
+  if (host.alone !== true) {
+    insertMachine(s, { name: 'laptop', kind: 'remote', capabilities: laptopWithDoubao() });
+  }
   const hostId = insertMachine(s, {
     name: hostname(),
     kind: 'local',
@@ -351,6 +354,51 @@ describe('a Coordinator model whose vendor is signed out on the Coordinator host
         vendor: 'doubao',
         signInAgainAccountId: 'doubao-1',
       },
+    });
+  });
+
+  test('a sign-out or sign-in the Coordinator host reports tells open pages to show or clear the guide', async () => {
+    const threadId = 'thread-doubao-presence';
+    const { s, hostId } = setup(threadId, { installed: true, signedIn: true });
+    const token = `machine-token-${hostId}`;
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token) })
+      .where(eq(machineTable.id, hostId))
+      .run();
+    const events: string[] = [];
+    s.hub.subscribe(s.team.id, {
+      send: async (payload) => {
+        events.push((payload as { type: string }).type);
+      },
+    });
+    const report = (signedIn: boolean) =>
+      s.app.request('/api/machine/presence', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          capabilities: coordinatorHostCapabilities({ installed: true, signedIn, expired: true }),
+        }),
+      });
+
+    const chiefUpdates = () => events.filter((type) => type === 'chief.updated');
+
+    expect((await report(false)).status).toBe(200);
+    await vi.waitFor(() => expect(chiefUpdates()).toHaveLength(1));
+
+    expect((await report(true)).status).toBe(200);
+    await vi.waitFor(() => expect(chiefUpdates()).toHaveLength(2));
+  });
+
+  test('the guide leaves out a model name no runner can tell while the only Doubao host is signed out', () => {
+    const threadId = 'thread-doubao-alone';
+    const { s } = setup(threadId, { installed: true, signedIn: false, expired: true, alone: true });
+    const deps = { db: s.db, hub: s.hub, user: s.user };
+
+    expect(getChiefEnvelope(deps, s.team.id, threadId).outage).toMatchObject({
+      reason: 'runtime-block',
+      model: null,
+      block: { reason: 'signed_out', vendor: 'doubao' },
     });
   });
 

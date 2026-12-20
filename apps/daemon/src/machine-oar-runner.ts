@@ -738,6 +738,16 @@ export async function connectOarMachineRunner(
     snapshot: () => accounts.snapshot(),
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
+  const reportedRuntimeAuth = new Map<string, string>();
+  const runtimeSignInChanged = (runtimes: OarPresenceCapabilities['runtimes']): boolean => {
+    let changed = false;
+    for (const entry of runtimes ?? []) {
+      const previous = reportedRuntimeAuth.get(entry.runtime);
+      if (previous !== undefined && previous !== entry.authState) changed = true;
+      reportedRuntimeAuth.set(entry.runtime, entry.authState);
+    }
+    return changed;
+  };
   const unwatchAccounts = accounts.watch(() => {
     accountProber.markDirty();
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
@@ -863,6 +873,10 @@ export async function connectOarMachineRunner(
         probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      if (runtimeSignInChanged(runtimes.runtimes)) {
+        accountProber.markDirty();
+        presenceQueuedConnectionId = connectionId;
+      }
       if (desktopState.ready && lanDirectServer === undefined) {
         await ensureLanDirect();
       }
