@@ -397,8 +397,6 @@ export type LocalFolderActionReport = z.infer<typeof localFolderActionReportSche
 
 const MIB = 1024 * 1024;
 
-export { type DeliverableKind, deliverableKindSchema } from '../records/report.js';
-
 export const DELIVERABLE_LIMITS = {
   maxFiles: 5,
   maxTotalBytes: 50 * MIB,

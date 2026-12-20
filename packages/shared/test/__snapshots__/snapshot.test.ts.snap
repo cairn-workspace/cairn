@@ -10991,69 +10991,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               },
               "type": "array",
             },
-            "deliverables": {
-              "additionalProperties": false,
-              "properties": {
-                "items": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "attachmentId": {
-                        "type": "string",
-                      },
-                      "kind": {
-                        "enum": [
-                          "page",
-                          "slides",
-                          "image",
-                        ],
-                        "type": "string",
-                      },
-                      "name": {
-                        "type": "string",
-                      },
-                      "sizeBytes": {
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer",
-                      },
-                    },
-                    "required": [
-                      "attachmentId",
-                      "kind",
-                      "name",
-                      "sizeBytes",
-                    ],
-                    "type": "object",
-                  },
-                  "type": "array",
-                },
-                "skipped": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "name": {
-                        "type": "string",
-                      },
-                      "reason": {
-                        "type": "string",
-                      },
-                    },
-                    "required": [
-                      "name",
-                      "reason",
-                    ],
-                    "type": "object",
-                  },
-                  "type": "array",
-                },
-              },
-              "required": [
-                "items",
-                "skipped",
-              ],
-              "type": "object",
-            },
             "execution": {
               "additionalProperties": false,
               "properties": {
@@ -15028,6 +14965,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "body {content, clientMessageId}; a repeated clientMessageId returns the first response and delivers nothing again; a person messages the thread directly (steer, plan revision or restart by phase) and the Coordinator gets a thread-message row (D65)",
     "path": "/api/todos/{id}/messages",
+  },
+  {
+    "method": "GET",
+    "note": "every file an agent delivered to the team (task and Coordinator chat), one entry per file with its newest version; archived=1 lists the archived ones",
+    "path": "/api/artifacts",
   },
   {
     "method": "GET",
@@ -21628,69 +21570,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "type": "object",
       },
       "type": "array",
-    },
-    "deliverables": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "attachmentId": {
-                "type": "string",
-              },
-              "kind": {
-                "enum": [
-                  "page",
-                  "slides",
-                  "image",
-                ],
-                "type": "string",
-              },
-              "name": {
-                "type": "string",
-              },
-              "sizeBytes": {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer",
-              },
-            },
-            "required": [
-              "attachmentId",
-              "kind",
-              "name",
-              "sizeBytes",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
-        "skipped": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "type": "string",
-              },
-              "reason": {
-                "type": "string",
-              },
-            },
-            "required": [
-              "name",
-              "reason",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
-      },
-      "required": [
-        "items",
-        "skipped",
-      ],
-      "type": "object",
     },
     "execution": {
       "additionalProperties": false,

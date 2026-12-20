@@ -11,7 +11,6 @@ import type {
   SecretBox,
   TaskMergeConflict,
   TaskShip,
-  TodoDeliverables,
   TodoExecution,
   TodoRecord,
   TodoSection,
@@ -20,8 +19,6 @@ import type {
 } from '@cairn/shared';
 import {
   BRAND,
-  DELIVERABLES_MESSAGE_PREFIX,
-  deliverablesMessageSchema,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
@@ -239,33 +236,6 @@ function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> 
   return groups;
 }
 
-const DELIVERABLE_KIND_ORDER = { slides: 0, page: 1, image: 2 } as const;
-
-function todoDeliverablesOf(content: unknown): TodoDeliverables | null {
-  let raw = content;
-  if (typeof raw === 'string') {
-    try {
-      raw = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-  }
-  const parsed = deliverablesMessageSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { items, skipped } = parsed.data;
-  if (items.length === 0 && skipped.length === 0) return null;
-  return {
-    items: items
-      .map(({ attachmentId, kind, name, sizeBytes }) => ({ attachmentId, kind, name, sizeBytes }))
-      .sort(
-        (a, b) =>
-          DELIVERABLE_KIND_ORDER[a.kind] - DELIVERABLE_KIND_ORDER[b.kind] ||
-          a.name.localeCompare(b.name),
-      ),
-    skipped,
-  };
-}
-
 function todoRelations(
   deps: OarStatusDeps,
   rows: readonly TodoRow[],
@@ -354,24 +324,6 @@ function todoRelations(
       .groupBy(build.todoId)
       .all()
       .map(({ todoId, ...sums }) => [todoId, sums]),
-  );
-  const deliverables = new Map(
-    latestBuildIds.length === 0
-      ? []
-      : db
-          .select({ id: message.id, content: message.content })
-          .from(message)
-          .where(
-            inArray(
-              message.id,
-              latestBuildIds.map((id) => `${DELIVERABLES_MESSAGE_PREFIX}${id}`),
-            ),
-          )
-          .all()
-          .flatMap((m): [string, TodoDeliverables][] => {
-            const set = todoDeliverablesOf(m.content);
-            return set === null ? [] : [[m.id.slice(DELIVERABLES_MESSAGE_PREFIX.length), set]];
-          }),
   );
   const latestBuilds = new Map<string, RetryBuildSlice>(
     latestBuildIds.length === 0
@@ -503,7 +455,6 @@ function todoRelations(
         ? (quotaWaits.get(row.latestBuildId) ?? null)
         : null;
     return {
-      deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
       githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
       history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({
         buildId,
@@ -680,7 +631,6 @@ function todoRecordOf(
   deps: OarStatusDeps,
   row: TodoRow,
   {
-    deliverables,
     githubLabelIds,
     history,
     oarSessionId,
@@ -761,7 +711,6 @@ function todoRecordOf(
           },
         }
       : {}),
-    ...(deliverables !== undefined ? { deliverables } : {}),
     ...(ship !== undefined ? { ship } : {}),
     ...taskMergeConflictOf(row, workerSession),
     ...(execution !== undefined ? { execution } : {}),

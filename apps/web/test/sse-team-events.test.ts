@@ -21,7 +21,7 @@ const step = { type: 'step', teamId: TEAM, conversationId: 'build-a', todoId: do
 const message = { type: 'message', teamId: TEAM, conversationId: 'build-a', targetId: 'build-next', deliveredFromId: 'build-before', todoId: doc.id } satisfies StreamQueryEvent;
 const keys = {
   todos: ['todos', TEAM], tasks: ['tasks', TEAM], todo: ['todo', doc.id], design: ['design', doc.id],
-  artifactOf: ['artifact-of', 'att-1'],
+  artifactOf: ['artifact-of', 'att-1'], artifacts: ['artifacts', TEAM, 'current'],
   usage: ['usage', 'build-a'],
   messages: ['messages', 'build-a', 'pages'], target: ['messages', 'build-next', 'pages'],
   source: ['messages', 'build-before', 'pages'], title: ['search', 'release'],
@@ -38,16 +38,16 @@ const keys = {
 
 type Key = keyof typeof keys;
 const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
-  { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'messages', 'title', 'schedules', 'oarSession', 'taskModel', 'sessionModel'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
+  { event: todoEvent, cancel: ['todos', 'tasks', 'artifacts', 'todo', 'design', 'messages', 'title', 'schedules', 'oarSession', 'taskModel', 'sessionModel'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
   { event: step, cancel: ['todo', 'design', 'artifactOf', 'messages'] },
-  { event: message, cancel: ['todo', 'design', 'artifactOf', 'messages', 'source', 'target'] },
+  { event: message, cancel: ['todo', 'design', 'artifactOf', 'artifacts', 'messages', 'source', 'target'] },
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },
   { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads', 'todos', 'tasks', 'todo', 'oarSession', 'otherOarSession'] },
   { event: { type: 'machine_presence', teamId: TEAM, facets: ['online'] }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads', 'todos', 'tasks', 'todo', 'oarSession', 'otherOarSession'] },
   { event: { type: 'machine_presence', teamId: TEAM, facets: ['desktop'] }, cancel: ['machines', 'computers'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },
-  { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread'] },
-  { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread'] },
+  { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread', 'artifacts'] },
+  { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread', 'artifacts'] },
 ];
 
 test.each(cases)('$event.type event × query key', ({ event, cancel, stale = [] }) => {
@@ -72,6 +72,8 @@ test.each([
   ['Coordinator terminal refreshes other channel settings', { ...step, conversationId: 'chief-a' }, ['chief', TEAM, 'chief-b'], undefined, 'cancel'],
   ['Coordinator claim', { ...step, conversationId: 'chief-a', status: 'claimed' }, ['messages', 'chief-a', 'pages'], undefined, 'cancel'],
   ['Coordinator saved question', { ...message, conversationId: 'chief-a', targetId: 'chief-a' }, ['tasks', TEAM], undefined, 'cancel'],
+  ['Coordinator chat file refreshes 成果', { type: 'message', teamId: TEAM, conversationId: 'chief-a', targetId: 'chief-a' }, ['artifacts', TEAM, 'current'], undefined, 'cancel'],
+  ['other team chat file', { type: 'message', teamId: 'team-b', conversationId: 'chief-a', targetId: 'chief-a' }, ['artifacts', TEAM, 'current'], undefined, 'ignore'],
   ['machine presence refreshes model sources', { type: 'machine_presence', teamId: TEAM }, ['model-sources', TEAM], undefined, 'cancel'],
   ['reconnect', { type: 'reconnect' }, ['session'], undefined, 'cancel'],
   ['reconcile search', { type: 'reconcile', teamId: TEAM }, ['search', 'release'], undefined, 'cancel'],

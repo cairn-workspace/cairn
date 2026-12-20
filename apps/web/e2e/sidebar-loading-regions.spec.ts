@@ -13,7 +13,7 @@ const CONCLUSIONS = [
   '现在没有进行中的任务',
   '接下来没有安排',
   '暂无已完成的任务',
-  '暂无已完成的文档',
+  '暂无成果',
   '暂无执行机',
   '尚无执行机',
   '尚无技能',
@@ -77,7 +77,7 @@ for (const path of [
   });
 }
 
-test('results panel shows loaded todos while the schedules query is still pending', async ({ page }) => {
+test('results panel shows loaded files while the schedules query is still pending', async ({ page }) => {
   await page.route('{http,https}://*/api/**', (route, request) => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/stream')) return route.abort();
@@ -112,6 +112,25 @@ test('results panel shows loaded todos while the schedules query is still pendin
             v: 1,
           },
         ],
+      });
+    if (path === '/api/artifacts')
+      return route.fulfill({
+        json: {
+          entries: [
+            {
+              scopeKey: 'todo-1',
+              fileName: 'loaded-result.html',
+              kind: 'page',
+              attachmentId: 'att-loaded',
+              sizeBytes: 900_000,
+              versionCount: 1,
+              updatedAt: 1,
+              projectId: 'proj-a',
+              archived: false,
+              source: { type: 'task', todoId: 'todo-1', title: 'ship the loaded result' },
+            },
+          ],
+        },
       });
     if (path === '/api/schedules') return new Promise(() => undefined);
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
