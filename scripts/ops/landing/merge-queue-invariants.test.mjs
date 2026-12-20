@@ -25,12 +25,13 @@ test('safety invariant: ci runs on main and preflight pushes only, never reuses 
   assert.match(ci, /scripts\/ops\/landing\/main-guard\.test\.mjs/);
 });
 
-test('safety invariant: push-queue lands only a green or patch-equivalent head, by fast-forward, never by force', () => {
+test('safety invariant: push-queue lands only a green or patch-equivalent head, through a merge-queue pull request, never by pushing main or by force', () => {
   const pushQueue = read('scripts/ops/landing/push-queue.mjs');
   assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
   assert.match(pushQueue, /isCleanRebaseOf/);
-  assert.match(pushQueue, /'push', '--no-follow-tags', 'origin', `\$\{head\}:refs\/heads\/main`/);
-  assert.doesNotMatch(pushQueue, /--force|\+\$\{head\}:refs\/heads\/main/);
+  assert.match(pushQueue, /'pr',\s*'merge'[\s\S]*'--auto',\s*'--squash'/);
+  assert.match(pushQueue, /landThroughMergeQueue\(\{/);
+  assert.doesNotMatch(pushQueue, /refs\/heads\/main|--force|pushToMain/);
   assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
 });
 

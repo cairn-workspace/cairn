@@ -226,21 +226,6 @@ export function preflightRef(lane) {
   return `refs/heads/preflight/${lane}`;
 }
 
-const MAX_LAND_ATTEMPTS = 5;
-const CHECK_LAG_REFUSAL = /GH013: Repository rule violations[\s\S]*required status check/i;
-const STALE_MAIN_REFUSAL = /\[rejected\][^\n]*\((?:fetch first|non-fast-forward)\)/;
-const LAND_PUSH_ATTEMPTS = 8;
-const LAND_BACKOFF_BASE_SECONDS = 10;
-const LAND_BACKOFF_CAP_SECONDS = 120;
-
-export function isCheckLagRefusal(output) {
-  return CHECK_LAG_REFUSAL.test(output);
-}
-
-export function isStaleMainRefusal(output) {
-  return STALE_MAIN_REFUSAL.test(output);
-}
-
 export function pendingGreenContexts(checkRuns) {
   return checkRuns.some((run) => GREEN_CONTEXTS.includes(run.name) && !run.conclusion);
 }
@@ -263,16 +248,6 @@ export function reuseStatusArgs(repo, sha, context, testedSha) {
 }
 
 export function markReusedGreen({ repo, sha, testedSha, run }) {
-  if (
-    run('git', [
-      'push',
-      '--quiet',
-      '--no-follow-tags',
-      'origin',
-      `${sha}:${LAND_REF_PREFIX}${sha}`,
-    ]) !== 0
-  )
-    return false;
   return GREEN_CONTEXTS.every(
     (context) => run('gh', reuseStatusArgs(repo, sha, context, testedSha)) === 0,
   );
@@ -299,43 +274,108 @@ export function emptyCommitsAhead({
   return emptyCommitsFromLog(log);
 }
 
-export function pushToMain({
+const PULL_REQUEST_QUERY =
+  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state url isInMergeQueue autoMergeRequest{enabledAt} mergeCommit{oid}}}}';
+
+export const PR_FOOTER = '🤖 Generated with [Claude Code](https://claude.com/claude-code)';
+
+export function landBranchRef(sha) {
+  return `${LAND_REF_PREFIX}${sha}`;
+}
+
+export function pullRequestBody(message) {
+  return `${message.trim()}\n\n${PR_FOOTER}\n`;
+}
+
+export function pullRequestNumber(createOutput) {
+  const match = /\/pull\/(\d+)\s*$/m.exec(createOutput);
+  return match ? Number(match[1]) : null;
+}
+
+export function readPullRequest({ repo, number, ghJson }) {
+  const [owner, name] = repo.split('/');
+  const pr = ghJson([
+    'api',
+    'graphql',
+    '-f',
+    `query=${PULL_REQUEST_QUERY}`,
+    '-F',
+    `owner=${owner}`,
+    '-F',
+    `name=${name}`,
+    '-F',
+    `number=${number}`,
+  ])?.data?.repository?.pullRequest;
+  if (!pr) throw new Error(`pull request #${number} is not readable`);
+  return {
+    state: pr.state,
+    url: pr.url,
+    inQueue: pr.isInMergeQueue === true,
+    autoMerge: pr.autoMergeRequest != null,
+    mergeCommit: pr.mergeCommit?.oid ?? null,
+  };
+}
+
+export function landThroughMergeQueue({
+  repo,
   sha,
-  mainTip,
-  push,
-  recheck,
+  title,
+  body,
+  git,
+  ghText,
+  ghJson,
   sleep,
+  pollSeconds,
+  deadline,
+  now = Date.now,
   log = console.log,
-  attempts = LAND_PUSH_ATTEMPTS,
-  baseSeconds = LAND_BACKOFF_BASE_SECONDS,
-  capSeconds = LAND_BACKOFF_CAP_SECONDS,
 }) {
-  for (let attempt = 1; ; attempt += 1) {
-    const result = push();
-    if (result.status === 0) return { landed: true };
-    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-    if (isStaleMainRefusal(output)) return { landed: false, mainMoved: true };
-    const lag = isCheckLagRefusal(output);
-    if (!lag || attempt >= attempts) {
-      const error = new Error(
-        lag
-          ? `git push ${sha}:refs/heads/main still refused with GH013 after ${attempt} attempts`
-          : `git push ${sha}:refs/heads/main failed`,
-      );
-      error.status = result.status ?? 1;
-      throw error;
-    }
-    const wait = Math.min(baseSeconds * 2 ** (attempt - 1), capSeconds);
-    log(
-      `[push-queue] the ruleset has not seen the green checks yet (GH013); attempt ${attempt + 1}/${attempts} in ${wait}s`,
+  const branch = landBranchRef(sha).replace('refs/heads/', '');
+  git(['push', '--quiet', '--no-follow-tags', 'origin', `${sha}:refs/heads/${branch}`]);
+  const open = ghJson([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--head',
+    branch,
+    '--state',
+    'open',
+    '--json',
+    'number',
+  ]);
+  let number = open[0]?.number ?? null;
+  if (number === null) {
+    number = pullRequestNumber(
+      ghText([
+        'pr',
+        'create',
+        '--repo',
+        repo,
+        '--base',
+        'main',
+        '--head',
+        branch,
+        '--title',
+        title,
+        '--body',
+        body,
+      ]),
     );
-    sleep(wait);
-    const state = recheck();
-    if (state.landed) {
-      log('[push-queue] main already contains this head');
-      return { landed: true };
-    }
-    if (state.mainTip !== mainTip) return { landed: false, mainMoved: true };
+    if (number === null) throw new Error('gh pr create did not print the pull request URL');
+  }
+  ghText(['pr', 'merge', String(number), '--repo', repo, '--auto', '--squash']);
+  log(`[push-queue] pull request #${number} is queued for main; waiting for the merge queue`);
+  let idle = 0;
+  for (;;) {
+    const pr = readPullRequest({ repo, number, ghJson });
+    if (pr.state === 'MERGED') return { landed: true, number, branch, mainSha: pr.mergeCommit };
+    if (pr.state === 'CLOSED')
+      return { landed: false, number, branch, reason: 'closed', url: pr.url };
+    idle = pr.autoMerge || pr.inQueue ? 0 : idle + 1;
+    if (idle >= 3) return { landed: false, number, branch, reason: 'left-queue', url: pr.url };
+    if (now() > deadline) return { landed: false, number, branch, reason: 'timeout', url: pr.url };
+    sleep(pollSeconds);
   }
 }
 
@@ -427,20 +467,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   };
 
   const lane = localLane(git(['rev-parse', '--show-toplevel']));
-  let attempts = 0;
   for (;;) {
     if (Date.now() > deadline) {
       console.error(
         `[push-queue] still waiting for preflight evidence after ${waitMinutes} minutes; rerun to keep waiting.`,
       );
       process.exit(2);
-    }
-    attempts += 1;
-    if (attempts > MAX_LAND_ATTEMPTS) {
-      console.error(
-        `[push-queue] main moved ${MAX_LAND_ATTEMPTS} times while landing; run node scripts/ops/landing/push-queue.mjs again.`,
-      );
-      process.exit(1);
     }
     fetchMain();
     if (!linearizeOntoUpstream({ prefix: '[push-queue]' }).ok) {
@@ -527,7 +559,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         );
         process.exit(1);
       }
-      attempts = 0;
       if (pendingGreenContexts(runs)) {
         sleep(POLL_SECONDS);
         continue;
@@ -564,48 +595,58 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         );
         process.exit(1);
       }
-      if (!markReusedGreen({ repo, sha: head, testedSha: reuse.sha, run: runQuiet })) {
+      if (
+        runQuiet('git', [
+          'push',
+          '--quiet',
+          '--no-follow-tags',
+          'origin',
+          `${head}:${landBranchRef(head)}`,
+        ]) !== 0 ||
+        !markReusedGreen({ repo, sha: head, testedSha: reuse.sha, run: runQuiet })
+      ) {
         console.error(
           `[push-queue] not pushed: could not record the reused verdict on ${head.slice(0, 9)}; run it again.`,
         );
         process.exit(1);
       }
     }
-    const mainTip = git(['rev-parse', 'origin/main']);
+    const messages = git(['log', '--reverse', '--format=%B%x1e', 'origin/main..HEAD'])
+      .split('\x1e')
+      .map((message) => message.trim())
+      .filter(Boolean);
     let outcome;
     try {
-      outcome = pushToMain({
+      outcome = landThroughMergeQueue({
+        repo,
         sha: head,
-        mainTip,
-        push: () => {
-          const result = spawnSync(
-            'git',
-            ['push', '--no-follow-tags', 'origin', `${head}:refs/heads/main`],
-            { encoding: 'utf8' },
-          );
-          process.stderr.write(result.stderr ?? '');
-          return result;
-        },
-        recheck: () => {
-          fetchMain();
-          return {
-            landed: ancestor(head, 'origin/main'),
-            mainTip: git(['rev-parse', 'origin/main']),
-          };
-        },
+        title: messages[0].split('\n')[0],
+        body: pullRequestBody(messages.join('\n\n')),
+        git: (args) => execFileSync('git', args, { stdio: 'inherit' }),
+        ghText: (args) => execFileSync('gh', args, { encoding: 'utf8' }),
+        ghJson,
         sleep,
+        pollSeconds: POLL_SECONDS,
+        deadline,
       });
     } catch (error) {
-      console.error(`[push-queue] ${error.message}`);
+      console.error(`[push-queue] not landed: ${error.message}`);
       process.exit(error.status ?? 1);
     }
-    if (reuse.ok)
-      runQuiet('git', ['push', '--quiet', 'origin', '--delete', `${LAND_REF_PREFIX}${head}`]);
     if (!outcome.landed) {
-      console.log('[push-queue] main moved while landing; rebasing onto it and trying again');
-      continue;
+      const why = {
+        closed: 'was closed without merging',
+        'left-queue':
+          'left the merge queue (a failed check or a conflict with main); read the pull request, fix it in the lane, run preflight again, then push-queue again',
+        timeout: `is still waiting after ${waitMinutes} minutes; run push-queue again to keep waiting`,
+      }[outcome.reason];
+      console.error(`[push-queue] pull request #${outcome.number} ${why}: ${outcome.url}`);
+      process.exit(outcome.reason === 'timeout' ? 2 : 1);
     }
-    console.log(`[push-queue] landed ${head.slice(0, 9)} on main`);
+    runQuiet('git', ['push', '--quiet', '--no-follow-tags', 'origin', '--delete', outcome.branch]);
+    console.log(
+      `[push-queue] landed ${head.slice(0, 9)} on main as ${outcome.mainSha} (pull request #${outcome.number})`,
+    );
     runQuiet('git', [
       'push',
       '--quiet',

@@ -3,6 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -41,7 +42,6 @@ import {
   emptyCommitsAhead,
   failedGreenContexts,
   fetchCheckRuns,
-  isCheckLagRefusal,
   isTransientGitNetworkError,
   laneName,
   linearizeOntoUpstream,
@@ -49,7 +49,6 @@ import {
   machineLaneId,
   missingGreenContexts,
   preflightRef,
-  pushToMain,
   resolveRebaseOnlyEvidence,
   stampCommand,
   stampUnownedCommits,
@@ -57,6 +56,11 @@ import {
 } from './push-queue.mjs';
 import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
 import { OPS_LANDING_TESTS, WHOLE_REPO_GATES } from './whole-repo-gates.mjs';
+
+const MERGE_QUEUE_BYPASS = 'MERGE_QUEUE_BYPASS';
+const MERGE_QUEUE_STUB = fileURLToPath(new URL('./merge-queue-gh-stub.cjs', import.meta.url));
+const queueStubPreamble = ({ prs, bare }) =>
+  `if (require(${JSON.stringify(MERGE_QUEUE_STUB)}).handle(process.argv.slice(2), { prs: ${JSON.stringify(prs)}, bare: ${JSON.stringify(bare)} })) process.exit(0);\n`;
 
 const X = 'a'.repeat(40);
 
@@ -286,7 +290,7 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
     writeFileSync(
       ghStub,
       `#!/usr/bin/env node
-const args = process.argv.slice(2);
+${queueStubPreamble({ prs: join(root, 'prs.jsonl'), bare })}const args = process.argv.slice(2);
 const apiArg = args.find((a) => a.includes('head_sha=')) || '';
 const sha = (apiArg.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
 const branch = 'preflight/' + process.env.STUB_LANE;
@@ -1037,7 +1041,7 @@ test('preflight CLI enforces --reason on 3rd green rerun for same lane+branch an
     writeFileSync(
       ghStub,
       `#!/usr/bin/env node
-const fs = require('node:fs');
+${queueStubPreamble({ prs: join(root, 'prs.jsonl'), bare })}const fs = require('node:fs');
 const args = process.argv.slice(2);
 const branch = 'preflight/' + process.env.STUB_LANE;
 const runsFile = ${JSON.stringify(runsFile)};
@@ -1221,7 +1225,7 @@ test('push-queue --wait --reason arms the post-reason SHA once while checks stay
     writeFileSync(
       join(bin, 'gh'),
       `#!/usr/bin/env node
-const fs = require('node:fs');
+${queueStubPreamble({ prs: join(root, 'prs.jsonl'), bare })}const fs = require('node:fs');
 const args = process.argv.slice(2);
 const branch = 'preflight/' + process.env.STUB_LANE;
 const apiUrl = args.find((a) => a.startsWith('repos/')) || '';
@@ -1357,6 +1361,24 @@ if (args.includes('/check-runs')) {
   }
 });
 
+function requireMergeQueue(bare) {
+  const hook = join(bare, 'hooks', 'pre-receive');
+  mkdirSync(dirname(hook), { recursive: true });
+  writeFileSync(
+    hook,
+    `#!/bin/sh
+while read old new ref; do
+  if [ "$ref" = refs/heads/main ] && [ -z "$${MERGE_QUEUE_BYPASS}" ]; then
+    echo "remote: error: GH013: Repository rule violations found for refs/heads/main." >&2
+    echo "remote: - Changes must be made through the merge queue" >&2
+    exit 1
+  fi
+done
+`,
+  );
+  chmodSync(hook, 0o755);
+}
+
 function landingRepo(prefix) {
   const root = makeTestTempDir(prefix);
   const bare = join(root, 'origin.git');
@@ -1365,6 +1387,7 @@ function landingRepo(prefix) {
   const bin = join(root, 'bin');
   const home = join(root, 'home');
   const statuses = join(root, 'statuses');
+  const prs = join(root, 'prs.jsonl');
   for (const dir of [bare, bin, home]) mkdirSync(dir, { recursive: true });
   const env = {
     ...process.env,
@@ -1395,6 +1418,7 @@ function landingRepo(prefix) {
   git(['add', 'base.txt', 'scripts']);
   git(['commit', '-qm', 'chore: base']);
   git(['push', '-qu', 'origin', 'main']);
+  requireMergeQueue(bare);
   execFileSync('git', ['clone', '-q', bare, other], { encoding: 'utf8' });
   writeFileSync(join(bin, 'gitleaks'), '#!/bin/sh\ncat > /dev/null\nexit 0\n');
   chmodSync(join(bin, 'gitleaks'), 0o755);
@@ -1403,7 +1427,7 @@ function landingRepo(prefix) {
     writeFileSync(
       join(bin, 'gh'),
       `#!/usr/bin/env node
-const fs = require('node:fs');
+${queueStubPreamble({ prs, bare })}const fs = require('node:fs');
 const args = process.argv.slice(2);
 const joined = args.join(' ');
 const green = ${JSON.stringify(greenShas)};
@@ -1441,7 +1465,11 @@ if (joined.includes('/statuses/')) {
     writeFileSync(join(other, file), text);
     otherGit(['add', file]);
     otherGit(['commit', '-qm', `fix: other lane changes ${file}`]);
-    otherGit(['push', '-q', 'origin', 'HEAD:main']);
+    execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], {
+      cwd: other,
+      encoding: 'utf8',
+      env: { ...env, [MERGE_QUEUE_BYPASS]: '1' },
+    });
   };
   const pushQueue = () =>
     spawnSync(process.execPath, [fileURLToPath(new URL('./push-queue.mjs', import.meta.url))], {
@@ -1450,11 +1478,87 @@ if (joined.includes('/statuses/')) {
       env,
     });
   const remote = (ref) => git(['ls-remote', 'origin', ref]).split(/\s+/)[0] ?? '';
-  return { root, work, git, stubGh, stampAndPreflightRef, landOther, pushQueue, remote, statuses };
+  const seedMain = () =>
+    execFileSync('git', ['push', '-q', 'origin', 'main'], {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...env, [MERGE_QUEUE_BYPASS]: '1' },
+    });
+  const pullRequests = () =>
+    existsSync(prs)
+      ? readFileSync(prs, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+      : [];
+  return {
+    root,
+    work,
+    git,
+    stubGh,
+    stampAndPreflightRef,
+    landOther,
+    pushQueue,
+    remote,
+    statuses,
+    pullRequests,
+    seedMain,
+    env,
+  };
 }
 
-test('a green head on top of main lands on main directly, with no queue ref', () => {
+test('a green head lands through a pull request in the merge queue, not by pushing main', () => {
   const repo = landingRepo('push-queue-direct-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git([
+      'commit',
+      '-qm',
+      'fix: work\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
+    ]);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    const landed = repo.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
+    assert.equal(repo.remote('refs/heads/main'), tested);
+    assert.match(landed.stdout, new RegExp(`as ${tested} \\(pull request #100\\)`));
+    const [pr] = repo.pullRequests();
+    assert.equal(pr.base, 'main');
+    assert.equal(pr.head, `land/${tested}`);
+    assert.equal(pr.title, 'fix: work');
+    assert.match(pr.body, /Co-Authored-By: Claude Opus 5\.5/);
+    assert.match(pr.body, /Generated with \[Claude Code\]/);
+    assert.equal(repo.git(['ls-remote', 'origin', 'refs/heads/land/*']), '');
+    assert.equal(readFileSync(repo.statuses, 'utf8'), '');
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a direct push to main is refused by the merge-queue ruleset, so push-queue never attempts one', () => {
+  const repo = landingRepo('push-queue-ruleset-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    assert.throws(() => repo.git(['push', 'origin', 'HEAD:refs/heads/main']), /merge queue/);
+    const before = repo.remote('refs/heads/main');
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    const landed = repo.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
+    assert.notEqual(repo.remote('refs/heads/main'), before);
+    assert.doesNotMatch(landed.stderr, /GH013|merge queue/);
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a pull request that leaves the merge queue is reported with its link and is not retried', () => {
+  const repo = landingRepo('push-queue-kicked-');
   try {
     repo.git(['checkout', '-qb', 'feat']);
     writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
@@ -1462,14 +1566,20 @@ test('a green head on top of main lands on main directly, with no queue ref', ()
     repo.git(['commit', '-qm', 'fix: work']);
     const tested = repo.stampAndPreflightRef();
     repo.stubGh([tested]);
-    const landed = repo.pushQueue();
-    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
-    assert.equal(repo.remote('refs/heads/main'), tested);
-    assert.equal(
-      repo.git(['ls-remote', 'origin', 'refs/heads/enqueue/*', 'refs/heads/land/*']),
-      '',
+    const before = repo.remote('refs/heads/main');
+    const kicked = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./push-queue.mjs', import.meta.url))],
+      {
+        cwd: repo.work,
+        encoding: 'utf8',
+        env: { ...repo.env, STUB_QUEUE_KICKS: '1', PUSH_QUEUE_POLL_SECONDS: '0.01' },
+      },
     );
-    assert.equal(readFileSync(repo.statuses, 'utf8'), '');
+    assert.equal(kicked.status, 1, `${kicked.stdout}${kicked.stderr}`);
+    assert.match(kicked.stderr, /pull request #100 left the merge queue.*\/pull\/100/);
+    assert.equal(repo.remote('refs/heads/main'), before);
+    assert.equal(repo.pullRequests().length, 1);
   } finally {
     releaseTestTempDir(repo.root);
   }
@@ -1502,6 +1612,7 @@ test('a green head behind main is rebased, marked green by reuse on its new sha,
       assert.match(line, new RegExp(`green ${tested.slice(0, 9)}`));
     }
     assert.equal(repo.git(['ls-remote', 'origin', 'refs/heads/land/*']), '');
+    assert.equal(repo.pullRequests().length, 1);
   } finally {
     releaseTestTempDir(repo.root);
   }
@@ -2039,171 +2150,6 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
   }
 });
 
-const SHA = 'a'.repeat(40);
-
-const MAIN_TIP = 'b'.repeat(40);
-
-const rulesetRefusal = (detail) =>
-  `remote: error: GH013: Repository rule violations found for refs/heads/main.
-remote: Review all repository rules at https://github.com/xiechimon/cairn/rules?ref=refs%2Fheads%2Fmain
-remote:
-remote: - ${detail}
-remote:
- ! [remote rejected]     ${SHA} -> main (push declined due to repository rule violations)
-error: failed to push some refs to 'https://github.com/xiechimon/cairn'
-`;
-
-const REAL_REFUSAL_DETAILS = [
-  'Required status check "check" is expected.',
-  'Required status check "check" is expected.',
-  'Required status check "check" is expected.',
-  'Required status check "check" has not succeeded.',
-];
-
-test('the GH013 ruleset check-lag refusal is the only retryable push failure', () => {
-  for (const detail of REAL_REFUSAL_DETAILS) {
-    assert.ok(isCheckLagRefusal(rulesetRefusal(detail)), detail);
-  }
-  assert.equal(
-    isCheckLagRefusal(
-      ` ! [rejected]        HEAD -> main (non-fast-forward)\nerror: failed to push some refs to 'https://github.com/xiechimon/cairn'\n`,
-    ),
-    false,
-  );
-  assert.equal(
-    isCheckLagRefusal(
-      `remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: - Commits must have verified signatures.\n`,
-    ),
-    false,
-  );
-  assert.equal(isCheckLagRefusal(''), false);
-});
-
-const noop = () => {};
-const stillHead = () => ({ mainTip: MAIN_TIP, landed: false });
-
-const landing = ({ push, recheck = stillHead, sleep = noop, log = noop, ...options }) =>
-  pushToMain({
-    sha: SHA,
-    mainTip: MAIN_TIP,
-    push,
-    recheck,
-    sleep,
-    log,
-    baseSeconds: 0,
-    ...options,
-  });
-
-const thrown = (fn) => {
-  try {
-    fn();
-  } catch (error) {
-    return error;
-  }
-  assert.fail('expected the push helper to throw');
-};
-
-test('a GH013 refusal followed by success lands the push', () => {
-  let pushes = 0;
-  const sleeps = [];
-  let rechecks = 0;
-  landing({
-    push: () => {
-      pushes += 1;
-      return pushes === 1
-        ? { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') }
-        : { status: 0, stdout: '', stderr: '' };
-    },
-    recheck: () => {
-      rechecks += 1;
-      return stillHead();
-    },
-    sleep: (seconds) => sleeps.push(seconds),
-  });
-  assert.equal(pushes, 2);
-  assert.equal(rechecks, 1);
-  assert.equal(sleeps.length, 1);
-});
-
-test('a push refused because main moved asks the caller to rebase, without a retry', () => {
-  let pushes = 0;
-  let rechecks = 0;
-  const outcome = landing({
-    push: () => {
-      pushes += 1;
-      return {
-        status: 1,
-        stderr: ` ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/xiechimon/cairn'\n`,
-      };
-    },
-    recheck: () => {
-      rechecks += 1;
-      return stillHead();
-    },
-  });
-  assert.deepEqual(outcome, { landed: false, mainMoved: true });
-  assert.equal(pushes, 1);
-  assert.equal(rechecks, 0);
-});
-
-test('a push failure that is neither main moving nor check lag fails once, with its real exit code', () => {
-  let pushes = 0;
-  const error = thrown(() =>
-    landing({
-      push: () => {
-        pushes += 1;
-        return { status: 128, stderr: 'fatal: unable to access the remote\n' };
-      },
-    }),
-  );
-  assert.equal(error.status, 128);
-  assert.equal(pushes, 1);
-});
-
-test('a ruleset refusal that never clears gives up after the bounded attempts', () => {
-  let pushes = 0;
-  const error = thrown(() =>
-    landing({
-      attempts: 3,
-      push: () => {
-        pushes += 1;
-        return { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') };
-      },
-    }),
-  );
-  assert.equal(error.status, 1);
-  assert.equal(pushes, 3);
-  assert.match(error.message, /GH013/);
-});
-
-test('a retry stops when main moved during the backoff and asks the caller to rebase', () => {
-  let pushes = 0;
-  const outcome = landing({
-    push: () => {
-      pushes += 1;
-      return {
-        status: 1,
-        stderr: rulesetRefusal('Required status check "check" is expected.'),
-      };
-    },
-    recheck: () => ({ mainTip: 'd'.repeat(40), landed: false }),
-  });
-  assert.deepEqual(outcome, { landed: false, mainMoved: true });
-  assert.equal(pushes, 1);
-});
-
-test('main already containing the candidate during the backoff counts as landed', () => {
-  let pushes = 0;
-  landing({
-    push: () => {
-      pushes += 1;
-      return { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') };
-    },
-    recheck: () => ({ mainTip: 'd'.repeat(40), landed: true }),
-  });
-  assert.equal(pushes, 1);
-});
-
 test('pollRunToCompletion reads one status per tick, tolerates blips, and gives up after repeated read failures', () => {
   const states = [
     { status: 'queued', conclusion: null },
@@ -2338,7 +2284,7 @@ test('main changing scripts/ops after preflight started: the rebased head reruns
     }
     repo.git(['add', 'scripts/ops']);
     repo.git(['commit', '-qm', 'chore: ops tests']);
-    repo.git(['push', '-q', 'origin', 'main']);
+    repo.seedMain();
     repo.git(['checkout', '-qb', 'feat']);
     writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
     repo.git(['add', 'feat.txt']);
@@ -2369,7 +2315,7 @@ test('main changing only outside scripts/ops leaves the ops landing tests out of
     }
     repo.git(['add', 'scripts/ops']);
     repo.git(['commit', '-qm', 'chore: ops tests']);
-    repo.git(['push', '-q', 'origin', 'main']);
+    repo.seedMain();
     repo.git(['checkout', '-qb', 'feat']);
     writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
     repo.git(['add', 'feat.txt']);
@@ -2391,7 +2337,7 @@ test('a rebase that brings in new scripts/ops continues with the rebased push-qu
     writeFileSync(join(repo.work, 'scripts/ops/landing/push-queue.mjs'), 'process.exit(1);\n');
     repo.git(['add', 'scripts/ops']);
     repo.git(['commit', '-qm', 'chore: old queue']);
-    repo.git(['push', '-q', 'origin', 'main']);
+    repo.seedMain();
     repo.git(['checkout', '-qb', 'feat']);
     writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
     repo.git(['add', 'feat.txt']);
@@ -2411,8 +2357,8 @@ test('a rebase that brings in new scripts/ops continues with the rebased push-qu
   }
 });
 
-const PREFLIGHT_REF_GH_STUB = (runsFile) => `#!/usr/bin/env node
-const fs = require('node:fs');
+const PREFLIGHT_REF_GH_STUB = (runsFile, queue) => `#!/usr/bin/env node
+${queueStubPreamble(queue)}const fs = require('node:fs');
 const args = process.argv.slice(2);
 const branch = 'preflight/' + process.env.STUB_LANE;
 const runs = JSON.parse(fs.readFileSync(${JSON.stringify(runsFile)}, 'utf8'));
@@ -2466,7 +2412,13 @@ function repoWithPreflight() {
   git(['push', '--quiet', '-u', 'origin', 'main']);
   const runsFile = join(root, 'gh-runs.json');
   writeFileSync(runsFile, '[]');
-  writeFileSync(join(bin, 'gh'), PREFLIGHT_REF_GH_STUB(runsFile), { mode: 0o755 });
+  writeFileSync(
+    join(bin, 'gh'),
+    PREFLIGHT_REF_GH_STUB(runsFile, { prs: join(root, 'prs.jsonl'), bare }),
+    {
+      mode: 0o755,
+    },
+  );
   const lane = localLane(work, home);
   const script = fileURLToPath(new URL('./preflight.mjs', import.meta.url));
   const preflight = (args = [], extraEnv = {}) =>
