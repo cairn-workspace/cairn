@@ -4,7 +4,7 @@ import { project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
-import { board, CLEAN_A, CONFLICT_A, type Sent } from './task-merge-harness.js';
+import { board, CLEAN_A, CONFLICT_A, conflictAt, type Sent } from './task-merge-harness.js';
 
 const MAIN_AFTER_BOX = 'c'.repeat(40);
 
@@ -166,6 +166,77 @@ describe('conflict test of a queued task', () => {
     await t.finishShip(2, 'box');
     await t.answerTestMerge(CONFLICT_A, landed, 'note');
     await expect.poll(() => t.task('note').mergeConflict).toEqual({ state: 'handing_back' });
+  });
+
+  test('failed catch-up hand-back in beginMerge releases shipping and advances the next queued task', async () => {
+    const t = await twoWaiting();
+    const from = t.sent.length;
+    expect((await t.pressMerge('box')).status).toBe(202);
+    expect((await t.pressMerge('note')).status).toBe(202);
+    expect(t.task('note').ship).toMatchObject({ state: 'queued', ahead: 1 });
+
+    const origSend = t.srv.ctx.machineHub.sendToMachine.bind(t.srv.ctx.machineHub);
+    const spy = vi
+      .spyOn(t.srv.ctx.machineHub, 'sendToMachine')
+      .mockImplementation((machineId, payload) => {
+        if (
+          typeof payload === 'object' &&
+          payload !== null &&
+          'sessionId' in payload &&
+          payload.sessionId === 'sess_box'
+        ) {
+          throw new Error('relay_failed');
+        }
+        return origSend(machineId, payload);
+      });
+
+    try {
+      const beforeAdvance = t.sent.length;
+      await t.answerTestMerge(CONFLICT_A, from, 'box');
+      await expect.poll(() => t.sessionRow('box')?.ship).toBeNull();
+      await expect.poll(() => t.sessionRow('note')?.ship?.state).toBe('shipping');
+      await t.answerTestMerge(CLEAN_A, beforeAdvance, 'note');
+      await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('failed catch-up hand-back in continueMergeAfterCatchUp releases shipping and advances the queue', async () => {
+    const t = await twoWaiting();
+    await t.catchUpThenAnswer();
+    expect((await t.pressMerge('note')).status).toBe(202);
+    expect(t.task('note').ship).toMatchObject({ state: 'queued', ahead: 1 });
+
+    const from = t.sent.length;
+    await t.finishTurn(2, 'Merged main and resolved conflicts.');
+
+    const origSend = t.srv.ctx.machineHub.sendToMachine.bind(t.srv.ctx.machineHub);
+    const spy = vi
+      .spyOn(t.srv.ctx.machineHub, 'sendToMachine')
+      .mockImplementation((machineId, payload) => {
+        if (
+          typeof payload === 'object' &&
+          payload !== null &&
+          'sessionId' in payload &&
+          payload.sessionId === 'sess_box'
+        ) {
+          throw new Error('relay_failed');
+        }
+        return origSend(machineId, payload);
+      });
+
+    try {
+      const beforeAdvance = t.sent.length;
+      await t.answerTestMerge({ status: 'conflict', ...conflictAt(MAIN_AFTER_BOX) }, from, 'box');
+      await expect.poll(() => t.sessionRow('box')?.ship).toBeNull();
+      expect(t.task('box').mergeConflict).toBeUndefined();
+      await expect.poll(() => t.sessionRow('note')?.ship?.state).toBe('shipping');
+      await t.answerTestMerge(CLEAN_A, beforeAdvance, 'note');
+      await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

@@ -457,7 +457,10 @@ function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean
 async function beginMerge(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
   if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
   const target = mergeTargetOf(deps, sessionId);
-  const tested = target === null ? null : await testMerge(deps, target);
+  const tested =
+    target === null
+      ? null
+      : await endMergeIfNotRelayed(deps, sessionId, () => testMerge(deps, target));
   if (!isShipping(deps.db, sessionId)) return;
   if (target !== null && tested?.kind === 'conflict') {
     await endMergeIfNotRelayed(deps, sessionId, () =>
@@ -475,14 +478,15 @@ function isShipping(db: Db, sessionId: string): boolean {
   );
 }
 
-async function endMergeIfNotRelayed(
+async function endMergeIfNotRelayed<T>(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  relay: () => Promise<void>,
-): Promise<void> {
+  relay: () => Promise<T>,
+): Promise<T> {
   try {
-    await relay();
+    return await relay();
   } catch (error) {
+    clearMainCatchUp(deps, sessionId);
     endMerge(deps, sessionId);
     advanceMergeQueueOfSession(deps, sessionId);
     throw error;
@@ -527,7 +531,9 @@ export async function continueMergeAfterCatchUp(
     clearMainCatchUp(deps, sessionId);
     return;
   }
-  const tested = await testMerge(deps.dispatchDeps, target);
+  const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, () =>
+    testMerge(deps.dispatchDeps, target),
+  );
   if (!isShipping(deps.db, sessionId)) return;
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
