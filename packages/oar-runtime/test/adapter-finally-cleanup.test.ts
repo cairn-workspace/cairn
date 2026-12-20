@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const bridgeCloseMock = vi.fn<() => Promise<void>>();
 const proxyMocks = vi.hoisted(() => ({
-  startStdioMcpProxy: vi.fn(),
+  lazyStdioMcp: vi.fn(),
 }));
 
 vi.mock('../src/mcp.js', async (importOriginal) => {
@@ -27,7 +27,7 @@ vi.mock('../src/mcp.js', async (importOriginal) => {
 });
 
 vi.mock('../src/stdio-mcp-proxy.js', () => ({
-  startStdioMcpProxy: proxyMocks.startStdioMcpProxy,
+  lazyStdioMcp: proxyMocks.lazyStdioMcp,
 }));
 
 import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
@@ -68,15 +68,16 @@ describe('runOarWorkerSession finally cleanup isolation', () => {
   beforeEach(() => {
     bridgeCloseMock.mockReset();
     bridgeCloseMock.mockResolvedValue(undefined);
-    proxyMocks.startStdioMcpProxy.mockReset();
+    proxyMocks.lazyStdioMcp.mockReset();
   });
 
   test('sync throw in hostToolsCleanups still closes bridge, remaining cleanups, and stdioMcpProxies without masking original error', async () => {
     const secondCleanup = vi.fn();
     const proxyClose = vi.fn().mockResolvedValue(undefined);
-    proxyMocks.startStdioMcpProxy.mockResolvedValueOnce({
+    proxyMocks.lazyStdioMcp.mockReturnValueOnce({
       slug: 'stdio-a',
       tools: [],
+      discover: vi.fn().mockResolvedValue([]),
       close: proxyClose,
     });
     const { append, reportStatus } = makeCallbacks();
@@ -126,9 +127,10 @@ describe('runOarWorkerSession finally cleanup isolation', () => {
       new Error('EISDIR: illegal operation on a directory, unlink'),
     );
     const proxyClose = vi.fn().mockResolvedValue(undefined);
-    proxyMocks.startStdioMcpProxy.mockResolvedValueOnce({
+    proxyMocks.lazyStdioMcp.mockReturnValueOnce({
       slug: 'stdio-b',
       tools: [],
+      discover: vi.fn().mockResolvedValue([]),
       close: proxyClose,
     });
     const { append, reportStatus } = makeCallbacks();
@@ -171,9 +173,19 @@ describe('runOarWorkerSession finally cleanup isolation', () => {
       throw new Error('sync proxy close boom');
     });
     const secondProxyClose = vi.fn().mockResolvedValue(undefined);
-    proxyMocks.startStdioMcpProxy
-      .mockResolvedValueOnce({ slug: 'stdio-1', tools: [], close: firstProxyClose })
-      .mockResolvedValueOnce({ slug: 'stdio-2', tools: [], close: secondProxyClose });
+    proxyMocks.lazyStdioMcp
+      .mockReturnValueOnce({
+        slug: 'stdio-1',
+        tools: [],
+        discover: vi.fn().mockResolvedValue([]),
+        close: firstProxyClose,
+      })
+      .mockReturnValueOnce({
+        slug: 'stdio-2',
+        tools: [],
+        discover: vi.fn().mockResolvedValue([]),
+        close: secondProxyClose,
+      });
     const { append, reportStatus } = makeCallbacks();
 
     const result = await runOarWorkerSession(
