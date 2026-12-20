@@ -520,17 +520,22 @@ export function endChiefStepAsStopped(
   deps.db.transaction(() => {
     releaseInput(deps.db, head.id);
   });
+  const anotherTurnClaimed =
+    head.status !== 'claimed' &&
+    liveChiefSteps(deps.db, threadId).some((row) => row.status === 'claimed');
   // A claimed in-server turn is delegated to the runtime stop signal; keep activeRun pinned
   // until the runtime settles it. Queued inputs are removed immediately and can settle now.
-  if (head.status !== 'claimed') settleChiefActiveRun(deps.db, threadId);
+  if (head.status !== 'claimed' && !anotherTurnClaimed) settleChiefActiveRun(deps.db, threadId);
   recordChiefStop(deps, head);
   // Signal after the stop row is committed: a running turn answers the signal by
   // reading `fetchStop`, which looks for this row.
-  signalCoordinator(threadId, 'stop');
-  cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, {
-    includeParked: true,
-    cancelKind: 'turn_ended',
-  });
+  if (!anotherTurnClaimed) {
+    signalCoordinator(threadId, 'stop');
+    cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, {
+      includeParked: true,
+      cancelKind: 'turn_ended',
+    });
+  }
   runAfterCommit(deps, 'imTurnFinished', () =>
     imTurnFinished({ ...head, status: 'stopped' }, deps.db),
   );
