@@ -77,6 +77,7 @@ export function accountStateWord(
   t: TFunc,
   clock: (ts: number) => string,
   now: number,
+  length: 'long' | 'short' = 'long',
 ): string | null {
   switch (account.state) {
     case 'signed-out':
@@ -85,7 +86,9 @@ export function accountStateWord(
       return t('已过期');
     case 'limited':
       if (account.limitedUntil === undefined || account.limitedUntil <= now) return t('额度用完');
-      return t('额度用完 · {time} 恢复', { time: clock(account.limitedUntil) });
+      return length === 'short'
+        ? t('额度用完 · {time}', { time: clock(account.limitedUntil) })
+        : t('额度用完 · {time} 恢复', { time: clock(account.limitedUntil) });
     case 'unknown':
       return t('未检查');
     default:

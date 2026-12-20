@@ -814,6 +814,7 @@ export function useModelListSection<Saved extends ModelListRecord>({
   actions,
   pickerEndpoint,
   subscription,
+  markProvider,
   failureSentence = FAILURE_SENTENCE,
 }: {
   record: Saved;
@@ -821,6 +822,7 @@ export function useModelListSection<Saved extends ModelListRecord>({
   actions: ModelListActions<Saved>;
   pickerEndpoint: () => string;
   subscription: boolean;
+  markProvider?: string;
   failureSentence?: Record<ProviderFailure, string>;
 }) {
   const { t } = useI18n();
@@ -899,6 +901,7 @@ export function useModelListSection<Saved extends ModelListRecord>({
     rows: models.map((model) => ({
       id: model.id,
       label: nameById.get(model.id) ?? model.id,
+      ...(markProvider === undefined ? {} : { provider: markProvider }),
       dead: deadModels.has(model.id),
       check: checks[model.id],
       busy: savingModels,

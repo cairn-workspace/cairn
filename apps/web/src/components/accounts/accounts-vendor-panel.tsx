@@ -704,6 +704,7 @@ export function AccountVendorDetail({
         ' · ',
       ),
     subscription: true,
+    markProvider: vendor,
     failureSentence: SUBSCRIPTION_FAILURE_SENTENCE,
   });
   const rows = vendorHosts(accountHosts.hosts, vendor);

@@ -170,6 +170,19 @@ describe('a model row shows the name the picker shows, and its id only when it h
   test('an API key', () => {
     expectNamesOverIds(keyEditor(liveClient(), OPENCODE_GO), 'OpenCode Go');
   });
+
+  test('豆包 models keep the family marks its own pane gave them', () => {
+    const client = liveClient();
+    client.setQueryData(['subscription-models', TEAM, 'doubao'], subscriptionRecord('doubao'));
+    const hosts = [host('m-mba', 'MacBook Air', { doubao: { activeAccountId: null, accounts: [] } })];
+    const families = new Map(
+      [...pane(client, 'doubao', hosts).matchAll(/data-model-id="([^"]+)"[\s\S]*?data-model-family="([^"]+)"/g)].map(
+        (match) => [match[1], match[2]],
+      ),
+    );
+    expect(families.get('9')).toBe('doubao');
+    expect(families.get('person-kimi-k3-1-pro-highspeed-261111')).toBe('moonshot');
+  });
 });
 
 describe('a runner-minted account id is never shown, on any vendor', () => {

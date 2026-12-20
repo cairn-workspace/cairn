@@ -45,6 +45,33 @@ test('the dot marks a runner whose current account is out of quota; one click sw
   ]);
 });
 
+test('a menu row keeps its state word at the right end, where its usage would be, and the plan beside the name', async ({
+  page,
+}) => {
+  await mountAccounts(
+    page,
+    accountsServer({ team: { accountSwitchRunningSessions: 'ask', automaticAccountSwitching: true } }),
+  );
+  await page.goto('/app');
+  await openAccounts(page, OMARCHY.id);
+  const atRightEnd = async (id: string, word: RegExp) => {
+    const row = item(page, 'claude', id);
+    const state = row.getByTestId('account-state');
+    await expect(state).toHaveText(word);
+    const [rowBox, stateBox] = [await row.boundingBox(), await state.boundingBox()];
+    expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0) - ((stateBox?.x ?? 0) + (stateBox?.width ?? 0))).toBeLessThan(24);
+    return row;
+  };
+  const limited = await atRightEnd('personal', /^额度用完 · \d{2}:\d{2}$/);
+  await expect(limited.getByTestId('account-usage')).toHaveCount(0);
+  const held = await atRightEnd('held', /^已暂停$/);
+  await expect(held.getByTestId('account-usage')).toHaveCount(1);
+  await atRightEnd('fresh', /^未检查$/);
+  const plan = item(page, 'claude', 'work').getByTestId('account-plan');
+  await expect(plan).toHaveAttribute('data-slot', 'badge');
+  await expect(plan).toHaveText('Max');
+});
+
 test('an offline runner shows when it was last seen and offers no switch; a runner without accounts opens settings', async ({
   page,
 }) => {

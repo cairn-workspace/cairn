@@ -118,15 +118,6 @@ function AccountNameText({
   );
 }
 
-function AccountPlanText({ account }: { account: MachineAccountEntry }) {
-  const plan = planBadgeLabel(account.plan);
-  return plan === '' ? null : (
-    <span data-testid="account-plan" className="flex-none text-caption text-content-secondary">
-      {plan}
-    </span>
-  );
-}
-
 function AccountPlanBadge({ account }: { account: MachineAccountEntry }) {
   const plan = planBadgeLabel(account.plan);
   return plan === '' ? null : (
@@ -208,11 +199,22 @@ export function AccountLine({
   const clock = useResetClock();
   const automatic = useAccountSwitchSettings().automatic === true;
   const now = Date.now();
+  const inSettings = where !== undefined;
   const stateWord = (entry: MachineAccountEntry) =>
-    accountStateWord(entry, t, (ts) => clock(ts, now), now);
+    accountStateWord(entry, t, (ts) => clock(ts, now), now, inSettings ? 'long' : 'short');
   const word = stateWord(account);
+  const tagWord = inSettings && account.state === 'limited' ? word : null;
+  const pausedWord =
+    automatic && paused !== false ? (typeof paused === 'string' ? paused : t('已暂停')) : null;
+  const sideWord =
+    word !== null && tagWord === null && (!inSettings || account.state === 'unknown')
+      ? word
+      : inSettings
+        ? null
+        : pausedWord;
   const note = accountIdentityNote(account);
-  const showUsage = !accountNeedsSignIn(account) && account.state !== 'unknown';
+  const showUsage =
+    !accountNeedsSignIn(account) && account.state !== 'unknown' && (inSettings || word === null);
   const currentLabel =
     current === false ? null : typeof current === 'string' ? current : t('当前使用');
   const lines = (where?.places ?? []).flatMap((place) => {
@@ -238,7 +240,7 @@ export function AccountLine({
         host={place.host}
         hosts={where.hosts}
         needsYou
-        word={placeWord === word ? '' : placeWord}
+        word={placeWord}
         action={{
           label: t('重新登录'),
           testId: 'account-relogin',
@@ -250,8 +252,7 @@ export function AccountLine({
   const working = where?.places.filter(
     (place) => place.host.online && !accountNeedsSignIn(place.account),
   );
-  const plan = planBadgeLabel(account.plan);
-  const showDetail = plan !== '' || note !== '' || (working?.length ?? 0) > 0;
+  const showDetail = note !== '' || (working?.length ?? 0) > 0;
   return (
     <span
       data-testid="account-line"
@@ -261,6 +262,7 @@ export function AccountLine({
       <span className="flex min-w-0 items-start gap-x-2">
         <span className="flex min-h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
           {name ?? <AccountNameText vendor={vendor} account={account} />}
+          <AccountPlanBadge account={account} />
           {currentLabel !== null && (
             <span
               data-testid="account-current"
@@ -269,43 +271,34 @@ export function AccountLine({
               {currentLabel}
             </span>
           )}
-          {word !== null && (
+          {tagWord !== null && (
             <span
               data-testid="account-state"
-              className={cn(
-                'flex-none text-caption whitespace-nowrap',
-                account.state === 'unknown' ? 'text-content-secondary' : NEEDS_YOU_INK,
-              )}
+              className={cn('flex-none text-caption whitespace-nowrap', NEEDS_YOU_INK)}
             >
-              {word}
+              {tagWord}
             </span>
           )}
-          {automatic && paused !== false && (
-            <AccountTag>{typeof paused === 'string' ? paused : t('已暂停')}</AccountTag>
-          )}
+          {inSettings && pausedWord !== null && <AccountTag>{pausedWord}</AccountTag>}
           {tags}
         </span>
+        {!inSettings && sideWord !== null && <AccountSideWord word={sideWord} />}
         {aside !== undefined && <span className="-my-1 flex flex-none items-center">{aside}</span>}
       </span>
-      {(showDetail || showUsage) && (
+      {(showDetail || showUsage || (inSettings && sideWord !== null)) && (
         <span className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
           {showDetail && (
             <span
               data-testid="account-hosts"
               className="flex min-w-0 flex-auto flex-col items-start gap-y-0.5"
             >
-              {(plan !== '' || note !== '') && (
-                <span className="flex max-w-full min-w-0 items-center gap-x-3">
-                  <AccountPlanText account={account} />
-                  {note !== '' && (
-                    <span
-                      data-testid="account-identity-note"
-                      className="min-w-0 truncate text-caption text-content-secondary"
-                      title={note}
-                    >
-                      {note}
-                    </span>
-                  )}
+              {note !== '' && (
+                <span
+                  data-testid="account-identity-note"
+                  className="max-w-full min-w-0 truncate text-caption text-content-secondary"
+                  title={note}
+                >
+                  {note}
                 </span>
               )}
               {where !== undefined &&
@@ -319,6 +312,7 @@ export function AccountLine({
                 ))}
             </span>
           )}
+          {inSettings && sideWord !== null && <AccountSideWord word={sideWord} />}
           {showUsage && (
             <span
               data-testid="account-usage"
@@ -336,6 +330,17 @@ export function AccountLine({
         </span>
       )}
       {footer !== undefined && footer !== false && <span className="flex min-w-0">{footer}</span>}
+    </span>
+  );
+}
+
+function AccountSideWord({ word }: { word: string }) {
+  return (
+    <span
+      data-testid="account-state"
+      className="relative ml-auto flex-none text-caption whitespace-nowrap text-content-secondary"
+    >
+      {word}
     </span>
   );
 }
