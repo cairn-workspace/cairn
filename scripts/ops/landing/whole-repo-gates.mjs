@@ -16,7 +16,6 @@ export const OPS_LANDING_TESTS = [
   'scripts/ops/landing/merge-queue-invariants.test.mjs',
   'scripts/ops/landing/push-queue.test.mjs',
   'scripts/ops/landing/whole-repo-gates.test.mjs',
-  'scripts/ops/landing/main-guard.test.mjs',
   'scripts/ops/landing/rebase-equivalence.test.mjs',
   'scripts/ops/landing/preflight-fast-gate.test.mjs',
 ];

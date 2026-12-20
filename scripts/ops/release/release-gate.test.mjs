@@ -20,16 +20,16 @@ const run = (over = {}) => ({
   conclusion: 'success',
   head_sha: SHA,
   repository: 'o/r',
-  event: 'push',
-  head_branch: 'main',
+  event: 'merge_group',
+  head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   ...over,
 });
 const listed = (id, over = {}) => ({
   id,
   run_attempt: 1,
   head_sha: SHA,
-  event: 'push',
-  head_branch: 'main',
+  event: 'merge_group',
+  head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   status: 'completed',
   conclusion: 'success',
   ...over,
@@ -165,7 +165,7 @@ test('evaluate refuses a run that completed in another repository', () => {
   assert.match(verdict.reason, /upstream\/cairn/);
 });
 
-test('evaluate refuses a run that is not a push to main', () => {
+test('evaluate refuses a run that is not a merge-queue run for main', () => {
   for (const over of [
     { event: 'pull_request' },
     { head_branch: 'release-gate' },
@@ -173,7 +173,7 @@ test('evaluate refuses a run that is not a push to main', () => {
   ]) {
     const verdict = evaluate({ run: run(over), jobs: greenJobs, sha: SHA, repo: 'o/r' });
     assert.equal(verdict.action, 'block', JSON.stringify(over));
-    assert.match(verdict.reason, /push to main/);
+    assert.match(verdict.reason, /merge-queue run for main/);
   }
 });
 
@@ -209,8 +209,8 @@ test('the gate resolves the newest push-to-main run without a status filter, the
       status: 'completed',
       conclusion: 'success',
       head_sha: SHA,
-      event: 'push',
-      head_branch: 'main',
+      event: 'merge_group',
+      head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
     },
     {
       id: 9,
@@ -218,8 +218,8 @@ test('the gate resolves the newest push-to-main run without a status filter, the
       status: 'completed',
       conclusion: 'success',
       head_sha: SHA,
-      event: 'push',
-      head_branch: 'main',
+      event: 'merge_group',
+      head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
     },
   ];
   const evidence = fetchGateEvidence({
@@ -252,13 +252,13 @@ test('the gate resolves the newest push-to-main run without a status filter, the
   assert.equal(evidence.run.status, 'completed');
   assert.equal(evidence.run.repository, 'o/r');
   const list = runsCall(calls);
-  assert.match(list, /head_sha=a{40}&event=push&branch=main/);
+  assert.match(list, /head_sha=a{40}&event=merge_group/);
   assert.doesNotMatch(list, /status=/);
   assert.deepEqual(
     calls.map((url) => url.replace(/[?&]per_page=100/, '').replace(/[?&]page=\d/, '')),
     [
-      'repos/o/r/actions/workflows/ci.yml/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&event=push&branch=main',
-      'repos/o/r/actions/workflows/ci.yml/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&event=push&branch=main',
+      'repos/o/r/actions/workflows/ci.yml/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&event=merge_group',
+      'repos/o/r/actions/workflows/ci.yml/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&event=merge_group',
       'repos/o/r/actions/runs/9',
       'repos/o/r/actions/runs/9/attempts/2/jobs',
       'repos/o/r/actions/runs/9/attempts/2/jobs',
@@ -275,8 +275,8 @@ test('the gate waits when a newer attempt started between the jobs read and the 
       status: 'completed',
       conclusion: 'success',
       head_sha: SHA,
-      event: 'push',
-      head_branch: 'main',
+      event: 'merge_group',
+      head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
     },
     {
       id: 7,
@@ -284,8 +284,8 @@ test('the gate waits when a newer attempt started between the jobs read and the 
       status: 'in_progress',
       conclusion: null,
       head_sha: SHA,
-      event: 'push',
-      head_branch: 'main',
+      event: 'merge_group',
+      head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
     },
   ];
   const evidence = fetchGateEvidence({
@@ -338,8 +338,8 @@ test('a rerun that failed or was cancelled blocks the release', () => {
           status: 'completed',
           conclusion,
           head_sha: SHA,
-          event: 'push',
-          head_branch: 'main',
+          event: 'merge_group',
+          head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
         });
       },
     });
@@ -373,15 +373,19 @@ test('fetchGateEvidence returns no run and no further calls when the sha has no 
 test('fetchGateEvidence falls back to up to 3 pages of unfiltered workflow runs when filtered query lags and filters strictly', () => {
   const calls = [];
   const otherSha = 'b'.repeat(40);
-  const matching = listed(42, { head_sha: SHA, event: 'push', head_branch: 'main' });
+  const matching = listed(42, {
+    head_sha: SHA,
+    event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
+  });
   const read = {
     id: 42,
     run_attempt: 1,
     status: 'completed',
     conclusion: 'success',
     head_sha: SHA,
-    event: 'push',
-    head_branch: 'main',
+    event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   };
   const { jobs, run: evidenceRun } = fetchGateEvidence({
     repo: 'o/r',
@@ -405,11 +409,23 @@ test('fetchGateEvidence falls back to up to 3 pages of unfiltered workflow runs 
         if (pageOf(url) === 2) {
           return JSON.stringify({
             workflow_runs: [
-              listed(99, { head_sha: SHA, event: 'pull_request', head_branch: 'main' }),
-              listed(98, { head_sha: SHA, event: 'push', head_branch: 'preflight/other' }),
-              listed(97, { head_sha: otherSha, event: 'push', head_branch: 'main' }),
+              listed(99, {
+                head_sha: SHA,
+                event: 'pull_request',
+                head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
+              }),
+              listed(98, { head_sha: SHA, event: 'merge_group', head_branch: 'preflight/other' }),
+              listed(97, {
+                head_sha: otherSha,
+                event: 'merge_group',
+                head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
+              }),
               matching,
-              listed(12, { head_sha: SHA, event: 'push', head_branch: 'main' }),
+              listed(12, {
+                head_sha: SHA,
+                event: 'merge_group',
+                head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
+              }),
             ],
           });
         }
@@ -469,8 +485,8 @@ test('fetchGateEvidence follows pagination until an empty page; a required job o
     status: 'completed',
     conclusion: 'success',
     head_sha: SHA,
-    event: 'push',
-    head_branch: 'main',
+    event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   };
   const { jobs, run: evidenceRun } = fetchGateEvidence({
     repo: 'o/r',
@@ -549,14 +565,10 @@ const jobBlock = (name) => {
   return match[1];
 };
 
-test('runner-release wakes on completed main ci runs and manual dispatch; no push can reach it', () => {
-  assert.equal(parsed.on.push, undefined);
+test('runner-release wakes on a push to main (the merge queue already ran ci on that SHA) and manual dispatch', () => {
   assert.ok('workflow_dispatch' in parsed.on);
-  assert.deepEqual(parsed.on.workflow_run, {
-    workflows: ['ci'],
-    types: ['completed'],
-    branches: ['main'],
-  });
+  assert.equal(parsed.on.workflow_run, undefined);
+  assert.deepEqual(parsed.on.push, { branches: ['main'] });
   assert.deepEqual(parsed.concurrency, {
     group: 'runner-release',
     'cancel-in-progress': false,
@@ -611,8 +623,8 @@ test('the decide cli releases a green changed untagged tip and skips a released 
     status: 'completed',
     conclusion: 'success',
     head_sha: SHA,
-    event: 'push',
-    head_branch: 'main',
+    event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   };
   writeFileSync(
     join(bin, 'gh'),
@@ -1045,8 +1057,8 @@ test('an incomplete final run read never keeps an earlier green verdict', () => 
     status: 'completed',
     conclusion: 'success',
     head_sha: SHA,
-    event: 'push',
-    head_branch: 'main',
+    event: 'merge_group',
+    head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
   };
   for (const final of [
     {},

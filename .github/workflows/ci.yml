@@ -4,7 +4,7 @@ run-name: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/
 # Third-party actions are pinned to full commit SHAs (#1076); the trailing version is Dependabot's anchor.
 on:
   push:
-    branches: [main, 'preflight/**']
+    branches: ['preflight/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
@@ -28,6 +28,7 @@ jobs:
       base-sha: ${{ steps.classify.outputs.base-sha }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
       e2e-tier: ${{ steps.classify.outputs.e2e-tier }}
+      heavy: ${{ steps.classify.outputs.heavy }}
       ops-tests: ${{ steps.classify.outputs.ops-tests }}
       browser-matrix: ${{ steps.classify.outputs.browser-matrix }}
     steps:
@@ -42,7 +43,6 @@ jobs:
         id: classify
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           base_ref=""
@@ -84,16 +84,16 @@ jobs:
               e2e_tier=affected
             fi
           fi
-          if [ "${IS_DRAFT:-false}" = "true" ]; then
+          heavy=false
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$has_code" = "true" ]; then
+            heavy=true
+            e2e_tier=full
+          else
             e2e_tier=none
-          elif [ "$EVENT_NAME" = "pull_request" ] && [ "$has_code" = "true" ]; then
-            e2e_tier=full
-          elif [ "$EVENT_NAME" = "merge_group" ] && [ "$has_code" = "true" ]; then
-            e2e_tier=full
           fi
 
           ops_tests=false
-          if [ "$has_code" = "true" ] && [ "$(printf '%s\n' "$changed" | node scripts/testing/ops-test-inputs.mjs needed)" = "true" ]; then
+          if [ "$heavy" = "true" ] && [ "$(printf '%s\n' "$changed" | node scripts/testing/ops-test-inputs.mjs needed)" = "true" ]; then
             ops_tests=true
           fi
 
@@ -129,6 +129,7 @@ jobs:
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
           printf 'e2e-tier=%s\n' "$e2e_tier" >> "$GITHUB_OUTPUT"
+          printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
           printf 'browser-matrix=%s\n' "$browser_matrix" >> "$GITHUB_OUTPUT"
 
@@ -254,11 +255,11 @@ jobs:
       - name: Landing and merge-queue tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/ops/landing/whole-repo-gates.test.mjs scripts/ops/landing/main-guard.test.mjs scripts/ops/landing/rebase-equivalence.test.mjs scripts/ops/release/release-gate.test.mjs scripts/ops/release/release-plan.test.mjs scripts/release/prepush.test.mjs scripts/ops/landing/preflight-fast-gate.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/ops/landing/whole-repo-gates.test.mjs scripts/ops/landing/rebase-equivalence.test.mjs scripts/ops/release/release-gate.test.mjs scripts/ops/release/release-plan.test.mjs scripts/release/prepush.test.mjs scripts/ops/landing/preflight-fast-gate.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/landing/push-worker.test.mjs scripts/ops/deploy/deploy-self.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/landing/push-worker.test.mjs scripts/ops/deploy/deploy-self.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
@@ -268,7 +269,7 @@ jobs:
 
   vitest-light:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false'
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -289,7 +290,7 @@ jobs:
 
   vitest-integration:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.needs-integration != 'false'
+    if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.needs-integration != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -312,7 +313,7 @@ jobs:
 
   browser-tests:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false'
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -363,7 +364,7 @@ jobs:
 
   pack-smoke:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false'
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -397,17 +398,17 @@ jobs:
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
           E2E_TIER: ${{ needs.changes.outputs.e2e-tier }}
           EVENT_NAME: ${{ github.event_name }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           [ "$CHANGES_RESULT" = success ]
-          case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
-            pull_request/true/false/full | pull_request/false/*/* | push/*/*/* | merge_group/true/*/full | merge_group/false/*/*) ;;
-            *)
-              echo "::error::code pull requests must be non-draft and pass full eight-shard e2e (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
-              exit 1
-              ;;
-          esac
           [ "$VERIFY_CORE_RESULT" = success ]
+          if [ "$EVENT_NAME" = pull_request ]; then
+            for result in "$OPS_TESTS_RESULT" "$VITEST_LIGHT_RESULT" "$VITEST_INTEGRATION_RESULT" "$BROWSER_TESTS_RESULT" "$PACK_SMOKE_RESULT"; do
+              [ "$result" = skipped ]
+            done
+            echo "pull request: static checks only; the merge queue runs the full suite on the SHA that lands"
+            exit 0
+          fi
+          case "$HAS_CODE/$E2E_TIER" in true/full | false/*) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_INTEGRATION_RESULT/$HAS_CODE/$NEEDS_INTEGRATION" in success/*/* | skipped/false/* | skipped/true/false) ;; *) exit 1 ;; esac

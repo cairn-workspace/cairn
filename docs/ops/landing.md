@@ -7,7 +7,7 @@ Every change reaches `main` through GitHub's native merge queue; the `green-main
 1. Work in a lane worktree and rebase onto current `origin/main`.
 2. Run `node scripts/ops/landing/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/landing/preflight.mjs --status` / `--cancel`; they act only on this worktree.
 3. Run `node scripts/ops/landing/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to a `land/<sha>` branch, opens a pull request from it (title = first commit subject, body = the commit messages plus the Claude Code footer), runs `gh pr merge --auto --squash` and polls the pull request until it is `MERGED`. The squash message is the commit messages, so trailers survive. It prints the merge commit on `main`, deletes the `land/<sha>` branch and, once the head is on `main`, this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
-4. Watch the resulting `ci` run on `main`.
+4. The merge queue runs the full suite on the exact SHA that becomes `main`; a push to `main` starts no `ci` run (the queue's run is the evidence). Server-artifact and desktop builds still run on `main`.
 5. Verify production read-only: `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <merge commit> --wait-deploy`.
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `push-queue` exit 1 with the pull request link; read why, fix it in the lane, run preflight again, then push-queue again. Landing never pushes `main` itself.
@@ -28,17 +28,15 @@ A preflight verdict belongs to the base it ran on, as in GitHub merge queue and 
 
 ## Pull requests
 
-Pull requests (`qa-fix/*`) merge under `green-main` with `strict_required_status_checks_policy: true` (PRs must be up-to-date with `main` before merging) and `check` required. `ci` triggers on `opened`, `synchronize`, `reopened`, and `ready_for_review`: draft PRs skip the 8-shard web e2e to conserve runner capacity, and `check` fails any code pull request that is still a draft or did not pass the full eight-shard web e2e (`e2e-tier=full`).
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` `ci` runs only `verify-core` (static checks) and reports `check`; the heavy jobs (ops tests, vitest, integration, browser/e2e, pack-smoke) are skipped there and run on `merge_group`, so each landing runs the full suite on the queue's SHA. `qa-fix/*` PRs therefore carry static checks only until their batch PR enters the queue.
 
 ## Reuse after a clean rebase
 
 When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/landing/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/landing/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence, then posts the reuse statuses on the `land/<sha>` branch that the pull request is opened from; the branch is deleted after landing.
 
-## Main guard
+## CI evidence for main
 
-`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run or already fixed (a later main run on a descendant SHA passed the same failed job — or, for any broken `browser-tests (e2e, ...)` shard, passed all eight `browser-tests (e2e, 1..8, 8)` shards in one run; a green run that never ran that job clears nothing), it stops. Otherwise it posts fix-forward comments on the suspect commits and stops short of reverting.
-
-Every fix-forward comment names an owner derived from the breaking commit: Lane/Amp trailer, else the PR head branch and author (`commits/<sha>/pulls`), else the commit author. When none exists the comment and the job log say `NO OWNER COULD BE DERIVED` and the job annotates an error.
+A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` (deploy watcher) and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert.
 
 ## Releases
 
