@@ -464,6 +464,9 @@ export const EN: Record<string, string> = {
   返回: 'Back',
   更多: 'More',
   关闭: 'Close',
+  最小化: 'Minimize',
+  最大化: 'Maximize',
+  还原: 'Restore',
   滚动到最新: 'Scroll to latest',
   滚动到最早: 'Scroll to earliest',
   通知: 'Notifications',
@@ -536,7 +539,10 @@ export const EN: Record<string, string> = {
   '图表未能加载，改好之前不会保存': "The diagram didn't load; nothing is saved until it is fixed",
   '第 {line} 行：{notice}': 'Line {line}: {notice}',
   '音频未能加载，请下载查看': 'The audio did not load. Download to view',
+  文稿: 'Document',
+  演示文稿: 'Presentation',
   表格: 'Spreadsheet',
+  工作表: 'Sheets',
   上一个: 'Previous',
   下一个: 'Next',
   上一张: 'Previous',
@@ -1496,6 +1502,8 @@ export const EN: Record<string, string> = {
   '更新 Cairn': 'Update Cairn',
   '需要更新 Cairn': 'Needs a Cairn update',
   '更新 Cairn 后才能接新任务': 'Takes new tasks after a Cairn update',
+  '{volume} 剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
+    '{volume} has {free} GB free (floor {floor} GB): new tasks are paused while finished workspaces are reclaimed',
   '磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
     'Disk has {free} GB free (floor {floor} GB): new tasks are paused while finished workspaces are reclaimed',
   '更新 Cairn 后再重试。': 'Update Cairn, then try again.',
@@ -1657,22 +1665,23 @@ export const EN: Record<string, string> = {
   '内存压力 {mem}%；CPU {cpu}%；剩余磁盘 {disk} GB':
     'Memory pressure {mem}%; CPU {cpu}%; {disk} GB disk free',
   '内存压力 {mem}%；剩余磁盘 {disk} GB': 'Memory pressure {mem}%; {disk} GB disk free',
-  '内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}%; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
-  '内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
+  '内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}%; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk}',
+  '内存压力 {mem}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}%; Load {load} / {cores#1 core|# cores}; {disk}',
   '内存 {mem}%': 'Memory {mem}%',
   '内存 {mem}% / {total} GB': 'Memory {mem}% / {total} GB',
   '内存压力 {mem}% / {total} GB；CPU {cpu}%；剩余磁盘 {disk} GB':
     'Memory pressure {mem}% / {total} GB; CPU {cpu}%; {disk} GB disk free',
   '内存压力 {mem}% / {total} GB；剩余磁盘 {disk} GB':
     'Memory pressure {mem}% / {total} GB; {disk} GB disk free',
-  '内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
-  '内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
-    'Memory pressure {mem}% / {total} GB; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
+  '内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk}',
+  '内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；{disk}':
+    'Memory pressure {mem}% / {total} GB; Load {load} / {cores#1 core|# cores}; {disk}',
   '负载 {load} / {cores} 核': 'Load {load} / {cores#1 core|# cores}',
   '剩余磁盘 {disk} GB': '{disk} GB disk free',
+  '{volume} 剩余 {disk} GB': '{disk} GB free on {volume}',
   '离线 · 最后在线 {ago}': 'Offline · Last seen {ago}',
   '离线时读数已过期，不显示': 'Readings are stale while offline, so none are shown',
   尚未上报内存和负载: 'No memory or load reported yet',
@@ -3526,6 +3535,10 @@ export const EN: Record<string, string> = {
   确认运行: 'Run now',
   系统与同步: 'System & sync',
   硬件配置: 'Hardware',
+  数据磁盘: 'Data disk',
+  数据位置: 'Data location',
+  '{volume} 剩余 {free} GB，共 {total} GB': '{free} GB free of {total} GB on {volume}',
+  '剩余 {free} GB': '{free} GB free',
   版本状态: 'Version status',
   运行环境对齐: 'Harness alignment',
   同步状态: 'Sync status',

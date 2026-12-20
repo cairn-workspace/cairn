@@ -187,8 +187,29 @@ test('an idle computer reports strain, with a pressure percent and level in the 
     load: 2,
     cores: 10,
     diskGb: 2,
+    diskVolume: null,
     strain: ['memory', 'disk'],
   });
+  const onDrive = trayGroups(
+    { questions: [], entries: [] },
+    [
+      machine({
+        strain: ['disk'],
+        capabilities: {
+          hardware,
+          workspaceDisk: {
+            freeMb: 2_048,
+            floorMb: 5_120,
+            blocked: true,
+            reclaimed: 0,
+            location: { volume: 'D:', totalMb: 500_000, path: 'D:\\Cairn\\workspaces' },
+          },
+        } as TrayMachine['capabilities'],
+      }),
+    ],
+    0,
+  );
+  expect(onDrive[0]?.machine).toMatchObject({ diskGb: 2, diskVolume: 'D:' });
   expect(groups[0]?.rows).toEqual([]);
   const meta = groups[0]?.meta;
   expect(meta?.warn).toBe(true);

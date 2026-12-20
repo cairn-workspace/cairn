@@ -1,3 +1,4 @@
+import { WindowControlsReserve } from '../components/window-controls.js';
 import { registerSheetToolbarSlot } from './sidebar-state.js';
 
 // Where a sheet's title row takes the folded sidebar's toolbar: at its start, on the corner line, the three 28px plates
@@ -26,6 +27,7 @@ export function SheetTitleRow() {
       className="desktop-titlebar-head flex h-8.5 flex-none items-center pl-3"
     >
       <SheetToolbarSlot />
+      <WindowControlsReserve />
     </div>
   );
 }

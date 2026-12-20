@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloneElement, createElement, type ReactElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -19,7 +18,7 @@ import { type TFunc, translate } from '../src/i18n/translate.js';
 import { shipOarSession } from '../src/oar/api.js';
 import { scheduleCountdown } from '../src/pages/schedule-summary.js';
 import { WebhookUrlRevealDialog } from '../src/schedules/schedule-dialog.js';
-import { descendants, installDom, TestEvent } from './mini-dom.js';
+import { descendants, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 vi.mock('../src/components/ui/alert-dialog-shell.js', () => ({
   AlertDialogShell: ({
@@ -166,7 +165,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
 
   test('P2-02: WebhookUrlRevealDialog requires second confirmation before closing uncopied URL and resets on new URL', () => {
     const { host } = installDom();
-    const root = createRoot(host as unknown as Element);
+    const root = createHostRoot(host);
     let doneCount = 0;
     const renderDialog = (webhookUrl: string | null) => {
       flushSync(() => {

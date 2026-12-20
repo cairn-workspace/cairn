@@ -62,7 +62,7 @@ const REASON_PATTERNS: ReadonlyArray<readonly [FailureClass, RegExp]> = [
   ],
   [
     'runtime_exited',
-    /\b(?:exited|runtime_exit|enoent|sigterm|sigkill|eaddrinuse|spawn\b.+\bfailed)\b/i,
+    /\b(?:exited|runtime_exit|enoent|sigterm|sigkill|eaddrinuse|spawn\b.+\bfailed|history[- ]only|stop_unconfirmed|execution could not be confirmed stopped)\b/i,
   ],
 ];
 

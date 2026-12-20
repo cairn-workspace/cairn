@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { act, createElement as h } from 'react';
-import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setDrawerOpen, useDrawerOpen } from '../src/board/narrow-drawer.js';
 import { runKeyCommand } from '../src/keymap/keymap.js';
 import { useSearchState } from '../src/overlay/search-state.js';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,7 +25,7 @@ describe('search palette closes narrow sidebar drawer and stacks on the dialog l
       return null;
     }
 
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createHostRoot(host);
     act(() => root.render(h(Probe)));
 
     act(() => setDrawerOpen(true));
@@ -62,7 +61,7 @@ describe('search palette closes narrow sidebar drawer and stacks on the dialog l
       return null;
     }
 
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createHostRoot(host);
     act(() => root.render(h(Probe)));
 
     act(() => setDrawerOpen(true));

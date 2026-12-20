@@ -1,8 +1,8 @@
 import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 const segmentRenders = vi.hoisted(() => new Map<string, number>());
 
@@ -103,7 +103,7 @@ describe('a streaming reply', () => {
 
   it('renders a finished block once while the open block keeps growing', () => {
     const { host } = installDom();
-    root = createRoot(host as unknown as Element);
+    root = createHostRoot(host);
     const render = (text: string) =>
       flushSync(() => {
         root?.render(

@@ -1,9 +1,9 @@
 import { createElement as h, startTransition, Suspense } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { computeHeadShift, VirtuosoStream } from '../src/oar/virtuoso-stream.js';
-import { installDom } from './mini-dom.js';
+import { installDom, createHostRoot } from './mini-dom.js';
 
 type StubProps = {
   firstItemIndex: number;
@@ -155,7 +155,7 @@ describe('VirtuosoStream under a re-render React throws away', () => {
       h(Suspense, { key: 'gate', fallback: null }, h(Gate, { hold })),
     ];
 
-    root = createRoot(host as unknown as HTMLElement);
+    root = createHostRoot(host);
     flushSync(() => root?.render(tree(committed, true, false)));
     const restingFirstIndex = firstIndexes.at(-1);
 

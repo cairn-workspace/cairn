@@ -717,7 +717,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  :root[data-shell="mac-desktop"]:not([data-fullscreen]) .route-page-dialog::before {
+  :root[data-shell]:not([data-fullscreen]) .route-page-dialog::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;
@@ -970,7 +970,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     [class*="hover:bg-transparent"],
     :disabled,
     [aria-disabled="true"]
-  ):hover {
+  ):is(:hover, [data-native-hover]) {
     background-color: var(--menu-hover);
   }
 }
@@ -2016,8 +2016,11 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   --titlebar-safe-top: max(env(safe-area-inset-top), var(--titlebar-inset-top));
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) {
+:root[data-shell]:not([data-fullscreen]) {
   --titlebar-inset-top: 40px;
+}
+
+:root[data-shell="mac-desktop"]:not([data-fullscreen]) {
   /* The traffic lights end at x 72 (close centred at 25, Rex's position); the sidebar toggle's glyph then centres at
      x 107 like Rex's (OWN-1, measured on the real Rex window). */
   --titlebar-inset-left: 93px;
@@ -2027,9 +2030,9 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   padding-top: var(--titlebar-safe-top);
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-drag::before,
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-overlay::before,
-:root[data-shell="mac-desktop"][data-narrow-chrome]:not([data-fullscreen])
+:root[data-shell]:not([data-fullscreen]) .desktop-titlebar-drag::before,
+:root[data-shell]:not([data-fullscreen]) .desktop-titlebar-overlay::before,
+:root[data-shell][data-narrow-chrome]:not([data-fullscreen])
   [data-testid="artifact-panel"]::before {
   content: "";
   position: absolute;
@@ -2040,7 +2043,7 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   --app-region: drag;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen])
+:root[data-shell]:not([data-fullscreen])
   :is(
     .desktop-titlebar-head,
     .page-shell [data-testid="page-topbar"],
@@ -2051,9 +2054,9 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   --app-region: drag;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-no-drag,
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) [data-tauri-drag-region="false"],
-:root[data-shell="mac-desktop"]:not([data-fullscreen])
+:root[data-shell]:not([data-fullscreen]) .desktop-titlebar-no-drag,
+:root[data-shell]:not([data-fullscreen]) [data-tauri-drag-region="false"],
+:root[data-shell]:not([data-fullscreen])
   :is(
     .desktop-titlebar-head,
     .page-shell [data-testid="page-topbar"],
@@ -2085,16 +2088,19 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   --app-region: no-drag;
 }
 
+:root[data-shell]:not([data-fullscreen]) .sidebar-team-row {
+  --app-region: drag;
+}
+
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row {
   padding-left: var(--titlebar-inset-left);
-  --app-region: drag;
 }
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-name {
   visibility: hidden;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .first-run-drag {
+:root[data-shell]:not([data-fullscreen]) .first-run-drag {
   height: var(--titlebar-inset-top);
   --app-region: drag;
 }
@@ -2120,6 +2126,34 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
     --head-inset: calc(var(--titlebar-inset-left) + 3.25rem);
     padding-left: var(--head-inset);
   }
+}
+
+/* Windows: the page's own minimize, maximize and close sit on the corner line at the window's top right, above every
+   layer as the OS's would be; the title row under them keeps their room free (WindowControlsReserve). */
+:root {
+  --window-controls-width: calc(3 * 1.75rem + 2 * 0.125rem + 0.4375rem);
+}
+
+.window-controls {
+  position: fixed;
+  top: calc(var(--corner-line) - 0.875rem);
+  right: calc(var(--sheet-inset) + 0.25rem);
+  z-index: var(--z-window-controls);
+  display: flex;
+  width: var(--window-controls-width);
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.125rem;
+}
+
+.window-controls-reserve {
+  display: none;
+  flex: none;
+}
+
+.window-controls-reserve[data-at-corner] {
+  display: block;
+  width: var(--window-controls-width);
 }
 
 .desktop-drag-strip {

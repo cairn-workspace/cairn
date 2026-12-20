@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
+  AGENT_TURN_END_REASON,
   accountVendorOfHarnessRuntime,
   acpAgentIdFromProvider,
   assertNoServerFilesystemPathInRemoteDispatch,
@@ -17,6 +18,7 @@ import {
   type HelperPolicy,
   harnessRuntimeSchema,
   type InputOrigin,
+  isAcpHistoryOnlySessionError,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerDisposeEventSchema,
@@ -811,7 +813,10 @@ function runnerLowDiskMessage(
     (typeof disk.floorMb === 'number' && disk.floorMb > 0 && disk.freeMb < disk.floorMb);
   if (!belowFloor) return null;
   const freeGb = (Math.max(0, disk.freeMb) / 1024).toFixed(1);
-  return `${machineRowDisplayName(runner)} 磁盘只剩 ${freeGb} GB`;
+  const name = machineRowDisplayName(runner);
+  return disk.location === undefined
+    ? `${name} 磁盘只剩 ${freeGb} GB`
+    : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
 }
 
 function runtimeUnsupportedReason(
@@ -4285,6 +4290,8 @@ async function resumeSettledSessionWithFollowup(
   );
   const runtimeChanged = plan.event.runtime !== fresh.runtime;
   const runnerChanged = runner !== fresh.machineId;
+  const priorHistoryOnly =
+    fresh.status === 'failed' && epochFailure(deps.store, fresh.id, fresh.runEpoch).historyOnly;
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -4297,7 +4304,9 @@ async function resumeSettledSessionWithFollowup(
         .set({
           status: 'opening',
           runtime: plan.event.runtime,
-          ...(runtimeChanged || runnerChanged ? { runtimeSessionId: null } : {}),
+          ...(runtimeChanged || runnerChanged || priorHistoryOnly
+            ? { runtimeSessionId: null }
+            : {}),
           runEpoch: nextEpoch,
           closedAt: null,
           updatedAt: nowMs(),
@@ -4586,11 +4595,13 @@ const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES: readonly string[] = [
 
 interface EpochFailure {
   deterministic: boolean;
+  historyOnly: boolean;
   cause: string;
 }
 
 function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number): EpochFailure {
   let deterministic = false;
+  let historyOnly = false;
   let text = '';
   for (const record of store.readAll(sessionId)) {
     if (record.runEpoch !== runEpoch || record.kind !== 'error') continue;
@@ -4610,7 +4621,10 @@ function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number
           : typeof payload.detail === 'string'
             ? payload.detail
             : '';
-    if (reason !== '') text = reason;
+    if (reason !== '') {
+      text = reason;
+      if (isAcpHistoryOnlySessionError(reason)) historyOnly = true;
+    }
     if (
       payload.code === 'workspace_prepare_failed' ||
       reason.includes(RETRY_PARKED_MARK) ||
@@ -4624,6 +4638,7 @@ function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number
   const classified = classifyRetryFailureWithCode(text, null);
   return {
     deterministic: deterministic || (text !== '' && classified.failureClass === 'permanent'),
+    historyOnly,
     cause:
       classified.reasonCode === 'unknown' ? `unknown:${text.slice(0, 80)}` : classified.reasonCode,
   };
@@ -4862,11 +4877,16 @@ export async function relayOarWorkerInput(
 
   const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
   if (!isQuestionOutcomeClientMessageId(clientMessageId)) {
+    const humanOrigin = origin === 'user';
     closeTaskCardsForSession(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionId,
-      ASK_CLOSED_BY_MESSAGE_REASON,
-      { includeParked: true, parkedOnly: true, cancelKind: 'superseded_by_message' },
+      humanOrigin ? ASK_CLOSED_BY_MESSAGE_REASON : AGENT_TURN_END_REASON,
+      {
+        includeParked: true,
+        parkedOnly: true,
+        cancelKind: humanOrigin ? 'superseded_by_message' : 'turn_ended',
+      },
     );
   }
   const existing = getFollowup(deps.db, sessionId, clientMessageId);

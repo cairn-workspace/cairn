@@ -118,7 +118,7 @@ export function analyzePngPixels(pngBuffer) {
   };
 }
 
-class CdpSession {
+export class CdpSession {
   constructor(wsUrl) {
     this.wsUrl = wsUrl;
     this.ws = null;
@@ -198,7 +198,7 @@ class CdpSession {
   }
 }
 
-async function discoverPageTarget(cdpPort, expectOrigin, timeoutMs) {
+export async function discoverPageTarget(cdpPort, expectOrigin, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   const listUrl = `http://127.0.0.1:${cdpPort}/json`;
   let lastTargets = [];
