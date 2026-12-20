@@ -101,7 +101,11 @@ export function ProfileHeader({
                   event.preventDefault();
                   save();
                 }
-                if (event.key === 'Escape') setDraft(null);
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDraft(null);
+                }
               }}
             />
             <Button variant="primary" className={DIALOG_BUTTON} onClick={save}>
