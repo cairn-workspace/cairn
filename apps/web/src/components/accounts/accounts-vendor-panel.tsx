@@ -631,6 +631,7 @@ const SUBSCRIPTION_FAILURE_SENTENCE: Record<ProviderFailure, string> = {
   invalid: '回复不像模型回复',
   network: '没有能测试它的在线执行机',
   'no-model': '没有可测的模型',
+  tools: 'Coordinator 用它时 MCP 工具没有加载',
 };
 
 function unchosenModels(vendor: AccountVendor): SubscriptionModelsRecord {

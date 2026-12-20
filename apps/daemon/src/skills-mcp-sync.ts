@@ -304,6 +304,34 @@ function probeSymlinkSupport(homeDir: string, symlinkFn: SymlinkFn): boolean {
   }
 }
 
+function holdsEveryFileOf(canonicalDir: string, userDir: string): boolean {
+  const walk = (rel: string): boolean => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(userDir, rel), { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const entry of entries) {
+      const entryRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!walk(entryRel)) return false;
+        continue;
+      }
+      if (!entry.isFile()) return false;
+      try {
+        const mine = readFileSync(join(userDir, entryRel));
+        const theirs = readFileSync(join(canonicalDir, entryRel));
+        if (!mine.equals(theirs)) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+  return walk('');
+}
+
 function projectSkillToHarnessTarget(opts: {
   canonicalDir: string;
   targetPath: string;
@@ -350,6 +378,9 @@ function projectSkillToHarnessTarget(opts: {
         materializeSkillDirectory(targetPath, files, warnings, warningPrefix);
         return;
       }
+      if (!isEmptyDir(targetPath) && !holdsEveryFileOf(canonicalDir, targetPath)) {
+        warnings.push(`${warningPrefix}: 本机副本已并入 Cairn`);
+      }
       rmSync(targetPath, { recursive: true, force: true });
     } else {
       throw new Error(`skill path exists and is not a directory: ${targetPath}`);
@@ -373,7 +404,11 @@ function projectSkillToHarnessTarget(opts: {
   }
 }
 
-function removeProjectedOrCanonicalSkill(targetPath: string, allowDirectoryDelete: boolean): void {
+export function removeSkillEntryInRoot(root: string, slug: string): void {
+  const targetPath = resolve(root, slug);
+  if (!isValidSkillSlug(slug) || !sameFsPath(dirname(targetPath), root)) {
+    throw new Error(`refusing to remove skill path outside its skill root: ${targetPath}`);
+  }
   let st: ReturnType<typeof lstatSync>;
   try {
     st = lstatSync(targetPath);
@@ -386,10 +421,7 @@ function removeProjectedOrCanonicalSkill(targetPath: string, allowDirectoryDelet
     return;
   }
   if (st.isDirectory()) {
-    if (allowDirectoryDelete) {
-      rmSync(targetPath, { recursive: true, force: true });
-    }
-    return;
+    rmSync(targetPath, { recursive: true, force: true });
   }
 }
 
@@ -1636,14 +1668,15 @@ export async function convergeSkillsAndMcp(opts: {
   const canonicalRoot = expandConfigPath(CANONICAL_GLOBAL_SKILL_DIR, homeDir);
   const materializedSkills = new Map<string, SkillFileEntry[]>();
   const skillHashes: Record<string, string> = {};
+  const failedRemovals = new Set<string>();
 
   if (canonicalRoot && (activeSkills.length > 0 || staleSkillSlugs.length > 0)) {
     for (const stale of staleSkillSlugs) {
       if (!isValidSkillSlug(stale)) continue;
-      const staleCanonicalDir = join(canonicalRoot, stale);
       try {
-        removeProjectedOrCanonicalSkill(staleCanonicalDir, true);
+        removeSkillEntryInRoot(canonicalRoot, stale);
       } catch (err) {
+        failedRemovals.add(stale);
         warnings.push(`canonical remove ${stale}: ${errorMessage(err)}`);
       }
     }
@@ -1684,10 +1717,10 @@ export async function convergeSkillsAndMcp(opts: {
 
         for (const stale of staleSkillSlugs) {
           if (!isValidSkillSlug(stale)) continue;
-          const stalePath = join(rootDir, stale);
           try {
-            removeProjectedOrCanonicalSkill(stalePath, true);
+            removeSkillEntryInRoot(rootDir, stale);
           } catch (err) {
+            failedRemovals.add(stale);
             warnings.push(`${harness} remove ${stale}: ${errorMessage(err)}`);
           }
         }
@@ -1824,7 +1857,7 @@ export async function convergeSkillsAndMcp(opts: {
   });
 
   writeManifest(homeDir, {
-    skillSlugs: activeSkills.map((s) => s.slug),
+    skillSlugs: [...activeSkills.map((s) => s.slug), ...failedRemovals],
     mcpNames: [...activeMcpAllKeys],
     skillHashes,
     ...(giOutcome.nextBaseHash !== undefined

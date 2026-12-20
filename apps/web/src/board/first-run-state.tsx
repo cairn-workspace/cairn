@@ -73,14 +73,18 @@ export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
   const connections = routingQ.data === undefined ? undefined : (routingQ.data.connections ?? []);
   const models = modelSides(
     coordinatorCanAnswer(chiefQ.data),
-    modelSourceCount(providersQ.data?.providers, connections),
+    modelSourceCount(sourcesQ.data?.sources),
   );
   const settings = settingsQ.data;
   const failed =
     instanceQuery?.isError === true ||
     projectsQ.isError ||
     (projectsQ.data?.length === 0 &&
-      (chiefQ.isError || providersQ.isError || routingQ.isError || settingsQ.isError));
+      (chiefQ.isError ||
+        providersQ.isError ||
+        routingQ.isError ||
+        settingsQ.isError ||
+        sourcesQ.isError));
   const progress: SetupProgress | undefined =
     failed || models === undefined || settings === undefined
       ? undefined

@@ -81,6 +81,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { threadTurnInFlight } from '../coordinator/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { artifactNotesKey } from './artifact-notes.js';
 import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
@@ -1255,6 +1256,7 @@ export function useApiMutations(teamId: string | undefined) {
       ['tasks', teamId],
       ['todos', teamId],
       ['design'],
+      artifactNotesKey(teamId),
     ]);
   };
   const invalidateProviderScope = () => {
@@ -1698,7 +1700,6 @@ export function useApiMutations(teamId: string | undefined) {
         content: string;
         projectId?: string | null;
         clientMessageId?: string;
-        designCommentIds?: readonly string[];
         signal?: AbortSignal;
       }) => {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1707,9 +1708,6 @@ export function useApiMutations(teamId: string | undefined) {
           ...(input.projectId != null ? { projectId: input.projectId } : {}),
           ...(input.clientMessageId ? { clientMessageId: input.clientMessageId } : {}),
           ...(timeZone ? { tz: timeZone } : {}),
-          ...(input.designCommentIds !== undefined && input.designCommentIds.length > 0
-            ? { designCommentIds: input.designCommentIds }
-            : {}),
         };
         return input.threadId === null
           ? api.post<{ thread: ChiefThread; message: TranscriptRow }>(

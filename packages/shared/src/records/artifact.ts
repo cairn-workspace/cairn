@@ -205,7 +205,6 @@ export const artifactOfAttachmentSchema = z.object({
   versionId: z.string(),
   versionSeq: z.number().int().min(1),
   versionCount: z.number().int().min(1),
-  openComments: z.number().int().min(0),
 });
 export type ArtifactOfAttachment = z.infer<typeof artifactOfAttachmentSchema>;
 

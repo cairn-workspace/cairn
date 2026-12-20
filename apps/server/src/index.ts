@@ -64,6 +64,7 @@ import {
 } from './services/coordinator/coordinator-context.js';
 import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
 import { closeQuestionsOwnerWrotePast } from './services/coordinator/coordinator-question-store.js';
+import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator-quota-resume.js';
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
@@ -114,6 +115,7 @@ import {
 } from './services/memory/reflexion-holdout-prune.js';
 import { registerNotificationDelivery } from './services/notifications/notification-router.js';
 import { loadOrCreateVapidKeys } from './services/notifications/push.js';
+import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
 import { killInFlightPick } from './services/projects/fs-pick.js';
@@ -248,6 +250,7 @@ runDataMigrationOnce(db, 'token-usage-cost-catalog-backfill', () => backfillToke
 runDataMigrationOnce(db, 'token-usage-cost-chief-and-oar-backfill', () =>
   backfillTokenUsageCost(db),
 );
+runDataMigrationOnce(db, 'oar-input-rebase-to-uncached', () => rebaseOarInputToUncached(db));
 const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', () =>
   backfillTranscriptOrigins(db),
 );
@@ -344,6 +347,7 @@ const serverAccounts = new ServerAccountsManager({
   hub,
   onAccountsChanged: () => {
     void ctx.oarCoordinatorSupervisor?.disposeAll();
+    sweepCoordinatorQuotaRetries({ db, hub, user: ctx.user }, Date.now());
   },
 });
 registerServerAccountsForDb(db, serverAccounts);

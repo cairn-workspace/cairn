@@ -6,7 +6,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleAlert, CircleCheck } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -251,6 +251,7 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
   const calls = useAccountCalls();
   const switchAccount = useSwitchAccount();
   const relogin = dialog.reloginAccountId;
+  const startsAtOnce = dialog.startAtOnce === true;
   const vendors = signInVendors(hosts);
   const [vendor, setVendor] = useState<AccountVendor>(dialog.vendor ?? vendors[0] ?? 'claude');
   const candidates = hosts.filter((host) => host.accounts[vendor] !== undefined);
@@ -309,6 +310,12 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
       (error: unknown) => setStartFailure(error),
     );
   };
+  const startedAtOnce = useRef(false);
+  useEffect(() => {
+    if (!startsAtOnce || !canStart || startedAtOnce.current) return;
+    startedAtOnce.current = true;
+    start();
+  });
   const live =
     target !== null &&
     (step === 'starting' ||
@@ -332,8 +339,9 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
     });
   };
 
-  const title =
-    relogin !== undefined
+  const title = startsAtOnce
+    ? t('登录{vendor}', { vendor: vendorName })
+    : relogin !== undefined
       ? t('重新登录 {vendor} 账号', { vendor: vendorName })
       : t('添加 {vendor} 账号', { vendor: vendorName });
   const cancelButton = (
@@ -559,7 +567,11 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
           testId="account-login-completed"
           icon={<CircleCheck aria-hidden className="size-4 text-content-secondary" />}
           title={
-            relogin !== undefined ? t('已重新登录 {name}', { name }) : t('已添加 {name}', { name })
+            startsAtOnce
+              ? t('已登录 {name}', { name })
+              : relogin !== undefined
+                ? t('已重新登录 {name}', { name })
+                : t('已添加 {name}', { name })
           }
           detail={hostName}
         >

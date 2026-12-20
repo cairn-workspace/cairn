@@ -272,7 +272,6 @@ test.describe('QA Inbox 5 UI defects', () => {
               versionId: pageCurrent.id,
               versionSeq: 1,
               versionCount: 1,
-              openComments: 0,
             });
           }
           if (path === `/api/todos/${TASK.id}/design`) {
@@ -282,7 +281,6 @@ test.describe('QA Inbox 5 UI defects', () => {
                   fileName: 'ui-redesign-v2.html',
                   current: pageCurrent,
                   versionCount: 1,
-                  openComments: 0,
                   shareToken: null,
                 },
               ],
@@ -291,9 +289,6 @@ test.describe('QA Inbox 5 UI defects', () => {
           }
           if (path === `/api/todos/${TASK.id}/design/ui-redesign-v2.html/versions`) {
             return json([pageCurrent]);
-          }
-          if (path === `/api/todos/${TASK.id}/design/ui-redesign-v2.html/comments`) {
-            return json([]);
           }
           if (path === `/api/design/versions/${pageCurrent.id}/page`) {
             return route.fulfill({ status: 200, contentType: 'text/html', body: wideHtml });
