@@ -328,14 +328,6 @@ export function toDisplayTodo(w: WireTodo): DisplayTodo {
     owner: w.owner,
     output: w.output,
     section: w.section ?? null,
-    ...(w.deliverables !== undefined
-      ? {
-          deliverables: w.deliverables,
-          ...(w.deliverables.items[0] !== undefined
-            ? { madeKind: w.deliverables.items[0].kind }
-            : {}),
-        }
-      : {}),
     ...(w.routeOverride !== undefined ? { routeOverride: w.routeOverride } : {}),
     ...(w.execution !== undefined ? { execution: w.execution } : {}),
     ...(w.ship != null ? { ship: w.ship } : {}),

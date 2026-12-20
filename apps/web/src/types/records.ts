@@ -3,6 +3,7 @@ import type {
   AccountSync,
   AgentTodoItem,
   ApprovalDecision,
+  ArtifactListEntry,
   AskUserCancelKind,
   BackgroundTask,
   ChatBlockResult,
@@ -44,7 +45,6 @@ import type {
   ThinkingLevel,
   ThreadMessageContent,
   ThreadReportContent,
-  TodoDeliverables,
   TodoExecution,
   TodoOutputKind,
   TodoOwner,
@@ -83,8 +83,6 @@ export interface BuildRef {
   buildId: string;
   createdAt: number;
 }
-
-export type MadeKind = 'document' | 'design' | 'page' | 'slides' | 'image' | 'code';
 
 export interface TodoRecord {
   id: string;
@@ -125,10 +123,6 @@ export interface TodoRecord {
   owner?: TodoOwner;
   output?: TodoOutputKind;
   section?: TodoSection | null;
-  madeKind?: MadeKind;
-  deliverables?: TodoDeliverables;
-  previewUrl?: string;
-  visibility?: 'private' | 'team';
   routeOverride?: RouteOverride | null;
   execution?: TodoExecution;
   /** How 「合并」 went for this task's changes (s133). */
@@ -252,6 +246,7 @@ export interface TeamContent {
 
 export interface FixtureSet {
   todos: TodoRecord[];
+  artifacts?: ArtifactListEntry[];
   now: number;
   modelOut?: import('@cairn/shared').ConversationModel['out'];
   detail?: DetailContent;
