@@ -22,6 +22,7 @@ export * from './acp-config.js';
 export * from './agent.js';
 export * from './api-key.js';
 export * from './artifact.js';
+export * from './artifact-note.js';
 export * from './backup-status.js';
 export * from './build.js';
 export * from './capabilities.js';

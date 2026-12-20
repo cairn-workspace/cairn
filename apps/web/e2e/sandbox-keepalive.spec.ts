@@ -275,7 +275,6 @@ test('Scheme A unifies historical HTML, failed latest HTML fallback, extensionle
           versionId: 'v1',
           versionSeq: 1,
           versionCount: 1,
-          openComments: 0,
         });
       }
       if (path === '/api/attachments/latest-fail') {
@@ -528,7 +527,6 @@ test('inline HTML Keep-Alive preserves state across view switches and theme sync
           versionId: 'v1',
           versionSeq: 1,
           versionCount: 1,
-          openComments: 0,
         });
       }
       if (path === '/api/attachments/ui-stability') {

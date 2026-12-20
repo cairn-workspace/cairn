@@ -708,6 +708,7 @@ export type ChiefStreamItem =
       cancelReason?: string;
       todoId?: string;
       forwardedTodoId?: string;
+      askingSessionId?: string;
       createdAt?: number;
     }
   | {
