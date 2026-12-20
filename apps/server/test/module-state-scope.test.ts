@@ -31,6 +31,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
   'apps/server/src/services/tasks/blockers.ts:DEAD_ENDS': 'constant lookup table',
+  'apps/server/src/services/conversations/document-preview.ts:TAG_NAME_END':
+    'constant lookup table',
   'apps/server/src/services/machines/browser-vault.ts:dispatchSecretGrants':
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/machines/browser-vault.ts:callRedactionValues':
