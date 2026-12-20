@@ -39,7 +39,7 @@ export function runS175Gates({
   mutationTestCmd = null,
   skipSim = false,
 } = {}) {
-  const opsDir = path.join(cwd, 'scripts/ops');
+  const opsDir = path.join(cwd, 'scripts/ops/quality');
 
   const featureInventory = runJsonGate(
     path.join(opsDir, 'feature-inventory-gate.mjs'),
