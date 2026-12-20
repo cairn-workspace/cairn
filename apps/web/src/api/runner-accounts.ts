@@ -1,6 +1,7 @@
 import {
   ACCOUNT_COPY_MODE,
   type AccountCopyFailure,
+  type AccountLoginMode,
   type AccountLoginPayload,
   type AccountSwitchRunningSessionsMode,
   type AccountSync,
@@ -19,6 +20,7 @@ import { resolveScenario } from '@fixtures/scenario.js';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useI18n } from '../i18n/provider.js';
 import type { FixtureSet } from '../types/records.js';
 import { api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
@@ -49,6 +51,7 @@ export interface SetActiveAccountResponse {
 export interface StartAccountLoginBody {
   label?: string;
   accountId?: string;
+  mode?: AccountLoginMode;
 }
 
 /** A runner that reports its accounts (`capabilities.accounts`), or the server, where the Coordinator signs in (s127). */
@@ -151,6 +154,8 @@ function editFixtureVendor(
 }
 
 const COPY_STEP_MS = 700;
+const IMPORT_POLL_MS = 400;
+const IMPORT_WAIT_MS = 60_000;
 const FIXTURE_AUTHORIZE_URL =
   'https://claude.ai/oauth/authorize?code=true&client_id=fixture&response_type=code&scope=user%3Ainference';
 
@@ -312,10 +317,10 @@ function useServerAccounts(teamId: string | undefined, enabled: boolean) {
   });
 }
 
-function coordinatorHost(accounts: MachineAccountsCapabilities): AccountHost {
+function coordinatorHost(accounts: MachineAccountsCapabilities, name: string): AccountHost {
   return {
     id: COORDINATOR_HOST_ID,
-    name: 'Coordinator',
+    name,
     kind: 'remote',
     online: true,
     lastSeenAt: null,
@@ -340,7 +345,10 @@ function useCurrentFixture(): FixtureSet {
   return resolveScenario(searchParams);
 }
 
-function fixtureBaseHosts(fixture: FixtureSet): {
+function fixtureBaseHosts(
+  fixture: FixtureSet,
+  serverName: string,
+): {
   hosts: AccountHost[];
   runnerCount: number;
 } {
@@ -362,7 +370,7 @@ function fixtureBaseHosts(fixture: FixtureSet): {
     ];
   });
   const hosts = [
-    ...(serverAccounts === undefined ? [] : [coordinatorHost(serverAccounts)]),
+    ...(serverAccounts === undefined ? [] : [coordinatorHost(serverAccounts, serverName)]),
     ...machineHosts,
   ];
   return { hosts, runnerCount: rawMachines.length };
@@ -375,9 +383,10 @@ export function useAccountHosts(options?: { includeServer?: boolean }): AccountH
   const machinesQ = useMachines(teamId, live);
   const serverQ = useServerAccounts(teamId, live && includeServer);
   const overlay = useFixtureOverlay();
+  const serverName = useI18n().t('Cairn 服务器');
 
   if (!live) {
-    const baseData = fixtureBaseHosts(fixture);
+    const baseData = fixtureBaseHosts(fixture, serverName);
     const sourceKey = `${fixture.now}:${baseData.hosts.map((h) => h.id).join(',')}`;
     syncFixtureSeed(sourceKey);
     seedFixture(fixture);
@@ -401,7 +410,7 @@ export function useAccountHosts(options?: { includeServer?: boolean }): AccountH
   const server = includeServer ? (serverQ.data ?? null) : null;
   return {
     hosts: [
-      ...(server === null ? [] : [coordinatorHost(server)]),
+      ...(server === null ? [] : [coordinatorHost(server, serverName)]),
       ...machines.flatMap((machine) => hostOfMachine(machine) ?? []),
     ],
     runnerCount: machines.length,
@@ -603,12 +612,39 @@ export function useGlobalPriorityOrder(vendor: AccountVendor) {
   return { order, setOrder };
 }
 
+const lookingTeams = new Map<string, number>();
+
+function askRunnersToLook(teamId: string): void {
+  void api.post(`/api/teams/${teamId}/account-logins/refresh`).catch(() => undefined);
+}
+
+function lookAgainOnFocus(): void {
+  for (const teamId of lookingTeams.keys()) askRunnersToLook(teamId);
+}
+
+export function useLookForHostLogins(): void {
+  const { live, teamId } = useLiveData();
+  useEffect(() => {
+    if (!live || teamId === undefined) return;
+    askRunnersToLook(teamId);
+    if (lookingTeams.size === 0) window.addEventListener('focus', lookAgainOnFocus);
+    lookingTeams.set(teamId, (lookingTeams.get(teamId) ?? 0) + 1);
+    return () => {
+      const left = (lookingTeams.get(teamId) ?? 1) - 1;
+      if (left > 0) lookingTeams.set(teamId, left);
+      else lookingTeams.delete(teamId);
+      if (lookingTeams.size === 0) window.removeEventListener('focus', lookAgainOnFocus);
+    };
+  }, [live, teamId]);
+}
+
 export function useAccountCalls() {
   const client = useQueryClient();
   const { live, teamId } = useLiveData();
   const fixture = useCurrentFixture();
   const team = teamId ?? '';
-  const baseHosts = fixtureBaseHosts(fixture).hosts;
+  const serverName = useI18n().t('Cairn 服务器');
+  const baseHosts = fixtureBaseHosts(fixture, serverName).hosts;
   const failures = fixture.resources?.accounts?.copyFailures ?? {};
   return {
     setActive: (hostId: string, vendor: AccountVendor, accountId: string) => {
@@ -855,6 +891,23 @@ export function useAccountCalls() {
     },
     startLogin: (hostId: string, vendor: AccountVendor, body: StartAccountLoginBody) =>
       api.post<{ loginId: string }>(`${base(team, hostId, vendor)}/login`, body),
+    importLogin: async (hostId: string, vendor: AccountVendor): Promise<string> => {
+      const { loginId } = await api.post<{ loginId: string }>(
+        `${base(team, hostId, vendor)}/login`,
+        { mode: 'import' } satisfies StartAccountLoginBody,
+      );
+      const deadline = Date.now() + IMPORT_WAIT_MS;
+      for (;;) {
+        const login = await api.get<AccountLoginPayload>(loginPath(team, hostId, loginId));
+        if (login.state === 'completed' && login.accountId !== undefined) {
+          refreshHosts(client, team, hostId);
+          return login.accountId;
+        }
+        if (login.state === 'failed' || login.state === 'cancelled' || Date.now() > deadline)
+          throw new Error(login.error ?? `${vendor} import did not finish`);
+        await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_MS));
+      }
+    },
     submitCode: (hostId: string, loginId: string, code: string) =>
       api.post<unknown>(`${loginPath(team, hostId, loginId)}/code`, { code }),
     cancelLogin: (hostId: string, loginId: string) =>

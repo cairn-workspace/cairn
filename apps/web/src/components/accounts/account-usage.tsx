@@ -8,7 +8,7 @@ import { cn } from 'cn';
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
-import { orderedUsageWindows, windowLabel } from './account-vendors.js';
+import { ACCOUNT_VENDOR_COMPANIES, orderedUsageWindows, windowLabel } from './account-vendors.js';
 
 /** Orca's usage health: used ≥ 80% is the attention ochre, ≥ 90% the danger red (`usage-health-tone.ts`). */
 export type UsageTone = 'ok' | 'warn' | 'urgent';
@@ -74,6 +74,7 @@ export function UsageLeft({ usedPercent, className }: { usedPercent: number; cla
 
 export function accountStateWord(
   account: MachineAccountEntry,
+  vendor: AccountVendor,
   t: TFunc,
   clock: (ts: number) => string,
   now: number,
@@ -89,6 +90,8 @@ export function accountStateWord(
       return length === 'short'
         ? t('额度用完 · {time}', { time: clock(account.limitedUntil) })
         : t('额度用完 · {time} 恢复', { time: clock(account.limitedUntil) });
+    case 'suspended':
+      return t('已被 {company} 停用', { company: ACCOUNT_VENDOR_COMPANIES[vendor] });
     case 'unknown':
       return t('未检查');
     default:

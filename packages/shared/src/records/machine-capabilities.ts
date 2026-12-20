@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
@@ -368,7 +369,14 @@ export type MachineTool = z.infer<typeof machineToolSchema>;
 
 export { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema };
 
-export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
+export const ACCOUNT_STATES = [
+  'signed-in',
+  'signed-out',
+  'expired',
+  'limited',
+  'suspended',
+  'unknown',
+] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];
 export const accountStateSchema = z.enum(ACCOUNT_STATES);
 
@@ -416,6 +424,7 @@ export const machineAccountEntrySchema = z.object({
   label: z.string().min(1).max(120),
   identity: z.string().min(1).max(200).optional(),
   state: accountStateSchema,
+  appealUrl: httpsUrlSchema.optional(),
   hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
@@ -426,9 +435,16 @@ export const machineAccountEntrySchema = z.object({
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
 
+export const machineDetectedLoginSchema = z.object({
+  identity: z.string().min(1).max(200).optional(),
+});
+export type MachineDetectedLogin = z.infer<typeof machineDetectedLoginSchema>;
+
 export const machineVendorAccountsSchema = z.object({
   activeAccountId: z.string().min(1).max(64).nullable(),
   accounts: z.array(machineAccountEntrySchema).max(32),
+  detected: machineDetectedLoginSchema.optional(),
+  canSignIn: z.boolean().optional(),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 

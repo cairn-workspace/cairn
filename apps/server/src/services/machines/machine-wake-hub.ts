@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type {
+  AccountLoginMode,
   AccountVendor,
   AcpAgentSpec,
   ComputerCall,
@@ -231,7 +232,13 @@ export class MachineWakeHub {
 
   pushAccountLoginStart(
     machineId: string,
-    params: { loginId: string; vendor: AccountVendor; label?: string; accountId?: string },
+    params: {
+      loginId: string;
+      vendor: AccountVendor;
+      label?: string;
+      accountId?: string;
+      mode?: AccountLoginMode;
+    },
   ): boolean {
     return this.sendToMachine(machineId, {
       type: 'machine.account.login.start',
@@ -239,6 +246,7 @@ export class MachineWakeHub {
       vendor: params.vendor,
       ...(params.label !== undefined ? { label: params.label } : {}),
       ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+      ...(params.mode !== undefined ? { mode: params.mode } : {}),
     });
   }
 

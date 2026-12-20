@@ -57,6 +57,10 @@ export function addableVendors(hosts: readonly AccountHost[]): AccountVendor[] {
   );
 }
 
+export function hostSignsIn(host: AccountHost, vendor: AccountVendor): boolean {
+  return host.accounts[vendor]?.canSignIn !== false;
+}
+
 export function signInVendors(hosts: readonly AccountHost[]): AccountVendor[] {
   return VENDOR_ORDER.filter((vendor) => hosts.some((host) => host.accounts[vendor] !== undefined));
 }
@@ -68,11 +72,25 @@ const VENDOR_LABEL_PREFIXES: readonly string[] = [
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export const ACCOUNT_VENDOR_COMPANIES: Record<AccountVendor, string> = {
+  claude: 'Anthropic',
+  codex: 'OpenAI',
+  devin: 'Cognition',
+  opencode: 'OpenCode',
+  antigravity: 'Google',
+  codebuddy: ACCOUNT_VENDOR_NAMES.codebuddy,
+  xai: 'xAI',
+  copilot: 'GitHub',
+  doubao: ACCOUNT_VENDOR_NAMES.doubao,
+};
+
+const RUNNER_ACCOUNT_ID = /^acct_[0-9a-f]{6,}$/i;
+
 const isRunnerMintedId = (text: string) => UUID.test(idOfAccountIdIdentity(text) ?? '');
 
 function isGenericAccountLabel(label: string): boolean {
   const lower = label.trim().toLowerCase();
-  if (lower === '' || isRunnerMintedId(label.trim())) return true;
+  if (lower === '' || isRunnerMintedId(label.trim()) || RUNNER_ACCOUNT_ID.test(lower)) return true;
   return VENDOR_LABEL_PREFIXES.some((name) => lower === name || lower.startsWith(`${name} `));
 }
 
@@ -217,8 +235,8 @@ export function vendorSignInStatus(rows: readonly VendorRow[], t: TFunc): string
   const runners = signedIn.filter(({ host }) => !isCoordinatorHost(host)).length;
   if (coordinator)
     return runners === 0
-      ? t('已在 Coordinator 上登录')
-      : t('已在 Coordinator 和 {n} 台执行机上登录', { n: runners });
+      ? t('已在 Cairn 服务器上登录')
+      : t('已在 Cairn 服务器和 {n} 台执行机上登录', { n: runners });
   if (runners > 0) return t('已在 {n} 台执行机上登录', { n: runners });
   return rows.some((row) => !row.host.online && usableOn(row))
     ? t('已登录的执行机都离线')

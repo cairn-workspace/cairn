@@ -1285,8 +1285,25 @@ export const EN: Record<string, string> = {
   未设置模型: 'No model',
   '保存失败，请重试。': 'Save failed. Try again.',
   离线: 'Offline',
-  '{host} 已登录 {vendor}，一台执行机只能登录一个 {vendor} 账号。':
-    '{host} is already signed in to {vendor}; a Runner holds one {vendor} account.',
+  '{host} 只能登录一个 {vendor} 账号，新账号会替换 {name}。':
+    'Only one {vendor} account fits on {host}; a new one replaces {name}.',
+  '已在 {host} 上检测到登录，导入后直接可用。':
+    'A sign-in was found on {host}; import it and it works right away.',
+  '已在 {host} 上检测到 {name} 的登录，导入后直接可用。':
+    '{name} is signed in on {host}; import it and it works right away.',
+  已检测到: 'Found',
+  '{host} 上尚未登录 {vendor}。先在那台执行机上登录 {vendor}，回到这里就能直接导入。':
+    'No {vendor} sign-in on {host} yet. Sign in to {vendor} on that machine, then come back here to import it.',
+  '在 {host} 上重新登录 {vendor} 后，这个账号会自动恢复。':
+    'Sign in to {vendor} again on {host} and this account comes back by itself.',
+  '在这台执行机上重新登录 {vendor} 后自动恢复':
+    'comes back once {vendor} is signed in again on this machine',
+  直接导入: 'Import',
+  '替换账号？': 'Replace account?',
+  替换账号: 'Replace account',
+  替换: 'Replace',
+  '{host} 上的 {vendor} 会退出登录，在 {host} 终端里使用的 {vendor} 也会一起退出，然后用新账号登录。':
+    'This signs {vendor} out on {host}, in its terminal too, then signs in with the new account.',
   模型与执行: 'Models & Execution',
   选择文件: 'Choose file',
   确认恢复: 'Confirm restore',
@@ -1726,6 +1743,7 @@ export const EN: Record<string, string> = {
   '你好，{name}。你想让我做什么？': 'Hi, {name}. What would you like me to do?',
   首页: 'Home',
   '{time} 重置': 'Resets {time}',
+  '每台执行机只能登录一个 {vendor} 账号': 'One {vendor} account per runner',
   '冷却至 {time}': 'Cooling until {time}',
   暂不支持: 'Not supported yet',
   可用: 'Available',
@@ -3263,9 +3281,23 @@ export const EN: Record<string, string> = {
   '已在 {n} 台执行机上登录': 'Signed in on {n#1 runner|# runners}',
   已在服务器上登录: 'Signed in on the server',
   'API key 保存在服务器上': 'API key kept on the server',
-  '已在 Coordinator 上登录': 'Signed in on the Coordinator',
-  '已在 Coordinator 和 {n} 台执行机上登录':
-    'Signed in on the Coordinator and {n#1 runner|# runners}',
+  'Cairn 服务器': 'Cairn server',
+  '已检测到登录，点击导入': 'Signed in here; click to import',
+  '已检测到 {name} 的登录，点击导入': '{name} is signed in here; click to import',
+  检测到的订阅: 'Subscriptions found',
+  已检测到登录: 'Signed in, not imported',
+  '离线，暂时不能导入': 'Offline, cannot be imported yet',
+  '{vendor} 没有导入，请重试。': 'Importing {vendor} did not finish; try again.',
+  '已导入 {n} 个订阅': 'Imported {n#1 subscription|# subscriptions}',
+  '已被 {company} 停用': 'Disabled by {company}',
+  申诉: 'Appeal',
+  备注: 'Note',
+  '正在读取账号、套餐和额度…': 'Reading the account, plan and usage…',
+  '可选，例如 工作号': 'Optional, for example Work',
+  '备注没有保存，请重试。': 'The note was not saved; try again.',
+  '已在 Cairn 服务器上登录': 'Signed in on the Cairn server',
+  '已在 Cairn 服务器和 {n} 台执行机上登录':
+    'Signed in on the Cairn server and {n#1 runner|# runners}',
   已登录的执行机都离线: 'Every signed-in runner is offline',
   '{vendor} 账号': '{vendor} account',
   暂无已登录的账号: 'No signed-in account',
@@ -3291,10 +3323,10 @@ export const EN: Record<string, string> = {
   '切换执行机：有账号需要处理': 'Switch computer: an account needs attention',
   剩余: 'Left',
   取消登录: 'Cancel sign-in',
-  '可不填，默认用登录邮箱': 'Optional; defaults to the sign-in email',
   '名称未能保存，已恢复原来的名称。': 'The name was not saved; the old name is back.',
-  '在这台设备上打开这个页面并登录。账号保存在 {host} 上。':
-    'Open this page on this device and sign in. The account is kept on {host}.',
+  '在这台设备上打开这个页面并登录。': 'Open this page on this device and sign in. ',
+  '账号保存在 {host} 上。': 'The account is kept on {host}.',
+  '账号加密保存在 Cairn 服务器上。': 'The account is encrypted at rest on the Cairn server.',
   '在那个页面输入这个代码：': 'Enter this code on that page:',
   '它是当前账号，移除后 {host} 自动改用 {next}。':
     'It is the current account; after removal, {host} will switch to {next}.',
@@ -3357,8 +3389,8 @@ export const EN: Record<string, string> = {
   移除账号: 'Remove account',
   '移除账号？': 'Remove account?',
   '等待你在浏览器里完成登录…': 'Waiting for you to finish signing in in the browser…',
-  '用{vendor}手机 App 扫这个二维码，并在手机上确认。账号保存在 {host} 上。':
-    'Scan this QR code with the {vendor} phone app and confirm on your phone. The account is saved on {host}.',
+  '用{vendor}手机 App 扫这个二维码，并在手机上确认。':
+    'Scan this QR code with the {vendor} phone app and confirm on your phone. ',
   '{vendor} 登录二维码': '{vendor} sign-in QR code',
   '尚未在执行机上安装 {vendor}': '{vendor} is not installed on a Runner yet',
   '等待你在手机上确认…': 'Waiting for you to confirm on your phone…',
