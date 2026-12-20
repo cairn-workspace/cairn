@@ -1,4 +1,5 @@
 import {
+  type ChiefGetResponse,
   IN_PROGRESS_PHASES,
   isChiefConversationId,
   isWaitingPhase,
@@ -144,11 +145,16 @@ function presenceMovesTasks(facets: readonly string[] | undefined): boolean {
   return facets === undefined || facets.length === 0 || facets.includes('online');
 }
 
+function showsRuntimeBlock(data: unknown): boolean {
+  return (data as Partial<ChiefGetResponse> | undefined)?.outage?.reason === 'runtime-block';
+}
+
 function machinePresenceEffect(
   kind: unknown,
   id: unknown,
   teamId: string,
   facets: readonly string[] | undefined,
+  data: unknown,
 ): QueryEffect {
   if (kind === 'oar-session' || kind === 'todo') {
     return presenceMovesTasks(facets) ? 'cancel' : 'ignore';
@@ -178,6 +184,11 @@ function machinePresenceEffect(
     return facets.some((facet) => PRESENCE_COMPUTER_FACETS.has(facet)) ? 'cancel' : 'ignore';
   }
   if (kind === 'server-accounts' || kind === 'model-sources' || kind === 'model-routing') {
+    return facets.some((facet) => PRESENCE_ACCOUNT_OR_RUNTIME_FACETS.has(facet))
+      ? 'cancel'
+      : 'ignore';
+  }
+  if (kind === 'chief' && showsRuntimeBlock(data)) {
     return facets.some((facet) => PRESENCE_ACCOUNT_OR_RUNTIME_FACETS.has(facet))
       ? 'cancel'
       : 'ignore';
@@ -227,7 +238,7 @@ export function streamEventQueryEffect(
         ? 'cancel'
         : 'ignore';
     case 'machine_presence':
-      return machinePresenceEffect(kind, id, event.teamId, event.facets);
+      return machinePresenceEffect(kind, id, event.teamId, event.facets, data);
     case 'computer.state':
       return kind === 'computers' && id === event.teamId ? 'cancel' : 'ignore';
     case 'account_sync':

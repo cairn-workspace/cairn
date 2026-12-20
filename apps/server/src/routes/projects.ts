@@ -19,6 +19,7 @@ import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { answerProposal } from '../services/actions/action-proposals.js';
 import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
 import { PREVIEW_CSP } from '../services/conversations/preview-tokens.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/runtime-block.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { listDir } from '../services/projects/fs-list.js';
@@ -272,6 +273,13 @@ export function createProjectRoutes(ctx: AppContext) {
         pairedDeviceIdOf(c),
       );
       if (updated === null) throw notFound(`project ${row.id}`);
+      if (body.modelOverrides?.coordinator != null) {
+        installMissingCoordinatorRuntime(
+          ctx,
+          updated.teamId,
+          body.modelOverrides.coordinator.provider,
+        );
+      }
       return c.json(toProjectRecord(updated, requestOrigin(c)));
     })
     .post('/api/fs/pick', async (c) => {

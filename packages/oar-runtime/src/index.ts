@@ -2,6 +2,8 @@ export * from './account-env.js';
 export * from './acp/index.js';
 export * from './adapter.js';
 export * from './credentials.js';
+export * from './doubao-binary.js';
+export * from './doubao-runtime.js';
 export * from './fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,

@@ -335,6 +335,24 @@ export const OAR_MANAGED_HARNESSES: readonly OarHarnessDescriptor[] = Object.fre
   OAR_HARNESS_CATALOG.oi,
 ]);
 
+export const MANAGED_CLI_RUNTIMES = ['doubao'] as const;
+export type ManagedCliRuntime = (typeof MANAGED_CLI_RUNTIMES)[number];
+export type ManagedInstallRuntime = OarManagedHarnessRuntime | ManagedCliRuntime;
+
+export interface ManagedCliDescriptor {
+  readonly id: ManagedCliRuntime;
+  readonly label: string;
+  readonly cliCommand: string;
+}
+
+export const MANAGED_CLI_DESCRIPTORS: readonly ManagedCliDescriptor[] = Object.freeze([
+  Object.freeze({ id: 'doubao', label: '豆包', cliCommand: 'doubao' }),
+]);
+
+export function isManagedCliRuntime(value: string | null | undefined): value is ManagedCliRuntime {
+  return (MANAGED_CLI_RUNTIMES as readonly string[]).includes(value ?? '');
+}
+
 export const oarRuntimeInstallStateSchema = z.enum([
   'available',
   'not_found',
@@ -361,7 +379,7 @@ export const oarRuntimeModelSchema = z.object({
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
 
 export const oarRuntimeInventoryEntrySchema = z.object({
-  runtime: harnessRuntimeSchema,
+  runtime: z.union([harnessRuntimeSchema, z.enum(MANAGED_CLI_RUNTIMES)]),
   installState: oarRuntimeInstallStateSchema,
   version: z.string().min(1).max(64).optional(),
   verifiedVersion: z.string().min(1).max(64).optional(),
@@ -506,7 +524,6 @@ export const ACP_AUTO_DETECT_PRESETS: readonly AcpPublicRegistryPreset[] = Objec
 ]);
 
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
-  DOUBAO_ACP_PRESET,
   Object.freeze({
     id: 'claude-agent-acp',
     name: 'Claude Agent (ACP)',
@@ -558,6 +575,11 @@ export function isHarnessRuntime(value: string | null | undefined): value is Har
 export const OAR_MANAGED_HARNESS_IDS: readonly OarManagedHarnessRuntime[] = Object.freeze(
   OAR_MANAGED_HARNESSES.map((descriptor) => descriptor.id as OarManagedHarnessRuntime),
 );
+
+export const MANAGED_INSTALL_RUNTIME_IDS: readonly ManagedInstallRuntime[] = Object.freeze([
+  ...OAR_MANAGED_HARNESS_IDS,
+  ...MANAGED_CLI_RUNTIMES,
+]);
 
 export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
   'doubao',

@@ -372,6 +372,8 @@ export const RETRY_REASON_CODES = [
   'disk',
   'runner_disconnect',
   'workspace_busy',
+  'not_installed',
+  'signed_out',
   'runtime_exited',
   'runtime_startup_timeout',
   'stream_timeout',
@@ -402,6 +404,8 @@ export const STEP_FAILURE_CODES = [
   'spend_limit',
   'runner_disconnect',
   'workspace_busy',
+  'not_installed',
+  'signed_out',
   'unknown',
 ] as const;
 export type StepFailureCode = (typeof STEP_FAILURE_CODES)[number];
@@ -427,6 +431,8 @@ export const STEP_FAILURE_CLASS_BY_CODE: Readonly<Record<StepFailureCode, RetryF
   gate_rejection: 'permanent',
   branch_divergence: 'permanent',
   spend_limit: 'permanent',
+  not_installed: 'permanent',
+  signed_out: 'permanent',
   rate_limit: 'rate_limit',
   quota: 'rate_limit',
   runtime_exited: 'transient',

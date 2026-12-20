@@ -968,8 +968,11 @@ export const ChiefConversation = memo(function ChiefConversation({
       ? { teamId, threadId: chief.threadId }
       : null;
   const shownQueueWait = shownNotice.queueWait;
+  const blockedOutage = shownOutage?.reason === 'runtime-block' ? shownOutage : null;
   const cardFailure =
-    connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
+    connected && (chief.outage == null || blockedOutage !== null) && queueWait === null
+      ? (failure?.id ?? null)
+      : null;
   const dayEarlier = day?.earlier ?? 0;
   const turnTracker = useMemo(() => new StreamTurnTracker(), [streamKey]);
   const [earlierLayout, streamLayout] = useMemo(() => {
@@ -1295,7 +1298,19 @@ export const ChiefConversation = memo(function ChiefConversation({
     <>
       {outage.phase === 'reconnecting' || outage.phase === 'long-outage' ? (
         <ChiefConnectionBanner onRetry={outage.retryNow} />
-      ) : shownOutage != null ? (
+      ) : blockedOutage !== null ? (
+        <TurnFailureCard
+          key="runtime-block"
+          error={{
+            message: failure?.error.message ?? '',
+            failureCode: blockedOutage.block.reason,
+            block: blockedOutage.block,
+            ...(blockedOutage.model == null ? {} : { model: blockedOutage.model }),
+          }}
+          turnRole={turnRole}
+          onDismiss={() => {}}
+        />
+      ) : shownOutage != null && shownOutage.reason !== 'runtime-block' ? (
         <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />
       ) : shownQueueWait !== null ? (
         <QueueWaitCard

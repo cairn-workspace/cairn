@@ -76,6 +76,7 @@ export * from './report.js';
 export * from './review.js';
 export * from './routing-rule.js';
 export * from './runner-accounts.js';
+export * from './runtime-block.js';
 export * from './schedule.js';
 export * from './secret.js';
 export * from './skill.js';

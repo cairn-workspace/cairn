@@ -11,6 +11,8 @@ import {
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
+import { modelKey } from '../providers/model-fallback.js';
 import {
   coordinatorProfile,
   type RouteProfile,
@@ -34,6 +36,7 @@ import {
   toChiefRecord,
   turnErrorOf,
 } from './helpers.js';
+import { coordinatorRuntimeBlock } from './runtime-block.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
   return watches.map((w) => {
@@ -130,6 +133,18 @@ function outageModel(
   return profile?.provider ?? null;
 }
 
+function blockedModelName(
+  db: Db,
+  teamId: string,
+  profile: { provider: string | null; modelId: string | null } | null,
+): string | null {
+  if (profile?.provider == null || profile.modelId == null) return null;
+  return resolveTeamModelEntry(
+    loadTeamModelCatalog(db, teamId),
+    modelKey({ provider: profile.provider, modelId: profile.modelId }),
+  ).modelName;
+}
+
 function errorMatchesProfile(
   db: Db,
   teamId: string,
@@ -212,6 +227,15 @@ function chiefOutage(
     !antigravityUsable(db, chiefRow.teamId, snapshot?.machines)
   ) {
     return { reason: 'subscription', model, retryAt: null };
+  }
+  const block = coordinatorRuntimeBlock(db, chiefRow.teamId, profile?.provider);
+  if (block !== null) {
+    return {
+      reason: 'runtime-block',
+      model: blockedModelName(db, chiefRow.teamId, profile) ?? model,
+      retryAt: null,
+      block,
+    };
   }
   if (profile?.provider != null) {
     const runtime = harnessRuntimeForTeamProvider(db, chiefRow.teamId, profile.provider);
