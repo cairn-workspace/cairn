@@ -176,4 +176,100 @@ describe('OarStreamRecordPump & adapter terminal append invariant (s82 root caus
     expect(result.status).toBe('completed');
     expect(statusCalls).toBeGreaterThan(12);
   });
+
+  test('rejects waitForIdle immediately when fail() runs during in-flight append()', async () => {
+    let go!: () => void;
+    const p = new Promise<void>((r) => {
+      go = r;
+    });
+    const pump = new OarStreamRecordPump({
+      sessionId: 's1',
+      runEpoch: 1,
+      append: () => {
+        go();
+        return new Promise(() => {});
+      },
+    });
+    pump.enqueue([{ at: 1, kind: 'lifecycle', payload: { event: 'open' } }]);
+    await p;
+    const w = pump.waitForIdle();
+    const err = new Error('session cancelled');
+    pump.fail(err);
+    const out = await Promise.race([
+      w.then(
+        () => 'resolved',
+        (e) => e,
+      ),
+      new Promise((r) => setTimeout(() => r('hung'), 100)),
+    ]);
+    expect(out).toBe(err);
+  });
+
+  test('aborts retry backoff sleep and rejects waitForIdle immediately on fail()', async () => {
+    let calls = 0;
+    let go!: () => void;
+    const p = new Promise<void>((r) => {
+      go = r;
+    });
+    const pump = new OarStreamRecordPump({
+      sessionId: 's2',
+      runEpoch: 1,
+      retryBaseMs: 60_000,
+      retryMaxMs: 60_000,
+      append: async () => {
+        calls += 1;
+        go();
+        throw new Error('transient');
+      },
+    });
+    pump.enqueue([{ at: 1, kind: 'lifecycle', payload: { event: 'open' } }]);
+    await p;
+    await new Promise((r) => setTimeout(r, 10));
+    const w = pump.waitForIdle();
+    const err = new Error('cancelled during backoff');
+    pump.fail(err);
+    const out = await Promise.race([
+      w.then(
+        () => 'resolved',
+        (e) => e,
+      ),
+      new Promise((r) => setTimeout(() => r('hung'), 100)),
+    ]);
+    expect(out).toBe(err);
+    expect(calls).toBe(1);
+  });
+
+  test('exits retry loop immediately when fail() runs while custom sleep ignores AbortSignal', async () => {
+    let calls = 0;
+    let go!: () => void;
+    const p = new Promise<void>((r) => {
+      go = r;
+    });
+    const pump = new OarStreamRecordPump({
+      sessionId: 's3',
+      runEpoch: 1,
+      append: async () => {
+        calls += 1;
+        throw new Error('transient');
+      },
+      sleep: () => {
+        go();
+        return new Promise(() => {});
+      },
+    });
+    pump.enqueue([{ at: 1, kind: 'lifecycle', payload: { event: 'open' } }]);
+    await p;
+    const w = pump.waitForIdle();
+    const err = new Error('cancelled custom sleep');
+    pump.fail(err);
+    const out = await Promise.race([
+      w.then(
+        () => 'resolved',
+        (e) => e,
+      ),
+      new Promise((r) => setTimeout(() => r('hung'), 100)),
+    ]);
+    expect(out).toBe(err);
+    expect(calls).toBe(1);
+  });
 });
