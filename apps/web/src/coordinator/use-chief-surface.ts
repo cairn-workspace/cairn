@@ -901,7 +901,7 @@ export function useChiefSurface(
               conversationId: threadId,
               requestId: input.requestId,
             });
-            questionState.commit(input.requestId);
+            questionState.commit(input.requestId, input.answers);
             questionSubmitStore.patch(key, { submitting: true, error: null });
             cur.mutations.chiefAnswerQuestion.mutate(
               { threadId, requestId: input.requestId, answers: input.answers },

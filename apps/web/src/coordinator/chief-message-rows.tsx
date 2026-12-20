@@ -422,6 +422,7 @@ interface ChiefStreamRowProps {
   continuesChannel?: boolean;
   started?: readonly string[];
   inlineHtmlKey?: string | undefined;
+  settledFollowerKey?: string | null | undefined;
 }
 
 export interface ChiefLiveStreamState {
@@ -845,6 +846,7 @@ function QuestionStreamRow({
   blockGap,
   started,
   entering,
+  settledFollowerKey,
 }: {
   item: Extract<GroupedRow['item'], { kind: 'question' }>;
   joinsPrev: boolean;
@@ -852,10 +854,64 @@ function QuestionStreamRow({
   blockGap: boolean;
   started: readonly string[];
   entering: boolean;
+  settledFollowerKey?: string | null | undefined;
 }) {
   useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
   const visibleStarted = useVisibleStarted(started);
   const asked = plainQuestionText(item);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const pendingHeightRef = useRef(0);
+  const wasActivePendingRef = useRef(false);
+  const followerAtSettleRef = useRef<string | null | undefined>(undefined);
+  const prevRequestIdRef = useRef(item.requestId);
+  const [lockedSlotHeight, setLockedSlotHeight] = useState<number | null>(null);
+  const activePending =
+    item.status === 'pending' &&
+    !questionState.isAnswerCommitting(item.requestId) &&
+    !questionState.isDismissing(item.requestId);
+  useLayoutEffect(() => {
+    if (asked !== null) return undefined;
+    if (prevRequestIdRef.current !== item.requestId) {
+      prevRequestIdRef.current = item.requestId;
+      pendingHeightRef.current = 0;
+      wasActivePendingRef.current = false;
+      followerAtSettleRef.current = undefined;
+      setLockedSlotHeight(null);
+    }
+    if (activePending) {
+      wasActivePendingRef.current = true;
+      followerAtSettleRef.current = undefined;
+      const node = slotRef.current;
+      const measure = () => {
+        if (node === null) return;
+        const h = Math.ceil(node.getBoundingClientRect().height);
+        if (h > 0) pendingHeightRef.current = Math.max(pendingHeightRef.current, h);
+      };
+      measure();
+      if (lockedSlotHeight !== null) setLockedSlotHeight(null);
+      if (node !== null && typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        return () => observer.disconnect();
+      }
+      return undefined;
+    }
+    if (wasActivePendingRef.current) {
+      if (lockedSlotHeight === null && pendingHeightRef.current > 0) {
+        followerAtSettleRef.current = settledFollowerKey ?? null;
+        setLockedSlotHeight(pendingHeightRef.current);
+      } else if (
+        item.status !== 'pending' &&
+        followerAtSettleRef.current !== undefined &&
+        (settledFollowerKey ?? null) !== followerAtSettleRef.current
+      ) {
+        wasActivePendingRef.current = false;
+        followerAtSettleRef.current = undefined;
+        setLockedSlotHeight(null);
+      }
+    }
+    return undefined;
+  }, [asked, item.requestId, item.status, activePending, lockedSlotHeight, settledFollowerKey]);
   if (asked !== null) {
     return (
       <ChiefStreamRow
@@ -887,15 +943,19 @@ function QuestionStreamRow({
             />
           )}
           {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
-          {item.status === 'pending' ? (
-            questionState.isAnswerCommitting(item.requestId) ? null : (
+          <div
+            ref={slotRef}
+            data-slot="question-transition-slot"
+            style={lockedSlotHeight !== null ? { minHeight: `${lockedSlotHeight}px` } : undefined}
+          >
+            {item.status === 'pending' ? (
               <PendingQuestion item={item} />
-            )
-          ) : isApprovalRequest(item.requestId) ? (
-            <ApprovalAnswered item={item} />
-          ) : (
-            <QuestionReceipt item={item} />
-          )}
+            ) : isApprovalRequest(item.requestId) ? (
+              <ApprovalAnswered item={item} />
+            ) : (
+              <QuestionReceipt item={item} />
+            )}
+          </div>
         </MessageContent>
       </Message>
     </MessageScrollerItem>
@@ -1306,6 +1366,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   continuesChannel = false,
   started = NO_TASKS,
   inlineHtmlKey,
+  settledFollowerKey,
 }: ChiefStreamRowProps) {
   if (item.kind === 'error') return <ErrorStreamRow item={item} />;
   if (!chiefRowShows(item, null)) return null;
@@ -1358,6 +1419,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         blockGap={blockGap}
         started={started}
         entering={entering}
+        settledFollowerKey={settledFollowerKey}
       />
     );
   if (item.kind === 'streaming' && item.blocked === true)

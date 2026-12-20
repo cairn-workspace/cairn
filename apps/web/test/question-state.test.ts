@@ -40,4 +40,12 @@ describe('question state answer commit', () => {
     expect(changes).toBe(1);
     expect(questionState.isAnswerCommitting('q1')).toBe(true);
   });
+
+  test('commit records committed answers for optimistic receipt and release clears them', () => {
+    const answers = [{ header: '合并确认', choices: ['合并到主干并验收上线'] }];
+    questionState.commit('q2', answers);
+    expect(questionState.committedAnswersOf('q2')).toEqual(answers);
+    questionState.release('q2');
+    expect(questionState.committedAnswersOf('q2')).toBeNull();
+  });
 });

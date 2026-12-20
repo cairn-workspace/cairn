@@ -2,8 +2,9 @@ import { createContext, type ReactNode, useContext, useSyncExternalStore } from 
 import { useArrivals } from '../components/growth.js';
 import { useI18n } from '../i18n/provider.js';
 import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
+import { isApprovalRequest } from './approval-card-model.js';
 import { useOptionalChiefRoot } from './chief-root.js';
-import { QuestionReceipt } from './question-answered-line.js';
+import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { QuestionCard } from './question-card.js';
 import { questionDraftKey, questionDraftStore, questionSubmitStore } from './question-drafts.js';
 import type { ChiefQuestionItem } from './question-item.js';
@@ -55,7 +56,18 @@ export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
   const root = useOptionalChiefRoot();
   const shown = useShownQuestions();
   const arrived = useContext(ArrivedQuestionsContext);
-  if (questionState.isAnswerCommitting(item.requestId)) return null;
+  if (questionState.isAnswerCommitting(item.requestId)) {
+    const optimisticItem: ChiefQuestionItem = {
+      ...item,
+      status: 'answered',
+      answers: [...(questionState.committedAnswersOf(item.requestId) ?? [])],
+    };
+    return isApprovalRequest(item.requestId) ? (
+      <ApprovalAnswered item={optimisticItem} releaseState={false} />
+    ) : (
+      <QuestionReceipt item={optimisticItem} releaseState={false} />
+    );
+  }
   if (questionState.isDismissing(item.requestId))
     return <QuestionReceipt item={{ ...item, status: 'cancelled' }} releaseState={false} />;
   const request = shown.find((candidate) => candidate.item.requestId === item.requestId);
