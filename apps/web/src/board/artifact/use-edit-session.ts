@@ -19,23 +19,27 @@ let sessionCount = 0;
 
 export function useEditSession({
   editable,
+  active = true,
   liveKey,
   shown,
   saver,
 }: {
   editable: boolean;
+  active?: boolean;
   liveKey: string;
   shown: DesignVersionRecord | undefined;
   saver: ReturnType<typeof useSaveArtifactVersion>;
 }): EditView {
   const io = useRef(saver);
   io.current = saver;
+  const [, bump] = useState(0);
   const start = (key: string): SessionView => ({
     viewKey: `${key}#session-${++sessionCount}`,
     fileKey: key,
     session: new EditSession({
       post: (save) => io.current.post(save),
       landed: (version, content) => void io.current.landed(version, content),
+      settled: () => bump((count) => count + 1),
     }),
   });
   const [view, setView] = useState(() => start(liveKey));
@@ -49,5 +53,15 @@ export function useEditSession({
   useEffect(() => {
     if (holding) next.session.flush();
   }, [holding, next.session]);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    const deactivated = wasActive.current && !active;
+    wasActive.current = active;
+    if (deactivated) next.session.flush();
+  }, [active, next.session]);
+  useEffect(() => {
+    next.session.activate();
+    return () => next.session.dispose();
+  }, [next.session]);
   return editable ? next : { viewKey: `${liveKey}#view`, fileKey: liveKey, session: null };
 }

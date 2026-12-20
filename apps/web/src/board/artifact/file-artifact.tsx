@@ -105,6 +105,7 @@ function VersionedFile({
     shown === undefined ? target.key : artifactKey(shown.attachmentId, artifact.fileName);
   const board = useEditSession({
     editable: writable && !versions.viewingOld,
+    active: panelActive,
     liveKey: liveFileKey,
     shown,
     saver,
