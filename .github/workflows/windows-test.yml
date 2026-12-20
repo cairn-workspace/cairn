@@ -121,6 +121,9 @@ jobs:
         run: |
           npm install -g @bytedance/doubao-cli
           doubao --version
+          $doubaoCmd = (Get-Command doubao.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if (-not $doubaoCmd) { $doubaoCmd = (Get-Command doubao).Source }
+          Add-Content -Path $env:GITHUB_ENV -Value "OAR_DOUBAO_BIN=$doubaoCmd"
 
       - name: Run Windows account sign-in tests
         shell: pwsh

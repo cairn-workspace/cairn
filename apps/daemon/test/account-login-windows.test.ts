@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
 import { doubaoRuntime as doubaoAccountRuntime } from '@cairn/oar-runtime';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   defaultRunnerAccountRuntime,
   RUNNER_ACCOUNT_VENDORS,
