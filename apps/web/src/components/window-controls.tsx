@@ -1,10 +1,6 @@
 import { Copy, Minus, Square, X } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  type DesktopWindowFrameBridge,
-  isWindowsDesktopShell,
-  type WindowControlAction,
-} from '../desktop-env.js';
+import type { DesktopWindowFrameBridge, WindowControlAction } from '../desktop-env.js';
 import { useI18n } from '../i18n/provider.js';
 import { ICON_BTN, IconTooltip, TOOLBAR_GLYPH_FRAMED, TOOLBAR_GLYPH_OPEN } from './icon-tooltip.js';
 import { Button } from './ui/button.js';
@@ -102,7 +98,7 @@ export function WindowControls({ frame }: { frame: DesktopWindowFrameBridge }) {
 
   return (
     <div data-slot="window-controls" className="window-controls desktop-titlebar-no-drag">
-      <span aria-hidden="true" className="mr-1 h-3 w-px flex-none rounded-full bg-border" />
+      {control('close', 'close', t('关闭'), <X aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />)}
       {control(
         'minimize',
         'minimize',
@@ -120,42 +116,6 @@ export function WindowControls({ frame }: { frame: DesktopWindowFrameBridge }) {
         ),
         { ref: maximizeRef, pointer: snapPointer },
       )}
-      {control('close', 'close', t('关闭'), <X aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />)}
     </div>
-  );
-}
-
-const CORNER_SLACK = 16;
-
-function followWindowCorner(reserve: HTMLSpanElement | null): (() => void) | undefined {
-  const head = reserve?.parentElement;
-  if (reserve == null || head == null) return undefined;
-  const update = () => {
-    const box = head.getBoundingClientRect();
-    if (box.top <= CORNER_SLACK && box.right >= window.innerWidth - CORNER_SLACK) {
-      reserve.setAttribute('data-at-corner', '');
-    } else {
-      reserve.removeAttribute('data-at-corner');
-    }
-  };
-  const observer = new ResizeObserver(update);
-  observer.observe(head);
-  window.addEventListener('resize', update);
-  update();
-  return () => {
-    observer.disconnect();
-    window.removeEventListener('resize', update);
-  };
-}
-
-export function WindowControlsReserve() {
-  if (!isWindowsDesktopShell()) return null;
-  return (
-    <span
-      ref={followWindowCorner}
-      aria-hidden="true"
-      data-slot="window-controls-reserve"
-      className="window-controls-reserve"
-    />
   );
 }

@@ -18,7 +18,6 @@ import { toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import { useArchivedTodos, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import { WindowControlsReserve } from '../components/window-controls.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
@@ -1174,7 +1173,6 @@ export const HomeC = memo(function HomeC({
           <PanelRight aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
         </IconTooltip>
       </div>
-      <WindowControlsReserve />
     </header>
   );
 
@@ -1240,7 +1238,6 @@ export const HomeC = memo(function HomeC({
           onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
         />
       </Suspense>
-      <WindowControlsReserve />
     </div>
   ) : null;
   const load =

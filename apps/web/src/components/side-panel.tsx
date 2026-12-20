@@ -31,7 +31,6 @@ import {
 } from './side-panel-width.js';
 import { Button } from './ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.js';
-import { WindowControlsReserve } from './window-controls.js';
 
 const listeners = new Set<() => void>();
 let widthNow: number | null = null;
@@ -585,7 +584,6 @@ export function SidePanelHead({
       >
         <X aria-hidden strokeWidth={1.75} className="size-4" />
       </IconTooltip>
-      <WindowControlsReserve />
     </div>
   );
 }

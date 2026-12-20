@@ -2018,11 +2018,8 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
 
 :root[data-shell]:not([data-fullscreen]) {
   --titlebar-inset-top: 40px;
-}
-
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) {
-  /* The traffic lights end at x 72 (close centred at 25, Rex's position); the sidebar toggle's glyph then centres at
-     x 107 like Rex's (OWN-1, measured on the real Rex window). */
+  /* The traffic lights end at x 72 (close centred at 25, Rex's position), the Windows window controls at x 82; the
+     sidebar toggle's glyph then centres at x 107 like Rex's (OWN-1, measured on the real Rex window). */
   --titlebar-inset-left: 93px;
 }
 
@@ -2089,14 +2086,11 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
 }
 
 :root[data-shell]:not([data-fullscreen]) .sidebar-team-row {
+  padding-left: var(--titlebar-inset-left);
   --app-region: drag;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-row {
-  padding-left: var(--titlebar-inset-left);
-}
-
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-name {
+:root[data-shell]:not([data-fullscreen]) .sidebar-team-name {
   visibility: hidden;
 }
 
@@ -2105,22 +2099,22 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   --app-region: drag;
 }
 
-:root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-peek-trigger {
+:root[data-shell]:not([data-fullscreen]) .sidebar-peek-trigger {
   left: calc(var(--titlebar-inset-left) + 0.5rem);
 }
 
 @media (min-width: 641px) {
-  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+  :root[data-shell]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     [data-testid="home-c-pane-buttons"],
-  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+  :root[data-shell]:not([data-fullscreen])
     .page-shell:not(:has(> .board-sidebar))
     [data-testid="page-topbar"],
-  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+  :root[data-shell]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     .side-panel[data-maximized="true"]
     [data-panel-head],
-  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+  :root[data-shell]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     [data-testid="artifact-panel-head"] {
     --head-inset: calc(var(--titlebar-inset-left) + 3.25rem);
@@ -2128,32 +2122,20 @@ html[data-pointer-focus] :is(button, a, [role="button"])[data-attachment-card][d
   }
 }
 
-/* Windows: the page's own minimize, maximize and close sit on the corner line at the window's top right, above every
-   layer as the OS's would be; the title row under them keeps their room free (WindowControlsReserve). */
-:root {
-  --window-controls-width: calc(3 * 1.75rem + 2 * 0.125rem + 0.4375rem);
-}
-
+/* Windows: the page's own close, minimize and maximize sit where macOS puts the traffic lights, on the corner line
+   at the top left and above every layer as the OS's would be: 28px plates on a 26px pitch, so the three glyphs centre
+   at x 16, 42 and 68 inside the 84px rail. */
 .window-controls {
   position: fixed;
   top: calc(var(--corner-line) - 0.875rem);
-  right: calc(var(--sheet-inset) + 0.25rem);
+  left: 0.125rem;
   z-index: var(--z-window-controls);
   display: flex;
-  width: var(--window-controls-width);
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.125rem;
 }
 
-.window-controls-reserve {
-  display: none;
-  flex: none;
-}
-
-.window-controls-reserve[data-at-corner] {
-  display: block;
-  width: var(--window-controls-width);
+.window-controls > * + * {
+  margin-left: -0.125rem;
 }
 
 .desktop-drag-strip {

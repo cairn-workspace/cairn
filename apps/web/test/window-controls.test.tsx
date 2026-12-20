@@ -1,7 +1,7 @@
 import { cloneElement, type ReactElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { WindowControls, WindowControlsReserve } from '../src/components/window-controls.js';
+import { WindowControls } from '../src/components/window-controls.js';
 import type { DesktopWindowFrameBridge } from '../src/desktop-env.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { descendants, type ElementNode, installDom, TestEvent, createHostRoot } from './mini-dom.js';
@@ -18,9 +18,6 @@ vi.mock('../src/components/icon-tooltip.js', async (importOriginal) => ({
     children: ReactNode;
   }) => cloneElement(trigger, { 'aria-label': label }, children),
 }));
-
-const WINDOWS_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) CairnDesktop/windows';
 
 function fakeFrame(maximized = false) {
   const snapListeners = new Set<(kind: 'enter' | 'leave' | 'down' | 'up') => void>();
@@ -120,64 +117,5 @@ describe('WindowControls', () => {
     expect(control(host, 'maximize')?.hasAttribute('data-pressed')).toBe(false);
     flushSync(() => root.unmount());
     expect(frame.setSnapTarget).toHaveBeenLastCalledWith(null);
-  });
-});
-
-describe('WindowControlsReserve', () => {
-  test('keeps room for the window controls only in the title row at the window top right', async () => {
-    const { host } = installDom();
-    vi.stubGlobal('navigator', { language: 'zh-CN', userAgent: WINDOWS_UA });
-    (window as unknown as { innerWidth: number }).innerWidth = 1440;
-    const observers: Array<() => void> = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          observers.push(callback);
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const root = createHostRoot(host);
-    flushSync(() =>
-      root.render(
-        <header>
-          <WindowControlsReserve />
-        </header>,
-      ),
-    );
-    await settle();
-    const reserve = descendants(host).find(
-      (node) => node.getAttribute('data-slot') === 'window-controls-reserve',
-    );
-    const head = reserve?.parentElement;
-    expect(head).toBeTruthy();
-    const box = { top: 8, right: 1432 };
-    (head as unknown as { getBoundingClientRect: () => object }).getBoundingClientRect = () => box;
-    for (const observer of observers) observer();
-    expect(reserve?.hasAttribute('data-at-corner')).toBe(true);
-
-    box.right = 1072;
-    for (const observer of observers) observer();
-    expect(reserve?.hasAttribute('data-at-corner')).toBe(false);
-    flushSync(() => root.unmount());
-  });
-
-  test('takes no room outside the Windows app', async () => {
-    const { host } = installDom();
-    const root = createHostRoot(host);
-    flushSync(() =>
-      root.render(
-        <header>
-          <WindowControlsReserve />
-        </header>,
-      ),
-    );
-    await settle();
-    expect(
-      descendants(host).some((node) => node.getAttribute('data-slot') === 'window-controls-reserve'),
-    ).toBe(false);
-    flushSync(() => root.unmount());
   });
 });
