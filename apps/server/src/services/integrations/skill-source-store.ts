@@ -229,3 +229,21 @@ export function removeSkillSource(path: string, skillId: string): Promise<void> 
   writeChain = task.catch(() => {});
   return task;
 }
+
+export function moveSkillSourceSync(path: string, fromSkillId: string, toSkillId: string): boolean {
+  if (fromSkillId === toSkillId) return false;
+  invalidateSkillSourcesCache(path);
+  const file = readFileRaw(path);
+  if (!Object.hasOwn(file.sources, fromSkillId)) return false;
+  const existing = file.sources[fromSkillId];
+  if (existing === undefined) return false;
+  const sources = copyOwnSources(file.sources);
+  delete sources[fromSkillId];
+  sources[toSkillId] = { ...cloneSkillSourceRecord(existing), skillId: toSkillId };
+  try {
+    writeFileAtomic(path, { version: 1, sources });
+  } finally {
+    invalidateSkillSourcesCache(path);
+  }
+  return true;
+}

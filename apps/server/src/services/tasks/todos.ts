@@ -640,5 +640,6 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
   });
+  deps.hub.publish(existing.teamId, () => ({ type: 'todo.deleted', todoId: id }));
   return true;
 }
