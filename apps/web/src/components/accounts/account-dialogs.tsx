@@ -22,10 +22,10 @@ import {
 } from '../../api/runner-accounts.js';
 import { useI18n } from '../../i18n/provider.js';
 import { isImeComposing } from '../../lib/ime.js';
-import { DeleteConfirm } from '../../overlay/delete-confirm.js';
 import { NoticeDetailToggle, RawError } from '../chat/notice-line.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../form-layout.js';
 import { DeviceCode } from '../sign-in-view.js';
+import { AlertDialogActions, AlertDialogShell } from '../ui/alert-dialog-shell.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { DIALOG_BUTTON, DialogShell } from '../ui/dialog-shell.js';
@@ -709,22 +709,35 @@ function LoginDialog({ dialog }: { dialog: Extract<AccountDialog, { kind: 'login
           {body}
         </div>
       </DialogShell>
-      <DeleteConfirm
+      <AlertDialogShell
         title={t('替换账号？')}
         ariaLabel={t('替换账号')}
-        name={held === undefined ? '' : accountName(vendor, held, t)}
-        consequence={t(
-          '{host} 上的 {vendor} 会退出登录，在 {host} 终端里使用的 {vendor} 也会一起退出，然后用新账号登录。',
-          { host: hostName, vendor: vendorName },
-        )}
-        confirmLabel={t('替换')}
         open={confirmingReplace}
         onClose={() => setConfirmingReplace(false)}
-        onConfirm={() => {
-          setConfirmingReplace(false);
-          start();
-        }}
-      />
+        footer={
+          <AlertDialogActions
+            cancelLabel={t('取消')}
+            confirmLabel={t('替换')}
+            onCancel={() => setConfirmingReplace(false)}
+            onConfirm={() => {
+              setConfirmingReplace(false);
+              start();
+            }}
+          />
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="delete-confirm-summary flex min-w-0 items-center gap-2 text-ui wrap-anywhere text-foreground">
+            {held === undefined ? '' : accountName(vendor, held, t)}
+          </div>
+          <p className="m-0 text-ui text-content-secondary">
+            {t(
+              '{host} 上的 {vendor} 会退出登录，在 {host} 终端里使用的 {vendor} 也会一起退出，然后用新账号登录。',
+              { host: hostName, vendor: vendorName },
+            )}
+          </p>
+        </div>
+      </AlertDialogShell>
     </>
   );
 }
