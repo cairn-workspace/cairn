@@ -103,7 +103,7 @@ test('latest single HTML stays inline (capped 560px) across follow-up chat while
   );
 
   await page.goto('/app');
-  await expect(page.locator('[data-testid="chief-stream"] iframe')).toHaveCount(1);
+  await expect(page.getByTestId('chat-artifact-html-frame')).toHaveCount(1);
   await expect(page.getByTestId('chat-artifact-html-open')).toHaveCount(2);
 
   const inlineFrame = page.frameLocator('[data-testid="chat-artifact-html-frame"]');
@@ -224,7 +224,7 @@ test('multi-HTML message collapses all prototypes (including earlier messages) t
 
   await page.goto('/app');
   await expect(page.getByTestId('chat-artifact-html-open')).toHaveCount(4);
-  await expect(page.locator('[data-testid="chief-stream"] iframe')).toHaveCount(0);
+  await expect(page.getByTestId('chat-artifact-html-frame')).toHaveCount(0);
   expect(htmlFetchCounts).toEqual({ [id0]: 0, [id1]: 0, [id2]: 0, [id3]: 0 });
 });
 
@@ -315,7 +315,7 @@ test('Scheme A unifies historical HTML, failed latest HTML fallback, extensionle
   );
 
   await page.goto('/app');
-  await expect(page.locator('[data-testid="chief-stream"] iframe')).toHaveCount(0);
+  await expect(page.getByTestId('chat-artifact-html-frame')).toHaveCount(0);
 
   const histCard = page
     .locator('[data-attachment-card="true"]')
@@ -431,4 +431,174 @@ test('Scheme A unifies historical HTML, failed latest HTML fallback, extensionle
       })),
     )
     .toEqual({ overflowX: false, cardWidthsOk: true });
+});
+
+
+test('inline HTML Keep-Alive preserves state across view switches and theme syncs with zero reload, <=2px drift, 0 white flash, and 0 HTML gate violations', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const runtimeErrors: string[] = [];
+  page.on('pageerror', (err) => runtimeErrors.push(`pageerror:${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') runtimeErrors.push(`console:${msg.text()}`);
+  });
+
+  const otherProject = {
+    id: 'proj-2',
+    name: 'other-app',
+    teamId: 't1',
+    repoKind: 'hosted',
+    repoName: 'other-app',
+    githubRepo: null,
+    localPath: null,
+  };
+  const protoId = 'team-1/ui-stability.html';
+  let htmlFetchCount = 0;
+
+  const nativeTokenHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; padding: 20px; background: var(--cairn-canvas); color: var(--cairn-fg); font-family: system-ui, sans-serif; }
+    .card { max-width: 520px; border: 1px solid var(--cairn-border); border-radius: var(--cairn-radius-card); background: var(--cairn-card); padding: 18px; }
+    h2 { margin: 0 0 10px; font-size: 17px; }
+    .meta { display: flex; gap: 16px; margin-bottom: 14px; font-size: 13px; color: var(--cairn-muted); }
+    button { background: var(--cairn-primary); color: var(--cairn-primary-fg); border: 0; border-radius: var(--cairn-radius-control); padding: 8px 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Native Token 原型稳定门禁</h2>
+    <div class="meta">
+      <span>初始化次数: <strong id="boot-count">0</strong></span>
+      <span>交互计数: <strong id="click-count">0</strong></span>
+    </div>
+    <button id="inc-btn" type="button">+1 保持状态</button>
+  </div>
+  <script>
+    window.__bootCount = (window.__bootCount || 0) + 1;
+    var clicks = 0;
+    document.getElementById('boot-count').textContent = String(window.__bootCount);
+    document.getElementById('inc-btn').addEventListener('click', function () {
+      clicks += 1;
+      document.getElementById('click-count').textContent = String(clicks);
+    });
+  </script>
+</body>
+</html>`;
+
+  const baseTs = Date.UTC(2026, 11, 20, 7, 50, 0);
+  await mockLive(
+    page,
+    {
+      projects: [
+        { id: 'proj-1', name: 'cairn', teamId: 't1', repoKind: 'hosted', repoName: 'cairn', githubRepo: null, localPath: null },
+        otherProject,
+      ],
+      channels: {
+        'proj-2': [
+          { id: 'm-other-1', role: 'user', content: '切换视图到另一个项目', createdAt: baseTs },
+          { id: 'm-other-2', role: 'assistant', content: '这里是 other-app 频道上下文。', createdAt: baseTs + 1000 },
+        ],
+      },
+      threads: [
+        THREAD,
+        { ...THREAD, id: 'chief-proj-2', projectId: 'proj-2', title: 'other-app' },
+      ],
+      messages: [
+        ...HISTORY,
+        {
+          id: 'm-anchor',
+          role: 'assistant',
+          content: `稳态锚点消息：
+![Native Prototype](attachment:${protoId})`,
+          createdAt: baseTs,
+        },
+      ],
+    },
+    (path, route, json) => {
+      if (path === '/api/attachments/ui-stability/artifact') {
+        return json({
+          todoId: 'todo-1',
+          fileName: 'ui-stability.html',
+          kind: 'page',
+          versionId: 'v1',
+          versionSeq: 1,
+          versionCount: 1,
+          openComments: 0,
+        });
+      }
+      if (path === '/api/attachments/ui-stability') {
+        if (route.request().method() === 'GET') htmlFetchCount += 1;
+        return route.fulfill({ contentType: 'text/html', body: nativeTokenHtml });
+      }
+      return undefined;
+    },
+  );
+
+  await page.goto('/app');
+  const frameEl = page.getByTestId('chat-artifact-html-frame');
+  await expect(frameEl).toBeVisible();
+
+  const frame = page.frameLocator('[data-testid="chat-artifact-html-frame"]');
+  await expect(frame.locator('#boot-count')).toHaveText('1');
+  await frame.locator('#inc-btn').click();
+  await frame.locator('#inc-btn').click();
+  await expect(frame.locator('#click-count')).toHaveText('2');
+
+  const darkThemeAttr = await frame.locator('html').getAttribute('data-cairn-theme');
+  expect(darkThemeAttr).toBe('dark');
+
+  const whiteFlashFrames = await page.evaluate(async () => {
+    let whiteCount = 0;
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const hostWrap = document.querySelector('[data-inline-keepalive-active="true"]');
+      const slot = document.querySelector('[data-testid="chat-artifact-html-slot"]');
+      for (const el of [hostWrap, slot]) {
+        if (!el) continue;
+        const bg = getComputedStyle(el).backgroundColor;
+        if (bg === 'rgb(255, 255, 255)') whiteCount += 1;
+      }
+    }
+    return whiteCount;
+  });
+  expect(whiteFlashFrames).toBe(0);
+
+  const anchorSelector = '[data-testid="chief-stream"] [data-message-id="m-anchor"]';
+  const beforeBox = await page.locator(anchorSelector).boundingBox();
+  expect(beforeBox).not.toBeNull();
+
+  await page.getByRole('navigation').getByRole('button', { name: 'other-app', exact: true }).click();
+  await expect(page.getByTestId('chief-stream')).toContainText('这里是 other-app 频道上下文');
+  await expect(page.getByTestId('chat-artifact-html-frame')).toHaveCount(0);
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Coordinator', exact: true }).click();
+  await expect(page.getByTestId('chat-artifact-html-frame')).toBeVisible();
+
+  await expect(frame.locator('#boot-count')).toHaveText('1');
+  await expect(frame.locator('#click-count')).toHaveText('2');
+  expect(htmlFetchCount).toBe(1);
+
+  await page.evaluate(() => document.documentElement.classList.add('light'));
+  await expect(frame.locator('html')).toHaveAttribute('data-cairn-theme', 'light');
+  await expect(frame.locator('#boot-count')).toHaveText('1');
+  await expect(frame.locator('#click-count')).toHaveText('2');
+
+  await page.evaluate(() => document.documentElement.classList.remove('light'));
+  await expect(frame.locator('html')).toHaveAttribute('data-cairn-theme', 'dark');
+
+  const afterBox = await page.locator(anchorSelector).boundingBox();
+  expect(afterBox).not.toBeNull();
+  const anchorDriftPx = Math.abs((afterBox?.y ?? 0) - (beforeBox?.y ?? 0));
+  expect(anchorDriftPx).toBeLessThanOrEqual(2);
+
+  const iframeOverflow = await frame.locator(':root').evaluate(
+    (root) => root.scrollWidth > window.innerWidth + 1,
+  );
+  expect(iframeOverflow).toBe(false);
+  expect(runtimeErrors).toEqual([]);
 });

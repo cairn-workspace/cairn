@@ -23,8 +23,9 @@ import {
   VersionHistory,
   versionLabel,
 } from './artifact-toolbar.js';
+import { useInitialPreviewTheme, useSyncPreviewIframeTheme } from './preview-theme-sync.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
-import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
+import { designSrcdoc, type PreviewThemeSync, withPreviewCsp } from './srcdoc.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { HtmlPreviewStage } from './viewers/deck-pager.js';
 import { TextViewer } from './viewers/text-viewer.js';
@@ -57,9 +58,13 @@ const VIEWPORT_OPTIONS = (['desktop', 'tablet', 'mobile'] as const).map((value) 
   };
 });
 
-export function pagePreviewSrcdoc(html: string, deck: boolean): string {
+export function pagePreviewSrcdoc(
+  html: string,
+  deck: boolean,
+  themeSync?: PreviewThemeSync | null,
+): string {
   const guarded = withPreviewCsp(html);
-  return deck ? deckSrcdoc(guarded) : designSrcdoc(guarded);
+  return deck ? deckSrcdoc(guarded) : designSrcdoc(guarded, themeSync);
 }
 
 export function PageArtifact({
@@ -93,12 +98,14 @@ export function PageArtifact({
     });
   }, [htmlQ.isError, htmlQ.refetch, missing]);
   const emptyHtml = htmlQ.data !== undefined && htmlQ.data.trim() === '';
+  const initialTheme = useInitialPreviewTheme();
   const deckLike = useMemo(() => htmlQ.data !== undefined && isSlideDeck(htmlQ.data), [htmlQ.data]);
   const srcdoc = useMemo(
-    () => (htmlQ.data === undefined ? null : pagePreviewSrcdoc(htmlQ.data, deckLike)),
-    [htmlQ.data, deckLike],
+    () => (htmlQ.data === undefined ? null : pagePreviewSrcdoc(htmlQ.data, deckLike, initialTheme)),
+    [htmlQ.data, deckLike, initialTheme],
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  useSyncPreviewIframeTheme(frameRef);
   const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
   const deck = deckLike && slides.count !== 0;
 

@@ -22,6 +22,7 @@ import {
   useInlineArtifact,
 } from './inline-artifact.js';
 import { MediaGalleryScope } from './media-gallery.js';
+import { useInitialPreviewTheme, useSyncPreviewIframeTheme } from './preview-theme-sync.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
@@ -194,12 +195,14 @@ function UnversionedHtmlView({
   const { t } = useI18n();
   const deckLike = isSlideDeck(html);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const initialTheme = useInitialPreviewTheme();
+  useSyncPreviewIframeTheme(frameRef);
   const slides = useSlideDeck(frameRef, name);
   const deck = deckLike && slides.count !== 0;
   const srcdoc = useMemo(() => {
     const guarded = withPreviewCsp(html);
-    return deckLike ? deckSrcdoc(guarded) : designSrcdoc(guarded);
-  }, [deckLike, html]);
+    return deckLike ? deckSrcdoc(guarded) : designSrcdoc(guarded, initialTheme);
+  }, [deckLike, html, initialTheme]);
   if (html.trim() === '') {
     return (
       <EmptyState

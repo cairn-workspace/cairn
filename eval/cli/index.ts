@@ -198,6 +198,10 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
           ? 'Implemented'
           : 'Missing',
       },
+      htmlGate: {
+        status: existsSync(join(evalRoot, 'html-gate/verify-html.ts')) ? 'Implemented' : 'Missing',
+        checks: 5,
+      },
     },
   };
 }
@@ -561,6 +565,50 @@ function runDeterministicSuite(): EvalRunReport {
   };
 }
 
+function runHtmlVerify(filePath?: string): EvalRunReport {
+  const runner = join(EVAL_ROOT, 'html-gate/cli-runner.ts');
+  const args = ['--import', 'tsx', runner];
+  if (filePath) args.push('--file', filePath);
+  const run = spawnSync('node', args, {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    timeout: 90_000,
+  });
+  const cases: EvalCaseOutcome[] = [];
+  if (run.error) {
+    cases.push({ id: 'html-gate-runner', verdict: 'INFRA_ERROR', reasons: [run.error.message] });
+  } else {
+    try {
+      const parsed = JSON.parse(run.stdout || '{}') as { cases?: EvalCaseOutcome[] };
+      if (Array.isArray(parsed.cases) && parsed.cases.length > 0) {
+        cases.push(...parsed.cases);
+      } else {
+        cases.push({
+          id: 'html-gate-runner',
+          verdict: 'INFRA_ERROR',
+          reasons: [run.stderr?.trim() || 'empty-html-gate-output'],
+        });
+      }
+    } catch {
+      cases.push({
+        id: 'html-gate-runner',
+        verdict: 'INFRA_ERROR',
+        reasons: [run.stderr?.trim() || 'invalid-json'],
+      });
+    }
+  }
+  return {
+    schema: 'cairn-eval-run/1',
+    generatedAt: new Date().toISOString(),
+    gitSha: gitHeadSha(),
+    suite: 'html',
+    mode: 'deterministic',
+    model: null,
+    counts: summarizeCases(cases),
+    cases,
+  };
+}
+
 function runSecurityVerify(): EvalRunReport {
   const script = join(REPO_ROOT, 'scripts/security/redteam-verify.mjs');
   const mainRun = spawnSync('node', [script, '--json'], {
@@ -726,11 +774,12 @@ export function main(argv = process.argv.slice(2)): number {
   }
   if (cmd === 'verify') {
     const suite = String(flags.suite || 'security');
-    if (suite !== 'security') {
+    if (suite !== 'security' && suite !== 'html') {
       console.error(`Unsupported verify suite: ${suite}`);
       return 2;
     }
-    const report = runSecurityVerify();
+    const filePath = typeof flags.file === 'string' ? flags.file : undefined;
+    const report = suite === 'html' ? runHtmlVerify(filePath) : runSecurityVerify();
     writeOut(report, flags.out);
     return report.counts.fail + report.counts.infraError === 0 ? 0 : 1;
   }
