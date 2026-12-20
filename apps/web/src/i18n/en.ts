@@ -1049,6 +1049,7 @@ export const EN: Record<string, string> = {
   '删除任务？': 'Delete todo?',
   删除定时: 'Delete schedule',
   '删除定时？': 'Delete schedule?',
+  链接: 'Link',
   复制链接: 'Copy link',
   撤销: 'Undo',
   负责人: 'Owner',
