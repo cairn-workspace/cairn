@@ -305,18 +305,18 @@ test('memory edit composer blocks WebKit IME Enter (229 and 13) until real Enter
   await expect(input).toBeVisible();
 
   await beginComposition(input, '还有 ', 'ni hao');
-  await expect(input).toHaveValue('还有 ni hao');
+  await expectDraft(input).toBe('还有 ni hao');
   await finishMacWebKitEnterCommit(input, 'ni hao', 229);
   await page.waitForTimeout(100);
   expect(editPosts).toEqual([]);
-  await expect(input).toHaveValue('还有 ni hao');
+  await expectDraft(input).toBe('还有 ni hao');
 
   await input.press('Enter');
   await expect.poll(() => editPosts.length).toBe(1);
   expect(editPosts[0]).toBe('还有 ni hao');
 
   await beginComposition(input, '还有 ', 'ni hao');
-  await expect(input).toHaveValue('还有 ni hao');
+  await expectDraft(input).toBe('还有 ni hao');
   await finishMacWebKitEnterCommit(input, 'ni hao', 13);
   await page.waitForTimeout(100);
   expect(editPosts.length).toBe(1);

@@ -152,7 +152,15 @@ export interface ComposerSurfaceProps {
   attachBlocked?: string | undefined;
   mentionGroups?: MentionGroups | undefined;
   onPickProject?: ((project: { id: string }) => void) | undefined;
-  stop?: { available: boolean; onStop: () => void } | undefined;
+  stop?:
+    | {
+        available: boolean;
+        onStop: () => void;
+        testId?: string;
+        disabled?: boolean;
+        alwaysShow?: boolean;
+      }
+    | undefined;
   send?: ComposerSend | undefined;
   active?: boolean;
   onFocusEnter?: (() => void) | undefined;
@@ -163,6 +171,7 @@ export interface ComposerSurfaceProps {
   composerRef?: ((node: HTMLDivElement | null) => void) | undefined;
   tab?: ReactNode;
   above: ReactNode;
+  below?: ReactNode;
   context?: ChiefContextUsage | null | undefined;
   running?: boolean | undefined;
   threadId?: string | null;
@@ -172,6 +181,9 @@ export interface ComposerSurfaceProps {
   dropActive?: boolean;
   seededFiles?: ComposerFileSeed[] | undefined;
   inputTestId?: string;
+  dataSlot?: string;
+  bare?: boolean;
+  showStatusPill?: boolean;
   trailing?: ReactNode;
 }
 
@@ -194,6 +206,7 @@ export const ComposerSurface = memo(function ComposerSurface({
   composerRef,
   tab,
   above,
+  below,
   context = null,
   running = false,
   threadId = null,
@@ -202,13 +215,16 @@ export const ComposerSurface = memo(function ComposerSurface({
   dropActive = false,
   seededFiles,
   inputTestId,
+  dataSlot = 'composer-glass',
+  bare = false,
+  showStatusPill = true,
   trailing,
 }: ComposerSurfaceProps) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
-  const thread = facts === undefined;
+  const thread = showStatusPill && facts === undefined;
   const chiefQ = useChief(teamId, live && thread, threadId);
-  const historyQ = useComposerHistory(teamId, live && editable);
+  const historyQ = useComposerHistory(teamId, live && showStatusPill && editable);
   const [breakdown, setBreakdown] = useState<OarContextBreakdown | null>(null);
   const [meterOpen, setMeterOpen] = useState(false);
   const handleLoadBreakdown = useCallback(() => {
@@ -218,13 +234,20 @@ export const ComposerSurface = memo(function ComposerSurface({
       () => {},
     );
   }, [live, thread, teamId, threadId]);
-  const shownContext = facts !== undefined ? facts.context : live ? chiefQ.data?.context : context;
-  const contextPercent = contextPercentOf(shownContext);
+  const shownContext = showStatusPill
+    ? facts !== undefined
+      ? facts.context
+      : live
+        ? chiefQ.data?.context
+        : context
+    : null;
+  const contextPercent = showStatusPill ? contextPercentOf(shownContext) : null;
   const meterContext = contextPercent == null ? null : (shownContext ?? null);
   const contextLoading =
-    facts !== undefined
+    showStatusPill &&
+    (facts !== undefined
       ? facts.loading || (running && meterContext == null)
-      : live && (chiefQ.isLoading || (running && meterContext == null));
+      : live && (chiefQ.isLoading || (running && meterContext == null)));
   const wire = useComposerWire({
     editable,
     draft: binding.draft,
@@ -303,37 +326,42 @@ export const ComposerSurface = memo(function ComposerSurface({
         wire.draft !== '' ||
         wire.tokens.length > 0 ||
         pendingAttachments.some((entry) => !entry.failed);
-  const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
+  const noModel = showStatusPill && live && thread && coordinatorCanAnswer(chiefQ.data) === false;
   const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
-  const modelControl = facts !== undefined ? facts.model : threadModel;
+  const modelControl = showStatusPill ? (facts !== undefined ? facts.model : threadModel) : null;
   const modelParts = useComposerModel(
-    active ? modelControl : null,
+    active && showStatusPill ? modelControl : null,
     narrow,
     narrow ? undefined : { pill: true },
   );
-  const showMeter = !live || contextPercent != null || contextLoading || running;
+  const showMeter =
+    showStatusPill && (!live || contextPercent != null || contextLoading || running);
   useEffect(() => {
     if (narrow || !active || !showMeter) setMeterOpen(false);
   }, [narrow, active, showMeter]);
   const pillGlide = usePillHoverGlide(
     modelParts.open ? 'model' : meterOpen ? 'meter' : null,
-    active,
+    active && showStatusPill,
   );
-  const showPlus = composerPlusVisible({
-    editable,
-    hasAttachment: onAttachment != null || attachBlocked !== undefined,
-    narrow,
-    hasModelRow: modelParts.menuRow !== null,
-    showMeter,
-    noModel,
-  });
+  const showPlus =
+    showStatusPill &&
+    composerPlusVisible({
+      editable,
+      hasAttachment: onAttachment != null || attachBlocked !== undefined,
+      narrow,
+      hasModelRow: modelParts.menuRow !== null,
+      showMeter,
+      noModel,
+    });
   const expandedShape =
     (wrappedLines && wire.draft !== '') ||
     wire.draft.includes('\n') ||
     above != null ||
+    below != null ||
     attachmentSlots.length > 0 ||
     seeded.length > 0;
-  const showStop = send === undefined && stop?.available === true && !hasDraft;
+  const showStop =
+    stop?.available === true && (stop.alwaysShow === true || (send === undefined && !hasDraft));
   const showSend = !showStop;
   const plusMenu = (
     <DropdownMenu>
@@ -404,13 +432,14 @@ export const ComposerSurface = memo(function ComposerSurface({
       hidden={!active}
       inert={!active}
       aria-hidden={active ? undefined : true}
-      data-slot="home-composer"
+      data-slot={bare ? undefined : 'home-composer'}
       data-narrow={narrow || undefined}
       data-reload-safe={binding.persisted === true ? '' : undefined}
-      className={HOME_COMPOSER_CLS}
+      className={bare ? 'flex min-h-0 flex-col' : HOME_COMPOSER_CLS}
     >
       {tab}
       <ComposerGlass
+        dataSlot={dataSlot}
         expanded={expandedShape}
         dropActive={dropActive && active && attachBlocked === undefined}
         onPointerDown={(event) => {
@@ -429,9 +458,12 @@ export const ComposerSurface = memo(function ComposerSurface({
           if (event.pointerType === 'mouse') event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className={cn(active && 'chief-composer', narrow ? 'px-2 py-2' : 'px-3.5 py-2.25')}
+        className={cn(
+          !bare && active && 'chief-composer',
+          bare ? 'px-3.5 py-2.25' : narrow ? 'px-2 py-2' : 'px-3.5 py-2.25',
+        )}
       >
-        {narrow && modelParts.chip}
+        {!bare && narrow && modelParts.chip}
         {above}
         <ComposerAttachments
           slots={attachmentSlots}
@@ -479,6 +511,7 @@ export const ComposerSurface = memo(function ComposerSurface({
                 if (node.isConnected && node.checkVisibility()) onFocusLeave?.();
               }}
               placeholder={placeholder}
+              aria-label={placeholder}
               {...(inlineOpen
                 ? {
                     role: 'combobox',
@@ -573,14 +606,17 @@ export const ComposerSurface = memo(function ComposerSurface({
                 <Button
                   variant="ghost"
                   size="icon"
-                  data-testid="chief-composer-stop"
+                  data-testid={stop?.testId ?? 'chief-composer-stop'}
                   aria-label={t('停止')}
-                  className={narrow ? cn(ROUND_HIT_CLS, 'ml-auto') : cn(STOP_BTN_CLS, 'ml-auto')}
+                  disabled={stop?.disabled}
+                  className={
+                    !bare && narrow ? cn(ROUND_HIT_CLS, 'ml-auto') : cn(STOP_BTN_CLS, 'ml-auto')
+                  }
                   onClick={() => stop?.onStop()}
                 />
               }
             >
-              {narrow ? (
+              {!bare && narrow ? (
                 <span className={cn(ROUND_FACE_CLS, 'bg-foreground text-background')}>
                   <Square className="size-3 fill-current" />
                 </span>
@@ -594,7 +630,9 @@ export const ComposerSurface = memo(function ComposerSurface({
               label={send?.label ?? t('发送')}
               trigger={
                 <Button
-                  variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
+                  variant={
+                    send?.text === undefined && (bare || !narrow) && hasDraft ? 'primary' : 'ghost'
+                  }
                   size={send?.text !== undefined ? 'sm' : 'icon'}
                   data-testid={send?.testId ?? 'chief-composer-send'}
                   disabled={send !== undefined && !send.enabled}
@@ -604,9 +642,13 @@ export const ComposerSurface = memo(function ComposerSurface({
                           'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
                           hasDraft ? 'text-foreground' : 'text-content-secondary',
                         )
-                      : narrow
+                      : !bare && narrow
                         ? cn(ROUND_HIT_CLS, 'ml-auto')
-                        : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
+                        : cn(
+                            SEND_BTN_CLS,
+                            bare && 'pointer-coarse:size-11',
+                            !hasDraft && SEND_OFF_CLS,
+                          )
                   }
                   onClick={() => (send?.onClick ?? wire.send)()}
                 />
@@ -617,7 +659,7 @@ export const ComposerSurface = memo(function ComposerSurface({
                   {send.icon}
                   {send.text}
                 </>
-              ) : narrow ? (
+              ) : !bare && narrow ? (
                 <span
                   className={cn(
                     ROUND_FACE_CLS,
@@ -634,6 +676,7 @@ export const ComposerSurface = memo(function ComposerSurface({
             </IconTooltip>
           )}
         </div>
+        {below}
         {/* deliberate-native: hidden file picker trigger (display:none, opened programmatically); the visible skin is the attachment Button */}
         {onAttachment != null && (
           <input

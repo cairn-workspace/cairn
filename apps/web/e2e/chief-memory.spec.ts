@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 import { mockLive, PROJECT, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 import { pressAndExpect } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -278,7 +279,7 @@ test('the drawer memory page lists team memory only, with no scope headings or c
     /代码风格/,
   ]);
   await expect(list.getByRole('list').getByRole('textbox')).toHaveCount(0);
-  await expect(page.getByPlaceholder('告诉 Coordinator 要记住或改什么')).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' })).toHaveCount(1);
 
   const verify = memoryRow(page, '验证命令');
   await expect(verify).toContainText('推送代码前先跑受影响的测试。');
@@ -714,7 +715,7 @@ test('edits made while instructions are saving remain a draft', async ({ page })
 
 test('memory edit composer submits an instruction and shows the applied result', async ({ page }) => {
   const control = await openMemory(page);
-  const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
+  const input = page.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' });
   await input.fill('把验证命令改成只跑 vitest');
   await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect.poll(() => control.editPosts).toHaveLength(1);
@@ -727,7 +728,7 @@ test('memory edit composer submits an instruction and shows the applied result',
   await expect(changed).toHaveAttribute('data-revealed', '');
   await expect(changed.getByText('- 推送代码前先跑受影响的测试。')).toBeVisible();
   await expect(changed.getByText('+ 推送代码前只跑 vitest。')).toBeVisible();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await evidenceShot(page, 'memory-edit-applied.png');
 });
 
@@ -741,7 +742,7 @@ test('a one-line change to a long memory file keeps the composer one line and sh
     editReceipt: { before: `${rules.join('\n')}\n`, after: `${after.join('\n')}\n` },
   });
   const dialog = memoryPanel(page);
-  await page.getByPlaceholder('告诉 Coordinator 要记住或改什么').fill('记一条：发布前先跑 lint');
+  await page.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' }).fill('记一条：发布前先跑 lint');
   await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(dialog.getByText('已按你的话改了 1 处')).toBeVisible();
   const dialogBox = await dialog.boundingBox();
@@ -780,17 +781,17 @@ test('opening from a 已记住 receipt lands on that memory with only its change
 
 test('memory edit composer keeps the draft when the post fails', async ({ page }) => {
   await openMemory(page, { editReply: 'fail' });
-  const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
+  const input = page.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' });
   await input.fill('这条会失败');
   await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(page.getByText('未能发送，内容仍在输入框里，请重试。')).toBeVisible();
-  await expect(input).toHaveValue('这条会失败');
+  await expectDraft(input).toBe('这条会失败');
 });
 
 
 test('memory edit composer shows a clarification request', async ({ page }) => {
   await openMemory(page, { editReply: 'clarify' });
-  const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
+  const input = page.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' });
   await input.fill('改一下端口');
   await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(page.getByText('要改哪一条？')).toBeVisible();
