@@ -10,6 +10,7 @@ export * from './desktop-release-constants.js';
 export * from './desktop-shell-release.js';
 
 export const DESKTOP_SHELL_USER_AGENT = 'CairnDesktop/mac';
+export const WINDOWS_DESKTOP_SHELL_USER_AGENT = 'CairnDesktop/windows';
 export const DESKTOP_BRIDGE_VERSION = 1;
 export const MIN_SUPPORTED_BRIDGE_VERSION = 1;
 

@@ -73,6 +73,7 @@ export type TrayMachineState =
       load: number;
       cores: number;
       diskGb: number;
+      diskVolume: string | null;
       strain: readonly MachineStrainReason[];
     }
   | { kind: 'unreported' }
@@ -186,6 +187,7 @@ function machineState(machine: TrayMachine): TrayMachineState {
     load: hardware.loadAvg1,
     cores: hardware.cpuCores,
     diskGb: Math.round(hardware.diskFreeMb / 1024),
+    diskVolume: machine.capabilities?.workspaceDisk?.location?.volume ?? null,
     strain: machine.strain ?? machineStrain(hardware),
   };
 }

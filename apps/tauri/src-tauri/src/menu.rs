@@ -287,8 +287,12 @@ fn update_status(app: &AppHandle) -> Option<UpdateStatus> {
     Some(status)
 }
 
-/// Builds the menu bar in the current app language and puts it up; the page's language change calls it again.
+/// Builds the menu bar in the current app language and puts it up; the page's language change calls it again. A
+/// window without a menu bar (Windows) skips it and the page keeps the keys the menu would carry.
 pub fn rebuild(app: &AppHandle) {
+    if !crate::window_frame::WINDOW_CHROME.menu_bar {
+        return;
+    }
     if let Err(err) = try_rebuild(app) {
         eprintln!("[cairn-tauri] menu build error: {err}");
     }

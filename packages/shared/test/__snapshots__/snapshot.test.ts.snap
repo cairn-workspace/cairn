@@ -19832,6 +19832,32 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "minimum": 0,
                   "type": "integer",
                 },
+                "location": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "totalMb": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "volume": {
+                      "maxLength": 260,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "volume",
+                    "totalMb",
+                    "path",
+                  ],
+                  "type": "object",
+                },
                 "reclaimFailures": {
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991,

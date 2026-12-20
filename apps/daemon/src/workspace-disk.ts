@@ -1,16 +1,62 @@
-import { statfsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import type { MachineWorkspaceDisk } from '@cairn/shared';
+import { statfsSync, statSync } from 'node:fs';
+import { dirname, posix, resolve, win32 } from 'node:path';
+import type { MachineDiskLocation, MachineWorkspaceDisk } from '@cairn/shared';
 
 export const WORKSPACE_DISK_FLOOR_MB = 5 * 1024;
 
-export function workspaceDiskFreeMb(dir: string): number | null {
+export interface WorkspaceDiskReading {
+  freeMb: number;
+  location?: MachineDiskLocation;
+}
+
+const MAC_DATA_VOLUME = '/System/Volumes/Data';
+
+function megabytes(bytes: number): number {
+  return Math.max(0, Math.floor(bytes / (1024 * 1024)));
+}
+
+function deviceOf(path: string): number | undefined {
+  try {
+    return statSync(path).dev;
+  } catch {
+    return undefined;
+  }
+}
+
+export function diskVolumeOf(
+  existingPath: string,
+  platform: NodeJS.Platform,
+  devOf: (path: string) => number | undefined,
+): string {
+  if (platform === 'win32') {
+    const root = win32.parse(existingPath).root.replace(/[\\/]+$/, '');
+    return /^[a-z]:$/i.test(root) ? root.toUpperCase() : root;
+  }
+  const dev = devOf(existingPath);
+  if (platform === 'darwin' && dev !== undefined && dev === devOf(MAC_DATA_VOLUME)) return '/';
+  let mount = existingPath;
+  for (;;) {
+    const parent = posix.dirname(mount);
+    if (parent === mount || devOf(parent) !== dev) return mount;
+    mount = parent;
+  }
+}
+
+export function workspaceDiskReading(dir: string): WorkspaceDiskReading | null {
   if (dir.trim() === '') return null;
-  let current = resolve(dir);
+  const path = resolve(dir);
+  let current = path;
   for (;;) {
     try {
       const st = statfsSync(current);
-      return Math.max(0, Math.floor((st.bavail * st.bsize) / (1024 * 1024)));
+      return {
+        freeMb: megabytes(st.bavail * st.bsize),
+        location: {
+          volume: diskVolumeOf(current, process.platform, deviceOf),
+          totalMb: megabytes(st.blocks * st.bsize),
+          path,
+        },
+      };
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if (code !== 'ENOENT' && code !== 'ENOTDIR') return null;
@@ -22,7 +68,7 @@ export function workspaceDiskFreeMb(dir: string): number | null {
 }
 
 export interface WorkspaceDiskGuardOpts {
-  freeMb: () => number | null;
+  measure: () => WorkspaceDiskReading | null;
   reclaim: () => Promise<number>;
   floorMb?: number;
 }
@@ -47,13 +93,13 @@ export class WorkspaceDiskGuard {
   }
 
   async check(): Promise<MachineWorkspaceDisk> {
-    const free = this.opts.freeMb();
-    if (free === null) {
+    const reading = this.opts.measure();
+    if (reading === null) {
       this.state = { freeMb: 0, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
       return this.current();
     }
-    if (free >= this.floorMb) {
-      this.state = { freeMb: free, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
+    if (reading.freeMb >= this.floorMb) {
+      this.state = { ...this.disk(reading), blocked: false, reclaimed: 0 };
       return this.current();
     }
     let reclaimed = 0;
@@ -62,13 +108,20 @@ export class WorkspaceDiskGuard {
     } catch {
       reclaimed = 0;
     }
-    const after = this.opts.freeMb() ?? free;
+    const after = this.opts.measure() ?? reading;
     this.state = {
-      freeMb: after,
-      floorMb: this.floorMb,
-      blocked: after < this.floorMb,
+      ...this.disk(after),
+      blocked: after.freeMb < this.floorMb,
       reclaimed,
     };
     return this.current();
+  }
+
+  private disk(reading: WorkspaceDiskReading): Omit<MachineWorkspaceDisk, 'blocked' | 'reclaimed'> {
+    return {
+      freeMb: reading.freeMb,
+      floorMb: this.floorMb,
+      ...(reading.location !== undefined ? { location: reading.location } : {}),
+    };
   }
 }

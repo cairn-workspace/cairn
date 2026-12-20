@@ -1,10 +1,9 @@
 import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SidePanel } from '../src/components/side-panel.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { descendants, installDom, TestEvent } from './mini-dom.js';
+import { descendants, installDom, TestEvent, createHostRoot } from './mini-dom.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -30,7 +29,7 @@ function openTaskBesideDetails(rowWidth: number) {
   Object.defineProperty(host, 'querySelector', { value: () => null });
   const closed = vi.fn();
   const coordinatorCovered: boolean[] = [];
-  const root = createRoot(host as unknown as HTMLElement);
+  const root = createHostRoot(host);
   flushSync(() =>
     root.render(
       h(I18nProvider, {
