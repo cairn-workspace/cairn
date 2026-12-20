@@ -811,7 +811,10 @@ function runnerLowDiskMessage(
     (typeof disk.floorMb === 'number' && disk.floorMb > 0 && disk.freeMb < disk.floorMb);
   if (!belowFloor) return null;
   const freeGb = (Math.max(0, disk.freeMb) / 1024).toFixed(1);
-  return `${machineRowDisplayName(runner)} 磁盘只剩 ${freeGb} GB`;
+  const name = machineRowDisplayName(runner);
+  return disk.location === undefined
+    ? `${name} 磁盘只剩 ${freeGb} GB`
+    : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
 }
 
 function runtimeUnsupportedReason(

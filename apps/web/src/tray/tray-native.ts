@@ -60,20 +60,20 @@ interface MachineFigures {
   cpu: number | null;
   load: string;
   cores: number;
-  disk: number;
+  disk: string;
   total: number | null;
 }
 
 function machineTip({ mem, cpu, load, cores, disk, total }: MachineFigures, t: Translate): string {
   if (total === null) {
     return cpu === null
-      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；{disk}', {
           mem,
           load,
           cores,
           disk,
         })
-      : t('内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+      : t('内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；{disk}', {
           mem,
           cpu,
           load,
@@ -82,14 +82,14 @@ function machineTip({ mem, cpu, load, cores, disk, total }: MachineFigures, t: T
         });
   }
   return cpu === null
-    ? t('内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+    ? t('内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；{disk}', {
         mem,
         total,
         load,
         cores,
         disk,
       })
-    : t('内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+    : t('内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；{disk}', {
         mem,
         total,
         cpu,
@@ -136,17 +136,15 @@ export function machineReading(state: TrayMachineState, now: number, t: Translat
     parts.push({ text: clampText(`CPU ${cpu}%`), strained: state.strain.includes('cpu') });
   }
   parts.push({ text: clampText(loadText), strained: false });
+  const disk =
+    state.diskVolume === null
+      ? t('剩余磁盘 {disk} GB', { disk: state.diskGb })
+      : t('{volume} 剩余 {disk} GB', { volume: state.diskVolume, disk: state.diskGb });
   if (state.strain.includes('disk')) {
-    parts.push({
-      text: clampText(t('剩余磁盘 {disk} GB', { disk: state.diskGb })),
-      strained: true,
-    });
+    parts.push({ text: clampText(disk), strained: true });
   }
   const tip = clampText(
-    machineTip(
-      { mem, cpu, load, cores: state.cores, disk: state.diskGb, total: state.memoryGb },
-      t,
-    ),
+    machineTip({ mem, cpu, load, cores: state.cores, disk, total: state.memoryGb }, t),
   );
   const spoken = clampText(
     [...state.strain.map((reason) => t(STRAIN_WORD[reason])), ...parts.map((p) => p.text)].join(

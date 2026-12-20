@@ -271,12 +271,20 @@ export const runnerAutoUpdateReportSchema = z
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;
 
+export const machineDiskLocationSchema = z.object({
+  volume: z.string().min(1).max(260),
+  totalMb: z.number().int().nonnegative(),
+  path: z.string().min(1).max(4096),
+});
+export type MachineDiskLocation = z.infer<typeof machineDiskLocationSchema>;
+
 export const machineWorkspaceDiskSchema = z.object({
   freeMb: z.number().int().nonnegative(),
   floorMb: z.number().int().positive(),
   blocked: z.boolean(),
   reclaimed: z.number().int().nonnegative(),
   reclaimFailures: z.number().int().positive().optional(),
+  location: machineDiskLocationSchema.optional(),
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 

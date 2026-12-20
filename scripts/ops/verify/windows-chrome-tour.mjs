@@ -384,11 +384,19 @@ export async function runTour({ cdpPort, expectOrigin, pid, outDir, timeoutMs = 
       timeoutMs,
     );
     const specs = detail
-      ? await tour.evaluate(
-          `[...document.querySelectorAll('[data-testid="machine-specs"], [data-testid="machine-data-location"]')].map((el) => el.innerText).join('\\n')`,
-        )
+      ? await tour.evaluate(`(() => {
+          const rows = ['machine-specs', 'machine-data-disk', 'machine-data-location'].map((id) => [
+            id,
+            document.querySelector('[data-testid="' + id + '"]')?.innerText ?? null,
+          ]);
+          document
+            .querySelector('[data-testid="machine-data-disk"], [data-testid="machine-specs"]')
+            ?.scrollIntoView({ block: 'center' });
+          return Object.fromEntries(rows);
+        })()`)
       : null;
     tour.notes.push({ machineSpecs: specs });
+    await sleep(300);
     await tour.shot('31-machine-detail.png');
 
     tour.desk('focus');
