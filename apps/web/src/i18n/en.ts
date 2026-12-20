@@ -522,6 +522,8 @@ export const EN: Record<string, string> = {
   '无法预览，下载查看': 'No preview. Download to view',
   '图片未能加载，请下载查看': 'The image did not load. Download to view',
   '视频未能加载，请下载查看': 'The video did not load. Download to view',
+  '白板文件已损坏，请下载查看': 'This whiteboard file is damaged. Download it to view.',
+  保存白板: 'Save the whiteboard',
   '音频未能加载，请下载查看': 'The audio did not load. Download to view',
   表格: 'Spreadsheet',
   上一个: 'Previous',

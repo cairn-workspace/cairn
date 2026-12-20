@@ -369,10 +369,7 @@ export function storeInboundFile(
     ? named
     : `im-file-${index}.${sniffExt(bytes) ?? 'bin'}`;
   const mimeType = attachmentMime(fileName, bytes);
-  validateAttachmentUpload(
-    { db, teamId },
-    { fileName, mimeType, size: bytes.length, scope: 'message' },
-  );
+  validateAttachmentUpload({ db, teamId }, { fileName, mimeType, size: bytes.length });
   const id = newRecordId();
   const key = `${teamId}/${id}.${extOf(fileName)}`;
   writeAttachmentFile(attachmentsDir, key, bytes);

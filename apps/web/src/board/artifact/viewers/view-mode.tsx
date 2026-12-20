@@ -9,9 +9,11 @@ export const OPEN_VIEW_MODE: ViewMode = 'preview';
 export function ViewModeSwitch({
   value,
   onChange,
+  disabled = false,
 }: {
   value: ViewMode;
   onChange: (next: ViewMode) => void;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -20,8 +22,8 @@ export function ViewModeSwitch({
       label={t('显示方式')}
       onChange={onChange}
       options={[
-        { value: 'preview', label: t('预览'), testId: 'artifact-mode-preview' },
-        { value: 'source', label: t('源码'), testId: 'artifact-mode-source' },
+        { value: 'preview', label: t('预览'), testId: 'artifact-mode-preview', disabled },
+        { value: 'source', label: t('源码'), testId: 'artifact-mode-source', disabled },
       ]}
     />
   );

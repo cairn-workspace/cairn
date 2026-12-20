@@ -1,6 +1,8 @@
 import { type ArtifactOfAttachment, artifactKindOf, artifactScopeOf } from '@cairn/shared';
-import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
+import { Check, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
 import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useTodo } from '../../api/hooks.js';
+import { useLiveData } from '../../api/provider.js';
 import { WorkspaceFileProblem } from '../../api/workspace-file.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
@@ -24,7 +26,7 @@ import {
 import { MediaGalleryScope } from './media-gallery.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
-import { useArtifactVersions } from './use-artifact-versions.js';
+import { useArtifactVersions, useSaveArtifactVersion } from './use-artifact-versions.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';
 import { HtmlPreviewStage } from './viewers/deck-pager.js';
@@ -37,11 +39,18 @@ import { SvgViewer } from './viewers/svg-viewer.js';
 import { TextViewer } from './viewers/text-viewer.js';
 import { VideoViewer } from './viewers/video-viewer.js';
 import { OPEN_VIEW_MODE, type ViewMode, ViewModeSwitch } from './viewers/view-mode.js';
+import type { SceneReader } from './viewers/whiteboard-canvas.js';
+import { WhiteboardViewer } from './viewers/whiteboard-viewer.js';
 import { useZoomShortcuts, type Zoom, ZoomControl } from './viewers/zoom.js';
 import { ZoomImage } from './viewers/zoom-image.js';
 
 const INLINE_KINDS = new Set(['image', 'svg', 'video', 'audio', 'pdf']);
-const SOURCE_KINDS = new Set(['sheet', 'diagram', 'page']);
+const SOURCE_KINDS = new Set(['sheet', 'diagram', 'whiteboard', 'page']);
+
+interface SaveFile {
+  busy: boolean;
+  run: (content: string, done: () => void) => void;
+}
 
 export function FileArtifact({
   target,
@@ -78,24 +87,40 @@ function VersionedFile({
   artifact: ArtifactOfAttachment;
   inlineMeta: InlineArtifactMeta | null;
 }) {
+  const { live } = useLiveData();
   const { active: panelActive } = useArtifactPanelControl();
-  const versions = useArtifactVersions(
-    artifactScopeOf(artifact),
-    artifact.fileName,
-    artifact.versionId,
-  );
+  const scopeKey = artifactScopeOf(artifact);
+  const versions = useArtifactVersions(scopeKey, artifact.fileName, artifact.versionId);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   useArtifactEscape(panelActive && historyOpen, closeHistory);
   const { shown, page } = versions;
-  const fileKey =
+  const saveVersion = useSaveArtifactVersion(scopeKey, artifact.fileName);
+  const todoQ = useTodo(artifact.todoId, live && artifact.todoId !== '');
+  const editable = live && !versions.viewingOld && todoQ.data?.archivedAt == null;
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const liveFileKey =
     shown === undefined ? target.key : artifactKey(shown.attachmentId, artifact.fileName);
+  const handleEditingChange = useCallback(
+    (next: boolean) => setPinnedKey(next ? liveFileKey : null),
+    [liveFileKey],
+  );
+  const fileKey = pinnedKey ?? liveFileKey;
   return (
     <FileView
       key={fileKey}
       fileKey={fileKey}
       name={artifact.fileName}
       inlineMeta={versions.viewingOld ? null : inlineMeta}
+      onEditingChange={handleEditingChange}
+      save={
+        editable
+          ? {
+              busy: saveVersion.isPending,
+              run: (content, done) => saveVersion.mutate(content, { onSuccess: done }),
+            }
+          : null
+      }
       history={{ open: historyOpen, toggle: () => setHistoryOpen((open) => !open) }}
       banner={
         versions.viewingOld && shown !== undefined && page !== undefined ? (
@@ -234,15 +259,19 @@ function FileView({
   name,
   inlineMeta = null,
   history = null,
+  save = null,
   banner = null,
   aside = null,
+  onEditingChange,
 }: {
   fileKey: string;
   name: string;
   inlineMeta?: InlineArtifactMeta | null;
   history?: { open: boolean; toggle: () => void } | null;
+  save?: SaveFile | null;
   banner?: ReactNode;
   aside?: ReactNode;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const { t } = useI18n();
   const files = useAttachmentFiles(fileKey, {
@@ -281,6 +310,18 @@ function FileView({
     scale: zoom === 'fit' ? fitScale : zoom,
     onChange: setZoom,
   });
+  const [editing, setEditingState] = useState(false);
+  const setEditing = useCallback(
+    (next: boolean) => {
+      setEditingState(next);
+      onEditingChange?.(next);
+    },
+    [onEditingChange],
+  );
+  const sceneReader = useRef<SceneReader | null>(null);
+  const keepReader = useCallback((read: SceneReader | null) => {
+    sceneReader.current = read;
+  }, []);
   const text = readsText ? textQ.data : undefined;
   const withText = (render: (value: string) => ReactNode) =>
     textQ.error instanceof WorkspaceFileProblem ? (
@@ -319,6 +360,15 @@ function FileView({
           zoom={zoom}
           onFitScale={setFitScale}
           onZoomChange={setZoom}
+        />
+      ))
+    ) : artifactKind === 'whiteboard' ? (
+      withText((value) => (
+        <WhiteboardViewer
+          text={value}
+          editing={editing}
+          onReader={keepReader}
+          onDownload={download}
         />
       ))
     ) : artifactKind === 'code' && kind === 'text' ? (
@@ -397,8 +447,41 @@ function FileView({
           {pdfPosition.current} / {pdfPosition.count}
         </span>
       )}
+      {artifactKind === 'whiteboard' && save !== null && mode === 'preview' && (
+        <>
+          {editing && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="artifact-whiteboard-cancel"
+              disabled={save.busy}
+              onClick={() => setEditing(false)}
+              className={TOOL_BUTTON}
+            >
+              {t('取消')}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="artifact-whiteboard-edit"
+            aria-pressed={editing}
+            disabled={save.busy}
+            onClick={() => {
+              if (!editing) return setEditing(true);
+              const read = sceneReader.current;
+              if (read === null) return setEditing(false);
+              save.run(read(), () => setEditing(false));
+            }}
+            className={TOOL_BUTTON}
+          >
+            <Pencil aria-hidden className="size-4" />
+            {editing ? t('保存') : t('编辑')}
+          </Button>
+        </>
+      )}
       {(kind === 'markdown' || kind === 'svg' || SOURCE_KINDS.has(artifactKind)) && (
-        <ViewModeSwitch value={mode} onChange={setMode} />
+        <ViewModeSwitch value={mode} onChange={setMode} disabled={editing} />
       )}
       {readsText && (
         <CopyIconButton

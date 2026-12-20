@@ -58,7 +58,7 @@ export interface AttachmentDeps {
 
 export function validateAttachmentUpload(
   deps: Pick<AttachmentDeps, 'db' | 'teamId'>,
-  input: GrantInput,
+  input: Pick<GrantInput, 'fileName' | 'mimeType' | 'size'>,
 ): void {
   if (!isValidFileName(input.fileName)) {
     throw new HttpError(400, `invalid fileName: ${JSON.stringify(input.fileName)}`);

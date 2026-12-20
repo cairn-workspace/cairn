@@ -21,7 +21,7 @@ export const ARTIFACT_KINDS = [
 export const artifactKindSchema = z.enum(ARTIFACT_KINDS);
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;
 
-const KIND_BY_EXT: Readonly<Record<string, ArtifactKind>> = {
+export const ARTIFACT_KIND_BY_EXT: Readonly<Record<string, ArtifactKind>> = {
   md: 'document',
   markdown: 'document',
   html: 'page',
@@ -83,7 +83,7 @@ const CODE_EXTS = new Set([
 
 export function artifactKindOf(fileName: string): ArtifactKind {
   const ext = attachmentExtOf(fileName);
-  return KIND_BY_EXT[ext] ?? (CODE_EXTS.has(ext) ? 'code' : 'other');
+  return ARTIFACT_KIND_BY_EXT[ext] ?? (CODE_EXTS.has(ext) ? 'code' : 'other');
 }
 
 export function isArtifactName(fileName: string): boolean {

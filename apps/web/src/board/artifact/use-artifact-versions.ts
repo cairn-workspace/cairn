@@ -1,6 +1,13 @@
 import type { DesignPageRecord, DesignVersionRecord } from '@cairn/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useDesignPages, useDesignVersions } from '../../api/hooks.js';
+import { api } from '../../api/client.js';
+import {
+  designBasePath,
+  designPagesQuery,
+  useDesignPages,
+  useDesignVersions,
+} from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 
 export interface ArtifactVersions {
@@ -45,4 +52,17 @@ export function useArtifactVersions(
     pick: (version) => setPickedId(version.id === current?.id ? null : version.id),
     showCurrent: () => setPickedId(null),
   };
+}
+
+export function useSaveArtifactVersion(scopeKey: string, fileName: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { action: '保存白板' },
+    mutationFn: (content: string) =>
+      api.post<DesignVersionRecord>(
+        `${designBasePath(scopeKey)}/${encodeURIComponent(fileName)}/versions`,
+        { content },
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: designPagesQuery(scopeKey).queryKey }),
+  });
 }

@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type ArtifactOfAttachment,
@@ -6,12 +7,16 @@ import {
   type DesignPageRecord,
   type DesignVersionRecord,
   isArtifactName,
+  isExcalidrawScene,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, designVersion } from '../../db/schema.js';
-import { HttpError } from '../../lib/errors.js';
-import { newRecordId } from '../../lib/ids.js';
+import { attachment, chiefThread, designVersion } from '../../db/schema.js';
+import { HttpError, taskArchived } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { validateAttachmentUpload, writeAttachmentFile } from '../conversations/attachments.js';
+import { requireWritableThread } from '../coordinator/helpers.js';
+import { requireTeamTodo } from './tool-guards.js';
 
 type VersionRow = typeof designVersion.$inferSelect;
 
@@ -180,6 +185,92 @@ export function artifactOfAttachment(
     versionCount: count?.n ?? 1,
     openComments: 0,
   };
+}
+
+function requireWritableScope(db: Db, current: VersionRow): void {
+  if (current.todoId !== null) {
+    if (requireTeamTodo(db, current.todoId, current.teamId).archivedAt !== null) {
+      throw taskArchived();
+    }
+    return;
+  }
+  if (current.threadId === null) return;
+  const thread = db
+    .select()
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, current.threadId), eq(chiefThread.teamId, current.teamId)))
+    .get();
+  if (thread === undefined) throw new HttpError(404, `chief thread ${current.threadId}`);
+  requireWritableThread(db, thread);
+}
+
+export function saveUserVersion(
+  deps: { db: Db; attachmentsDir: string },
+  input: { teamId: string; scopeKey: string; fileName: string; userId: string; content: string },
+): DesignVersionRecord {
+  const { db } = deps;
+  if (artifactKindOf(input.fileName) !== 'whiteboard') {
+    throw new HttpError(400, 'only a whiteboard can be saved from the panel');
+  }
+  const current = currentVersion(db, input.scopeKey, input.fileName);
+  if (current === undefined || current.teamId !== input.teamId) {
+    throw new HttpError(404, `artifact ${input.fileName}`);
+  }
+  requireWritableScope(db, current);
+  if (!isExcalidrawScene(input.content)) throw new HttpError(400, 'not an Excalidraw scene');
+  const bytes = Buffer.from(input.content, 'utf8');
+  validateAttachmentUpload(
+    { db, teamId: input.teamId },
+    { fileName: input.fileName, mimeType: 'text/plain', size: bytes.length },
+  );
+  const id = newRecordId();
+  const storageKey = `${input.teamId}/${id}.excalidraw`;
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  writeAttachmentFile(deps.attachmentsDir, storageKey, bytes);
+  try {
+    const row = db.transaction(() => {
+      const now = nowMs();
+      db.insert(attachment)
+        .values({
+          id,
+          teamId: input.teamId,
+          todoId: current.todoId,
+          sha256,
+          createdBy: input.userId,
+          fileName: input.fileName,
+          mimeType: 'text/plain',
+          sizeBytes: bytes.length,
+          storageKey,
+          grantId: newRecordId(),
+          scope: 'design',
+          status: 'ready',
+          createdAt: now,
+        })
+        .run();
+      const latest = currentVersion(db, input.scopeKey, input.fileName) ?? current;
+      const next: VersionRow = {
+        id: newRecordId(),
+        teamId: input.teamId,
+        todoId: current.todoId,
+        threadId: current.threadId,
+        scopeKey: input.scopeKey,
+        fileName: input.fileName,
+        seq: latest.seq + 1,
+        attachmentId: id,
+        sha256,
+        source: 'user',
+        restoredFromVersionId: null,
+        createdBy: input.userId,
+        createdAt: now,
+      };
+      db.insert(designVersion).values(next).run();
+      return next;
+    });
+    return versionRecord(db, row);
+  } catch (error) {
+    rmSync(join(deps.attachmentsDir, storageKey), { force: true });
+    throw error;
+  }
 }
 
 export function requireDesignVersion(db: Db, teamId: string, versionId: string): VersionRow {

@@ -169,7 +169,6 @@ export function attachWorkerFile(
       fileName,
       mimeType,
       size: bytes.length,
-      scope: 'message',
     },
   );
   const id = newRecordId();
@@ -265,10 +264,7 @@ export function attachOarWorkerFile(
     throw new HttpError(400, 'attach_file content must be valid base64');
   const teamId = oarWorkerTeamId(deps, sessionId);
   const mimeType = attachmentMime(fileName, bytes);
-  validateAttachmentUpload(
-    { db: deps.db, teamId },
-    { fileName, mimeType, size: bytes.length, scope: 'message' },
-  );
+  validateAttachmentUpload({ db: deps.db, teamId }, { fileName, mimeType, size: bytes.length });
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const requestHash = createHash('sha256')
     .update(`${sessionId}\0${input.requestId}`)
@@ -398,7 +394,6 @@ export function attachCoordinatorFile(
       fileName: input.fileName,
       mimeType,
       size: input.bytes.length,
-      scope: 'message',
     },
   );
   const id = newRecordId();

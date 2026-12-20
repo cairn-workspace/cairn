@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
@@ -632,6 +633,45 @@ export function pureSharedZodSchemas(): Plugin {
   };
 }
 
+const WHITEBOARD_FONTS_URL = '/whiteboard-assets/fonts';
+const WHITEBOARD_FONTS_SKIPPED = 'Xiaolai';
+
+function whiteboardFonts(): Plugin {
+  const fontsDir = fileURLToPath(
+    new URL('./node_modules/@excalidraw/excalidraw/dist/prod/fonts', import.meta.url),
+  );
+  const shipped = (path: string) =>
+    !path.slice(fontsDir.length).includes(`/${WHITEBOARD_FONTS_SKIPPED}`);
+  return {
+    name: 'whiteboard-fonts',
+    configureServer(server) {
+      server.middlewares.use(WHITEBOARD_FONTS_URL, (req, res, next) => {
+        const file = normalize(
+          join(fontsDir, decodeURIComponent((req.url ?? '').split('?')[0] ?? '')),
+        );
+        if (
+          !file.startsWith(fontsDir) ||
+          !shipped(file) ||
+          !existsSync(file) ||
+          !statSync(file).isFile()
+        ) {
+          next();
+          return;
+        }
+        res.setHeader('content-type', 'font/woff2');
+        createReadStream(file).pipe(res);
+      });
+    },
+    writeBundle(options) {
+      if (options.dir === undefined) return;
+      cpSync(fontsDir, join(options.dir, WHITEBOARD_FONTS_URL), {
+        recursive: true,
+        filter: shipped,
+      });
+    },
+  };
+}
+
 function previewApiReject(): Plugin {
   const PREFIXES = ['/api'];
   const isApiPath = (url: string) =>
@@ -811,6 +851,7 @@ export default defineConfig(({ mode }) => ({
     pureSharedZodSchemas(),
     bootScreenFirst(),
     coreBootPreloads(),
+    whiteboardFonts(),
   ],
   build: {
     modulePreload: {
@@ -846,7 +887,7 @@ export default defineConfig(({ mode }) => ({
             {
               name: 'ui-vendor',
               priority: 80,
-              test: /[\\/]node_modules[\\/](?:@radix-ui|cmdk|sonner|clsx|tailwind-merge|class-variance-authority|cn|@shadcn)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:cmdk|sonner|clsx|tailwind-merge|class-variance-authority|cn|@shadcn)[\\/]/,
             },
             {
               name: 'lucide-vendor',
