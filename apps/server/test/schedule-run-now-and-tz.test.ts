@@ -6,6 +6,7 @@ import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
 import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
+import { runScheduleNow } from '../src/services/schedules/schedule-run.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
   bootServer,
@@ -231,4 +232,42 @@ describe('every schedule creation path stores the owner zone', () => {
       at: parseScheduleAt('2099-01-01 09:00', claimedAt, 'Asia/Shanghai'),
     });
   });
+});
+
+describe('runScheduleNow on webhook and event schedules', () => {
+  test.each(['webhook', 'event'] as const)(
+    'classifies %s run-now as manual, skips precheck, and keeps schedule enabled',
+    async (kind) => {
+      const { s, sched, scheduler } = await setupScheduledTodo();
+      const scheduleId = sched.id;
+      s.db
+        .update(scheduleTable)
+        .set({
+          kind,
+          cron: null,
+          precheckCommand: 'exit 1',
+          skipIfRunning: true,
+          nextRunAt: null,
+          lastTriggerKey: null,
+          enabled: true,
+        })
+        .where(eq(scheduleTable.id, scheduleId))
+        .run();
+      runScheduleNow(s.svc, s.team.id, scheduleId);
+      await scheduler.tick();
+      await scheduler.tick();
+      const row = scheduleRow(s, scheduleId);
+      expect(row?.enabled).toBe(true);
+      expect(row?.nextRunAt).toBeNull();
+      expect(row?.lastTriggerKey).toBeNull();
+      const runs = s.db
+        .select()
+        .from(automationRun)
+        .where(eq(automationRun.scheduleId, scheduleId))
+        .all();
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.triggerKind).toBe('manual');
+      expect(runs[0]?.status).not.toBe('skipped_precheck');
+    },
+  );
 });
