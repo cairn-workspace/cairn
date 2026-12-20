@@ -29,7 +29,7 @@ describe('shared ACP and Doubao preset helpers', () => {
       command: 'doubao',
       args: ['acp', 'serve'],
     });
-    expect(ACP_PUBLIC_REGISTRY_PRESETS[0]?.id).toBe('doubao');
+    expect(ACP_PUBLIC_REGISTRY_PRESETS.map((preset) => preset.id)).not.toContain('doubao');
     expect(OAR_HARNESS_CATALOG.acp.supportsModelSelection).toBe(true);
     expect(isBackendRuntimeId('doubao')).toBe(false);
   });

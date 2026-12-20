@@ -7,11 +7,13 @@ import {
   type AccountVendor,
   accountNeedsSignIn,
   accountSyncFit,
+  managedUpdateRuntimeSchema,
   OAR_HARNESS_CATALOG,
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   isCoordinatorHost,
@@ -20,6 +22,7 @@ import {
   useAccountSync,
   useAccountSyncFor,
 } from '../../api/runner-accounts.js';
+import { useInstallManagedRuntime } from '../../api/runner-runtimes.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { isImeComposing } from '../../lib/ime.js';
@@ -272,6 +275,8 @@ function SignInList({
               >
                 {t('登录')}
               </Button>
+            ) : fit === 'not-installed' && host.online && !isCoordinatorHost(host) ? (
+              <InstallVendorButton vendor={vendor} machineId={host.id} />
             ) : undefined
           }
         >
@@ -279,6 +284,33 @@ function SignInList({
         </TargetRow>
       ))}
     </div>
+  );
+}
+
+function InstallVendorButton({ vendor, machineId }: { vendor: AccountVendor; machineId: string }) {
+  const { t } = useI18n();
+  const { teamId } = useLiveData();
+  const install = useInstallManagedRuntime(teamId);
+  const runtime = managedUpdateRuntimeSchema.safeParse(vendor);
+  if (!runtime.success) return null;
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      data-testid="account-sync-install"
+      className="flex-none pointer-coarse:h-11"
+      disabled={install.isPending}
+      aria-busy={install.isPending || undefined}
+      onClick={() =>
+        install.mutate(
+          { runtime: runtime.data, machineId },
+          { onError: (err) => toastError(t('触发运行环境安装失败，请检查执行机连接后重试'), err) },
+        )
+      }
+    >
+      {install.isPending ? <RingSpinner className="size-3.5" /> : null}
+      {t('安装')}
+    </Button>
   );
 }
 

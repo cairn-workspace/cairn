@@ -134,6 +134,8 @@ const FAILURE_CAUSE: Record<RetryReasonCode, string> = {
   silent_no_op: '没有产出结果，请补充说明后重试',
   rate_limit: '触发限流，请稍后重试',
   quota: '模型额度已用完，请更换模型或等待恢复后重试',
+  not_installed: '运行环境还没有安装，装好后会自动继续',
+  signed_out: '账号还没有登录，登录后会自动继续',
   unknown: UNKNOWN,
 };
 

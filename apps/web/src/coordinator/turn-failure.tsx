@@ -1,20 +1,26 @@
+import type { RuntimeBlock } from '@cairn/shared';
 import { cn } from 'cn';
-import { CircleAlert, Monitor } from 'lucide-react';
+import { CircleAlert, Download, LogIn, Monitor } from 'lucide-react';
 import { createContext } from 'react';
 import { Link } from 'react-router';
 import {
+  messageWaits,
   type TurnErrorCopy,
   type TurnErrorFacts,
   type TurnFailureAction,
   type TurnRole,
   turnErrorCopy,
 } from '../api/mappers.js';
+import { useLiveData } from '../api/provider.js';
+import { useInstallManagedRuntime } from '../api/runner-runtimes.js';
 import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
 import { PANE_PARAM } from '../board/work-panel.js';
+import { openAccountDialog } from '../components/accounts/account-actions.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import type { NoticeDetail } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
@@ -24,6 +30,8 @@ import type { QueueWait } from '../types/records.js';
 export const ON_MAC = typeof navigator !== 'undefined' && /Macintosh/.test(navigator.userAgent);
 
 const ACTION_LABELS: Record<TurnFailureAction, string> = {
+  'sign-in': '登录{vendor}',
+  install: '安装{vendor}',
   update: '更新 Cairn',
   retry: '重试',
   continue: '继续',
@@ -56,7 +64,10 @@ function actionHref(
 }
 
 function translatedCopy(copy: TurnErrorCopy, t: TFunc) {
-  const vars = { ...copy.vars, provider: copy.vars.provider || t('该服务商') };
+  const vars = {
+    ...copy.vars,
+    provider: copy.vars.provider || t('该服务商'),
+  };
   return { title: t(copy.title, vars), why: t(copy.why, vars), vars };
 }
 
@@ -89,8 +100,50 @@ export function failureCardNotice(error: TurnErrorFacts, t: TFunc, role: TurnRol
     vars: text.vars,
     title: text.title,
     why: text.why,
-    detail: detailOf(copy, text, error, t),
+    detail: messageWaits(error) ? detailOf(copy, text, error, t) : undefined,
   };
+}
+
+function RuntimeFixButton({
+  block,
+  label,
+  variant,
+}: {
+  block: RuntimeBlock;
+  label: string;
+  variant: 'primary' | 'secondary';
+}) {
+  const { t } = useI18n();
+  const { teamId } = useLiveData();
+  const install = useInstallManagedRuntime(teamId);
+  const fix = () =>
+    block.reason === 'signed_out'
+      ? openAccountDialog({
+          kind: 'login',
+          vendor: block.vendor,
+          hostId: block.machineId,
+          ...(block.signInAgainAccountId === undefined
+            ? {}
+            : { reloginAccountId: block.signInAgainAccountId }),
+        })
+      : install.mutate(
+          { runtime: block.runtime, machineId: block.machineId },
+          { onError: (err) => toastError(t('触发运行环境安装失败，请检查执行机连接后重试'), err) },
+        );
+  return (
+    <Button
+      size="sm"
+      variant={variant}
+      className={COMPOSER_NOTICE_ACTION_CLS}
+      data-testid={block.reason === 'signed_out' ? 'chief-turn-sign-in' : 'chief-turn-install'}
+      aria-busy={install.isPending || undefined}
+      disabled={install.isPending}
+      onClick={fix}
+    >
+      {install.isPending ? <RingSpinner className="size-3.5" /> : null}
+      {label}
+    </Button>
+  );
 }
 
 export const CardFailureContext = createContext<string | null>(null);
@@ -112,15 +165,18 @@ export function TurnFailureCard({
   const { t } = useI18n();
   const notice = failureCardNotice(error, t, turnRole);
   const labels = turnRole === 'worker' ? WORKER_ACTION_LABELS : ACTION_LABELS;
+  const block = error.block;
   const actions = notice.actions.filter((action) =>
     action === 'update'
       ? canUpdateDesktop()
-      : (action !== 'retry' && action !== 'continue') || onRetry !== undefined,
+      : action === 'sign-in' || action === 'install'
+        ? block !== undefined
+        : (action !== 'retry' && action !== 'continue') || onRetry !== undefined,
   );
   return (
     <ComposerNotice
-      icon={CircleAlert}
-      tone="danger"
+      icon={block === undefined ? CircleAlert : block.reason === 'signed_out' ? LogIn : Download}
+      tone={block === undefined ? 'danger' : 'waiting'}
       testId="chief-turn-error-card"
       aria-live="assertive"
       titleTestId="chief-turn-error-title"
@@ -130,7 +186,7 @@ export function TurnFailureCard({
       why={notice.why}
       detail={notice.detail}
       detailTestId="chief-turn-error-raw"
-      onDismiss={onDismiss}
+      onDismiss={block === undefined ? onDismiss : undefined}
       dismissTestId="chief-turn-error-card-dismiss"
       actions={actions
         .map((action, n) => {
@@ -138,6 +194,9 @@ export function TurnFailureCard({
           const label = t(labels[action], notice.vars);
           const pending = retrying && action === 'retry';
           const variant = n === 0 ? ('primary' as const) : ('secondary' as const);
+          if ((action === 'sign-in' || action === 'install') && block !== undefined) {
+            return <RuntimeFixButton key={action} block={block} label={label} variant={variant} />;
+          }
           return href === null ? (
             <Button
               key={action}
