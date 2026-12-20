@@ -69,13 +69,23 @@ export async function checkModelOnce(
   const now = deps.now ?? Date.now;
   const started = now();
   const elapsed = () => Math.max(0, Math.round(now() - started));
+  let timedOut = false;
   let cwd: string | undefined;
   let stopWatching = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let session: Awaited<ReturnType<OarRuntimeClient['openSession']>> | undefined;
-  try {
+  const timeoutMs = deps.timeoutMs ?? MODEL_CHECK_TIMEOUT_MS;
+  const timeoutPromise = new Promise<MachineModelCheckResult>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve(failed('timeout', 'no reply in time', elapsed()));
+    }, timeoutMs);
+  });
+
+  const run = (async (): Promise<MachineModelCheckResult> => {
     const client = deps.createClient(target.runtime);
     const installation = await client.probeInstallation();
+    if (timedOut) return failed('timeout', 'no reply in time', elapsed());
     if (installation.kind !== 'available') {
       return failed('network', `${target.runtime} is not installed on this runner`, null);
     }
@@ -88,8 +98,14 @@ export async function checkModelOnce(
             sessionId: `model-check-${started.toString(36)}`,
             runEpoch: 0,
           });
-    cwd = await mkdtemp(join(tmpdir(), 'cairn-model-check-'));
-    session = await openOarRuntimeSession(
+    if (timedOut) return failed('timeout', 'no reply in time', elapsed());
+    const createdCwd = await mkdtemp(join(tmpdir(), 'cairn-model-check-'));
+    if (timedOut) {
+      await rm(createdCwd, { recursive: true, force: true }).catch(() => undefined);
+      return failed('timeout', 'no reply in time', elapsed());
+    }
+    cwd = createdCwd;
+    const opened = await openOarRuntimeSession(
       client,
       installation,
       oarWorkerSessionOptions(
@@ -103,12 +119,12 @@ export async function checkModelOnce(
       ),
       () => undefined,
     );
-    const opened = session;
+    if (timedOut) {
+      await opened.dispose().catch(() => undefined);
+      return failed('timeout', 'no reply in time', elapsed());
+    }
+    session = opened;
     const ended = new Promise<MachineModelCheckResult>((resolve) => {
-      timer = setTimeout(
-        () => resolve(failed('timeout', 'no reply in time', elapsed())),
-        deps.timeoutMs ?? MODEL_CHECK_TIMEOUT_MS,
-      );
       stopWatching = opened.rawEvents((record) => {
         if (record.kind !== 'frame' || record.agentPath.length > 0) return;
         for (const event of record.body.events) {
@@ -124,10 +140,17 @@ export async function checkModelOnce(
       });
     });
     const sent = await opened.prompt(MODEL_CHECK_PROMPT);
+    if (timedOut) return failed('timeout', 'no reply in time', elapsed());
     if (sent.kind !== 'accepted') {
       return failed('upstream', `the runtime refused the prompt: ${sent.reason}`, elapsed());
     }
     return await ended;
+  })();
+
+  run.catch(() => undefined);
+
+  try {
+    return await Promise.race([run, timeoutPromise]);
   } catch (error) {
     return failed('upstream', error instanceof Error ? error.message : String(error), elapsed());
   } finally {
