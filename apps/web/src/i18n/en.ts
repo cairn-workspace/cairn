@@ -918,8 +918,8 @@ export const EN: Record<string, string> = {
   '有什么可以帮你的？': 'How can I help?',
   记忆: 'Memory',
   '删除技能？': 'Delete skill?',
-  '技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。':
-    'The skill leaves Cairn and its files go to the Trash; your own folder is untouched.',
+  '技能会从所有电脑和智能体里一起移除，包括你本机自己的文件夹；可在「已归档」里恢复。':
+    'The skill is removed from every computer and agent, including your own local folder. You can restore it from Archived.',
   '副本不在废纸篓，已移到 {path}': 'The Trash would not take it, so the copy is at {path}',
   '删除技能失败，请重试。': 'Could not delete the skill. Try again.',
   删除技能: 'Delete skill',

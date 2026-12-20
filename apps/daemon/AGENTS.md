@@ -64,6 +64,8 @@ Linux headless runners, macOS desktops and laptops do not have identical behavio
 
 The server owns the team's desired skills, MCP servers and global instructions. Each runner materializes one canonical copy on disk (`~/.agents/skills` and `~/.agents/AGENTS.md`) and projects it into every installed harness's default home location (symlinks for skills and instruction files; native format merges for MCP config files).
 
+Cairn manages every skill, including folders the user made: import turns the real folder in a harness root into a link to the store (the sync cycle uploads the local content first, then converges to whatever the server holds; a differing folder reports 「本机副本已并入 Cairn」), and deleting a skill removes the store copy, every link and any real folder at that slug in every harness root, on every runner.  Computed deletes go through `removeSkillEntryInRoot` (valid slug, direct child of a skill root); a failed removal stays in the sync manifest and is retried. `apps/daemon/test/skills-delete-everywhere.test.ts` holds this.
+
 Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist solely to isolate authentication credentials across multiple logins on one runner. Any per-account environment override that redirects a harness away from its default home must preserve the full non-credential surface:
 
 - authentication tokens and login state stay strictly isolated per account;
