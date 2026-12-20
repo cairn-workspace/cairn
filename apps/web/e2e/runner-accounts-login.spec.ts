@@ -340,7 +340,7 @@ test('a vendor the runner cannot sign in offers no 开始登录 and says how to 
   await page.goto('/app/settings/routing?item=account%3Adevin');
 
   const row = page.getByTestId('account-line');
-  await expect(row).toContainText('在这台机器上重新登录 Devin 后自动恢复');
+  await expect(row).toContainText('在这台执行机上重新登录 Devin 后自动恢复');
   await expect(row.getByTestId('account-relogin')).toHaveCount(0);
   await page.getByTestId('account-more').click();
   await expect(page.getByTestId('account-menu-relogin')).toHaveCount(0);
@@ -353,7 +353,7 @@ test('a vendor the runner cannot sign in offers no 开始登录 and says how to 
   await enterDirectory(page, 'subscription');
   await page.locator('[data-preset-id="devin-subscription"]').click();
   const add = dialog(page, '添加 Devin 账号');
-  await expect(add).toContainText('omarchy 上还没有 Devin 登录。先在那台机器上登录 Devin，回到这里就能直接导入。');
+  await expect(add).toContainText('omarchy 上尚未登录 Devin。先在那台执行机上登录 Devin，回到这里就能直接导入。');
   await expect(add.getByTestId('account-login-start')).toHaveCount(0);
   await expect(add.getByTestId('account-login-import')).toHaveCount(0);
   expect(callsTo(server, 'POST', '/devin/login')).toEqual([]);
