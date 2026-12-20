@@ -219,12 +219,29 @@ describe('MCP connectors', () => {
   test('a loopback or .localhost connector is refused before the probe reaches the network', async () => {
     const mcp = fakeMcp();
     const { s, deps } = boot(mcp.fetch);
-    const created = createMcpConnector(deps, s.team.id, {
-      kind: 'custom',
-      slug: 'loopback',
-      label: 'Loopback',
-      url: 'https://127.0.0.1:8443/mcp',
-    });
+    expect(() =>
+      createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'loopback-blocked',
+        label: 'Loopback Blocked',
+        url: 'https://127.0.0.1:8443/mcp',
+      }),
+    ).toThrow(/blocked private or metadata host/);
+
+    const prevAllow = process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS;
+    process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS = '127.0.0.1';
+    let created: ReturnType<typeof createMcpConnector>;
+    try {
+      created = createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'loopback',
+        label: 'Loopback',
+        url: 'https://127.0.0.1:8443/mcp',
+      });
+    } finally {
+      if (prevAllow === undefined) delete process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS;
+      else process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS = prevAllow;
+    }
     expect(await checkMcpConnector(deps, s.team.id, created.id)).toMatchObject({
       status: 'error',
     });
