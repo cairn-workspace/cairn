@@ -13,11 +13,38 @@
   const listen = (event, cb) => {
     const ev = tauri()?.event;
     if (!ev) return () => {};
-    let unlisten = () => {};
-    ev.listen(event, (e) => cb(e.payload)).then((fn) => {
-      unlisten = fn;
-    });
-    return () => unlisten();
+    let disposed = false;
+    let unlisten = null;
+    const callUnlisten = (fn) => {
+      if (typeof fn !== 'function') return;
+      try {
+        Promise.resolve(fn()).catch(() => {});
+      } catch {
+        void 0;
+      }
+    };
+    Promise.resolve(
+      ev.listen(event, (e) => {
+        if (disposed) return;
+        cb(e.payload);
+      }),
+    ).then(
+      (fn) => {
+        if (disposed) {
+          callUnlisten(fn);
+          return;
+        }
+        unlisten = fn;
+      },
+      () => {},
+    );
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const fn = unlisten;
+      unlisten = null;
+      callUnlisten(fn);
+    };
   };
 
   const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
@@ -584,8 +611,24 @@
   };
 
   const UI_BUSY_DEBOUNCE_MS = 250;
+  const COMPOSER_INPUT_SELECTOR = [
+    'textarea',
+    '[contenteditable]:not([contenteditable="false"])',
+    'input:not([type])',
+    'input[type=""]',
+    'input[type="text"]',
+    'input[type="search"]',
+    'input[type="url"]',
+    'input[type="email"]',
+    'input[type="password"]',
+    'input[type="tel"]',
+    'input[type="number"]',
+  ].join(', ');
+  let confirmedComposerDirty = null;
+  let confirmedDialogOpen = null;
   let lastReportedComposerDirty = null;
   let lastReportedDialogOpen = null;
+  let pendingBusySeq = 0;
   let uiBusyDebounceTimer = null;
   const clearUiBusyTimer = () => {
     if (uiBusyDebounceTimer === null) return;
@@ -596,9 +639,7 @@
   };
   const reportUiBusyState = () => {
     try {
-      const inputs = document.querySelectorAll(
-        'textarea, [contenteditable="true"], input[type="text"]',
-      );
+      const inputs = document.querySelectorAll(COMPOSER_INPUT_SELECTOR);
       let composerDirty = false;
       for (const el of inputs) {
         const val = typeof el.value === 'string' ? el.value : (el.textContent ?? '');
@@ -612,9 +653,23 @@
       if (composerDirty === lastReportedComposerDirty && dialogOpen === lastReportedDialogOpen) {
         return;
       }
+      const seq = ++pendingBusySeq;
       lastReportedComposerDirty = composerDirty;
       lastReportedDialogOpen = dialogOpen;
-      invoke('report_ui_busy_state', { composerDirty, dialogOpen }).catch(() => {});
+      invoke('report_ui_busy_state', { composerDirty, dialogOpen }).then(
+        () => {
+          if (seq === pendingBusySeq) {
+            confirmedComposerDirty = composerDirty;
+            confirmedDialogOpen = dialogOpen;
+          }
+        },
+        () => {
+          if (seq === pendingBusySeq) {
+            lastReportedComposerDirty = confirmedComposerDirty;
+            lastReportedDialogOpen = confirmedDialogOpen;
+          }
+        },
+      );
     } catch {
       void 0;
     }

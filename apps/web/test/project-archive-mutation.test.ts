@@ -94,3 +94,31 @@ it('rolls the projects cache back when the unarchive POST fails', async () => {
   const rows = qc.getQueryData<ProjectRecord[]>(['projects', 'team-1']);
   expect(rows?.find((row) => row.id === 'p1')?.archivedAt).toBe(111);
 });
+
+it('invalidates schedules alongside projects, todos, and tasks when project archive settles', async () => {
+  const { qc, mutations } = setup('team-1');
+  qc.setQueryData(['schedules'], []);
+  qc.setQueryData(['todos', 'team-1'], []);
+  qc.setQueryData(['tasks', 'team-1'], { entries: [] });
+  vi.spyOn(api, 'post').mockResolvedValue(project('p1', 111));
+
+  await mutations.setProjectArchived.mutateAsync({ id: 'p1', archived: true });
+
+  expect(qc.getQueryState(['todos', 'team-1'])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(['tasks', 'team-1'])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(['schedules'])?.isInvalidated).toBe(true);
+});
+
+it('invalidates schedules when deleting a todo settles', async () => {
+  const { qc, mutations } = setup('team-1');
+  qc.setQueryData(['schedules'], []);
+  qc.setQueryData(['todos', 'team-1'], []);
+  qc.setQueryData(['tasks', 'team-1'], { entries: [] });
+  vi.spyOn(api, 'del').mockResolvedValue(undefined);
+
+  await mutations.deleteTodo.mutateAsync('todo-1');
+
+  expect(qc.getQueryState(['todos', 'team-1'])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(['tasks', 'team-1'])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(['schedules'])?.isInvalidated).toBe(true);
+});

@@ -95,6 +95,12 @@ export const projectUpdatedEventSchema = z.object({
 });
 export type ProjectUpdatedEvent = z.infer<typeof projectUpdatedEventSchema>;
 
+export const todoDeletedEventSchema = z.object({
+  type: z.literal('todo.deleted'),
+  todoId: recordId,
+});
+export type TodoDeletedEvent = z.infer<typeof todoDeletedEventSchema>;
+
 export const conversationMessageEventSchema = z.object({
   type: z.literal('message'),
   conversationId: recordId.optional(),

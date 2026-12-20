@@ -537,4 +537,22 @@ describe('a fetch that started before a pushed todo cannot roll it back', () => 
     await qc.fetchQuery({ ...todoQuery('todo-1'), queryFn: async () => row(1, 'building', { v: 6 }) });
     expect(qc.getQueryData<WireTodo>(['todo', 'todo-1'])?.phase).toBe('building');
   });
+
+  it('evicts deleted todos and invalidates schedules on todo.deleted', () => {
+    const qc = client();
+    const target = row(1, 'todo', { v: 2 });
+    const other = row(2, 'todo', { id: 'todo-2', v: 1 });
+    qc.setQueryData(['todos', TEAM], [target, other]);
+    qc.setQueryData(['tasks', TEAM], { entries: [taskRow(target), taskRow(other)] });
+    qc.setQueryData(['schedules'], []);
+
+    applyTeamStreamEvent(qc, TEAM, { type: 'todo.deleted', todoId: target.id });
+
+    expect(qc.getQueryData<WireTodo[]>(['todos', TEAM])?.map((r) => r.id)).toEqual(['todo-2']);
+    expect(qc.getQueryData<TasksQuery>(['tasks', TEAM])?.entries.map((e) => (e.kind === 'todo' ? e.id : e.requestId))).toEqual([
+      'todo-2',
+    ]);
+    expect(qc.getQueryState(['schedules'])?.isInvalidated).toBe(true);
+    qc.clear();
+  });
 });

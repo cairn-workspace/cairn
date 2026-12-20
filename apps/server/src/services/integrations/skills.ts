@@ -46,6 +46,7 @@ import {
 import {
   gitBlobSha,
   isOsMetadataFile,
+  moveSkillSourceSync,
   readSkillSource,
   removeSkillSource,
   skillContentHash,
@@ -1210,7 +1211,12 @@ export function updateLocalSkill(
     invalidateSkillScanCache(opts.skillsDir);
     invalidateSkillHashCache(resolved.dir);
   }
-  if (name !== resolved.skill.id) moveSkillState(opts.db, resolved.skill.id, name);
+  if (name !== resolved.skill.id) {
+    moveSkillState(opts.db, resolved.skill.id, name);
+    if (opts.skillSourcesPath !== undefined) {
+      moveSkillSourceSync(opts.skillSourcesPath, resolved.skill.id, name);
+    }
+  }
   insertSkillAudit(opts.db, { skillId: name, actor: opts.actor, action: 'update', bytes });
   return skillRecordSchema.parse({
     id: name,
