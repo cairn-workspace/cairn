@@ -602,6 +602,7 @@ export class ServerAccountsManager {
       online: true,
       facets: ['accounts'] satisfies MachinePresenceFacet[],
     }));
+    this.hub?.publish(teamId, () => ({ type: 'chief.updated' }));
   }
 
   private publishLoginState(session: ServerLoginSession): void {
@@ -1145,6 +1146,15 @@ export class ServerAccountsManager {
     return active;
   }
 
+  expiredActiveAccount(vendor: ServerHostVendor): string | null {
+    const cur = this.vendors[vendor];
+    if (cur.activeAccountId === null || cur.accounts[cur.activeAccountId] === undefined)
+      return null;
+    return this.isAccountConfiguredSync(vendor, cur.activeAccountId, this.now())
+      ? null
+      : cur.activeAccountId;
+  }
+
   activeProviderFor(providerId: string): ActiveServerPiProvider | null {
     const vendor = serverVendorForPiProvider(providerId);
     if (vendor === null) return null;
@@ -1160,6 +1170,10 @@ export function registerServerAccountsForDb(db: object, manager: ServerAccountsM
 
 export function activeServerPiProviders(db: object): ActiveServerPiProvider[] {
   return managersByDb.get(db)?.activeSignedInProviders() ?? [];
+}
+
+export function expiredServerAccountFor(db: object, vendor: ServerHostVendor): string | null {
+  return managersByDb.get(db)?.expiredActiveAccount(vendor) ?? null;
 }
 
 export function activeServerPiProviderFor(

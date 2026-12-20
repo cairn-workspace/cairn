@@ -2950,6 +2950,7 @@ describe('M5a F22: VirtuosoStream 20->21 continuity & hooks optimizations', () =
       client.setQueryData(['memories', teamId], []);
       client.setQueryData(['providers', teamId], { presets: [], providers: [], order: null });
       client.setQueryData(['model-routing', teamId], { connections: [] });
+      client.setQueryData(['model-sources', teamId], { sources: [] });
       client.setQueryData(['machines', teamId], []);
       client.setQueryData(['chief', teamId, null], {
         chief: { id: 'c1', teamId, userId: 'u1', agent: { agentId: 'a1' }, lastTurnAt: null },

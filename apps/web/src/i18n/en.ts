@@ -1468,6 +1468,19 @@ export const EN: Record<string, string> = {
   '选 Coordinator 模型': 'Choose Coordinator model',
   '检查 {provider}': 'Check {provider}',
   打开模型设置: 'Open model settings',
+  '用 {model} 要先在 {machine} 上登录{vendor}': 'Sign in to {vendor} on {machine} to use {model}',
+  '用 {model} 要先在 {machine} 上安装{vendor}': 'Install {vendor} on {machine} to use {model}',
+  'Coordinator 要先在 {machine} 上登录{vendor}':
+    'Sign in to {vendor} on {machine} for the Coordinator',
+  'Coordinator 要先在 {machine} 上安装{vendor}':
+    'Install {vendor} on {machine} for the Coordinator',
+  '登录完成后，这条消息会自动发出。': 'Your message sends by itself once you sign in.',
+  '登录完成后就能用。': 'Ready once you sign in.',
+  '安装并登录后，这条消息会自动发出。':
+    'Your message sends by itself once it is installed and signed in.',
+  '安装并登录后就能用。': 'Ready once it is installed and signed in.',
+  '登录{vendor}': 'Sign in to {vendor}',
+  '安装{vendor}': 'Install {vendor}',
   复制原始错误: 'Copy original error',
   '更新 Cairn': 'Update Cairn',
   '需要更新 Cairn': 'Needs a Cairn update',
@@ -1669,6 +1682,9 @@ export const EN: Record<string, string> = {
   '触发限流，请稍后重试': 'Rate limited; please retry shortly',
   '模型额度已用完，请更换模型或等待恢复后重试':
     'Model quota exhausted; switch model or retry after reset',
+  '运行环境尚未安装，安装后会自动继续':
+    'The runtime is not installed yet; it continues once installed',
+  '账号尚未登录，登录后会自动继续': 'The account is not signed in yet; it continues after sign-in',
   '已达费用上限，请调整预算后重试': 'Spend limit reached; adjust budget and retry',
   '所选模型不可用，请更换模型后重试': 'Selected model is unavailable; switch model and retry',
   '配置或参数有误，请检查后重试': 'Invalid configuration or parameters; check and retry',
@@ -2363,6 +2379,7 @@ export const EN: Record<string, string> = {
   上游返回的内容不像模型回复: 'The upstream reply does not look like a model reply',
   '无法连接上游，请检查地址': 'Cannot connect to the upstream; check the address',
   没有可测的模型: 'No model to test',
+  'Coordinator 用它时 MCP 工具没有加载': 'The MCP tools did not load when the Coordinator used it',
   测试未完成: 'Test not finished',
   没有运行: 'Did not run',
   '正在测试 {id}…': 'Testing {id}…',
@@ -3296,6 +3313,7 @@ export const EN: Record<string, string> = {
   '执行机未能完成这次修改，账号保持原样。':
     'The runner did not make the change, so the account is unchanged.',
   '已重新登录 {name}': 'Signed in to {name} again',
+  '已登录 {name}': 'Signed in to {name}',
   开启自动切换: 'Turn on automatic switching',
   '开启自动切换？': 'Turn on automatic switching?',
   开始登录: 'Start sign-in',

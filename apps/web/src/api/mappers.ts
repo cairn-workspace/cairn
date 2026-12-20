@@ -444,7 +444,7 @@ export type {
   TurnFailureAction,
   TurnRole,
 } from './turn-error-copy.js';
-export { turnErrorCopy } from './turn-error-copy.js';
+export { messageWaits, turnErrorCopy } from './turn-error-copy.js';
 
 export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null {
   if (typeof content !== 'string') return null;

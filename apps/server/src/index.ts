@@ -64,6 +64,7 @@ import {
 } from './services/coordinator/coordinator-context.js';
 import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
 import { closeQuestionsOwnerWrotePast } from './services/coordinator/coordinator-question-store.js';
+import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator-quota-resume.js';
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
@@ -340,6 +341,7 @@ const serverAccounts = new ServerAccountsManager({
   hub,
   onAccountsChanged: () => {
     void ctx.oarCoordinatorSupervisor?.disposeAll();
+    sweepCoordinatorQuotaRetries({ db, hub, user: ctx.user }, Date.now());
   },
 });
 registerServerAccountsForDb(db, serverAccounts);
