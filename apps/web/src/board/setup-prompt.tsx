@@ -3,8 +3,7 @@ import { Key, Laptop, Monitor } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useConnected } from '../api/connection-state.js';
-import { useChief, useMachines, useProviders } from '../api/hooks.js';
-import { useModelRouting } from '../api/model-routing.js';
+import { useChief, useMachines, useModelSources } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import type { NamedMachine } from '../components/machine-identity-context.js';
@@ -34,22 +33,14 @@ export interface SetupStep {
 export function useSetupStep(): SetupStep | null {
   const { live, teamId, instanceQuery } = useLiveData();
   const connected = useConnected();
-  const providersQ = useProviders(teamId, live);
-  const routingQ = useModelRouting(teamId, live);
+  const sourcesQ = useModelSources(teamId, live);
   const machinesQ = useMachines(teamId, live);
   const chiefQ = useChief(teamId, live);
   const anyError =
-    instanceQuery?.isError === true ||
-    providersQ.isError ||
-    routingQ.isError ||
-    machinesQ.isError ||
-    chiefQ.isError;
+    instanceQuery?.isError === true || sourcesQ.isError || machinesQ.isError || chiefQ.isError;
   const models = modelSides(
     coordinatorCanAnswer(chiefQ.data),
-    modelSourceCount(
-      providersQ.data?.providers,
-      routingQ.data === undefined ? undefined : (routingQ.data.connections ?? []),
-    ),
+    modelSourceCount(sourcesQ.data?.sources),
   );
   return resolveLiveSetupStep({
     live,
