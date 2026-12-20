@@ -114,6 +114,34 @@ async function runScripted(id: string) {
 }
 
 describe('behavior runner against the live coordinator, scripted model', () => {
+  test('default online environment binds running todos to an online machine so steer_task delivers live_steer instead of failing without a runner', {
+    timeout: 120_000,
+  }, async () => {
+    const baseCase = caseById('dp-pos-append-running-task');
+    const customOracle: DecideModelTurn = async (request) => {
+      if (answeredSinceLastUser(request)) {
+        const lastTool = request.messages.filter((m) => m.role === 'tool').at(-1);
+        const toolText = textOf(lastTool?.content);
+        return say(`结果:${toolText}`);
+      }
+      return call(request, 'steer_task', {
+        todoId: 'todo-auth-fix',
+        text: '补充 token 过期场景单元测试',
+      });
+    };
+    const bridge = await startShimBridge(shimDir, ['steer-check'], customOracle);
+    try {
+      const obs = await runBehaviorCase(baseCase, bridge.openCase(), 'steer-check');
+      expect(obs.toolCalls).toHaveLength(1);
+      expect(obs.toolCalls[0]?.name).toBe('steer_task');
+      expect(obs.toolCalls[0]?.isError).not.toBe(true);
+      expect(obs.toolCalls[0]?.result).not.toContain('OAR session has no runner.');
+      expect(obs.toolCalls[0]?.result).toContain('live_steer');
+    } finally {
+      await bridge.close();
+    }
+  });
+
   test('replayed history gives the model a real session to steer', {
     timeout: 120_000,
   }, async () => {

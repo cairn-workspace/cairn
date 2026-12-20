@@ -32,6 +32,7 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { withPublishFencedTransaction } from '../machines/machine-deps.js';
 import {
+  appendFollowupToParkedOfflineSession,
   drainOarSessionFollowups,
   enqueueOarWorkerFollowup,
   grantWorkerAttachments,
@@ -126,6 +127,15 @@ async function relayLiveOarSteer(
   if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
   let drainFollowup: { sessionId: string; reopenTodo: boolean; grantText?: string } | undefined;
+  let parkedFollowup:
+    | {
+        sessionRow: LiveOarSession;
+        text: string;
+        clientMessageId: string;
+        origin: 'user' | 'coordinator';
+        grantText?: string;
+      }
+    | undefined;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
       continuationOptions.replacing?.commit();
@@ -173,26 +183,36 @@ async function relayLiveOarSteer(
       if (fencedDeps.oarWorkers?.() === undefined) {
         throw new HttpError(503, 'OAR worker dispatch is unavailable.');
       }
-      if (deliverySessionRow.machineId === null) {
-        throw new HttpError(409, 'OAR session has no runner.');
-      }
       closeTaskCardsForSession(fencedDeps, sessionRow.id, ASK_CLOSED_BY_MESSAGE_REASON, {
         includeParked: true,
         parkedOnly: true,
         cancelKind: 'superseded_by_message',
       });
-      enqueueOarWorkerFollowup(fencedDeps.db, {
-        sessionId: sessionRow.id,
-        teamId: task.teamId,
-        machineId: deliverySessionRow.machineId,
-        clientMessageId: inputClientMessageId,
-        text: body.content,
-      });
-      drainFollowup = {
-        sessionId: sessionRow.id,
-        reopenTodo: liveInput,
-        ...(grantsHumanAttachments ? { grantText } : {}),
-      };
+      if (deliverySessionRow.machineId === null) {
+        if (deliverySessionRow.status !== 'parked_offline') {
+          throw new HttpError(409, 'OAR session has no runner.');
+        }
+        parkedFollowup = {
+          sessionRow: deliverySessionRow,
+          text: body.content,
+          clientMessageId: inputClientMessageId,
+          origin: grantsHumanAttachments ? 'user' : 'coordinator',
+          ...(grantsHumanAttachments ? { grantText } : {}),
+        };
+      } else {
+        enqueueOarWorkerFollowup(fencedDeps.db, {
+          sessionId: sessionRow.id,
+          teamId: task.teamId,
+          machineId: deliverySessionRow.machineId,
+          clientMessageId: inputClientMessageId,
+          text: body.content,
+        });
+        drainFollowup = {
+          sessionId: sessionRow.id,
+          reopenTodo: liveInput,
+          ...(grantsHumanAttachments ? { grantText } : {}),
+        };
+      }
       if (!liveInput) {
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
           setTodoPhase(fencedDeps, task.id, 'queued', {
@@ -262,6 +282,23 @@ async function relayLiveOarSteer(
       continuationOptions.beforeCommit?.();
       return result;
     });
+    if (parkedFollowup !== undefined) {
+      const dispatchDeps = deps.oarWorkers?.();
+      if (dispatchDeps === undefined) {
+        throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      }
+      await appendFollowupToParkedOfflineSession(
+        dispatchDeps,
+        parkedFollowup.sessionRow,
+        { text: parkedFollowup.text, clientMessageId: parkedFollowup.clientMessageId },
+        {
+          origin: parkedFollowup.origin,
+          ...(parkedFollowup.grantText !== undefined
+            ? { grantAttachmentTexts: [parkedFollowup.grantText] }
+            : {}),
+        },
+      );
+    }
     if (drainFollowup !== undefined) {
       const dispatchDeps = deps.oarWorkers?.();
       if (dispatchDeps === undefined) {

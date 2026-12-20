@@ -2042,6 +2042,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           summary: describeSteerOutcome({
             mode: 'followup_queued',
             machineName: machineNameOf(machineId),
+            parkedOffline: freshRow?.status === 'parked_offline' && machineId === null,
           }),
         };
       },

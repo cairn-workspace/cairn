@@ -11,6 +11,7 @@ export interface DispatchOutcomeInput {
 export interface SteerOutcomeInput {
   readonly mode: 'live_steer' | 'followup_resume' | 'followup_queued';
   readonly machineName?: string | null;
+  readonly parkedOffline?: boolean;
 }
 
 export interface StopOutcomeInput {
@@ -96,6 +97,9 @@ export function describeSteerOutcome(input: SteerOutcomeInput): string {
       : 'Follow-up message delivered to the running task.';
   }
   if (input.mode === 'followup_queued') {
+    if (input.parkedOffline) {
+      return 'Follow-up attached to the waiting task; it will run together as soon as a computer comes online.';
+    }
     return host
       ? `Follow-up received; it will continue on ${host} after the current step finishes.`
       : 'Follow-up received; it will continue after the current step finishes.';

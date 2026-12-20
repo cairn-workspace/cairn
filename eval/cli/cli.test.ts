@@ -182,4 +182,77 @@ describe('cairn-eval CLI', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+  test('normalizeBehaviorReport aggregates multi-repeat trials (pass^k, flaky) and retains toolCall results & replies', () => {
+    const report = normalizeBehaviorReport(
+      {
+        model: 'claude/haiku',
+        repeats: 3,
+        trials: [
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 0,
+            passed: true,
+            failures: [],
+            ownerInterruptions: 0,
+            tokens: 100,
+            wallMs: 900,
+            toolCalls: [{ name: 'steer_task', arguments: { todoId: 't1' }, result: '{"ok":true}' }],
+            replyTexts: ['已补充进去。'],
+          },
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 1,
+            passed: false,
+            failures: ['too_many_interruptions:1>0'],
+            ownerInterruptions: 1,
+            tokens: 120,
+            wallMs: 1100,
+            toolCalls: [
+              {
+                name: 'steer_task',
+                arguments: { todoId: 't1' },
+                result: 'OAR session has no runner.',
+                isError: true,
+              },
+            ],
+            replyTexts: ['没有执行机，要我另建吗？'],
+          },
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 2,
+            passed: true,
+            failures: [],
+            ownerInterruptions: 0,
+            tokens: 110,
+            wallMs: 1000,
+            toolCalls: [{ name: 'steer_task', arguments: { todoId: 't1' }, result: '{"ok":true}' }],
+            replyTexts: ['已补充。'],
+          },
+        ],
+      },
+      'behavior',
+      'abc1234',
+    );
+    expect(report.counts.total).toBe(1);
+    expect(report.counts.fail).toBe(1);
+    expect(report.meta).toMatchObject({ repeats: 3, passAtAnyCount: 1, flakyCount: 1 });
+    const item = report.cases[0];
+    expect(item?.repeats).toEqual({
+      total: 3,
+      passed: 2,
+      failed: 1,
+      infraError: 0,
+      passRate: 0.667,
+    });
+    expect(item?.reasons).toEqual(['too_many_interruptions:1>0 (1/3)']);
+    expect(item?.trajectory?.toolCalls[0]?.result).toBe('OAR session has no runner.');
+    expect(item?.trajectory?.toolCalls[0]?.isError).toBe(true);
+    expect(item?.trials).toHaveLength(3);
+  });
 });

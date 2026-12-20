@@ -4754,6 +4754,81 @@ export function relayOarWorkerInputSync(
  * the next epoch; offline or stopping ones queue durably and are drained later. The
  * `(sessionId, clientMessageId)` ledger makes retries idempotent.
  */
+export async function appendFollowupToParkedOfflineSession(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId' | 'store'>,
+  row: SessionRow,
+  body: { text: string; clientMessageId?: string; attachmentIds?: readonly string[] },
+  opts?: {
+    origin?: 'user' | 'coordinator';
+    grantAttachmentIds?: readonly string[];
+    grantAttachmentTexts?: readonly string[];
+  },
+): Promise<{ ok: true; queued: true }> {
+  const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
+  const existingMeta = deps.store.readSessionMetadata(row.id) ?? {};
+  const priorIds = existingMeta.parkedFollowupIds ?? [];
+  if (priorIds.includes(clientMessageId)) {
+    return { ok: true, queued: true };
+  }
+  const basePrompt = existingMeta.prompt?.trim() ?? '';
+  const addition = body.text.trim();
+  const nextPrompt = basePrompt
+    ? addition
+      ? `${basePrompt}\n\n[Follow-up added before start]\n${addition}`
+      : basePrompt
+    : addition;
+  const origin = opts?.origin ?? 'user';
+  const nextOwnerInputs =
+    origin === 'user'
+      ? [...(existingMeta.ownerInputs ?? []), { text: body.text, at: nowMs() }].slice(-100)
+      : existingMeta.ownerInputs;
+  deps.store.writeSessionMetadata(row.id, {
+    ...existingMeta,
+    ...(nextPrompt ? { prompt: nextPrompt } : {}),
+    ...(nextOwnerInputs !== undefined ? { ownerInputs: nextOwnerInputs } : {}),
+    parkedFollowupIds: [...priorIds, clientMessageId].slice(-100),
+  });
+  if (origin === 'user') {
+    try {
+      grantWorkerAttachments(deps, row.id, {
+        texts: opts?.grantAttachmentTexts ?? [body.text],
+        attachmentIds: [...(body.attachmentIds ?? []), ...(opts?.grantAttachmentIds ?? [])],
+        verify: true,
+      });
+    } catch {}
+  } else if (opts?.grantAttachmentIds !== undefined && opts.grantAttachmentIds.length > 0) {
+    try {
+      grantWorkerAttachments(deps, row.id, {
+        attachmentIds: opts.grantAttachmentIds,
+        verify: true,
+      });
+    } catch {}
+  }
+  const alreadyRecorded = deps.store
+    .readAll(row.id)
+    .some(
+      (record) =>
+        record.kind === 'user' &&
+        (record.payload as { clientMessageId?: string })?.clientMessageId === clientMessageId,
+    );
+  if (!alreadyRecorded) {
+    await appendServerOarRecords(deps.store, {
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      records: [
+        {
+          kind: 'user' as const,
+          payload: {
+            text: body.text,
+            clientMessageId,
+          },
+        },
+      ],
+    });
+  }
+  return { ok: true, queued: true };
+}
+
 export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
@@ -4768,6 +4843,9 @@ export async function relayOarWorkerInput(
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
+  if (row.machineId === null && row.status === 'parked_offline') {
+    return appendFollowupToParkedOfflineSession(deps, row, body, opts);
+  }
   const machineId =
     row.machineId ??
     (row.status === 'rate_limited' ? (resolveFollowupRunner(deps, row)?.id ?? null) : null);

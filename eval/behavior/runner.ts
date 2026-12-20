@@ -872,8 +872,22 @@ async function seedWorkerSessions(
         .from(todoTable)
         .where(eq(todoTable.id, item.id))
         .get()?.projectId ?? null;
-    const machine =
+    const explicitMachine =
       item.build.step?.machine !== undefined ? machineIds.get(item.build.step.machine) : undefined;
+    const isTrigger = item.id === triggerTodoId;
+    const stepStatus = SESSION_STATUS_FOR_STEP[item.build.step?.status ?? ''] ?? 'active';
+    const status: OarSessionStatus = isTrigger
+      ? 'active'
+      : stepStatus === 'opening' && explicitMachine !== undefined && !explicitMachine.online
+        ? 'parked_offline'
+        : stepStatus;
+    const onlineFallback = [...machineIds.values()].find((m) => m.online);
+    const machine =
+      explicitMachine !== undefined
+        ? explicitMachine
+        : status !== 'parked_offline' && status !== 'rate_limited'
+          ? onlineFallback
+          : undefined;
     const { session: created } = await store.createSessionIfAbsent({
       teamId: s.team.id,
       kind: 'worker',
@@ -882,13 +896,6 @@ async function seedWorkerSessions(
       projectId,
       parentChiefThreadId: threadId,
     });
-    const isTrigger = item.id === triggerTodoId;
-    const stepStatus = SESSION_STATUS_FOR_STEP[item.build.step?.status ?? ''] ?? 'active';
-    const status: OarSessionStatus = isTrigger
-      ? 'active'
-      : stepStatus === 'opening' && machine !== undefined && !machine.online
-        ? 'parked_offline'
-        : stepStatus;
     const { first, resumed } = workerRecordsFor(item, at);
     store.appendServerOwnedSync({ sessionId: created.id, runEpoch: 1, records: first });
     if (resumed.length > 0) {
@@ -1006,7 +1013,11 @@ export async function runBehaviorCase(
   const s: TestServer = bootServer({});
   let machineReplyProblem: string | undefined;
   const machineIds = new Map<string, { id: string; online: boolean }>();
-  if (testCase.seed.machines === undefined) insertMachine(s);
+  if (testCase.seed.machines === undefined) {
+    const defaultMachineId = insertMachine(s, { name: 'test-machine' });
+    machineIds.set('test-machine', { id: defaultMachineId, online: true });
+    s.machineHub.subscribeMachine(s.team.id, defaultMachineId, () => {});
+  }
   for (const seeded of testCase.seed.machines ?? []) {
     const machineId = insertMachine(s, {
       name: seeded.name,
@@ -1345,7 +1356,7 @@ export async function runBehaviorCase(
                 !Array.isArray(call.arguments)
                   ? (call.arguments as Record<string, unknown>)
                   : {},
-              ...(resultText !== undefined ? { result: resultText.slice(0, 600) } : {}),
+              ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
               ...(call.isError === true ? { isError: true as const } : {}),
             });
           }
