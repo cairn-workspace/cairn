@@ -448,47 +448,66 @@ function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean
     .where(eq(session.id, sessionId))
     .run();
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
-  beginMerge(deps, sessionId).catch((error: unknown) => {
+  beginMerge(deps, sessionId, pending.shipId).catch((error: unknown) => {
     deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
   });
   return true;
 }
 
-async function beginMerge(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
+async function beginMerge(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): Promise<void> {
+  if (!isActiveShip(deps, sessionId, shipId)) return;
   if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
   const target = mergeTargetOf(deps, sessionId);
   const tested =
     target === null
       ? null
-      : await endMergeIfNotRelayed(deps, sessionId, () => testMerge(deps, target));
-  if (!isShipping(deps.db, sessionId)) return;
+      : await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
+          testMerge(deps, target, { expectedShipId: shipId }),
+        );
+  if (!isActiveShip(deps, sessionId, shipId)) return;
   if (target !== null && tested?.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps, sessionId, () =>
+    await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
       handBackForMainCatchUp(deps, target, tested.conflict),
     );
     return;
   }
-  await relayShipTurn(deps, sessionId);
+  await relayShipTurn(deps, sessionId, shipId);
 }
 
-function isShipping(db: Db, sessionId: string): boolean {
+function isActiveShip(
+  deps: { db: Db; store: OarStreamStore },
+  sessionId: string,
+  shipId: string,
+): boolean {
+  const ship = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship;
   return (
-    db.select({ ship: session.ship }).from(session).where(eq(session.id, sessionId)).get()?.ship
-      ?.state === 'shipping'
+    ship?.state === 'shipping' &&
+    deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId === shipId
   );
 }
 
 async function endMergeIfNotRelayed<T>(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
+  shipId: string,
   relay: () => Promise<T>,
 ): Promise<T> {
   try {
     return await relay();
   } catch (error) {
-    clearMainCatchUp(deps, sessionId);
-    endMerge(deps, sessionId);
-    advanceMergeQueueOfSession(deps, sessionId);
+    if (isActiveShip(deps, sessionId, shipId)) {
+      clearMainCatchUp(deps, sessionId);
+      endMerge(deps, sessionId);
+      advanceMergeQueueOfSession(deps, sessionId);
+    }
     throw error;
   }
 }
@@ -506,15 +525,18 @@ export function endMerge(
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 }
 
-async function relayShipTurn(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
-  const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
-  if (pending == null) return;
-  await endMergeIfNotRelayed(deps, sessionId, async () => {
-    const { prompt } = shipPlanOf(deps, sessionId, pending.shipId);
+async function relayShipTurn(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): Promise<void> {
+  if (!isActiveShip(deps, sessionId, shipId)) return;
+  await endMergeIfNotRelayed(deps, sessionId, shipId, async () => {
+    const { prompt } = shipPlanOf(deps, sessionId, shipId);
     await relayOarWorkerInput(
       deps,
       sessionId,
-      { text: prompt, clientMessageId: shipClientMessageId(pending.shipId) },
+      { text: prompt, clientMessageId: shipClientMessageId(shipId) },
       { origin: 'coordinator' },
     );
   });
@@ -526,15 +548,21 @@ export async function continueMergeAfterCatchUp(
 ): Promise<void> {
   const caughtUp = mergeConflictOf(deps.db, sessionId);
   if (caughtUp?.state !== 'caught_up') return;
+  const shipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
   const target = mergeTargetOf(deps.dispatchDeps, sessionId);
-  if (target === null || !target.shipping) {
+  if (
+    shipId === undefined ||
+    target === null ||
+    !target.shipping ||
+    !isActiveShip(deps, sessionId, shipId)
+  ) {
     clearMainCatchUp(deps, sessionId);
     return;
   }
-  const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, () =>
-    testMerge(deps.dispatchDeps, target),
+  const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
+    testMerge(deps.dispatchDeps, target, { expectedShipId: shipId }),
   );
-  if (!isShipping(deps.db, sessionId)) return;
+  if (!isActiveShip(deps, sessionId, shipId)) return;
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
     endMerge(deps, sessionId);
@@ -542,13 +570,13 @@ export async function continueMergeAfterCatchUp(
     return;
   }
   if (tested.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, () =>
+    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
       handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict),
     );
     return;
   }
   clearMainCatchUp(deps, sessionId);
-  await relayShipTurn(deps.dispatchDeps, sessionId);
+  await relayShipTurn(deps.dispatchDeps, sessionId, shipId);
 }
 
 const SHIP_TURN_STOPPED = '合并回合被中止';
