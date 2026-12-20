@@ -13,6 +13,7 @@ import {
   registerRoutePrefetchHandlers,
   resetRoutePrefetchHandlers,
 } from './lib/route-prefetch-bus.js';
+import { ProjectHomeRedirect } from './pages/project-redirect.js';
 import {
   MACHINES_HREF,
   MCP_HREF,
@@ -24,10 +25,18 @@ import {
   USAGE_PATH,
 } from './resources/hrefs.js';
 import { SETTINGS_HREF } from './settings/settings-href.js';
+import { LegacyModelRoutingRedirect, SettingsRedirect } from './settings/settings-redirect.js';
 
-const ChiefRoot = retryableLazy(() =>
-  import('./coordinator/chief-root.js').then((m) => ({ default: m.ChiefRoot })),
+const BoardPage = retryableLazy(() =>
+  import('./routes/board-page.js').then((m) => ({ default: m.BoardPage })),
 );
+const ChiefRoot = retryableLazy(async () => {
+  const [chiefMod] = await Promise.all([
+    import('./coordinator/chief-root.js'),
+    BoardPage.preload().catch(logRoutePreloadFailure),
+  ]);
+  return { default: chiefMod.ChiefRoot };
+});
 const PanelAwareToaster = retryableLazy(
   () =>
     import('./components/panel-aware-toaster.js').then((m) => ({
@@ -35,27 +44,10 @@ const PanelAwareToaster = retryableLazy(
     })),
   { warmup: false },
 );
-const BoardPage = retryableLazy(() =>
-  import('./routes/board-page.js').then((m) => ({ default: m.BoardPage })),
-);
-const ProjectHomeRedirect = retryableLazy(() =>
-  import('./pages/project-redirect.js').then((m) => ({ default: m.ProjectHomeRedirect })),
-);
 const MachineDetailRedirect = retryableLazy(
   () =>
     import('./resources/machine-detail-page.js').then((m) => ({
       default: m.MachineDetailRedirect,
-    })),
-  { warmup: false },
-);
-const SettingsRedirect = retryableLazy(
-  () => import('./settings/settings-redirect.js').then((m) => ({ default: m.SettingsRedirect })),
-  { warmup: false },
-);
-const LegacyModelRoutingRedirect = retryableLazy(
-  () =>
-    import('./settings/settings-redirect.js').then((m) => ({
-      default: m.LegacyModelRoutingRedirect,
     })),
   { warmup: false },
 );
@@ -154,11 +146,10 @@ function logRoutePreloadFailure(error: unknown): void {
 
 if (typeof window !== 'undefined') {
   const path = window.location.pathname;
-  if (path === '/' || path === '/app' || path === '/app/' || path.startsWith('/app/todo')) {
+  if (path === '/' || path === '/app' || path.startsWith('/app/')) {
     void ChiefRoot.preload().catch(logRoutePreloadFailure);
-    void BoardPage.preload().catch(logRoutePreloadFailure);
-  } else if (path.startsWith(SETTINGS_HREF)) {
-    void ChiefRoot.preload().catch(logRoutePreloadFailure);
+  }
+  if (path.startsWith(SETTINGS_HREF)) {
     void SettingsDialog.preload().catch(logRoutePreloadFailure);
     if (path.startsWith(`${SETTINGS_HREF}/machines`)) {
       void import('./resources/machines-page.js');

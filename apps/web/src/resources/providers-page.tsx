@@ -417,10 +417,13 @@ export function ProvidersSection() {
     undefined;
   const dead = deadModelIds(sources);
   const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
+  const entries = teamEntries(listed.keys, dead, actionsFor, attentionOf);
+  const showSubscriptionLead =
+    accountsSettled || (entries.length > 0 && !accountHosts.query.isError);
   const leadEntries = listed.subscriptions.flatMap((listing): Entry[] =>
     listing.kind === 'team'
       ? teamEntries([listing], dead, actionsFor, attentionOf)
-      : accountsSettled
+      : showSubscriptionLead
         ? [
             {
               item: { id: listing.key, name: listing.name, Mark: listing.Mark },
@@ -435,7 +438,6 @@ export function ProvidersSection() {
           ]
         : [],
   );
-  const entries = teamEntries(listed.keys, dead, actionsFor, attentionOf);
   const leadIds = (ids: readonly string[]) =>
     accountsSettled
       ? ids
@@ -456,6 +458,7 @@ export function ProvidersSection() {
   const itemParam = searchParams.get('item');
   const selected =
     [...leadEntries, ...entries].find((e) => e.item.id === itemParam) ??
+    (accountsSettled ? leadEntries[0] : entries[0]) ??
     leadEntries[0] ??
     entries[0];
 
