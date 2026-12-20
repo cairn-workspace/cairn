@@ -57,7 +57,7 @@ import { desktopUpdates } from '../desktop-shell.js';
 import type { Locale } from '../i18n/locale.js';
 import { I18nProvider, useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { useKeyCommand } from '../keymap/keymap.js';
+import { hasBlockingLayer, useKeyCommand } from '../keymap/keymap.js';
 import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch-bus.js';
 import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
@@ -98,7 +98,7 @@ function useSettingsKey(): void {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   useKeyCommand('settings.open', () => {
-    if (settingsSectionOf(pathname) !== null) return;
+    if (settingsSectionOf(pathname) !== null || hasBlockingLayer()) return;
     navigate({ pathname: defaultSettingsHref(), search: coordinatorSearch(search) });
   });
 }

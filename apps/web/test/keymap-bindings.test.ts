@@ -20,3 +20,12 @@ describe('KEYMAP page-level Escape bindings', () => {
     }
   });
 });
+
+describe('KEYMAP settings.open layer guard (#5826)', () => {
+  test('settings.open yields to open modal layers while staying reachable from editable fields', () => {
+    const binding: KeyBinding = KEYMAP['settings.open'];
+    expect(binding.keys).toEqual(['Mod+,']);
+    expect(binding.when).toContain('!layer');
+    expect(binding.when).not.toContain('!editable');
+  });
+});
