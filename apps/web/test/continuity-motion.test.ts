@@ -77,7 +77,9 @@ describe('continuity motion primitives and 3-8 point wiring', () => {
     expect(sidebarSrc).not.toContain('runViewTransition');
     expect(sidebarSrc).not.toContain('startViewTransition');
     expect(homeCSrc).toContain('useStageEnterTransition');
-    expect(homeCSrc.match(/ref=\{stageRef\}/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    const homeCStageCount = homeCSrc.match(/data-testid="home-c"/g)?.length ?? 0;
+    expect(homeCStageCount).toBeGreaterThanOrEqual(1);
+    expect(homeCSrc.match(/ref=\{stageRef\}/g)?.length ?? 0).toBe(homeCStageCount);
     expect(disclosureSrc).toContain('data-slot="disclosure-inner"');
     expect(searchSrc).not.toContain('search-row-enter');
     expect(searchSrc).toContain('data-flip-id={`mem:${memory.id}`}');
