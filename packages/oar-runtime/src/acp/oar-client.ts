@@ -30,9 +30,9 @@ import {
   acpConfigPath,
   acpConfigVersion,
   loadAcpConfig,
+  resolveAutoDetectPresetCommand,
   resolveEffectiveAcpAgents,
 } from './config.js';
-import { resolveAcpSpawnCommand } from './platform.js';
 import type { AcpStreamRecordPart } from './translate.js';
 
 interface AcpHeldInput extends HeldInput {
@@ -498,9 +498,10 @@ export type HomeAcpRuntime = Pick<AcpSessionRuntime, 'catalog' | 'openSession' |
 function autoDetectVersionFingerprint(opts: HomeAcpRuntimeOptions): string {
   if (opts.autoDetect === false) return 'off';
   return ACP_AUTO_DETECT_PRESETS.map((preset) => {
-    const resolved = opts.resolveCommand
-      ? opts.resolveCommand(preset.command, preset.args)
-      : (resolveAcpSpawnCommand(preset.command, preset.args)?.resolvedPath ?? null);
+    const resolved = resolveAutoDetectPresetCommand(
+      preset,
+      opts.resolveCommand !== undefined ? { resolveCommand: opts.resolveCommand } : {},
+    );
     return `${preset.id}:${resolved ?? 'absent'}`;
   }).join('|');
 }

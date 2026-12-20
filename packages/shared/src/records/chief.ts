@@ -7,6 +7,7 @@ import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { conversationModelSchema } from './conversation-model.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { MEMORY_WRITE_CRITERION } from './memory.js';
+import { runtimeBlockSchema } from './runtime-block.js';
 import { contextCacheSchema, tokenUsageSchema } from './token-usage.js';
 
 export const chiefIdFormat = (userId: string, teamId: string) => `chief-${userId}-${teamId}`;
@@ -99,12 +100,16 @@ export const chiefOrchestrationActivitySchema = z.object({
 });
 export type ChiefOrchestrationActivity = z.infer<typeof chiefOrchestrationActivitySchema>;
 
-export const chiefOutageSchema = z.object({
-  reason: z.enum(['quota', 'paused', 'capacity', 'subscription', 'runner-offline']),
-  model: z.string().nullable(),
-  retryAt: epochMs.nullable(),
-});
+const outageFacts = { model: z.string().nullable(), retryAt: epochMs.nullable() };
+export const chiefOutageSchema = z.discriminatedUnion('reason', [
+  z.object({
+    reason: z.enum(['quota', 'paused', 'capacity', 'subscription', 'runner-offline']),
+    ...outageFacts,
+  }),
+  z.object({ reason: z.literal('runtime-block'), ...outageFacts, block: runtimeBlockSchema }),
+]);
 export type ChiefOutage = z.infer<typeof chiefOutageSchema>;
+export type ServiceOutage = Exclude<ChiefOutage, { reason: 'runtime-block' }>;
 
 export const chiefPendingMessageSchema = z.object({
   messageId: z.string(),

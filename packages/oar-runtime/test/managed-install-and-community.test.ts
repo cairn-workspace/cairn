@@ -1,6 +1,8 @@
 import type { InstallationSnapshot } from '@botiverse/oar';
 import {
   ACP_PUBLIC_REGISTRY_PRESETS,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedInstallRuntime,
   normalizeManagedUpdateRuntime,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
@@ -164,9 +166,8 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
   });
 
   it('probeAllManagedRuntimes returns an entry for every managed runtime', async () => {
-    const overrides: Partial<Record<OarManagedHarnessRuntime, ManagedRuntimeLike>> = {};
-    for (const h of OAR_MANAGED_HARNESSES) {
-      const id = h.id as OarManagedHarnessRuntime;
+    const overrides: Partial<Record<ManagedInstallRuntime, ManagedRuntimeLike>> = {};
+    for (const id of MANAGED_INSTALL_RUNTIME_IDS) {
       overrides[id] = makeStubRuntime(id, {
         installation: {
           kind: 'available',
@@ -178,7 +179,7 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
       });
     }
     const entries = await probeAllManagedRuntimes({ runtimes: overrides, now: () => 42 });
-    expect(entries).toHaveLength(24);
+    expect(entries).toHaveLength(25);
     expect(
       entries.every((e) => e.installState === 'available' && e.authState === 'logged_in'),
     ).toBe(true);

@@ -75,6 +75,12 @@ import {
   type CoordinatorTurnKind,
   OarCoordinatorSupervisor,
 } from './oar-coordinator-supervisor.js';
+import { requeueParkedTurnsAhead } from './retry.js';
+import {
+  coordinatorRuntimeBlock,
+  installMissingCoordinatorRuntime,
+  runtimeBlockMessage,
+} from './runtime-block.js';
 import { eventReplyUnseen } from './steps.js';
 import { renderWakeState } from './wake-state.js';
 
@@ -334,6 +340,27 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     return `Coordinator provider "${providerId ?? 'unknown'}" is missing or unavailable`;
   };
 
+  const settleRuntimeBlocked = (teamId: string, head: StepRow): boolean => {
+    const verdict = coordinatorRouteVerdict(db, teamId, threadProject(head.buildId), head.buildId);
+    const block = installMissingCoordinatorRuntime(machine, teamId, verdict.rule?.provider);
+    if (block === null) return false;
+    withFencedTransaction(machine, (txDeps) => {
+      releasePendingInitialInputs(txDeps.db, head.id);
+      settleCoordinatorTurn(
+        txDeps,
+        head,
+        {
+          status: 'failed',
+          errorMessage: runtimeBlockMessage(block),
+          failureCode: block.reason,
+          sessionId: '',
+        },
+        { runtimeBlock: block },
+      );
+    });
+    return true;
+  };
+
   const claimHead = (threadId: string): StepRow | null => {
     if (readDeployLease(db).status === 'draining') return null;
     const head = liveSteps(threadId)[0];
@@ -343,6 +370,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     if (head.holdUntil !== null && head.holdUntil > nowMs()) return null;
     const teamId = threadTeam(threadId);
     if (teamId === null) return null;
+    if (head.kind === 'chief' && settleRuntimeBlocked(teamId, head)) return null;
+    if (
+      head.kind === 'chief' &&
+      db.transaction((tx) => requeueParkedTurnsAhead(tx, threadId, head.id)) > 0
+    ) {
+      return claimHead(threadId);
+    }
     const model = serverTurnModel(db, teamId, head);
     if (model === null) {
       if (head.kind === 'chief') {
@@ -531,6 +565,10 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             !hasQueuedChiefInput(txDeps.db, row.buildId),
           );
         }
+        const block =
+          result.status === 'failed'
+            ? coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider)
+            : null;
         settleCoordinatorTurn(
           txDeps,
           settledRow,
@@ -542,9 +580,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                   ? 'stopped'
                   : 'failed',
             ...(result.error !== undefined ? { errorMessage: result.error } : {}),
+            ...(block !== null ? { failureCode: block.reason } : {}),
             sessionId: result.sessionId,
           },
-          { assistantText: combinedAssistantText },
+          {
+            assistantText: combinedAssistantText,
+            ...(block !== null ? { runtimeBlock: block } : {}),
+          },
         );
       });
       const combinedNoop = classifyQuietNoop({
@@ -612,11 +654,18 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           withFencedTransaction(machine, (txDeps) => {
             const { settledRow } = resolveSettledRow(txDeps.db, row);
             releasePendingInitialInputs(txDeps.db, row.id);
-            settleCoordinatorTurn(txDeps, settledRow, {
-              status: 'failed',
-              errorMessage: scrubbed,
-              sessionId: '',
-            });
+            const block = coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider);
+            settleCoordinatorTurn(
+              txDeps,
+              settledRow,
+              {
+                status: 'failed',
+                errorMessage: scrubbed,
+                ...(block !== null ? { failureCode: block.reason } : {}),
+                sessionId: '',
+              },
+              block !== null ? { runtimeBlock: block } : undefined,
+            );
           });
         } catch (settleError) {
           logger.error(

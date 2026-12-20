@@ -9,6 +9,7 @@ import {
   HARNESS_AUTO_UPDATE_DISABLE_ENV,
   type HarnessRuntime,
   harnessRuntimeSchema,
+  isHarnessRuntime,
   normalizeHarnessVersion,
   OAR_HARNESS_CATALOG,
   type OarManagedHarnessRuntime,
@@ -292,7 +293,7 @@ export function applyVerifiedHarnessMetadata(
   if (entries === undefined) return undefined;
   if (Object.keys(verified).length === 0) return [...entries];
   return entries.map((entry) => {
-    const meta = verified[entry.runtime];
+    const meta = isHarnessRuntime(entry.runtime) ? verified[entry.runtime] : undefined;
     if (meta === undefined) return entry;
     return {
       ...entry,
