@@ -394,7 +394,8 @@ export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean 
       content.status === 'pending' &&
       content.parkedAt !== undefined &&
       oarCardSessionIdOf(content) === sessionId &&
-      isOarQuestionCardForSession(content, sessionId)
+      isOarQuestionCardForSession(content, sessionId) &&
+      !questionAnswerSent(db, sessionId, content.requestId)
     );
   });
 }
