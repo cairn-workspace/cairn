@@ -10,7 +10,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
-import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
+import { HttpError, notFound } from '../../lib/errors.js';
 import { requireWritableThread } from '../coordinator/helpers.js';
 import { installMissingCoordinatorRuntime } from '../coordinator/runtime-block.js';
 import type { ChiefDeps } from '../coordinator/service.js';

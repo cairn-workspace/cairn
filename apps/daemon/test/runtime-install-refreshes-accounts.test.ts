@@ -97,11 +97,12 @@ describe('a runtime Cairn installs on a runner', () => {
       }
       return Response.json({});
     };
-    const accounts = {
+    const accountFacts: Pick<RunnerAccountsManager, 'watch' | 'snapshot'> = {
       watch: () => noop,
       snapshot: async () =>
         installed.doubao ? { doubao: { activeAccountId: null, accounts: [] } } : {},
-    } as unknown as RunnerAccountsManager;
+    };
+    const accounts = accountFacts as RunnerAccountsManager;
     const runner = await connectOarMachineRunner({
       config: {
         serverUrl: 'http://server',

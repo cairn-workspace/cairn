@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -105,6 +106,7 @@ import {
   type CoordinatorHarnessRuntime,
   type CoordinatorLifecycleStore,
   type CoordinatorRuntimeRegistry,
+  checkCoordinatorNativeOpen,
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   createOarRuntimeClient,
@@ -678,6 +680,84 @@ export class OarCoordinatorSupervisor {
       .get()?.id;
   }
 
+  private mountMcpServers(
+    input: Pick<
+      CoordinatorMcpDeps,
+      | 'teamId'
+      | 'sessionId'
+      | 'threadId'
+      | 'turnPrompt'
+      | 'turnOwnerMessageIds'
+      | 'turnId'
+      | 'turnProjectId'
+      | 'turnAbortSignal'
+    > & { readonly projectId: string | null; readonly socketDirectory: string },
+  ): Promise<CoordinatorMcpMount> {
+    return mountCoordinatorMcpServers({
+      db: this.deps.db,
+      store: this.deps.store,
+      machineHub: this.deps.machineHub,
+      secretBox: this.deps.box,
+      ...(this.deps.convHub !== undefined ? { convHub: this.deps.convHub } : {}),
+      ...(this.deps.hub !== undefined ? { hub: this.deps.hub } : {}),
+      ...(this.deps.user !== undefined ? { user: this.deps.user } : {}),
+      ...(this.deps.githubAppIdentity !== undefined
+        ? { githubAppIdentity: this.deps.githubAppIdentity }
+        : {}),
+      ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
+      attachmentsDir: this.deps.attachmentsDir,
+      ...(this.deps.reposDir !== undefined ? { reposDir: this.deps.reposDir } : {}),
+      ...(this.deps.askUserParkMs !== undefined ? { askUserParkMs: this.deps.askUserParkMs } : {}),
+      ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
+      ...(this.deps.mcpPorts ?? {}),
+      ...(this.deps.connectorBroker !== undefined
+        ? { connectorBroker: this.deps.connectorBroker }
+        : {}),
+      ...input,
+    });
+  }
+
+  private socketDirectory(): string {
+    return this.deps.socketDirectory ?? join(this.deps.streamsDir, '.host-tools');
+  }
+
+  async checkReadiness(input: {
+    readonly teamId: string;
+    readonly runtime: Exclude<CoordinatorHarnessRuntime, 'pi'>;
+    readonly provider: string;
+    readonly model: string;
+  }): Promise<void> {
+    const model = canonicalHarnessWireModel(input.runtime, input.model, input.provider);
+    const account = selectCoordinatorAccount(
+      {
+        db: this.deps.db,
+        ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      },
+      { teamId: input.teamId, runtime: input.runtime, model },
+    );
+    const probeId = `readiness-${randomUUID()}`;
+    const mount = await this.mountMcpServers({
+      teamId: input.teamId,
+      sessionId: probeId,
+      threadId: probeId,
+      projectId: null,
+      socketDirectory: this.socketDirectory(),
+    });
+    try {
+      await checkCoordinatorNativeOpen({
+        runtime: input.runtime,
+        registry: this.registry,
+        cwd: this.deps.defaultCwd ?? ensureCoordinatorWorkspace(this.deps.streamsDir, 'readiness'),
+        model,
+        ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
+        mcpServers: mount.mcpServers,
+      });
+    } finally {
+      await mount.close();
+    }
+  }
+
   private selectAccount(
     teamId: string,
     runtime: CoordinatorHarnessRuntime,
@@ -922,7 +1002,7 @@ export class OarCoordinatorSupervisor {
         .where(eq(session.id, sessionId))
         .run();
     }
-    const socketDirectory = this.deps.socketDirectory ?? join(this.deps.streamsDir, '.host-tools');
+    const socketDirectory = this.socketDirectory();
     const cwd =
       input.cwd ??
       this.deps.defaultCwd ??
@@ -933,37 +1013,17 @@ export class OarCoordinatorSupervisor {
     const turnIdRef: { current: string | null } = { current: null };
     const turnProjectIdRef: { current: string | null } = { current: input.projectId ?? null };
     const turnAbortControllerRef: { current: AbortController | null } = { current: null };
-    const mcpMount = await mountCoordinatorMcpServers({
-      db: this.deps.db,
-      store: this.deps.store,
-      machineHub: this.deps.machineHub,
-      secretBox: this.deps.box,
-      ...(this.deps.convHub !== undefined ? { convHub: this.deps.convHub } : {}),
-      ...(this.deps.hub !== undefined ? { hub: this.deps.hub } : {}),
-      ...(this.deps.user !== undefined ? { user: this.deps.user } : {}),
-      ...(this.deps.githubAppIdentity !== undefined
-        ? { githubAppIdentity: this.deps.githubAppIdentity }
-        : {}),
-      ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
-      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
+    const mcpMount = await this.mountMcpServers({
       teamId: input.teamId,
       sessionId,
       threadId: input.threadId,
       projectId: input.projectId ?? null,
-      attachmentsDir: this.deps.attachmentsDir,
-      ...(this.deps.reposDir !== undefined ? { reposDir: this.deps.reposDir } : {}),
       socketDirectory,
       turnPrompt: () => turnPromptRef.current,
       turnOwnerMessageIds: () => turnOwnerMessageIdsRef.current,
       turnId: () => turnIdRef.current,
       turnProjectId: () => turnProjectIdRef.current,
       turnAbortSignal: () => turnAbortControllerRef.current?.signal,
-      ...(this.deps.askUserParkMs !== undefined ? { askUserParkMs: this.deps.askUserParkMs } : {}),
-      ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
-      ...(this.deps.mcpPorts ?? {}),
-      ...(this.deps.connectorBroker !== undefined
-        ? { connectorBroker: this.deps.connectorBroker }
-        : {}),
     });
 
     const threadRawListeners = new Set<(record: RawEvent) => void>();
