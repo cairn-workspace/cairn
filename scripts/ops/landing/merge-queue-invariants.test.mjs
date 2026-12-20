@@ -152,7 +152,11 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
   assert.match(ci, /^ {2}browser-tests:$/m);
   assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
-  assert.match(ci, /range\(1, 5\)/, 'full browser verification stays capped at four e2e shards');
+  assert.match(
+    ci,
+    /range\(1, 9\)/,
+    'full browser verification scales to eight e2e shards for Team 60 concurrency',
+  );
   assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
   assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
