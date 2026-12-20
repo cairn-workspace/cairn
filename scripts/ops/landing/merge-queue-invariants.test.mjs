@@ -156,7 +156,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: a pull request gets static checks only, and every heavy job runs on the SHA that lands', () => {
+test('merge invariant: a pull request gets verify-core and vitest-light only, and every other heavy job runs on the SHA that lands', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -166,19 +166,15 @@ test('merge invariant: a pull request gets static checks only, and every heavy j
     ci,
     /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+e2e_tier=full/,
   );
-  for (const job of [
-    'ops-tests',
-    'vitest-light',
-    'vitest-integration',
-    'browser-tests',
-    'pack-smoke',
-  ]) {
+  for (const job of ['ops-tests', 'vitest-integration', 'browser-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
   }
   const checkBlock = ci.split('\n  check:')[1] ?? '';
-  assert.match(checkBlock, /pull request: static checks only/);
+  assert.match(checkBlock, /pull request: verify-core \+ vitest-light only/);
   assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {

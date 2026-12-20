@@ -269,7 +269,7 @@ jobs:
 
   vitest-light:
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -402,10 +402,11 @@ jobs:
           [ "$CHANGES_RESULT" = success ]
           [ "$VERIFY_CORE_RESULT" = success ]
           if [ "$EVENT_NAME" = pull_request ]; then
-            for result in "$OPS_TESTS_RESULT" "$VITEST_LIGHT_RESULT" "$VITEST_INTEGRATION_RESULT" "$BROWSER_TESTS_RESULT" "$PACK_SMOKE_RESULT"; do
+            case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
+            for result in "$OPS_TESTS_RESULT" "$VITEST_INTEGRATION_RESULT" "$BROWSER_TESTS_RESULT" "$PACK_SMOKE_RESULT"; do
               [ "$result" = skipped ]
             done
-            echo "pull request: static checks only; the merge queue runs the full suite on the SHA that lands"
+            echo "pull request: verify-core + vitest-light only; the merge queue runs the full suite on the SHA that lands"
             exit 0
           fi
           case "$HAS_CODE/$E2E_TIER" in true/full | false/*) ;; *) exit 1 ;; esac

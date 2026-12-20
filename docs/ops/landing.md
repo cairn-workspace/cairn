@@ -28,7 +28,7 @@ A preflight verdict belongs to the base it ran on, as in GitHub merge queue and 
 
 ## Pull requests
 
-Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` `ci` runs only `verify-core` (static checks) and reports `check`; the heavy jobs (ops tests, vitest, integration, browser/e2e, pack-smoke) are skipped there and run on `merge_group`, so each landing runs the full suite on the queue's SHA. `qa-fix/*` PRs therefore carry static checks only until their batch PR enters the queue.
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` `ci` runs only `verify-core` and `vitest-light` (about two minutes) and reports `check`, which the PR flow uses to enqueue; the heavy jobs (ops tests, vitest integration, browser/e2e, pack-smoke) are skipped there and run on `merge_group`, so each landing runs the full suite on the queue's SHA. `qa-fix/*` PRs therefore carry verify-core and vitest-light only until their batch PR enters the queue.
 
 ## Reuse after a clean rebase
 
