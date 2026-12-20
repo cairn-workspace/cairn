@@ -59,9 +59,13 @@ import { assertProjectWritable } from '../projects/project-writable.js';
 import type { TeamStreamHub } from '../system/events.js';
 import {
   automationTriggerKey,
+  clearManualTriggerKeySql,
   evaluateAutomationIngress,
+  MANUAL_TRIGGER_KEY_PREFIX,
   settleAutomationRun,
 } from './automation-pipeline.js';
+
+export { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX };
 
 export interface ScheduleDeps extends CommitEffects {
   db: Db;
@@ -710,7 +714,11 @@ export function updateSchedule(
           input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
         retryNotBefore: !enabled || timingChanged ? null : existing.retryNotBefore,
         ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
-        ...(rearmTriggerWait ? { lastTriggerKey: null } : {}),
+        ...(rearmTriggerWait
+          ? { lastTriggerKey: null }
+          : !enabled || timingChanged
+            ? { lastTriggerKey: clearManualTriggerKeySql() }
+            : {}),
         ...webhookPatch,
       })
       .where(eq(schedule.id, id))
@@ -763,7 +771,7 @@ export function reenableSchedule(
         nextRunAt,
         consecutiveFailures: 0,
         retryCount: 0,
-        ...(isTriggerKind(row.kind) ? { lastTriggerKey: null } : {}),
+        lastTriggerKey: isTriggerKind(row.kind) ? null : clearManualTriggerKeySql(),
       })
       .where(eq(schedule.id, id))
       .run();
@@ -793,7 +801,12 @@ export function setScheduleEnabled(
     }
     deps.db
       .update(schedule)
-      .set({ enabled: false, nextRunAt: null, retryNotBefore: null })
+      .set({
+        enabled: false,
+        nextRunAt: null,
+        retryNotBefore: null,
+        lastTriggerKey: clearManualTriggerKeySql(),
+      })
       .where(eq(schedule.id, id))
       .run();
   }
@@ -838,8 +851,6 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
     .where(eq(dueEvent.id, `schedule:${id}`))
     .run();
 }
-
-export const MANUAL_TRIGGER_KEY_PREFIX = 'manual:';
 
 export function clearManualTriggerKey(
   deps: ScheduleDeps,
@@ -922,7 +933,13 @@ export function pauseSchedule(
 ): void {
   deps.db
     .update(schedule)
-    .set({ enabled: false, nextRunAt: null, retryNotBefore: null, pausedReason: reason })
+    .set({
+      enabled: false,
+      nextRunAt: null,
+      retryNotBefore: null,
+      pausedReason: reason,
+      lastTriggerKey: clearManualTriggerKeySql(),
+    })
     .where(
       expectedStepId === undefined
         ? eq(schedule.id, id)
@@ -937,7 +954,13 @@ export const ARCHIVED_SCHEDULE_PAUSE_REASON = 'Task archived';
 export function pauseTodoSchedule(deps: ScheduleDeps, todoId: string, reason: string): void {
   deps.db
     .update(schedule)
-    .set({ enabled: false, nextRunAt: null, retryNotBefore: null, pausedReason: reason })
+    .set({
+      enabled: false,
+      nextRunAt: null,
+      retryNotBefore: null,
+      pausedReason: reason,
+      lastTriggerKey: clearManualTriggerKeySql(),
+    })
     .where(eq(schedule.todoId, todoId))
     .run();
   notifyScheduleClock(deps.db, deps);
