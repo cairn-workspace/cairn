@@ -2400,7 +2400,7 @@ export type DesignPagesResponse = {
 
 const designKey = (scopeKey: string) => ['design', scopeKey] as const;
 
-function designBasePath(scopeKey: string): string {
+export function designBasePath(scopeKey: string): string {
   if (scopeKey.startsWith('thread:')) {
     return `/api/threads/${encodeURIComponent(scopeKey.slice('thread:'.length))}/design`;
   }

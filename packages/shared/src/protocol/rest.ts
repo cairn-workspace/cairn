@@ -292,7 +292,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/todos/{id}/design/{fileName}/versions',
-    note: 'saves a whiteboard edited in the artifact panel as a user version',
+    note: 'saves a whiteboard edited in the artifact panel: one user version per editing session (sessionVersionId), or restoredFromVersionId brings an older version back as the newest',
   },
   {
     method: 'GET',

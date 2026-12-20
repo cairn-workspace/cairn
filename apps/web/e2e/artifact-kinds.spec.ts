@@ -1,5 +1,12 @@
+import { crc32 } from 'node:zlib';
+import {
+  ARTIFACT_KIND_BY_EXT,
+  ARTIFACT_KINDS,
+  type ArtifactKind,
+  artifactKindOf,
+} from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, TASK, THREAD } from './chief-home-mock';
+import { mockLive, TASK, taskEntry, THREAD } from './chief-home-mock';
 
 const BOARD_TASK = { ...TASK, id: 'todo-b', title: '画一张流程图', phase: 'done', seqNum: 14 };
 
@@ -35,6 +42,90 @@ function pdfPages(streams: readonly string[], box: readonly [number, number]): B
   return Buffer.from(body, 'latin1');
 }
 
+const SCENE = JSON.stringify({
+  type: 'excalidraw',
+  version: 2,
+  source: 'https://excalidraw.com',
+  elements: [
+    {
+      id: 'box-1',
+      type: 'rectangle',
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 120,
+      angle: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      groupIds: [],
+      frameId: null,
+      roundness: null,
+      seed: 1,
+      version: 1,
+      versionNonce: 1,
+      isDeleted: false,
+      boundElements: null,
+      updated: 1,
+      link: null,
+      locked: false,
+    },
+  ],
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: {},
+});
+
+function storedZip(entries: Record<string, string>): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(entries)) {
+    const nameBytes = Buffer.from(name, 'utf8');
+    const data = Buffer.from(text, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += local.length + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(centrals.length / 2, 8);
+  end.writeUInt16LE(centrals.length / 2, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const DOCX = storedZip({
+  '[Content_Types].xml':
+    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  '_rels/.rels':
+    '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  'word/document.xml': `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>Offer letter</w:t></w:r></w:p></w:body></w:document>`,
+});
+
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const PNG_1200_1200_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="#ecebe6"/><circle cx="600" cy="600" r="400" fill="#9a6500"/></svg>`;
@@ -67,6 +158,7 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
     body: pdf(['Q3 review', 'Numbers', 'Next steps'], [960, 540]),
   },
   'att-flow': { type: 'text/plain', body: 'flowchart LR\n  A[需求] --> B[设计] --> C[上线]\n' },
+  'att-board': { type: 'application/json', body: SCENE },
   'att-photo': { type: 'image/svg+xml', body: PNG_1200_1200_SVG },
   'att-small': { type: 'image/svg+xml', body: SMALL_SVG },
   'att-pic': { type: 'image/png', body: PNG_1X1 },
@@ -78,8 +170,52 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
   'att-code': { type: 'text/plain', body: 'const x = 1;\nconst y = 2;\n' },
 };
 
+interface BoardSave {
+  content?: string;
+  sessionVersionId?: string;
+  restoredFromVersionId?: string;
+}
+
 async function openArtifact(page: Page, key: string, name: string, messages: unknown[] = []) {
   const base = `/api/todos/${BOARD_TASK.id}/design`;
+  const saves: BoardSave[] = [];
+  const boardFiles = new Map<string, string>([['att-board', SCENE]]);
+  const boardVersions = [
+    {
+      id: 'ver-b1',
+      todoId: BOARD_TASK.id,
+      fileName: 'flow.excalidraw',
+      seq: 1,
+      attachmentId: 'att-board',
+      sizeBytes: SCENE.length,
+      source: 'agent',
+      restoredFromSeq: null as number | null,
+      createdAt: Date.now() - 60_000,
+    },
+  ];
+  const boardCurrent = () => boardVersions[boardVersions.length - 1]!;
+  const addBoardVersion = (fields: { attachmentId: string; source: string; restoredFromSeq?: number }) => {
+    const seq = boardVersions.length + 1;
+    boardVersions.push({
+      ...boardCurrent(),
+      id: `ver-b${seq}`,
+      seq,
+      restoredFromSeq: null,
+      createdAt: Date.now(),
+      ...fields,
+    });
+    return boardCurrent();
+  };
+  const agentDelivers = async (content: string) => {
+    const attachmentId = `att-board-agent${boardVersions.length + 1}`;
+    boardFiles.set(attachmentId, content);
+    addBoardVersion({ attachmentId, source: 'agent' });
+    await page.evaluate((doc) => {
+      const stream = window.__es.find((entry) => entry.url.includes('/api/teams/t1/stream'));
+      if (stream === undefined) throw new Error('team stream did not connect');
+      stream.emit({ type: 'todo', v: doc.v, doc });
+    }, taskEntry({ ...BOARD_TASK, v: 2 }) as Record<string, unknown> & { v: number });
+  };
   const pageCurrent = {
     id: 'ver-p1',
     todoId: BOARD_TASK.id,
@@ -92,6 +228,37 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
     createdAt: Date.now() - 60_000,
   };
   await mockLive(page, { threads: [THREAD], messages, todos: [BOARD_TASK] } as Parameters<typeof mockLive>[1], (path, route, json) => {
+    const boardFile = /^\/api\/attachments\/(att-board[\w-]*)(\/artifact)?$/.exec(path);
+    if (boardFile !== null && boardFile[2] === '/artifact')
+      return json({
+        todoId: BOARD_TASK.id,
+        fileName: 'flow.excalidraw',
+        kind: 'whiteboard',
+        versionId: boardCurrent().id,
+        versionSeq: boardCurrent().seq,
+        versionCount: boardVersions.length,
+        openComments: 0,
+      });
+    if (boardFile !== null) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: boardFiles.get(boardFile[1]!) ?? SCENE });
+    }
+    if (path === `${base}/flow.excalidraw/versions` && route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as BoardSave;
+      saves.push(body);
+      const current = boardCurrent();
+      if (body.restoredFromVersionId !== undefined) {
+        const from = boardVersions.find((version) => version.id === body.restoredFromVersionId)!;
+        return json(addBoardVersion({ attachmentId: from.attachmentId, source: 'restore', restoredFromSeq: from.seq }), 201);
+      }
+      const attachmentId = `att-board-save${saves.length}`;
+      boardFiles.set(attachmentId, body.content ?? '');
+      if (body.sessionVersionId === current.id && current.source === 'user') {
+        Object.assign(current, { attachmentId, createdAt: Date.now() });
+        return json(current, 201);
+      }
+      return json(addBoardVersion({ attachmentId, source: 'user' }), 201);
+    }
+    if (path === `${base}/flow.excalidraw/versions`) return json([...boardVersions].reverse());
     if (path === '/api/attachments/att-page/artifact')
       return json({
         todoId: BOARD_TASK.id,
@@ -107,6 +274,13 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
       return json({
         pages: [
           { fileName: 'page.html', current: pageCurrent, versionCount: 1, openComments: 0, shareToken: null },
+          {
+            fileName: 'flow.excalidraw',
+            current: boardCurrent(),
+            versionCount: boardVersions.length,
+            openComments: 0,
+            shareToken: null,
+          },
         ],
         shareOrigin: null,
       });
@@ -121,7 +295,7 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
     return undefined;
   });
   await page.goto(`/app?artifact=${encodeURIComponent(key)}&artifactName=${encodeURIComponent(name)}`);
-  return { panel: page.getByTestId('artifact-panel') };
+  return { panel: page.getByTestId('artifact-panel'), saves, boardVersions, agentDelivers };
 }
 
 test('a PDF in a Coordinator reply shows its first page and page count, and opens in the panel', async ({ page }) => {
@@ -338,6 +512,170 @@ test('a Mermaid file draws its diagram and keeps the source one toggle away', as
   await panel.getByTestId('artifact-mode-source').click();
   await expect(panel.getByTestId('file-preview-text')).toContainText('flowchart LR');
 });
+
+async function drawRectangle(page: Page, board: ReturnType<Page['getByTestId']>, at: number) {
+  const box = await board.locator('canvas.interactive').boundingBox();
+  if (box === null) throw new Error('the drawing canvas has no box');
+  await page.mouse.click(box.x + box.width - 60, box.y + box.height - 220);
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 60 + at, box.y + box.height - 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140 + at, box.y + box.height - 130, { steps: 6 });
+  await page.mouse.up();
+}
+
+const elementsOf = (save: BoardSave | undefined) =>
+  (JSON.parse(save?.content ?? '{}') as { elements?: { id: string; type: string }[] }).elements ?? [];
+
+async function markCanvas(board: ReturnType<Page['getByTestId']>) {
+  await board.locator('.excalidraw-container').evaluate((el) => el.setAttribute('data-probe', 'first-mount'));
+}
+
+test('a whiteboard opens ready to draw in the desktop layout and saves strokes on its own as one version', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel, saves, boardVersions } = await openArtifact(page, 'att-board.excalidraw', 'flow.excalidraw');
+  const board = panel.getByTestId('artifact-whiteboard');
+  const editor = board.locator('.excalidraw-container');
+  await expect(board.locator('canvas.interactive')).toBeVisible();
+  await expect(panel.getByTestId('file-preview-text')).toHaveCount(0);
+  await expect(editor).not.toHaveClass(/excalidraw--view-mode/);
+  await expect(editor).not.toHaveClass(/excalidraw--mobile/);
+  await expect(board.locator('.App-toolbar')).toBeVisible();
+  await expect(board.locator('.App-bottom-bar')).toHaveCount(0);
+  await expect(editor).toHaveClass(/theme--dark/);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(editor).not.toHaveClass(/theme--dark/);
+  await markCanvas(board);
+
+  await drawRectangle(page, board, 0);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0]?.sessionVersionId).toBeUndefined();
+  expect(elementsOf(saves[0]).map((element) => element.type)).toEqual(['rectangle', 'rectangle']);
+  expect(elementsOf(saves[0])[0]?.id).toBe('box-1');
+
+  await drawRectangle(page, board, 120);
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1]?.sessionVersionId).toBe('ver-b2');
+  expect(elementsOf(saves[1])).toHaveLength(3);
+  expect(boardVersions.map((version) => version.seq)).toEqual([1, 2]);
+  await expect(editor).toHaveAttribute('data-probe', 'first-mount');
+
+  await drawRectangle(page, board, 240);
+  await panel.getByTestId('artifact-close').click();
+  await expect.poll(() => saves.length).toBe(3);
+  expect(saves[2]?.sessionVersionId).toBe('ver-b2');
+  expect(elementsOf(saves[2])).toHaveLength(4);
+  expect(boardVersions).toHaveLength(2);
+});
+
+test('an agent version that lands mid-drawing keeps the strokes and saves them on top; a calm canvas follows it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel, saves, boardVersions, agentDelivers } = await openArtifact(page, 'att-board.excalidraw', 'flow.excalidraw');
+  const board = panel.getByTestId('artifact-whiteboard');
+  await expect(board.locator('canvas.interactive')).toBeVisible();
+  await markCanvas(board);
+
+  await drawRectangle(page, board, 0);
+  await agentDelivers(SCENE.replace('box-1', 'agent-box'));
+  await expect.poll(() => saves.length).toBe(1);
+  expect(elementsOf(saves[0]).map((element) => element.id)).toContain('box-1');
+  expect(boardVersions.map((version) => [version.seq, version.source])).toEqual([
+    [1, 'agent'],
+    [2, 'agent'],
+    [3, 'user'],
+  ]);
+  await expect(board.locator('.excalidraw-container')).toHaveAttribute('data-probe', 'first-mount');
+
+  await agentDelivers(SCENE.replace('box-1', 'agent-redraw'));
+  await expect(board.locator('.excalidraw-container')).not.toHaveAttribute('data-probe', 'first-mount');
+  await panel.getByTestId('artifact-mode-source').click();
+  await expect(panel.getByTestId('file-preview-text')).toContainText('agent-redraw');
+  expect(saves).toHaveLength(1);
+});
+
+test('an older whiteboard version opens read-only and comes back as the newest from its banner', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel, saves, boardVersions } = await openArtifact(page, 'att-board.excalidraw', 'flow.excalidraw');
+  const board = panel.getByTestId('artifact-whiteboard');
+  await expect(board.locator('canvas.interactive')).toBeVisible();
+  await drawRectangle(page, board, 0);
+  await expect.poll(() => saves.length).toBe(1);
+
+  await panel.getByTestId('artifact-history-toggle').click();
+  await panel.locator('[data-testid="artifact-version"][data-seq="1"]').click();
+  await expect(panel.getByTestId('artifact-version-banner')).toBeVisible();
+  await expect(board.locator('.excalidraw-container')).toHaveClass(/excalidraw--view-mode/);
+  await panel.getByTestId('artifact-version-restore').click();
+  await expect(panel.getByTestId('artifact-version-banner')).toHaveCount(0);
+  expect(saves[1]).toEqual({ restoredFromVersionId: 'ver-b1' });
+  expect(boardVersions.map((version) => [version.seq, version.source, version.attachmentId])).toEqual([
+    [1, 'agent', 'att-board'],
+    [2, 'user', 'att-board-save1'],
+    [3, 'restore', 'att-board'],
+  ]);
+  await expect(board.locator('.excalidraw-container')).not.toHaveClass(/excalidraw--view-mode/);
+});
+
+const TEXT_ONLY_KINDS: ReadonlySet<ArtifactKind> = new Set(['code', 'other']);
+
+const VIEWER_OF_KIND: Record<ArtifactKind, string> = {
+  document: '[data-testid="artifact-markdown"]',
+  page: '[data-testid="artifact-html-preview"]',
+  design: '[data-testid="artifact-image-stage"], [data-testid="file-preview-broken"]',
+  diagram: '[data-testid="artifact-diagram"]',
+  whiteboard: '[data-testid="artifact-whiteboard"]',
+  code: '[data-testid="file-preview-text"]',
+  sheet: '[data-testid="artifact-sheet"]',
+  pdf: '[data-testid="artifact-pdf"]',
+  docx: '[data-testid="artifact-docx"]',
+  image: '[data-testid="artifact-image-stage"], [data-testid="file-preview-broken"]',
+  video: '[data-testid="file-preview-video"], [data-testid="file-preview-broken"]',
+  other: '[data-testid="file-preview-text"]',
+};
+
+const SAMPLE_OF_KIND: Record<ArtifactKind, { type: string; body: string | Buffer }> = {
+  document: { type: 'text/markdown', body: '# 方案\n\n第一段。\n' },
+  page: { type: 'text/html', body: FILES['att-page']!.body },
+  design: { type: 'image/svg+xml', body: SMALL_SVG },
+  diagram: { type: 'text/plain', body: 'flowchart LR\n  A --> B\n' },
+  whiteboard: { type: 'application/json', body: SCENE },
+  code: { type: 'text/plain', body: 'print(1)\n' },
+  sheet: { type: 'text/csv', body: 'a,b\n1,2\n' },
+  pdf: { type: 'application/pdf', body: pdf(['Offer'], [612, 792]) },
+  docx: { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', body: DOCX },
+  image: { type: 'image/png', body: PNG_1X1 },
+  video: { type: 'video/mp4', body: Buffer.from('not a real video') },
+  other: { type: 'text/plain', body: 'Title\n=====\n' },
+};
+
+const EXT_WITHOUT_TABLE_ENTRY: Partial<Record<ArtifactKind, string>> = { code: 'py', other: 'rst' };
+
+const KIND_CASES = ARTIFACT_KINDS.flatMap((kind) => {
+  const exts = Object.entries(ARTIFACT_KIND_BY_EXT)
+    .filter(([, mapped]) => mapped === kind)
+    .map(([ext]) => ext);
+  const fallback = EXT_WITHOUT_TABLE_ENTRY[kind];
+  return (exts.length > 0 ? exts : fallback === undefined ? [] : [fallback]).map((ext) => ({ kind, ext }));
+});
+
+for (const { kind, ext } of KIND_CASES) FILES[`att-kind-${ext}`] = SAMPLE_OF_KIND[kind];
+
+test('every artifact kind is reachable from a file name', () => {
+  expect(new Set(KIND_CASES.map((item) => item.kind))).toEqual(new Set(ARTIFACT_KINDS));
+  for (const { kind, ext } of KIND_CASES) expect(artifactKindOf(`sample.${ext}`), ext).toBe(kind);
+});
+
+for (const { kind, ext } of KIND_CASES) {
+  const viewer = TEXT_ONLY_KINDS.has(kind) ? 'as text' : `in the ${kind} viewer, not as text`;
+  test(`a .${ext} file opens ${viewer}`, async ({ page }) => {
+    const { panel } = await openArtifact(page, `att-kind-${ext}.${ext}`, `sample.${ext}`);
+    await expect(panel.locator(VIEWER_OF_KIND[kind]).first()).toBeVisible();
+    if (!TEXT_ONLY_KINDS.has(kind)) await expect(panel.getByTestId('file-preview-text')).toHaveCount(0);
+  });
+}
 
 test('a landscape PDF opens as a deck with a slide rail, paging and arrow keys', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

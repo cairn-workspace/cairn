@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type ArtifactOfAttachment,
@@ -6,12 +7,16 @@ import {
   type DesignPageRecord,
   type DesignVersionRecord,
   isArtifactName,
+  isExcalidrawScene,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, designVersion } from '../../db/schema.js';
-import { HttpError } from '../../lib/errors.js';
-import { newRecordId } from '../../lib/ids.js';
+import { attachment, chiefThread, designVersion } from '../../db/schema.js';
+import { HttpError, taskArchived } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { validateAttachmentUpload, writeAttachmentFile } from '../conversations/attachments.js';
+import { requireWritableThread } from '../coordinator/helpers.js';
+import { requireTeamTodo } from './tool-guards.js';
 
 type VersionRow = typeof designVersion.$inferSelect;
 
@@ -180,6 +185,175 @@ export function artifactOfAttachment(
     versionCount: count?.n ?? 1,
     openComments: 0,
   };
+}
+
+function requireWritableScope(db: Db, current: VersionRow): void {
+  if (current.todoId !== null) {
+    if (requireTeamTodo(db, current.todoId, current.teamId).archivedAt !== null) {
+      throw taskArchived();
+    }
+    return;
+  }
+  if (current.threadId === null) return;
+  const thread = db
+    .select()
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, current.threadId), eq(chiefThread.teamId, current.teamId)))
+    .get();
+  if (thread === undefined) throw new HttpError(404, `chief thread ${current.threadId}`);
+  requireWritableThread(db, thread);
+}
+
+type UserVersionRequest =
+  | { content: string; sessionVersionId?: string | undefined }
+  | { restoredFromVersionId: string };
+
+function requireWhiteboard(
+  db: Db,
+  input: { teamId: string; scopeKey: string; fileName: string },
+): VersionRow {
+  if (artifactKindOf(input.fileName) !== 'whiteboard') {
+    throw new HttpError(400, 'only a whiteboard can be saved from the panel');
+  }
+  const current = currentVersion(db, input.scopeKey, input.fileName);
+  if (current === undefined || current.teamId !== input.teamId) {
+    throw new HttpError(404, `artifact ${input.fileName}`);
+  }
+  requireWritableScope(db, current);
+  return current;
+}
+
+function appendVersion(
+  db: Db,
+  current: VersionRow,
+  fields: Pick<
+    VersionRow,
+    'attachmentId' | 'sha256' | 'source' | 'restoredFromVersionId' | 'createdBy'
+  >,
+): VersionRow {
+  const latest = currentVersion(db, current.scopeKey, current.fileName) ?? current;
+  const next: VersionRow = {
+    id: newRecordId(),
+    teamId: current.teamId,
+    todoId: current.todoId,
+    threadId: current.threadId,
+    scopeKey: current.scopeKey,
+    fileName: current.fileName,
+    seq: latest.seq + 1,
+    createdAt: nowMs(),
+    ...fields,
+  };
+  db.insert(designVersion).values(next).run();
+  return next;
+}
+
+function restoreVersion(db: Db, current: VersionRow, fromId: string, userId: string): VersionRow {
+  const from = db
+    .select()
+    .from(designVersion)
+    .where(
+      and(
+        eq(designVersion.id, fromId),
+        eq(designVersion.teamId, current.teamId),
+        eq(designVersion.scopeKey, current.scopeKey),
+        eq(designVersion.fileName, current.fileName),
+      ),
+    )
+    .get();
+  if (from === undefined) throw new HttpError(404, `design version ${fromId}`);
+  return db.transaction(() =>
+    appendVersion(db, current, {
+      attachmentId: from.attachmentId,
+      sha256: from.sha256,
+      source: 'restore',
+      restoredFromVersionId: from.id,
+      createdBy: userId,
+    }),
+  );
+}
+
+export function saveUserVersion(
+  deps: { db: Db; attachmentsDir: string },
+  input: {
+    teamId: string;
+    scopeKey: string;
+    fileName: string;
+    userId: string;
+  } & UserVersionRequest,
+): DesignVersionRecord {
+  const { db } = deps;
+  const current = requireWhiteboard(db, input);
+  if ('restoredFromVersionId' in input) {
+    return versionRecord(
+      db,
+      restoreVersion(db, current, input.restoredFromVersionId, input.userId),
+    );
+  }
+  if (!isExcalidrawScene(input.content)) throw new HttpError(400, 'not an Excalidraw scene');
+  const bytes = Buffer.from(input.content, 'utf8');
+  validateAttachmentUpload(
+    { db, teamId: input.teamId },
+    { fileName: input.fileName, mimeType: 'text/plain', size: bytes.length },
+  );
+  const id = newRecordId();
+  const storageKey = `${input.teamId}/${id}.excalidraw`;
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  writeAttachmentFile(deps.attachmentsDir, storageKey, bytes);
+  let replacedKey: string | null = null;
+  try {
+    const row = db.transaction(() => {
+      db.insert(attachment)
+        .values({
+          id,
+          teamId: input.teamId,
+          todoId: current.todoId,
+          sha256,
+          createdBy: input.userId,
+          fileName: input.fileName,
+          mimeType: 'text/plain',
+          sizeBytes: bytes.length,
+          storageKey,
+          grantId: newRecordId(),
+          scope: 'design',
+          status: 'ready',
+          createdAt: nowMs(),
+        })
+        .run();
+      const latest = currentVersion(db, input.scopeKey, input.fileName) ?? current;
+      const sessionStillNewest =
+        input.sessionVersionId !== undefined &&
+        latest.id === input.sessionVersionId &&
+        latest.source === 'user' &&
+        latest.createdBy === input.userId;
+      if (!sessionStillNewest) {
+        return appendVersion(db, current, {
+          attachmentId: id,
+          sha256,
+          source: 'user',
+          restoredFromVersionId: null,
+          createdBy: input.userId,
+        });
+      }
+      const replaced = db
+        .select({ storageKey: attachment.storageKey })
+        .from(attachment)
+        .where(eq(attachment.id, latest.attachmentId))
+        .get();
+      const amended: VersionRow = { ...latest, attachmentId: id, sha256, createdAt: nowMs() };
+      db.update(designVersion)
+        .set({ attachmentId: id, sha256, createdAt: amended.createdAt })
+        .where(eq(designVersion.id, latest.id))
+        .run();
+      db.delete(attachment).where(eq(attachment.id, latest.attachmentId)).run();
+      replacedKey = replaced?.storageKey ?? null;
+      return amended;
+    });
+    if (replacedKey !== null) rmSync(join(deps.attachmentsDir, replacedKey), { force: true });
+    return versionRecord(db, row);
+  } catch (error) {
+    rmSync(join(deps.attachmentsDir, storageKey), { force: true });
+    throw error;
+  }
 }
 
 export function requireDesignVersion(db: Db, teamId: string, versionId: string): VersionRow {

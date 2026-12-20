@@ -1,3 +1,4 @@
+import { artifactUserVersionSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import type { AppContext } from '../context.js';
 import {
@@ -8,7 +9,9 @@ import {
   listDesignVersions,
   readDesignVersionHtml,
   requireDesignVersion,
+  saveUserVersion,
 } from '../services/tasks/artifact-versions.js';
+import { zodJson } from './helpers.js';
 
 export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/todos/:id/design', (c) =>
@@ -20,6 +23,19 @@ export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
 
   app.get('/api/todos/:id/design/:fileName/versions', (c) =>
     c.json(listDesignVersions(ctx.db, ctx.team.id, c.req.param('id'), c.req.param('fileName'))),
+  );
+
+  app.post('/api/todos/:id/design/:fileName/versions', zodJson(artifactUserVersionSchema), (c) =>
+    c.json(
+      saveUserVersion(ctx, {
+        teamId: ctx.team.id,
+        scopeKey: artifactScopeKey({ todoId: c.req.param('id') }),
+        fileName: c.req.param('fileName'),
+        userId: ctx.user.id,
+        ...c.req.valid('json'),
+      }),
+      201,
+    ),
   );
 
   app.get('/api/threads/:id/design', (c) =>
@@ -41,6 +57,19 @@ export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
         artifactScopeKey({ threadId: c.req.param('id') }),
         c.req.param('fileName'),
       ),
+    ),
+  );
+
+  app.post('/api/threads/:id/design/:fileName/versions', zodJson(artifactUserVersionSchema), (c) =>
+    c.json(
+      saveUserVersion(ctx, {
+        teamId: ctx.team.id,
+        scopeKey: artifactScopeKey({ threadId: c.req.param('id') }),
+        fileName: c.req.param('fileName'),
+        userId: ctx.user.id,
+        ...c.req.valid('json'),
+      }),
+      201,
     ),
   );
 

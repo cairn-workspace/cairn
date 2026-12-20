@@ -1,7 +1,16 @@
-import type { DesignPageRecord, DesignVersionRecord } from '@cairn/shared';
+import type { ArtifactUserVersion, DesignPageRecord, DesignVersionRecord } from '@cairn/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useDesignPages, useDesignVersions } from '../../api/hooks.js';
+import { api } from '../../api/client.js';
+import {
+  designBasePath,
+  designPagesQuery,
+  useDesignPages,
+  useDesignVersions,
+} from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
+import { fileTextQueryKey } from '../file-data.js';
+import { artifactKey } from './artifact-route.js';
 
 export interface ArtifactVersions {
   page: DesignPageRecord | undefined;
@@ -45,4 +54,26 @@ export function useArtifactVersions(
     pick: (version) => setPickedId(version.id === current?.id ? null : version.id),
     showCurrent: () => setPickedId(null),
   };
+}
+
+export function useSaveArtifactVersion(scopeKey: string, fileName: string) {
+  const qc = useQueryClient();
+  const mutation = useMutation({
+    meta: { action: '保存白板' },
+    mutationFn: (body: ArtifactUserVersion) =>
+      api.post<DesignVersionRecord>(
+        `${designBasePath(scopeKey)}/${encodeURIComponent(fileName)}/versions`,
+        body,
+      ),
+  });
+  const landed = (version: DesignVersionRecord, content?: string) => {
+    if (content !== undefined) {
+      qc.setQueryData(
+        [...fileTextQueryKey(artifactKey(version.attachmentId, fileName)), null, null],
+        content,
+      );
+    }
+    return qc.invalidateQueries({ queryKey: designPagesQuery(scopeKey).queryKey });
+  };
+  return { post: mutation.mutateAsync, landed, busy: mutation.isPending };
 }

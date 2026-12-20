@@ -15041,7 +15041,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "saves a whiteboard edited in the artifact panel as a user version",
+    "note": "saves a whiteboard edited in the artifact panel: one user version per editing session (sessionVersionId), or restoredFromVersionId brings an older version back as the newest",
     "path": "/api/todos/{id}/design/{fileName}/versions",
   },
   {

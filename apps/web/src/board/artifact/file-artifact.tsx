@@ -1,6 +1,8 @@
 import { type ArtifactOfAttachment, artifactKindOf, artifactScopeOf } from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
 import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useTodo } from '../../api/hooks.js';
+import { useLiveData } from '../../api/provider.js';
 import { WorkspaceFileProblem } from '../../api/workspace-file.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
@@ -25,7 +27,8 @@ import { MediaGalleryScope } from './media-gallery.js';
 import { useInitialPreviewTheme, useSyncPreviewIframeTheme } from './preview-theme-sync.js';
 import { deckSrcdoc, isSlideDeck, useSlideDeck } from './slide-deck.js';
 import { designSrcdoc, withPreviewCsp } from './srcdoc.js';
-import { useArtifactVersions } from './use-artifact-versions.js';
+import { useArtifactVersions, useSaveArtifactVersion } from './use-artifact-versions.js';
+import { useWhiteboardSession } from './use-whiteboard-session.js';
 import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';
 import { HtmlPreviewStage } from './viewers/deck-pager.js';
@@ -38,11 +41,13 @@ import { SvgViewer } from './viewers/svg-viewer.js';
 import { TextViewer } from './viewers/text-viewer.js';
 import { VideoViewer } from './viewers/video-viewer.js';
 import { OPEN_VIEW_MODE, type ViewMode, ViewModeSwitch } from './viewers/view-mode.js';
+import { WhiteboardViewer } from './viewers/whiteboard-viewer.js';
 import { useZoomShortcuts, type Zoom, ZoomControl } from './viewers/zoom.js';
 import { ZoomImage } from './viewers/zoom-image.js';
+import type { WhiteboardSession } from './whiteboard-session.js';
 
 const INLINE_KINDS = new Set(['image', 'svg', 'video', 'audio', 'pdf']);
-const SOURCE_KINDS = new Set(['sheet', 'diagram', 'page']);
+const SOURCE_KINDS = new Set(['sheet', 'diagram', 'whiteboard', 'page']);
 
 export function FileArtifact({
   target,
@@ -79,33 +84,49 @@ function VersionedFile({
   artifact: ArtifactOfAttachment;
   inlineMeta: InlineArtifactMeta | null;
 }) {
+  const { live } = useLiveData();
   const { active: panelActive } = useArtifactPanelControl();
-  const versions = useArtifactVersions(
-    artifactScopeOf(artifact),
-    artifact.fileName,
-    artifact.versionId,
-  );
+  const scopeKey = artifactScopeOf(artifact);
+  const versions = useArtifactVersions(scopeKey, artifact.fileName, artifact.versionId);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   useArtifactEscape(panelActive && historyOpen, closeHistory);
   const { shown, page } = versions;
-  const fileKey =
+  const saver = useSaveArtifactVersion(scopeKey, artifact.fileName);
+  const todoQ = useTodo(artifact.todoId, live && artifact.todoId !== '');
+  const whiteboard = artifactKindOf(artifact.fileName) === 'whiteboard';
+  const writable = whiteboard && live && todoQ.data?.archivedAt == null;
+  const liveFileKey =
     shown === undefined ? target.key : artifactKey(shown.attachmentId, artifact.fileName);
+  const board = useWhiteboardSession({
+    editable: writable && !versions.viewingOld,
+    liveKey: liveFileKey,
+    shown,
+    saver,
+  });
+  const restoreShown = () => {
+    if (shown === undefined) return;
+    saver
+      .post({ restoredFromVersionId: shown.id })
+      .then((version) => saver.landed(version))
+      .then(versions.showCurrent, () => undefined);
+  };
   return (
     <FileView
-      key={fileKey}
-      fileKey={fileKey}
+      key={board.canvasKey}
+      fileKey={board.fileKey}
       name={artifact.fileName}
       inlineMeta={versions.viewingOld ? null : inlineMeta}
+      whiteboardSession={board.session}
       history={{ open: historyOpen, toggle: () => setHistoryOpen((open) => !open) }}
       banner={
         versions.viewingOld && shown !== undefined && page !== undefined ? (
           <OldVersionBar
             shown={shown}
             current={page.current}
-            readOnly
-            restoring={false}
-            onRestore={() => {}}
+            readOnly={!writable}
+            restoring={saver.busy}
+            onRestore={restoreShown}
             onCurrent={versions.showCurrent}
           />
         ) : null
@@ -237,6 +258,7 @@ function FileView({
   name,
   inlineMeta = null,
   history = null,
+  whiteboardSession = null,
   banner = null,
   aside = null,
 }: {
@@ -244,6 +266,7 @@ function FileView({
   name: string;
   inlineMeta?: InlineArtifactMeta | null;
   history?: { open: boolean; toggle: () => void } | null;
+  whiteboardSession?: WhiteboardSession | null;
   banner?: ReactNode;
   aside?: ReactNode;
 }) {
@@ -323,6 +346,10 @@ function FileView({
           onFitScale={setFitScale}
           onZoomChange={setZoom}
         />
+      ))
+    ) : artifactKind === 'whiteboard' ? (
+      withText((value) => (
+        <WhiteboardViewer text={value} session={whiteboardSession} onDownload={download} />
       ))
     ) : artifactKind === 'code' && kind === 'text' ? (
       source
