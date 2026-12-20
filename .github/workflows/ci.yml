@@ -7,6 +7,8 @@ on:
     branches: [main, 'preflight/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -39,7 +41,7 @@ jobs:
       - name: Classify changes
         id: classify
         env:
-          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -85,6 +87,8 @@ jobs:
           if [ "${IS_DRAFT:-false}" = "true" ]; then
             e2e_tier=none
           elif [ "$EVENT_NAME" = "pull_request" ] && [ "$has_code" = "true" ]; then
+            e2e_tier=full
+          elif [ "$EVENT_NAME" = "merge_group" ] && [ "$has_code" = "true" ]; then
             e2e_tier=full
           fi
 
@@ -397,7 +401,7 @@ jobs:
         run: |
           [ "$CHANGES_RESULT" = success ]
           case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
-            pull_request/true/false/full | pull_request/false/*/* | push/*/*/*) ;;
+            pull_request/true/false/full | pull_request/false/*/* | push/*/*/* | merge_group/true/*/full | merge_group/false/*/*) ;;
             *)
               echo "::error::code pull requests must be non-draft and pass full eight-shard e2e (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
               exit 1
