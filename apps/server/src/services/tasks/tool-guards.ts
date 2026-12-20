@@ -5,8 +5,6 @@ import { build, chiefThread, project, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { listedProjects, projectNotFound } from '../projects/project-scope.js';
 
-export type ToolParams = Record<string, unknown>;
-
 export function teamProjectRow(db: Db, projectId: string, teamId: string) {
   return db
     .select()

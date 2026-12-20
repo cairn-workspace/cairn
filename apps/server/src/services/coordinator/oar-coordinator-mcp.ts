@@ -262,8 +262,6 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'attachment',
 ]);
 
-export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
-
 function str(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = raw[key];
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;

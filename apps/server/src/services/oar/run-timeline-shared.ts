@@ -22,30 +22,6 @@ import {
 
 export const FIRST_LINE_MAX = 120;
 
-export interface TimelineWait {
-  kind: 'idle' | 'queue' | 'quota';
-  ms: number;
-  text: string;
-  itemId?: string;
-}
-
-export interface TimelineDetour {
-  kind: string;
-  text: string;
-  ms?: number;
-  count?: number;
-  itemId?: string;
-}
-
-export interface TimelineToolSpan {
-  name: string;
-  start: number;
-  end: number | null;
-  isError: boolean;
-  itemId: string;
-  repeatKey: string | null;
-}
-
 export interface ToolSummaryRow {
   name: string;
   calls: number;
@@ -58,13 +34,6 @@ export interface ToolRepeat {
   name: string;
   count: number;
   id: string;
-}
-
-export interface ToolSpanSummary {
-  tools: ToolSummaryRow[];
-  failedTools: { name: string; id: string }[];
-  retriedTools: { name: string; itemId: string }[];
-  repeats: ToolRepeat[];
 }
 
 /** Redact secrets recursively across any value and preserve its TypeScript type. */

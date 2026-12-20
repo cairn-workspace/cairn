@@ -22,14 +22,6 @@ const _PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 
 export const FINISHED_PR_STATES: readonly PrPanelState[] = ['merged', 'closed'];
 
-export interface CheckTally {
-  passed: number;
-  failed: number;
-  running: number;
-  total: number;
-  failedNames: string[];
-}
-
 export function toPrPanelRow(
   row: typeof threadPr.$inferSelect,
   projectId: string | null,
