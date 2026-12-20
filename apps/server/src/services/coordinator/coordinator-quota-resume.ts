@@ -1,4 +1,5 @@
 import {
+  type ChiefTurnErrorContent,
   classifyRetryFailureWithCode,
   type RuntimeBlock,
   sameRuntimeBlock,
@@ -33,6 +34,19 @@ function blockCleared(deps: ChiefDeps, chiefId: string, threadId: string, block:
   return outage.reason === 'runtime-block' && !sameRuntimeBlock(outage.block, block);
 }
 
+function parkOnBlock(
+  deps: ChiefDeps,
+  stepId: string,
+  error: ChiefTurnErrorContent,
+  block: RuntimeBlock,
+): void {
+  deps.db
+    .update(chiefMessage)
+    .set({ content: JSON.stringify({ ...error, failureCode: block.reason, block }) })
+    .where(eq(chiefMessage.id, `${TURN_ERROR_ID_PREFIX}${stepId}`))
+    .run();
+}
+
 export function sweepCoordinatorQuotaRetries(deps: ChiefDeps, now: number): void {
   const failedThreads = deps.db
     .selectDistinct({ threadId: chiefMessage.threadId })
@@ -59,10 +73,15 @@ export function sweepCoordinatorQuotaRetries(deps: ChiefDeps, now: number): void
       }
       continue;
     }
+    const outage = chiefOutageBeforeTurn(deps.db, thread.chiefId, thread.id);
+    if (outage?.reason === 'runtime-block') {
+      parkOnBlock(deps, failure.stepId, failure.error, outage.block);
+      continue;
+    }
     if (failure.createdAt + QUOTA_PROBE_BASE_MS > now) continue;
     const { quota, resetAt } = quotaFailureResetAt(failure.error);
     if (!quota || (resetAt !== null && resetAt > now)) continue;
-    if (chiefOutageBeforeTurn(deps.db, thread.chiefId, thread.id) !== null) continue;
+    if (outage !== null) continue;
     rerunProviderFailedChiefTurn(deps, thread.teamId, thread.id);
   }
 }

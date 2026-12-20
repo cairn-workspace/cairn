@@ -14,17 +14,27 @@
 (*                 Ahead folds parked turns before a newer head, else      *)
 (*                 claimPendingChiefStep on the current route              *)
 (*   Finish        runStep settleCoordinatorTurn (coordinator/index.ts);   *)
-(*                 a failed run re-reads coordinatorRuntimeBlock           *)
+(*                 the run itself sees the host's real state (the ACP      *)
+(*                 install probe re-probes a cached unavailable agent,     *)
+(*                 acp/oar-client.ts); a failed run re-reads               *)
+(*                 coordinatorRuntimeBlock from the host's last report     *)
 (*   Sweep         sweepCoordinatorQuotaRetries (coordinator-quota-        *)
 (*                 resume.ts) -> retryFailedChiefTurns (retry.ts), one     *)
 (*                 transaction guarded by activeRun; called by the         *)
 (*                 scheduler tick, POST /api/machine/presence and          *)
 (*                 ServerAccountsManager.onAccountsChanged                 *)
+(*   Park          the same sweep: parkOnBlock writes the thread's         *)
+(*                 runtime-block outage onto the latest blockless failure  *)
+(*   Report        POST /api/machine/presence: markPresence stores the     *)
+(*                 host's account slots, then the sweep runs in the same   *)
+(*                 handler (Report parks atomically)                       *)
+(*   Retry         web retry on a stored failure -> retryFailedChiefTurns  *)
 (*   SwitchModel   setThreadModel (conversations/conversation-model.ts)    *)
 (*   SignInStart   web RuntimeFixButton -> openAccountDialog login         *)
 (*   SignInOk/Fail/Cancel  runner account_login completed/failed/          *)
 (*                 cancelled; presence refreshes accounts                  *)
-(*   SignOut       vendor signed out on the host (presence)                *)
+(*   SignOut       vendor signed out on the host; the host reports it      *)
+(*                 with a later presence (Report)                          *)
 (*   InstallStart  pushRuntimeUpdate -> daemon onRuntimeUpdate ->          *)
 (*                 installManagedRuntime('doubao') (packages/oar-runtime)  *)
 (*   InstallOk/Fail  install outcome reported by presence inventory;       *)
@@ -34,9 +44,8 @@
 (*   Restart       server restart: durable rows stay, login sessions drop  *)
 (*   Card          web chief-conversation dock: TurnFailureCard for        *)
 (*                 chief.outage runtime-block, else the stored error;      *)
-(*                 accounts/runtimes presence refetches a chief that shows *)
-(*                 the block                                               *)
-(*                 (web sse-team-events.ts)                                *)
+(*                 markPresence publishes chief.updated when the host's    *)
+(*                 readiness changes, so open pages refetch the outage     *)
 (*                                                                         *)
 (* Mut selects the implementation ("none") or a negative control:          *)
 (*   "main"            origin/main: no block classification at all         *)
@@ -48,6 +57,10 @@
 (*   "memoryPark"      the wait lives in memory and dies on restart        *)
 (*   "noRecheck"       only the sweep checks the block; claim and failed   *)
 (*                     run do not                                          *)
+(*   "noPark"          a failure the host had not reported yet keeps no    *)
+(*                     block after the report, so sign-in never sends it   *)
+(*   "negativeCache"   a run keeps the unavailable probe it cached, so the *)
+(*                     rerun after sign-in fails although the host is ready*)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -58,7 +71,8 @@ Fixes == {"sign-in", "install"}
 None == "none"
 
 VARIABLES
-  st,          \* message state: unsent | pending | running | parked | answered | dead
+  st,          \* unsent | pending | running | parked | failed | answered | dead
+               \* (failed: a stored error without a block; parked: with one)
   seq,         \* send order (0 = unsent); a requeue keeps the original order
   copies,      \* pending instances of a message (a duplicate requeue makes 2)
   answers,     \* replies the owner received for a message
@@ -68,6 +82,9 @@ VARIABLES
   model,       \* the thread's Coordinator model (owner's pick)
   installed,   \* Doubao CLI installed on the Coordinator host
   signedIn,    \* Doubao signed in on the Coordinator host
+  reported,    \* signed in, as the host's last presence reported it
+  cachedOut,   \* negativeCache only: the run's probe cached "unavailable"
+  wrongFail,   \* history: a run failed while the host was ready
   installing,  \* an install request is in flight on the runner
   login,       \* the owner's login dialog: idle | open
   dismissed,   \* the owner dismissed the card
@@ -77,13 +94,19 @@ VARIABLES
   nextSeq
 
 vars == <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed,
-          signedIn, installing, login, dismissed, snapshot, staleSend, last, nextSeq>>
+          signedIn, reported, cachedOut, wrongFail, installing, login, dismissed, snapshot,
+          staleSend, last, nextSeq>>
 
-Block(m) ==
+\* coordinatorRuntimeBlock: the block the server reads from the host's report
+BlockWith(m, rep) ==
   IF m = "other" THEN None
   ELSE IF ~installed THEN "not_installed"
-  ELSE IF ~signedIn THEN "signed_out"
+  ELSE IF ~rep THEN "signed_out"
   ELSE None
+Block(m) == BlockWith(m, reported)
+
+\* the run itself: the host's real state
+RunReady(m) == m = "other" \/ (installed /\ signedIn /\ ~(Mut = "negativeCache" /\ cachedOut))
 
 LiveBlock == Block(model)
 FixFor(b) == IF b = "signed_out" THEN "sign-in" ELSE "install"
@@ -91,17 +114,19 @@ FixFor(b) == IF b = "signed_out" THEN "sign-in" ELSE "install"
 Pending == {m \in Msgs : st[m] = "pending"}
 Running == {m \in Msgs : st[m] = "running"}
 Parked == {m \in Msgs : st[m] = "parked"}
+Waiting == {m \in Msgs : st[m] \in {"parked", "failed"}}
 Busy == Pending # {} \/ Running # {}
 
-\* failedTurnsSinceLastRun: parked messages newer than every message that ran
-RetrySet == {m \in Parked : \A n \in Msgs : st[n] \in {"answered", "running"} => seq[n] < seq[m]}
+\* failedTurnsSinceLastRun: failed turns (with a block or not) newer than every message that ran
+RetrySet == {m \in Waiting : \A n \in Msgs : st[n] \in {"answered", "running"} => seq[n] < seq[m]}
 Sent == {x \in Msgs : seq[x] > 0}
 Newest == CHOOSE m \in Sent : \A n \in Msgs : seq[n] <= seq[m]
 NewestParked == Sent # {} /\ st[Newest] = "parked"
+NewestFailed == Sent # {} /\ st[Newest] = "failed"
 Head == CHOOSE m \in Pending : \A n \in Pending : seq[m] <= seq[n]
 
 TypeOK ==
-  /\ st \in [Msgs -> {"unsent", "pending", "running", "parked", "answered", "dead"}]
+  /\ st \in [Msgs -> {"unsent", "pending", "running", "parked", "failed", "answered", "dead"}]
   /\ copies \in [Msgs -> 0..2]
   /\ answers \in [Msgs -> 0..3]
   /\ model \in Models
@@ -118,6 +143,9 @@ Init ==
   /\ model = "doubao"
   /\ installed \in BOOLEAN
   /\ signedIn \in BOOLEAN
+  /\ reported = signedIn
+  /\ cachedOut = FALSE
+  /\ wrongFail = FALSE
   /\ installing = FALSE
   /\ login = "idle"
   /\ dismissed = FALSE
@@ -125,6 +153,9 @@ Init ==
   /\ staleSend = FALSE
   /\ last = "Init"
   /\ nextSeq = 1
+
+\* variables no action of the owner or the host report touches
+Hist == <<cachedOut, wrongFail>>
 
 Send(m) ==
   /\ st[m] = "unsent"
@@ -134,8 +165,8 @@ Send(m) ==
   /\ nextSeq' = nextSeq + 1
   /\ dismissed' = FALSE
   /\ last' = "Send"
-  /\ UNCHANGED <<answers, runWith, parkedWith, errBlock, model, installed, signedIn, installing,
-                 login, snapshot, staleSend>>
+  /\ UNCHANGED <<answers, runWith, parkedWith, errBlock, model, installed, signedIn, reported,
+                 Hist, installing, login, snapshot, staleSend>>
 
 ClaimModel(m) == IF Mut = "staleModel" /\ parkedWith[m] # None THEN parkedWith[m] ELSE model
 
@@ -152,9 +183,9 @@ Claim ==
        /\ installing' = (installing \/ LiveBlock = "not_installed")
        /\ last' = "ClaimParks"
        /\ UNCHANGED <<seq, answers, runWith, staleSend>>
-     ELSE IF Mut # "noFold" /\ (RetrySet \cap {x \in Msgs : seq[x] < seq[h]}) # {} THEN
-       \* requeueParkedTurnsAhead: parked turns go back ahead of the newer head
-       LET fold == RetrySet \cap {x \in Msgs : seq[x] < seq[h]} IN
+     ELSE IF Mut # "noFold" /\ {x \in RetrySet \cap Parked : seq[x] < seq[h]} # {} THEN
+       \* requeueParkedTurnsAhead: turns parked with a block go back ahead of the newer head
+       LET fold == {x \in RetrySet \cap Parked : seq[x] < seq[h]} IN
        /\ st' = [x \in Msgs |-> IF x \in fold THEN "pending" ELSE st[x]]
        /\ copies' = [x \in Msgs |-> IF x \in fold THEN copies[x] + 1 ELSE copies[x]]
        /\ last' = "ClaimFolds"
@@ -166,11 +197,11 @@ Claim ==
        /\ staleSend' = (staleSend \/ ClaimModel(h) # model)
        /\ last' = "ClaimRuns"
        /\ UNCHANGED <<seq, answers, parkedWith, errBlock, installing>>
-  /\ UNCHANGED <<model, installed, signedIn, login, dismissed, snapshot, nextSeq>>
+  /\ UNCHANGED <<model, installed, signedIn, reported, Hist, login, dismissed, snapshot, nextSeq>>
 
 Finish ==
   \E m \in Running :
-    /\ IF Block(runWith[m]) = None THEN
+    /\ IF RunReady(runWith[m]) THEN
          /\ st' = [st EXCEPT ![m] = IF copies[m] > 0 THEN "pending" ELSE "answered"]
          /\ answers' = [answers EXCEPT ![m] = answers[m] + 1]
          /\ last' = "FinishAnswers"
@@ -179,6 +210,11 @@ Finish ==
          /\ st' = [st EXCEPT ![m] = "dead"]
          /\ answers' = answers
          /\ last' = "FinishDies"
+       ELSE IF Block(runWith[m]) = None THEN
+         \* the host has not reported what the run saw: an ordinary stored failure
+         /\ st' = [st EXCEPT ![m] = IF copies[m] > 0 THEN "pending" ELSE "failed"]
+         /\ answers' = answers
+         /\ last' = "FinishFails"
        ELSE
          \* a failed run re-reads coordinatorRuntimeBlock and parks
          /\ st' = [st EXCEPT ![m] = IF copies[m] > 0 THEN "pending" ELSE "parked"]
@@ -186,7 +222,9 @@ Finish ==
          /\ last' = "FinishParks"
     /\ parkedWith' = [parkedWith EXCEPT ![m] = runWith[m]]
     /\ errBlock' = [errBlock EXCEPT ![m] = Block(runWith[m])]
-    /\ UNCHANGED <<seq, copies, runWith, model, installed, signedIn, installing, login,
+    /\ cachedOut' = (cachedOut \/ (Mut = "negativeCache" /\ ~RunReady(runWith[m])))
+    /\ wrongFail' = (wrongFail \/ (~RunReady(runWith[m]) /\ installed /\ signedIn))
+    /\ UNCHANGED <<seq, copies, runWith, model, installed, signedIn, reported, installing, login,
                    dismissed, snapshot, staleSend, nextSeq>>
 
 \* the latest turn error carries a block and chiefOutageBeforeTurn no longer shows it
@@ -207,6 +245,34 @@ Sweep ==
   /\ Requeue(RetrySet)
   /\ last' = "Sweep"
   /\ UNCHANGED <<seq, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
+                 reported, Hist, installing, login, dismissed, snapshot, staleSend, nextSeq>>
+
+\* parkOnBlock: the latest failure has no block and the thread now shows a runtime block
+ParkGuard(b) ==
+  /\ Mut \notin {"main", "noPark"}
+  /\ ~Busy
+  /\ NewestFailed
+  /\ b # None
+
+Park ==
+  /\ ParkGuard(LiveBlock)
+  /\ st' = [st EXCEPT ![Newest] = "parked"]
+  /\ errBlock' = [errBlock EXCEPT ![Newest] = LiveBlock]
+  /\ last' = "Park"
+  /\ UNCHANGED <<seq, copies, answers, runWith, parkedWith, model, installed, signedIn, reported,
+                 Hist, installing, login, dismissed, snapshot, staleSend, nextSeq>>
+
+\* presence: the host reports its sign-in state; the same handler sweeps
+Report ==
+  /\ reported # signedIn
+  /\ reported' = signedIn
+  /\ LET b == BlockWith(model, signedIn) IN
+       IF ParkGuard(b)
+         THEN /\ st' = [st EXCEPT ![Newest] = "parked"]
+              /\ errBlock' = [errBlock EXCEPT ![Newest] = b]
+         ELSE UNCHANGED <<st, errBlock>>
+  /\ last' = "Report"
+  /\ UNCHANGED <<seq, copies, answers, runWith, parkedWith, model, installed, signedIn, Hist,
                  installing, login, dismissed, snapshot, staleSend, nextSeq>>
 
 \* splitSweep: the presence nudge reads the parked set, the tick requeues, then the nudge
@@ -220,7 +286,7 @@ SweepRead ==
   /\ Requeue(RetrySet)
   /\ last' = "SweepRead"
   /\ UNCHANGED <<seq, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, login, dismissed, staleSend, nextSeq>>
+                 reported, Hist, installing, login, dismissed, staleSend, nextSeq>>
 
 SweepWriteStale ==
   /\ Mut = "splitSweep"
@@ -231,7 +297,7 @@ SweepWriteStale ==
   /\ snapshot' = {}
   /\ last' = "SweepWriteStale"
   /\ UNCHANGED <<seq, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, login, dismissed, staleSend, nextSeq>>
+                 reported, Hist, installing, login, dismissed, staleSend, nextSeq>>
 
 SwitchModel(x) ==
   /\ x # model
@@ -239,10 +305,11 @@ SwitchModel(x) ==
   /\ last' = "SwitchModel"
   /\ installing' = (installing \/ (Mut # "main" /\ Block(x) = "not_installed"))
   /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, installed, signedIn,
-                 login, dismissed, snapshot, staleSend, nextSeq>>
+                 reported, Hist, login, dismissed, snapshot, staleSend, nextSeq>>
 
 ShownFix == IF LiveBlock # None THEN FixFor(LiveBlock)
             ELSE IF ~Busy /\ NewestParked THEN FixFor(errBlock[Newest])
+            ELSE IF ~Busy /\ NewestFailed THEN "retry"
             ELSE None
 
 Card ==
@@ -251,22 +318,33 @@ Card ==
   ELSE IF dismissed THEN None
   ELSE ShownFix
 
+Retry ==
+  /\ Mut # "main"
+  /\ Card = "retry"
+  /\ RetrySet # {}
+  /\ Requeue(RetrySet)
+  /\ last' = "Retry"
+  /\ UNCHANGED <<seq, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
+                 reported, Hist, installing, login, dismissed, snapshot, staleSend, nextSeq>>
+
 SignInStart ==
   /\ Card = "sign-in"
   /\ login = "idle"
   /\ login' = "open"
   /\ last' = "SignInStart"
   /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, dismissed, snapshot, staleSend, nextSeq>>
+                 reported, Hist, installing, dismissed, snapshot, staleSend, nextSeq>>
 
+\* the runner reports the completed login with the presence that refreshes accounts
 SignInOk ==
   /\ login = "open"
   /\ installed
   /\ signedIn' = TRUE
+  /\ reported' = TRUE
   /\ login' = "idle"
   /\ last' = "SignInOk"
-  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, installing,
-                 dismissed, snapshot, staleSend, nextSeq>>
+  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, Hist,
+                 installing, dismissed, snapshot, staleSend, nextSeq>>
 
 SignInEnds(outcome) ==
   /\ login = "open"
@@ -276,14 +354,14 @@ SignInEnds(outcome) ==
        THEN st' = [m \in Msgs |-> IF st[m] = "parked" THEN "dead" ELSE st[m]]
        ELSE st' = st
   /\ UNCHANGED <<seq, copies, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, dismissed, snapshot, staleSend, nextSeq>>
+                 reported, Hist, installing, dismissed, snapshot, staleSend, nextSeq>>
 
 SignOut ==
   /\ signedIn
   /\ signedIn' = FALSE
   /\ last' = "SignOut"
-  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, installing,
-                 login, dismissed, snapshot, staleSend, nextSeq>>
+  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed,
+                 reported, Hist, installing, login, dismissed, snapshot, staleSend, nextSeq>>
 
 InstallStart ==
   /\ Card = "install"
@@ -291,15 +369,15 @@ InstallStart ==
   /\ installing' = TRUE
   /\ last' = "InstallStart"
   /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 login, dismissed, snapshot, staleSend, nextSeq>>
+                 reported, Hist, login, dismissed, snapshot, staleSend, nextSeq>>
 
 InstallEnds(ok) ==
   /\ installing
   /\ installing' = FALSE
   /\ installed' = (installed \/ ok)
   /\ last' = IF ok THEN "InstallOk" ELSE "InstallFail"
-  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, signedIn, login,
-                 dismissed, snapshot, staleSend, nextSeq>>
+  /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, signedIn, reported,
+                 Hist, login, dismissed, snapshot, staleSend, nextSeq>>
 
 Dismiss ==
   /\ Mut = "dismissible"
@@ -307,7 +385,7 @@ Dismiss ==
   /\ dismissed' = TRUE
   /\ last' = "Dismiss"
   /\ UNCHANGED <<st, seq, copies, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, login, snapshot, staleSend, nextSeq>>
+                 reported, Hist, installing, login, snapshot, staleSend, nextSeq>>
 
 Restart ==
   /\ Running = {}
@@ -317,16 +395,19 @@ Restart ==
        ELSE st' = st
   /\ last' = "Restart"
   /\ UNCHANGED <<seq, copies, answers, runWith, parkedWith, errBlock, model, installed, signedIn,
-                 installing, dismissed, snapshot, staleSend, nextSeq>>
+                 reported, Hist, installing, dismissed, snapshot, staleSend, nextSeq>>
 
 Next ==
   \/ \E m \in Msgs : Send(m)
   \/ Claim
   \/ Finish
   \/ Sweep
+  \/ Park
+  \/ Report
   \/ SweepRead
   \/ SweepWriteStale
   \/ \E x \in Models : SwitchModel(x)
+  \/ Retry
   \/ SignInStart
   \/ SignInOk
   \/ SignInEnds("SignInFail")
@@ -363,6 +444,13 @@ FixAlwaysShown ==
 
 \* A signed-out pick shows the sign-in guide before anything is sent
 GuideAtPickTime == (~Busy /\ LiveBlock = "signed_out") => Card = "sign-in"
+
+\* The card that says the message sends by itself (a fix while the newest message waits)
+\* shows for a parked message, or while the sweep is ready to park it
+PromiseKept == (~Busy /\ NewestFailed /\ Card \in Fixes) => ParkGuard(LiveBlock)
+
+\* A run fails only on what the host really lacks, never on a stale probe
+NoFalseFailure == ~wrongFail
 
 \* A failed or cancelled sign-in keeps every waiting message waiting, action offered
 FailedSignInKeepsWaiting ==

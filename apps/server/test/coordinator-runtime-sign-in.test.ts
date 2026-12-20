@@ -268,8 +268,11 @@ describe('a Coordinator model whose runtime is missing on the Coordinator host',
   });
 });
 
-function signedOutDoubao(threadId: string) {
-  const { s, hostId, dir } = setup(threadId, { installed: true, signedIn: false });
+function signedOutDoubao(threadId: string, opts: { hostStillReportsSignedIn?: boolean } = {}) {
+  const { s, hostId, dir } = setup(threadId, {
+    installed: true,
+    signedIn: opts.hostStillReportsSignedIn === true,
+  });
   const acpHome = join(dir, 'acp-home');
   mkdirSync(acpHome, { recursive: true });
   const signedInMarker = join(dir, 'doubao-signed-in');
@@ -304,7 +307,21 @@ function signedOutDoubao(threadId: string) {
       .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
       .all()
       .map((row) => JSON.stringify(row.content));
-  return { s, hostId, coordinator, deps, signIn, replies };
+  const token = `machine-token-${hostId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, hostId))
+    .run();
+  const hostReportsSignedOut = () =>
+    s.app.request('/api/machine/presence', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        capabilities: coordinatorHostCapabilities({ installed: true, signedIn: false }),
+      }),
+    });
+  return { s, hostId, coordinator, deps, signIn, replies, hostReportsSignedOut };
 }
 
 describe('a Coordinator model whose vendor is signed out on the Coordinator host', () => {
@@ -400,6 +417,35 @@ describe('a Coordinator model whose vendor is signed out on the Coordinator host
       model: null,
       block: { reason: 'signed_out', vendor: 'doubao' },
     });
+  });
+
+  test('a message that failed before the host reported the sign-out waits for sign-in like a parked one', async () => {
+    const threadId = 'thread-doubao-late-report';
+    const { s, hostId, coordinator, deps, signIn, replies, hostReportsSignedOut } = signedOutDoubao(
+      threadId,
+      { hostStillReportsSignedIn: true },
+    );
+
+    sendChiefMessage(deps, s.team.id, { threadId, content: '测试' });
+    await coordinator.idle();
+    expect(turnErrors(s, threadId)).toEqual([
+      expect.not.objectContaining({ block: expect.anything() }),
+    ]);
+
+    expect((await hostReportsSignedOut()).status).toBe(200);
+    expect(turnErrors(s, threadId)).toEqual([
+      expect.objectContaining({
+        failureCode: 'signed_out',
+        block: expect.objectContaining({ reason: 'signed_out', machineId: hostId }),
+      }),
+    ]);
+
+    signIn();
+    coordinatorWaits.sweepCoordinatorQuotaRetries(deps, nowMs());
+    await coordinator.idle();
+
+    expect(replies()).toEqual([expect.stringContaining('doubao answered')]);
+    expect(turnErrors(s, threadId)).toEqual([]);
   });
 
   test('a message sent after sign-in but before the rerun is answered along with the parked one', async () => {

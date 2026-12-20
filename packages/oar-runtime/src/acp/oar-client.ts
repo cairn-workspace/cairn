@@ -444,13 +444,16 @@ async function openKernelAcpSession(
   return built.session;
 }
 
-export function createAcpOarClient(
-  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
-): OarRuntimeClient {
+export function createAcpOarClient(runtime: HomeAcpRuntime): OarRuntimeClient {
+  const usableAgent = async () =>
+    (await runtime.catalog()).agents.find((entry) => entry.status === 'available');
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
-      const { agents } = await runtime.catalog();
-      const usable = agents.find((entry) => entry.status === 'available');
+      let usable = await usableAgent();
+      if (usable === undefined) {
+        runtime.invalidate();
+        usable = await usableAgent();
+      }
       if (usable === undefined) return { kind: 'not_found' };
       return {
         kind: 'available',
@@ -465,9 +468,7 @@ export function createAcpOarClient(
   };
 }
 
-export function createAcpOarRuntime(
-  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
-): Runtime {
+export function createAcpOarRuntime(runtime: HomeAcpRuntime): Runtime {
   const client = createAcpOarClient(runtime);
   return defineRuntime({
     id: 'acp',
