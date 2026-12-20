@@ -147,7 +147,7 @@ import {
   drawerSectionOf,
   PhoneTabs,
 } from './phone-tabs.js';
-import { splitProjectsByArchive, useArchivedProjectIds } from './project-archive.js';
+import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, type SetupStep, useSetupStep } from './setup-prompt.js';
 import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {
@@ -172,11 +172,11 @@ import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
 import {
   legacyPanelRedirect,
-  madeListOf,
   PANE_PARAM,
   paneOf,
   TASK_PARAM,
   TASKS_TAB_PARAM,
+  useMadeEntries,
   type WorkPane,
   WorkPanel,
 } from './work-panel.js';
@@ -264,7 +264,6 @@ interface HomeCProps {
   coordinatorMachineId?: string | null;
   defaultMachineId?: string | null;
   machinesQuery?: QueryLike;
-  todosQuery?: QueryLike;
   tasks: TasksView;
   tasksQuery?: QueryLike;
   archived?: ArchivedProjectState | null;
@@ -477,7 +476,6 @@ export const HomeC = memo(function HomeC({
   coordinatorMachineId = null,
   defaultMachineId = null,
   machinesQuery,
-  todosQuery,
   tasks,
   tasksQuery,
   archived = null,
@@ -934,10 +932,6 @@ export const HomeC = memo(function HomeC({
       { replace: true, state: null },
     );
   }, [composeAt, loaded, navigate, location.pathname, location.search]);
-  const scoped = useMemo(
-    () => todos.filter((todo) => projectId === null || todo.projectId === projectId),
-    [todos, projectId],
-  );
   const channelGreeting =
     projectName === null
       ? t('{greeting}，{name}。你想让我做什么？', {
@@ -1319,14 +1313,11 @@ export const HomeC = memo(function HomeC({
         ? 'schedules'
         : 'overview';
 
-  const archivedProjects = useArchivedProjectIds(activeScenarioFixture);
-  const madeCount = useMemo(
-    () => madeListOf(scoped, archivedProjects, false).length,
-    [scoped, archivedProjects],
-  );
+  const made = useMadeEntries(projectId, false, drawerOpenForTabs);
+  const madeCount = made.entries.length;
   const madeCountPhase = queryPhase(
-    withInstanceFailure(todosQuery, instanceQuery),
-    scoped.length === 0,
+    withInstanceFailure(made.query, instanceQuery),
+    madeCount === 0,
   );
   const madeCountSkeleton = useDelayedLoading(madeCountPhase === 'loading');
   const madeCountShown: MadeCount =
@@ -1377,12 +1368,9 @@ export const HomeC = memo(function HomeC({
             {detailsSubPane === 'made' ? (
               <WorkPanel
                 hosted
-                todos={scoped}
                 projectId={projectId}
                 now={now}
                 onClose={collapsePanel}
-                onOpenThread={openTaskView}
-                todosQuery={todosQuery}
                 active={detailsInSection}
               />
             ) : (

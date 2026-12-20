@@ -843,6 +843,7 @@ export function generateFeatureMap(cwd) {
   const VERIFIED_FEATURE_TEST_ANCHORS = {
     'design-surface': [
       'apps/server/test/oar-artifacts.test.ts',
+      'apps/server/test/artifact-list.test.ts',
       'apps/web/test/preview-open-link.test.ts',
       'apps/web/test/slide-deck.test.ts',
       'apps/web/test/srcdoc-csp.test.ts',
@@ -934,6 +935,7 @@ export function generateFeatureMap(cwd) {
     ],
     'design-surface': [
       'apps/server/src/routes/artifacts.ts',
+      'apps/server/src/services/tasks/artifact-list.ts',
       'apps/server/src/services/tasks/artifact-versions.ts',
       'apps/server/src/services/coordinator/prompts.ts',
       'apps/web/src/board/artifact/artifact-host.tsx',

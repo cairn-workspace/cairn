@@ -401,8 +401,6 @@ export type AccountLoginMode = z.infer<typeof accountLoginModeSchema>;
 
 const MIB = 1024 * 1024;
 
-export { type DeliverableKind, deliverableKindSchema } from '../records/report.js';
-
 export const DELIVERABLE_LIMITS = {
   maxFiles: 5,
   maxTotalBytes: 50 * MIB,

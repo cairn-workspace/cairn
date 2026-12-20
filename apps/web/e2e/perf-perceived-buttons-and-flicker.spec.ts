@@ -293,29 +293,18 @@ function makePopulatedMessages(count: number, includeTables: boolean): Row[] {
   return rows;
 }
 
-function makeResearchTodoWithDeliverable() {
-  return {
-    ...TASK,
-    id: 'todo-made-1',
-    seqNum: 11,
-    title: '性能基准对比页面',
-    phase: 'done',
-    output: 'info',
-    latestBuildId: 'build-made-1',
-    oarSessionId: 'build-made-1',
-    deliverables: {
-      items: [
-        {
-          attachmentId: 'att-made-page',
-          kind: 'page',
-          name: 'benchmark.html',
-          sizeBytes: 2048,
-        },
-      ],
-      skipped: [],
-    },
-  };
-}
+const MADE_PAGE = {
+  scopeKey: 'todo-made-1',
+  fileName: 'benchmark.html',
+  kind: 'page',
+  attachmentId: 'att-made-page',
+  sizeBytes: 2048,
+  versionCount: 1,
+  updatedAt: BASE_NOW,
+  projectId: 'proj-1',
+  archived: false,
+  source: { type: 'task', todoId: 'todo-made-1', title: '性能基准对比页面' },
+};
 
 async function createWorkbenchMock(page: Page, options: ButtonMockOptions = {}) {
   const machines = options.machines ?? [
@@ -388,6 +377,10 @@ async function createWorkbenchMock(page: Page, options: ButtonMockOptions = {}) 
         await json(null);
         return;
       }
+      if (path === '/api/artifacts') {
+        await json({ entries: [MADE_PAGE] });
+        return;
+      }
 
       const attMatch = /^\/api\/attachments\/([^/]+)$/.exec(path);
       if (attMatch !== null) {
@@ -406,29 +399,6 @@ async function createWorkbenchMock(page: Page, options: ButtonMockOptions = {}) 
           });
           return;
         }
-      }
-
-      if (path === '/api/conversations/build-made-1/messages') {
-        await json({
-          messages: [
-            {
-              id: 'info-report-made-1',
-              role: 'system',
-              createdAt: BASE_NOW + 5000,
-              content: JSON.stringify({
-                kind: 'info-report',
-                attachmentId: 'att-report-made-1',
-                attachmentToken: '![report.md](attachment:t1/att-report-made-1.md)',
-                content: '## 基准测试报告\n\n性能提升显著。',
-              }),
-            },
-          ],
-          chips: null,
-          historyEpoch: 0,
-          activeRun: null,
-          nextCursor: null,
-        });
-        return;
       }
 
       if (path === '/api/computers') {
@@ -520,7 +490,7 @@ async function createWorkbenchMock(page: Page, options: ButtonMockOptions = {}) 
       path === '/api/teams/t1/providers' ||
       path === '/api/teams/t1/machines' ||
       path === '/api/teams/t1/machines/here' ||
-      path === '/api/conversations/build-made-1/messages' ||
+      path === '/api/artifacts' ||
       /^\/api\/attachments\/[^/]+\/artifact$/.test(path) ||
       /^\/api\/attachments\/[^/]+$/.test(path);
 
@@ -904,7 +874,6 @@ test.describe('Tier 1: Buttons (查看/去看/打开/电脑/我) and flicker cor
     await createWorkbenchMock(page, {
       state: {
         messages: [...HISTORY, inlineHtmlArtifactMessage(), sentDocMessage()],
-        todos: [TASK, makeResearchTodoWithDeliverable()],
       },
     });
 
@@ -1219,7 +1188,6 @@ test.describe('Tier 2: Streaming isolation, presence facets, virtualization clif
         .filter((s) => !s.hadRecentInput)
         .reduce((sum, s) => sum + s.value, 0),
     }));
-
 
     expect(results.counters.observedTableCount).toBeGreaterThanOrEqual(2);
     expect(results.counters.historicalTableMutations).toBe(0);

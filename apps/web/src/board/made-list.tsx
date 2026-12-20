@@ -1,48 +1,24 @@
+import type { ArtifactListEntry } from '@cairn/shared';
 import { cn } from 'cn';
-import {
-  File,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Globe,
-  Link2,
-  Lock,
-  Palette,
-  Presentation,
-} from 'lucide-react';
+import { File, FileImage, FileVideoCamera, Globe, Palette, Shapes, Workflow } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { FileTypeIcon, resolveFileTypeIcon } from '../components/file-type-icon.js';
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
-import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import type { TodoRecord } from '../types/records.js';
-import {
-  PageThumb,
-  pageThumbnailHref,
-  primaryPage,
-  THUMB_MAX_BYTES,
-  usePageHtml,
-} from './made-files.js';
-import { madeGroupOf } from './made-groups.js';
+import { PageThumb, pageThumbnailHref, THUMB_MAX_BYTES, usePageHtml } from './made-files.js';
+import { type MadeKindGroup, madeGroupOf } from './made-groups.js';
 
-const KIND_ICON = {
-  document: FileText,
+const KIND_ICON: Partial<Record<MadeKindGroup, typeof File>> = {
   design: Palette,
   page: Globe,
-  slides: Presentation,
+  diagram: Workflow,
+  whiteboard: Shapes,
   image: FileImage,
-  dataset: FileSpreadsheet,
-  link: Link2,
-  other: File,
-} as const;
+  video: FileVideoCamera,
+};
 
-const FILE_LIKE_TITLE = /^\S+\.[a-z0-9]{1,8}$|^\S+\/\S+$/i;
-
-export function formatMadeTitle(title: string, maxChars = 36): string {
-  if (!FILE_LIKE_TITLE.test(title) || Array.from(title).length <= maxChars) return title;
-  return truncateMiddle(title, maxChars);
-}
+const TITLE_MAX_CHARS = 30;
 
 // The 40px lead slot every Made row shares, so titles line up whether a row has a thumbnail or an icon.
 const LEAD_CLS = 'flex size-10 flex-none items-center justify-center overflow-hidden';
@@ -63,10 +39,10 @@ function useSeen(ref: RefObject<Element | null>): boolean {
   return seen;
 }
 
-function TypeIcon({ todo }: { todo: TodoRecord }) {
-  const kind = madeGroupOf(todo) ?? 'other';
-  const named = todo.deliverables?.items[0]?.name ?? todo.title;
-  const fileType = resolveFileTypeIcon(named);
+function TypeIcon({ entry }: { entry: ArtifactListEntry }) {
+  const kind = madeGroupOf(entry);
+  const Icon = KIND_ICON[kind];
+  const fileType = Icon === undefined ? resolveFileTypeIcon(entry.fileName) : null;
   if (fileType !== null) {
     return (
       <span
@@ -79,7 +55,7 @@ function TypeIcon({ todo }: { todo: TodoRecord }) {
       </span>
     );
   }
-  const Icon = KIND_ICON[kind];
+  const Glyph = Icon ?? File;
   return (
     <span
       data-testid="made-row-icon"
@@ -87,47 +63,42 @@ function TypeIcon({ todo }: { todo: TodoRecord }) {
       aria-hidden="true"
       className="flex text-content-secondary"
     >
-      <Icon className="size-5" />
+      <Glyph className="size-5" />
     </span>
   );
 }
 
 export function MadeRow({
-  todo,
+  entry,
   meta,
   fresh = false,
   onOpen,
 }: {
-  todo: TodoRecord;
+  entry: ArtifactListEntry;
   meta: string;
   fresh?: boolean;
   onOpen: () => void;
 }) {
-  const { t } = useI18n();
   const ref = useRef<HTMLLIElement | null>(null);
   const seen = useSeen(ref);
-  const candidate = todo.madeKind === 'page' ? primaryPage(todo.deliverables) : undefined;
   const page =
-    candidate !== undefined && candidate.sizeBytes <= THUMB_MAX_BYTES ? candidate : undefined;
+    entry.kind === 'page' && entry.sizeBytes <= THUMB_MAX_BYTES ? entry.attachmentId : null;
   const pageHtml = usePageHtml(page, seen).data;
   const [thumbFailed, setThumbFailed] = useState(false);
   const thumbSrc =
-    page !== undefined && pageHtml?.scripted === false && !thumbFailed
-      ? pageThumbnailHref(page.attachmentId)
-      : undefined;
-  const image =
-    todo.madeKind === 'image'
-      ? todo.deliverables?.items.find((item) => item.kind === 'image')
+    page !== null && pageHtml?.scripted === false && !thumbFailed
+      ? pageThumbnailHref(page)
       : undefined;
   const previewSrc =
-    todo.previewUrl ??
-    (image === undefined ? undefined : `/api/attachments/${image.attachmentId}?w=360`);
+    entry.kind === 'image'
+      ? `/api/attachments/${encodeURIComponent(entry.attachmentId)}?w=360`
+      : undefined;
   return (
     <li ref={ref} data-testid="made-row" data-fresh={fresh ? 'true' : undefined} className="flex">
       <Button
         variant="ghost"
-        aria-label={todo.title}
-        title={todo.title}
+        aria-label={entry.fileName}
+        title={entry.fileName}
         onClick={onOpen}
         className="h-auto min-h-14 w-full justify-start gap-3 rounded-(--radius-control) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)"
       >
@@ -143,7 +114,7 @@ export function MadeRow({
               className="size-full rounded-(--radius-tile) border border-border object-cover object-top"
             />
           ) : (
-            <TypeIcon todo={todo} />
+            <TypeIcon entry={entry} />
           )}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -156,19 +127,13 @@ export function MadeRow({
               />
             )}
             <span className="min-w-0 truncate text-ui font-medium text-foreground">
-              {formatMadeTitle(todo.title)}
+              {truncateMiddle(entry.fileName, TITLE_MAX_CHARS)}
             </span>
           </span>
           <span className="flex min-w-0 items-start gap-1.5 text-ui text-content-secondary">
             <span data-testid="made-row-meta" className="min-w-0 tabular-nums wrap-anywhere">
               {meta}
             </span>
-            {todo.visibility === 'private' && (
-              <span className="flex h-5 flex-none items-center">
-                <Lock aria-hidden="true" className="size-3.5" />
-                <span className="sr-only">{t('仅自己可见')}</span>
-              </span>
-            )}
           </span>
         </span>
       </Button>

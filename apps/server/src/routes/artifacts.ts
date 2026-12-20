@@ -1,6 +1,7 @@
 import { artifactUserVersionSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import type { AppContext } from '../context.js';
+import { listTeamArtifacts } from '../services/tasks/artifact-list.js';
 import {
   artifactOfAttachment,
   artifactScopeKey,
@@ -14,6 +15,14 @@ import {
 import { zodJson } from './helpers.js';
 
 export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
+  app.get('/api/artifacts', (c) =>
+    c.json({
+      entries: listTeamArtifacts(ctx.db, ctx.team.id, {
+        archived: c.req.query('archived') === '1',
+      }),
+    }),
+  );
+
   app.get('/api/todos/:id/design', (c) =>
     c.json({
       pages: listDesignPages(ctx.db, ctx.team.id, c.req.param('id')),
