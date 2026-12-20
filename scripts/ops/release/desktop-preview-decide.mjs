@@ -69,7 +69,23 @@ export function computePreviewVersion({ commitCount, channel = DEFAULT_CHANNEL }
   return `0.1.${count}`;
 }
 
-export function fetchChannelManifest({ repo, channel = DEFAULT_CHANNEL, gh }) {
+export function platformManifestAsset(platform) {
+  return platform ? `latest-${platform}.json` : 'latest.json';
+}
+
+export function fetchPlatformManifest({ repo, channel = DEFAULT_CHANNEL, platform, gh }) {
+  return (
+    fetchChannelManifest({ repo, channel, gh, assetName: platformManifestAsset(platform) }) ??
+    fetchChannelManifest({ repo, channel, gh })
+  );
+}
+
+export function fetchChannelManifest({
+  repo,
+  channel = DEFAULT_CHANNEL,
+  gh,
+  assetName = 'latest.json',
+}) {
   const tag = channelReleaseTag(channel);
   let release;
   try {
@@ -79,7 +95,7 @@ export function fetchChannelManifest({ repo, channel = DEFAULT_CHANNEL, gh }) {
     if (/404|not found/i.test(msg)) return null;
     throw error;
   }
-  const asset = (release?.assets ?? []).find((entry) => entry?.name === 'latest.json');
+  const asset = (release?.assets ?? []).find((entry) => entry?.name === assetName);
   if (asset?.id == null) return null;
   const raw = gh([
     'api',
@@ -260,7 +276,7 @@ export function mergePlatformIntoManifest(
       : {};
   const existingRootSha = extractPublishedSha(existing);
   if (existingRootSha) {
-    for (const key of Object.keys(existingPlatforms)) {
+    for (const key of Object.keys(compatibleExisting)) {
       if (!existingShas[key]) {
         existingShas[key] = existingRootSha;
       }
@@ -270,6 +286,9 @@ export function mergePlatformIntoManifest(
     for (const key of Object.keys(platforms)) {
       existingShas[key] = sha.toLowerCase();
     }
+  }
+  for (const key of Object.keys(existingShas)) {
+    if (!Object.hasOwn(mergedPlatforms, key)) delete existingShas[key];
   }
   return buildUpdaterManifest({
     version,
@@ -335,8 +354,13 @@ function main() {
     throw new Error(`invalid tip SHA: ${tipSha}`);
   }
 
-  const manifest = fetchChannelManifest({ repo, channel, gh: defaultGh });
   const targetPlatform = (process.env.DESKTOP_PLATFORM || '').trim() || null;
+  const manifest = fetchPlatformManifest({
+    repo,
+    channel,
+    platform: targetPlatform,
+    gh: defaultGh,
+  });
   const currentPublishedSha = extractPublishedSha(manifest, targetPlatform);
 
   const candidates = defaultGit([

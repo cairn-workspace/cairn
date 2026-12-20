@@ -2,6 +2,7 @@ import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   AGENT_BROWSER_OWNER_CONTROL_REFUSED,
   computerRemoteTools,
+  fenceMachineToolText,
   type MachineTool,
   redactSecrets,
 } from '@cairn/shared';
@@ -238,7 +239,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
           session: agentBrowserScopeOfScreen(ctx.scopeKey),
           cairnOrigins: [options.serverUrl],
         });
-        return { ok: true, text: result.text };
+        return { ok: true, text: fenceMachineToolText(name, result.text) };
       } catch (error) {
         return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
       }
@@ -276,7 +277,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
           signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
         },
       );
-      return { ok: true, text };
+      return { ok: true, text: fenceMachineToolText(name, text) };
     } catch (error) {
       return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
     }

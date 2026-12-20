@@ -10,6 +10,7 @@ import {
   EXEC_MAX_BUFFER,
   extractPublishedSha,
   extractSignedVersion,
+  fetchPlatformManifest,
   mergePlatformIntoManifest,
   mergeUpdaterManifest,
   selectGreenCandidate,
@@ -199,7 +200,7 @@ test('mergePlatformIntoManifest preserves compatible same-version darwin entries
   assert.ok(merged.platforms['windows-x86_64']);
 });
 
-test('mergePlatformIntoManifest drops version-mismatched platform entries to prevent SignedVersionMismatch while preserving platform_shas', () => {
+test('mergePlatformIntoManifest drops version-mismatched platform entries and their platform_shas so latest.json only names platforms it serves', () => {
   const macSha = '1'.repeat(40);
   const winSha = '2'.repeat(40);
   const existing = {
@@ -228,8 +229,9 @@ test('mergePlatformIntoManifest drops version-mismatched platform entries to pre
   assert.equal(merged.version, '0.1.7993');
   assert.equal(merged.platforms['darwin-aarch64'], undefined);
   assert.ok(merged.platforms['windows-x86_64']);
-  assert.equal(merged.platform_shas?.['darwin-aarch64'], macSha);
+  assert.equal(merged.platform_shas?.['darwin-aarch64'], undefined);
   assert.equal(merged.platform_shas?.['windows-x86_64'], winSha);
+  assert.deepEqual(Object.keys(merged.platform_shas ?? {}), Object.keys(merged.platforms));
 });
 
 test('buildPlatformManifest emits an isolated per-target updater manifest', () => {
@@ -301,4 +303,35 @@ test('extractPublishedSha isolates per-platform SHA so macOS publish does not bl
   };
   assert.equal(extractPublishedSha(manifest, 'darwin-aarch64'), macSha);
   assert.equal(extractPublishedSha(manifest, 'windows-x86_64'), null);
+});
+
+test('fetchPlatformManifest reads the per-target manifest, so a platform dropped from latest.json keeps its published sha', () => {
+  const macSha = 'c'.repeat(40);
+  const assets = {
+    'latest-darwin-aarch64.json': {
+      id: 11,
+      body: {
+        cairn_sha: macSha,
+        platforms: { 'darwin-aarch64': {} },
+        platform_shas: { 'darwin-aarch64': macSha },
+      },
+    },
+    'latest.json': {
+      id: 12,
+      body: { cairn_sha: 'd'.repeat(40), platforms: { 'windows-x86_64': {} } },
+    },
+  };
+  const gh = (args) => {
+    if (args[1].includes('/releases/tags/')) {
+      return JSON.stringify({
+        assets: Object.entries(assets).map(([name, a]) => ({ name, id: a.id })),
+      });
+    }
+    const id = Number(args[1].split('/').pop());
+    return JSON.stringify(Object.values(assets).find((a) => a.id === id).body);
+  };
+  const manifest = fetchPlatformManifest({ repo: 'o/r', platform: 'darwin-aarch64', gh });
+  assert.equal(extractPublishedSha(manifest, 'darwin-aarch64'), macSha);
+  const legacy = fetchPlatformManifest({ repo: 'o/r', platform: 'linux-x86_64', gh });
+  assert.equal(extractPublishedSha(legacy, 'linux-x86_64'), null);
 });

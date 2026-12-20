@@ -33,6 +33,7 @@ import {
   runHiddenTests,
   runRegressionTests,
   scorerCommandEnv,
+  unstatedNewImports,
 } from './code-task.js';
 import { openStack } from './harness.js';
 
@@ -206,6 +207,15 @@ describe('the case pool', () => {
       expect(c.admission?.fixPasses, c.id).toBe(true);
       expect(c.request, c.id).not.toMatch(/\.(ts|tsx|mjs|json)\b|apps\/|packages\/|scripts\//);
     }
+  });
+
+  it('never asks a hidden test to import a name that the base commit lacks and the request does not state', () => {
+    const repoRoot = join(import.meta.dirname, '../..');
+    const unstated = cases.flatMap((c) => {
+      const names = unstatedNewImports(repoRoot, c);
+      return names.length === 0 ? [] : [`${c.id}: ${names.join(', ')}`];
+    });
+    expect(unstated).toEqual([]);
   });
 
   it('rotates by day number, so one day always runs the same case', () => {

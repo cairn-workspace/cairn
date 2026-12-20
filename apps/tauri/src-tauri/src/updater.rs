@@ -89,11 +89,15 @@ impl Default for UpdaterState {
     }
 }
 
-pub fn update_channel() -> &'static str {
-    match option_env!("CAIRN_TAURI_UPDATE_CHANNEL") {
+fn channel_or_default(raw: Option<&'static str>) -> &'static str {
+    match raw {
         Some(raw) if !raw.trim().is_empty() => raw.trim(),
         _ => DEFAULT_UPDATE_CHANNEL,
     }
+}
+
+pub fn update_channel() -> &'static str {
+    channel_or_default(option_env!("CAIRN_TAURI_UPDATE_CHANNEL"))
 }
 
 pub fn endpoints_for_channel_with_override(
@@ -168,8 +172,16 @@ fn bundle_root_or_parent(exe_path: &Path) -> PathBuf {
         .unwrap_or_else(|| exe_path.to_path_buf())
 }
 
+fn is_windows_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with("\\\\") || (bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+}
+
 pub fn classify_bundle_location(exe_path: &Path, writable: bool) -> BundleInstallAccess {
     let path_str = exe_path.to_string_lossy();
+    if is_windows_path(&path_str) {
+        return BundleInstallAccess::Writable;
+    }
     if path_str.starts_with("/Volumes/") {
         return BundleInstallAccess::ReadOnlyDmg;
     }
@@ -359,7 +371,21 @@ pub fn system_idle_time_ms() -> Option<u64> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub fn system_idle_time_ms() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return None;
+    }
+    Some(u64::from(unsafe { GetTickCount() }.wrapping_sub(info.dwTime)))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn system_idle_time_ms() -> Option<u64> {
     None
 }
@@ -489,7 +515,12 @@ fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, Strin
             Url::parse(&endpoint).map_err(|e| format!("invalid updater endpoint {endpoint}: {e}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let exit_app = app.clone();
     app.updater_builder()
+        .on_before_exit(move || {
+            crate::sidecar::shutdown_all(&exit_app);
+            crate::awake::stop_awake(&exit_app);
+        })
         .endpoints(endpoints)
         .map_err(|e| e.to_string())?
         .build()
@@ -805,7 +836,9 @@ mod tests {
 
     #[test]
     fn channel_defaults_to_preview_and_formats_endpoint() {
-        assert_eq!(update_channel(), "preview");
+        assert_eq!(channel_or_default(None), "preview");
+        assert_eq!(channel_or_default(Some("  ")), "preview");
+        assert_eq!(channel_or_default(Some("stable")), "stable");
         assert_eq!(
             endpoints_for_channel_with_override("preview", None),
             vec![
@@ -846,13 +879,22 @@ mod tests {
             .and_then(|v| v.as_array())
             .expect("plugins.updater.endpoints array");
         let urls: Vec<&str> = endpoints.iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(urls, endpoints_for_channel_with_override(update_channel(), None));
+    }
+
+    #[test]
+    fn a_windows_install_under_program_files_is_updatable_without_write_access() {
+        let installed = Path::new(r"C:\Program Files\Cairn\cairn-tauri.exe");
         assert_eq!(
-            urls,
-            vec![
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
-            ]
+            classify_bundle_location(installed, false),
+            BundleInstallAccess::Writable
         );
+        let share = Path::new(r"\\host\share\Cairn\cairn-tauri.exe");
+        assert_eq!(classify_bundle_location(share, false), BundleInstallAccess::Writable);
+        assert!(matches!(
+            classify_bundle_location(Path::new("/opt/Cairn/cairn-tauri"), false),
+            BundleInstallAccess::NotWritable { .. }
+        ));
     }
 
     #[test]

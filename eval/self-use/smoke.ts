@@ -10,6 +10,7 @@ import {
   runCanary,
   runResultSchema,
 } from './harness.js';
+import { assertWeeklyBudgetOpen } from './run.js';
 
 const REQUEST = '你好，请只回复一个数字：1+1 等于几？';
 
@@ -18,6 +19,7 @@ async function main(): Promise<number> {
   let apiKey = '';
   try {
     apiKey = readCredential();
+    assertWeeklyBudgetOpen();
     const canary = await runCanary({ probe: canaryProbeForRun(apiKey) }, startedAt);
     if (canary !== null) {
       console.log(JSON.stringify(runResultSchema.parse(canary)));
