@@ -1,4 +1,10 @@
-import { type AccountVendor, accountNeedsSignIn, type MachineAccountEntry } from '@cairn/shared';
+import {
+  type AccountVendor,
+  accountNeedsSignIn,
+  accountVendorSignsInOncePerRunner,
+  type MachineAccountEntry,
+  type MachineDetectedLogin,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -10,6 +16,7 @@ import {
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
+import { openExternalUrl } from '../../lib/open-external.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { HostLabel } from './account-parts.js';
@@ -20,6 +27,7 @@ import {
   accountKnown,
   accountName,
   hostShortName,
+  hostSignsIn,
   planBadgeLabel,
   VENDOR_MARKS,
 } from './account-vendors.js';
@@ -174,6 +182,14 @@ export function AccountCurrentCheck({ on }: { on: boolean }) {
   );
 }
 
+function accountNoteBesideName(vendor: AccountVendor, account: MachineAccountEntry, t: TFunc) {
+  const note = accountIdentityNote(account);
+  return note.toLowerCase() === accountName(vendor, account, t).trim().toLowerCase() ? '' : note;
+}
+
+const accountWorks = (account: MachineAccountEntry) =>
+  !accountNeedsSignIn(account) && account.state !== 'suspended';
+
 export function AccountLine({
   vendor,
   account,
@@ -201,7 +217,7 @@ export function AccountLine({
   const now = Date.now();
   const inSettings = where !== undefined;
   const stateWord = (entry: MachineAccountEntry) =>
-    accountStateWord(entry, t, (ts) => clock(ts, now), now, inSettings ? 'long' : 'short');
+    accountStateWord(entry, vendor, t, (ts) => clock(ts, now), now, inSettings ? 'long' : 'short');
   const word = stateWord(account);
   const tagWord = inSettings && account.state === 'limited' ? word : null;
   const pausedWord =
@@ -212,9 +228,8 @@ export function AccountLine({
       : inSettings
         ? null
         : pausedWord;
-  const note = accountIdentityNote(account);
   const showUsage =
-    !accountNeedsSignIn(account) && account.state !== 'unknown' && (inSettings || word === null);
+    accountWorks(account) && account.state !== 'unknown' && (inSettings || word === null);
   const currentLabel =
     current === false ? null : typeof current === 'string' ? current : t('当前使用');
   const lines = (where?.places ?? []).flatMap((place) => {
@@ -232,8 +247,40 @@ export function AccountLine({
         />,
       ];
     }
+    if (place.account.state === 'suspended') {
+      const appealUrl = place.account.appealUrl;
+      return [
+        <AccountPlaceLine
+          key={key}
+          host={place.host}
+          hosts={where.hosts}
+          needsYou
+          word={stateWord(place.account) ?? ''}
+          {...(appealUrl !== undefined
+            ? {
+                action: {
+                  label: t('申诉'),
+                  testId: 'account-appeal',
+                  onClick: () => openExternalUrl(appealUrl, vendor),
+                },
+              }
+            : {})}
+        />,
+      ];
+    }
     if (!accountNeedsSignIn(place.account)) return [];
     const placeWord = stateWord(place.account) ?? '';
+    if (!hostSignsIn(place.host, vendor)) {
+      return [
+        <AccountPlaceLine
+          key={key}
+          host={place.host}
+          hosts={where.hosts}
+          needsYou
+          word={`${placeWord} · ${t('在这台机器上重新登录 {vendor} 后自动恢复', { vendor: VENDOR_MARKS[vendor].name })}`}
+        />,
+      ];
+    }
     return [
       <AccountPlaceLine
         key={key}
@@ -249,9 +296,8 @@ export function AccountLine({
       />,
     ];
   });
-  const working = where?.places.filter(
-    (place) => place.host.online && !accountNeedsSignIn(place.account),
-  );
+  const note = accountNoteBesideName(vendor, account, t);
+  const working = where?.places.filter((place) => place.host.online && accountWorks(place.account));
   const showDetail = note !== '' || (working?.length ?? 0) > 0;
   return (
     <span
@@ -329,6 +375,11 @@ export function AccountLine({
           {where?.pending?.lines}
         </span>
       )}
+      {inSettings && accountVendorSignsInOncePerRunner(vendor) && (
+        <span data-testid="account-one-per-runner" className="text-caption text-content-secondary">
+          {t('每台执行机只能登录一个 {vendor} 账号', { vendor: VENDOR_MARKS[vendor].name })}
+        </span>
+      )}
       {footer !== undefined && footer !== false && <span className="flex min-w-0">{footer}</span>}
     </span>
   );
@@ -362,12 +413,18 @@ export function AccountVendorLabel({
   );
 }
 
-export function AccountEmptyLine() {
+export function AccountEmptyLine({ detected }: { detected?: MachineDetectedLogin }) {
   const { t } = useI18n();
   return (
     <span className="grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
       <span />
-      <span className="truncate text-ui text-content-secondary">{t('暂无已登录的账号')}</span>
+      <span className="truncate text-ui text-content-secondary">
+        {detected === undefined
+          ? t('暂无已登录的账号')
+          : detected.identity === undefined
+            ? t('已检测到登录，点击导入')
+            : t('已检测到 {name} 的登录，点击导入', { name: detected.identity })}
+      </span>
     </span>
   );
 }

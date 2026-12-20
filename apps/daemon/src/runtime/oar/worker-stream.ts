@@ -621,6 +621,7 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onAccountDelete?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
+  readonly onAccountsRefresh?: () => void;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -737,6 +738,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.delete':
         runAsync(() => options.onAccountDelete?.(event));
+        return;
+      case 'machine.accounts.refresh':
+        runAsync(() => options.onAccountsRefresh?.());
         return;
       case 'machine.account.sync.prepare':
       case 'machine.account.sync.export':
@@ -880,6 +884,7 @@ export interface OarWorkerMachineStreamOptions {
   readonly onAccountDelete?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
+  readonly onAccountsRefresh?: () => void;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -1047,6 +1052,9 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onAccountPatch !== undefined ? { onAccountPatch: options.onAccountPatch } : {}),
     ...(options.onAccountOrder !== undefined ? { onAccountOrder: options.onAccountOrder } : {}),
+    ...(options.onAccountsRefresh !== undefined
+      ? { onAccountsRefresh: options.onAccountsRefresh }
+      : {}),
     ...(options.onAccountDelete !== undefined ? { onAccountDelete: options.onAccountDelete } : {}),
     ...(options.onAccountSync !== undefined ? { onAccountSync: options.onAccountSync } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),

@@ -94,13 +94,14 @@ function detail(vendor: 'claude' | 'devin'): string {
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 describe('subscription accounts read plainly', () => {
-  it('badges the plan beside the account name, then puts each machine it is on on a line of its own, with its OS', () => {
+  it('badges the plan beside the account name, then names the machines it is on in one line, marked by their OS icon', () => {
     const html = detail('claude');
     expect(html).toMatch(
       /data-testid="account-name"[^>]*>[^<]*<\/span><span[^>]*data-slot="badge"[^>]*data-testid="account-plan"[^>]*>Ultra<\/span>/,
     );
     expect(html).toMatch(/data-testid="account-hosts"[^>]*><span[^>]*data-testid="account-host"/);
-    expect(text(html)).toContain('tw-dev · Linux');
+    expect(text(html)).toContain('tw-dev');
+    expect(text(html)).not.toContain('· Linux');
     expect(text(html)).toContain('Mac mini');
     expect(text(html)).not.toContain('Ian\u2019s Mac mini');
     expect(html).toContain('data-slot="machine-os-icon"');

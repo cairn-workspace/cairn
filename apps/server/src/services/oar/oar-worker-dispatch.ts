@@ -666,7 +666,7 @@ function runnerAccountEligibility(
     return { kind: 'not_signed_in', vendor };
   }
   const scope = { vendor, model };
-  if (active.state !== 'signed-in' && active.state !== 'limited') {
+  if (active.state !== 'signed-in' && active.state !== 'limited' && active.state !== 'suspended') {
     return { kind: 'not_signed_in', vendor };
   }
   if (isRunnerVendorAccountUsable(active, now, scope)) {
@@ -677,6 +677,7 @@ function runnerAccountEligibility(
       ? resolveNextRunnerVendorAccount(vendorState, active.id, now, scope)
       : null;
   if (spare !== null) return { kind: 'eligible', accountId: spare.id };
+  if (active.state === 'suspended') return { kind: 'not_signed_in', vendor };
   return {
     kind: 'limited',
     vendor,

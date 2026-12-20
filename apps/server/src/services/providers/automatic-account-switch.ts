@@ -4,6 +4,7 @@ import {
   type AccountSwitchRecord,
   type AccountSwitchState,
   type AccountVendor,
+  accountSuspensionOf,
   accountSwitchRecordSchema,
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
@@ -33,6 +34,7 @@ import {
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
+  suspendRunnerAccount,
   writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
@@ -467,6 +469,29 @@ export function holdAccountUntilQuotaReset(
     resetsAt,
     now,
   });
+}
+
+export function suspendAccountOnProviderVerdict(
+  ctx: AppContext,
+  input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
+): boolean {
+  const { row, store, payload } = input;
+  if (row.kind !== 'worker' || row.machineId === null) return false;
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  if (vendor === null) return false;
+  const suspension = accountSuspensionOf(vendor, JSON.stringify(payload));
+  if (suspension === null) return false;
+  const machineRow = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, row.machineId), eq(machine.teamId, row.teamId)))
+    .get();
+  if (machineRow === undefined) return false;
+  const caps = parseStoredCapabilities(machineRow.capabilities);
+  const accountId = resolveSessionFromAccountId(store, row.id, caps, vendor);
+  if (accountId === '') return false;
+  suspendRunnerAccount(ctx, { machineRow, caps, vendor, accountId, suspension });
+  return true;
 }
 
 function parkSessionAsQuotaRateLimited(input: {

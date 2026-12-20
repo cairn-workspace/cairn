@@ -143,7 +143,7 @@ export function AccountSwitchGroup({
           onClick={() => openAccountDialog({ kind: 'login', vendor, hostId: host.id })}
           className="h-auto min-h-8 py-1.5"
         >
-          <AccountEmptyLine />
+          <AccountEmptyLine {...(slot.detected === undefined ? {} : { detected: slot.detected })} />
         </DropdownMenuItem>
       ) : (
         accountIdentities([{ host, slot }]).map(({ key, lead, places }) => {

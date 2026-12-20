@@ -4335,6 +4335,13 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
+        "mode": {
+          "enum": [
+            "import",
+            "replace",
+          ],
+          "type": "string",
+        },
         "type": {
           "const": "machine.account.login.start",
           "type": "string",
@@ -5225,6 +5232,16 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "pattern": "^[A-Za-z0-9_-]{16,64}$",
           "type": "string",
         },
+        "suspended": {
+          "additionalProperties": false,
+          "properties": {
+            "appealUrl": {
+              "maxLength": 4096,
+              "type": "string",
+            },
+          },
+          "type": "object",
+        },
         "type": {
           "const": "machine.account.patch",
           "type": "string",
@@ -5340,6 +5357,19 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "properties": {
         "type": {
           "const": "machine.sync.clean_broken_symlinks",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "machine.accounts.refresh",
           "type": "string",
         },
       },
@@ -14693,6 +14723,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel",
   },
   {
+    "method": "POST",
+    "note": "owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })",
+    "path": "/api/teams/{id}/account-logins/refresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only syncs of a signed-in account to other runners, with per-runner state",
     "path": "/api/teams/{id}/account-syncs",
@@ -16213,6 +16248,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -16310,6 +16349,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -16446,6 +16486,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -16461,6 +16515,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -16558,6 +16616,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -16694,6 +16753,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -16709,6 +16782,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -16806,6 +16883,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -16942,6 +17020,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -16957,6 +17049,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -17054,6 +17150,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -17190,6 +17287,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -17205,6 +17316,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -17302,6 +17417,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -17438,6 +17554,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -17453,6 +17583,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -17550,6 +17684,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -17686,6 +17821,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -17701,6 +17850,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -17798,6 +17951,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -17934,6 +18088,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -17949,6 +18117,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -18046,6 +18218,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -18182,6 +18355,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -18197,6 +18384,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
                           "cooldownUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -18294,6 +18485,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               "signed-out",
                               "expired",
                               "limited",
+                              "suspended",
                               "unknown",
                             ],
                             "type": "string",
@@ -18430,6 +18622,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "type": "null",
                         },
                       ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [

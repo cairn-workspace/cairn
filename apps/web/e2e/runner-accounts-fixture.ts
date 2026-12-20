@@ -25,7 +25,9 @@ export interface Account {
   id: string;
   label: string;
   identity?: string;
-  state: 'signed-in' | 'signed-out' | 'expired' | 'limited' | 'unknown';
+  state: 'signed-in' | 'signed-out' | 'expired' | 'limited' | 'suspended' | 'unknown';
+  appealUrl?: string;
+  hostLogin?: boolean;
   plan?: string;
   usage?: {
     windows: {
@@ -45,6 +47,8 @@ export interface Account {
 export interface Slot {
   activeAccountId: string | null;
   accounts: Account[];
+  detected?: { identity?: string };
+  canSignIn?: boolean;
 }
 
 export interface Machine {
@@ -97,6 +101,8 @@ export interface AccountsServer {
   hold: Partial<Record<'delete', Promise<void>>>;
   logins: Record<string, LoginState>;
   calls: Call[];
+  onLookForLogins?: () => void;
+  onLogin?: (loginId: string) => void;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -239,6 +245,11 @@ export function accountsRoutes(
     Object.assign(server.team, body);
     return json({ ...TEAM, ...server.team });
   }
+  if (path === '/api/teams/t1/account-logins/refresh' && method === 'POST') {
+    server.calls.push({ method, path, search, body });
+    server.onLookForLogins?.();
+    return json({ asked: server.machines.filter((m) => m.online).length }, 202);
+  }
   if (path === '/api/teams/t1/machines') return json(server.machines);
   if (path === '/api/teams/t1/machines/server/accounts' && server.serverAccounts !== undefined)
     return json({ accounts: server.serverAccounts });
@@ -262,6 +273,7 @@ export function accountsRoutes(
     if (server.fail.login !== undefined) return json({ error: 'Runner is offline.' }, server.fail.login);
     const loginId = `L${Object.keys(server.logins).length + 1}`;
     server.logins[loginId] = { machineId, vendor: vendor as Vendor, loginId, state: 'starting' };
+    server.onLogin?.(loginId);
     return json({ loginId }, 202);
   }
   const slot = slotOf(server, machineId, vendor);
