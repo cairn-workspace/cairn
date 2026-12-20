@@ -1,4 +1,5 @@
 import {
+  type AskUserAnswer,
   buildSteerBodySchema,
   type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
@@ -27,6 +28,7 @@ import {
   dispatchActionWakes,
   proposalCardId,
 } from '../services/actions/action-proposals.js';
+import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
 import { setThreadModel } from '../services/conversations/conversation-model.js';
@@ -112,6 +114,10 @@ const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
 
 export function createChiefRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
+  const markNotesSent = (teamId: string, texts: readonly string[]) =>
+    markArtifactNotesSent(ctx.db, { teamId, userId: ctx.user.id }, texts);
+  const answerTexts = (answers: readonly AskUserAnswer[]) =>
+    answers.flatMap((answer) => answer.attachments ?? []);
 
   const answerCard = (
     teamId: string,
@@ -323,6 +329,7 @@ export function createChiefRoutes(ctx: AppContext) {
           ? body
           : { ...body, threadId: channel.id };
       const { result, replayed } = sendFromComposer(svc, teamId, target);
+      markNotesSent(teamId, [body.content]);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,
@@ -459,6 +466,7 @@ export function createChiefRoutes(ctx: AppContext) {
             grantAttachmentTexts: ownerAnswerTexts,
           });
           const answered = answerQuestion(svc, { threadId, requestId, answers: validated });
+          markNotesSent(teamId, answerTexts(validated));
           return c.json(answered);
         }
         const answered = answerQuestion(svc, { threadId, requestId, answers });
@@ -479,10 +487,13 @@ export function createChiefRoutes(ctx: AppContext) {
         if (resumed.changes > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), workerRow.id);
         }
+        markNotesSent(teamId, answerTexts(answers));
         return c.json(answered);
       }
       if (card?.forwardedFrom !== undefined) {
-        return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
+        const forwarded = await answerForwardedCard(svc, teamId, { threadId, requestId, answers });
+        markNotesSent(teamId, answerTexts(answers));
+        return c.json(forwarded);
       }
       if (card !== null && proposalId !== null) {
         if (answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
@@ -502,13 +513,9 @@ export function createChiefRoutes(ctx: AppContext) {
           .get();
         return c.json(askQuestionContentOf(settled?.content));
       }
-      return c.json(
-        answerChiefQuestion(svc, teamId, {
-          threadId,
-          requestId,
-          answers,
-        }),
-      );
+      const answered = answerChiefQuestion(svc, teamId, { threadId, requestId, answers });
+      markNotesSent(teamId, answerTexts(answers));
+      return c.json(answered);
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -622,6 +629,7 @@ export function createChiefRoutes(ctx: AppContext) {
                   body.clientMessageId,
                 )
               : await sendBuildSteer(svc, conversationId, body, { human: true });
+        if (body.cancelQueued !== true) markNotesSent(ctx.team.id, [body.content]);
         return c.json(result, 201);
       }
       const raw = (await jsonBody(c)) as {
@@ -656,6 +664,7 @@ export function createChiefRoutes(ctx: AppContext) {
           : conversationId;
       const target = { ...body, threadId: targetThreadId };
       const { result, replayed } = sendFromComposer(svc, thread.teamId, target);
+      markNotesSent(thread.teamId, [body.content]);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,

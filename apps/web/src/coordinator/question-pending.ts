@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import { useOptionalChiefRoot } from './chief-root.js';
+import { useOptionalChiefRoot } from './chief-root-context.js';
 import type { OriginChiefQuestion } from './question-origin.js';
 import { questionState } from './question-state.js';
 

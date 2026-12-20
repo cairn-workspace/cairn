@@ -52,7 +52,8 @@ import {
   ChiefStreamRow,
   chiefStreamRowKeys,
 } from '../src/coordinator/chief-message-rows.js';
-import { ChiefRoot, useOptionalChiefRoot } from '../src/coordinator/chief-root.js';
+import { ChiefRoot } from '../src/coordinator/chief-root.js';
+import { useOptionalChiefRoot } from '../src/coordinator/chief-root-context.js';
 import { CoordinatorGlyph } from '../src/coordinator/chief-status-mark.js';
 import { useDesktopActivityReport } from '../src/coordinator/desktop-activity.js';
 import { useChiefSurface } from '../src/coordinator/use-chief-surface.js';

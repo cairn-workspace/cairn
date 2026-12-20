@@ -1,4 +1,6 @@
 import { PAGE_PREVIEW_CSP } from '@cairn/shared';
+import { buildCommentBridgeScript } from '../../vendor-open-design/comment-bridge.js';
+import { buildSnapshotBridgeScript } from '../../vendor-open-design/snapshot-bridge.js';
 
 const BODY_CLOSE = /<\/body\s*>/gi;
 
@@ -416,6 +418,10 @@ export function designSrcdoc(html: string, themeSync?: PreviewThemeSync | null):
   const themePayload = themeSync != null ? buildPreviewThemeSyncPayload(themeSync) : '';
   return injectBeforeBodyEnd(
     html,
-    themePayload + buildPreviewSandboxShim() + buildPreviewContainmentPayload(),
+    themePayload +
+      buildPreviewSandboxShim() +
+      buildPreviewContainmentPayload() +
+      buildCommentBridgeScript() +
+      buildSnapshotBridgeScript(),
   );
 }

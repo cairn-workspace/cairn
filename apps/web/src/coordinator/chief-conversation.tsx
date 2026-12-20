@@ -86,7 +86,7 @@ import {
 } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
-import { useOptionalChiefRoot } from './chief-root.js';
+import { useOptionalChiefRoot } from './chief-root-context.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';

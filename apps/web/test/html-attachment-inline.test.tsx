@@ -26,7 +26,6 @@ function renderMarkdown(
       versionId: string;
       versionSeq: number;
       versionCount: number;
-      openComments: number;
     }
   > = {},
 ) {
@@ -137,7 +136,6 @@ describe('inline HTML prototype attachment', () => {
         versionId: 'v2',
         versionSeq: 2,
         versionCount: 2,
-        openComments: 0,
       },
     });
     expect(linkHtml).toContain('data-testid="chat-prototype-entry"');
@@ -154,7 +152,6 @@ describe('inline HTML prototype attachment', () => {
         versionId: 'v2',
         versionSeq: 2,
         versionCount: 2,
-        openComments: 0,
       },
     });
     expect(mdHtml).toContain('data-testid="chat-artifact-card"');
@@ -192,7 +189,6 @@ describe('inline HTML prototype attachment', () => {
         versionId: 'v2',
         versionSeq: 2,
         versionCount: 2,
-        openComments: 0,
       },
     });
 

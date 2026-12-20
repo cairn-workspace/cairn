@@ -1,11 +1,13 @@
-import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
+import { useArtifactNoteActions, useArtifactNotes } from '../api/artifact-notes.js';
+import { useLiveData } from '../api/provider.js';
 import { useArrivals } from '../components/growth.js';
 import { useI18n } from '../i18n/provider.js';
 import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { isApprovalRequest } from './approval-card-model.js';
-import { useOptionalChiefRoot } from './chief-root.js';
+import { useOptionalChiefRoot } from './chief-root-context.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
-import { QuestionCard } from './question-card.js';
+import { type PinnedAttachment, QuestionCard } from './question-card.js';
 import { questionDraftKey, questionDraftStore, questionSubmitStore } from './question-drafts.js';
 import type { ChiefQuestionItem } from './question-item.js';
 import type { OriginChiefQuestion } from './question-origin.js';
@@ -51,11 +53,29 @@ function QuestionError({ draftKey }: { draftKey: string }) {
   );
 }
 
+function usePinnedNotes(requestId: string): PinnedAttachment[] {
+  const { live, teamId } = useLiveData();
+  const notes = useArtifactNotes(teamId, live);
+  const { remove } = useArtifactNoteActions(teamId);
+  return useMemo(
+    () =>
+      notes.flatMap((note) =>
+        note.status === 'draft' &&
+        note.route.kind === 'question' &&
+        note.route.requestId === requestId
+          ? [{ step: note.route.step, token: note.token, remove: () => remove(note.id) }]
+          : [],
+      ),
+    [notes, requestId, remove],
+  );
+}
+
 export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
   const { t } = useI18n();
   const root = useOptionalChiefRoot();
   const shown = useShownQuestions();
   const arrived = useContext(ArrivedQuestionsContext);
+  const pinned = usePinnedNotes(item.requestId);
   if (questionState.isAnswerCommitting(item.requestId)) {
     const optimisticItem: ChiefQuestionItem = {
       ...item,
@@ -78,6 +98,7 @@ export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
       item={request.item}
       draftKey={key}
       enter={arrived.has(item.requestId)}
+      pinned={pinned}
       onAnswer={(input) =>
         root?.surface.onAnswerQuestion?.({ ...input, threadId: request.conversationId })
       }
