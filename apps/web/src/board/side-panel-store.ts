@@ -154,7 +154,7 @@ function readStore(): PersistedStore {
       parsed = { keepShown: false, byConversation: {} };
     }
   }
-  if (legacyRaw !== null) {
+  if (raw === null && legacyRaw !== null) {
     const legacyFiles = readLegacyArtifactTabs();
     if (legacyFiles.length > 0) {
       const currentCoord = parsed.byConversation.coordinator ?? EMPTY_CONVERSATION_STATE;
@@ -177,19 +177,13 @@ function readStore(): PersistedStore {
   return storeCache;
 }
 
-function writeStore(next: PersistedStore, activeConversationKey?: string): void {
+function writeStore(next: PersistedStore): void {
   storeCache = next;
   const serialized = JSON.stringify(next);
   cachedRaw = serialized;
   try {
     const storage = resolveSessionStorage();
     storage?.setItem(SIDE_PANEL_CONVERSATIONS_KEY, serialized);
-    if (activeConversationKey !== undefined) {
-      const files = next.byConversation[activeConversationKey]?.files ?? [];
-      const legacySerialized = JSON.stringify(files);
-      cachedLegacyTabsRaw = legacySerialized;
-      storage?.setItem(LEGACY_ARTIFACT_TABS_KEY, legacySerialized);
-    }
   } catch {
     memoryOnly = true;
   }
@@ -216,7 +210,7 @@ function updateConversation(
       [conversationKey]: updated.state,
     },
   };
-  writeStore(nextStore, conversationKey);
+  writeStore(nextStore);
   return updated.state;
 }
 
@@ -500,7 +494,7 @@ export const sidePanelStore = {
 
   reopen(conversationKey: string): ConversationSidePanelState {
     const store = readStore();
-    writeStore({ ...store, keepShown: true }, conversationKey);
+    writeStore({ ...store, keepShown: true });
     return sidePanelStore.stateOf(conversationKey);
   },
 
