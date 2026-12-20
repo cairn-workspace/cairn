@@ -1,7 +1,3 @@
-export interface OarWorkerSessionLink {
-  sessionId: string;
-}
-
 export function oarSessionIdOfTodo(todo: unknown): string | null {
   if (typeof todo !== 'object' || todo === null) return null;
   const { oarSessionId } = todo as { oarSessionId?: unknown };
