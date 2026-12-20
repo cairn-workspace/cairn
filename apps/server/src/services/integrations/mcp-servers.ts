@@ -565,6 +565,7 @@ export function updateMcpConnector(
   if (target !== null) {
     assertAllowedMcpConnectorUrl(target.url);
   }
+  const targetChanged = target !== null || stdioPatch !== null || stdioEnvPatch !== null;
   deps.db
     .update(mcpConnector)
     .set({
@@ -573,17 +574,15 @@ export function updateMcpConnector(
         ? { command: stdioPatch.command, args: stdioPatch.args, iconUrl: null }
         : {}),
       ...(stdioEnvPatch !== null ? stdioEnvPatch : {}),
-      ...(stdioPatch !== null || stdioEnvPatch !== null
-        ? { ...UNCHECKED, machineAvailability: null }
-        : {}),
+      ...(stdioPatch !== null || stdioEnvPatch !== null ? { machineAvailability: null } : {}),
       ...(target !== null
         ? {
             url: target.url,
             ...sealHeaders(deps, target.headers),
             ...(oauth ? {} : { authKind: staticAuthKind(target.headers) }),
-            ...UNCHECKED,
           }
         : {}),
+      ...(targetChanged ? UNCHECKED : {}),
       ...(dropTokens
         ? { oauthMeta: null, oauthCipher: null, authRevision: row.authRevision + 1 }
         : {}),
@@ -593,7 +592,7 @@ export function updateMcpConnector(
     .run();
   return {
     record: toConnectorRecord(deps, connectorRow(deps, teamId, id)),
-    targetChanged: target !== null,
+    targetChanged,
   };
 }
 
