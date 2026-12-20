@@ -37,8 +37,8 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQyNjE1NjkxRTk3MkZGNzkKUldSNS8zTHBrVlpoMHJ2Y1MrS3FjSVZNbFhCMldOZ0dJZFdTNjZaTHJ3SWV6SDF1enF1bFFyaXcK",
       "endpoints": [
-        "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
-        "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json"
+        "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
+        "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest.json"
       ]
     }
   }
