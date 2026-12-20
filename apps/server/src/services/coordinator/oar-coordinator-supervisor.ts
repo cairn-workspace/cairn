@@ -10,6 +10,7 @@ import {
   type McpServer,
   type ModelRequest,
   type OarSessionForkResult,
+  outputLimitStop,
   type RawEvent,
   type Runtime,
   runtimeInputIdForClientMessage,
@@ -1459,6 +1460,14 @@ export class OarCoordinatorSupervisor {
     };
 
     const onRaw = (record: RawEvent): void => {
+      const outputLimitReason = outputLimitStop(record);
+      if (outputLimitReason !== undefined) {
+        terminalStatus ??= 'failed';
+        terminalError ??= outputLimitReason;
+        resolveDone();
+        void managed.live.abort().catch(() => undefined);
+        return;
+      }
       if (record.kind === 'frame' && record.agentPath.length === 0) {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
