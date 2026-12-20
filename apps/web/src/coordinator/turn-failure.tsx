@@ -122,6 +122,7 @@ function RuntimeFixButton({
           kind: 'login',
           vendor: block.vendor,
           hostId: block.machineId,
+          startAtOnce: true,
           ...(block.signInAgainAccountId === undefined
             ? {}
             : { reloginAccountId: block.signInAgainAccountId }),

@@ -447,6 +447,8 @@ function createSessionMcpServer(
       };
     });
 
+    server.setRequestHandler('resources/templates/list', () => ({ resourceTemplates: [] }));
+
     server.setRequestHandler('resources/read', async (request) => {
       const uri = request.params.uri;
       if (typeof uri !== 'string' || uri.trim() === '') {

@@ -71,6 +71,13 @@ const startServer = (server) => new Promise((resolve) => {
   const child = spawn(server.command, server.args, { env, stdio: ['pipe', 'pipe', 'ignore'] });
   children.add(child);
   child.stdin.on('error', () => {});
+  const pending = new Map();
+  let nextId = 1;
+  const request = (method, params) => new Promise((done) => {
+    const id = nextId++;
+    pending.set(id, done);
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n');
+  });
   const failed = (errorCode) => resolve({ name: server.name, state: 'FAILED', errorCode });
   const timer = setTimeout(() => failed('INITIALIZE_TIMEOUT'), 15000);
   child.on('error', () => failed('STDIO_SPAWN_FAILED'));
@@ -78,17 +85,24 @@ const startServer = (server) => new Promise((resolve) => {
   if (existsSync(MCP_EXITS)) child.kill('SIGKILL');
   createInterface({ input: child.stdout }).on('line', (raw) => {
     const msg = JSON.parse(raw);
-    if (msg.id === 1) {
-      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\\n');
-      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\\n');
-    }
-    if (msg.id === 2) {
-      clearTimeout(timer);
-      resolve({ name: server.name, state: 'READY', tools: msg.result.tools.map((t) => t.name) });
-    }
+    pending.get(msg.id)?.(msg);
+    pending.delete(msg.id);
   });
-  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'doubao-mcp-client', version: '1' } } }) + '\\n');
+  (async () => {
+    const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'doubao-mcp-client', version: '1' } });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\\n');
+    const catalog = ['tools/list'];
+    if (init.result?.capabilities?.prompts) catalog.push('prompts/list');
+    if (init.result?.capabilities?.resources) catalog.push('resources/list', 'resources/templates/list');
+    const replies = await Promise.all(catalog.map((method) => request(method, {})));
+    clearTimeout(timer);
+    const refused = catalog.filter((_method, index) => replies[index].error !== undefined);
+    if (refused.length > 0) return failed('CATALOG_REFUSED ' + refused.join(','));
+    const call = async (name, args) => (await request('tools/call', { name, arguments: args })).result;
+    resolve({ name: server.name, state: 'READY', tools: replies[0].result.tools.map((t) => t.name), call });
+  })();
 });
+const sessions = new Map();
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('close', () => { for (const child of children) child.kill('SIGKILL'); process.exit(0); });
 rl.on('line', async (raw) => {
@@ -106,11 +120,22 @@ rl.on('line', async (raw) => {
       return;
     }
     appendFileSync(TOOLS_LOG, JSON.stringify(servers.flatMap((server) => server.tools)) + '\\n');
-    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'doubao-sess-' + Date.now(), models: { currentModelId: ${JSON.stringify(MODEL)}, availableModels: [{ id: ${JSON.stringify(MODEL)}, name: 'DeepSeek V4.1 Flash' }] } } });
+    const sessionId = 'doubao-sess-' + Date.now();
+    sessions.set(sessionId, servers);
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId, models: { currentModelId: ${JSON.stringify(MODEL)}, availableModels: [{ id: ${JSON.stringify(MODEL)}, name: 'DeepSeek V4.1 Flash' }] } } });
     return;
   }
   if (msg.method === 'session/prompt') {
     const sid = msg.params?.sessionId;
+    const asked = JSON.stringify(msg.params?.prompt ?? '');
+    const cairn = (sessions.get(sid) ?? []).find((server) => server.name === 'cairn');
+    if (asked.includes('任务') && cairn !== undefined) {
+      const listed = await cairn.call('list_tasks', {});
+      const text = (listed?.content ?? []).map((block) => block.text ?? '').join('').slice(0, 80);
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'list_tasks 返回：' + text } } } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'doubao answered' } } } });
     send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
     return;
@@ -223,13 +248,20 @@ function localModeDoubao(threadId: string) {
       'doubao',
       MODEL,
     );
-  const sendTurn = async () => {
+  const sendTurn = async (content = '测试') => {
     sendChiefMessage({ db: s.db, hub: s.hub, user: s.user }, s.team.id, {
       threadId,
-      content: '测试',
+      content,
     });
     await coordinator.idle();
   };
+  const replies = () =>
+    s.db
+      .select()
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
+      .all()
+      .map((row) => JSON.stringify(row.content));
   const turnErrors = () =>
     s.db
       .select()
@@ -245,7 +277,7 @@ function localModeDoubao(threadId: string) {
           .map((line) => JSON.parse(line) as string[])
       : [];
   const mcpExits = () => writeFileSync(join(dir, 'mcp-exits'), '');
-  return { testModel, sendTurn, turnErrors, listedTools, mcpExits };
+  return { testModel, sendTurn, replies, turnErrors, listedTools, mcpExits };
 }
 
 describe('测试模型 on the Coordinator model in local mode', () => {
@@ -275,5 +307,19 @@ describe('测试模型 on the Coordinator model in local mode', () => {
     );
     await doubao.sendTurn();
     expect(doubao.turnErrors()).toEqual([]);
+  }, 60_000);
+});
+
+describe('a Doubao Coordinator turn over ACP', () => {
+  test('loads the Cairn MCP tools under a client that lists every catalog the server declares, and calls one', async () => {
+    const doubao = localModeDoubao('thread-doubao-tools');
+
+    await doubao.sendTurn('列出任务');
+
+    expect(doubao.turnErrors()).toEqual([]);
+    expect(doubao.listedTools()).toContainEqual(
+      expect.arrayContaining([...COORDINATOR_CORE_TOOL_NAMES]),
+    );
+    expect(doubao.replies().join('\n')).toMatch(/list_tasks 返回：[^"]{2,}/);
   }, 60_000);
 });
