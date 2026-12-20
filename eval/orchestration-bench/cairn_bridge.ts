@@ -26,6 +26,7 @@ import { req } from '../../apps/server/test/helpers.js';
 import { COORDINATOR_MODEL_ENV } from '../self-use/classify.js';
 import { renderOfflineSetupScript } from '../self-use/code-task.js';
 import { attachDaemon, openStack, priceCalls } from '../self-use/harness.js';
+import { assertWeeklyBudgetOpen } from '../self-use/run.js';
 
 export function resolveBridgeApiKey(model: string, env: NodeJS.ProcessEnv = process.env): string {
   const fromAnthropic = env.SELF_USE_ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim();
@@ -494,6 +495,7 @@ export async function runCairnBridge(opts: {
   process.stderr.write(
     `[cairn-bridge] opening stack model=${opts.model} uiDispatch=${wantUiDispatch}\n`,
   );
+  assertWeeklyBudgetOpen(envCopy);
   const stack = await openStack({ apiKey, ...(webDir ? { webDir } : {}) }, envCopy);
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
   let browser: PlaywrightBrowser | undefined;

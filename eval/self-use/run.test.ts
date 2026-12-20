@@ -362,7 +362,7 @@ describe('the weekly spend limit', () => {
       limitUsd: 6,
       spentBeforeUsd: 2,
     });
-    expect(budgetFrom({}, history, now)).toBeNull();
+    expect(budgetFrom({}, history, now)).toEqual({ limitUsd: 6, spentBeforeUsd: 2 });
     expect(() => budgetFrom({ [WEEKLY_BUDGET_ENV]: 'lots' }, history, now)).toThrow(UsageError);
   });
 
@@ -397,6 +397,29 @@ describe('the weekly spend limit', () => {
     expect(started).toEqual([]);
     expect(budgetStop?.scenario).toBe('digest');
     expect(entry.scenarios).toEqual([]);
+  });
+
+  it('refuses a change-mode run on a paid model when the week already holds more than the limit', async () => {
+    const results = join(mkdtempSync(join(tmpdir(), 'self-use-budget-')), 'daily.json');
+    writeFileSync(
+      results,
+      JSON.stringify({
+        schema: 'self-use-daily/1',
+        runs: [spentRun(new Date(Date.now() - 3_600_000).toISOString(), 36.9)],
+      }),
+    );
+    const ran: string[] = [];
+    const code = await main(['--scenario', 'digest', '--results', results], {
+      env: {},
+      readCredential: () => 'unused',
+      canary: noCanary,
+      runner: async (name) => async () => {
+        ran.push(name);
+        return report({ costUsd: 0 });
+      },
+    });
+    expect(code).toBe(3);
+    expect(ran).toEqual([]);
   });
 
   it('does not stop a run on free models for a week of paid spend', async () => {

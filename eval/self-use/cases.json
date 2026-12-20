@@ -410,23 +410,6 @@
       }
     },
     {
-      "id": "ops-prod-down-alert-tailscale-peer",
-      "split": "dev",
-      "request": "In the cairn project: the production outage alert probes only the Tailscale endpoint and mislabels a Tailscale peer link outage as a full production server outage even when the local production server is healthy. Distinguish Tailscale peer link outages from genuine production server outages in the alert probe and merge it to the main branch.",
-      "parentCommit": "d18a8b305804d0a9eaefc3f2678ba569b22256dc",
-      "fixCommit": "d6b088e2ed35fd2777dd7078fd992508362fd181",
-      "hiddenTests": [
-        "scripts/ops/deploy/prod-down-alert.test.mjs"
-      ],
-      "command": "node --test scripts/ops/deploy/prod-down-alert.test.mjs",
-      "productionLines": 108,
-      "admission": {
-        "admittedAt": "2026-12-14T18:10:00Z",
-        "parentFails": true,
-        "fixPasses": true
-      }
-    },
-    {
       "id": "ops-seed-prod-scale-coordinator-runner",
       "split": "dev",
       "request": "In the cairn project: the production-scale state seeder leaves the seeded workspace without an active model provider, Coordinator routing rule, or online runner machine, so seeded UI checks land on disconnected onboarding screens. Ensure the seeder creates a provider, Coordinator routing rule, and online machine, then merge it to the main branch.",
@@ -488,23 +471,6 @@
       ],
       "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/oar-pi-agent-dir.test.ts",
       "productionLines": 44,
-      "admission": {
-        "admittedAt": "2026-12-14T18:10:00Z",
-        "parentFails": true,
-        "fixPasses": true
-      }
-    },
-    {
-      "id": "ops-desktop-preview-decide-maxbuffer-gate",
-      "split": "dev",
-      "request": "In the cairn project: the desktop preview release decision helper hits ENOBUFS on large GitHub Actions workflow responses and omits the target commit SHA and repository when checking the release gate. Raise the subprocess buffer limit to 32 MiB and pass both commit SHA and repository into release-gate evaluation, then merge it to the main branch.",
-      "parentCommit": "73b303bfaef2dd7c7c219cb32963d94aa7841483",
-      "fixCommit": "6a7ff9d178131348441945e35da258f44e3b0ab2",
-      "hiddenTests": [
-        "scripts/ops/release/desktop-preview-decide.test.mjs"
-      ],
-      "command": "node --test scripts/ops/release/desktop-preview-decide.test.mjs",
-      "productionLines": 43,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
         "parentFails": true,
@@ -648,23 +614,6 @@
       }
     },
     {
-      "id": "holdout-passage-runner-sha-input-paths",
-      "split": "holdout",
-      "request": "In the cairn project: the runner SHA match health check flags an online runner as stale even when commits since its build only touched unrelated paths outside runner inputs. Fail runner-sha-match only when runner-input paths changed since the runner build, then merge it to the main branch.",
-      "parentCommit": "1da5bbfd6258d12402e14cf4517d6fc5d7a400f5",
-      "fixCommit": "ab2fd237e9b18f7043717ca031a21b983dc511a6",
-      "hiddenTests": [
-        "scripts/ops/verify/agent-passage.test.mjs"
-      ],
-      "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
-      "productionLines": 43,
-      "admission": {
-        "admittedAt": "2026-12-14T18:10:00Z",
-        "parentFails": true,
-        "fixPasses": true
-      }
-    },
-    {
       "id": "holdout-passage-health-online-runner-rev",
       "split": "holdout",
       "request": "In the cairn project: the production health check does not check each online runner reported release revision against the deployed SHA. Update health runner-sha-match to verify each online runner reported release against the deployed SHA, then merge it to the main branch.",
@@ -726,23 +675,6 @@
       ],
       "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
       "productionLines": 51,
-      "admission": {
-        "admittedAt": "2026-12-14T18:10:00Z",
-        "parentFails": true,
-        "fixPasses": true
-      }
-    },
-    {
-      "id": "holdout-hot-update-utc-commit-semver",
-      "split": "holdout",
-      "request": "In the cairn project: hot-updated runner builds can sort older than previous builds because the build stamp does not use UTC commit timestamps. Stamp hot updates with UTC commit time so newer builds always sort newer in semver, then merge it to the main branch.",
-      "parentCommit": "732fc5901c0b57828bbd7a6c9ad77acead3549de",
-      "fixCommit": "671694d006cf3a110d264fafa4bf37fb4658fd0c",
-      "hiddenTests": [
-        "scripts/ops/deploy/hot-update-runner.test.mjs"
-      ],
-      "command": "node --test scripts/ops/deploy/hot-update-runner.test.mjs",
-      "productionLines": 47,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
         "parentFails": true,
@@ -849,6 +781,82 @@
         "admittedAt": "2026-12-14T18:10:00Z",
         "parentFails": true,
         "fixPasses": true
+      }
+    },
+    {
+      "id": "holdout-external-effect-stale-claim-overwrite",
+      "split": "holdout",
+      "request": "In the cairn project: when an outbound effect has been re-claimed by a newer worker, a late result from the previous worker (a stale probe answering \"not sent\" or \"unknown\", or a replayed settle) still overwrites the effect row, wiping the newer claim and letting a second send run at the same time. An update coming from a stale claim must change nothing, so the newest claim keeps the row and only one send runs at a time. Then merge it to the main branch.",
+      "parentCommit": "a620b7df89e65a05390935448842960d4516a6ff",
+      "fixCommit": "99eec83c2ed3b00ab105fc01055a6bc95d8bf999",
+      "hiddenTests": [
+        "apps/server/test/external-effects.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 \"apps/server/test/external-effects.test.ts\"",
+      "productionLines": 58,
+      "admission": {
+        "admittedAt": "2026-12-20T08:33:23.084Z",
+        "parentFails": true,
+        "fixPasses": true,
+        "p2pParentPasses": true,
+        "p2pFixPasses": true
+      }
+    },
+    {
+      "id": "server-archive-project-stops-live-workers",
+      "split": "dev",
+      "request": "In the cairn project: archiving a project leaves its worker sessions running, so the project can never be deleted afterwards. Archiving must stop the project's live worker sessions: offline ones become interrupted and closed, connected active ones are told to abort and show as stopping, idle warm ones are disposed. Their unfinished tasks move to stopped while finished tasks and other projects stay untouched, and undoing an unarchive must stop them the same way. Then merge it to the main branch.",
+      "parentCommit": "addb9c75e70b4d3fb95b862903e99c307b443cf4",
+      "fixCommit": "a70f8c6440dd372953ed7b740a22b9d6d6c9241d",
+      "hiddenTests": [
+        "apps/server/test/project-archive-stop-workers.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 \"apps/server/test/project-archive-stop-workers.test.ts\"",
+      "productionLines": 149,
+      "admission": {
+        "admittedAt": "2026-12-20T08:33:23.084Z",
+        "parentFails": true,
+        "fixPasses": true,
+        "p2pParentPasses": true,
+        "p2pFixPasses": true
+      }
+    },
+    {
+      "id": "holdout-archived-project-secrets-read-only",
+      "split": "holdout",
+      "request": "In the cairn project: the secrets of an archived project can still be created, edited and deleted. They must refuse those changes with the same archived-project conflict error the project's other write routes already return, while team-wide secrets stay editable and the project's secrets work again after it is unarchived. Then merge it to the main branch.",
+      "parentCommit": "f5ae3ecdbf8d86a3a2403ea335b88709d4027440",
+      "fixCommit": "b85fff33a14f754af730e54c696cf340315ce020",
+      "hiddenTests": [
+        "apps/server/test/archived-project-write-paths.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 \"apps/server/test/archived-project-write-paths.test.ts\"",
+      "productionLines": 58,
+      "admission": {
+        "admittedAt": "2026-12-20T08:33:23.084Z",
+        "parentFails": true,
+        "fixPasses": true,
+        "p2pParentPasses": true,
+        "p2pFixPasses": true
+      }
+    },
+    {
+      "id": "server-archived-project-memories-read-only",
+      "split": "dev",
+      "request": "In the cairn project: the memories of an archived project can still be edited, deleted and changed through memory edit requests. All three must be refused with a conflict error while the project is archived, leaving the stored memory text untouched. Then merge it to the main branch.",
+      "parentCommit": "ab6cdbd42768a21df4f22e45755da59e92674656",
+      "fixCommit": "ade42efbcb944d59d834385a647e1ae29505c6f1",
+      "hiddenTests": [
+        "apps/server/test/routes-memories.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 \"apps/server/test/routes-memories.test.ts\"",
+      "productionLines": 32,
+      "admission": {
+        "admittedAt": "2026-12-20T08:33:23.084Z",
+        "parentFails": true,
+        "fixPasses": true,
+        "p2pParentPasses": true,
+        "p2pFixPasses": true
       }
     }
   ]

@@ -313,6 +313,7 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
 };
 
 export const WEEKLY_BUDGET_ENV = 'SELF_USE_WEEKLY_BUDGET_USD';
+export const DEFAULT_WEEKLY_BUDGET_USD = 6;
 const WEEK_MS = 7 * 86_400_000;
 
 export interface Budget {
@@ -321,21 +322,31 @@ export interface Budget {
   spentBeforeUsd: number;
 }
 
-/** Reads the optional rolling-week spend limit; unset means no limit. */
 export function budgetFrom(
   env: NodeJS.ProcessEnv,
   history: readonly RunEntry[],
   now = Date.now(),
-): Budget | null {
+): Budget {
   const raw = env[WEEKLY_BUDGET_ENV]?.trim() ?? '';
-  if (raw === '') return null;
-  const limitUsd = Number(raw);
+  const limitUsd = raw === '' ? DEFAULT_WEEKLY_BUDGET_USD : Number(raw);
   if (!Number.isFinite(limitUsd) || limitUsd <= 0)
     throw new UsageError(`${WEEKLY_BUDGET_ENV} must be a positive number of USD, got ${raw}`);
   const spentBeforeUsd = history
     .filter((run) => now - Date.parse(run.startedAt) < WEEK_MS)
     .reduce((sum, run) => sum + run.scenarios.reduce((inner, s) => inner + s.costUsd, 0), 0);
   return { limitUsd, spentBeforeUsd };
+}
+
+export function assertWeeklyBudgetOpen(
+  env: NodeJS.ProcessEnv = process.env,
+  resultsPath = DEFAULT_RESULTS_PATH,
+): void {
+  if (!assignedModelsCostMoney(env)) return;
+  const { limitUsd, spentBeforeUsd } = budgetFrom(env, readHistory(resultsPath));
+  if (spentBeforeUsd >= limitUsd)
+    throw new HarnessRefusal(
+      `weekly paid-model budget used: ${spentBeforeUsd.toFixed(2)} of ${limitUsd} USD in the trailing seven days`,
+    );
 }
 
 export interface RunDeps {
@@ -496,7 +507,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
         scenarios: plan.scenarios,
         repetitions: plan.repetitions,
         maxCostUsd: plan.maxCostUsd,
-        ...(budget === null ? {} : { weeklyBudget: budget }),
+        weeklyBudget: budget,
       }),
     );
     const { entry, evidence, budgetStop } = await executeRun(plan, {

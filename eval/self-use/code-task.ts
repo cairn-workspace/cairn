@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { latestGitReceipt } from '@cairn/shared';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -249,6 +249,82 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
   if (obs.regressionTestsPassed === false)
     add(CHECKS.regressionsFail, 'the pass-to-pass regression files fail on the landed result');
   return { failedChecks, notes };
+}
+
+const NAMED_RELATIVE_IMPORT = /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/g;
+
+function gitShowOrNull(cwd: string, spec: string): string | null {
+  try {
+    return execFileSync('git', ['show', spec], {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
+}
+
+function listTree(cwd: string, commit: string): string[] {
+  try {
+    return execFileSync('git', ['ls-tree', '-r', '--name-only', commit], {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).split('\n');
+  } catch {
+    return [];
+  }
+}
+
+function exportsName(source: string, name: string): boolean {
+  if (/export\s+\*\s+from/.test(source)) return true;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (
+    new RegExp(
+      `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function\\*?|const|let|var|class|type|interface|enum)\\s+${escaped}\\b`,
+    ).test(source) ||
+    new RegExp(`export\\s*(?:type\\s*)?\\{[^}]*\\b${escaped}\\b[^}]*\\}`).test(source)
+  );
+}
+
+export function unstatedNewImports(repoRoot: string, c: CodeCase): string[] {
+  const missing = new Set<string>();
+  const tree =
+    gitShowOrNull(repoRoot, `${c.fixCommit}^{tree}`) === null
+      ? []
+      : listTree(repoRoot, c.fixCommit);
+  for (const declared of c.hiddenTests) {
+    const path =
+      gitShowOrNull(repoRoot, `${c.fixCommit}:${declared}`) !== null
+        ? declared
+        : tree.find((f) => basename(f) === basename(declared));
+    if (path === undefined) continue;
+    const test = gitShowOrNull(repoRoot, `${c.fixCommit}:${path}`);
+    if (test === null) continue;
+    for (const [, names, specifier] of test.matchAll(NAMED_RELATIVE_IMPORT)) {
+      const base = join(dirname(path), specifier as string).replaceAll('\\', '/');
+      const candidates = [
+        base,
+        base.replace(/\.js$/, '.ts'),
+        base.replace(/\.js$/, '.tsx'),
+        `${base}.ts`,
+        `${base}/index.ts`,
+      ];
+      const source = candidates
+        .map((candidate) => gitShowOrNull(repoRoot, `${c.parentCommit}:${candidate}`))
+        .find((text) => text !== null);
+      if (source === undefined || source === null) continue;
+      for (const raw of (names as string).split(',')) {
+        const name = (raw.trim().split(/\s+as\s+/)[0] ?? '').replace(/^type\s+/, '').trim();
+        if (name === '' || exportsName(source, name)) continue;
+        if (!c.request.toLowerCase().includes(name.toLowerCase())) missing.add(name);
+      }
+    }
+  }
+  return [...missing].sort();
 }
 
 function git(cwd: string, args: string[]): string {
