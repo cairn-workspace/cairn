@@ -74,7 +74,7 @@ export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set([
 ]);
 
 export function cancelQuotaWaitControl(
-  db: Db,
+  db: Pick<Db, 'select' | 'update'>,
   sessionId: string,
   now: number = Date.now(),
 ): boolean {

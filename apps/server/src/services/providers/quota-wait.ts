@@ -12,6 +12,7 @@ import {
   build,
   chiefMessage,
   machine,
+  project,
   providerCredentialState,
   type QuotaWaitRow,
   session,
@@ -181,6 +182,7 @@ function isQuotaWaitIneligibleSession(
   if (isSupersededWorkerSession(db, sessionId)) return true;
   const linkedTodo = db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
   if (linkedTodo?.archivedAt != null) return true;
+  if (isProjectArchived(db, linkedTodo?.projectId ?? row.projectId)) return true;
   if (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)) return true;
   return false;
 }
@@ -248,7 +250,16 @@ function proposeMeteredFallback(
   }
 }
 
-/** Park one OAR worker behind a provider quota window and notify through presence routing. */
+function isProjectArchived(db: Db, projectId: string | null | undefined): boolean {
+  if (projectId == null) return false;
+  const r = db
+    .select({ archivedAt: project.archivedAt })
+    .from(project)
+    .where(eq(project.id, projectId))
+    .get();
+  return r?.archivedAt != null;
+}
+
 export function applyOarQuotaWait(
   deps: QuotaWaitDeps,
   input: {
@@ -558,6 +569,7 @@ function isQuotaWaitStaleForSession(
   const linkedTodo = linkedTodoForSession(deps.db, sessionId);
   return (
     linkedTodo?.archivedAt != null ||
+    isProjectArchived(deps.db, linkedTodo?.projectId ?? sessionData?.projectId) ||
     (linkedTodo !== undefined &&
       (TERMINAL_QUOTA_PHASES.has(linkedTodo.phase) ||
         (linkedTodo.latestBuildId !== null && linkedTodo.latestBuildId !== sessionId)))
@@ -617,6 +629,7 @@ export async function sweepQuotaWaitSteps(
       if (
         linkedTodo === undefined ||
         linkedTodo.archivedAt != null ||
+        isProjectArchived(deps.db, linkedTodo.projectId ?? orphan.projectId) ||
         TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)
       ) {
         continue;
