@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
-export const FULL_E2E_SHARDS = 8;
+export const FULL_E2E_SHARDS = 4;
 const E2E_SHARD_RE = /^browser-tests \(e2e, (\d+), (\d+)\)$/;
 const RED_JOB = new Set(['failure', 'timed_out']);
 export function failedJobNames(jobs) {
