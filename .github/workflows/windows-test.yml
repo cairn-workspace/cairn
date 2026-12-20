@@ -98,3 +98,37 @@ jobs:
       - name: Run Windows CodeBuddy runner tests
         shell: pwsh
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
+
+  windows-account-login:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install the Doubao CLI
+        shell: pwsh
+        run: |
+          npm install -g @bytedance/doubao-cli
+          doubao --version
+          $doubaoCmd = (Get-Command doubao.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if (-not $doubaoCmd) { $doubaoCmd = (Get-Command doubao).Source }
+          Add-Content -Path $env:GITHUB_ENV -Value "OAR_DOUBAO_BIN=$doubaoCmd"
+
+      - name: Run Windows account sign-in tests
+        shell: pwsh
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: |
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts

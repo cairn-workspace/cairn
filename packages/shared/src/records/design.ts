@@ -30,6 +30,26 @@ export const designPageRecordSchema = z.object({
 });
 export type DesignPageRecord = z.infer<typeof designPageRecordSchema>;
 
+export const artifactSourceSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('task'), todoId: z.string(), title: z.string() }),
+  z.object({ type: z.literal('chat'), threadId: z.string(), title: z.string() }),
+]);
+export type ArtifactSource = z.infer<typeof artifactSourceSchema>;
+
+export const artifactListEntrySchema = z.object({
+  scopeKey: z.string(),
+  fileName: z.string(),
+  kind: artifactKindSchema,
+  attachmentId: z.string(),
+  sizeBytes: z.number().int().min(0),
+  versionCount: z.number().int().min(1),
+  updatedAt: z.number().int(),
+  projectId: z.string().nullable(),
+  archived: z.boolean(),
+  source: artifactSourceSchema,
+});
+export type ArtifactListEntry = z.infer<typeof artifactListEntrySchema>;
+
 export function designPagePath(versionId: string): string {
   return `/api/design/versions/${encodeURIComponent(versionId)}/page`;
 }

@@ -1,10 +1,9 @@
-import { isInfoOutput } from '@cairn/shared';
+import type { ArtifactListEntry } from '@cairn/shared';
 import { resolveScenario } from '@fixtures/scenario.js';
 import { PackageCheck, Search, SearchX } from 'lucide-react';
 import { useContext, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
-import { useArchivedTodos, useProjects } from '../api/hooks.js';
-import { toDisplayTodo } from '../api/mappers.js';
+import { useArtifactList, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -14,26 +13,17 @@ import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-pan
 import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
 import { useI18n } from '../i18n/provider.js';
-import type { TodoRecord } from '../types/records.js';
+import type { TFunc } from '../i18n/translate.js';
 import { artifactKey, PANE_PARAM } from './artifact/artifact-route.js';
 
 export { PANE_PARAM };
 
-import { OpenFileContext } from './file-pane.js';
-import { primaryPage, sizeLabel } from './made-files.js';
-import {
-  groupMade,
-  MADE_GROUP_LABEL,
-  type MadeKindGroup,
-  madeGroupOf,
-  matchesMadeQuery,
-} from './made-groups.js';
+import { type FileTarget, OpenFileContext } from './file-pane.js';
+import { groupMade, MADE_GROUP_LABEL, madeGroupOf, matchesMadeQuery } from './made-groups.js';
 import { MadeList, MadeRow, MadeSkeleton } from './made-list.js';
 import { MadeSearch } from './made-search.js';
-import { useArchivedProjectIds } from './project-archive.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { isSidePanelPane, type SidePanelPane } from './side-panel-panes.js';
-import { threadStatus } from './thread-copy.js';
 
 export type WorkPane = SidePanelPane;
 
@@ -75,12 +65,9 @@ export function legacyPanelRedirect(searchParams: URLSearchParams): URLSearchPar
 type MadeTab = 'all' | 'archived';
 
 interface WorkPanelProps {
-  todos: readonly TodoRecord[];
   projectId?: string | null;
   now: number;
   onClose: () => void;
-  onOpenThread: (id: string) => void;
-  todosQuery?: QueryLike;
   hosted?: boolean;
   active?: boolean;
 }
@@ -95,83 +82,76 @@ export function useProjectNames(): ReadonlyMap<string, string> {
   }, [live, projectsQ.data, search]);
 }
 
-const isMade = (todo: TodoRecord) =>
-  madeGroupOf(todo) !== null &&
-  (threadStatus(todo) === 'done' || (isInfoOutput(todo.output) && todo.phase === 'needs_input'));
-
-export function madeTodosOf(
-  todos: readonly TodoRecord[],
-  archivedProjects: ReadonlySet<string>,
-  archived: boolean,
-): TodoRecord[] {
-  return todos.filter(
-    (todo) =>
-      isMade(todo) &&
-      (todo.archivedAt != null || archivedProjects.has(todo.projectId)) === archived,
-  );
+export interface MadeEntries {
+  entries: readonly ArtifactListEntry[];
+  query: QueryLike | undefined;
 }
 
-export function madeListOf(
-  todos: readonly TodoRecord[],
-  archivedProjects: ReadonlySet<string>,
+export function useMadeEntries(
+  projectId: string | null,
   archived: boolean,
-  matches: (todo: TodoRecord, group: MadeKindGroup) => boolean = () => true,
-): TodoRecord[] {
-  return madeTodosOf(todos, archivedProjects, archived).filter((todo) => {
-    const group = madeGroupOf(todo);
-    return group !== null && matches(todo, group);
-  });
+  enabled = true,
+): MadeEntries {
+  const { live, teamId } = useLiveData();
+  const { search } = useLocation();
+  const listQ = useArtifactList(teamId, archived, live && enabled);
+  const entries = useMemo(() => {
+    const all = live
+      ? (listQ.data ?? [])
+      : (resolveScenario(new URLSearchParams(search)).artifacts ?? []).filter(
+          (entry) => entry.archived === archived,
+        );
+    return projectId === null ? all : all.filter((entry) => entry.projectId === projectId);
+  }, [live, listQ.data, search, archived, projectId]);
+  return { entries, query: live ? listQ : undefined };
+}
+
+function sourceLabel(entry: ArtifactListEntry, t: TFunc): string {
+  return entry.source.type === 'task' ? entry.source.title : t('Coordinator');
+}
+
+function targetOf(entry: ArtifactListEntry): FileTarget {
+  return { name: entry.fileName, key: artifactKey(entry.attachmentId, entry.fileName) };
 }
 
 export function WorkPanel({
-  todos,
   projectId = null,
   now,
   onClose,
-  onOpenThread,
-  todosQuery,
   hosted = false,
   active = true,
 }: WorkPanelProps) {
   const { t } = useI18n();
   const title = t('成果');
-  const { live: connected, teamId } = useLiveData();
   const projectNames = useProjectNames();
-  const { search } = useLocation();
-  const fixture = resolveScenario(new URLSearchParams(search));
-  const archivedProjects = useArchivedProjectIds(fixture);
   const [tab, setTab] = useState<MadeTab>('all');
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const openFile = useContext(OpenFileContext);
-  const openMade = (todo: TodoRecord) => {
-    const page = todo.madeKind === 'page' ? primaryPage(todo.deliverables) : undefined;
-    if (page !== undefined && openFile !== undefined)
-      openFile({ name: page.name, key: artifactKey(page.attachmentId, page.name) });
-    else onOpenThread(todo.id);
-  };
-  const archivedQ = useArchivedTodos(teamId, connected && tab === 'archived');
-  const archivedLive = useMemo(
-    () =>
-      (archivedQ.data ?? [])
-        .map(toDisplayTodo)
-        .filter((todo) => projectId === null || todo.projectId === projectId),
-    [archivedQ.data, projectId],
-  );
-  const source = madeTodosOf(
-    tab === 'archived' && connected ? [...todos, ...archivedLive] : todos,
-    archivedProjects,
-    tab === 'archived',
-  );
+  const { entries: source, query: activeQuery } = useMadeEntries(projectId, tab === 'archived');
   const showProject = projectId === null;
-  const projectOf = (todo: TodoRecord) =>
-    showProject ? projectNames.get(todo.projectId) : undefined;
-  const made = madeListOf(source, archivedProjects, tab === 'archived', (todo, group) =>
-    matchesMadeQuery(todo.title, projectOf(todo), query, t(MADE_GROUP_LABEL[group])),
+  const projectOf = (entry: ArtifactListEntry) =>
+    showProject && entry.projectId !== null ? projectNames.get(entry.projectId) : undefined;
+  const made = source.filter((entry) =>
+    matchesMadeQuery(
+      [
+        entry.fileName,
+        sourceLabel(entry, t),
+        projectOf(entry),
+        t(MADE_GROUP_LABEL[madeGroupOf(entry)]),
+      ],
+      query,
+    ),
   );
   const groups = groupMade(made, now);
-  const activeQuery: QueryLike | undefined =
-    tab === 'archived' && connected ? archivedQ : todosQuery;
+  const images = groups.flatMap((group) =>
+    group.items.filter((entry) => entry.kind === 'image').map(targetOf),
+  );
+  const openMade = (entry: ArtifactListEntry) => {
+    const target = targetOf(entry);
+    const index = images.findIndex((image) => image.key === target.key);
+    openFile?.(target, null, index < 0 ? undefined : { items: images, index });
+  };
 
   const closeSearch = () => {
     setSearching(false);
@@ -192,7 +172,7 @@ export function WorkPanel({
         <EmptyState
           testId="made-empty"
           icon={PackageCheck}
-          title={t('暂无已完成的文档')}
+          title={t('暂无成果')}
           className="mt-[10vh]"
         />
       )
@@ -221,23 +201,18 @@ export function WorkPanel({
             </span>
           </h3>
           <MadeList>
-            {group.items.map((todo) => (
+            {group.items.map((entry) => (
               <MadeRow
-                key={todo.id}
-                todo={todo}
-                fresh={now - todo.phaseAt < 10 * 60_000}
+                key={`${entry.scopeKey}/${entry.fileName}`}
+                entry={entry}
+                fresh={now - entry.updatedAt < 10 * 60_000}
                 meta={joinMeta([
-                  todo.phase === 'needs_input' ? t('待你决定') : undefined,
-                  todo.madeKind === 'slides'
-                    ? sizeLabel(
-                        todo.deliverables?.items.find((item) => item.kind === 'slides')
-                          ?.sizeBytes ?? 0,
-                      )
-                    : undefined,
-                  relativeTime(todo.phaseAt, now, t),
-                  projectOf(todo),
+                  entry.versionCount > 1 ? t('{n} 个版本', { n: entry.versionCount }) : undefined,
+                  relativeTime(entry.updatedAt, now, t),
+                  sourceLabel(entry, t),
+                  projectOf(entry),
                 ])}
-                onOpen={() => openMade(todo)}
+                onOpen={() => openMade(entry)}
               />
             ))}
           </MadeList>

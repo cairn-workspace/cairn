@@ -141,7 +141,6 @@ jobs:
 
       - name: Run cargo check and cargo test
         working-directory: apps/tauri/src-tauri
-        env:
         run: |
           cargo check
           cargo test -- --skip macos_repro

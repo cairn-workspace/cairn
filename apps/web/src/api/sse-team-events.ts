@@ -40,6 +40,7 @@ export type QueryEffect = 'cancel' | 'stale' | 'ignore';
 
 const reconciled = new Set([
   'account-syncs',
+  'artifacts',
   'projects',
   'todos',
   'todo',
@@ -217,7 +218,7 @@ export function streamEventQueryEffect(
           ? 'cancel'
           : 'ignore';
       }
-      return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
+      return ((kind === 'todos' || kind === 'tasks' || kind === 'artifacts') && id === teamId) ||
         ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === doc.id) ||
         kind === 'schedules'
         ? 'cancel'
@@ -238,6 +239,7 @@ export function streamEventQueryEffect(
       return id === event.teamId &&
         (kind === 'chief' ||
           kind === 'chiefThreads' ||
+          kind === 'artifacts' ||
           kind === 'chiefThread' ||
           kind === 'routing-settings')
         ? 'cancel'
@@ -245,6 +247,7 @@ export function streamEventQueryEffect(
     case 'project.updated':
       return (id === event.teamId &&
         (kind === 'projects' ||
+          kind === 'artifacts' ||
           kind === 'chiefThreads' ||
           kind === 'chief' ||
           kind === 'chiefThread' ||
@@ -254,7 +257,8 @@ export function streamEventQueryEffect(
         ? 'cancel'
         : 'ignore';
     case 'todo.deleted':
-      return ((kind === 'todos' || kind === 'tasks') && id === event.teamId) ||
+      return ((kind === 'todos' || kind === 'tasks' || kind === 'artifacts') &&
+        id === event.teamId) ||
         ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === event.todoId) ||
         kind === 'schedules' ||
         kind === 'search'
@@ -269,7 +273,10 @@ export function streamEventQueryEffect(
           event.todoId !== undefined &&
           id === event.todoId) ||
         ((kind === 'artifact-of' || kind === 'artifact-notes') && event.todoId !== undefined) ||
-        (kind === 'tasks' && isChiefConversationId(event.conversationId))
+        (kind === 'tasks' && isChiefConversationId(event.conversationId)) ||
+        (kind === 'artifacts' &&
+          id === event.teamId &&
+          (event.todoId !== undefined || isChiefConversationId(event.conversationId)))
         ? 'cancel'
         : 'ignore';
     case 'step': {

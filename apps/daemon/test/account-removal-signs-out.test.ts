@@ -106,10 +106,10 @@ describe.skipIf(process.platform === 'win32')('removing a CodeBuddy account', ()
         },
       }),
     });
-    const imported = (await mgr.snapshot()).codebuddy?.accounts ?? [];
-    expect(imported.map((account) => account.identity)).toEqual(['cb-owner']);
+    expect((await mgr.snapshot()).codebuddy?.detected).toEqual({ identity: 'cb-owner' });
+    const imported = await mgr.importHostLogin('codebuddy');
 
-    await mgr.deleteAccount('codebuddy', imported[0]?.id ?? '');
+    await mgr.deleteAccount('codebuddy', imported ?? '');
 
     expect(existsSync(loginFile)).toBe(false);
     vi.useFakeTimers({ toFake: ['Date'] });

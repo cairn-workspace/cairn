@@ -36,6 +36,17 @@ describe('openExternalUrl', () => {
     );
   });
 
+  test('in the desktop app a sign-in link goes to the default browser, not window.open', () => {
+    const open = vi.fn();
+    const invoke = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('window', { open, __TAURI_INTERNALS__: { invoke } });
+    expect(openExternalUrl('https://antigravity.google/auth?x=1', 'antigravity')).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('plugin:opener|open_url', {
+      url: 'https://antigravity.google/auth?x=1',
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   test('a known vendor cannot open another vendor host', () => {
     const open = vi.fn();
     vi.stubGlobal('window', { open });

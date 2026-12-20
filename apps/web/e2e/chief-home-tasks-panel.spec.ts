@@ -540,18 +540,18 @@ test('Made groups the last seven days by kind and everything older under Earlier
   await page.goto('/app?scenario=make-ref&pane=made');
   const groups = madePanel(page).getByTestId('made-group');
   await expect(groups).toHaveCount(4);
-  await expect(groups.locator('h3')).toHaveText(['文档6', '设计3', '其他1', '更早1']);
-  await expect(groups.nth(3).getByTestId('made-row')).toContainText('0.8 版本发布落地页');
+  await expect(groups.locator('h3')).toHaveText(['文档6', '设计3', '表格1', '更早1']);
+  await expect(groups.nth(3).getByTestId('made-row')).toContainText('launch-0.8.html');
   const docs = groups.nth(0).getByTestId('made-row');
   await expect(docs).toHaveCount(6);
   const first = docs.first();
-  await expect(first).toContainText('发布会演讲稿');
-  await expect(first.getByTestId('made-row-meta')).toHaveText('18 小时前 · cairn');
-  await expect(first).toContainText('仅自己可见');
-  await expect(first.locator('img')).toHaveCount(1);
-  const other = groups.nth(2).getByTestId('made-row').first();
-  await expect(other.locator('img')).toHaveCount(0);
-  await expect(other.getByTestId('made-row-icon')).toHaveAttribute('data-kind', 'other');
+  await expect(first).toContainText('发布会演讲稿.md');
+  await expect(first.getByTestId('made-row-meta')).toHaveText(
+    '18 小时前 · 发布会演讲稿（15 分钟）与时长分配 · cairn',
+  );
+  const sheet = groups.nth(2).getByTestId('made-row').first();
+  await expect(sheet.locator('img')).toHaveCount(0);
+  await expect(sheet.getByTestId('made-row-icon')).toHaveAttribute('data-kind', 'sheet');
   await expect(groups.nth(1).getByTestId('made-row').last().getByTestId('made-row-icon')).toHaveAttribute(
     'data-kind',
     'design',
@@ -570,7 +570,7 @@ test('Made groups the last seven days by kind and everything older under Earlier
   await expect(madePanel(page)).not.toContainText('Unread dot on threads');
 });
 
-test('a Made row shows its time and source in full and opens its task by click or keyboard', async ({
+test('a Made row shows its time and source in full and opens its file by keyboard', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c-made-many&pane=made');
@@ -583,10 +583,9 @@ test('a Made row shows its time and source in full and opens its task by click o
     );
   expect(clipped).toEqual([]);
   await expect(rows.first().getByTestId('made-row-meta')).toContainText('Credential relay');
-  await rows.filter({ hasText: 'Repository overview' }).getByRole('button').focus();
+  await rows.filter({ hasText: 'repository-overview.md' }).getByRole('button').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/[?&]task=made-many-1/);
-  await expect(page).toHaveURL(/[?&]pane=tasks/);
+  await expect(page.getByTestId('artifact-name')).toHaveAttribute('data-name', 'repository-overview.md');
 });
 
 test('Made search also matches the kind and keeps the matching group', async ({ page }) => {
@@ -614,13 +613,13 @@ test('Made search filters by title and project, and Escape clears and closes it'
 }) => {
   await page.goto(MADE);
   const rows = madePanel(page).getByTestId('made-row');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
   await expect(madePanel(page).getByTestId('made-search')).toHaveCount(0);
   await madePanel(page).getByRole('button', { name: '搜索成果' }).click();
   const input = madePanel(page).getByTestId('made-search');
   await expect(input).toBeFocused();
   await input.fill('CONTRIB');
-  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Contributing guide');
   await input.fill('credential');
   await expect(rows).toHaveCount(2);
@@ -629,7 +628,7 @@ test('Made search filters by title and project, and Escape clears and closes it'
   await expect(madePanel(page).getByTestId('made-empty')).toHaveCount(0);
   await input.press('Escape');
   await expect(input).toHaveCount(0);
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
   await expect(madePanel(page)).toBeVisible();
 });
 
@@ -786,62 +785,38 @@ test('one mark holds the left edge: the checkbox when the row has one, its edge 
   await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题');
 });
 
-test('a research report waiting on the owner is already in Made, marked as waiting', async ({
+test('成果 lists the HTML report a done code task delivered and the file the Coordinator sent in chat', async ({
   page,
 }) => {
-  const research = {
-    ...TASK,
-    id: 'todo-research',
-    seqNum: 10,
-    title: 'Research export formats',
-    phase: 'needs_input',
-    output: 'info',
-  };
-  const coding = { ...TASK, id: 'todo-code', seqNum: 11, title: 'Wire the export', phase: 'needs_input' };
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [research, coding] });
-  await page.goto('/app?pane=made');
-  const cards = madePanel(page).getByTestId('made-row');
-  await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText('Research export formats');
-  await expect(cards.first().getByTestId('made-row-meta')).toHaveText(/^待你决定 · /);
-});
-
-test('Made lists finished documents with the opening line of each report and leaves code changes out', async ({
-  page,
-}) => {
-  const research = {
-    ...TASK,
-    id: 'todo-research',
-    seqNum: 10,
-    title: 'Research export formats',
-    phase: 'done',
-    output: 'info',
-    latestBuildId: 'build-research',
-    oarSessionId: 'build-research',
-  };
-  const merged = { ...TASK, id: 'todo-merged', seqNum: 11, title: 'Wire the export', phase: 'done', output: 'code' };
-  const report = {
-    id: 'info-report-build-research',
-    role: 'system',
-    createdAt: 30,
-    content: JSON.stringify({
-      kind: 'info-report',
-      attachmentId: 'att-r',
-      attachmentToken: '![report.md](attachment:t1/att-r.md)',
-      content:
-        '## Export formats\n\nParquet halves the file size of CSV, see [the benchmark](https://example.com/bench).\n\n- Parquet keeps types',
-    }),
-  };
-  const page0 = { chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [research, merged] }, (path, _route, json) =>
-    path === '/api/conversations/build-research/messages' ? json({ messages: [report], ...page0 }) : undefined,
+  const merged = { ...TASK, id: 'todo-merged', seqNum: 11, title: 'Fix send flicker', phase: 'done', output: 'code' };
+  const file = (fileName: string, attachmentId: string, source: unknown, projectId: string | null) => ({
+    scopeKey: attachmentId,
+    fileName,
+    kind: 'page',
+    attachmentId,
+    sizeBytes: 4096,
+    versionCount: 1,
+    updatedAt: Date.now() - 60 * 60_000,
+    projectId,
+    archived: false,
+    source,
+  });
+  const entries = [
+    file('send-flicker-acceptance-report.html', 'att-report', { type: 'task', todoId: merged.id, title: merged.title }, 'proj-1'),
+    file('skydive-speed-explained.html', 'att-chat', { type: 'chat', threadId: THREAD.id, title: 'Coordinator' }, null),
+  ];
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [merged] }, (path, _route, json) =>
+    path === '/api/artifacts' ? json({ entries }) : undefined,
   );
   await page.goto('/app?pane=made');
-  await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['文档1']);
-  await expect(madePanel(page)).not.toContainText('Wire the export');
-  await expect(madePanel(page).getByTestId('made-row')).toContainText('Research export formats');
+  const rows = madePanel(page).getByTestId('made-row');
+  await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['网页2']);
+  await expect(rows.nth(0).getByRole('button', { name: 'send-flicker-acceptance-report.html' })).toBeVisible();
+  await expect(rows.nth(0).getByTestId('made-row-meta')).toContainText('Fix send flicker');
+  await expect(rows.nth(1).getByRole('button', { name: 'skydive-speed-explained.html' })).toBeVisible();
+  await expect(rows.nth(1).getByTestId('made-row-meta')).toContainText('Coordinator');
   await page.goto('/app?pane=tasks');
-  await expect(page.getByTestId('details-row-made').getByText(/^\d+$/)).toHaveText('1');
+  await expect(page.getByTestId('details-row-made').getByText(/^\d+$/)).toHaveText('2');
 });
 
 test('the scheduled tab opens from the URL, creates and edits schedules in the dialog, and folds ended ones', async ({
@@ -963,11 +938,22 @@ test('A4: the loading skeleton has the shape of the list, so nothing moves when 
 });
 
 test('the Made skeleton rows sit where the rows land', async ({ page }) => {
-  const research = { ...TASK, id: 'todo-research', seqNum: 10, title: 'Research export formats', phase: 'needs_input', output: 'info' };
+  const report = {
+    scopeKey: 'todo-research',
+    fileName: 'export-formats.md',
+    kind: 'document',
+    attachmentId: 'att-report',
+    sizeBytes: 2048,
+    versionCount: 1,
+    updatedAt: Date.now() - 60 * 60_000,
+    projectId: 'proj-1',
+    archived: false,
+    source: { type: 'task', todoId: 'todo-research', title: 'Research export formats' },
+  };
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await mockLive(page, { threads: [THREAD], messages: [], todos: [research] }, (path, _route, json) =>
-    path === '/api/todos' ? held.then(() => json([research])) : undefined,
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [] }, (path, _route, json) =>
+    path === '/api/artifacts' ? held.then(() => json({ entries: [report] })) : undefined,
   );
   await page.goto('/app?pane=made');
   const ghost = madePanel(page).locator('[data-slot="made-skeleton-row"]').first();

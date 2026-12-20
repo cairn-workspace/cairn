@@ -177,6 +177,7 @@ import {
   moveMachineVendorSessions,
   parseAccountVendor,
   patchMachineVendorAccount,
+  refreshRunnerLogins,
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
 } from '../services/machines/machine-accounts.js';
@@ -916,6 +917,11 @@ export function createResourceRoutes(ctx: AppContext) {
       });
     })
 
+    .post('/api/teams/:id/account-logins/refresh', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(refreshRunnerLogins(ctx, teamId), 202);
+    })
+
     .get('/api/teams/:id/account-syncs', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({ syncs: listAccountSyncs(ctx, teamId) });
@@ -985,6 +991,7 @@ export function createResourceRoutes(ctx: AppContext) {
           vendor,
           ...(body.label !== undefined ? { label: body.label } : {}),
           ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+          ...(body.mode !== undefined ? { mode: body.mode } : {}),
         },
       );
       return c.json(result, 202);

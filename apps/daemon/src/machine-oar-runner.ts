@@ -752,10 +752,11 @@ export async function connectOarMachineRunner(
     }
     return changed;
   };
-  const unwatchAccounts = accounts.watch(() => {
+  const presentFreshAccounts = (): void => {
     accountProber.markDirty();
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-  });
+  };
+  const unwatchAccounts = accounts.watch(presentFreshAccounts);
   const applyAccountChange = async (
     event: { readonly vendor: string; readonly requestId?: string | undefined },
     label: string,
@@ -1648,6 +1649,7 @@ export async function connectOarMachineRunner(
         vendor: event.vendor,
         ...(event.label !== undefined ? { label: event.label } : {}),
         ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
+        ...(event.mode !== undefined ? { mode: event.mode } : {}),
         onEvent: async (ev) => {
           await authenticated.client.reportAccountLoginEvent(ev, options.signal);
           if (ev.state === 'completed') {
@@ -1848,6 +1850,7 @@ export async function connectOarMachineRunner(
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
+          ...(event.suspended !== undefined ? { suspended: event.suspended } : {}),
         });
       }),
     onModelCheck: async (event) => {
@@ -1877,6 +1880,7 @@ export async function connectOarMachineRunner(
           options.logger.machine(`model check reply failed: ${messageOf(error)}`);
         });
     },
+    onAccountsRefresh: presentFreshAccounts,
     onAccountOrder: (event) =>
       applyAccountChange(event, 'order', (vendor) => {
         accounts.setOrder(vendor, event.accountIds);

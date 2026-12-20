@@ -35,7 +35,6 @@ export function HostLabel({
         className="size-4"
       />
       <span className="min-w-0 truncate">{name}</span>
-      {os !== null && <span className="flex-none text-(--text-faint)">· {os}</span>}
     </span>
   );
 }
