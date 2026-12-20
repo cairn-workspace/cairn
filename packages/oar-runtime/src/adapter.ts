@@ -138,7 +138,10 @@ export class OarWorkerInputSource {
   private done = false;
 
   constructor(private readonly inner: OarWorkerInputQueue) {
-    void this.pull();
+    void this.pull().catch(() => {
+      this.done = true;
+      for (const waiter of this.waiters.splice(0)) waiter(null);
+    });
   }
 
   private async pull(): Promise<void> {
@@ -162,12 +165,13 @@ export class OarWorkerInputSource {
     if (this.done) return Promise.resolve(null);
     return new Promise((resolve) => {
       this.waiters.push(resolve);
-      void cancel.then(() => {
+      const onCancel = (): void => {
         const index = this.waiters.indexOf(resolve);
         if (index < 0) return;
         this.waiters.splice(index, 1);
         resolve(null);
-      });
+      };
+      void cancel.then(onCancel, onCancel);
     });
   }
 
@@ -304,8 +308,8 @@ export class OarWorkerControl {
    */
   stopClosed(): void {
     this.sessionClosed = true;
-    if (this.session === undefined) void this.dispose();
-    else void this.abort();
+    if (this.session === undefined) void this.dispose().catch(() => {});
+    else void this.abort().catch(() => {});
   }
 
   /** A terminal status answered with `session_closed` is delivered; only record the closure. */
