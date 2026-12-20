@@ -8,7 +8,7 @@ use tauri_plugin_store::StoreExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-const UPDATE_FEED_BASE: &str = "https://github.com/xiechimon/cairn/releases/download/desktop-preview";
+const UPDATE_FEED_BASE: &str = "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview";
 const RESTORE_STORE: &str = "updater-restore.json";
 const RESTORE_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(10);
@@ -812,8 +812,8 @@ mod tests {
         assert_eq!(
             endpoints_with_override(None),
             vec![
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
+                "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
+                "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest.json",
             ]
         );
         assert_eq!(
@@ -822,7 +822,7 @@ mod tests {
         );
         assert_eq!(
             endpoint_with_override(None),
-            "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json"
+            "https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json"
         );
     }
 
