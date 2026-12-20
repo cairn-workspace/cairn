@@ -43,7 +43,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
   }, [blocked]);
   useEffect(() => {
     if (keysEnabled && consumeBootSearchShortcut()) {
-      setOpen((value) => !value);
+      setOpen((value) => (value ? false : !hasBlockingLayer(SEARCH_PANEL_Z)));
     }
   }, [keysEnabled]);
   const visible = blocked ? false : open;
