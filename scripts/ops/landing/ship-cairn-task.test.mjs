@@ -53,8 +53,7 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
   const logFile = path.join(rootDir, 'invocations.jsonl');
   const heavyScript = path.join(binDir, 'heavy.sh');
   const e2eScript = path.join(binDir, 'e2e-affected.mjs');
-  const preflightScript = path.join(binDir, 'preflight.mjs');
-  const pushQueueScript = path.join(binDir, 'push-queue.mjs');
+  const landScript = path.join(binDir, 'land.mjs');
   const s175Script = path.join(binDir, 'run-s175-gates.mjs');
 
   fs.writeFileSync(
@@ -103,28 +102,13 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
   );
 
   fs.writeFileSync(
-    preflightScript,
-    [
-      "import fs from 'node:fs';",
-      `const logFile = ${JSON.stringify(logFile)};`,
-      'const entry = {',
-      "  step: 'preflight',",
-      '  argv: process.argv.slice(2),',
-      '};',
-      "fs.appendFileSync(logFile, JSON.stringify(entry) + '\\n', 'utf8');",
-      '',
-    ].join('\n'),
-    'utf8',
-  );
-
-  fs.writeFileSync(
-    pushQueueScript,
+    landScript,
     [
       "import { execFileSync } from 'node:child_process';",
       "import fs from 'node:fs';",
       `const logFile = ${JSON.stringify(logFile)};`,
       'const entry = {',
-      "  step: 'push-queue',",
+      "  step: 'land',",
       '  argv: process.argv.slice(2),',
       '};',
       "fs.appendFileSync(logFile, JSON.stringify(entry) + '\\n', 'utf8');",
@@ -136,7 +120,7 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
 
   fs.writeFileSync(s175Script, 'process.exit(0);\n', 'utf8');
 
-  return { logFile, heavyScript, e2eScript, preflightScript, pushQueueScript, s175Script };
+  return { logFile, heavyScript, e2eScript, landScript, s175Script };
 }
 
 function readInvocations(logFile) {
@@ -150,7 +134,7 @@ function readInvocations(logFile) {
 }
 
 describe('ship-cairn-task single-trunk main workflow', () => {
-  it('ships cleanly onto main via heavy e2e -> gate-e2e.json -> preflight --wait -> push-queue --wait', () => {
+  it('ships cleanly onto main via heavy e2e -> gate-e2e.json -> land', () => {
     const rootDir = makeTempDir('cairn-ship-main-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -175,8 +159,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             XDG_STATE_HOME: xdgState,
             CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
@@ -201,10 +184,8 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const steps = readInvocations(stubs.logFile);
       assert.deepEqual(
         steps.map((s) => s.step),
-        ['heavy', 'e2e', 'preflight', 'push-queue'],
+        ['heavy', 'e2e', 'land'],
       );
-      assert.ok(steps[2].argv.includes('--wait'));
-      assert.ok(steps[3].argv.includes('--wait'));
       assert.equal(git(bareDir, ['rev-parse', 'main']), git(cloneDir, ['rev-parse', 'HEAD']));
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
@@ -225,7 +206,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
 
       const stubs = createStubScripts(rootDir);
       fs.writeFileSync(
-        stubs.preflightScript,
+        stubs.landScript,
         "process.stderr.write('fast gate failed: comment-source-gate exit 1\\n'); process.exit(1);\n",
         'utf8',
       );
@@ -239,8 +220,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
             CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
@@ -273,7 +253,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
 
       const stubs = createStubScripts(rootDir);
       fs.writeFileSync(
-        stubs.preflightScript,
+        stubs.landScript,
         [
           "process.stdout.write('table ok\\n'.repeat(2500));",
           "process.stderr.write('fatal: git push authentication failed\\n');",
@@ -291,8 +271,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
             CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
@@ -349,8 +328,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
               XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
               CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
               CAIRN_E2E_SCRIPT: stubs.e2eScript,
-              CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-              CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+              CAIRN_LAND_SCRIPT: stubs.landScript,
               CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
             },
           },
@@ -403,8 +381,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
             CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
         },
@@ -469,8 +446,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             XDG_STATE_HOME: xdgState,
             CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
             CAIRN_E2E_SCRIPT: stubs.e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: stubs.preflightScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: stubs.pushQueueScript,
+            CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
           encoding: 'utf8',
@@ -744,35 +720,35 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const passE2e = path.join(rootDir, 'pass-e2e.mjs');
       fs.writeFileSync(passE2e, 'process.exit(0);\n', 'utf8');
 
-      const noisyPreflight = path.join(rootDir, 'noisy-preflight.mjs');
+      const noisyLand = path.join(rootDir, 'noisy-land.mjs');
       fs.writeFileSync(
-        noisyPreflight,
+        noisyLand,
         [
           'const noisy = "\\x1b[33mWARN\\x1b[0m biome ci . warning line padding 0123456789abcdef\\n";',
           'process.stderr.write(noisy.repeat(Math.ceil((150 * 1024) / noisy.length)));',
-          'process.stdout.write("[preflight] ci run: https://github.com/xiechimon/cairn/actions/runs/49221700710\\n");',
-          'process.stdout.write("[ci-run] failed job: vitest-light (2) TAIL_PREFLIGHT_ERROR\\n");',
+          'process.stdout.write("[land] ci run: https://github.com/xiechimon/cairn/actions/runs/49221700710\\n");',
+          'process.stdout.write("[ci-run] failed job: vitest-light (2) TAIL_LAND_ERROR\\n");',
           'process.exit(1);',
         ].join('\n'),
         'utf8',
       );
 
-      const preflightEnv = {
+      const landEnv = {
         ...process.env,
         CAIRN_SKIP_S175_GATES: '1',
         CAIRN_E2E_SCRIPT: passE2e,
-        CAIRN_PREFLIGHT_SCRIPT: noisyPreflight,
+        CAIRN_LAND_SCRIPT: noisyLand,
         XDG_STATE_HOME: xdgState,
       };
-      delete preflightEnv.CAIRN_INTEGRATE_LOCAL_ONLY;
+      delete landEnv.CAIRN_INTEGRATE_LOCAL_ONLY;
 
-      const preflightRes = spawnSync(
+      const landRes = spawnSync(
         process.execPath,
         [
           path.join(OPS_DIR, 'integrate-slice.mjs'),
           '--run-checks',
           '--slice',
-          's224-preflight',
+          's224-land',
           '--branch',
           'cairn/task-s224-noisy',
           '--base',
@@ -780,24 +756,19 @@ describe('ship-cairn-task single-trunk main workflow', () => {
           '--worktree',
           cloneDir,
         ],
-        { cwd: cloneDir, env: preflightEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+        { cwd: cloneDir, env: landEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
       );
 
-      assert.notEqual(preflightRes.status, 0);
-      const preflightOut = `${preflightRes.stderr}\n${preflightRes.stdout}`;
-      assert.equal(ansiRe.test(preflightOut), false, 'expected ANSI escapes to be stripped');
-      assert.ok(
-        preflightOut.includes('https://github.com/xiechimon/cairn/actions/runs/49221700710'),
-        'expected GitHub Actions run URL from stdout',
-      );
-      assert.ok(
-        preflightOut.includes('TAIL_PREFLIGHT_ERROR'),
-        'expected tail failure reason from stdout',
-      );
-      assert.ok(
-        preflightOut.length < 40_000,
-        `expected bounded output, got ${preflightOut.length}`,
-      );
+      assert.notEqual(landRes.status, 0);
+      const landOut = `${landRes.stderr}\n${landRes.stdout}`;
+      assert.equal(ansiRe.test(landOut), false, 'expected ANSI escapes to be stripped');
+      const runUrlMatch = landOut.match(/https:\/\/[^\s\\"]+/);
+      assert.ok(runUrlMatch, 'expected GitHub Actions run URL from stdout');
+      const runUrl = new URL(runUrlMatch[0]);
+      assert.equal(runUrl.hostname, 'github.com');
+      assert.equal(runUrl.pathname, '/xiechimon/cairn/actions/runs/49221700710');
+      assert.ok(landOut.includes('TAIL_LAND_ERROR'), 'expected tail failure reason from stdout');
+      assert.ok(landOut.length < 40_000, `expected bounded output, got ${landOut.length}`);
 
       const noisyE2e = path.join(rootDir, 'noisy-e2e.mjs');
       fs.writeFileSync(
@@ -816,7 +787,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         CAIRN_INTEGRATE_LOCAL_ONLY: '1',
         CAIRN_SKIP_S175_GATES: '1',
         CAIRN_E2E_SCRIPT: noisyE2e,
-        CAIRN_PREFLIGHT_SCRIPT: passE2e,
+        CAIRN_LAND_SCRIPT: passE2e,
         XDG_STATE_HOME: xdgState,
       };
       const e2eRes = spawnSync(
@@ -834,9 +805,9 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       );
       assert.ok(e2eOut.length < 40_000, `expected bounded output, got ${e2eOut.length}`);
 
-      const stderrOnlyPreflight = path.join(rootDir, 'stderr-only-preflight.mjs');
+      const stderrOnlyLand = path.join(rootDir, 'stderr-only-land.mjs');
       fs.writeFileSync(
-        stderrOnlyPreflight,
+        stderrOnlyLand,
         [
           "import fs from 'node:fs';",
           'const noisy = "\\x1b[33mWARN\\x1b[0m biome ci . stderr warning line padding 0123456789abcdef\\n";',
@@ -851,7 +822,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         [SHIP_SCRIPT, '--slice', 's207-stderr-only', '--worktree', cloneDir],
         {
           cwd: cloneDir,
-          env: { ...preflightEnv, CAIRN_PREFLIGHT_SCRIPT: stderrOnlyPreflight },
+          env: { ...landEnv, CAIRN_LAND_SCRIPT: stderrOnlyLand },
           encoding: 'utf8',
           maxBuffer: 20 * 1024 * 1024,
         },
@@ -880,7 +851,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
-  it('delegates multi-spec E2E on non-CI hosts to preflight --wait and fails closed if preflight fails (s225)', () => {
+  it('delegates multi-spec E2E on non-CI hosts to the merge-queue landing and fails closed if landing fails (s225)', () => {
     const rootDir = makeTempDir('cairn-ship-multispec-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -905,9 +876,8 @@ describe('ship-cairn-task single-trunk main workflow', () => {
 
       const heavyScript = path.join(binDir, 'heavy.sh');
       const e2eScript = path.join(binDir, 'e2e-affected.mjs');
-      const preflightOkScript = path.join(binDir, 'preflight-ok.mjs');
-      const preflightFailScript = path.join(binDir, 'preflight-fail.mjs');
-      const pushQueueScript = path.join(binDir, 'push-queue.mjs');
+      const landOkScript = path.join(binDir, 'land-ok.mjs');
+      const landFailScript = path.join(binDir, 'land-fail.mjs');
 
       fs.writeFileSync(heavyScript, '#!/usr/bin/env bash\nexec "$@"\n', { mode: 0o755 });
       fs.writeFileSync(
@@ -922,36 +892,26 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         'utf8',
       );
       fs.writeFileSync(
-        preflightOkScript,
+        landOkScript,
         [
           "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'preflight', argv: process.argv.slice(2) }) + '\\n');`,
-          `console.log(${JSON.stringify(`[preflight] ci run: ${runUrl}`)});`,
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'land', argv: process.argv.slice(2) }) + '\\n');`,
+          `console.log(${JSON.stringify(`[land] ci run: ${runUrl}`)});`,
           '',
         ].join('\n'),
         'utf8',
       );
       fs.writeFileSync(
-        preflightFailScript,
+        landFailScript,
         [
           "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'preflight-fail', argv: process.argv.slice(2) }) + '\\n');`,
-          `console.error(${JSON.stringify(`[preflight] the run went failure: ${runUrl}`)});`,
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'land-fail', argv: process.argv.slice(2) }) + '\\n');`,
+          `console.error(${JSON.stringify(`[land] the run went failure: ${runUrl}`)});`,
           'process.exit(1);',
           '',
         ].join('\n'),
         'utf8',
       );
-      fs.writeFileSync(
-        pushQueueScript,
-        [
-          "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'push-queue', argv: process.argv.slice(2) }) + '\\n');`,
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-
       const baseEnv = { ...process.env };
       delete baseEnv.CI;
       delete baseEnv.CAIRN_LOCAL_HEAVY;
@@ -969,17 +929,15 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             CAIRN_SKIP_S175_GATES: '1',
             CAIRN_HEAVY_SCRIPT: heavyScript,
             CAIRN_E2E_SCRIPT: e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: preflightFailScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: pushQueueScript,
+            CAIRN_LAND_SCRIPT: landFailScript,
           },
           encoding: 'utf8',
         },
       );
       assert.notEqual(failRes.status, 0);
-      assert.equal(
-        readInvocations(logFile).some((e) => e.step === 'push-queue'),
-        false,
-        'push-queue must not run when delegated preflight fails',
+      assert.deepEqual(
+        readInvocations(logFile).map((e) => e.step),
+        ['e2e', 'land-fail'],
       );
       const failGate = JSON.parse(
         fs.readFileSync(
@@ -1003,15 +961,14 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             CAIRN_INTEGRATE_LOCAL_ONLY: '0',
             CAIRN_HEAVY_SCRIPT: heavyScript,
             CAIRN_E2E_SCRIPT: e2eScript,
-            CAIRN_PREFLIGHT_SCRIPT: preflightOkScript,
-            CAIRN_PUSH_QUEUE_SCRIPT: pushQueueScript,
+            CAIRN_LAND_SCRIPT: landOkScript,
           },
           encoding: 'utf8',
         },
       );
       assert.equal(passRes.status, 0, passRes.stderr || passRes.stdout);
       const steps = readInvocations(logFile).map((s) => s.step);
-      assert.deepEqual(steps, ['e2e', 'preflight', 'push-queue']);
+      assert.deepEqual(steps, ['e2e', 'land']);
       const passGate = JSON.parse(
         fs.readFileSync(
           path.join(xdgPass, 'cairn', 'evidence', 's225-pass', 'gate-e2e.json'),
