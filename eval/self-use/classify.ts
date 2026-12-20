@@ -9,6 +9,22 @@ export const ASSIGNED_MODELS = {
 export const COORDINATOR_MODEL_ENV = 'SELF_USE_COORDINATOR_MODEL';
 export const OPENCODE_GO_MODEL = 'iceman-contributor-free';
 
+export const TEST_MODEL_CHAIN: readonly string[] = [
+  OPENCODE_GO_MODEL,
+  'deepseek-v4.1-flash-free',
+  'deepseek-v4.1-flash',
+];
+
+export function modelChainFrom(model: string): string[] {
+  const bare = model.includes('/') ? model.slice(model.indexOf('/') + 1) : model;
+  const at = TEST_MODEL_CHAIN.indexOf(bare);
+  return at < 0 ? [model] : TEST_MODEL_CHAIN.slice(at);
+}
+
+export function isModelUnavailableStatus(status: number | null): boolean {
+  return status === null || status === 404 || status === 408 || status === 429 || status >= 500;
+}
+
 const MODEL_OVERRIDE_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 /** The two assigned models; the Coordinator's can be overridden for one run, the default is the owner's choice. */
@@ -68,6 +84,10 @@ export function isTransientCall(call: ProviderCall): boolean {
   return call.status === null || call.status === 429 || call.status >= 500;
 }
 
+export function isUnavailableTrial(outcome: { class: TrialClass; reason: string }): boolean {
+  return outcome.class === 'infra' && outcome.reason === 'provider-error-during-trial';
+}
+
 function offAssignment(calls: readonly ProviderCall[]): string[] {
   const assigned = assignedModels();
   return [
@@ -118,6 +138,11 @@ export interface CanaryProbe {
 }
 
 export type CanaryVerdict = 'ok' | 'infra' | 'infra:credentials';
+
+export function canaryFailureIsUnavailability(probes: readonly CanaryProbe[]): boolean {
+  const failing = probes.filter((p) => p.status === null || p.status < 200 || p.status >= 300);
+  return failing.length > 0 && failing.every((p) => isModelUnavailableStatus(p.status));
+}
 
 /** The start-of-run one-token calls: any failure makes the whole run infra and nothing green. */
 export function classifyCanary(probes: readonly CanaryProbe[]): CanaryVerdict {

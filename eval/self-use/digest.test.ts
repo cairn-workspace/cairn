@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { coordinatorInput } from '../../apps/server/src/db/schema.js';
 import {
   CHECKS,
   DAY_MS,
@@ -17,7 +18,7 @@ import {
   sourcedHeadlinesOfDay,
   startHeadlinesServer,
 } from './fixtures/headlines-server.js';
-import { assertBlinded } from './harness.js';
+import { assertBlinded, type SelfUseStack, settleDispatchedWork } from './harness.js';
 
 const THREAD = 'thread-1';
 const REQUESTED_AT = Date.parse('2026-12-04T10:00:00Z');
@@ -412,5 +413,41 @@ describe('the headlines fixture', () => {
   it('shares no headline between days', () => {
     const all = HEADLINES_BY_DAY.flat().map((h) => h.headline);
     expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe('a digest the Coordinator delegates to a worker', () => {
+  const stackWith = (workers: { id: string; status: string }[]) => {
+    const rows = { workers, inputs: [] as { state: string }[] };
+    const table = (name: 'workers' | 'inputs') => ({
+      where: () => ({ all: () => rows[name] }),
+      all: () => rows[name],
+    });
+    const stack = {
+      coordinator: { idle: async () => undefined },
+      s: {
+        db: {
+          select: () => ({
+            from: (t: unknown) => table(t === coordinatorInput ? 'inputs' : 'workers'),
+          }),
+        },
+      },
+    } as unknown as SelfUseStack;
+    return { stack, rows };
+  };
+
+  it('has nothing to wait for when no worker was dispatched', async () => {
+    expect(await settleDispatchedWork(stackWith([]).stack)).toBe(false);
+  });
+
+  it('waits until the dispatched worker is settled before the digest is read', async () => {
+    const { stack, rows } = stackWith([{ id: 'w1', status: 'running' }]);
+    let settled = false;
+    setTimeout(() => {
+      settled = true;
+      rows.workers[0] = { id: 'w1', status: 'completed' };
+    }, 250);
+    expect(await settleDispatchedWork(stack)).toBe(true);
+    expect(settled).toBe(true);
   });
 });

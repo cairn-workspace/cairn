@@ -1,6 +1,6 @@
 # cairn eval suite
 
-Protected path holding Cairn's evaluation code. The headline is the five self-use acceptance scenarios, each a real-model run on an isolated server with the Coordinator and tasks on Sonnet 5.5 (`SELF_USE_COORDINATOR_MODEL` overrides the Coordinator for one run; task checks count calls by origin, not by model id), each ending pass or red with infra kept apart:
+Protected path holding Cairn's evaluation code. The headline is the five self-use acceptance scenarios, each a real-model run on an isolated server with the Coordinator and tasks on Sonnet 5.5 (`SELF_USE_COORDINATOR_MODEL` overrides the Coordinator for one run; when it names a model of the test chain Iceman → DS V4.1 Flash Free → DS V4.1 Flash, a run moves to the next model only when the canary or a scenario turn finds the model unavailable or rate-limited, and `daily.json` records `coordinatorModel` and every `fallbacks` step; task checks count calls by origin, not by model id), each ending pass or red with infra kept apart:
 
 | Scenario | Command (`pnpm --filter @cairn/eval ...`) | Cap per repetition |
 |---|---|---|

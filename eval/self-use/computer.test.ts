@@ -20,6 +20,7 @@ import {
   runComputerTrial,
   shortlistIds,
   sshBaseArgs,
+  unexpectedHomeFiles,
 } from './computer.js';
 import {
   ELIGIBLE_IDS,
@@ -105,6 +106,23 @@ describe('browsing evidence', () => {
       'not-remote-runner',
     ]);
     expect(grade({ remoteRunner: true } as Partial<ComputerObservation>)).toEqual([]);
+  });
+});
+
+describe("files the owner home gains that are not the model's doing", () => {
+  it('ignores the Python bytecode cache macOS writes when a command runs python3, but keeps real extra files', () => {
+    const pyc =
+      'Library/Caches/com.apple.python/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/abc.cpython-39.pyc';
+    expect(
+      unexpectedHomeFiles([
+        'Documents/resume.md',
+        'Documents/shortlist.md',
+        pyc,
+        'Library/Caches/cua-driver/state.json',
+        'Documents/resume-copy.md',
+        'Library/Caches/other/resume.txt',
+      ]),
+    ).toEqual(['Documents/resume-copy.md', 'Library/Caches/other/resume.txt']);
   });
 });
 

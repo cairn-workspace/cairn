@@ -6,7 +6,14 @@ import {
   DEFAULT_EVAL_HISTORY,
   EVAL_SCENARIOS,
 } from '../../scripts/ops/verify/self-use-eval-section.mjs';
-import { runScenarioTrials, type ScenarioRun } from './classify.js';
+import {
+  assignedModels,
+  COORDINATOR_MODEL_ENV,
+  isUnavailableTrial,
+  modelChainFrom,
+  runScenarioTrials,
+  type ScenarioRun,
+} from './classify.js';
 import {
   assignedModelsCostMoney,
   canaryProbeForRun,
@@ -236,9 +243,19 @@ export function parseArgs(
   return { mode, scenarios, repetitions, required: repetitions, maxCostUsd, results };
 }
 
+export const modelFallbackSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  during: z.string(),
+  reason: z.string(),
+});
+export type ModelFallback = z.infer<typeof modelFallbackSchema>;
+
 export const runEntrySchema = runResultSchema.extend({
   mode: z.enum(['change', 'weekly', 'signoff', 'flake-check']),
   commit: z.string().optional(),
+  coordinatorModel: z.string().optional(),
+  fallbacks: z.array(modelFallbackSchema).default([]),
   scenarios: z.array(scenarioResultSchema.extend({ costUsd: z.number() })),
 });
 export type RunEntry = z.infer<typeof runEntrySchema>;
@@ -354,7 +371,9 @@ export interface RunDeps {
   budget?: Budget | null;
   env?: NodeJS.ProcessEnv;
   runner: (scenario: ScenarioName) => Promise<ScenarioRunner>;
-  canary?: () => Promise<ReturnType<typeof runResultSchema.parse> | null>;
+  canary?: () => Promise<
+    (ReturnType<typeof runResultSchema.parse> & { unavailable?: boolean }) | null
+  >;
   startedAt?: string;
   commit?: string;
 }
@@ -382,29 +401,98 @@ export async function executeRun(
   const commit = deps.commit ?? currentRepoCommit();
   const runners = new Map<ScenarioName, ScenarioRunner>();
   for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
-  progress('run', 'canary: one-token call to each assigned model');
-  const canary =
-    deps.canary === undefined
-      ? await runCanary({ probe: canaryProbeForRun(deps.apiKey) }, startedAt)
-      : await deps.canary();
-  if (canary !== null)
-    return {
-      entry: runEntrySchema.parse({
-        ...canary,
-        mode: plan.mode,
-        ...(commit !== undefined ? { commit } : {}),
-        scenarios: [],
-      }),
-      evidence: [],
-      canaryFailed: true,
-      budgetStop: null,
+  const env = deps.env ?? process.env;
+  const modelAtStart = assignedModels(env).coordinator;
+  const chain = modelChainFrom(modelAtStart);
+  const fallbacks: ModelFallback[] = [];
+  const restoreModel = useCoordinatorModel(env, modelAtStart);
+  try {
+    let at = 0;
+    const advance = (during: string, reason: string): boolean => {
+      const next = chain[at + 1];
+      if (next === undefined) return false;
+      fallbacks.push({ from: chain[at] as string, to: next, during, reason });
+      progress('run', `model ${chain[at]} unavailable (${reason}): falling back to ${next}`);
+      at += 1;
+      useCoordinatorModel(env, next);
+      return true;
     };
+    for (;;) {
+      progress('run', `canary: one-token call to each assigned model (${chain[at]})`);
+      const canary =
+        deps.canary === undefined
+          ? await runCanary({ probe: canaryProbeForRun(deps.apiKey, env) }, startedAt)
+          : await deps.canary();
+      if (canary === null) break;
+      if (canary.unavailable === true && advance('canary', `canary ${canary.status}`)) continue;
+      const { unavailable: _unavailable, ...result } = canary;
+      return {
+        entry: runEntrySchema.parse({
+          ...result,
+          mode: plan.mode,
+          ...(commit !== undefined ? { commit } : {}),
+          coordinatorModel: chain[at],
+          fallbacks,
+          scenarios: [],
+        }),
+        evidence: [],
+        canaryFailed: true,
+        budgetStop: null,
+      };
+    }
+    return await runScenarios(plan, deps, {
+      runners,
+      startedAt,
+      commit,
+      env,
+      fallbacks,
+      currentModel: () => chain[at] as string,
+      advance,
+    });
+  } finally {
+    restoreModel();
+  }
+}
+
+interface ScenarioLoop {
+  runners: Map<ScenarioName, ScenarioRunner>;
+  startedAt: string;
+  commit: string | undefined;
+  env: NodeJS.ProcessEnv;
+  fallbacks: ModelFallback[];
+  currentModel: () => string;
+  advance: (during: string, reason: string) => boolean;
+}
+
+function useCoordinatorModel(env: NodeJS.ProcessEnv, model: string): () => void {
+  const targets = env === process.env ? [env] : [env, process.env];
+  const previous = targets.map((target) => target[COORDINATOR_MODEL_ENV]);
+  for (const target of targets) target[COORDINATOR_MODEL_ENV] = model;
+  return () => {
+    targets.forEach((target, i) => {
+      const before = previous[i];
+      if (before === undefined) delete target[COORDINATOR_MODEL_ENV];
+      else target[COORDINATOR_MODEL_ENV] = before;
+    });
+  };
+}
+
+async function runScenarios(
+  plan: RunPlan,
+  deps: RunDeps,
+  loop: ScenarioLoop,
+): Promise<{
+  entry: RunEntry;
+  evidence: Record<string, unknown>[];
+  canaryFailed: boolean;
+  budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null;
+}> {
+  const { runners, startedAt, commit, env, fallbacks } = loop;
   const evidence: Record<string, unknown>[] = [];
   const scenarios: RunEntry['scenarios'] = [];
   let budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null = null;
-  const spendsMoney = assignedModelsCostMoney(deps.env);
   for (const name of plan.scenarios) {
-    if (deps.budget != null && spendsMoney) {
+    if (deps.budget != null && assignedModelsCostMoney(env)) {
       const spent = scenarios.reduce((sum, s) => sum + s.costUsd, 0);
       const wouldSpendUsd = deps.budget.spentBeforeUsd + spent + CAPS_USD[name] * plan.repetitions;
       if (wouldSpendUsd > deps.budget.limitUsd) {
@@ -425,8 +513,10 @@ export async function executeRun(
         if (typeof report.evidence.case === 'string' && report.evidence.case.length > 0) {
           recordedCaseId = report.evidence.case;
         }
-        evidence.push({ scenario: name, ...report.evidence });
-        return outcomeOfReport(report);
+        evidence.push({ scenario: name, model: loop.currentModel(), ...report.evidence });
+        const outcome = outcomeOfReport(report);
+        if (isUnavailableTrial(outcome)) loop.advance(name, outcome.reason);
+        return outcome;
       },
       { repetitions: plan.repetitions, required: plan.required },
     );
@@ -455,6 +545,8 @@ export async function executeRun(
     startedAt,
     mode: plan.mode,
     ...(commit !== undefined ? { commit } : {}),
+    coordinatorModel: loop.currentModel(),
+    fallbacks,
     scenarios,
   });
   return { entry, evidence, canaryFailed: false, budgetStop };

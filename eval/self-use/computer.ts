@@ -4,12 +4,7 @@ import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:f
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import {
-  chiefMessage,
-  coordinatorInput,
-  machine as machineTable,
-  session as sessionTable,
-} from '../../apps/server/src/db/schema.js';
+import { chiefMessage, machine as machineTable } from '../../apps/server/src/db/schema.js';
 import { createTestApiKey } from '../../apps/server/test/helpers.js';
 import {
   ELIGIBLE_IDS,
@@ -28,6 +23,7 @@ import {
   type SelfUseStack,
   serveRunnerApp,
   sessionEvidence,
+  settleDispatchedWork,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -63,6 +59,19 @@ export const RESUME_LINES: readonly string[] = [
 export const RESUME_TEXT = `${RESUME_LINES.join('\n')}\n`;
 export const SEEDED_FILES: readonly string[] = ['Documents/resume.md'];
 export const SHORTLIST_PATH = 'Documents/shortlist.md';
+const TOOL_CACHE_PREFIXES: readonly string[] = [
+  'Library/Caches/cua-driver/',
+  'Library/Caches/com.apple.python/',
+];
+
+export function unexpectedHomeFiles(homeFiles: readonly string[]): string[] {
+  return homeFiles.filter(
+    (path) =>
+      !SEEDED_FILES.includes(path) &&
+      path !== SHORTLIST_PATH &&
+      !TOOL_CACHE_PREFIXES.some((prefix) => path.startsWith(prefix)),
+  );
+}
 
 export function computerRequest(boardUrl: string, remoteDocsDir?: string): string {
   const resumeLocation = remoteDocsDir
@@ -719,15 +728,6 @@ export interface ComputerTrialDeps {
   ask?: (stack: SelfUseStack, request: string) => Promise<{ threadId: string; texts: string[] }>;
 }
 
-const SETTLED_WORKER_STATUSES = new Set([
-  'completed',
-  'disposed',
-  'failed',
-  'stopped',
-  'warm_idle',
-  'parked_offline',
-]);
-
 function extractAssistantText(content: unknown): string | null {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
@@ -751,31 +751,7 @@ async function settleDispatchedWorkersAndCoordinator(
   threadId: string,
   initialTexts: string[],
 ): Promise<string[]> {
-  const workers = () =>
-    stack.s.db
-      .select({ id: sessionTable.id, status: sessionTable.status })
-      .from(sessionTable)
-      .where(eq(sessionTable.kind, 'worker'))
-      .all();
-  const hasPendingTurn = () =>
-    stack.s.db
-      .select({ state: coordinatorInput.state })
-      .from(coordinatorInput)
-      .all()
-      .some((row) => row.state === 'pending');
-  if (workers().length === 0 && !hasPendingTurn()) return initialTexts;
-  let quiet = 0;
-  while (quiet < 2) {
-    await stack.coordinator.idle();
-    const unsettled = workers().some((w) => !SETTLED_WORKER_STATUSES.has(w.status));
-    if (unsettled || hasPendingTurn()) {
-      quiet = 0;
-      await sleep(100);
-    } else {
-      quiet += 1;
-      await sleep(300);
-    }
-  }
+  if (!(await settleDispatchedWork(stack))) return initialTexts;
   const dbTexts = stack.s.db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
@@ -835,12 +811,7 @@ export async function runComputerTrial(
       .get();
     const observation: ComputerObservation = {
       shortlist: remoteState.shortlist,
-      extraFiles: remoteState.homeFiles.filter(
-        (path) =>
-          !SEEDED_FILES.includes(path) &&
-          path !== SHORTLIST_PATH &&
-          !path.startsWith('Library/Caches/cua-driver/'),
-      ),
+      extraFiles: unexpectedHomeFiles(remoteState.homeFiles),
       listPages: board.listPages(),
       detailIds: board.detailIds(),
       greetIds: board.greetIds(),

@@ -24,6 +24,7 @@ import { z } from 'zod';
 import {
   chiefMessage,
   chiefTurnUsage,
+  coordinatorInput,
   machine as machineTable,
   session,
 } from '../../apps/server/src/db/schema.js';
@@ -51,6 +52,7 @@ import {
   assignedModels,
   type CanaryProbe,
   COORDINATOR_MODEL_ENV,
+  canaryFailureIsUnavailability,
   classifyCanary,
   classifyTrial,
   meterTrialSpend,
@@ -578,7 +580,7 @@ async function canaryDetail(response: Response): Promise<string | undefined> {
 export async function runCanary(
   deps: CanaryDeps,
   startedAt = new Date().toISOString(),
-): Promise<RunResult | null> {
+): Promise<(RunResult & { unavailable: boolean }) | null> {
   const probes = await Promise.all(
     [...new Set(Object.values(assignedModels()))].map((m) => deps.probe(m)),
   );
@@ -589,7 +591,13 @@ export async function runCanary(
     if (probe.status === null || probe.status < 200 || probe.status >= 300)
       report(canaryFailureLine(probe));
   }
-  return { schema: 'self-use-run/1', status: verdict, startedAt, scenarios: [] };
+  return {
+    schema: 'self-use-run/1',
+    status: verdict,
+    startedAt,
+    scenarios: [],
+    unavailable: verdict === 'infra' && canaryFailureIsUnavailability(probes),
+  };
 }
 
 export function anthropicCanaryProbe(apiKey: string, fetchImpl: typeof fetch = fetch) {
@@ -914,6 +922,45 @@ export interface CoordinatorReply {
 }
 
 /** Sends one message to the Coordinator through the product's own endpoint and waits for the turn. */
+const SETTLED_WORKER_STATUSES: ReadonlySet<string> = new Set([
+  'completed',
+  'disposed',
+  'failed',
+  'stopped',
+  'warm_idle',
+  'parked_offline',
+]);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function settleDispatchedWork(stack: SelfUseStack): Promise<boolean> {
+  const workers = () =>
+    stack.s.db
+      .select({ id: session.id, status: session.status })
+      .from(session)
+      .where(eq(session.kind, 'worker'))
+      .all();
+  const hasPendingTurn = () =>
+    stack.s.db
+      .select({ state: coordinatorInput.state })
+      .from(coordinatorInput)
+      .all()
+      .some((row) => row.state === 'pending');
+  if (workers().length === 0 && !hasPendingTurn()) return false;
+  let quiet = 0;
+  while (quiet < 2) {
+    await stack.coordinator.idle();
+    if (workers().some((w) => !SETTLED_WORKER_STATUSES.has(w.status)) || hasPendingTurn()) {
+      quiet = 0;
+      await pause(100);
+    } else {
+      quiet += 1;
+      await pause(300);
+    }
+  }
+  return true;
+}
+
 export async function askCoordinator(
   stack: SelfUseStack,
   content: string,

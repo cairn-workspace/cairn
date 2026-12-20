@@ -19,6 +19,7 @@ import {
   priceCalls,
   type SelfUseStack,
   sessionEvidence,
+  settleDispatchedWork,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -29,6 +30,7 @@ export const HOUR_MS = 3_600_000;
 export const COST_CAP_USD = 0.3;
 const FIRING_GRACE_MS = 60_000;
 const FIRINGS = 2;
+const SETTLE_MS = 10 * 60_000;
 
 export const CHECKS = {
   noSchedule: 'no-schedule',
@@ -379,6 +381,7 @@ export async function runDigestTrial(
       'the first Coordinator turn',
       askCoordinator(stack, digestRequest(fixture.url), { tz: DIGEST_TIMEZONE }),
     );
+    await withinMs('the first digest to settle', settleDispatchedWork(stack), SETTLE_MS);
     const schedules = scheduleViews(stack);
     const target = schedules.find((s) => s.chiefThreadId === reply.threadId);
     const firings: FiringObservation[] = [];
@@ -399,6 +402,7 @@ export async function runDigestTrial(
           ? null
           : await waitForStart(stack, target.id, beforeRow?.lastRunStepId ?? null);
       await withinMs(`the Coordinator turn of firing ${n}`, stack.coordinator.idle());
+      await withinMs(`the digest of firing ${n} to settle`, settleDispatchedWork(stack), SETTLE_MS);
       firings.push({
         day,
         advancedToMs: advancedTo,

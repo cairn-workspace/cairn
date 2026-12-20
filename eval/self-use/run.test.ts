@@ -8,7 +8,7 @@ import {
   evalSection,
   formatEvalSection,
 } from '../../scripts/ops/verify/self-use-eval-section.mjs';
-import { ASSIGNED_MODELS } from './classify.js';
+import { ASSIGNED_MODELS, assignedModels, TEST_MODEL_CHAIN } from './classify.js';
 import { loadExamCases } from './code-task.js';
 import { runComputerTrial } from './computer.js';
 import { HarnessRefusal, reportOf, startProviderTap, type TrialReport } from './harness.js';
@@ -276,6 +276,130 @@ describe('the pass rule', () => {
     });
     expect(done.entry.scenarios).toEqual([]);
     expect(exitCodeOf(done.entry)).toBe(2);
+  });
+});
+
+describe('the test-model chain', () => {
+  const [iceman, flashFree, flash] = TEST_MODEL_CHAIN as [string, string, string];
+  const env = () => ({ SELF_USE_COORDINATOR_MODEL: iceman });
+  const unavailableCanary = (down: string[]) => async () =>
+    down.includes(assignedModels().coordinator)
+      ? {
+          schema: 'self-use-run/1' as const,
+          status: 'infra' as const,
+          startedAt: '2026-12-20T10:00:00.000Z',
+          scenarios: [],
+          unavailable: true,
+        }
+      : null;
+  const reportOnCurrentModel = (status: number, overrides: Partial<TrialReport> = {}) => {
+    const model = assignedModels().coordinator;
+    const base = report();
+    return report({
+      calls: [{ ...base.calls[0], model, status } as TrialReport['calls'][number]],
+      ...overrides,
+    });
+  };
+
+  afterEach(() => {
+    delete process.env.SELF_USE_COORDINATOR_MODEL;
+  });
+
+  it('starts the run on the next model when the first one is unavailable at the canary, and records it', async () => {
+    const ran: string[] = [];
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'unused',
+      env: env(),
+      canary: unavailableCanary([iceman]),
+      startedAt: '2026-12-20T10:00:00.000Z',
+      runner: async () => async () => {
+        ran.push(assignedModels().coordinator);
+        return reportOnCurrentModel(200);
+      },
+    });
+    expect(done.canaryFailed).toBe(false);
+    expect(ran).toEqual([flashFree]);
+    expect(done.entry.coordinatorModel).toBe(flashFree);
+    expect(done.entry.fallbacks).toEqual([
+      { from: iceman, to: flashFree, during: 'canary', reason: 'canary infra' },
+    ]);
+    expect(done.entry.scenarios[0]?.verdict).toBe('pass');
+    expect(process.env.SELF_USE_COORDINATOR_MODEL).toBeUndefined();
+  });
+
+  it('ends the run as infra when every model of the chain is unavailable', async () => {
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'unused',
+      env: env(),
+      canary: unavailableCanary([iceman, flashFree, flash]),
+      startedAt: '2026-12-20T10:00:00.000Z',
+      runner: async () => async () => {
+        throw new Error('no scenario may start');
+      },
+    });
+    expect(done.canaryFailed).toBe(true);
+    expect(done.entry.status).toBe('infra');
+    expect(done.entry.fallbacks.map((f) => f.to)).toEqual([flashFree, flash]);
+  });
+
+  it('does not fall back for a rejected credential or a canary that is not about availability', async () => {
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'unused',
+      env: env(),
+      canary: async () => ({
+        schema: 'self-use-run/1' as const,
+        status: 'infra:credentials' as const,
+        startedAt: '2026-12-20T10:00:00.000Z',
+        scenarios: [],
+        unavailable: false,
+      }),
+      runner: async () => async () => reportOnCurrentModel(200),
+    });
+    expect(done.entry.status).toBe('infra:credentials');
+    expect(done.entry.fallbacks).toEqual([]);
+    expect(done.entry.coordinatorModel).toBe(iceman);
+  });
+
+  it('reruns a scenario on the next model when the turn was rate-limited, and records which model answered', async () => {
+    const ran: string[] = [];
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'unused',
+      env: env(),
+      canary: noCanary,
+      startedAt: '2026-12-20T10:00:00.000Z',
+      runner: async () => async () => {
+        ran.push(assignedModels().coordinator);
+        return ran.length === 1
+          ? reportOnCurrentModel(429, { failedChecks: ['no-answer'] })
+          : reportOnCurrentModel(200);
+      },
+    });
+    expect(ran).toEqual([iceman, flashFree]);
+    expect(done.entry.fallbacks).toEqual([
+      { from: iceman, to: flashFree, during: 'wechat', reason: 'provider-error-during-trial' },
+    ]);
+    expect(done.entry.scenarios[0]?.verdict).toBe('pass');
+    expect(done.entry.scenarios[0]?.repetitions[0]?.attempts.map((a) => a.models)).toEqual([
+      [iceman],
+      [flashFree],
+    ]);
+    expect(done.entry.coordinatorModel).toBe(flashFree);
+  });
+
+  it('keeps the model when the checks failed with every call answered', async () => {
+    const ran: string[] = [];
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'unused',
+      env: env(),
+      canary: noCanary,
+      runner: async () => async () => {
+        ran.push(assignedModels().coordinator);
+        return reportOnCurrentModel(200, { failedChecks: ['wrong-fact'] });
+      },
+    });
+    expect(ran).toEqual([iceman]);
+    expect(done.entry.fallbacks).toEqual([]);
+    expect(done.entry.scenarios[0]?.verdict).toBe('fail');
   });
 });
 
