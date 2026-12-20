@@ -20,18 +20,48 @@ export interface CommentToggle {
   toggle: () => void;
 }
 
+export function CommentToggleButton({
+  comments,
+  labelClassName,
+}: {
+  comments: CommentToggle;
+  labelClassName?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      data-testid="artifact-comment-toggle"
+      aria-pressed={comments.on}
+      disabled={comments.disabled}
+      onClick={comments.toggle}
+      title={t('批注')}
+      className={TOOL_BUTTON}
+    >
+      <MessageSquare aria-hidden className="size-4" />
+      <span className={labelClassName}>{t('批注')}</span>
+      {comments.count > 0 && (
+        <span data-testid="artifact-comment-count" className="tabular-nums">
+          {comments.count}
+        </span>
+      )}
+    </Button>
+  );
+}
+
 export function ArtifactToolbar({
   name,
   menu,
   controls,
-  comments,
+  comments = null,
   history,
   exportMenu,
 }: {
   name: string;
   menu: ReactNode;
   controls?: ReactNode;
-  comments: CommentToggle | null;
+  comments?: CommentToggle | null;
   history: { open: boolean; toggle: () => void } | null;
   exportMenu?: ReactNode;
 }) {
@@ -44,24 +74,7 @@ export function ArtifactToolbar({
       <span className="min-w-0 flex-1" />
       {controls}
       {comments !== null && (
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="artifact-comment-toggle"
-          aria-pressed={comments.on}
-          disabled={comments.disabled}
-          onClick={comments.toggle}
-          title={t('评论')}
-          className={TOOL_BUTTON}
-        >
-          <MessageSquare aria-hidden className="size-4" />
-          <span className={LABEL_BELOW_FULL}>{t('评论')}</span>
-          {comments.count > 0 && (
-            <span data-testid="artifact-comment-count" className="tabular-nums">
-              {comments.count}
-            </span>
-          )}
-        </Button>
+        <CommentToggleButton comments={comments} labelClassName={LABEL_BELOW_FULL} />
       )}
       {history !== null && (
         <IconTooltip

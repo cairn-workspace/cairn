@@ -8,7 +8,8 @@ A page comes from a task in one of two ways: an info task publishes a deliverabl
 
 ## Checks
 
-- `GET /api/todos/<id>/design` lists the page with `current.seq`, `versionCount`, `openComments`, `shareToken` and `shareOrigin` (`null` without a relay).
+- `GET /api/todos/<id>/design` lists the page with `current.seq`, `versionCount`, `shareToken` and `shareOrigin` (`null` without a relay).
+- `GET /api/teams/<teamId>/artifact-notes` lists the owner's notes on delivered pages and images. `status` is `draft` until the note's image token goes out in a question answer, a Coordinator message or a task message, then `sent`, then `handled` once a newer agent version lands in the same scope. `DELETE` removes drafts only.
 - `GET /api/design/versions/<versionId>/page` returns the HTML with `content-security-policy: sandbox allow-scripts allow-forms allow-downloads`. With `?print=1` it adds `allow-modals` and opens print.
 - The page keeps opening after the task's step stops, because it is read from the attachment store and not from a task dev server.
 - `GET /api/attachments/<id>/document-preview` returns docx, pptx or xlsx text sections.

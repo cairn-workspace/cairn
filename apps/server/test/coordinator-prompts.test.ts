@@ -142,6 +142,14 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
     expect(text).toContain('不要声称已修改代码、已提交或已合并');
   });
 
+  test('a finished task whose owner fixed the deliverable shape is relayed as that deliverable, with no wrapper line', () => {
+    const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
+    expect(settle).toContain('回复就只是交付物本身');
+    expect(settle).toContain('第一个字符就是他规定的第一行');
+    expect(settle).toContain('不加任务链接、前言');
+    expect(settle.indexOf('回复就只是交付物本身')).toBeLessThan(settle.indexOf('像同事口头汇报'));
+  });
+
   describe('settleWakePrompt delivery fact comes from the ship record', () => {
     const MAIN_SHA = 'a7ade612fd123b610f62d1a6f326f4d2909affe4';
     const BRANCH_SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../context.js';
+import { createArtifactNoteRoutes } from './artifact-notes.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';
 import { createBrowserRoutes } from './browser.js';
@@ -33,6 +34,7 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createMessageFileRoutes(ctx))
     .route('/', createUploadRoutes(ctx))
     .route('/', createDraftRoutes(ctx))
+    .route('/', createArtifactNoteRoutes(ctx))
     .route('/', createChiefRoutes(ctx))
     .route('/', createRunRoutes(ctx))
     .route('/', createMemoryRoutes(ctx))

@@ -576,7 +576,9 @@ export function SkillsPage() {
         open={deleting !== null}
         title={t('删除技能？')}
         name={deleting?.name ?? ''}
-        consequence={t('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。')}
+        consequence={t(
+          '技能会从所有电脑和智能体里一起移除，包括你本机自己的文件夹；可在「已归档」里恢复。',
+        )}
         ariaLabel={t('删除技能')}
         onClose={() => setDeleting(null)}
         onConfirm={remove}

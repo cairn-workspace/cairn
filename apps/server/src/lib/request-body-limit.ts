@@ -44,8 +44,6 @@ function budgetOf(c: Context): number {
       return OAR_ATTACHMENT_BODY_BYTES;
     case '/api/server/host-migration/import':
       return 256 * MIB;
-    case '/api/todos/:id/design/marks':
-      return 8 * MIB;
     case '/api/skills':
       return c.req.method === 'POST' ? 12 * MIB : DEFAULT_BODY_BYTES;
     case '/api/teams/:id/skills/:sid':
