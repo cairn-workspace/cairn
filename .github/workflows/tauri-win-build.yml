@@ -5,19 +5,8 @@ on:
     # Preview channel builds at most every 6 hours from the newest green main commit,
     # and only when app bundle inputs changed since the last published windows-x86_64 SHA.
     - cron: '0 */6 * * *'
-    # Stable channel publishes daily from the newest green main commit to desktop-stable. Only the
-    # preview release is marked GitHub "Latest", so releases/latest always lands on the shipped app.
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
-      channel:
-        description: Release channel (stable is also published daily by the schedule)
-        required: false
-        default: preview
-        type: choice
-        options:
-          - preview
-          - stable
       publish_release:
         description: Publish a GitHub Release with MSI + Tauri updater artifacts and merged latest.json
         required: false
@@ -29,7 +18,7 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: Optional explicit release tag override; defaults to desktop-<channel>
+        description: Optional explicit release tag override; defaults to desktop-preview
         required: false
         type: string
 
@@ -38,7 +27,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: tauri-win-build-${{ github.ref }}-${{ inputs.channel || (github.event.schedule == '0 3 * * *' && 'stable' || 'preview') }}
+  group: tauri-win-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -49,7 +38,6 @@ jobs:
       release: ${{ steps.decision.outputs.release }}
       sha: ${{ steps.decision.outputs.sha }}
       version: ${{ steps.decision.outputs.version }}
-      channel: ${{ steps.decision.outputs.channel }}
       tag: ${{ steps.decision.outputs.tag }}
     steps:
       - name: Resolve main tip SHA
@@ -72,9 +60,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
-          DESKTOP_CHANNEL: ${{ inputs.channel }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE_CRON: ${{ github.event.schedule }}
           DESKTOP_PLATFORM: windows-x86_64
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
         run: node scripts/ops/release/desktop-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
@@ -118,7 +103,7 @@ jobs:
         shell: bash
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
-          BUILD_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          BUILD_CHANNEL: preview
         run: |
           node -e '
             const fs = require("node:fs");
@@ -155,7 +140,6 @@ jobs:
         shell: bash
         working-directory: apps/tauri/src-tauri
         env:
-          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
         run: |
           cargo check
           cargo test
@@ -164,7 +148,6 @@ jobs:
         shell: bash
         working-directory: apps/tauri
         env:
-          CAIRN_TAURI_UPDATE_CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && 'true' || 'false' }}
@@ -473,7 +456,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.release_tag }}
-          CHANNEL: ${{ needs.decide.outputs.channel || 'preview' }}
+          CHANNEL: preview
           DEFAULT_TAG: ${{ needs.decide.outputs.tag || 'desktop-preview' }}
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
@@ -534,10 +517,6 @@ jobs:
           if [ "$updater_asset" != "$msi_name" ]; then
             upload_files+=("release-assets/${updater_asset}")
           fi
-          latest_flag="--latest=false"
-          if [ "$CHANNEL" = "preview" ]; then
-            latest_flag="--latest"
-          fi
           verify_run_url="https://github.com/${REPO}/actions/runs/${GITHUB_RUN_ID}"
           verify_note="Windows x64 MSI smoke verification (${BUILD_VERSION}, ${BUILD_SHA}): ${verify_run_url} (artifact: \`cairn-tauri-windows-verify-x64\`)"
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -555,10 +534,10 @@ jobs:
             ')"
             node scripts/ops/release/desktop-release-prune.mjs "$tag" windows-x86_64 "$BUILD_VERSION"
             gh release edit "$tag" --draft=true
-            gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "$updated_notes" --prerelease=false "$latest_flag" --draft=false
+            gh release edit "$tag" --title "Cairn ${CHANNEL} (${BUILD_VERSION})" --notes "$updated_notes" --prerelease=false --latest --draft=false
           else
             gh release create "$tag" "${upload_files[@]}" \
               --title "Cairn ${CHANNEL} (${BUILD_VERSION})" \
               --notes "Cairn ${CHANNEL} build from main commit ${BUILD_SHA} (Tauri Windows x64 MSI).\n\n${verify_note}" \
-              "$latest_flag"
+              --latest
           fi

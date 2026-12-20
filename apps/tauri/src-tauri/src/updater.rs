@@ -8,7 +8,7 @@ use tauri_plugin_store::StoreExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-pub const DEFAULT_UPDATE_CHANNEL: &str = "preview";
+const UPDATE_FEED_BASE: &str = "https://github.com/xiechimon/cairn/releases/download/desktop-preview";
 const RESTORE_STORE: &str = "updater-restore.json";
 const RESTORE_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(10);
@@ -89,53 +89,26 @@ impl Default for UpdaterState {
     }
 }
 
-fn channel_or_default(raw: Option<&'static str>) -> &'static str {
-    match raw {
-        Some(raw) if !raw.trim().is_empty() => raw.trim(),
-        _ => DEFAULT_UPDATE_CHANNEL,
-    }
-}
-
-pub fn update_channel() -> &'static str {
-    channel_or_default(option_env!("CAIRN_TAURI_UPDATE_CHANNEL"))
-}
-
-pub fn endpoints_for_channel_with_override(
-    channel: &str,
-    env_override: Option<&str>,
-) -> Vec<String> {
+pub fn endpoints_with_override(env_override: Option<&str>) -> Vec<String> {
     if let Some(custom) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
         return vec![custom.to_string()];
     }
-    let clean = channel.trim();
-    let ch = if clean.is_empty() {
-        DEFAULT_UPDATE_CHANNEL
-    } else {
-        clean
-    };
     vec![
-        format!(
-            "https://github.com/xiechimon/cairn/releases/download/desktop-{ch}/latest-{{{{target}}}}-{{{{arch}}}}.json"
-        ),
-        format!("https://github.com/xiechimon/cairn/releases/download/desktop-{ch}/latest.json"),
+        format!("{UPDATE_FEED_BASE}/latest-{{{{target}}}}-{{{{arch}}}}.json"),
+        format!("{UPDATE_FEED_BASE}/latest.json"),
     ]
 }
 
-pub fn endpoints_for_channel(channel: &str) -> Vec<String> {
+pub fn endpoints() -> Vec<String> {
     let override_val = std::env::var(ENV_UPDATE_ENDPOINT).ok();
-    endpoints_for_channel_with_override(channel, override_val.as_deref())
+    endpoints_with_override(override_val.as_deref())
 }
 
-pub fn endpoint_for_channel_with_override(channel: &str, env_override: Option<&str>) -> String {
-    endpoints_for_channel_with_override(channel, env_override)
+pub fn endpoint_with_override(env_override: Option<&str>) -> String {
+    endpoints_with_override(env_override)
         .into_iter()
         .next()
         .unwrap_or_default()
-}
-
-pub fn endpoint_for_channel(channel: &str) -> String {
-    let override_val = std::env::var(ENV_UPDATE_ENDPOINT).ok();
-    endpoint_for_channel_with_override(channel, override_val.as_deref())
 }
 
 pub fn should_auto_apply_on_idle(
@@ -509,7 +482,7 @@ pub fn take_restore_route(app: &AppHandle) -> Option<String> {
 }
 
 fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let endpoints = endpoints_for_channel(update_channel())
+    let endpoints = endpoints()
         .into_iter()
         .map(|endpoint| {
             Url::parse(&endpoint).map_err(|e| format!("invalid updater endpoint {endpoint}: {e}"))
@@ -835,37 +808,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn channel_defaults_to_preview_and_formats_endpoint() {
-        assert_eq!(channel_or_default(None), "preview");
-        assert_eq!(channel_or_default(Some("  ")), "preview");
-        assert_eq!(channel_or_default(Some("stable")), "stable");
+    fn update_feed_is_the_preview_release_with_a_custom_override() {
         assert_eq!(
-            endpoints_for_channel_with_override("preview", None),
+            endpoints_with_override(None),
             vec![
                 "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
                 "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
             ]
         );
         assert_eq!(
-            endpoints_for_channel_with_override("stable", None),
-            vec![
-                "https://github.com/xiechimon/cairn/releases/download/desktop-stable/latest-{{target}}-{{arch}}.json",
-                "https://github.com/xiechimon/cairn/releases/download/desktop-stable/latest.json",
-            ]
-        );
-        assert_eq!(
-            endpoints_for_channel_with_override("   ", None),
-            vec![
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json",
-                "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest.json",
-            ]
-        );
-        assert_eq!(
-            endpoints_for_channel_with_override("preview", Some("http://127.0.0.1:9999/latest.json")),
+            endpoints_with_override(Some("http://127.0.0.1:9999/latest.json")),
             vec!["http://127.0.0.1:9999/latest.json"]
         );
         assert_eq!(
-            endpoint_for_channel_with_override("preview", None),
+            endpoint_with_override(None),
             "https://github.com/xiechimon/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json"
         );
     }
@@ -879,7 +835,7 @@ mod tests {
             .and_then(|v| v.as_array())
             .expect("plugins.updater.endpoints array");
         let urls: Vec<&str> = endpoints.iter().filter_map(|v| v.as_str()).collect();
-        assert_eq!(urls, endpoints_for_channel_with_override(update_channel(), None));
+        assert_eq!(urls, endpoints_with_override(None));
     }
 
     #[test]
@@ -1136,7 +1092,7 @@ mod tests {
             }
         });
 
-        let resolved = endpoint_for_channel_with_override("preview", Some(&feed_url));
+        let resolved = endpoint_with_override(Some(&feed_url));
         assert_eq!(resolved, feed_url);
 
         let rt = tokio::runtime::Runtime::new().unwrap();
