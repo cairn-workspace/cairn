@@ -355,7 +355,7 @@ jobs:
 
           $uiShot = Join-Path $outDir '02-windows-app-ui.png'
           $cdpSummaryPath = Join-Path $outDir 'cdp-verify.json'
-          $cdpScript = Join-Path $PWD 'scripts\ops\windows-cdp-verify.mjs'
+          $cdpScript = Join-Path $PWD 'scripts\ops\verify\windows-cdp-verify.mjs'
           if (-not (Test-Path $cdpScript)) {
             throw "Missing CDP verification script: $cdpScript"
           }
