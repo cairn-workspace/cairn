@@ -50,10 +50,12 @@
       "reason": "Internal Cursor subprocess launcher; Cairn uses createCursorRuntime() high-level adapter"
     },
     "root-export:runtimeBrandIcon": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/web/src/icons/oar-brands.ts; the web no longer calls the package brands API"
     },
     "root-export:runtimeBrands": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/web/src/icons/oar-brands.ts; the web no longer calls the package brands API"
     },
     "root-export:serveMcpTools": {
       "status": "used"
