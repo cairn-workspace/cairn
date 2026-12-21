@@ -33,16 +33,6 @@ const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
 const AGENT_BROWSER_NOTE = ` These calls run in the agent browser on any online enrolled computer (prefer this over search tools when browsing across machines), in a session of its own that never touches the owner's Chrome or interrupts them. Follow-up actions on a page stay on that computer or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. If a call answers that the agent browser is not ready or no online browser is available, tell the owner it is still being set up on that computer or explain why before falling back, and end the turn when waiting on setup.`;
 const AGENT_BROWSER_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: hand the sign-in to the owner with request_takeover.`;
 
-export type CoordinatorComputerToolOffer =
-  | { offered: 'when_a_machine_can_run_a_browser' }
-  | { offered: 'when_somebody_can_take_over' }
-  | { offered: 'when_machine_reports_computer' }
-  | { offered: 'when_owner_thread_and_team_has_mac' }
-  | { offered: 'when_a_tool_can_return_an_image_or_file' }
-  | { offered: 'when_owner_mac_reports_own_browser' }
-  | { offered: 'when_in_server_and_team_computer_runs_workspace' }
-  | { withheld: string };
-
 function actionToolDefs(): RemoteToolDef[] {
   return SLICE1_ACTIONS.flatMap((entry) => {
     const name = entry.toolName;
