@@ -1128,11 +1128,13 @@ function dispatchEventScheduleClaims(
       now,
     });
     if (decision !== 'accept') continue;
-    deps.db
-      .update(schedule)
-      .set({ nextRunAt: now, lastTriggerKey: triggerKey })
-      .where(eq(schedule.id, row.id))
-      .run();
+    deps.db.transaction((tx) => {
+      tx.update(schedule)
+        .set({ nextRunAt: now, retryNotBefore: null, lastTriggerKey: triggerKey })
+        .where(eq(schedule.id, row.id))
+        .run();
+      clearScheduleDueEvent(tx, row.id);
+    });
     notifyScheduleClock(deps.db, deps);
   }
 }
