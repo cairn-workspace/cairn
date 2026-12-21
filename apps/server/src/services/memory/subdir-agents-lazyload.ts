@@ -185,7 +185,7 @@ export function withSubdirAgentsLazyLoad<TArgs>(
   };
 }
 
-const FILE_ACCESS_TOOLS = new Set([
+const FILE_ACCESS_TOOLS: readonly string[] = [
   'read',
   'read_file',
   'view_file',
@@ -200,13 +200,13 @@ const FILE_ACCESS_TOOLS = new Set([
   'files_read',
   'files_write',
   'files_patch',
-]);
+];
 
 const FILE_PATH_KEYS = ['path', 'file_path', 'filePath', 'target_file', 'targetFile'] as const;
 
 export function extractFileAccessPath(toolName: string, input: unknown): string | null {
   const normalized = toolName.trim().toLowerCase();
-  if (!FILE_ACCESS_TOOLS.has(normalized)) return null;
+  if (!FILE_ACCESS_TOOLS.includes(normalized)) return null;
   if (input === null || typeof input !== 'object') return null;
   for (const key of FILE_PATH_KEYS) {
     const val = Reflect.get(input, key);
