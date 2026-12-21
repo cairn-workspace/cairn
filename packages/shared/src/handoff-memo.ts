@@ -63,6 +63,7 @@ export function parseHandoffCommand(content: string): ParsedHandoffCommand | nul
 function escapeLinkLabel(label: string): string {
   return label
     .replace(/[\r\n]+/g, ' ')
+    .replace(/\\/g, '\\\\')
     .replace(/[[\]]/g, '\\$&')
     .trim();
 }
