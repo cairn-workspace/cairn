@@ -9,17 +9,14 @@ function renderSidePanel(props: { maximized: boolean; hidden?: boolean }) {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
       initialLocale: 'zh',
-      children: createElement(
-        SidePanel,
-        {
-          label: 'sample-preview.html',
-          onDismiss: () => {},
-          maximized: props.maximized,
-          hidden: props.hidden ?? false,
-          testId: 'artifact-panel',
-          children: createElement('button', { type: 'button', 'data-panel-close': '' }, 'Close'),
-        },
-      ),
+      children: createElement(SidePanel, {
+        label: 'sample-preview.html',
+        onDismiss: () => {},
+        maximized: props.maximized,
+        hidden: props.hidden ?? false,
+        testId: 'artifact-panel',
+        children: createElement('button', { type: 'button', 'data-panel-close': '' }, 'Close'),
+      }),
     }),
   );
 }
@@ -38,6 +35,14 @@ function makeFakeEl(name: string, options?: { tabIndex?: number; hidden?: boolea
     getClientRects: () => (options?.hidden ? [] : [{ width: 40, height: 24 }]),
   };
   return el;
+}
+
+function asHtmlElement(value: object): HTMLElement {
+  return Object.assign(value);
+}
+
+function asKeyboardEvent(value: object): KeyboardEvent {
+  return Object.assign(value);
 }
 
 const fakeDoc = { activeElement: null as unknown };
@@ -69,44 +74,39 @@ describe('SidePanel fullscreen dialog semantics (#5932)', () => {
       const hidden = makeFakeEl('hidden', { hidden: true });
       const last = makeFakeEl('last');
       const outside = makeFakeEl('outside');
-      const root = {
+      const root = asHtmlElement({
         ...makeFakeEl('root', { tabIndex: -1 }),
         contains: (target: unknown) => target === root || target === first || target === last,
         querySelectorAll: () => [first, hidden, last],
-      };
+      });
 
       (globalThis as { document: unknown }).document = fakeDoc;
       (globalThis as { Node: unknown }).Node = Object;
 
-      expect(getTabbableElements(root as unknown as HTMLElement)).toEqual([first, last]);
+      expect(getTabbableElements(root)).toEqual([first, last]);
 
       fakeDoc.activeElement = last;
       const forward = { key: 'Tab', shiftKey: false, target: last, preventDefault: vi.fn() };
-      trapDialogTab(root as unknown as HTMLElement, forward as unknown as KeyboardEvent, () => false);
+      trapDialogTab(root, asKeyboardEvent(forward), () => false);
       expect(forward.preventDefault).toHaveBeenCalledOnce();
       expect(first.focus).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(first);
 
       const backward = { key: 'Tab', shiftKey: true, target: first, preventDefault: vi.fn() };
-      trapDialogTab(root as unknown as HTMLElement, backward as unknown as KeyboardEvent, () => false);
+      trapDialogTab(root, asKeyboardEvent(backward), () => false);
       expect(backward.preventDefault).toHaveBeenCalledOnce();
       expect(last.focus).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(last);
 
       fakeDoc.activeElement = outside;
       const fromOutside = { key: 'Tab', shiftKey: false, target: outside, preventDefault: vi.fn() };
-      trapDialogTab(
-        root as unknown as HTMLElement,
-        fromOutside as unknown as KeyboardEvent,
-        () => false,
-        { captureOutside: true },
-      );
+      trapDialogTab(root, asKeyboardEvent(fromOutside), () => false, { captureOutside: true });
       expect(fromOutside.preventDefault).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(first);
 
       fakeDoc.activeElement = last;
       const yielded = { key: 'Tab', shiftKey: false, target: last, preventDefault: vi.fn() };
-      trapDialogTab(root as unknown as HTMLElement, yielded as unknown as KeyboardEvent, () => true);
+      trapDialogTab(root, asKeyboardEvent(yielded), () => true);
       expect(yielded.preventDefault).not.toHaveBeenCalled();
     } finally {
       (globalThis as { document: unknown }).document = prevDoc;
