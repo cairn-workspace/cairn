@@ -187,7 +187,10 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
     checkBlock,
     /merge_group\/true\/\*\/full \| merge_group\/true\/\*\/affected \| merge_group\/true\/\*\/none/,
   );
-  assert.match(checkBlock, /case "\$HAS_CODE\/\$E2E_TIER" in true\/full \| true\/affected \| true\/none \| false\/\*/);
+  assert.match(
+    checkBlock,
+    /case "\$HAS_CODE\/\$E2E_TIER" in true\/full \| true\/affected \| true\/none \| false\/\*/,
+  );
   assert.match(checkBlock, /pull request: verify-core \+ vitest-light only/);
   assert.match(checkBlock, /\[ "\$result" = skipped \]/);
   const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
