@@ -1,4 +1,4 @@
-import { type SecretBox, thinkingLevelSchema } from '@cairn/shared';
+import type { SecretBox } from '@cairn/shared';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import type {
@@ -9,11 +9,7 @@ import type {
   AutoDreamRunnerOutput,
 } from '../memory/memory-autodream.js';
 import type { MemoryScope } from '../memory/memory-file-layout.js';
-import {
-  createLightweightModels,
-  type Summarize,
-  summarizerFor,
-} from '../providers/lightweight-model.js';
+import { createBoundSummarizer, type Summarize } from '../providers/lightweight-model.js';
 import { type CoordinatorModelRoute, coordinatorProviders } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 
@@ -109,37 +105,10 @@ function defaultSummarizeForRoute(
     thinkingLevel: route.thinkingLevel,
     config: route.config,
   });
-  const models = createLightweightModels();
-  const keys = new Set<string>();
-  models.useProvider(
-    binding.config,
-    async () => {
-      const key = await binding.resolveKey();
-      if (key) keys.add(key);
-      return key;
-    },
-    binding.observe,
-  );
-  const thinkingLevel = thinkingLevelSchema.safeParse(route.thinkingLevel);
-  return summarizerFor(
-    models.models,
-    {
-      provider: route.provider,
-      modelId: route.modelId,
-      ...(thinkingLevel.success ? { thinkingLevel: thinkingLevel.data } : { thinkingLevel: null }),
-    },
-    {
-      stage: 'memory-autodream',
-      timeoutMs: deps.timeoutMs ?? AUTODREAM_MODEL_TIMEOUT_MS,
-      scrub: (message) => {
-        let result = message;
-        for (const key of keys) {
-          if (key.length > 0) result = result.split(key).join('[redacted]');
-        }
-        return result;
-      },
-    },
-  );
+  return createBoundSummarizer(binding, route, {
+    stage: 'memory-autodream',
+    timeoutMs: deps.timeoutMs ?? AUTODREAM_MODEL_TIMEOUT_MS,
+  });
 }
 
 export function createCoordinatorAutoDreamResolver(

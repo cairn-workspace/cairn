@@ -274,7 +274,7 @@ describe('AutoDream coordinator model runner & async team background wiring (#59
   });
 
   test('server entrypoint wires async AutoDream background tick with coordinator model resolver', () => {
-    const src = readFileSync(join(process.cwd(), 'src/index.ts'), 'utf8');
+    const src = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
     expect(src).toContain('maybeRunAutoDreamForTeamAsync');
     expect(src).toContain('createCoordinatorAutoDreamResolver');
     expect(src).toContain('createAutoDreamBackgroundTick');
