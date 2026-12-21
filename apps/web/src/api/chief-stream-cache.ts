@@ -1,5 +1,7 @@
 import type { ChiefPendingMessage } from '@cairn/shared';
 
+export const MAX_CHIEF_STREAM_MEMO_ENTRIES = 16;
+
 export function createChiefStreamMemo<TMessage extends object, TResult>() {
   const cache = new WeakMap<readonly TMessage[], Map<string, TResult>>();
   return (
@@ -16,11 +18,20 @@ export function createChiefStreamMemo<TMessage extends object, TResult>() {
     }
     let byKey = cache.get(messages);
     const cached = byKey?.get(cacheKey);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && byKey !== undefined) {
+      byKey.delete(cacheKey);
+      byKey.set(cacheKey, cached);
+      return cached;
+    }
     const result = compute();
     if (byKey === undefined) {
       byKey = new Map();
       cache.set(messages, byKey);
+    }
+    while (byKey.size >= MAX_CHIEF_STREAM_MEMO_ENTRIES) {
+      const oldest = byKey.keys().next().value;
+      if (oldest === undefined) break;
+      byKey.delete(oldest);
     }
     byKey.set(cacheKey, result);
     return result;
