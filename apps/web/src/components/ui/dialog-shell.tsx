@@ -206,6 +206,9 @@ function useViewportDismissal(
     };
     const dismissEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !ownsTopLayer()) return;
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
       close.current({ reason: 'escape-key', event });
     };
     let attached = false;
