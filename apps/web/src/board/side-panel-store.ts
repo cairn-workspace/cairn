@@ -550,35 +550,3 @@ export const sidePanelStore = {
     }));
   },
 };
-
-export function resolveSidePanelVisibility(input: {
-  paneShown: boolean;
-  urlArtifact: FileTarget | null;
-  urlPane: SidePanelPane | null;
-  panelShown: boolean;
-  convPanel: ConversationSidePanelState;
-}): {
-  activePane: SidePanelPane | null;
-  sidePanelVisible: boolean;
-  pane: SidePanelPane | null;
-} {
-  const storedArtifactAvailable =
-    input.convPanel.selected === 'artifact' &&
-    (input.convPanel.files.some((item) => item.key === input.convPanel.file) ||
-      input.convPanel.files.length > 0);
-  const storedPane: SidePanelPane | null = !input.panelShown
-    ? null
-    : input.convPanel.selected === 'artifact'
-      ? storedArtifactAvailable
-        ? 'artifact'
-        : 'tasks'
-      : (input.convPanel.selected ?? 'tasks');
-  const activePane: SidePanelPane | null =
-    input.urlArtifact !== null ? 'artifact' : input.urlPane !== null ? input.urlPane : storedPane;
-  const sidePanelVisible = input.paneShown && activePane !== null;
-  return {
-    activePane,
-    sidePanelVisible,
-    pane: sidePanelVisible ? activePane : null,
-  };
-}
