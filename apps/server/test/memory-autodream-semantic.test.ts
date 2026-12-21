@@ -24,8 +24,8 @@ import {
 import {
   executeMemoryWriteTool,
   MEMORY_TOPIC_MAX_BYTES,
-  splitOversizedMemoryTopic,
 } from '../src/services/memory/memory-tools-vnext.js';
+import { splitOversizedMemoryTopic } from '../src/services/memory/memory-topic-split.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

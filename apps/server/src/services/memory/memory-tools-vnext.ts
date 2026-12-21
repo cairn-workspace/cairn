@@ -33,7 +33,6 @@ import {
   MEMORY_TOPIC_MAX_BYTES,
   type MemoryTopicSplitPlan,
   type MemoryTopicSplitResult,
-  splitOversizedMemoryTopic,
 } from './memory-topic-split.js';
 
 export {
@@ -41,7 +40,6 @@ export {
   MEMORY_TOPIC_MAX_BYTES,
   type MemoryTopicSplitPlan,
   type MemoryTopicSplitResult,
-  splitOversizedMemoryTopic,
 };
 
 export interface MemoryToolDeps {
