@@ -743,6 +743,69 @@ async function reportStatusWithRetry(
   return undefined;
 }
 
+const TRANSIENT_CONNECTION_ERROR_RE =
+  /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
+
+const DEFAULT_TRANSIENT_OPEN_MAX_ATTEMPTS = 3;
+
+export interface TransientOpenRetryOptions {
+  readonly retryBaseMs?: number;
+  readonly retryMaxMs?: number;
+  readonly sleep?: OarPumpSleep;
+  readonly maxAttempts?: number;
+  readonly isAborted?: () => boolean;
+}
+
+export function isTransientConnectionError(error: unknown): boolean {
+  if (
+    error instanceof UnsupportedOptionError ||
+    error instanceof SessionNotFoundError ||
+    error instanceof SessionUnavailableError ||
+    error instanceof ResumeCwdError ||
+    error instanceof ModelConfirmationError ||
+    error instanceof RuntimeFailureError
+  ) {
+    return false;
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return false;
+  }
+  const message = messageOf(error);
+  if (TRANSIENT_CONNECTION_ERROR_RE.test(message)) return true;
+  if (error instanceof Error && error.cause !== undefined) {
+    return TRANSIENT_CONNECTION_ERROR_RE.test(messageOf(error.cause));
+  }
+  return false;
+}
+
+async function retryTransientRuntimeOpen<T>(
+  operation: () => T | Promise<T>,
+  options?: TransientOpenRetryOptions,
+): Promise<T> {
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? DEFAULT_TRANSIENT_OPEN_MAX_ATTEMPTS);
+  let backoff = options?.retryBaseMs ?? 100;
+  const retryMaxMs = options?.retryMaxMs ?? 2_000;
+  const sleep = options?.sleep ?? defaultStatusSleep;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (
+        attempt >= maxAttempts ||
+        options?.isAborted?.() === true ||
+        !isTransientConnectionError(error)
+      ) {
+        throw error;
+      }
+      await sleep(backoff);
+      if (options?.isAborted?.() === true) {
+        throw error;
+      }
+      backoff = Math.min(Math.max(backoff * 2, 1), retryMaxMs);
+    }
+  }
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const OPTIONAL_REFUSABLE_OPTIONS: ReadonlySet<string> = new Set<keyof SessionOptions>([
@@ -870,6 +933,9 @@ export async function forkOarRuntimeSession(args: {
   readonly baseOptions: SessionOptions;
   readonly through?: string;
   readonly refusedSessionOptions?: RefusedSessionOptions;
+  readonly retryBaseMs?: number;
+  readonly retryMaxMs?: number;
+  readonly sleep?: OarPumpSleep;
 }): Promise<OarSessionForkResult> {
   if (args.refusedSessionOptions?.fork !== undefined) {
     return {
@@ -895,6 +961,13 @@ export async function forkOarRuntimeSession(args: {
           const option = (part.payload as { option?: unknown }).option;
           if (typeof option === 'string') droppedOptions.push(option);
         }
+      },
+      {
+        retry: {
+          ...(args.retryBaseMs !== undefined ? { retryBaseMs: args.retryBaseMs } : {}),
+          ...(args.retryMaxMs !== undefined ? { retryMaxMs: args.retryMaxMs } : {}),
+          ...(args.sleep !== undefined ? { sleep: args.sleep } : {}),
+        },
       },
     );
     return { ok: true, session, droppedOptions };
@@ -935,12 +1008,18 @@ export async function openOarRuntimeSession(
   installation: AvailableInstallation,
   options: SessionOptions,
   onLifecycleDrop: (parts: readonly OarStreamRecordPart[]) => void,
-  extra?: { readonly allowRefusedDisallowedTools?: boolean },
+  extra?: {
+    readonly allowRefusedDisallowedTools?: boolean;
+    readonly retry?: TransientOpenRetryOptions;
+  },
 ): Promise<OarRuntimeSession> {
   let current: SessionOptions = options;
   for (;;) {
     try {
-      return await client.openSession(installation, current);
+      return await retryTransientRuntimeOpen(
+        () => client.openSession(installation, current),
+        extra?.retry,
+      );
     } catch (error) {
       if (!(error instanceof UnsupportedOptionError)) throw error;
       const option = error.option;
@@ -1590,16 +1669,26 @@ export async function runOarWorkerSession(
       preCleanedDisposedDescendants = true;
     }
 
+    const openRetryOptions: TransientOpenRetryOptions = {
+      ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+      ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+      ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+      isAborted: () => options.control?.terminalState !== undefined,
+    };
     let directResumed = false;
     let coldFallbackForNewEpoch = false;
     if (canDirectResumeDisposed) {
       try {
-        openedSession = await reopenSession(persistedState.nativeSessionId, {
-          client,
-          installation,
-          sessionOptions,
-          input,
-        });
+        openedSession = await retryTransientRuntimeOpen(
+          () =>
+            reopenSession(persistedState.nativeSessionId, {
+              client,
+              installation,
+              sessionOptions,
+              input,
+            }),
+          openRetryOptions,
+        );
         resumedSession = openedSession;
         directResumed = true;
       } catch (resumeError) {
@@ -1630,7 +1719,7 @@ export async function runOarWorkerSession(
               }
             }
           },
-          { allowRefusedDisallowedTools: isVerifierRole },
+          { allowRefusedDisallowedTools: isVerifierRole, retry: openRetryOptions },
         );
         coldFallbackForNewEpoch = true;
       }
@@ -1647,7 +1736,7 @@ export async function runOarWorkerSession(
             }
           }
         },
-        { allowRefusedDisallowedTools: isVerifierRole },
+        { allowRefusedDisallowedTools: isVerifierRole, retry: openRetryOptions },
       );
       if (isNewEpochAfterDisposed && reopenSession === undefined) {
         coldFallbackForNewEpoch = true;
@@ -1675,12 +1764,16 @@ export async function runOarWorkerSession(
       ...(reopenSession !== undefined
         ? {
             reopenSession: async (nativeSessionId: string) => {
-              const resumed = await reopenSession(nativeSessionId, {
-                client,
-                installation,
-                sessionOptions,
-                input,
-              });
+              const resumed = await retryTransientRuntimeOpen(
+                () =>
+                  reopenSession(nativeSessionId, {
+                    client,
+                    installation,
+                    sessionOptions,
+                    input,
+                  }),
+                openRetryOptions,
+              );
               resumedSession = resumed;
               return resumed;
             },
