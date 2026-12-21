@@ -521,8 +521,17 @@ export const sidePanelStore = {
 
   collapse(): void {
     const store = readStore();
-    if (!store.keepShown) return;
-    writeStore({ ...store, keepShown: false });
+    const hasMaximized = Object.values(store.byConversation).some((state) => state.maximized);
+    if (!store.keepShown && !hasMaximized) return;
+    const byConversation = hasMaximized
+      ? Object.fromEntries(
+          Object.entries(store.byConversation).map(([key, state]) => [
+            key,
+            state.maximized ? { ...state, maximized: false } : state,
+          ]),
+        )
+      : store.byConversation;
+    writeStore({ ...store, keepShown: false, byConversation });
   },
 
   reopen(conversationKey: string): ConversationSidePanelState {

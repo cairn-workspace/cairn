@@ -73,17 +73,25 @@ export function ArtifactBody({
   target,
   keptTargets = [],
   active,
+  maximized = false,
+  onExitMaximized,
   closePanel,
 }: {
   target: FileTarget | null;
   keptTargets?: readonly FileTarget[];
   active: boolean;
+  maximized?: boolean;
+  onExitMaximized?: () => void;
   closePanel: () => void;
 }) {
   useKeyCommand(
     'artifact.close',
     (event) => {
       if (fromToast(event)) return false;
+      if (maximized && onExitMaximized !== undefined) {
+        onExitMaximized();
+        return undefined;
+      }
       closePanel();
       return undefined;
     },
