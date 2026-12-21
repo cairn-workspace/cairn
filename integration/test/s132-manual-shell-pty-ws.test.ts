@@ -234,9 +234,7 @@ describe('s132: on-demand manual shell PTY WebSocket with Origin check, warm-idl
       noOriginReplayWs.on('error', () => {});
       openSockets.push(noOriginReplayWs);
       const noOriginReplayCode = await new Promise<number>((resolve) => {
-        noOriginReplayWs.once('unexpected-response', (_req, resp) =>
-          resolve(resp.statusCode ?? 0),
-        );
+        noOriginReplayWs.once('unexpected-response', (_req, resp) => resolve(resp.statusCode ?? 0));
       });
       expect(noOriginReplayCode).toBe(401);
 
