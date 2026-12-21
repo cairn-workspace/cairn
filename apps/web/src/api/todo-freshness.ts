@@ -2,14 +2,32 @@ import type { TasksQuery, TodoRecord } from '@cairn/shared';
 import { replaceEqualDeep } from '@tanstack/react-query';
 
 const pendingPatches = new Map<string, Partial<TodoRecord>[]>();
+const serverShadows = new Map<string, TodoRecord>();
 
-export function holdTodoPatch(id: string, patch: Partial<TodoRecord>): () => void {
+export function recordServerTodo(doc: TodoRecord): void {
+  if (!pendingPatches.has(doc.id)) return;
+  const current = serverShadows.get(doc.id);
+  if (current === undefined || doc.v >= current.v) {
+    serverShadows.set(doc.id, doc);
+  }
+}
+
+export function holdTodoPatch(
+  id: string,
+  patch: Partial<TodoRecord>,
+): () => TodoRecord | undefined {
   const held = [...(pendingPatches.get(id) ?? []), patch];
   pendingPatches.set(id, held);
   return () => {
+    const shadow = serverShadows.get(id);
     const rest = (pendingPatches.get(id) ?? []).filter((entry) => entry !== patch);
-    if (rest.length === 0) pendingPatches.delete(id);
-    else pendingPatches.set(id, rest);
+    if (rest.length === 0) {
+      pendingPatches.delete(id);
+      serverShadows.delete(id);
+    } else {
+      pendingPatches.set(id, rest);
+    }
+    return shadow;
   };
 }
 
@@ -34,12 +52,16 @@ function keepPendingRows<T extends { id: string }>(byId: Map<string, T>, fetched
 }
 
 export function keepNewerTodo(cached: unknown, fetched: unknown): unknown {
-  return replaceEqualDeep(cached, newerOf(cached as TodoRecord | undefined, fetched as TodoRecord));
+  const next = fetched as TodoRecord;
+  recordServerTodo(next);
+  return replaceEqualDeep(cached, newerOf(cached as TodoRecord | undefined, next));
 }
 
 export function keepNewerTodos(cached: unknown, fetched: unknown): unknown {
   const byId = new Map((cached as TodoRecord[] | undefined)?.map((row) => [row.id, row]));
-  const merged = (fetched as TodoRecord[]).map((row) => newerOf(byId.get(row.id), row));
+  const fetchedRows = fetched as TodoRecord[];
+  for (const row of fetchedRows) recordServerTodo(row);
+  const merged = fetchedRows.map((row) => newerOf(byId.get(row.id), row));
   return replaceEqualDeep(cached, [...merged, ...keepPendingRows(byId, merged)]);
 }
 
@@ -49,9 +71,11 @@ export function keepNewerTasks(cached: unknown, fetched: unknown): unknown {
     previous.flatMap((entry) => (entry.kind === 'todo' ? [[entry.id, entry] as const] : [])),
   );
   const next = fetched as TasksQuery;
-  const entries = next.entries.map((entry) =>
-    entry.kind === 'todo' ? newerOf(byId.get(entry.id), entry) : entry,
-  );
+  const entries = next.entries.map((entry) => {
+    if (entry.kind !== 'todo') return entry;
+    recordServerTodo(entry);
+    return newerOf(byId.get(entry.id), entry);
+  });
   const pending = keepPendingRows(
     byId,
     entries.filter((entry) => entry.kind === 'todo'),
