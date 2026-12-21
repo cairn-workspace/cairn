@@ -1,3 +1,4 @@
+import { TODO_TITLE_MAX_CHARS } from '@cairn/shared';
 import {
   Archive,
   ArrowUpRight,
@@ -93,6 +94,7 @@ export function RenameDialog({
         <Input
           autoFocus
           data-testid="task-rename-input"
+          maxLength={TODO_TITLE_MAX_CHARS}
           aria-label={t('任务名称')}
           value={draft}
           disabled={pending}

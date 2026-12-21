@@ -15,7 +15,7 @@ import {
   QUICK_REPLY_MAX_CHARS,
   SUGGEST_REPLIES_TOOL_NAME,
 } from '../records/quick-replies.js';
-import { todoOutputSchema } from '../records/todo.js';
+import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from '../records/todo.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
 import {
   toolArraySchema as arr,
@@ -145,7 +145,7 @@ export const DISPATCH_TASK_STATUSES = ['todo', 'backlog'] as const;
  */
 export const coordinatorDispatchTaskParamsSchema = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).max(TODO_TITLE_MAX_CHARS),
     prompt: z.string().trim().min(1).max(100_000),
     cwd: z.string().min(1).max(4096).optional(),
     projectId: z.string().min(1).optional(),
@@ -220,7 +220,7 @@ export const DISPATCH_TASK_TOOL: RemoteToolDef = {
 export const coordinatorUpdateTodoParamsSchema = z
   .object({
     todoId: z.string().min(1),
-    title: z.string().trim().min(1).max(200).optional(),
+    title: z.string().trim().min(1).max(TODO_TITLE_MAX_CHARS).optional(),
     projectId: z.string().min(1).optional(),
     addMessageIds: ownerMessageIdListSchema.optional(),
     replaceMessageIds: ownerMessageIdListSchema.optional(),
