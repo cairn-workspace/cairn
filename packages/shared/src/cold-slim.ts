@@ -12,7 +12,12 @@ export const OPENAI_DEFAULT_TTL_MS = 30 * 60_000;
 
 const OPENAI_30M_MODEL = /^gpt-(5\.([6-9]|\d{2,})|([6-9]|\d{2,}))([.-]|$)/;
 
-const TOOL_RESULT_EXEMPT = new Set(['read_history', 'search_history']);
+const TOOL_RESULT_EXEMPT = new Set([
+  'read_history',
+  'search_history',
+  'find_thread',
+  'read_thread',
+]);
 
 export type CacheRetentionTier = 'short' | 'long';
 
