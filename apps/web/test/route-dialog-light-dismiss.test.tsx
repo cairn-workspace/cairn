@@ -84,12 +84,18 @@ import { RouteDialog, RouteDialogCloseProvider } from '../src/overlay/route-dial
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+function toContainer(node: unknown): Element {
+  if (!(node instanceof Element)) {
+    throw new Error('Expected test host to be an Element');
+  }
+  return node;
+}
+
 function setupDom() {
   const env = installDom();
-  (globalThis.document as unknown as { querySelector: () => null }).querySelector = () => null;
-  const g = globalThis as unknown as Record<string, unknown>;
-  if (g.HTMLTextAreaElement === undefined) g.HTMLTextAreaElement = class {};
-  if (g.HTMLInputElement === undefined) g.HTMLInputElement = class {};
+  Object.assign(globalThis.document, { querySelector: () => null });
+  if (!('HTMLTextAreaElement' in globalThis)) vi.stubGlobal('HTMLTextAreaElement', class {});
+  if (!('HTMLInputElement' in globalThis)) vi.stubGlobal('HTMLInputElement', class {});
   return env;
 }
 
@@ -107,7 +113,7 @@ describe('RouteDialog lightDismiss and DialogShell onBackdropClick (#5717)', () 
   it('keeps RouteDialog open on backdrop click when lightDismiss is false (default)', () => {
     const { host } = setupDom();
     const onClose = vi.fn();
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createRoot(toContainer(host));
     act(() =>
       root.render(
         <I18nProvider initialLocale="zh">
@@ -132,7 +138,7 @@ describe('RouteDialog lightDismiss and DialogShell onBackdropClick (#5717)', () 
   it('closes RouteDialog once on backdrop click when lightDismiss is true', () => {
     const { host } = setupDom();
     const onClose = vi.fn();
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createRoot(toContainer(host));
     act(() =>
       root.render(
         <I18nProvider initialLocale="zh">
@@ -155,7 +161,7 @@ describe('RouteDialog lightDismiss and DialogShell onBackdropClick (#5717)', () 
     const { host } = setupDom();
     const onClose = vi.fn();
     const onBackdropClick = vi.fn();
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createRoot(toContainer(host));
     act(() =>
       root.render(
         <I18nProvider initialLocale="zh">
