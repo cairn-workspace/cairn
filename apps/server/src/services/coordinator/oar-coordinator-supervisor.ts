@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type AnswerQuestionOutcome,
@@ -39,6 +39,7 @@ import {
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
+  project,
   session,
 } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -57,7 +58,7 @@ import {
 import { connectorToolDefsForTeam } from '../integrations/connector-broker.js';
 import { scanLocalSkills } from '../integrations/skills.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
-import { readMemoryDocument } from '../memory/memory-files.js';
+import { memoryScopeRoot, readMemoryDocument } from '../memory/memory-files.js';
 import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
@@ -123,6 +124,12 @@ import {
 } from './oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix, PromptReanchorTracker } from './prompt-split.js';
 import { restrictedTurnKind } from './report-turn.js';
+import {
+  classifyTtftBucket,
+  createTtftMetricsTracker,
+  summarizeChiefTurnUsageTtft,
+  type TtftMetricsSummary,
+} from './ttft-metrics.js';
 
 function coordinatorAccountsExhaustedMessage(pool: {
   readonly kind: 'exhausted';
@@ -571,13 +578,64 @@ function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | n
   ].join('\n');
 }
 
+function memoryFileStatFingerprint(
+  dataDir: string | undefined,
+  scope: { readonly teamId: string; readonly projectId: string | null },
+): string {
+  if (dataDir === undefined) return 'none';
+  try {
+    const st = statSync(join(memoryScopeRoot(dataDir, scope), 'MEMORY.md'));
+    return `${st.mtimeMs}:${st.size}:${st.ino}`;
+  } catch {
+    return 'missing';
+  }
+}
+
+function projectRowFingerprint(db: Db, projectId: string | null): string {
+  if (projectId === null) return 'none';
+  const row = db
+    .select({
+      name: project.name,
+      instructions: project.instructions,
+      shipInstruction: project.shipInstruction,
+      archivedAt: project.archivedAt,
+    })
+    .from(project)
+    .where(eq(project.id, projectId))
+    .get();
+  if (row === undefined) return 'missing';
+  return JSON.stringify(row);
+}
+
 export function defaultAppendSystemPromptLoader(
   db: Db,
   dataDir?: string,
   skillsDir?: string,
 ): AppendSystemPromptLoader {
+  const promptCache = new Map<string, { readonly fingerprint: string; readonly prompt: string }>();
   return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
+    const cacheKey = `${teamId}\0${projectId ?? ''}`;
+    const teamMemFp = memoryFileStatFingerprint(dataDir, { teamId, projectId: null });
+    const projMemFp =
+      projectId !== null ? memoryFileStatFingerprint(dataDir, { teamId, projectId }) : 'none';
+    const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
+    const projDbFp = projectRowFingerprint(db, projectId);
+    const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
+    const topModelsSection = formatTopModelsPromptSection(db, teamId);
+    const fingerprint = [
+      teamMemFp,
+      projMemFp,
+      skillsCatalog,
+      projDbFp,
+      shipRules,
+      topModelsSection,
+    ].join('\0');
+    const cached = promptCache.get(cacheKey);
+    if (cached !== undefined && cached.fingerprint === fingerprint) {
+      return cached.prompt;
+    }
+
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
@@ -597,7 +655,6 @@ export function defaultAppendSystemPromptLoader(
         }
       }
     }
-    const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
     if (skillsCatalog !== '') {
       sections.push(`## Team Skills (cairn MCP)\n${skillsCatalog}`);
     }
@@ -609,20 +666,21 @@ export function defaultAppendSystemPromptLoader(
     if (built.appendSystemPrompt !== null) {
       sections.push(built.appendSystemPrompt);
     }
-    const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
     if (shipRules !== '') {
       sections.push(shipRules);
     }
-    const topModelsSection = formatTopModelsPromptSection(db, teamId);
     if (topModelsSection !== '') {
       sections.push(topModelsSection);
     }
-    return sections.join('\n\n');
+    const prompt = sections.join('\n\n');
+    promptCache.set(cacheKey, { fingerprint, prompt });
+    return prompt;
   };
 }
 
 export class OarCoordinatorSupervisor {
   private readonly registry: CoordinatorRuntimeRegistry;
+  private readonly ttftMetrics = createTtftMetricsTracker();
   private readonly lifecycleStore: CoordinatorLifecycleStore;
   private readonly defaultRuntime: CoordinatorHarnessRuntime;
   private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
@@ -657,6 +715,18 @@ export class OarCoordinatorSupervisor {
     this.loadAppendSystemPrompt =
       deps.loadAppendSystemPrompt ??
       defaultAppendSystemPromptLoader(deps.db, deps.dataDir, deps.skillsDir);
+  }
+
+  getTtftMetrics(): TtftMetricsSummary {
+    return this.ttftMetrics.snapshot();
+  }
+
+  getPersistedTtftMetrics(options?: {
+    readonly threadId?: string;
+    readonly sinceMs?: number;
+    readonly coldStepIds?: ReadonlySet<string>;
+  }): TtftMetricsSummary {
+    return summarizeChiefTurnUsageTtft(this.deps.db, options);
   }
 
   hasSession(threadId: string): boolean {
@@ -2088,6 +2158,13 @@ export class OarCoordinatorSupervisor {
             .run();
         } catch {}
       }
+      const ttftBucket = classifyTtftBucket({
+        coldOpen: timing?.coldOpen ?? false,
+        compacting: managed.compactDue,
+      });
+      if (measuredTtftMs !== null) {
+        this.ttftMetrics.record({ bucket: ttftBucket, ttftMs: measuredTtftMs });
+      }
       this.deps.logger?.info?.(
         {
           event: 'oar_coordinator_turn_timing',
@@ -2098,6 +2175,7 @@ export class OarCoordinatorSupervisor {
           ...(managed.model !== undefined ? { model: managed.model } : {}),
           ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
           coldOpen: timing?.coldOpen ?? false,
+          ttftBucket,
           sessionOpenMs: timing?.sessionOpenMs ?? 0,
           ttftMs: measuredTtftMs,
           firstTextMs: firstTextAt !== undefined ? Math.max(0, firstTextAt - turnStartAt) : null,
