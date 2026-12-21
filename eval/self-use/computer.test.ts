@@ -424,7 +424,12 @@ process.exit(0);
   });
 
   it('aborts in-flight upstream SSE relays when tap.close() runs so teardown never deadlocks', async () => {
+    let markInFlight!: () => void;
+    const inFlight = new Promise<void>((resolve) => {
+      markInFlight = resolve;
+    });
     const tap = await startProviderTap('https://upstream.example', (_url, init) => {
+      markInFlight();
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => {
           reject(new DOMException('Aborted', 'AbortError'));
@@ -436,7 +441,7 @@ process.exit(0);
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: 'iceman-contributor-free', stream: true }),
     }).catch(() => null);
-    await new Promise((r) => setTimeout(r, 40));
+    await inFlight;
     await tap.close();
     await clientReq;
     const calls = await tap.calls();
