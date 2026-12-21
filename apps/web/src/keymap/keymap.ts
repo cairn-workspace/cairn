@@ -140,7 +140,7 @@ export function runKeyCommand(id: KeyCommandId): boolean {
 
 let installed = false;
 
-export { armBootSearchShortcut, consumeBootSearchShortcut } from './boot-search.js';
+export { consumeBootSearchShortcut } from './boot-search.js';
 
 function install(): void {
   if (installed || typeof window === 'undefined') return;
