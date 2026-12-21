@@ -12,6 +12,8 @@
     ".": "./src/index.ts",
     "./desktop-shell": "./src/desktop-shell.ts",
     "./client-host/sidecar": "./src/node/client-host/sidecar.ts",
+    "./client-host/updater-manifest": "./src/client-host/updater-manifest.ts",
+    "./client-host/updater-publisher": "./src/node/client-host/updater-publisher.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
     "./node-exec-path": "./src/node/node-exec-path.ts",
