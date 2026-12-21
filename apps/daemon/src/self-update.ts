@@ -590,17 +590,90 @@ async function downloadAndVerifyArchive(opts: {
   }
   const hash = createHash('sha256');
   const file = createWriteStream(opts.destPath, { mode: 0o600 });
-  let bytes = 0;
-  for await (const chunk of res.body) {
-    hash.update(chunk);
-    bytes += chunk.byteLength;
-    if (!file.write(chunk)) {
-      await new Promise<void>((r) => file.once('drain', r));
+  let streamError: Error | null = null;
+  let drainReject: ((err: Error) => void) | null = null;
+  const onFileError = (err: Error) => {
+    if (streamError === null) streamError = err;
+    drainReject?.(err);
+  };
+  file.on('error', onFileError);
+  const closed = new Promise<void>((resolve) => {
+    if (file.closed) {
+      resolve();
+      return;
     }
+    file.once('close', () => {
+      drainReject?.(streamError ?? new Error('archive write stream closed unexpectedly'));
+      resolve();
+    });
+  });
+  let bytes = 0;
+  let finished = false;
+  try {
+    for await (const chunk of res.body) {
+      if (streamError !== null) throw streamError;
+      hash.update(chunk);
+      bytes += chunk.byteLength;
+      if (!file.write(chunk)) {
+        await new Promise<void>((resolve, reject) => {
+          if (streamError !== null) {
+            reject(streamError);
+            return;
+          }
+          if (file.closed) {
+            reject(new Error('archive write stream closed unexpectedly'));
+            return;
+          }
+          const onDrain = () => {
+            drainReject = null;
+            resolve();
+          };
+          drainReject = (err: Error) => {
+            file.off('drain', onDrain);
+            drainReject = null;
+            reject(err);
+          };
+          file.once('drain', onDrain);
+        });
+      }
+    }
+    if (streamError !== null) throw streamError;
+    await new Promise<void>((resolveEnd, rejectEnd) => {
+      if (streamError !== null) {
+        rejectEnd(streamError);
+        return;
+      }
+      if (file.closed) {
+        rejectEnd(new Error('archive write stream closed unexpectedly'));
+        return;
+      }
+      const onEndErr = (err: Error) => {
+        file.off('finish', onFinish);
+        file.off('close', onPrematureClose);
+        rejectEnd(err);
+      };
+      const onFinish = () => {
+        file.off('error', onEndErr);
+        file.off('close', onPrematureClose);
+        resolveEnd();
+      };
+      const onPrematureClose = () => {
+        file.off('error', onEndErr);
+        file.off('finish', onFinish);
+        rejectEnd(streamError ?? new Error('archive write stream closed unexpectedly'));
+      };
+      file.once('error', onEndErr);
+      file.once('finish', onFinish);
+      file.once('close', onPrematureClose);
+      file.end();
+    });
+    finished = true;
+  } finally {
+    if (!finished && !file.destroyed) {
+      file.destroy();
+    }
+    await closed;
   }
-  await new Promise<void>((resolveEnd, rejectEnd) =>
-    file.end((err?: Error | null) => (err ? rejectEnd(err) : resolveEnd())),
-  );
   if (bytes !== opts.size || hash.digest('hex') !== opts.sha256) {
     const err = new Error('checksum-mismatch');
     err.name = 'ChecksumMismatchError';
