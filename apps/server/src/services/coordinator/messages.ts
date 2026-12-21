@@ -3,6 +3,7 @@ import {
   agentQuestionsClosedByMessage,
   formatAskUserAnswerText,
   isChiefSideThreadId,
+  parseHandoffCommand,
   redactPostContent,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -45,6 +46,7 @@ import {
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
+import { type ChiefHandoffPayload, handoffChiefThread } from './thread-handoff.js';
 
 export interface ChiefSendBody {
   threadId: string | null;
@@ -63,6 +65,7 @@ export interface ChiefSendResult {
     createdAt: number;
     clientMessageId?: string | null;
   };
+  handoff?: ChiefHandoffPayload;
 }
 
 interface StoredChiefSend {
@@ -129,6 +132,24 @@ export function submitChiefMessage(
     body.projectId !== threadRow.projectId
   ) {
     throw new HttpError(400, `chief thread ${threadRow.id} belongs to another project`);
+  }
+  const handoffCommand = parseHandoffCommand(body.content);
+  if (handoffCommand !== null) {
+    const handoffResult = handoffChiefThread(deps, teamId, {
+      threadId: threadRow.id,
+      focus: handoffCommand.focus,
+      projectId: body.projectId,
+      clientMessageId: body.clientMessageId,
+      tz: body.tz,
+    });
+    return {
+      result: {
+        thread: handoffResult.thread,
+        message: handoffResult.message,
+        handoff: handoffResult.handoff,
+      },
+      replayed: false,
+    };
   }
   const projectId = threadRow.projectId ?? body.projectId;
   const picked = pickedProjectOf(deps.db, teamId, projectId);

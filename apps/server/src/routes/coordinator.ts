@@ -5,6 +5,7 @@ import {
   type ChiefSendMessageBody,
   canonicalHarnessWireModel,
   chiefChannelOpenBodySchema,
+  chiefHandoffBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
   conversationModelBodySchema,
@@ -62,6 +63,7 @@ import {
   ensureChief,
   existingProjectChannelThread,
   getChiefThread,
+  handoffChiefThread,
   listChiefThreads,
   openProjectChannel,
   requireUnarchivedProject,
@@ -364,6 +366,25 @@ export function createChiefRoutes(ctx: AppContext) {
           c.req.param('cid'),
         ),
       );
+    })
+    .post('/api/teams/:id/chief/threads/:tid/handoff', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const tid = c.req.param('tid');
+      const body = parseWith(chiefHandoffBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      const result = handoffChiefThread(svc, teamId, {
+        threadId: tid,
+        focus: body.focus,
+        projectId: body.projectId,
+        clientMessageId: body.clientMessageId,
+        tz: body.tz,
+      });
+      ctx.convHub?.publishMessage(
+        result.thread.id,
+        { ...result.message },
+        undefined,
+        body.clientMessageId,
+      );
+      return c.json(result, 201);
     })
     .post('/api/teams/:id/chief/threads/:tid/retry', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
