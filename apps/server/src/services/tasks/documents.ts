@@ -3,15 +3,27 @@ import { PLAN_FILE_NAME } from '@cairn/shared';
 import { structuredPatch } from 'diff';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { plan as planTable } from '../../db/schema.js';
+import { build as buildTable, plan as planTable, todo as todoTable } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 
 export function planDocumentDiff(
   db: Db,
+  teamId: string,
   documentId: string,
   againstVersion?: number,
 ): DocumentDiff & { documentId: string } {
-  const target = db.select().from(planTable).where(eq(planTable.id, documentId)).get();
+  const target = db
+    .select({
+      id: planTable.id,
+      buildId: planTable.buildId,
+      version: planTable.version,
+      content: planTable.content,
+    })
+    .from(planTable)
+    .innerJoin(buildTable, eq(planTable.buildId, buildTable.id))
+    .innerJoin(todoTable, eq(buildTable.todoId, todoTable.id))
+    .where(and(eq(planTable.id, documentId), eq(todoTable.teamId, teamId)))
+    .get();
   if (!target) throw notFound(`document ${documentId}`);
   const fromVersion = againstVersion ?? Math.max(1, target.version - 1);
   const base = db
