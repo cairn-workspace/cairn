@@ -184,3 +184,72 @@ export function withSubdirAgentsLazyLoad<TArgs>(
     return `${output}\n\n${tailDelta}`;
   };
 }
+
+const FILE_ACCESS_TOOLS = new Set([
+  'read',
+  'read_file',
+  'view_file',
+  'write',
+  'write_file',
+  'write_to_file',
+  'edit',
+  'edit_file',
+  'multiedit',
+  'str_replace',
+  'apply_patch',
+  'files_read',
+  'files_write',
+  'files_patch',
+]);
+
+const FILE_PATH_KEYS = ['path', 'file_path', 'filePath', 'target_file', 'targetFile'] as const;
+
+export function extractFileAccessPath(toolName: string, input: unknown): string | null {
+  const normalized = toolName.trim().toLowerCase();
+  if (!FILE_ACCESS_TOOLS.has(normalized)) return null;
+  if (input === null || typeof input !== 'object') return null;
+  for (const key of FILE_PATH_KEYS) {
+    const val = Reflect.get(input, key);
+    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+  }
+  return null;
+}
+
+export interface SubdirAgentsSessionTracker {
+  recordToolCall(threadId: string, cwd: string, toolName: string, input: unknown): string | null;
+  drainTailDeltas(threadId: string): string[];
+  clearThread(threadId: string): void;
+}
+
+export function createSubdirAgentsSessionTracker(): SubdirAgentsSessionTracker {
+  const loadersByCwd = new Map<string, SubdirAgentsLazyLoader>();
+  const pendingByThread = new Map<string, string[]>();
+
+  return {
+    recordToolCall(threadId: string, cwd: string, toolName: string, input: unknown): string | null {
+      const filePath = extractFileAccessPath(toolName, input);
+      if (filePath === null) return null;
+      let loader = loadersByCwd.get(cwd);
+      if (loader === undefined) {
+        loader = createSubdirAgentsLazyLoader({ workspaceRoot: cwd });
+        loadersByCwd.set(cwd, loader);
+      }
+      const { tailDelta } = loader.onFileAccess(threadId, filePath);
+      if (tailDelta === null) return null;
+      const queue = pendingByThread.get(threadId) ?? [];
+      queue.push(tailDelta);
+      pendingByThread.set(threadId, queue);
+      return tailDelta;
+    },
+    drainTailDeltas(threadId: string): string[] {
+      const queue = pendingByThread.get(threadId);
+      if (queue === undefined || queue.length === 0) return [];
+      pendingByThread.delete(threadId);
+      return queue;
+    },
+    clearThread(threadId: string): void {
+      pendingByThread.delete(threadId);
+      for (const loader of loadersByCwd.values()) loader.clearSession(threadId);
+    },
+  };
+}

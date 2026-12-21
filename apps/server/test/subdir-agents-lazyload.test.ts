@@ -168,3 +168,41 @@ describe('subdir AGENTS.md / CLAUDE.md lazy-loader (#5989)', () => {
     expect(r2).toBe('content:apps/api/other.ts');
   });
 });
+
+import {
+  createSubdirAgentsSessionTracker,
+  extractFileAccessPath,
+} from '../src/services/memory/subdir-agents-lazyload.js';
+
+describe('subdir agents session tracker and tool-path extractor (#5989)', () => {
+  test('extracts file paths from read/write tools and ignores unrelated tools', () => {
+    expect(extractFileAccessPath('read_file', { path: 'apps/server/src/index.ts' })).toBe(
+      'apps/server/src/index.ts',
+    );
+    expect(extractFileAccessPath('Edit', { file_path: 'apps/web/src/App.tsx' })).toBe(
+      'apps/web/src/App.tsx',
+    );
+    expect(extractFileAccessPath('bash', { path: 'apps/server/src/index.ts' })).toBeNull();
+    expect(extractFileAccessPath('read_file', { path: '   ' })).toBeNull();
+  });
+
+  test('queues deduplicated tail deltas per thread, drains once, and clears on thread reset', () => {
+    const root = makeWorkspace();
+    mkdirSync(join(root, 'apps/server'), { recursive: true });
+    writeFileSync(join(root, 'apps/server/AGENTS.md'), 'Server subdir rule');
+
+    const tracker = createSubdirAgentsSessionTracker();
+    const d1 = tracker.recordToolCall('t-1', root, 'read_file', { path: 'apps/server/a.ts' });
+    expect(d1).toContain('Server subdir rule');
+    expect(
+      tracker.recordToolCall('t-1', root, 'write_file', { path: 'apps/server/b.ts' }),
+    ).toBeNull();
+
+    expect(tracker.drainTailDeltas('t-1')).toEqual([d1]);
+    expect(tracker.drainTailDeltas('t-1')).toEqual([]);
+
+    tracker.clearThread('t-1');
+    const d2 = tracker.recordToolCall('t-1', root, 'read_file', { path: 'apps/server/a.ts' });
+    expect(d2).toContain('Server subdir rule');
+  });
+});

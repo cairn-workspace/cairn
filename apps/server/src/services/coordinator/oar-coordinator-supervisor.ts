@@ -65,6 +65,7 @@ import {
   markSessionMemoryDelivered,
   resolveSessionMemoryPrompt,
 } from '../memory/memory-prefix-cache.js';
+import { createSubdirAgentsSessionTracker } from '../memory/subdir-agents-lazyload.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../oar/hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from '../oar/oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from '../oar/oar-pi-agent-dir.js';
@@ -640,6 +641,7 @@ export class OarCoordinatorSupervisor {
   private readonly refreshingTools = new Map<string, Promise<void>>();
   private readonly pendingDisposals = new Map<string, Promise<void>>();
   private readonly reanchorTracker = new PromptReanchorTracker();
+  private readonly subdirAgentsTracker = createSubdirAgentsSessionTracker();
   private disposingAll = false;
 
   constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
@@ -1347,6 +1349,8 @@ export class OarCoordinatorSupervisor {
     }
     const memoryTail = opts.includeMemoryTail ? this.memoryTailForTurn(managed) : null;
     if (memoryTail !== null) parts.push(memoryTail.text);
+    const subdirDeltas = this.subdirAgentsTracker.drainTailDeltas(managed.threadId);
+    if (subdirDeltas.length > 0) parts.push(...subdirDeltas);
     parts.push(body);
     return { text: parts.join('\n\n'), memoryCurrent: memoryTail?.current ?? null };
   }
@@ -1579,6 +1583,12 @@ export class OarCoordinatorSupervisor {
             publishActivity('tool', toolName);
             const now = Date.now();
             const existing = toolCalls.get(event.callId);
+            this.subdirAgentsTracker.recordToolCall(
+              managed.threadId,
+              managed.cwd,
+              toolName,
+              'input' in event ? Reflect.get(event, 'input') : undefined,
+            );
             if (existing === undefined) {
               toolCalls.set(event.callId, {
                 id: event.callId,
@@ -1601,6 +1611,12 @@ export class OarCoordinatorSupervisor {
             const entry = toolCalls.get(event.callId);
             if (entry !== undefined) {
               entry.arguments = event.input;
+              this.subdirAgentsTracker.recordToolCall(
+                managed.threadId,
+                managed.cwd,
+                entry.name,
+                event.input,
+              );
             }
           } else if (event.kind === 'tool_call_ended') {
             sawToolCall = true;
@@ -2953,6 +2969,7 @@ export class OarCoordinatorSupervisor {
 
   async disposeThreadSession(threadId: string): Promise<void> {
     this.reanchorTracker.reset(threadId);
+    this.subdirAgentsTracker.clearThread(threadId);
     clearSessionMemoryPrefix(threadId, this.deps.db);
     const managed = this.threads.get(threadId);
     if (!managed) return;
