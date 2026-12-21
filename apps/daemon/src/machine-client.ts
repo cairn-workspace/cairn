@@ -92,7 +92,7 @@ export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
 
 export const DEFAULT_TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
 
-const TRANSIENT_MACHINE_HTTP_STATUSES = new Set([502, 503, 504]);
+const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
 const TRANSIENT_MACHINE_ERROR_RE =
   /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
 
@@ -261,7 +261,7 @@ export class MachineClient implements MachineApi {
         try {
           const response = await sendOnce();
           if (
-            !TRANSIENT_MACHINE_HTTP_STATUSES.has(response.status) ||
+            !TRANSIENT_MACHINE_HTTP_STATUSES.includes(response.status) ||
             attempt >= delays.length ||
             opts.signal?.aborted
           ) {
