@@ -28,10 +28,7 @@ import {
   summarizeChiefTurnUsageTtft,
   summarizeTtftSamples,
 } from '../src/services/coordinator/ttft-metrics.js';
-import {
-  clearConnectorToolDefsCache,
-  connectorToolDefsForTeam,
-} from '../src/services/integrations/connector-broker.js';
+import { connectorToolDefsForTeam } from '../src/services/integrations/connector-broker.js';
 import { scanLocalSkills } from '../src/services/integrations/skills.js';
 import { memoryScopeRoot } from '../src/services/memory/memory-files.js';
 import {
@@ -39,10 +36,7 @@ import {
   freezeSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
 } from '../src/services/memory/memory-prefix-cache.js';
-import {
-  clearCoordinatorPiAgentDirCache,
-  syncCoordinatorPiAgentDir,
-} from '../src/services/oar/oar-pi-agent-dir.js';
+import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 
 const tempDirs: string[] = [];
 
@@ -53,8 +47,6 @@ function makeTempDir(prefix: string): string {
 }
 
 afterEach(() => {
-  clearCoordinatorPiAgentDirCache();
-  clearConnectorToolDefsCache();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });

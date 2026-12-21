@@ -141,11 +141,7 @@ interface CachedPiAgentDirSync {
   readonly env: Readonly<Record<string, string>>;
 }
 
-const piAgentDirSyncCache = new Map<string, CachedPiAgentDirSync>();
-
-export function clearCoordinatorPiAgentDirCache(): void {
-  piAgentDirSyncCache.clear();
-}
+const piAgentDirSyncCache = new WeakMap<Db, Map<string, CachedPiAgentDirSync>>();
 
 function fileMtimeMs(path: string): number | null {
   try {
@@ -248,7 +244,8 @@ export function syncCoordinatorPiAgentDir(args: {
   const modelsPath = join(teamDir, 'models.json');
   const authPath = join(teamDir, 'auth.json');
   const extPath = join(teamDir, 'extensions', 'cairn-turn-lock.js');
-  const cached = piAgentDirSyncCache.get(teamDir);
+  let dbCache = piAgentDirSyncCache.get(args.db);
+  const cached = dbCache?.get(teamDir);
   if (
     cached !== undefined &&
     cached.fingerprint === fingerprint &&
@@ -277,7 +274,11 @@ export function syncCoordinatorPiAgentDir(args: {
   const authMtimeMs = fileMtimeMs(authPath);
   const extMtimeMs = fileMtimeMs(extPath);
   if (modelsMtimeMs !== null && authMtimeMs !== null && extMtimeMs !== null) {
-    piAgentDirSyncCache.set(teamDir, {
+    if (dbCache === undefined) {
+      dbCache = new Map();
+      piAgentDirSyncCache.set(args.db, dbCache);
+    }
+    dbCache.set(teamDir, {
       fingerprint,
       modelsMtimeMs,
       authMtimeMs,

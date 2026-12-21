@@ -127,6 +127,7 @@ import { restrictedTurnKind } from './report-turn.js';
 import {
   classifyTtftBucket,
   createTtftMetricsTracker,
+  summarizeChiefTurnUsageTtft,
   type TtftMetricsSummary,
 } from './ttft-metrics.js';
 
@@ -718,6 +719,14 @@ export class OarCoordinatorSupervisor {
 
   getTtftMetrics(): TtftMetricsSummary {
     return this.ttftMetrics.snapshot();
+  }
+
+  getPersistedTtftMetrics(options?: {
+    readonly threadId?: string;
+    readonly sinceMs?: number;
+    readonly coldStepIds?: ReadonlySet<string>;
+  }): TtftMetricsSummary {
+    return summarizeChiefTurnUsageTtft(this.deps.db, options);
   }
 
   hasSession(threadId: string): boolean {

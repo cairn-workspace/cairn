@@ -100,12 +100,6 @@ interface CachedConnectorDescriptors {
 
 const connectorToolDefsCache = new WeakMap<Db, Map<string, CachedConnectorDescriptors>>();
 
-export function clearConnectorToolDefsCache(db?: Db): void {
-  if (db !== undefined) {
-    connectorToolDefsCache.delete(db);
-  }
-}
-
 function connectorRowsFingerprint(rows: readonly ConnectorRow[]): string {
   const hash = createHash('sha256');
   for (const row of rows) {
