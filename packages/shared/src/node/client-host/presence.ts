@@ -86,10 +86,18 @@ export function loadOrCreateDesktopClientId(
   return generated;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function createFetchPresenceTransport(
   options: FetchPresenceTransportOptions,
 ): PresenceTransport {
-  const base = options.baseUrl.replace(/\/+$/, '');
+  const base = stripTrailingSlashes(options.baseUrl);
   const fetchImpl = options.fetchImpl ?? fetch;
   const endpointFor = (teamId: string) =>
     `${base}/api/teams/${encodeURIComponent(teamId)}/presence`;
