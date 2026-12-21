@@ -10,7 +10,7 @@ const COORDINATOR_THREAD = source('coordinator/chief-conversation.tsx');
 
 describe('the Coordinator composer offers a visible stop control and circular ArrowUp send', () => {
   test('the Coordinator composer renders a stop control and circular ArrowUp send', () => {
-    expect(COORDINATOR_COMPOSER).toContain('data-testid="chief-composer-stop"');
+    expect(COORDINATOR_COMPOSER).toContain("data-testid={stop?.testId ?? 'chief-composer-stop'}");
     expect(COORDINATOR_COMPOSER).toContain('<Square');
     expect(COORDINATOR_COMPOSER).toContain('<ArrowUp');
     expect(COORDINATOR_COMPOSER).not.toContain('CornerDownLeft');
