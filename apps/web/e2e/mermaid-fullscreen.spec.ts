@@ -148,7 +148,8 @@ for (const surface of SURFACES) {
     await block.getByTestId('md-mermaid-fullscreen').click();
     const full = page.locator('aside[data-maximized="true"]');
     await expect(full).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(full).toHaveAttribute('role', 'dialog');
+    await expect(page.locator('[role="dialog"]:not([data-maximized="true"])')).toHaveCount(0);
     const diagram = full.getByTestId('artifact-diagram');
     await expect(diagram).toHaveAttribute('data-state', 'drawn');
     await expect(diagram.getByText(LABEL, { exact: true })).toBeVisible();
