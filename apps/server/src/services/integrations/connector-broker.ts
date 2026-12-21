@@ -93,6 +93,29 @@ export interface ConnectorToolDescriptor {
   annotations?: Record<string, unknown>;
 }
 
+interface CachedConnectorDescriptors {
+  readonly fingerprint: string;
+  readonly descriptors: readonly ConnectorToolDescriptor[];
+}
+
+const connectorToolDefsCache = new WeakMap<Db, Map<string, CachedConnectorDescriptors>>();
+
+export function clearConnectorToolDefsCache(db?: Db): void {
+  if (db !== undefined) {
+    connectorToolDefsCache.delete(db);
+  }
+}
+
+function connectorRowsFingerprint(rows: readonly ConnectorRow[]): string {
+  const hash = createHash('sha256');
+  for (const row of rows) {
+    hash.update(
+      `${row.id}\0${row.slug}\0${row.label}\0${row.status}\0${row.updatedAt}\0${JSON.stringify(row.toolsJson ?? null)}\n`,
+    );
+  }
+  return hash.digest('hex');
+}
+
 export function connectorToolDescriptorsForTeam(db: Db, teamId: string): ConnectorToolDescriptor[] {
   const rows = db
     .select()
@@ -106,6 +129,12 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
     )
     .orderBy(asc(mcpConnector.slug))
     .all();
+  const fingerprint = connectorRowsFingerprint(rows);
+  let teamCache = connectorToolDefsCache.get(db);
+  const cached = teamCache?.get(teamId);
+  if (cached !== undefined && cached.fingerprint === fingerprint) {
+    return cached.descriptors.map((def) => ({ ...def }));
+  }
   const defs: ConnectorToolDescriptor[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
@@ -131,7 +160,12 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
       });
     }
   }
-  return defs;
+  if (teamCache === undefined) {
+    teamCache = new Map();
+    connectorToolDefsCache.set(db, teamCache);
+  }
+  teamCache.set(teamId, { fingerprint, descriptors: defs });
+  return defs.map((def) => ({ ...def }));
 }
 
 export function connectorToolDefsForTeam(

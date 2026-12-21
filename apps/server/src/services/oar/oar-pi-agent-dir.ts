@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SecretBox } from '@cairn/shared';
@@ -133,6 +133,50 @@ function agentDirSegment(
  * is `false`), and the Coordinator turn-lock Pi extension into a private `0700`
  * Pi agent directory (`models.json`, `0600` `auth.json`, and `extensions/cairn-turn-lock.js`).
  */
+interface CachedPiAgentDirSync {
+  readonly fingerprint: string;
+  readonly modelsMtimeMs: number;
+  readonly authMtimeMs: number;
+  readonly extMtimeMs: number;
+  readonly env: Readonly<Record<string, string>>;
+}
+
+const piAgentDirSyncCache = new Map<string, CachedPiAgentDirSync>();
+
+export function clearCoordinatorPiAgentDirCache(): void {
+  piAgentDirSyncCache.clear();
+}
+
+function fileMtimeMs(path: string): number | null {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+function stableSyncFingerprint(
+  providers: Record<string, unknown>,
+  auth: Record<string, unknown>,
+  noProxy: string | undefined,
+): string {
+  const sortedProviders = Object.fromEntries(
+    Object.keys(providers)
+      .sort()
+      .map((k) => [k, providers[k]]),
+  );
+  const sortedAuth = Object.fromEntries(
+    Object.keys(auth)
+      .sort()
+      .map((k) => [k, auth[k]]),
+  );
+  return createHash('sha256')
+    .update(
+      JSON.stringify({ providers: sortedProviders, auth: sortedAuth, noProxy: noProxy ?? null }),
+    )
+    .digest('hex');
+}
+
 export function syncCoordinatorPiAgentDir(args: {
   readonly db: Db;
   readonly box?: SecretBox;
@@ -199,18 +243,47 @@ export function syncCoordinatorPiAgentDir(args: {
     baseDir,
     agentDirSegment(args.teamId, args.allowedProviderIds, serverFingerprints),
   );
+  const noProxy = hasLoopback ? mergeNoProxy(process.env.NO_PROXY) : undefined;
+  const fingerprint = stableSyncFingerprint(providers, auth, noProxy);
+  const modelsPath = join(teamDir, 'models.json');
+  const authPath = join(teamDir, 'auth.json');
+  const extPath = join(teamDir, 'extensions', 'cairn-turn-lock.js');
+  const cached = piAgentDirSyncCache.get(teamDir);
+  if (
+    cached !== undefined &&
+    cached.fingerprint === fingerprint &&
+    fileMtimeMs(modelsPath) === cached.modelsMtimeMs &&
+    fileMtimeMs(authPath) === cached.authMtimeMs &&
+    fileMtimeMs(extPath) === cached.extMtimeMs
+  ) {
+    return { ...cached.env };
+  }
+
   mkdirSync(teamDir, { recursive: true, mode: 0o700 });
   chmodSync(teamDir, 0o700);
 
-  writePrivateJsonAtomic(join(teamDir, 'models.json'), {
+  writePrivateJsonAtomic(modelsPath, {
     providers,
   });
-  writePrivateJsonAtomic(join(teamDir, 'auth.json'), auth);
+  writePrivateJsonAtomic(authPath, auth);
   installCoordinatorPiTurnLockExtension(teamDir);
 
-  return {
+  const env: Record<string, string> = {
     PI_CODING_AGENT_DIR: teamDir,
     OAR_PI_AGENT_DIR: teamDir,
-    ...(hasLoopback ? { NO_PROXY: mergeNoProxy(process.env.NO_PROXY) } : {}),
+    ...(noProxy !== undefined ? { NO_PROXY: noProxy } : {}),
   };
+  const modelsMtimeMs = fileMtimeMs(modelsPath);
+  const authMtimeMs = fileMtimeMs(authPath);
+  const extMtimeMs = fileMtimeMs(extPath);
+  if (modelsMtimeMs !== null && authMtimeMs !== null && extMtimeMs !== null) {
+    piAgentDirSyncCache.set(teamDir, {
+      fingerprint,
+      modelsMtimeMs,
+      authMtimeMs,
+      extMtimeMs,
+      env,
+    });
+  }
+  return { ...env };
 }
