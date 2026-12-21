@@ -79,6 +79,7 @@ import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
+import { useSidebarArchiveFocus } from './sidebar-archive-focus.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
 import { writeSidebarProjectOrder } from './sidebar-project-order.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
@@ -810,9 +811,6 @@ export function BoardSidebar({
       : `${t(status.word)} · ${t(status.what.key, status.what.params)}`;
   };
   const actionsRef = useRef(actions);
-  useLayoutEffect(() => {
-    actionsRef.current = actions;
-  });
   const commitListOrder = useCallback(
     (reorderedSubset: readonly string[]) => {
       const subsetSet = new Set(reorderedSubset);
@@ -959,6 +957,31 @@ export function BoardSidebar({
   const [snapping, setSnapping] = useState(false);
   const snapTimerRef = useRef<number | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const recordArchiveFocus = useSidebarArchiveFocus(sidebarRef, navRef, allProjects, collapsed);
+  useLayoutEffect(() => {
+    if (actions === undefined) {
+      actionsRef.current = undefined;
+      return;
+    }
+    const visibleActiveIds = [
+      ...layout.ungrouped.map((row) => row.id),
+      ...layout.groups.flatMap((group) =>
+        groupsCollapsed.has(group.name) ? [] : group.projects.map((row) => row.id),
+      ),
+    ];
+    const archivedIds = archivedRows.map((row) => row.id);
+    actionsRef.current = {
+      ...actions,
+      archive: (id) => {
+        recordArchiveFocus('archive', id, visibleActiveIds);
+        actions.archive(id);
+      },
+      unarchive: (id) => {
+        recordArchiveFocus('unarchive', id, archivedIds);
+        actions.unarchive(id);
+      },
+    };
+  });
   const dragSidebarRef = useRef<{
     pointerId: number;
     state: EdgeDrag;
