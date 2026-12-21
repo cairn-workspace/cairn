@@ -581,6 +581,22 @@ export function maybeRunAutoDream(
   return locked.value;
 }
 
+function resolveTeamMemoryScopes(dataDir: string, teamId: string): MemoryScope[] {
+  const scopes = listMemoryScopes(dataDir, teamId);
+  const normalizedScopes: MemoryScope[] = scopes.map((entry) => ({
+    teamId: entry.teamId,
+    projectId: entry.projectId ?? null,
+    ...(entry.agentId !== undefined && entry.agentId !== null ? { agentId: entry.agentId } : {}),
+  }));
+  const hasTeamScope = normalizedScopes.some(
+    (entry) =>
+      entry.teamId === teamId &&
+      (entry.projectId ?? null) === null &&
+      (entry.agentId ?? null) === null,
+  );
+  return hasTeamScope ? normalizedScopes : [{ teamId, projectId: null }, ...normalizedScopes];
+}
+
 export function maybeRunAutoDreamForTeam(options: {
   db: Db;
   dataDir: string;
@@ -589,21 +605,7 @@ export function maybeRunAutoDreamForTeam(options: {
   minIntervalMs?: number;
   minNewSessions?: number;
 }): AutoDreamResult[] {
-  const scopes = listMemoryScopes(options.dataDir, options.teamId);
-  const normalizedScopes: MemoryScope[] = scopes.map((entry) => ({
-    teamId: entry.teamId,
-    projectId: entry.projectId ?? null,
-    ...(entry.agentId !== undefined && entry.agentId !== null ? { agentId: entry.agentId } : {}),
-  }));
-  const hasTeamScope = normalizedScopes.some(
-    (entry) =>
-      entry.teamId === options.teamId &&
-      (entry.projectId ?? null) === null &&
-      (entry.agentId ?? null) === null,
-  );
-  const targets: MemoryScope[] = hasTeamScope
-    ? normalizedScopes
-    : [{ teamId: options.teamId, projectId: null }, ...normalizedScopes];
+  const targets = resolveTeamMemoryScopes(options.dataDir, options.teamId);
   return targets.map((scope) =>
     maybeRunAutoDream(
       { db: options.db, dataDir: options.dataDir },
@@ -1165,4 +1167,75 @@ export async function maybeRunAutoDreamAsync(
     return emptySkippedAsyncResult(options.scope, 'locked', 0);
   }
   return locked.value;
+}
+
+export interface AutoDreamResolvedRunner {
+  readonly model?: AutoDreamModelHint;
+  readonly consolidationRunner?: AutoDreamConsolidationRunner;
+}
+
+export async function maybeRunAutoDreamForTeamAsync(options: {
+  readonly db: Db;
+  readonly dataDir: string;
+  readonly teamId: string;
+  readonly now?: number;
+  readonly minIntervalMs?: number;
+  readonly minNewSessions?: number;
+  readonly resolveRunner?: (scope: MemoryScope) => AutoDreamResolvedRunner | null;
+  readonly workspaceRootForScope?: (scope: MemoryScope) => string | undefined;
+  readonly fileExists?: (refPath: string) => boolean;
+}): Promise<AutoDreamAsyncResult[]> {
+  const targets = resolveTeamMemoryScopes(options.dataDir, options.teamId);
+  const results: AutoDreamAsyncResult[] = [];
+  for (const scope of targets) {
+    let resolved: AutoDreamResolvedRunner | null = null;
+    if (options.resolveRunner !== undefined) {
+      try {
+        resolved = options.resolveRunner(scope);
+      } catch {
+        resolved = null;
+      }
+    }
+    const workspaceRoot = options.workspaceRootForScope?.(scope);
+    results.push(
+      await maybeRunAutoDreamAsync(
+        { db: options.db, dataDir: options.dataDir },
+        {
+          scope,
+          ...(options.now !== undefined ? { now: options.now } : {}),
+          ...(options.minIntervalMs !== undefined ? { minIntervalMs: options.minIntervalMs } : {}),
+          ...(options.minNewSessions !== undefined
+            ? { minNewSessions: options.minNewSessions }
+            : {}),
+          ...(workspaceRoot !== undefined ? { workspaceRoot } : {}),
+          ...(options.fileExists !== undefined ? { fileExists: options.fileExists } : {}),
+          ...(resolved?.model !== undefined ? { model: resolved.model } : {}),
+          ...(resolved?.consolidationRunner !== undefined
+            ? { consolidationRunner: resolved.consolidationRunner }
+            : {}),
+        },
+      ),
+    );
+  }
+  return results;
+}
+
+export function createAutoDreamBackgroundTick(
+  run: () => Promise<unknown>,
+  onError: (error: unknown) => void,
+): () => Promise<boolean> {
+  let inFlight = false;
+  return async () => {
+    if (inFlight) return false;
+    inFlight = true;
+    try {
+      await run();
+      return true;
+    } catch (error: unknown) {
+      onError(error);
+      return true;
+    } finally {
+      inFlight = false;
+    }
+  };
 }
