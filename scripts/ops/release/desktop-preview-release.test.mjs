@@ -58,4 +58,61 @@ describe('updater feed matches what the workflows upload', () => {
       );
     }
   });
+
+  it('both workflows stamp updater endpoints matching tauri.conf.json for cairn-workspace/cairn', () => {
+    const tauriConf = JSON.parse(read('apps/tauri/src-tauri/tauri.conf.json'));
+    const expectedEndpoints = tauriConf.plugins.updater.endpoints;
+    assert.deepEqual(expectedEndpoints, [
+      'https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest-{{target}}-{{arch}}.json',
+      'https://github.com/cairn-workspace/cairn/releases/download/desktop-preview/latest.json',
+    ]);
+    for (const { name, yaml } of WORKFLOWS) {
+      const buildJob = Object.values(jobs(yaml)).find(
+        (job) =>
+          Array.isArray(job.steps) &&
+          job.steps.some((s) => /Stamp preview semver/i.test(String(s.name ?? ''))),
+      );
+      assert.ok(buildJob, `${name} must have a build job that stamps tauri.conf.json`);
+      const stampStep = buildJob.steps.find((s) =>
+        /Stamp preview semver/i.test(String(s.name ?? '')),
+      );
+      const run = String(stampStep.run ?? '');
+      assert.doesNotMatch(
+        run,
+        /github\.com\/xiechimon\/cairn\//,
+        `${name} must not stamp retired xiechimon/cairn updater URLs`,
+      );
+      const channel = stampStep.env?.BUILD_CHANNEL ?? 'preview';
+      const resolvedRun = run.replace(/\$\{process\.env\.BUILD_CHANNEL\}/g, channel);
+      for (const endpoint of expectedEndpoints) {
+        assert.ok(
+          resolvedRun.includes(endpoint),
+          `${name} must stamp updater endpoint ${endpoint}`,
+        );
+      }
+    }
+  });
+
+  it('release ops scripts default to cairn-workspace/cairn instead of retired xiechimon/cairn', () => {
+    const scripts = [
+      'scripts/ops/release/desktop-release-lag.mjs',
+      'scripts/ops/release/desktop-preview-decide.mjs',
+      'scripts/ops/release/release-gate.mjs',
+      'scripts/ops/release/release-tip.mjs',
+      'scripts/ops/release/runner-release-decide.mjs',
+    ];
+    for (const scriptPath of scripts) {
+      const content = read(scriptPath);
+      assert.doesNotMatch(
+        content,
+        /xiechimon\/cairn/,
+        `${scriptPath} must not reference retired xiechimon/cairn`,
+      );
+      assert.match(
+        content,
+        /cairn-workspace\/cairn/,
+        `${scriptPath} must default to cairn-workspace/cairn`,
+      );
+    }
+  });
 });
