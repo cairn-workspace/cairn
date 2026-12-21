@@ -4,6 +4,7 @@ import { todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { sweepWaitingTaskTests } from '../src/services/projects/main-catch-up.js';
+import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
 import {
   board,
   CLEAN_A,
@@ -200,6 +201,28 @@ describe('pressing 合并 tests against main at that moment', () => {
     expect(t.sessionRow()?.ship?.state).toBe('failed');
     expect(t.task().phase).toBe('waiting_merge');
     expect((await t.pressMerge()).status).toBe(202);
+  });
+
+  test('background testMerge returning contained does not mark todo done while a concurrent ship is active', async () => {
+    const t = await board();
+    const bgFrom = t.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), nowMs());
+    await expect
+      .poll(() => t.sent.slice(bgFrom).some((f) => f.type === 'workspace.test_merge'))
+      .toBe(true);
+
+    expect((await t.pressMerge()).status).toBe(202);
+    expect(t.sessionRow()?.ship?.state).toBe('shipping');
+
+    await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, bgFrom);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(t.task().phase).toBe('waiting_merge');
+    expect(t.sessionRow()?.ship?.state).toBe('shipping');
+
+    advanceMergeQueues(oarWorkerDispatchOf(t.srv.ctx));
+    expect(t.task().phase).toBe('waiting_merge');
+    expect(t.sessionRow()?.ship?.state).toBe('shipping');
   });
 
   test('a local project is tested against and caught up from the owner’s checkout', async () => {
