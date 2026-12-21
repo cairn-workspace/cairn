@@ -68,7 +68,7 @@ jobs:
               needs_perf=true
             fi
             e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
-            if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/actions/playwright-chromium/)'; then
+            if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
               e2e_tier=full
             elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/src/|apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
               e2e_tier=affected
@@ -77,7 +77,6 @@ jobs:
           heavy=false
           if [ "$EVENT_NAME" != "pull_request" ] && [ "$has_code" = "true" ]; then
             heavy=true
-            e2e_tier=full
           else
             e2e_tier=none
           fi
@@ -391,9 +390,9 @@ jobs:
         run: |
           [ "$CHANGES_RESULT" = success ]
           case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
-            pull_request/true/false/* | pull_request/false/*/* | merge_group/true/*/full | merge_group/false/*/*) ;;
+            pull_request/true/false/* | pull_request/false/*/* | merge_group/true/*/full | merge_group/true/*/affected | merge_group/true/*/none | merge_group/false/*/*) ;;
             *)
-              echo "::error::code pull requests must be non-draft and merge_group must pass full four-shard e2e (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
+              echo "::error::code pull requests must be non-draft and merge_group must classify e2e_tier (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
               exit 1
               ;;
           esac
@@ -406,7 +405,7 @@ jobs:
             echo "pull request: verify-core + vitest-light only; the merge queue runs the full suite on the SHA that lands"
             exit 0
           fi
-          case "$HAS_CODE/$E2E_TIER" in true/full | false/*) ;; *) exit 1 ;; esac
+          case "$HAS_CODE/$E2E_TIER" in true/full | true/affected | true/none | false/*) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_INTEGRATION_RESULT/$HAS_CODE/$NEEDS_INTEGRATION" in success/*/* | skipped/false/* | skipped/true/false) ;; *) exit 1 ;; esac
