@@ -35,6 +35,7 @@ import {
   MachineIdentityContext,
   type NamedMachine,
 } from '../components/machine-identity-context.js';
+import { useBackgroundInert, usePublishBackgroundInert } from '../overlay/background-inert.js';
 
 const RemoteUpdateToasts = retryableLazy(
   () => import('../board/remote-update-toast.js').then((m) => ({ default: m.RemoteUpdateToasts })),
@@ -86,6 +87,8 @@ function useOverlayFocusRestore(open: boolean): void {
     if (justClosed && el instanceof HTMLElement && document.contains(el)) el.focus();
   }, [open]);
 }
+
+export { useBackgroundInert };
 
 function useCoordinatorKeys(): void {
   const openComposer = useOpenComposer();
@@ -531,6 +534,7 @@ export function ChiefRoot({
   const { teamId } = liveData;
   const surface = useChiefSurface(fixture, deepLink, stablePageLocation);
   useOverlayFocusRestore(settings.open);
+  usePublishBackgroundInert(settings.open);
   useCoordinatorKeys();
   useSettingsKey();
   useDesktopPageKeys();
