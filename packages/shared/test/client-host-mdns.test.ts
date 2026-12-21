@@ -5,6 +5,7 @@ import {
   deduplicateDiscoveredLanHosts,
   isMdnsEnabled,
   parseAvahiBrowseOutput,
+  parseDnsSdBrowseNames,
   parseDnsSdLookupOutput,
 } from '../src/node/client-host/mdns.js';
 
@@ -139,5 +140,25 @@ describe('client-host mDNS discovery', () => {
     });
     expect(await cache.discover(500)).toEqual([]);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  test('parses dns-sd browse names linearly and ignores malformed lines', () => {
+    const stdout = [
+      'short line',
+      '12:00:00.000  Rmv        2   4 local.               _cairn._tcp.         Gone',
+      '12:00:00.000  Add        x   4 local.               _cairn._tcp.         BadFlags',
+      '12:00:00.000  Add        2   4 local.               _other._tcp.         WrongSvc',
+      '12:00:00.000  Add        2   4 local.               _cairn._tcp.         MacMini Studio',
+      '12:00:00.000  Add        2   4 local.               _cairn._tcp          MacMini Studio',
+      '12:00:00.000  Add        2   4 local.               _cairn._tcp.         ',
+    ].join('\n');
+    expect(parseDnsSdBrowseNames(stdout)).toEqual(['MacMini Studio']);
+    const badLookup = [
+      'no marker here',
+      'onlyone can be reached at mac.local:8787',
+      ' 0:00:01  Cairn._cairn._tcp.local. can be reached at nocolon',
+      ' 0:00:01  Cairn._cairn._tcp.local. can be reached at mac.local:abc',
+    ].join('\n');
+    expect(parseDnsSdLookupOutput(badLookup)).toEqual([]);
   });
 });
