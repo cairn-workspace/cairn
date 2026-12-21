@@ -224,6 +224,15 @@ type CustomShipRecord =
   | { readonly kind: 'finished'; readonly outcome: CustomShipOutcome };
 
 const SHIP_SETTLE_POLL_MS = 1_000;
+const SHIP_SETTLE_TIMEOUT_MS = 30 * 60_000;
+
+export interface SettleCustomShipOptions {
+  readonly pollMs?: number;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly isAlive?: (pid: number) => boolean;
+  readonly readRecord?: () => Promise<CustomShipRecord | null>;
+}
 
 async function readCustomShipRecord(
   cwd: string,
@@ -247,13 +256,40 @@ async function readCustomShipRecord(
   return { kind: 'finished', outcome: { exitCode: record.exitCode, at: record.at, tail } };
 }
 
-function processAlive(pid: number): boolean {
+function isZombieProcess(pid: number): boolean {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = stat.lastIndexOf(')');
+    if (closeParen === -1) return false;
+    return stat.slice(closeParen + 2, closeParen + 3) === 'Z';
+  } catch {
+    return false;
+  }
+}
+
+export function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+  return !isZombieProcess(pid);
+}
+
+function waitForSettlePoll(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function readCustomShipOutcome(
@@ -264,18 +300,28 @@ async function readCustomShipOutcome(
   return record?.kind === 'finished' ? record.outcome : null;
 }
 
-async function settleCustomShipOutcome(
+export async function settleCustomShipOutcome(
   cwd: string,
   startedAt: number,
+  options: SettleCustomShipOptions = {},
 ): Promise<CustomShipOutcome | null> {
+  const pollMs = options.pollMs ?? SHIP_SETTLE_POLL_MS;
+  const timeoutMs = options.timeoutMs ?? SHIP_SETTLE_TIMEOUT_MS;
+  const signal = options.signal;
+  const isAlive = options.isAlive ?? processAlive;
+  const readRecord = options.readRecord ?? (() => readCustomShipRecord(cwd, startedAt));
+  const deadline = Date.now() + timeoutMs;
+
   for (;;) {
-    const record = await readCustomShipRecord(cwd, startedAt);
+    const record = await readRecord();
     if (record === null) return null;
     if (record.kind === 'finished') return record.outcome;
-    if (!processAlive(record.pid)) {
+    if (!isAlive(record.pid) || signal?.aborted || Date.now() >= deadline) {
+      const finalRecord = await readRecord();
+      if (finalRecord?.kind === 'finished') return finalRecord.outcome;
       return { exitCode: null, at: record.at, tail: '' };
     }
-    await new Promise((resolve) => setTimeout(resolve, SHIP_SETTLE_POLL_MS));
+    await waitForSettlePoll(Math.min(pollMs, Math.max(0, deadline - Date.now())), signal);
   }
 }
 
