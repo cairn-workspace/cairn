@@ -21,7 +21,7 @@ import {
   type SidecarSnapshot,
   spawnNodeProcess,
   waitForServerHealth,
-} from '../src/client-host/sidecar.js';
+} from '../src/node/client-host/sidecar.js';
 import { pidAlive } from '../src/node/parent-watch.js';
 
 interface FakeChildRecord {

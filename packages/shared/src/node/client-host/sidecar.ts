@@ -3,9 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, posix, win32 } from 'node:path';
-import { ENV_VARS } from '../brand.js';
-import { nodeExecPath } from '../node/node-exec-path.js';
-import { pidAlive } from '../node/parent-watch.js';
+import { ENV_VARS } from '../../brand.js';
+import { nodeExecPath } from '../node-exec-path.js';
+import { pidAlive } from '../parent-watch.js';
 
 export type SidecarPlatform = 'darwin' | 'win32' | 'linux';
 
