@@ -49,6 +49,7 @@ import { retireTodoPushState } from '../notifications/push.js';
 import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
+import { assertProjectWritable } from '../projects/project-writable.js';
 import {
   cancelQuotaWaitControl,
   cancelQuotaWaitControlsForTodo,
@@ -119,6 +120,7 @@ function archiveWithPhase(
 export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): TodoRecord | null {
   const row = getRow(deps, id);
   if (!row) return null;
+  assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (!archived && row.phase === 'closed') return setTodoPhase(deps, id, 'todo');
   if ((row.archivedAt !== null) === archived) return getTodo(deps, id);
   deps.db
