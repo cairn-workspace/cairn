@@ -291,3 +291,77 @@ def test_check_regression_detects_throughput_drop_and_deduplicates(tmp_path: Pat
     assert r3["ok"] is False
     assert r3.get("deduplicated") is True
     assert len(creates) == 2
+
+
+def test_opencode_setup_bootstraps_cli_for_both_arms(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    class FakeExecResult:
+        def __init__(self, return_code: int, stdout: str = "", stderr: str = "") -> None:
+            self.return_code = return_code
+            self.stdout = stdout
+            self.stderr = stderr
+
+    class FakeEnv:
+        def __init__(self, *, upload_works: bool = True, install_works: bool = True) -> None:
+            self.commands: list[str] = []
+            self.uploads: list[tuple[str, str]] = []
+            self.installed = False
+            self.upload_works = upload_works
+            self.install_works = install_works
+
+        async def upload_file(self, source_path: Path | str, target_path: str) -> None:
+            self.uploads.append((str(source_path), target_path))
+            if self.upload_works:
+                self.installed = True
+
+        async def exec(self, command: str, timeout_sec: int = 30, env: dict[str, str] | None = None) -> FakeExecResult:
+            self.commands.append(command)
+            if command == "pwd":
+                return FakeExecResult(0, str(tmp_path) + "\n")
+            if "command -v opencode" in command:
+                return FakeExecResult(0, "/usr/local/bin/opencode\n") if self.installed else FakeExecResult(1, "", "")
+            if "chmod +x /usr/local/bin/opencode" in command:
+                if self.upload_works:
+                    return FakeExecResult(0, "opencode v2.4.1\n")
+                return FakeExecResult(127, "", "cannot execute binary file")
+            if "https://opencode.ai/install" in command:
+                if self.install_works:
+                    self.installed = True
+                    return FakeExecResult(0, "opencode v2.4.1\n")
+                return FakeExecResult(1, "", "network unreachable")
+            return FakeExecResult(0, "")
+
+    fake_bin = tmp_path / "host-opencode"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda name: str(fake_bin) if name == "opencode" else None)
+
+    env_a = FakeEnv(upload_works=True)
+    arm_a = SingleAgentHarness(logs_dir=tmp_path / "a", model_name="opencode-go/iceman-contributor-free", harness="opencode")
+    asyncio.run(arm_a.setup(env_a))
+    assert env_a.uploads == [(str(fake_bin), "/usr/local/bin/opencode")]
+    assert not any("https://opencode.ai/install" in c for c in env_a.commands)
+
+    env_b = FakeEnv(upload_works=False, install_works=True)
+    arm_b = CairnOrchestratedAgent(logs_dir=tmp_path / "b", model_name="opencode-go/iceman-contributor-free", harness="opencode")
+    asyncio.run(arm_b.setup(env_b))
+    assert any("https://opencode.ai/install" in c for c in env_b.commands)
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    env_fail = FakeEnv(upload_works=False, install_works=False)
+    try:
+        asyncio.run(arm_a.setup(env_fail))
+        raise AssertionError("Expected RuntimeError when OpenCode CLI install fails")
+    except RuntimeError as exc:
+        assert "Failed to install OpenCode CLI" in str(exc)
+
+
+def test_opencode_commands_export_install_path_for_both_arms(tmp_path: Path) -> None:
+    arm_a = SingleAgentHarness(logs_dir=tmp_path / "a", model_name="opencode-go/iceman-contributor-free", harness="opencode")
+    arm_b = CairnOrchestratedAgent(logs_dir=tmp_path / "b", model_name="opencode-go/iceman-contributor-free", harness="opencode")
+    cmd_a = arm_a._build_command("fix bug")
+    cmd_b = arm_b._build_worker_cmd("fix bug", 0.5)
+    for cmd in (cmd_a, cmd_b):
+        assert "$HOME/.opencode/bin" in cmd
+        assert "$HOME/.local/bin" in cmd
+        assert "opencode run" in cmd
