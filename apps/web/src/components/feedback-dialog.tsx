@@ -19,12 +19,32 @@ export function FeedbackDialog({
   errorSummary?: string;
   returnFocusTo?: HTMLElement;
 }) {
+  if (!open) return null;
+  return (
+    <FeedbackDialogBody
+      onClose={onClose}
+      {...(route !== undefined ? { route } : {})}
+      {...(errorSummary !== undefined ? { errorSummary } : {})}
+      {...(returnFocusTo !== undefined ? { returnFocusTo } : {})}
+    />
+  );
+}
+
+function FeedbackDialogBody({
+  onClose,
+  route,
+  errorSummary,
+  returnFocusTo,
+}: {
+  onClose: () => void;
+  route?: string;
+  errorSummary?: string;
+  returnFocusTo?: HTMLElement;
+}) {
   const { t } = useI18n();
   const submit = useSubmitFeedback();
   const [message, setMessage] = useState(errorSummary ?? '');
   const pending = submit.isPending;
-
-  if (!open) return null;
 
   const close = () => {
     if (!pending) onClose();
