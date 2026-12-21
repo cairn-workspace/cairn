@@ -116,6 +116,14 @@ export function parseNshUpdaterManifest(raw: unknown) {
   return nshUpdaterManifestSchema.safeParse(raw);
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function resolveNshUpdaterFeedUrls(opts: {
   channel: NshUpdaterChannel;
   platform: NshUpdaterPlatform;
@@ -126,9 +134,8 @@ export function resolveNshUpdaterFeedUrls(opts: {
   if (override !== undefined && override.length > 0) {
     return [override];
   }
-  const base = (opts.baseUrl ?? `${DEFAULT_NSH_FEED_BASE_URL}/nsh-${opts.channel}`).replace(
-    /\/+$/,
-    '',
+  const base = stripTrailingSlashes(
+    opts.baseUrl ?? `${DEFAULT_NSH_FEED_BASE_URL}/nsh-${opts.channel}`,
   );
   return [
     `${base}/nsh-latest-${opts.channel}-${opts.platform}.json`,

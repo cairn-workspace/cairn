@@ -192,6 +192,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function tryReadJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -361,7 +369,7 @@ export async function waitForServerHealth(
   const maxAttempts = options.maxAttempts ?? DEFAULT_HEALTH_MAX_ATTEMPTS;
   const intervalMs = options.intervalMs ?? DEFAULT_HEALTH_INTERVAL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
-  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const normalizedOrigin = stripTrailingSlashes(origin);
   const healthUrl = `${normalizedOrigin}/api/server/version`;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -391,7 +399,7 @@ export async function probeRemoteHost(
   },
 ): Promise<RemoteHostProbeResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_REMOTE_PROBE_TIMEOUT_MS;
-  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const normalizedOrigin = stripTrailingSlashes(origin);
   const versionUrl = `${normalizedOrigin}/api/server/version`;
 
   try {
@@ -435,7 +443,7 @@ export async function ensureLocalRunnerEnrolled(
   const platform = resolvePlatform(options.platform);
   const pathLib = pathLibForPlatform(platform);
   const timeoutMs = options.timeoutMs ?? DEFAULT_ENROLL_TIMEOUT_MS;
-  const normalizedOrigin = origin.replace(/\/+$/, '');
+  const normalizedOrigin = stripTrailingSlashes(origin);
   const machinePath = pathLib.join(cairnHome, 'machine.json');
 
   const existingRaw = options.fs.readText(machinePath);
