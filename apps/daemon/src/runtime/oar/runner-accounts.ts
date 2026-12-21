@@ -1227,7 +1227,7 @@ export class RunnerAccountsManager {
                     env: probeEnv,
                     timeoutMs: authBudgetMs,
                   }),
-                { scopeKey: `account:${meta.id}` },
+                { scopeKey: `account:${meta.id}`, maxInFlightMs: authBudgetMs },
               ),
               authBudgetMs,
               null,
@@ -1466,7 +1466,7 @@ export class RunnerAccountsManager {
               env: probeEnv,
               timeoutMs: this.probeTimeoutMs,
             }),
-          { scopeKey: `account:${meta.id}` },
+          { scopeKey: `account:${meta.id}`, maxInFlightMs: this.probeTimeoutMs },
         ).catch((error: unknown) => {
           probeFailures.push(error);
           return isAuthRejection(error) ? { kind: 'unauthorized' as const } : null;

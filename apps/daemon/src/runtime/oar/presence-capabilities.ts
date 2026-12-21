@@ -371,6 +371,7 @@ async function resolveOnceInstallation(
         () => installFn({ timeoutMs: ctx.timeoutMs }),
         {
           forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
         },
       ),
     ctx.timeoutMs,
@@ -411,6 +412,7 @@ async function probeAuthWithInstallation(
           )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
         },
       ),
@@ -473,6 +475,7 @@ async function probeModelsWithInstallation(
           )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
         },
       ),

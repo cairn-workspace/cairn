@@ -105,4 +105,88 @@ describe('singleFlightRuntimeProbe', () => {
       singleFlightRuntimeProbe(runtime, 'async-err', async () => 'after-async-err'),
     ).resolves.toBe('after-async-err');
   });
+
+  it('bypasses inFlight on forceRefresh and fences stale settlement (#5898)', async () => {
+    const runtime = {};
+    let res1!: (v: string) => void;
+    let res2!: (v: string) => void;
+    let calls = 0;
+
+    const p1 = singleFlightRuntimeProbe(runtime, 'installation', () => {
+      calls += 1;
+      return new Promise<string>((r) => {
+        res1 = r;
+      });
+    });
+    const p2 = singleFlightRuntimeProbe(
+      runtime,
+      'installation',
+      () => {
+        calls += 1;
+        return new Promise<string>((r) => {
+          res2 = r;
+        });
+      },
+      { forceRefresh: true },
+    );
+
+    expect(calls).toBe(2);
+    expect(p2).not.toBe(p1);
+
+    res2('fresh');
+    await expect(p2).resolves.toBe('fresh');
+
+    res1('stale');
+    await expect(p1).resolves.toBe('stale');
+
+    const p3 = singleFlightRuntimeProbe(runtime, 'installation', async () => {
+      calls += 1;
+      return 'should-hit-fresh-cache';
+    });
+    await expect(p3).resolves.toBe('fresh');
+    expect(calls).toBe(2);
+  });
+
+  it('evicts hung inFlight on forceRefresh or after maxInFlightMs (#5898)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T00:00:00.000Z'));
+    const runtime = {};
+    let calls = 0;
+
+    void singleFlightRuntimeProbe(runtime, 'installation', () => {
+      calls += 1;
+      return new Promise<string>(() => {});
+    });
+
+    const forced = singleFlightRuntimeProbe(
+      runtime,
+      'installation',
+      async () => {
+        calls += 1;
+        return 'recovered-force';
+      },
+      { forceRefresh: true },
+    );
+    await expect(forced).resolves.toBe('recovered-force');
+    expect(calls).toBe(2);
+
+    vi.advanceTimersByTime(500);
+    void singleFlightRuntimeProbe(runtime, 'installation', () => {
+      calls += 1;
+      return new Promise<string>(() => {});
+    });
+
+    vi.advanceTimersByTime(1000);
+    const recovered = singleFlightRuntimeProbe(
+      runtime,
+      'installation',
+      async () => {
+        calls += 1;
+        return 'recovered-timeout';
+      },
+      { maxInFlightMs: 1000 },
+    );
+    await expect(recovered).resolves.toBe('recovered-timeout');
+    expect(calls).toBe(4);
+  });
 });
