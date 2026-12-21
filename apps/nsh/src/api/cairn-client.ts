@@ -1,0 +1,967 @@
+import { readFile } from "fs/promises";
+import { openUrl } from "nsh";
+import { homedir } from "os";
+import { run } from "process";
+import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import type {
+  CairnArtifact,
+  CairnBootstrap,
+  CairnMemory,
+  CairnMessage,
+  ComputerRecord,
+  ComputerScreenResponse,
+  CreateProjectInput,
+  DailyUsageResponse,
+  HostConfig,
+  OarStreamRecord,
+  PtyTokenResponse,
+} from "./types";
+
+interface RawHostFile {
+  hosts?: {
+    activeId?: string;
+    remotes?: { id?: string; name?: string; url?: string; environmentId?: string }[];
+    deviceTokens?: Record<string, string>;
+    envDeviceTokens?: Record<string, string>;
+  };
+}
+
+export async function loadLocalHostConfig(): Promise<HostConfig | null> {
+  try {
+    const home = homedir();
+    const cfgPath = `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;
+    const raw = await readFile(cfgPath, "utf8");
+    const parsed = JSON.parse(raw) as RawHostFile;
+    const hosts = parsed.hosts;
+    const remotes = hosts?.remotes ?? [];
+    const active = remotes.find((r) => r.id === hosts?.activeId) ?? remotes[0];
+    if (!active?.url) return null;
+    const cleanUrl = active.url.replace(/\/+$/, "");
+    const token =
+      hosts?.deviceTokens?.[cleanUrl] ??
+      hosts?.deviceTokens?.[active.url] ??
+      (active.environmentId ? hosts?.envDeviceTokens?.[active.environmentId] : "") ??
+      "";
+    if (!token) return null;
+    return {
+      id: active.id ?? cleanUrl,
+      name: active.name ?? cleanUrl,
+      url: cleanUrl,
+      token,
+      source: "local-config",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function cairnFetch<T>(
+  host: HostConfig,
+  path: string,
+  init?: { method?: string; body?: unknown },
+): Promise<T> {
+  const url = `${host.url.replace(/\/+$/, "")}${path}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${host.token}`,
+    Accept: "application/json",
+  };
+  const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
+  if (bodyStr !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(url, {
+    method: init?.method ?? "GET",
+    headers,
+    body: bodyStr,
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    const summary = errText ? errText.slice(0, 180) : res.statusText;
+    throw new Error(`HTTP ${res.status}: ${summary}`);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
+  return cairnFetch<CairnBootstrap>(host, "/api/bootstrap");
+}
+
+export async function fetchMessages(
+  host: HostConfig,
+  conversationId: string,
+  limit = 40,
+): Promise<{ messages: CairnMessage[]; activeRun?: unknown }> {
+  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown }>(
+    host,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+  );
+  return {
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    activeRun: data.activeRun,
+  };
+}
+
+export function newClientMessageId(): string {
+  return `nsh-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function sendConversationMessage(
+  host: HostConfig,
+  conversationId: string,
+  message: { content: string; clientMessageId: string; projectId?: string | null },
+): Promise<unknown> {
+  const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return cairnFetch(host, `/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: "POST",
+    body: {
+      content: message.content,
+      clientMessageId: message.clientMessageId,
+      ...(message.projectId ? { projectId: message.projectId } : {}),
+      ...(tz ? { tz } : {}),
+    },
+  });
+}
+
+
+export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/stop`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function retryChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function ensureProjectChannel(
+  host: HostConfig,
+  teamId: string,
+  projectId: string,
+): Promise<{ threadId?: string; id?: string }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/channels/${encodeURIComponent(projectId)}`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function answerChiefQuestion(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  requestId: string,
+  answers: Record<string, unknown>,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/answer`,
+    { method: "POST", body: { answers } },
+  );
+}
+
+
+export async function fetchOarRecords(
+  host: HostConfig,
+  sessionId: string,
+  limit = 100,
+): Promise<{ records: OarStreamRecord[]; latestGlobalSeq: number }> {
+  const data = await cairnFetch<{ records?: OarStreamRecord[]; latestGlobalSeq?: number }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker&limit=${limit}`,
+  );
+  return {
+    records: Array.isArray(data.records) ? data.records : [],
+    latestGlobalSeq: typeof data.latestGlobalSeq === "number" ? data.latestGlobalSeq : 0,
+  };
+}
+
+export function sendOarInput(
+  host: HostConfig,
+  sessionId: string,
+  text: string,
+  clientMessageId: string,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input`, {
+    method: "POST",
+    body: { text, clientMessageId },
+  });
+}
+
+export function stopOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function shipOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/ship`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function setOarModel(
+  host: HostConfig,
+  sessionId: string,
+  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`, {
+    method: "PUT",
+    body: {
+      model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
+    },
+  });
+}
+
+
+export function createProject(
+  host: HostConfig,
+  teamId: string,
+  body: CreateProjectInput,
+): Promise<{ id?: string; name?: string }> {
+  const payload: Record<string, unknown> = { name: body.name };
+  if (body.repoKind === "local") {
+    payload.kind = "local";
+    if (body.localPath) payload.localPath = body.localPath;
+    if (body.localMachineId) payload.localMachineId = body.localMachineId;
+  } else if (body.repoKind === "github" && body.githubRepo) {
+    payload.kind = "github";
+    payload.githubRepo = body.githubRepo;
+  }
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/projects`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function patchProject(
+  host: HostConfig,
+  projectId: string,
+  body: { icon?: string | null; group?: string | null; description?: string | null },
+): Promise<unknown> {
+  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
+    method: "PATCH",
+    body,
+  });
+}
+
+export async function pickLocalFolder(host: HostConfig): Promise<string | null> {
+  const res = await cairnFetch<{ path?: string | null }>(host, "/api/fs/pick", {
+    method: "POST",
+    body: {},
+  });
+  return typeof res.path === "string" && res.path.trim().length > 0 ? res.path : null;
+}
+
+export function setActiveMachineAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts/${encodeURIComponent(vendor)}/active`,
+    { method: "PUT", body: { accountId } },
+  );
+}
+
+
+export interface UploadedAttachment {
+  attachmentId: string;
+  key: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  token: string;
+}
+
+export async function uploadAttachment(
+  host: HostConfig,
+  file: File,
+  scope: "message" | "spec" = "message",
+): Promise<UploadedAttachment> {
+  const mimeType = file.type || "application/octet-stream";
+  const grant = await cairnFetch<{
+    uploadUrl: string;
+    grant: string;
+    key: string;
+    attachmentId: string;
+  }>(host, "/api/uploads/grant", {
+    method: "POST",
+    body: {
+      kind: "attachment",
+      fileName: file.name,
+      mimeType,
+      size: file.size,
+      scope,
+    },
+  });
+  const base = host.url.replace(/\/+$/, "");
+  const uploadTarget = grant.uploadUrl.startsWith("http")
+    ? `${grant.uploadUrl.replace(/\/+$/, "")}/upload`
+    : `${base}${grant.uploadUrl.startsWith("/") ? "" : "/"}${grant.uploadUrl.replace(/\/+$/, "")}/upload`;
+  const form = new FormData();
+  form.set("grant", grant.grant);
+  form.set("file", file, file.name);
+  const upRes = await fetch(uploadTarget, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${host.token}`,
+    },
+    body: form,
+  });
+  if (!upRes.ok) {
+    const body = await upRes.text().catch(() => "");
+    throw new Error(`上传失败 HTTP ${upRes.status}: ${body.slice(0, 140)}`);
+  }
+  return {
+    attachmentId: grant.attachmentId,
+    key: grant.key,
+    fileName: file.name,
+    mimeType,
+    sizeBytes: file.size,
+    token: `![${file.name}](attachment:${grant.key})`,
+  };
+}
+
+
+export async function pairWithCode(
+  serverUrl: string,
+  code: string,
+  deviceName = "Cairn macOS (Native)",
+): Promise<HostConfig> {
+  const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
+  if (!cleanUrl) throw new Error("请输入服务器地址");
+  const res = await fetch(`${cleanUrl}/api/remote/pair`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ code: code.trim(), name: deviceName }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`配对失败 HTTP ${res.status}: ${errText.slice(0, 140)}`);
+  }
+  const data = (await res.json()) as {
+    token: string;
+    deviceId?: string;
+    environmentId?: string;
+  };
+  if (!data.token) throw new Error("服务端未返回设备令牌");
+  return {
+    id: data.deviceId ?? cleanUrl,
+    name: cleanUrl,
+    url: cleanUrl,
+    token: data.token,
+    source: "paired",
+    deviceId: data.deviceId,
+    environmentId: data.environmentId,
+  };
+}
+
+
+export function openMachinePtyToken(
+  host: HostConfig,
+  machineId: string,
+  opts?: { sessionKey?: string; cwd?: string; cols?: number; rows?: number },
+): Promise<PtyTokenResponse> {
+  return cairnFetch<PtyTokenResponse>(host, `/api/machines/${encodeURIComponent(machineId)}/pty-token`, {
+    method: "POST",
+    body: {
+      sessionKey: opts?.sessionKey ?? "nsh-main",
+      ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+      ...(opts?.cols ? { cols: opts.cols } : {}),
+      ...(opts?.rows ? { rows: opts.rows } : {}),
+    },
+  });
+}
+
+export function closeMachinePty(
+  host: HostConfig,
+  machineId: string,
+  sessionKey: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/machines/${encodeURIComponent(machineId)}/pty/${encodeURIComponent(sessionKey)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function connectMachinePty(
+  host: HostConfig,
+  ptyInfo: PtyTokenResponse,
+  handlers: {
+    onData: (chunk: string) => void;
+    onReady?: () => void;
+    onClose?: (info: string) => void;
+  },
+): Promise<{
+  write: (data: string) => void;
+  resize: (cols: number, rows: number) => void;
+  close: () => void;
+}> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  const wsBase = cleanOrigin.replace(/^http/i, "ws");
+  const sep = ptyInfo.wsPath.includes("?") ? "&" : "?";
+  const wsUrl = `${wsBase}${ptyInfo.wsPath}${sep}token=${encodeURIComponent(ptyInfo.token)}`;
+  const conn = await wsConnect(wsUrl, {
+    headers: {
+      Origin: cleanOrigin,
+      Authorization: `Bearer ${host.token}`,
+    },
+  });
+  let closed = false;
+  const decoder = new TextDecoder();
+
+  void (async () => {
+    try {
+      while (!closed) {
+        const frame = await conn.read();
+        if (frame === null || closed) break;
+        if (typeof frame === "string") {
+          if (frame.startsWith("{") && frame.endsWith("}")) {
+            try {
+              const ev = JSON.parse(frame) as { type?: string; code?: number };
+              if (ev.type === "ready") {
+                handlers.onReady?.();
+                continue;
+              }
+              if (ev.type === "exit") {
+                handlers.onClose?.(`exit code=${ev.code ?? 0}`);
+                break;
+              }
+              if (ev.type === "pong") continue;
+            } catch {
+            }
+          }
+          handlers.onData(frame);
+        } else {
+          handlers.onData(decoder.decode(frame, { stream: true }));
+        }
+      }
+    } catch (err) {
+      if (!closed) {
+        handlers.onClose?.(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (!closed) {
+        closed = true;
+        handlers.onClose?.("closed");
+      }
+    }
+  })();
+
+  return {
+    write: (data: string) => {
+      if (closed) return;
+      void conn.write(data).catch(() => {});
+    },
+    resize: (cols: number, rows: number) => {
+      if (closed) return;
+      void conn.write(JSON.stringify({ type: "resize", cols, rows })).catch(() => {});
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      void conn.write(JSON.stringify({ type: "close" })).catch(() => {});
+      void conn.close().catch(() => {});
+    },
+  };
+}
+
+export function sendTodoMessage(host: HostConfig, todoId: string, content: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/messages`, {
+    method: "POST",
+    body: { content, clientMessageId: newClientMessageId() },
+  });
+}
+
+export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/archive`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function unarchiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/unarchive`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function stopAndDoneTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/stop-and-done`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function deleteTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchMemories(host: HostConfig, teamId: string): Promise<CairnMemory[]> {
+  const data = await cairnFetch<CairnMemory[] | { memories?: CairnMemory[] }>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories`,
+  );
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data?.memories) ? data.memories : [];
+}
+
+export function patchMemory(
+  host: HostConfig,
+  teamId: string,
+  memoryId: string,
+  body: { title?: string; content: string },
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "PATCH", body },
+  );
+}
+
+export function deleteMemory(host: HostConfig, teamId: string, memoryId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "DELETE" },
+  );
+}
+
+
+export async function fetchDesignPages(
+  host: HostConfig,
+  scope: "todos" | "threads",
+  id: string,
+): Promise<CairnArtifact[]> {
+  const data = await cairnFetch<{
+    pages: {
+      fileName: string;
+      kind: string;
+      current: { id: string; seq: number; attachmentId: string };
+    }[];
+  }>(host, `/api/${scope}/${encodeURIComponent(id)}/design`);
+  return data.pages
+    .filter((page) => page.kind === "page")
+    .map((page) => ({
+      id: page.current.id,
+      fileName: page.fileName,
+      attachmentId: page.current.attachmentId,
+      seq: page.current.seq,
+    }));
+}
+
+export async function fetchAttachmentDataUri(
+  host: HostConfig,
+  attachmentId: string,
+  fallbackMime: string,
+): Promise<string> {
+  const res = await fetch(
+    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}?w=960`,
+    { headers: { Authorization: `Bearer ${host.token}` }, redirect: "error" },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
+  const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
+  return `data:${mime};base64,${bytes}`;
+}
+
+export async function fetchAttachmentHtml(host: HostConfig, attachmentId: string): Promise<string> {
+  const res = await fetch(
+    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      headers: { Authorization: `Bearer ${host.token}` },
+      redirect: "error",
+    },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+export async function fetchSettingsSectionData(
+  host: HostConfig,
+  teamId: string,
+  section: "apps" | "secrets" | "remote" | "im",
+): Promise<unknown> {
+  if (section === "apps") {
+    return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`);
+  }
+  if (section === "secrets") {
+    return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secrets`);
+  }
+  if (section === "im") {
+    return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/connections`);
+  }
+  const [routes, devices] = await Promise.all([
+    cairnFetch(host, "/api/remote/routes").catch((e) => ({ error: String(e) })),
+    cairnFetch(host, "/api/remote/devices").catch((e) => ({ error: String(e) })),
+  ]);
+  return { routes, devices };
+}
+
+export function fetchDailyUsage(
+  host: HostConfig,
+  teamId: string,
+  days = 14,
+): Promise<DailyUsageResponse> {
+  let tz = "UTC";
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (resolved) tz = resolved;
+  } catch {
+  }
+  return cairnFetch<DailyUsageResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/usage/daily?days=${days}&tz=${encodeURIComponent(tz)}`,
+  );
+}
+
+export async function fetchComputers(host: HostConfig): Promise<ComputerRecord[]> {
+  const data = await cairnFetch<{ computers?: ComputerRecord[] } | ComputerRecord[]>(
+    host,
+    "/api/computers",
+  );
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data?.computers) ? data.computers : [];
+}
+
+export function openComputerScreen(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+  kind: "view" | "control" = "view",
+  leaseId?: string,
+): Promise<ComputerScreenResponse> {
+  return cairnFetch<ComputerScreenResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/screen`,
+    { method: "POST", body: leaseId ? { kind, leaseId } : { kind } },
+  );
+}
+
+export function acquireComputerControl(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+): Promise<{ leaseId: string; expiresAt: number }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function releaseComputerControl(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+  leaseId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    { method: "DELETE", body: { leaseId } },
+  );
+}
+
+export function testProvider(host: HostConfig, teamId: string, providerId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(providerId)}/test`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function updateTopModels(
+  host: HostConfig,
+  teamId: string,
+  models: { provider: string; modelId: string; thinkingLevel?: string | null }[],
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+    method: "PUT",
+    body: {
+      models: models.map((m) => ({ ...m, thinkingLevel: m.thinkingLevel ?? null })),
+    },
+  });
+}
+
+export interface CreateProviderInput {
+  providerId: string;
+  label: string;
+  baseUrl: string;
+  api: "anthropic-messages" | "openai-completions" | "openai-responses";
+  apiKey?: string | null;
+  models?: { id: string; label?: string }[];
+}
+
+export function createCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  body: CreateProviderInput,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers`, {
+    method: "POST",
+    body,
+  });
+}
+
+
+export interface OllamaProbeResult {
+  reachable: boolean;
+  url: string;
+  models: string[];
+  error?: string;
+}
+
+export async function probeOllama(rawBaseUrl = "http://127.0.0.1:11434"): Promise<OllamaProbeResult> {
+  const url = rawBaseUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:11434";
+  try {
+    const res = await fetch(`${url}/api/tags`, { method: "GET" });
+    if (!res.ok) {
+      return { reachable: false, url, models: [], error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as { models?: { name?: string; model?: string }[] };
+    const models = (data.models ?? []).map((m) => m.name ?? m.model ?? "").filter((n) => n.length > 0);
+    return { reachable: true, url, models };
+  } catch (err) {
+    return {
+      reachable: false,
+      url,
+      models: [],
+      error: err instanceof Error ? err.message : "未检测到本机 Ollama 服务",
+    };
+  }
+}
+
+export interface MacPermissionStatus {
+  checked: boolean;
+  accessibility: boolean;
+  screenRecording: boolean;
+  cuaInstalled: boolean;
+  error?: string;
+}
+
+export async function checkMacPermissions(): Promise<MacPermissionStatus> {
+  const candidates = ["/Users/ian/.local/bin/cua-driver", "cua-driver"];
+  for (const bin of candidates) {
+    try {
+      const out = await run(bin, ["permissions", "status"], { timeoutMs: 6000 });
+      const text = `${out.stdout}\n${out.stderr}`;
+      const accOn = /Accessibility[^:\n]*:\s*.*on/i.test(text) || /Accessibility.*✅/i.test(text);
+      const scrOn = /Screen Recording[^:\n]*:\s*.*on/i.test(text) || /Screen Recording.*✅/i.test(text);
+      return {
+        checked: true,
+        accessibility: accOn,
+        screenRecording: scrOn,
+        cuaInstalled: true,
+      };
+    } catch {
+    }
+  }
+  return {
+    checked: true,
+    accessibility: false,
+    screenRecording: false,
+    cuaInstalled: false,
+    error: "未检测到本机 cua-driver",
+  };
+}
+
+export async function openMacPermissionPane(
+  pane: "accessibility" | "screen" | "notifications",
+): Promise<boolean> {
+  const urls: Record<typeof pane, string> = {
+    accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+    notifications: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+  };
+  try {
+    const res = await openUrl(urls[pane]);
+    return res.opened;
+  } catch {
+    return false;
+  }
+}
+
+
+export interface StreamTicketReply {
+  ticket?: string;
+  transport?: string;
+}
+
+export async function requestStreamTicket(host: HostConfig): Promise<StreamTicketReply | null> {
+  try {
+    return await cairnFetch<StreamTicketReply>(host, "/api/auth/stream-ticket", { method: "POST" });
+  } catch {
+    return null;
+  }
+}
+
+export async function followStreamConversations(
+  host: HostConfig,
+  connectionId: string,
+  conversationIds: string[],
+  revision: number,
+): Promise<boolean> {
+  try {
+    await cairnFetch(host, `/api/streams/${encodeURIComponent(connectionId)}/conversations`, {
+      method: "PUT",
+      body: { conversationIds, revision },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function setThreadModel(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/model`,
+    {
+      method: "PUT",
+      // Live server Zod schema requires thinkingLevel key (null or enum string)
+      body: {
+        model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
+      },
+    },
+  );
+}
+
+export interface TeamStreamHandlers {
+  onStatus?: (connected: boolean) => void;
+  onHello?: (connectionId: string) => void;
+  onConversationEvent?: (conversationId: string, event: Record<string, unknown>) => void;
+  onNotification?: (event: Record<string, unknown>) => void;
+  onTeamEvent?: (event: Record<string, unknown>) => void;
+}
+
+export function connectTeamStream(
+  host: HostConfig,
+  teamId: string,
+  handlers: TeamStreamHandlers,
+): { close: () => void } {
+  let closed = false;
+  let activeConn: WebSocketConnection | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delays = [2000, 5000, 10000];
+    const delay = delays[Math.min(attempt, delays.length - 1)];
+    attempt += 1;
+    retryTimer = setTimeout(() => {
+      void runLoop();
+    }, delay);
+  };
+
+  const dispatchEvent = (ev: Record<string, unknown>) => {
+    if (ev.type === "hello" && typeof ev.connectionId === "string") {
+      handlers.onHello?.(ev.connectionId);
+    } else if (
+      ev.type === "conversation" &&
+      typeof ev.conversationId === "string" &&
+      ev.event &&
+      typeof ev.event === "object"
+    ) {
+      handlers.onConversationEvent?.(ev.conversationId, ev.event as Record<string, unknown>);
+    } else if (ev.type === "notification") {
+      handlers.onNotification?.(ev);
+    } else if (ev.type !== "ping") {
+      handlers.onTeamEvent?.(ev);
+    }
+  };
+
+  const runLoop = async () => {
+    if (closed) return;
+    try {
+      const ticketReply = await requestStreamTicket(host);
+      if (closed) return;
+      const ticket = ticketReply?.ticket;
+      if (!ticket) {
+        handlers.onStatus?.(false);
+        scheduleReconnect();
+        return;
+      }
+      const cleanOrigin = host.url.replace(/\/+$/, "");
+      const wsBase = cleanOrigin.replace(/^http/i, "ws");
+      const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
+      const conn = await wsConnect(url, {
+        // Server team-stream-socket.ts enforces sameOrigin() on upgrade
+        headers: {
+          Origin: cleanOrigin,
+          Authorization: `Bearer ${host.token}`,
+        },
+      });
+      if (closed) {
+        void conn.close().catch(() => {});
+        return;
+      }
+      activeConn = conn;
+      attempt = 0;
+      handlers.onStatus?.(true);
+
+      while (!closed) {
+        const frame = await conn.read();
+        if (frame === null || closed) break;
+        if (typeof frame !== "string") continue;
+        try {
+          const parsed = JSON.parse(frame) as Record<string, unknown>;
+          // Cairn WS wraps SSE payload inside { id, data: "<json>" }
+          if (typeof parsed.data === "string" && parsed.data.trim().startsWith("{")) {
+            dispatchEvent(JSON.parse(parsed.data) as Record<string, unknown>);
+          } else {
+            dispatchEvent(parsed);
+          }
+        } catch {
+        }
+      }
+    } catch {
+    } finally {
+      activeConn = null;
+      handlers.onStatus?.(false);
+      if (!closed) scheduleReconnect();
+    }
+  };
+
+  void runLoop();
+
+  return {
+    close: () => {
+      closed = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (activeConn) {
+        const c = activeConn;
+        activeConn = null;
+        void c.close().catch(() => {});
+      }
+    },
+  };
+}

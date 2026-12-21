@@ -1,0 +1,1027 @@
+import { expect, open, test } from "nsh/test";
+
+const MOCK_BOOTSTRAP = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+  projects: [
+    { id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" },
+    { id: "p2", name: "offer", icon: "coffee", group: "项目", baseBranch: "main" },
+  ],
+  todos: [
+    {
+      id: "t1",
+      title: "双缓冲影子压缩",
+      projectId: "p1",
+      section: "needs_input",
+      phase: "waiting",
+      seqNum: 5988,
+      latestBuildId: "b1",
+      oarSessionId: "oar-1",
+      execution: { runtime: "antigravity", modelId: "gemini-helium", provider: "antigravity" },
+    },
+    {
+      id: "t2",
+      title: "原生 macOS 客户端骨架",
+      projectId: "p2",
+      section: "resolved",
+      phase: "done",
+      seqNum: 5999,
+      execution: { runtime: "claude", modelId: "claude-sonnet-5-5", provider: "claude" },
+    },
+  ],
+  machines: [
+    {
+      id: "m1",
+      name: "studio-mac-mini.local",
+      hostname: "studio-mac-mini.local",
+      kind: "desktop",
+      online: true,
+      running: [{ threadId: "t1", title: "测试任务", projectId: "p1", startedAt: 1 }],
+      queued: [],
+      latestCliVersion: "0.1.1491",
+      syncHealth: { syncedSkillsCount: 24, syncedMcpCount: 3 },
+      capabilities: {
+        computerName: "Studio Mac mini",
+        hostname: "studio-mac-mini-2.local",
+        osPlatform: "darwin",
+        arch: "arm64",
+        hardware: { cpuCores: 10, memoryTotalMb: 16384, diskFreeMb: 13312 },
+        runtimes: [
+          { runtime: "codex", installState: "available", version: "0.177.3", authState: "logged_in" },
+        ],
+        accounts: {
+          antigravity: {
+            activeAccountId: "acct-1",
+            accounts: [
+              {
+                id: "acct-1",
+                identity: "dev@example.com",
+                state: "signed-in",
+                plan: "Pro",
+                usage: {
+                  windows: [
+                    { name: "weekly", durationMs: 604800000, usedPercent: 40 },
+                    { name: "five_hour", durationMs: 18000000, usedPercent: 22 },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  ],
+  chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+  coordinatorChief: {
+    threadId: "coord-1",
+    chief: {
+      context: { tokens: 39522, contextWindow: 960000, compactAt: 367000 },
+    },
+  },
+  providers: {
+    providers: [
+      {
+        id: "prov-1",
+        providerId: "opencode-go",
+        label: "OpenCode Go",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+        enabled: true,
+        models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" }],
+      },
+    ],
+  },
+  modelSources: {
+    sources: [
+      {
+        runtime: "antigravity",
+        runnable: true,
+        models: [{ id: "gemini-helium", name: "Gemini Helium" }],
+      },
+      { runtime: "anthropic", runnable: true, models: [{ id: "route-only", name: "Claude Route" }] },
+      {
+        runtime: "pi",
+        provider: "opencode-go",
+        providerLabel: "OpenCode Go",
+        runnable: true,
+        models: [
+          {
+            id: "deepseek-v4.1-flash",
+            name: "DeepSeek V4.1 Flash",
+            thinkingLevels: ["low", "high", "max"],
+            thinkingDefault: "high",
+          },
+        ],
+      },
+    ],
+  },
+  routingSettings: {
+    rules: [
+      {
+        use: "coordinator",
+        provider: "anthropic",
+        modelId: "route-only",
+        thinkingLevel: "high",
+        machineId: "m1",
+      },
+    ],
+  },
+  modelRouting: {
+    connections: [
+      {
+        id: "anthropic:m1",
+        vendor: "anthropic",
+        kind: "subscription",
+        available: true,
+        models: ["claude-sonnet-5-5"],
+      },
+    ],
+  },
+  topModels: {
+    models: [
+      { provider: "antigravity", modelId: "gemini-helium" },
+      { provider: "claude", modelId: "claude-sonnet-5-5" },
+    ],
+  },
+  skills: [{ id: "s1", name: "diagnosing-bugs", description: "故障排查" }],
+};
+
+const QUOTA_WAIT_A = JSON.stringify({
+  kind: "oar_quota_wait",
+  state: "cancelled",
+  quota: { providerId: "opencode", reason: "Free usage limit reached." },
+});
+
+test("full backend contract wiring: chief messages, OAR worker records, context ring, native model menu, daily usage, WebView lifecycle", async () => {
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "PATCH *api/teams/team-demo/routing-rules/coordinator": {
+        status: 200,
+        body: {
+          use: "coordinator",
+          provider: "opencode-go",
+          modelId: "deepseek-v4.1-flash",
+          thinkingLevel: "high",
+          machineId: "m1",
+          updatedAt: 42,
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "msg-0", role: "assistant", content: QUOTA_WAIT_A },
+            { id: "msg-1", role: "user", content: "请说明当前连接状态" },
+            {
+              id: "msg-2",
+              role: "assistant",
+              content: [{ type: "text", text: "真实助手回复内容：已连接 Cairn 原生壳。" }],
+            },
+          ],
+        },
+      },
+      "GET *api/oar/sessions/*/records*": {
+        status: 200,
+        body: {
+          sessionId: "oar-1",
+          latestGlobalSeq: 3,
+          records: [
+            {
+              sessionId: "oar-1",
+              runEpoch: 1,
+              oarSeq: 1,
+              globalSeq: 1,
+              at: 1797000000000,
+              kind: "user",
+              payload: { text: "修一下测试" },
+            },
+            {
+              sessionId: "oar-1",
+              runEpoch: 1,
+              oarSeq: 2,
+              globalSeq: 2,
+              at: 1797000001000,
+              kind: "tool",
+              payload: {
+                name: "git_receipt",
+                title: "Git receipt",
+                result: "ok",
+                output: { headSha: "abc123" },
+              },
+            },
+            {
+              sessionId: "oar-1",
+              runEpoch: 1,
+              oarSeq: 3,
+              globalSeq: 3,
+              at: 1797000002000,
+              kind: "assistant",
+              payload: { text: "OAR 真实任务回复已渲染。" },
+            },
+          ],
+        },
+      },
+      "GET *api/teams/*/usage/daily*": {
+        status: 200,
+        body: {
+          days: [
+            {
+              date: "2026-12-20",
+              coordinator: 120000,
+              tasks: 500000,
+              input: 40000,
+              output: 12000,
+              cacheRead: 560000,
+              cacheWrite: 8000,
+            },
+          ],
+        },
+      },
+      "GET *api/computers": {
+        status: 200,
+        body: {
+          computers: [
+            { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", online: true } },
+            { id: "browser", kind: "browser", state: "stopped", machine: { id: "m1", online: true } },
+            { id: "other", kind: "browser", state: "running", machine: { id: "m2", online: true } },
+          ],
+        },
+      },
+      "GET *api/teams/*/memories": {
+        status: 200,
+        body: [
+          { id: "mem-1", projectId: "p1", layer: "core", title: "架构共识", content: "零常驻 WebView" },
+        ],
+      },
+      "GET *api/threads/*/design": { status: 200, body: { pages: [] } },
+      "GET *api/todos/*/design": {
+        status: 200,
+        body: {
+          pages: [
+            { fileName: "report.html", kind: "page", current: { id: "v1", attachmentId: "a1", seq: 1 } },
+          ],
+        },
+      },
+      "GET *api/attachments/a1": { status: 200, body: "<h1>Report</h1>" },
+      "GET *api/teams/*/mcp-connectors": {
+        status: 200,
+        body: [{ id: "c1", label: "browsermcp", transport: "stdio" }],
+      },
+      "GET *api/teams/*/im/connections": { status: 200, body: { connections: [] } },
+      "GET *api/teams/*/secrets": { status: 200, body: [] },
+      "GET *api/remote/routes": { status: 200, body: { routes: [] } },
+      "GET *api/remote/devices": { status: 200, body: [] },
+      "GET *11434/api/tags": { status: 200, body: { models: [{ name: "qwen3:8b" }] } },
+    },
+  });
+
+  await app.waitFor("place-menu-trigger");
+  await app.waitFor("请说明当前连接状态");
+
+  const joined = app.texts().join(" ");
+  expect(joined).toContain("请说明当前连接状态");
+  expect(joined).toContain("真实助手回复内容");
+  expect(joined).not.toContain("oar_quota_wait");
+  expect(joined).not.toContain("Running on");
+
+  await app.press("place-menu-trigger");
+  expect(app.texts().join(" ")).toContain("1 / 1 在线");
+  expect(app.texts().join(" ")).toContain("Antigravity 剩 60%");
+  expect(app.texts().join(" ")).toContain("Studio Mac mini");
+  await app.press("查看执行机账号");
+  expect(app.texts().join(" ")).toContain("每周");
+  expect(app.texts().join(" ")).toContain("剩 78%");
+  await app.back();
+
+  await app.press("new-project-btn");
+  expect(app.shows("new-project-kind-local")).toBe(true);
+  expect(app.shows("new-project-kind-github")).toBe(true);
+  await app.back();
+
+
+
+
+  await app.press("worker-row-t1");
+  await app.wait(100);
+  expect(app.shows("user-bubble")).toBe(true);
+  expect(app.shows("assistant-bubble")).toBe(true);
+  const oarText = app.texts().join(" ");
+  expect(oarText).toContain("Completed 1 step");
+  expect(oarText).toContain("OAR 真实任务回复已渲染");
+  expect(oarText).not.toContain("助手 0");
+
+  await app.press("Completed 1 step");
+  expect(app.texts().join(" ")).toContain("Git receipt");
+  await app.press("work-tool-row");
+  expect(app.shows("work-tool-card")).toBe(true);
+
+  await app.press("展开右侧面板");
+  expect(app.shows("right-pill-tasks")).toBe(true);
+  await app.keyboard.press("alt+shift+mod+o");
+  expect(app.shows("right-pill-tasks")).toBe(true);
+  expect(app.shows("right-pill-outputs")).toBe(true);
+  expect(app.shows("sandbox-webview")).toBe(false);
+  expect(app.shows("open-demo-output-btn")).toBe(false);
+  await app.waitFor("artifact-v1");
+  await app.press("artifact-v1");
+  await app.waitFor("sandbox-webview");
+  expect(app.shows("right-pill-output-preview")).toBe(true);
+  expect(app.shows("sandbox-webview")).toBe(true);
+  await app.press("close-output-preview-btn");
+  expect(app.shows("sandbox-webview")).toBe(false);
+  expect(app.shows("right-pill-output-preview")).toBe(false);
+  expect(app.shows("right-pill-tasks")).toBe(true);
+  expect(app.shows("right-pill-outputs")).toBe(true);
+
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("screen-desk");
+  expect(app.shows("screen-other")).toBe(false);
+  expect(app.shows("screen-browser")).toBe(false);
+  expect(app.texts().join(" ")).toContain("已停止");
+  expect(app.texts().join(" ")).toContain("当前设备");
+  await app.keyboard.press("alt+shift+mod+m");
+  expect(app.shows("memory-search")).toBe(true);
+  await app.waitFor("架构共识");
+  expect(app.texts().join(" ")).toContain("cairn · 自动注入");
+  await app.type("memory-search", "WebView");
+  expect(app.texts().join(" ")).toContain("架构共识");
+  await app.type("memory-search", "000");
+  expect(app.shows("关闭 任务")).toBe(false);
+  expect(app.shows("关闭 记忆")).toBe(true);
+  expect(app.texts().join(" ")).toContain("没有匹配的记忆");
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-general");
+  expect(app.shows("check-update-btn")).toBe(true);
+  await app.press("settings-nav-account");
+  await app.waitFor("620K");
+  expect(app.texts().join(" ")).toContain("620K");
+  await app.press("settings-nav-models");
+  expect(app.texts().join(" ")).toContain("Claude Route");
+  expect(app.texts().join(" ")).toContain("Gemini Helium");
+  expect(app.texts().join(" ")).not.toContain("gemini-helium");
+  expect(app.shows("catalog-search")).toBe(true);
+  await app.press("route-edit");
+  await app.press("route-cancel");
+  await app.press("route-edit");
+  await app.press("source-opencode-go");
+  await app.press("id:route-model-opencode-go:deepseek-v4.1-flash");
+  await app.press("route-level-high");
+  await app.press("route-save");
+  await app.waitFor("route-edit");
+  expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
+  await app.press("source-opencode-go");
+  expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
+  await app.press("source-opencode-go");
+  await app.type("catalog-search", "DEEPSEEK");
+  expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
+  await app.type("catalog-search", "000");
+  expect(app.texts().join(" ")).toContain("没有匹配的模型或服务商");
+  await app.press("settings-nav-machines");
+  expect(app.texts().join(" ")).toContain("Studio Mac mini");
+  await app.press("inspect-m1");
+  expect(app.shows("machine-detail-m1")).toBe(true);
+  for (const label of ["运行中 1", "10 核", "16 GB", "剩余 13 GB", "24 个技能", "0.177.3"]) {
+    expect(app.texts().join(" ")).toContain(label);
+  }
+  await app.press("inspect-m1");
+  expect(app.shows("machine-detail-m1")).toBe(false);
+});
+
+test("narrow dark window: offline machine, exhausted account and unavailable route", async () => {
+  const app = await open("./App.tsx", {
+    width: 960,
+    height: 680,
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          ...MOCK_BOOTSTRAP,
+          machines: [
+            { id: "idle", name: "Air", online: false },
+            {
+              id: "busy",
+              name: "Linux",
+              online: true,
+              capabilities: {
+                accounts: {
+                  antigravity: {
+                    activeAccountId: "limit",
+                    accounts: [{ id: "limit", identity: "test", state: "limited" }],
+                  },
+                },
+              },
+            },
+          ],
+          routingSettings: {
+            rules: [],
+            ruleIssues: [{ use: "coordinator", reason: "provider-missing" }],
+          },
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/threads/*/design": { status: 503, body: {} },
+      "PATCH *api/teams/team-demo/routing-rules/coordinator": {
+        status: 409,
+        body: { error: "conflict" },
+      },
+    },
+  });
+  await app.setColorScheme("dark");
+  await app.waitFor("place-menu-trigger");
+  await app.press("place-menu-trigger");
+  expect(app.texts().join(" ")).toContain("1 / 2 在线");
+  expect(app.texts().join(" ")).toContain("离线");
+  expect(app.texts().join(" ")).toContain("额度用完");
+  await app.back();
+  await app.press("展开右侧面板");
+  await app.keyboard.press("alt+shift+mod+o");
+  await app.waitFor("加载失败，请刷新重试");
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-models");
+  expect(app.texts().join(" ")).toContain("路由需检查");
+  await app.press("route-edit");
+  await app.press("id:favorite-fav:antigravity:gemini-helium");
+  await app.press("route-save");
+  await app.waitFor("路由已被更新，请取消后重新选择。");
+  await app.press("route-cancel");
+  expect(app.texts().join(" ")).toContain("未配置模型");
+  await app.press("settings-nav-machines");
+  await app.press("inspect-idle");
+  expect(app.shows("machine-detail-idle")).toBe(true);
+});
+
+const compactWorkspace = () =>
+  open("./App.tsx", {
+    platform: "macos",
+    width: 920,
+    height: 600,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+
+test("minimum window keeps all toolbar and composer controls inside their panes", async () => {
+  const app = await compactWorkspace();
+  await app.waitFor("place-menu-trigger");
+  await app.press("right-toggle-btn");
+  const inside = (child: string, parent: string) => {
+    const c = app.layout(child)!;
+    const p = app.layout(parent)!;
+    expect(c.x >= p.x && c.x + c.width <= p.x + p.width + 1).toBe(true);
+  };
+  inside("right-panel", "workspace-root");
+  inside("place-menu-trigger", "sidebar");
+  inside("right-close-btn", "right-panel");
+  inside("composer-send-btn", "composer-bar");
+  inside("model-picker-trigger", "composer-bar");
+  expect(app.layout("composer-input")!.width >= 110).toBe(true);
+  await app.press("sidebar-collapse-btn");
+  await app.press("right-expand-btn");
+  expect(app.shows("sidebar-expand-btn")).toBe(true);
+  await app.press("sidebar-expand-btn");
+  await app.press("right-expand-btn");
+  inside("composer-send-btn", "composer-bar");
+});
+
+test("right tabs use browser shortcuts from the composer, and ⌘T offers the tab kinds", async () => {
+  const app = await compactWorkspace();
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "未发送");
+  const key = (binding: string) => app.keyboard.press(binding);
+  const active = (kind: string) => app.viewStyle(`right-pill-${kind}`)?.backgroundColor !== undefined;
+  await key("mod+t");
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((m) => m.label)).toEqual(["任务", "成果", "电脑", "终端", "记忆"]);
+  await app.chooseMenuItem("记忆");
+  expect(app.shows("memory-search")).toBe(true);
+  await key("mod+1");
+  await key("mod+w");
+  expect(app.shows("right-pill-tasks")).toBe(false);
+  await key("mod+shift+t");
+  expect(app.shows("right-pill-tasks")).toBe(true);
+  await key("mod+t");
+  await app.chooseMenuItem("终端");
+  expect(active("terminal")).toBe(true);
+  await key("mod+1");
+  expect(active("tasks")).toBe(true);
+  for (const [binding, kind] of [
+    ["mod+9", "terminal"], ["mod+alt+left", "memory"], ["mod+alt+right", "terminal"],
+    ["ctrl+tab", "tasks"], ["ctrl+shift+tab", "terminal"], ["mod+shift+[", "memory"], ["mod+shift+]", "terminal"],
+  ] as const) {
+    await key(binding);
+    expect(active(kind) ? binding : "").toBe(binding);
+  }
+  for (let i = 0; i < 7; i++) {
+    await app.press("right-newtab-btn");
+    await app.chooseMenuItem("终端");
+  }
+  expect(app.shows("right-tab-list")).toBe(true);
+  await key("mod+k");
+  await app.type("search-palette-input", "随便");
+  await key("escape");
+  expect(app.shows("search-palette-overlay")).toBe(false);
+  await key("mod+k");
+  await app.type("search-palette-input", "再试");
+  await key("mod+k");
+  expect(app.shows("search-palette-overlay")).toBe(false);
+  await key("mod+shift+a");
+  await app.type("search-palette-input", "记忆");
+  await key("enter");
+  expect(app.shows("memory-search")).toBe(true);
+  expect(app.value("composer-input")).toBe("未发送");
+});
+
+test("a reply that lands while the owner reads earlier history leaves the reading position alone", async () => {
+  const history = Array.from({ length: 30 }, (_, i) => ({
+    id: `h-${i}`,
+    role: i % 2 ? "assistant" : "user",
+    content: `历史消息 ${i}：${"内容较长，用来撑出滚动高度。".repeat(4)}`,
+  }));
+  let loads = 0;
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 600,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "POST *api/conversations/*/messages": { status: 200, body: { ok: true } },
+      "GET *api/conversations/*": () => {
+        loads += 1;
+        const late = loads > 1
+          ? [
+              { id: "u-new", role: "user", content: "新问题" },
+              { id: "a-late", role: "assistant", content: "迟到的回复末尾" },
+            ]
+          : [];
+        return { status: 200, body: { messages: [...history, ...late] } };
+      },
+    },
+  });
+  await app.waitFor("text:历史消息 29：内容较长，用来撑出滚动高度。内容较长，用来撑出滚动高度。内容较长，用来撑出滚动高度。内容较长，用来撑出滚动高度。");
+  await app.wait(300);
+  await app.type("composer-input", "新问题");
+  await app.press("composer-send-btn");
+  await app.wait(200);
+  await app.scroll("conversation-scroll", -3000);
+  await app.wait(1600);
+  expect(loads >= 2).toBe(true);
+  const late = app.layout("text:迟到的回复末尾");
+  expect(late === null || late.clipped === true).toBe(true);
+  expect(app.layout("id:conversation-scroll") !== null).toBe(true);
+});
+
+test("closing the main window keeps the app in the Dock and a reopen brings the window back", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 920,
+    height: 600,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("composer-input");
+  const main = app.window("main");
+  await main.pressClose();
+  expect(main.state()).toBe(null);
+  try {
+    await app.reopen();
+  } catch (err) {
+    if ((err as { code?: string }).code === "ERR_NSH_TEST_UNSUPPORTED") return;
+    throw err;
+  }
+  expect(main.state() !== null).toBe(true);
+  await app.waitFor("composer-input");
+});
+
+test("the menu bar icon counts what waits for the owner and lists it with the machines", async () => {
+  const trays: { title?: { text: string }[]; menu?: { label?: string }[] }[] = [];
+  const opening = open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    modules: { "nsh/desktop": { "Tray.set": (options: (typeof trays)[number]) => void trays.push(options) } },
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions/*/records*": { status: 200, body: { sessionId: "oar-1", latestGlobalSeq: 0, records: [] } },
+      "GET *api/todos/*": { status: 200, body: {} },
+    },
+  }).catch((err: { code?: string }) => {
+    if (err.code === "ERR_NSH_TEST_UNSUPPORTED") return null;
+    throw err;
+  });
+  const app = await opening;
+  if (!app) return;
+  await app.waitFor("composer-input");
+  const tray = trays[trays.length - 1];
+  expect(tray?.title?.[0]?.text).toBe("1");
+  const labels = (tray?.menu ?? []).map((item) => item.label ?? "");
+  expect(labels).toContain("待你回答 1");
+  expect(labels.some((l) => l.startsWith("Studio Mac mini · 运行中 1"))).toBe(true);
+  expect(labels).toContain("退出 Cairn");
+  expect(labels).toContain("双缓冲影子压缩");
+});
+
+test("dragging projects in the sidebar reorders them and moving one into another group saves its group", async () => {
+  const patches: unknown[] = [];
+  const boot = {
+    ...MOCK_BOOTSTRAP,
+    projects: [...MOCK_BOOTSTRAP.projects, { id: "p3", name: "infra", icon: "server", group: "工作", baseBranch: "main" }],
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: boot },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "PATCH *api/projects/p1": (req) => {
+        patches.push(JSON.parse(String(req.body)));
+        return { status: 200, body: {} };
+      },
+    },
+  });
+  await app.waitFor("project-open-p2");
+  const y = (id: string) => app.layout(`project-open-${id}`)!.y;
+  expect(y("p1") < y("p2")).toBe(true);
+  const row = (id: string) => app.layout(`project-row-${id}`)!;
+  const by = row("p1").y + 6 - (row("p2").y + row("p2").height / 2);
+  await app.drag("project-open-p2", { y: by });
+  expect(y("p2") < y("p1")).toBe(true);
+  await app.drag("project-open-p1", "project-group-工作");
+  await app.wait(100);
+  expect(patches).toEqual([{ group: "工作" }]);
+  expect(y("p1") > y("p3")).toBe(true);
+});
+
+test("typing after selecting reply text writes into the floating glass comment above the selection, sent quoting it", async () => {
+  const sent: { content: string }[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: { messages: [{ id: "a1", role: "assistant", content: "这是一段可以被选中的助手回复文字" }] },
+      },
+      "POST *api/conversations/*/messages": (req) => {
+        sent.push(JSON.parse(String(req.body)));
+        return { status: 201, body: {} };
+      },
+    },
+  });
+  await app.waitFor("text:这是一段可以被选中的助手回复文字");
+  await app.drag("text:这是一段可以被选中的助手回复文字", { x: 80 });
+  await app.waitFor("selection-comment-input");
+  await app.keyboard.press("h");
+  await app.keyboard.press("i");
+  expect(app.value("selection-comment-input")).toBe("hi");
+  expect(app.value("composer-input")).toBe("");
+  await app.press("selection-comment-send");
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]?.content.startsWith("> ")).toBe(true);
+  expect(sent[0]?.content.endsWith("\n\nhi")).toBe(true);
+  expect(app.shows("selection-comment")).toBe(false);
+});
+
+test("a sidebar row opens on the press going down, as macOS source lists do", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("project-open-p2");
+  const held = await app.dragAndHold("project-open-p2", { x: 0 }, { hold: 50 }).then(
+    () => true,
+    (err: Error) => {
+      if (err.message.includes("runs headless")) return false;
+      throw err;
+    },
+  );
+  if (!held) return;
+  expect(app.count("text:准备处理 offer")).toBe(1);
+  await app.drop();
+});
+
+test("the owner's shortcuts zoom the whole window, go back and forward, and start a new conversation", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("composer-input");
+  const laidOutWidth = () => Math.round(app.layout("workspace-root")!.width);
+  expect(laidOutWidth()).toBe(1280);
+  await app.keyboard.press("mod+plus");
+  expect(laidOutWidth()).toBe(Math.round(1280 / 1.1));
+  expect(app.storage()["cairn.zoom"]).toBe("1.1");
+  await app.keyboard.press("mod+0");
+  expect(laidOutWidth()).toBe(1280);
+
+  await app.press("project-open-p2");
+  await app.waitFor("text:准备处理 offer");
+  await app.keyboard.press("mod+[");
+  await app.waitFor("text:你好，今天想推进什么？");
+  await app.keyboard.press("mod+]");
+  await app.waitFor("text:准备处理 offer");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("text:你好，今天想推进什么？");
+});
+
+test("a restart shows the last synced sidebar and conversation before the server answers", async () => {
+  const slow = {
+    "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+    "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+    "GET *api/conversations/*": {
+      status: 200,
+      body: { messages: [{ id: "a1", role: "assistant", content: "上次同步的回复" }] },
+    },
+  };
+  const first = await open("./App.tsx", { platform: "macos", width: 1280, height: 820, network: slow });
+  await first.waitFor("text:上次同步的回复");
+  const storage = first.storage();
+  const second = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 503, body: {} },
+      "GET *api/conversations/*": { status: 503, body: {} },
+    },
+  });
+  await second.waitFor("project-open-p2");
+  await second.waitFor("text:上次同步的回复");
+  await second.waitFor("text:连不上服务端，正在显示上次同步的内容");
+});
+
+test("a message the owner sends passes the server's send contract", async () => {
+  const bodies: unknown[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "POST *api/conversations/*/messages": (req) => {
+        const body = JSON.parse(String(req.body));
+        bodies.push(body);
+        const id = body.clientMessageId;
+        const ok = typeof body.content === "string" && body.content.trim() !== "" &&
+          typeof id === "string" && id.length > 0 && id.length <= 200;
+        return ok ? { status: 201, body: {} } : { status: 400, body: { error: "invalid body" } };
+      },
+    },
+  });
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "你好");
+  await app.press("composer-send-btn");
+  await app.wait(100);
+  expect(bodies.length).toBe(1);
+  expect(app.texts().some((t) => t.startsWith("发送失败"))).toBe(false);
+  expect(app.count("text:你好")).toBe(1);
+});
+
+test("an image the owner attached shows as the picture, not as its attachment token", async () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "u1", role: "user", content: "看这张图\n\n![shot.png](attachment:team-demo/att123.png)" },
+          ],
+        },
+      },
+      "GET *api/attachments/att123*": {
+        status: 200,
+        headers: { "content-type": "image/png" },
+        body: png,
+      },
+    },
+  });
+  await app.waitFor("text:看这张图");
+  await app.waitFor("message-image-att123");
+  await app.waitUntil(() => !app.texts().includes("正在加载图片…"));
+  expect(app.texts().some((t) => t.includes("attachment:") || t.startsWith("无法加载"))).toBe(false);
+});
+
+test("the sidebar lists only tasks that are running or waiting for the owner; the right panel keeps the rest, failures first", async () => {
+  const failed = { id: "t9", title: "构建失败的任务", projectId: "p2", section: "failed", phase: "failed", seqNum: 9 };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: { ...MOCK_BOOTSTRAP, todos: [...MOCK_BOOTSTRAP.todos, failed] } },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("project-open-p2");
+  await app.press("project-fold-p2");
+  expect(app.count("text:双缓冲影子压缩")).toBe(1);
+  expect(app.count("text:原生 macOS 客户端骨架")).toBe(0);
+  expect(app.count("text:构建失败的任务")).toBe(0);
+  await app.press("right-toggle-btn");
+  expect(app.layout("tasks-section-failed")!.y < app.layout("tasks-section-needs_input")!.y).toBe(true);
+  await app.press("tasks-section-resolved");
+  await app.waitFor("text:原生 macOS 客户端骨架");
+});
+
+test("at the smallest window a long account name and long titles stay inside the sidebar", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 920,
+    height: 600,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": {
+        status: 200,
+        body: { ...MOCK_BOOTSTRAP, user: { id: "u1", name: "Alex Chen With A Very Long Display Name" } },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("sidebar-usage-btn");
+  const sidebar = app.layout("sidebar")!;
+  const tree = (() => {
+    try {
+      return app.layoutTree();
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("headless only")) return null;
+      throw err;
+    }
+  })();
+  if (!tree) return;
+  const overflowing: string[] = [];
+  const walk = (nodes: ReturnType<typeof app.layoutTree>, box: { x: number; width: number }) => {
+    for (const n of nodes) {
+      const f = n.frame;
+      if (!n.hidden && (f.x < box.x - 0.5 || f.x + f.width > box.x + box.width + 0.5)) {
+        overflowing.push(`${n.type}${n.testID ? `#${n.testID}` : ""} ${JSON.stringify(f)} in ${box.x},${box.width}`);
+      }
+      walk(n.children ?? [], box);
+    }
+  };
+  const sidebarNode = (function find(nodes: ReturnType<typeof app.layoutTree>): (typeof nodes)[number] | null {
+    for (const n of nodes) {
+      if (n.testID === "sidebar") return n;
+      const hit = find(n.children ?? []);
+      if (hit) return hit;
+    }
+    return null;
+  })(tree);
+  walk(sidebarNode?.children ?? [], sidebar);
+  expect(overflowing).toEqual([]);
+});
+
+
+const NATIVE_MENU_SETTLE_MS = 700;
+
+test("the model picker lists only usable providers, puts recently used models on top and searches at the bottom; switching marks the transcript", async () => {
+  const bootstrap = {
+    ...MOCK_BOOTSTRAP,
+    modelSources: {
+      sources: [
+        ...MOCK_BOOTSTRAP.modelSources.sources,
+        { runtime: "grok", providerLabel: "Grok", runnable: false, models: [{ id: "grok-5", name: "Grok 5" }] },
+      ],
+    },
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: bootstrap },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "m-user", role: "user", content: "帮我看看今天的任务" },
+            { id: "m-noise", role: "system", content: "routing updated" },
+          ],
+        },
+      },
+      "PUT *api/teams/team-demo/chief/threads/coord-1/model": { status: 200, body: { ok: true } },
+    },
+  });
+  await app.waitFor("composer-plus-btn");
+  const rowGap = () => app.layout("composer-input")!.y - app.layout("composer-plus-btn")!.y;
+  expect(Math.abs(rowGap()) < 20).toBe(true);
+  await app.type("composer-input", "第一行");
+  await app.keyboard.press("shift+enter");
+  await app.type("composer-input", "第二行");
+  await app.waitUntil(() => rowGap() < -20);
+  await app.clear("composer-input");
+  await app.waitUntil(() => Math.abs(rowGap()) < 20);
+
+  await app.press("composer-plus-btn");
+  await app.waitFor("composer-plus-popover");
+  expect(app.layout("composer-bar")!.width - app.layout("composer-plus-popover")!.width <= 4).toBe(true);
+  await app.type("composer-plus-search", "远程");
+  expect(app.shows("composer-action-files")).toBe(false);
+  await app.clear("composer-plus-search");
+  await app.waitFor("composer-action-files");
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("right-pill-computers");
+
+  await app.keyboard.press("shift+mod+m");
+  await app.waitFor("model-picker-browser");
+  expect(app.shows("model-provider-opencode-go")).toBe(true);
+  expect(app.shows("model-provider-grok")).toBe(false);
+  expect(app.shows("model-option-grok-5")).toBe(false);
+  expect(app.shows("model-recent-deepseek-v4.1-flash")).toBe(false);
+  const list = app.layout("model-picker-browser");
+  const search = app.layout("model-picker-search");
+  expect(search!.y > list!.y + list!.height - 60).toBe(true);
+  await app.press("model-option-deepseek-v4.1-flash");
+  await app.waitFor("text:已切换到 DeepSeek V4.1 Flash");
+  expect(app.layout("text:已切换到 DeepSeek V4.1 Flash")!.y > app.layout("text:帮我看看今天的任务")!.y).toBe(true);
+
+  await app.press("model-picker-trigger");
+  await app.waitFor("model-recent-deepseek-v4.1-flash");
+  await app.type("model-picker-search", "helium");
+  expect(app.shows("model-option-gemini-helium")).toBe(true);
+  expect(app.shows("model-option-deepseek-v4.1-flash")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.press("effort-trigger");
+  await app.wait(NATIVE_MENU_SETTLE_MS);
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((m) => m.label)).toEqual(["Auto", "Low", "High", "Max"]);
+  await app.chooseMenuItem("Max");
+  await app.wait(NATIVE_MENU_SETTLE_MS);
+  await app.waitFor("text:Max");
+
+  await app.press("context-ring-trigger");
+  await app.wait(NATIVE_MENU_SETTLE_MS);
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((m) => m.label)).toEqual(["上下文用量 4%", "已用 39.5K / 960K", "367K 时自动无感压缩"]);
+  await app.closeMenu();
+  expect(app.storage()["cairn.recent-models"]).toContain("deepseek-v4.1-flash");
+});
+
+
+test("the composer opens on the model the conversation runs, not the first favorite", async () => {
+  const app = await open("./App.tsx", {
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          ...MOCK_BOOTSTRAP,
+          coordinatorChief: {
+            threadId: "coord-1",
+            chief: {
+              ...MOCK_BOOTSTRAP.coordinatorChief.chief,
+              conversationModel: {
+                choice: { provider: "opencode-go", modelId: "deepseek-v4.1-flash", thinkingLevel: "max" },
+                next: { provider: "opencode-go", modelId: "deepseek-v4.1-flash" },
+              },
+            },
+          },
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("text:DeepSeek V4.1 Flash");
+  expect(app.texts()).toContain("Max");
+  expect(app.texts()).not.toContain("Gemini Helium");
+});

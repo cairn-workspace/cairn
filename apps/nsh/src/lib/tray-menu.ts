@@ -1,0 +1,68 @@
+import type { MenuItem } from "nsh/desktop";
+import type { CairnMachine, CairnTodo } from "../api/types";
+import { deviceName, machineActivity } from "./format";
+
+export const TRAY_MAX_ROWS = 6;
+
+export interface TraySection {
+  id: string;
+  label: string;
+  items: CairnTodo[];
+}
+
+export interface TrayMenuInput {
+  sections: readonly TraySection[];
+  machines: readonly CairnMachine[];
+  userName: string | null;
+}
+
+export interface TrayMenuActions {
+  openCoordinator: () => void;
+  openTask: (todo: CairnTodo) => void;
+  openSettings: () => void;
+}
+
+const SHOWN_SECTIONS: Record<string, string> = {
+  needs_input: "questionmark.circle",
+  failed: "exclamationmark.triangle",
+  working: "circle.dashed",
+};
+
+export function trayWaitingCount(sections: readonly TraySection[]): number {
+  return sections.find((s) => s.id === "needs_input")?.items.length ?? 0;
+}
+
+export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): MenuItem[] {
+  const items: MenuItem[] = [
+    { label: "Coordinator", symbol: "bubble.left.and.bubble.right", onSelect: actions.openCoordinator },
+    { type: "separator" },
+  ];
+  const shown = input.sections.filter((s) => s.id in SHOWN_SECTIONS && s.items.length > 0);
+  if (shown.length === 0) items.push({ label: "没有等你的事", disabled: true });
+  for (const section of shown) {
+    items.push({ label: `${section.label} ${section.items.length}`, disabled: true });
+    for (const todo of section.items.slice(0, TRAY_MAX_ROWS)) {
+      items.push({ label: todo.title, symbol: SHOWN_SECTIONS[section.id], onSelect: () => actions.openTask(todo) });
+    }
+    if (section.items.length > TRAY_MAX_ROWS) {
+      items.push({ label: `还有 ${section.items.length - TRAY_MAX_ROWS} 项…`, onSelect: actions.openCoordinator });
+    }
+  }
+  if (input.machines.length > 0) {
+    items.push({ type: "separator" }, { label: "执行机", disabled: true });
+    for (const machine of input.machines) {
+      items.push({
+        label: `${deviceName(machine)} · ${machineActivity(machine)}`,
+        symbol: machine.online ? "circle.fill" : "circle",
+        disabled: true,
+      });
+    }
+  }
+  items.push(
+    { type: "separator" },
+    { label: "设置…", shortcut: "mod+,", onSelect: actions.openSettings },
+  );
+  if (input.userName) items.push({ label: input.userName, symbol: "person.crop.circle", disabled: true });
+  items.push({ role: "quit", label: "退出 Cairn" });
+  return items;
+}

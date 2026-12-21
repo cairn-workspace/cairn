@@ -1,0 +1,333 @@
+import { cleanup, effect, keymap, mount, platform, signal, Text, View } from "nsh";
+import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
+import trayIcon from "./assets/tray.svg";
+import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
+import { OnboardingFlow } from "./src/components/OnboardingFlow";
+import { PairingView } from "./src/components/PairingView";
+import { openRightTabPicker, RightPanel, RightToolbar } from "./src/components/RightPanel";
+import { SearchPalette } from "./src/components/SearchPalette";
+import { SettingsWindow } from "./src/components/SettingsWindow";
+import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import {
+  activeRightTabId,
+  bootstrapData,
+  closeRightTab,
+  restoreRightTab,
+  switchRightTab,
+  selectRightTabNumber,
+  checkAppUpdate,
+  connectAndBootstrap,
+  loadOnboardingFlag,
+  foldAllProjects,
+  appZoom,
+  loadLook,
+  loadRecentModels,
+  loadZoom,
+  loadProjectOrder,
+  goBack,
+  goForward,
+  resetZoom,
+  stepZoom,
+  needsPairing,
+  onboardingOpen,
+  openSettings,
+  openOnboarding,
+  rightExpanded,
+  rightOpen,
+  rightWidth,
+  searchOpen,
+  selectView,
+  setRightTab,
+  sidebarOpen,
+  sidebarWidth,
+  toastMessage,
+  toggleRightPanel,
+  tasksBySection,
+  toggleSidebar,
+} from "./src/store/app-store";
+
+const isMac = platform.os === "macos";
+
+function closeTabOrWindow() {
+  const focusedId = focusedWindow()?.id;
+  if (isAvailable && focusedId && focusedId !== "main") return Menu.perform("close");
+  if (searchOpen()) searchOpen.set(false);
+  else if (rightOpen() && !needsPairing() && !onboardingOpen()) closeRightTab(activeRightTabId());
+  else if (isAvailable) Menu.perform("close");
+}
+
+function Workspace() {
+  void connectAndBootstrap();
+  void loadOnboardingFlag();
+  void loadProjectOrder();
+  void loadZoom();
+  void loadLook();
+  void loadRecentModels();
+
+  const railWidth = signal(rightWidth());
+  effect(() => {
+    if (needsPairing() || onboardingOpen() || searchOpen()) return;
+    const next = () => switchRightTab(1);
+    const previous = () => switchRightTab(-1);
+    const bindings: Record<string, () => void> = {
+      "mod+t": openRightTabPicker,
+      "mod+shift+t": restoreRightTab,
+      "mod+shift+a": () => searchOpen.set("tabs"),
+      "ctrl+shift+`": () => setRightTab("terminal"),
+    };
+    if (rightOpen()) {
+      bindings["mod+w"] = closeTabOrWindow;
+      for (const key of ["mod+alt+right", "ctrl+tab", "mod+shift+]", "ctrl+pagedown"]) bindings[key] = next;
+      for (const key of ["mod+alt+left", "ctrl+shift+tab", "mod+shift+[", "ctrl+pageup"]) bindings[key] = previous;
+      for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
+    }
+    cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+  });
+
+  const unbindKeys = keymap.bind({
+    "mod+,": () => openSettings(),
+    "mod+plus": () => stepZoom(1),
+    "mod+shift+plus": () => stepZoom(1),
+    "mod+minus": () => stepZoom(-1),
+    "mod+0": resetZoom,
+    "mod+n": startNewConversation,
+    "mod+l": focusComposer,
+    "mod+[": goBack,
+    "mod+]": goForward,
+    "mod+k": () => searchOpen.update((v) => !v),
+    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
+    "mod+shift+g": () => openOnboarding(),
+    "mod+\\": () => toggleSidebar(),
+    "mod+.": () => toggleRightPanel(),
+    "alt+shift+mod+t": () => setRightTab("tasks"),
+    "alt+shift+mod+o": () => setRightTab("outputs"),
+    "alt+shift+mod+c": () => setRightTab("computers"),
+    "alt+shift+mod+m": () => setRightTab("memory"),
+    escape: () => {
+      if (searchOpen()) searchOpen.set(false);
+    },
+  });
+  cleanup(unbindKeys);
+
+  return (
+    <View
+      testID="workspace-root"
+      class="flex-1"
+      style={
+        appZoom() === 1
+          ? undefined
+          : {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: `${100 / appZoom()}%`,
+              height: `${100 / appZoom()}%`,
+              transform: `scale(${appZoom()})`,
+              transformOrigin: "top left",
+            }
+      }
+    >
+      <If when={needsPairing()}>
+        <PairingView />
+      </If>
+
+      <If when={!needsPairing() && onboardingOpen()}>
+        <OnboardingFlow />
+      </If>
+
+      <If when={!needsPairing() && !onboardingOpen()}>
+        <ResizablePanelGroup
+          axis="horizontal"
+          handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
+          handleAccessibilityLabel="调整面板宽度"
+          class="flex-1"
+        >
+          <ResizablePanel
+            visible={sidebarOpen()}
+            size={sidebarWidth()}
+            minSize={232}
+            maxSize={380}
+            onResize={(e) => sidebarWidth.set(e.size)}
+          >
+            <Sidebar />
+          </ResizablePanel>
+
+          <ResizablePanel visible={!rightExpanded()} minSize={360}>
+            <ConversationPane />
+          </ResizablePanel>
+
+          <ResizablePanel
+            visible={rightOpen()}
+            size={rightExpanded() ? undefined : rightWidth()}
+            minSize={280}
+            maxSize={rightExpanded() ? undefined : 680}
+            onResize={(e) => {
+              if (!rightExpanded()) rightWidth.set(e.size);
+            }}
+          >
+            <RightPanel onWidth={(width) => railWidth.set(width)} />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+        <TitleBar
+          class="h-[52px] flex-row items-center pl-[80px] pr-2"
+          style={{ position: "absolute", top: 0, left: 0, width: sidebarOpen() ? sidebarWidth() : undefined }}
+        >
+          <TopActionsCapsule />
+        </TitleBar>
+        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
+      </If>
+
+      <SearchPalette />
+
+      <If when={toastMessage()}>
+        <View
+          class="rounded-lg bg-primary px-3.5 py-1.5 shadow-lg"
+          style={{ position: "absolute", bottom: 72, alignSelf: "center" }}
+        >
+          <Text class="text-[13px] font-medium text-primary-foreground">{toastMessage()}</Text>
+        </View>
+      </If>
+
+      <SettingsWindow />
+    </View>
+  );
+}
+
+function startNewConversation() {
+  selectView({ kind: "coordinator" });
+  focusComposer();
+}
+
+const mainWindowOpen = signal(true);
+
+function showMainWindow() {
+  mainWindowOpen.set(true);
+  Window.get("main")?.focus();
+}
+
+function syncTray() {
+  const sections = tasksBySection();
+  const waiting = trayWaitingCount(sections);
+  const boot = bootstrapData();
+  Tray.set({
+    icon: trayIcon,
+    tooltip: waiting > 0 ? `Cairn · ${waiting} 项待你回答` : "Cairn",
+    title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
+    menu: trayMenuItems(
+      {
+        sections,
+        machines: boot?.machines ?? [],
+        userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
+      },
+      {
+        openCoordinator: () => {
+          showMainWindow();
+          selectView({ kind: "coordinator" });
+        },
+        openTask: (todo) => {
+          showMainWindow();
+          selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+        },
+        openSettings: () => openSettings(),
+      },
+    ),
+  });
+}
+
+function App() {
+  if (isAvailable && isMac) {
+    Menu.setApplicationMenu([
+      {
+        label: "Cairn",
+        submenu: [
+          { role: "about" },
+          {
+            label: "检查更新…",
+            symbol: "arrow.down.circle",
+            onSelect: () => void checkAppUpdate(false),
+          },
+          { type: "separator" },
+          {
+            label: "设置…",
+            shortcut: "mod+,",
+            onSelect: () => openSettings(),
+          },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "showAll" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: "编辑",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: "视图",
+        submenu: [
+          { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
+          { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
+          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => !v) },
+          { type: "separator" },
+          { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
+          { label: "折叠全部项目", onSelect: () => foldAllProjects(true) },
+          { type: "separator" },
+          { label: "放大", shortcut: "mod+plus", onSelect: () => stepZoom(1) },
+          { label: "缩小", shortcut: "mod+minus", onSelect: () => stepZoom(-1) },
+          { label: "实际大小", shortcut: "mod+0", onSelect: resetZoom },
+          { type: "separator" },
+          { role: "toggleFullScreen" },
+        ],
+      },
+      {
+        label: "前往",
+        submenu: [
+          { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
+          { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
+          { type: "separator" },
+          { label: "后退", shortcut: "mod+[", onSelect: goBack },
+          { label: "前进", shortcut: "mod+]", onSelect: goForward },
+        ],
+      },
+      {
+        label: "窗口",
+        submenu: [{ role: "minimize" }, { role: "zoom" },
+          { label: "关闭标签页或窗口", shortcut: "mod+w", onSelect: closeTabOrWindow },
+          { role: "close", label: "关闭窗口", shortcut: "mod+shift+w" }],
+      },
+    ]);
+    cleanup(
+      Application.on("reopen", showMainWindow),
+    );
+  }
+  if (isAvailable) effect(syncTray);
+  return (
+    <Window
+      id="main"
+      open={mainWindowOpen()}
+      onOpenChange={(e) => mainWindowOpen.set(e.open)}
+      title="Cairn"
+      restoreBounds
+      defaultSize={{ width: 1280, height: 820 }}
+      minSize={{ width: 920, height: 600 }}
+      backdrop={isMac ? "sidebar" : "none"}
+      titleBar={isMac ? { style: "hidden", height: 48, controlsOffset: { x: 16, y: 16 } } : undefined}
+    >
+      <Workspace />
+    </Window>
+  );
+}
+
+mount(App);

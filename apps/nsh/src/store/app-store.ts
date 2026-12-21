@@ -1,0 +1,1970 @@
+import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
+import { providerName } from "../lib/format";
+import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
+import { cairnFetch } from "../api/cairn-client";
+import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
+import { batch, LayoutAnimation, Notifications, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
+import { promptForUpdate, shellInfo } from "nsh/updater";
+import {
+  acquireComputerControl,
+  answerChiefQuestion,
+  archiveTodo,
+  checkMacPermissions,
+  connectTeamStream,
+  createCairnProvider,
+  createProject,
+  deleteMemory,
+  deleteTodo,
+  ensureProjectChannel,
+  fetchBootstrap,
+  fetchComputers,
+  fetchDailyUsage,
+  fetchMemories,
+  fetchMessages,
+  fetchOarRecords,
+  fetchSettingsSectionData,
+  fetchDesignPages,
+  fetchAttachmentHtml,
+  followStreamConversations,
+  loadLocalHostConfig,
+  openComputerScreen,
+  pairWithCode,
+  patchMemory,
+  patchProject,
+  pickLocalFolder,
+  probeOllama,
+  releaseComputerControl,
+  retryChiefThread,
+  newClientMessageId,
+  sendConversationMessage,
+  sendOarInput,
+  sendTodoMessage,
+  setActiveMachineAccount,
+  setOarModel,
+  setThreadModel,
+  shipOarSession,
+  stopAndDoneTodo,
+  stopChiefThread,
+  stopOarSession,
+  testProvider,
+  uploadAttachment,
+  type CreateProviderInput,
+  type MacPermissionStatus,
+  type OllamaProbeResult,
+} from "../api/cairn-client";
+import type {
+  ActiveView,
+  CairnArtifact,
+  CairnBootstrap,
+  CairnMachine,
+  CairnMemory,
+  CairnMessage,
+  CairnProject,
+  CairnTodo,
+  ComputerRecord,
+  ComputerScreenResponse,
+  CreateProjectInput,
+  DailyUsageResponse,
+  HostConfig,
+  ModelCatalogItem,
+  OarStreamRecord,
+  OutputPreviewItem,
+  PendingAttachment,
+  ProviderModelGroup,
+  RightPanelTab,
+  RightTabId,
+  SettingsSectionId,
+} from "../api/types";
+import { extractMessageText } from "../lib/format";
+
+export const hostConfig = signal<HostConfig | null>(null);
+export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
+export const connectionError = signal<string | null>(null);
+export const needsPairing = signal(false);
+export const pairingBusy = signal(false);
+
+export const bootstrapData = signal<CairnBootstrap | null>(null);
+export const activeView = signal<ActiveView>({ kind: "coordinator" });
+
+export const messages = signal<CairnMessage[]>([]);
+export const messagesLoading = signal(false);
+export const messagesError = signal<string | null>(null);
+export const sendingMessage = signal(false);
+export const activeRun = signal<unknown>(null);
+
+export const oarRecords = signal<OarStreamRecord[]>([]);
+export const oarLoading = signal(false);
+export const oarError = signal<string | null>(null);
+
+export const liveStreamText = signal("");
+export const liveStreamThinking = signal("");
+export const streamConnected = signal(false);
+
+export const sidebarOpen = signal(true);
+export const sidebarWidth = signal(252);
+export const foldedProjects = signal<Record<string, boolean>>({});
+export const foldedGroups = signal<Record<string, boolean>>({});
+export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
+export const searchOpen = signal<boolean | "tabs">(false);
+export const createProjectOpen = signal(false);
+
+export const rightOpen = signal(false);
+export const rightExpanded = signal(false);
+export const rightWidth = signal(380);
+export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "任务" }]);
+export const activeRightTabId = signal<string>("tab-tasks");
+
+export function activeRightTabObj(): RightPanelTab | null {
+  const list = rightTabs();
+  const id = activeRightTabId();
+  return list.find((t) => t.id === id) ?? list[0] ?? null;
+}
+
+export function activeRightTab(): RightTabId {
+  const tab = activeRightTabObj();
+  if (!tab) return "tasks";
+  if (tab.kind === "output-preview") return "outputs";
+  if (tab.kind === "computer-live") return "computers";
+  return tab.kind;
+}
+
+
+export const pendingAttachments = signal<PendingAttachment[]>([]);
+export const computerScreenSessions = signal<
+  Record<
+    string,
+    {
+      info: ComputerScreenResponse;
+      wsUrl: string;
+      title: string;
+      leaseId: string | null;
+      interactive: boolean;
+    }
+  >
+>({});
+
+export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
+export const selectionQuote = signal<{
+  text: string;
+  pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
+} | null>(null);
+
+export const artifacts = signal<CairnArtifact[]>([]);
+export const artifactStatus = signal<"loading" | "failed" | "ready">("ready");
+let artifactRequest = 0;
+
+export const memories = signal<CairnMemory[]>([]);
+export const memoriesLoading = signal(false);
+export const memoriesError = signal<string | null>(null);
+
+export const computers = signal<ComputerRecord[]>([]);
+export const computersFailed = signal(false);
+export const computersLoading = signal(false);
+export const activeComputerScreenUrl = signal<string | null>(null);
+
+export const dailyUsage = signal<DailyUsageResponse | null>(null);
+export const dailyUsageLoading = signal(false);
+export const dailyUsageError = signal<string | null>(null);
+
+export const selectedMachineId = signal<string | null>(null);
+export const selectedModelLabel = signal<string>("自动路由");
+export const selectedModelChoice = signal<{
+  provider: string;
+  modelId: string;
+  label: string;
+  thinkingLevel?: string | null;
+} | null>(null);
+export const selectedThinkingLevel = signal<string | null>(null);
+export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen");
+
+export const settingsOpen = signal(false);
+export const settingsSection = signal<SettingsSectionId>("account");
+export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
+  {},
+);
+
+export const onboardingOpen = signal(false);
+export const onboardingStep = signal(0);
+
+export const macPerms = signal<MacPermissionStatus>({
+  checked: false,
+  accessibility: false,
+  screenRecording: false,
+  cuaInstalled: false,
+});
+export const macPermsChecking = signal(false);
+
+export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
+  checking: false,
+  reachable: false,
+  url: "http://127.0.0.1:11434",
+  models: [],
+});
+
+export const connectedMcpIds = signal<Record<string, boolean>>({});
+export const providerSaving = signal(false);
+
+export const appearanceMode = signal<"system" | "light" | "dark">("system");
+export const toastMessage = signal<string | null>(null);
+
+const APPEARANCE_KEY = "cairn.appearance";
+const COLOR_SCHEME_KEY = "cairn.color-scheme";
+export const colorSchemeId = signal<ColorSchemeId>("graphite");
+
+export function applyAppearance(mode: "system" | "light" | "dark") {
+  appearanceMode.set(mode);
+  setColorScheme(mode);
+  void Storage.setItem(APPEARANCE_KEY, mode).catch(() => {});
+}
+
+export function applyColorScheme(id: ColorSchemeId) {
+  colorSchemeId.set(id);
+  setTheme(colorSchemeTheme(id));
+  void Storage.setItem(COLOR_SCHEME_KEY, id).catch(() => {});
+}
+
+export async function loadLook() {
+  const [mode, scheme] = await Promise.all([
+    Storage.getItem(APPEARANCE_KEY).catch(() => null),
+    Storage.getItem(COLOR_SCHEME_KEY).catch(() => null),
+  ]);
+  if (mode === "light" || mode === "dark") {
+    appearanceMode.set(mode);
+    setColorScheme(mode);
+  }
+  const known = COLOR_SCHEMES.find((s) => s.id === scheme);
+  if (known && known.id !== "graphite") {
+    colorSchemeId.set(known.id);
+    setTheme(colorSchemeTheme(known.id));
+  }
+}
+
+export function animateLayout() {
+  try {
+    LayoutAnimation.configureNext({
+      duration: 300,
+      update: { type: "spring", springDamping: 0.96 },
+      create: { type: "easeOut", property: "opacity", duration: 180 },
+      delete: { type: "easeIn", property: "opacity", duration: 140 },
+    });
+  } catch {
+    LayoutAnimation.easeInEaseOut();
+  }
+}
+
+export function openNativeMenu(
+  items: readonly (MenuItem | null | undefined | false)[],
+  at?: { x: number; y: number },
+) {
+  if (!isAvailable) return;
+  void Menu.popup(items, at);
+}
+
+export async function refreshMacPerms() {
+  macPermsChecking.set(true);
+  try {
+    const status = await checkMacPermissions();
+    macPerms.set(status);
+  } finally {
+    macPermsChecking.set(false);
+  }
+}
+
+export async function detectOllama(url?: string) {
+  const target = (url ?? ollamaState().url).trim() || "http://127.0.0.1:11434";
+  ollamaState.update((prev) => ({ ...prev, checking: true, url: target, error: undefined }));
+  const res = await probeOllama(target);
+  ollamaState.set({ ...res, checking: false });
+  return res;
+}
+
+export async function saveProviderFromOnboarding(input: CreateProviderInput): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    showToast("请先连接 Cairn 服务端后再保存服务商");
+    return false;
+  }
+  providerSaving.set(true);
+  try {
+    await createCairnProvider(host, teamId, input);
+    showToast(`已保存并接入 ${input.label}`);
+    void connectAndBootstrap();
+    return true;
+  } catch (err) {
+    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  } finally {
+    providerSaving.set(false);
+  }
+}
+
+export async function testTeamProvider(providerId: string, label: string) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    await testProvider(host, teamId, providerId);
+    showToast(`${label} 连接测试通过`);
+  } catch (err) {
+    showToast(`测试失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+const ONBOARD_KEY = "cairn.nsh.onboarding.done";
+export async function loadOnboardingFlag() {
+  try {
+    const done = await Storage.getItem(ONBOARD_KEY);
+    if (done === "1") onboardingOpen.set(false);
+  } catch {
+  }
+}
+
+export function openOnboarding() {
+  batch(() => {
+    settingsOpen.set(false);
+    onboardingStep.set(0);
+    onboardingOpen.set(true);
+  });
+  void refreshMacPerms();
+  void detectOllama();
+}
+
+export function closeOnboarding(markDone = true) {
+  onboardingOpen.set(false);
+  if (markDone) {
+    void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
+  }
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+export function showToast(msg: string) {
+  toastMessage.set(msg);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastMessage.set(null), 2600);
+}
+
+export function activeProjects(): CairnProject[] {
+  const all = bootstrapData()?.projects ?? [];
+  return all.filter((p) => !p.archivedAt);
+}
+
+export function activeTodos(): CairnTodo[] {
+  const all = bootstrapData()?.todos ?? [];
+  return all.filter((t) => !t.archivedAt);
+}
+
+export function todoSection(t: CairnTodo): string {
+  const raw = (t.section ?? "").trim();
+  if (raw) return raw;
+  const p = (t.phase ?? "").toLowerCase();
+  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "needs_input";
+  if (p.includes("fail") || p.includes("error")) return "failed";
+  if (p.includes("run") || p.includes("work") || p.includes("plan") || p.includes("build")) return "working";
+  if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed")) return "resolved";
+  return "up_next";
+}
+
+const SIDEBAR_TASK_SECTIONS = new Set(["needs_input", "working"]);
+
+export function tasksBySection(): {
+  id: string;
+  label: string;
+  tone: "waiting" | "error" | "running" | "done";
+  items: CairnTodo[];
+}[] {
+  const defs: { id: string; label: string; tone: "waiting" | "error" | "running" | "done" }[] = [
+    { id: "failed", label: "失败", tone: "error" },
+    { id: "needs_input", label: "待你回答", tone: "waiting" },
+    { id: "working", label: "进行中", tone: "running" },
+    { id: "up_next", label: "待开始", tone: "done" },
+    { id: "resolved", label: "已解决", tone: "done" },
+  ];
+  const buckets = new Map<string, CairnTodo[]>();
+  for (const t of activeTodos()) {
+    const sec = todoSection(t);
+    const list = buckets.get(sec) ?? [];
+    list.push(t);
+    buckets.set(sec, list);
+  }
+  return defs.map((d) => ({ ...d, items: buckets.get(d.id) ?? [] })).filter((g) => g.items.length > 0);
+}
+
+export const DEFAULT_PROJECT_GROUP = "项目";
+export const projectOrder = signal<readonly string[]>([]);
+
+export async function loadProjectOrder() {
+  try {
+    const raw = await Storage.getItem(SIDEBAR_PROJECT_ORDER_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) projectOrder.set(parsed.filter((id): id is string => typeof id === "string" && id !== ""));
+  } catch {
+    projectOrder.set([]);
+  }
+}
+
+function projectGroupName(project: CairnProject): string {
+  const raw = (project.group ?? "").trim();
+  return raw.length > 0 ? raw : DEFAULT_PROJECT_GROUP;
+}
+
+export function moveSidebarProject(projectId: string, target: { group: string; beforeId: string | null }) {
+  const moving = activeProjects().find((p) => p.id === projectId);
+  if (!moving || target.beforeId === projectId) return;
+  const flat = groupedProjects().flatMap((g) => g.projects.map((p) => p.id)).filter((id) => id !== projectId);
+  let at = target.beforeId === null ? -1 : flat.indexOf(target.beforeId);
+  if (at < 0) {
+    const group = groupedProjects().find((g) => g.name === target.group);
+    const last = group?.projects.filter((p) => p.id !== projectId).at(-1);
+    at = last ? flat.indexOf(last.id) + 1 : flat.length;
+  }
+  flat.splice(at, 0, projectId);
+  const fromGroup = projectGroupName(moving);
+  const nextGroup = target.group === DEFAULT_PROJECT_GROUP ? null : target.group;
+  animateLayout();
+  batch(() => {
+    projectOrder.set(flat);
+    if (fromGroup !== target.group) setProjectGroupLocally(projectId, nextGroup);
+  });
+  void Storage.setItem(SIDEBAR_PROJECT_ORDER_KEY, JSON.stringify(flat)).catch(() => {});
+  const host = hostConfig();
+  if (fromGroup === target.group || !host) return;
+  patchProject(host, projectId, { group: nextGroup }).catch(() => {
+    setProjectGroupLocally(projectId, fromGroup === DEFAULT_PROJECT_GROUP ? null : fromGroup);
+    showToast("无法移动项目，请重试");
+  });
+}
+
+function setProjectGroupLocally(projectId: string, group: string | null) {
+  bootstrapData.update((data) =>
+    data ? { ...data, projects: data.projects.map((p) => (p.id === projectId ? { ...p, group } : p)) } : data,
+  );
+}
+
+export function groupedProjects(): { name: string; projects: CairnProject[] }[] {
+  const buckets = new Map<string, CairnProject[]>();
+  for (const project of applySidebarProjectOrder(activeProjects(), projectOrder())) {
+    const key = projectGroupName(project);
+    const list = buckets.get(key) ?? [];
+    list.push(project);
+    buckets.set(key, list);
+  }
+  if (buckets.size === 0) return [{ name: DEFAULT_PROJECT_GROUP, projects: [] }];
+  const entries = Array.from(buckets.entries()).map(([name, projects]) => ({ name, projects }));
+  entries.sort((a, b) => {
+    if (a.name === DEFAULT_PROJECT_GROUP) return -1;
+    if (b.name === DEFAULT_PROJECT_GROUP) return 1;
+    return a.name.localeCompare(b.name);
+  });
+  return entries;
+}
+
+export function todosForProject(projectId: string): CairnTodo[] {
+  return activeTodos().filter((t) => t.projectId === projectId && SIDEBAR_TASK_SECTIONS.has(todoSection(t)));
+}
+
+export function catalogLabel(provider: string, id: string) {
+  const src = bootstrapData()?.modelSources?.sources?.find(
+    (s) => (s.provider || s.runtime) === provider && s.models?.some((m) => m.id === id && m.name),
+  );
+  return src?.models?.find((m) => m.id === id)?.name || id;
+}
+
+export async function saveCoordinator(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null,
+  expectedUpdatedAt?: number,
+) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) throw new Error("请先连接主机");
+  const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
+    { method: "PATCH", body: { provider, modelId, thinkingLevel, expectedUpdatedAt } },
+  );
+  if (host !== hostConfig() || teamId !== bootstrapData()?.teamId) return;
+  bootstrapData.update((data) =>
+    data
+      ? {
+          ...data,
+          routingSettings: {
+            ...data.routingSettings,
+            rules: [saved, ...(data.routingSettings?.rules ?? []).filter((r) => r.use !== "coordinator")],
+          },
+        }
+      : data,
+  );
+}
+
+export function modelCatalog(): ProviderModelGroup[] {
+  const boot = bootstrapData();
+  const groups: ProviderModelGroup[] = [];
+  const groupMap = new Map<string, ProviderModelGroup>();
+  const seenPerGroup = new Map<string, Set<string>>();
+
+  const ensureGroup = (key: string, label: string, vendor: string, runnable?: boolean) => {
+    let g = groupMap.get(key);
+    if (!g) {
+      g = { key, label, vendor, models: [], runnable };
+      groupMap.set(key, g);
+      seenPerGroup.set(key, new Set());
+      groups.push(g);
+    } else if (runnable === true) {
+      g.runnable = true;
+    }
+    return g;
+  };
+
+  const pushModel = (groupKey: string, item: ModelCatalogItem, fromSource = false) => {
+    const seen = seenPerGroup.get(groupKey);
+    const g = groupMap.get(groupKey);
+    if (!seen || !g) return;
+    const dedupeKey = `${item.provider}:${item.modelId}`;
+    if (!item.modelId) return;
+    if (seen.has(dedupeKey)) {
+      const idx = g.models.findIndex((m) => m.provider === item.provider && m.modelId === item.modelId);
+      if (idx >= 0 && g.models[idx].runnable === false && item.runnable === true && fromSource)
+        g.models[idx] = item;
+      return;
+    }
+    seen.add(dedupeKey);
+    g.models.push(item);
+  };
+
+  const tops = boot?.topModels?.models ?? [];
+  if (tops.length > 0) {
+    ensureGroup("favorites", "常用", "sparkles", true);
+    for (const m of tops) {
+      const modelId = m.modelId ?? m.id ?? m.name ?? "";
+      const provider = m.provider ?? m.providerId ?? m.vendor ?? "auto";
+      if (!modelId) continue;
+      pushModel("favorites", {
+        id: `fav:${provider}:${modelId}`,
+        modelId,
+        provider,
+        label: m.label ?? m.name ?? catalogLabel(provider, modelId),
+        runnable: true,
+        source: "常用模型",
+      });
+    }
+  }
+
+  for (const src of boot?.modelSources?.sources ?? []) {
+    const key = src.provider || src.runtime || "other";
+    const label = src.providerLabel || providerName(key);
+    const vendor = src.provider || src.runtime || label;
+    ensureGroup(key, label, vendor, src.runnable);
+    for (const m of src.models ?? []) {
+      pushModel(
+        key,
+        {
+          id: `${key}:${m.id}`,
+          modelId: m.id,
+          provider: src.provider || src.runtime || key,
+          label: m.name || m.id,
+          thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
+          thinkingDefault: m.thinkingDefault,
+          runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
+          source: src.hostname,
+        },
+        true,
+      );
+    }
+  }
+
+  for (const prov of boot?.providers?.providers ?? []) {
+    const key = prov.providerId || prov.id || prov.label || prov.name || "custom";
+    const label = prov.label || prov.name || prov.providerId || "自定义服务商";
+    ensureGroup(key, label, key, prov.enabled !== false);
+    for (const m of prov.models ?? []) {
+      pushModel(key, {
+        id: `${key}:${m.id}`,
+        modelId: m.id,
+        provider: key,
+        label: m.name || m.id,
+        runnable: prov.enabled !== false,
+        source: prov.baseUrl,
+      });
+    }
+  }
+
+  for (const conn of boot?.modelRouting?.connections ?? []) {
+    const key = (conn.vendor || conn.id.split(":")[0] || conn.id).trim();
+    const labelMap: Record<string, string> = {
+      antigravity: "Antigravity",
+      anthropic: "Anthropic",
+      claude: "Claude",
+      openai: "OpenAI",
+      codex: "Codex",
+      google: "Google",
+      deepseek: "DeepSeek",
+      devin: "Devin",
+    };
+    const label = labelMap[key.toLowerCase()] ?? key;
+    ensureGroup(key, label, key, conn.available);
+    for (const mid of conn.models ?? []) {
+      pushModel(key, {
+        id: `${key}:${mid}`,
+        modelId: mid,
+        provider: key,
+        label: mid,
+        runnable: conn.available,
+        source: conn.kind === "subscription" ? "订阅连接" : conn.kind,
+      });
+    }
+  }
+
+  if (groups.length === 0) {
+    ensureGroup("auto", "自动路由", "sparkles", true);
+    pushModel("auto", {
+      id: "auto:default",
+      modelId: "auto",
+      provider: "auto",
+      label: "自动路由",
+      runnable: true,
+    });
+  }
+
+  return groups;
+}
+
+function initialModelChoice(data: CairnBootstrap) {
+  const thread = data.coordinatorChief?.chief?.conversationModel;
+  const ref = thread?.choice ?? thread?.next ?? null;
+  const top = data.topModels?.models?.[0];
+  const provider = ref?.provider ?? top?.provider ?? "";
+  const modelId = ref?.modelId ?? top?.modelId ?? top?.id ?? "";
+  if (!provider || !modelId) return null;
+  const known = modelCatalog()
+    .flatMap((g) => g.models)
+    .find((m) => m.provider === provider && m.modelId === modelId);
+  const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);
+  const thinkingLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
+  return { provider, modelId, label, thinkingLevel };
+}
+
+export function currentModelMeta(): ModelCatalogItem | null {
+  const sel = selectedModelChoice();
+  if (!sel) return null;
+  for (const g of modelCatalog()) {
+    if (g.key === "favorites") continue;
+    const hit = g.models.find((m) => m.provider === sel.provider && m.modelId === sel.modelId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export interface RecentModel {
+  provider: string;
+  modelId: string;
+  label: string;
+}
+
+const RECENT_MODELS_KEY = "cairn.recent-models";
+const RECENT_MODELS_MAX = 3;
+export const recentModels = signal<RecentModel[]>([]);
+
+export async function loadRecentModels() {
+  try {
+    const parsed: unknown = JSON.parse((await Storage.getItem(RECENT_MODELS_KEY)) ?? "[]");
+    if (Array.isArray(parsed)) {
+      recentModels.set(
+        parsed.filter(
+          (m): m is RecentModel =>
+            typeof m?.provider === "string" && typeof m?.modelId === "string" && typeof m?.label === "string",
+        ),
+      );
+    }
+  } catch {
+    recentModels.set([]);
+  }
+}
+
+function rememberRecentModel(model: RecentModel) {
+  const next = [
+    model,
+    ...recentModels().filter((m) => !(m.provider === model.provider && m.modelId === model.modelId)),
+  ].slice(0, RECENT_MODELS_MAX);
+  recentModels.set(next);
+  void Storage.setItem(RECENT_MODELS_KEY, JSON.stringify(next)).catch(() => {});
+}
+
+export function pickableModelGroups(): ProviderModelGroup[] {
+  return modelCatalog()
+    .filter((g) => g.key !== "favorites" && g.runnable === true)
+    .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
+    .filter((g) => g.models.length > 0);
+}
+
+export interface ModelSwitchMark {
+  id: string;
+  viewKey: string;
+  afterMessageId: string | null;
+  label: string;
+  provider: string;
+  modelId: string;
+}
+
+export const modelSwitchMarks = signal<ModelSwitchMark[]>([]);
+
+export function viewKeyOf(v: ActiveView): string {
+  return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
+}
+
+function markModelSwitch(provider: string, modelId: string, label: string) {
+  const list = messages();
+  modelSwitchMarks.update((marks) => [
+    ...marks,
+    {
+      id: `switch-${Date.now()}`,
+      viewKey: viewKeyOf(activeView()),
+      afterMessageId: list.at(-1)?.id ?? null,
+      label,
+      provider,
+      modelId,
+    },
+  ]);
+}
+
+export async function chooseConversationModel(
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+) {
+  const level = thinkingLevel ?? null;
+  const previous = selectedModelChoice();
+  const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
+  if (modelChanged && provider !== "auto") rememberRecentModel({ provider, modelId, label });
+  selectedModelChoice.set({ provider, modelId, label, thinkingLevel: level });
+  selectedModelLabel.set(label);
+  selectedThinkingLevel.set(level);
+
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const v = activeView();
+  if (!host || !teamId || provider === "auto") {
+    showToast(`已选择模型：${label}`);
+    return;
+  }
+  try {
+    if (v.kind === "worker") {
+      const sid = currentTodo()?.oarSessionId;
+      if (sid) {
+        await setOarModel(host, sid, { provider, modelId, thinkingLevel: level });
+        if (modelChanged) markModelSwitch(provider, modelId, label);
+        return;
+      }
+    }
+    const threadId = currentConversationId();
+    if (threadId && v.kind !== "worker") {
+      await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level });
+      if (modelChanged) markModelSwitch(provider, modelId, label);
+      return;
+    }
+    showToast(`已选择模型：${label}`);
+  } catch (err) {
+    showToast(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function chooseThinkingLevel(level: string | null) {
+  const sel = selectedModelChoice();
+  selectedThinkingLevel.set(level);
+  if (!sel) return;
+  await chooseConversationModel(sel.provider, sel.modelId, sel.label, level);
+}
+
+export function foldAllProjects(folded: boolean) {
+  animateLayout();
+  const next: Record<string, boolean> = {};
+  for (const p of activeProjects()) next[p.id] = folded;
+  foldedProjects.set(next);
+}
+
+export function toggleSidebar() {
+  animateLayout();
+  sidebarOpen.update((v) => !v);
+}
+
+export function currentTodo(): CairnTodo | null {
+  const v = activeView();
+  if (v.kind !== "worker") return null;
+  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+}
+
+export function currentProject(): CairnProject | null {
+  const v = activeView();
+  const pid = v.kind === "project" ? v.projectId : v.kind === "worker" ? v.projectId : null;
+  if (!pid) return null;
+  return activeProjects().find((p) => p.id === pid) ?? null;
+}
+
+export function currentMachine(): CairnMachine | null {
+  const list = bootstrapData()?.machines ?? [];
+  if (list.length === 0) return null;
+  const id = selectedMachineId();
+  return list.find((m) => m.id === id) ?? list.find((m) => m.online) ?? list[0] ?? null;
+}
+
+export function currentConversationId(): string | null {
+  const boot = bootstrapData();
+  if (!boot) return null;
+  const v = activeView();
+  if (v.kind === "coordinator") {
+    return boot.coordinatorChief?.threadId ?? boot.chiefThreads?.[0]?.id ?? null;
+  }
+  if (v.kind === "project") {
+    return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
+  }
+  const todo = activeTodos().find((t) => t.id === v.todoId);
+  return todo?.latestBuildId ?? null;
+}
+
+export async function createNewProject(
+  input: CreateProjectInput | string,
+  icon?: string,
+): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const req: CreateProjectInput = typeof input === "string" ? { name: input, icon } : input;
+  const clean = req.name.trim();
+  if (!host || !teamId || !clean) return false;
+  try {
+    const created = await createProject(host, teamId, { ...req, name: clean });
+    if (created?.id && (req.icon || req.group || req.description)) {
+      await patchProject(host, created.id, {
+        ...(req.icon ? { icon: req.icon } : {}),
+        ...(req.group?.trim() ? { group: req.group.trim() } : {}),
+        ...(req.description?.trim() ? { description: req.description.trim() } : {}),
+      }).catch(() => {});
+    }
+    showToast(`已创建项目：${clean}`);
+    await refreshBootstrapQuiet();
+    return true;
+  } catch (err) {
+    showToast(`创建项目失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+export async function browseProjectFolder(): Promise<string | null> {
+  const host = hostConfig();
+  if (!host) return null;
+  try {
+    return await pickLocalFolder(host);
+  } catch (err) {
+    showToast(`打开文件夹选择器失败：${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+export async function switchMachineAccount(
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  label?: string,
+): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return false;
+  try {
+    await setActiveMachineAccount(host, teamId, hostId, vendor, accountId);
+    showToast(`已切换 ${vendor} 账号${label ? `：${label}` : ""}`);
+    await refreshBootstrapQuiet();
+    return true;
+  } catch (err) {
+    showToast(`账号切换失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+export async function runTodoAction(
+  todoId: string,
+  action: "archive" | "stop-and-done" | "delete" | "ship",
+) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    if (action === "archive") {
+      await archiveTodo(host, todoId);
+      showToast("任务已归档");
+    } else if (action === "stop-and-done") {
+      await stopAndDoneTodo(host, todoId);
+      showToast("任务已停止并标记完成");
+    } else if (action === "delete") {
+      await deleteTodo(host, todoId);
+      showToast("任务已删除");
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) {
+        selectView({ kind: "coordinator" });
+      }
+    } else if (action === "ship") {
+      const todo = activeTodos().find((t) => t.id === todoId);
+      if (!todo?.oarSessionId) {
+        showToast("当前任务没有可交付的 OAR 会话");
+        return;
+      }
+      await shipOarSession(host, todo.oarSessionId);
+      showToast("已发起 Ship 交付");
+    }
+    await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function stopActiveRun() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  const v = activeView();
+  try {
+    if (v.kind === "worker") {
+      const sid = currentTodo()?.oarSessionId;
+      if (sid) {
+        await stopOarSession(host, sid);
+        showToast("已停止任务运行");
+        await loadCurrentMessages();
+        return;
+      }
+    }
+    const tid = currentConversationId();
+    if (tid && v.kind !== "worker") {
+      await stopChiefThread(host, teamId, tid);
+      activeRun.set(null);
+      liveStreamText.set("");
+      liveStreamThinking.set("");
+      showToast("已停止当前回复");
+    }
+  } catch (err) {
+    showToast(`停止失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function retryActiveChief() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const tid = currentConversationId();
+  if (!host || !teamId || !tid || activeView().kind === "worker") return;
+  try {
+    await retryChiefThread(host, teamId, tid);
+    showToast("已重试本轮对话");
+  } catch (err) {
+    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function answerQuestion(requestId: string, answers: Record<string, unknown>) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const tid = currentConversationId();
+  if (!host || !teamId || !tid) return;
+  try {
+    await answerChiefQuestion(host, teamId, tid, requestId, answers);
+    showToast("已提交答复");
+    void loadCurrentMessages();
+  } catch (err) {
+    showToast(`提交失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
+  tasks: "任务",
+  outputs: "成果",
+  computers: "电脑",
+  terminal: "终端",
+  memory: "记忆",
+};
+
+let rightTabSeq = 1;
+function nextRightTabId(prefix: string): string {
+  rightTabSeq += 1;
+  return `tab-${prefix}-${rightTabSeq}`;
+}
+
+function hydrateRightTabData(tab: RightTabId) {
+  if (tab === "memory" && memories().length === 0) {
+    void loadMemories();
+  }
+  if (tab === "outputs") {
+    void loadArtifactsForActiveView();
+  }
+  if (tab === "computers") {
+    void loadComputers();
+  }
+}
+
+export function activateRightTab(tabId: string) {
+  const hit = rightTabs().find((t) => t.id === tabId);
+  if (!hit) return;
+  animateLayout();
+  batch(() => {
+    rightOpen.set(true);
+    activeRightTabId.set(tabId);
+  });
+  if (hit.kind !== "output-preview" && hit.kind !== "computer-live") {
+    hydrateRightTabData(hit.kind);
+  }
+}
+
+export function addRightTab(tab: RightTabId) {
+  animateLayout();
+  const existing = rightTabs().find((t) => t.kind === tab);
+  if (existing && tab !== "terminal") {
+    activateRightTab(existing.id);
+    return;
+  }
+  const id = nextRightTabId(tab);
+  const label =
+    tab === "terminal" && rightTabs().some((t) => t.kind === "terminal")
+      ? `终端 ${rightTabs().filter((t) => t.kind === "terminal").length + 1}`
+      : RIGHT_TAB_LABELS[tab];
+  batch(() => {
+    rightTabs.update((prev) => [...prev, { id, kind: tab, title: label }]);
+    activeRightTabId.set(id);
+    rightOpen.set(true);
+  });
+  hydrateRightTabData(tab);
+}
+
+export function setRightTab(tab: RightTabId) {
+  addRightTab(tab);
+}
+
+
+function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
+  animateLayout();
+  batch(() => {
+    rightTabs.update((tabs) => [...tabs.slice(0, index), tab, ...tabs.slice(index)]);
+    activeRightTabId.set(tab.id);
+    rightOpen.set(true);
+  });
+}
+
+export function switchRightTab(direction: -1 | 1) {
+  const tabs = rightTabs();
+  const active = tabs.findIndex((t) => t.id === activeRightTabId());
+  if (tabs.length) activateRightTab(tabs[(active + direction + tabs.length) % tabs.length].id);
+}
+
+export function selectRightTabNumber(number: number) {
+  const tabs = rightTabs();
+  const tab = tabs[number === 9 ? tabs.length - 1 : number - 1];
+  if (tab) activateRightTab(tab.id);
+}
+
+type ClosedTab = { index: number; kind: RightPanelTab["kind"]; title: string; artifact?: CairnArtifact };
+const recentlyClosed: ClosedTab[] = [];
+
+export function restoreRightTab() {
+  const last = recentlyClosed.pop();
+  if (!last) return;
+  if (last.kind === "output-preview" && last.artifact) {
+    void openArtifact(last.artifact, last.index);
+    return;
+  }
+  const kind = last.kind === "computer-live" ? "computers" : last.kind === "output-preview" ? "outputs" : last.kind;
+  const title = kind === last.kind ? last.title : RIGHT_TAB_LABELS[kind as RightTabId];
+  insertRightTab({ id: nextRightTabId(kind), kind, title }, last.index);
+  hydrateRightTabData(kind);
+}
+
+export function closeRightTab(tabId: string) {
+  const list = rightTabs();
+  const idx = list.findIndex((t) => t.id === tabId);
+  if (idx < 0) return;
+  const closing = list[idx];
+  recentlyClosed.push({ index: idx, kind: closing.kind, title: closing.title, artifact: closing.outputItem?.artifact });
+  if (recentlyClosed.length > 25) recentlyClosed.shift();
+  const nextList = list.filter((t) => t.id !== tabId);
+  animateLayout();
+  batch(() => {
+    if (closing.kind === "computer-live" && closing.computerId) {
+      const cid = closing.computerId;
+      const cur = computerScreenSessions()[cid];
+      if (cur?.leaseId) {
+        const host = hostConfig();
+        const teamId = bootstrapData()?.teamId;
+        if (host && teamId) void releaseComputerControl(host, teamId, cid, cur.leaseId).catch(() => {});
+      }
+      computerScreenSessions.update((prev) => {
+        const copy = { ...prev };
+        delete copy[cid];
+        return copy;
+      });
+    }
+    if (nextList.length === 0) {
+      rightTabs.set([]);
+      activeRightTabId.set("");
+      rightOpen.set(false);
+      rightExpanded.set(false);
+    } else {
+      rightTabs.set(nextList);
+      if (activeRightTabId() === tabId) {
+        const neighbor = nextList[Math.min(idx, nextList.length - 1)];
+        activeRightTabId.set(neighbor.id);
+      }
+    }
+  });
+}
+
+export function toggleRightPanel() {
+  if (!rightOpen() && !rightTabs().length) return addRightTab("tasks");
+  animateLayout();
+  batch(() => {
+    const next = !rightOpen();
+    rightOpen.set(next);
+    if (!next) {
+      activeComputerScreenUrl.set(null);
+      rightExpanded.set(false);
+    }
+  });
+}
+
+export function toggleRightExpanded() {
+  animateLayout();
+  rightExpanded.update((x) => !x);
+}
+
+export async function openArtifact(artifact: CairnArtifact, index?: number) {
+  const host = hostConfig();
+  const view = activeView();
+  if (!host) return;
+  try {
+    const html = await fetchAttachmentHtml(host, artifact.attachmentId);
+    if (hostConfig() !== host || activeView() !== view) return;
+    openOutputPreview({
+      artifact,
+      id: artifact.id,
+      title: artifact.fileName,
+      subtitle: `${artifact.fileName} · 版本 ${artifact.seq}`,
+      html,
+    }, index);
+  } catch {
+    showToast("无法加载预览，请重试");
+  }
+}
+
+function openOutputPreview(item: OutputPreviewItem, index?: number) {
+  const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
+  if (existing) {
+    batch(() => {
+      activeRightTabId.set(existing.id);
+      rightOpen.set(true);
+    });
+    return;
+  }
+  insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+}
+
+export function toggleProjectFold(projectId: string) {
+  animateLayout();
+  foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
+}
+
+export function toggleGroupFold(groupName: string) {
+  animateLayout();
+  foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
+}
+
+let activeStream: { close: () => void; teamId: string; url: string } | null = null;
+let streamConnectionId: string | null = null;
+let streamRevision = 0;
+let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let notifListenerBound = false;
+
+function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
+  const prior = bootstrapData();
+  if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
+    recentlyClosed.length = 0;
+  }
+  bootstrapData.set(data);
+}
+
+async function refreshBootstrapQuiet() {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    const data = await fetchBootstrap(host);
+    setWorkspaceData(data);
+  } catch {
+  }
+}
+
+function syncFollowedConversation() {
+  const host = hostConfig();
+  const convId = currentConversationId();
+  if (!host || !streamConnectionId) return;
+  streamRevision += 1;
+  void followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+}
+
+function scheduleBootstrapRefresh() {
+  if (teamRefreshTimer) clearTimeout(teamRefreshTimer);
+  teamRefreshTimer = setTimeout(() => {
+    void refreshBootstrapQuiet();
+  }, 1500);
+}
+
+function bindNativeNotifications() {
+  if (!isAvailable || notifListenerBound) return;
+  notifListenerBound = true;
+  try {
+    Notifications.on("press", () => {
+      const main = Window.get("main");
+      if (main) main.focus();
+    });
+  } catch {
+  }
+}
+
+export function stopLiveStream() {
+  if (teamRefreshTimer) {
+    clearTimeout(teamRefreshTimer);
+    teamRefreshTimer = null;
+  }
+  if (activeStream) {
+    activeStream.close();
+    activeStream = null;
+  }
+  streamConnectionId = null;
+  streamConnected.set(false);
+}
+
+function ensureLiveStream(host: HostConfig, teamId: string) {
+  if (!isAvailable) return;
+  bindNativeNotifications();
+  if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
+    syncFollowedConversation();
+    return;
+  }
+  stopLiveStream();
+  const handle = connectTeamStream(host, teamId, {
+    onStatus: (connected) => streamConnected.set(connected),
+    onHello: (connId) => {
+      streamConnectionId = connId;
+      syncFollowedConversation();
+    },
+    onConversationEvent: (conversationId, ev) => {
+      if (conversationId !== currentConversationId()) return;
+      const type = ev.type;
+      if (type === "text_delta" && typeof ev.text === "string") {
+        liveStreamText.update((prev) => prev + ev.text);
+      } else if (type === "thinking_delta" && typeof ev.text === "string") {
+        liveStreamThinking.update((prev) => prev + ev.text);
+      } else if (type === "message" && ev.message && typeof ev.message === "object") {
+        const incoming = ev.message as CairnMessage;
+        const incomingText = extractMessageText(incoming.content);
+        messages.update((prev) => {
+          const withoutDup = prev.filter((m) => {
+            if (m.id === incoming.id) return false;
+            if (
+              incoming.role === "user" &&
+              m.id.startsWith("local-") &&
+              extractMessageText(m.content) === incomingText
+            ) {
+              return false;
+            }
+            return true;
+          });
+          return [...withoutDup, incoming];
+        });
+        if (incoming.role === "assistant" && incomingText.trim().length > 0) {
+          liveStreamText.set("");
+        }
+      } else if (type === "step") {
+        const step = ev.step as { status?: string } | undefined;
+        if (step?.status === "done" || step?.status === "failed" || step?.status === "stopped") {
+          activeRun.set(null);
+          liveStreamText.set("");
+          liveStreamThinking.set("");
+          void loadCurrentMessages();
+          scheduleBootstrapRefresh();
+        }
+      }
+    },
+    onNotification: (ev) => {
+      const rec = ev.notification as { id?: string; title?: string; body?: string } | undefined;
+      if (isAvailable && rec?.title) {
+        try {
+          void Notifications.show({
+            id: rec.id ?? `cairn-${Date.now()}`,
+            title: rec.title,
+            body: rec.body ?? "",
+          });
+        } catch {
+        }
+      }
+      scheduleBootstrapRefresh();
+    },
+    onTeamEvent: () => {
+      scheduleBootstrapRefresh();
+    },
+  });
+  activeStream = { ...handle, teamId, url: host.url };
+}
+
+function sameView(a: ActiveView, b: ActiveView): boolean {
+  if (a.kind === "coordinator" || b.kind === "coordinator") return a.kind === b.kind;
+  if (a.kind === "project" || b.kind === "project") {
+    return a.kind === b.kind && a.projectId === b.projectId;
+  }
+  return a.todoId === b.todoId;
+}
+
+const viewBackStack = signal<ActiveView[]>([]);
+const viewForwardStack = signal<ActiveView[]>([]);
+export const canGoBack = () => viewBackStack().length > 0;
+export const canGoForward = () => viewForwardStack().length > 0;
+
+export function goBack() {
+  const back = viewBackStack();
+  const target = back.at(-1);
+  if (!target) return;
+  batch(() => {
+    viewBackStack.set(back.slice(0, -1));
+    viewForwardStack.update((f) => [...f, activeView()]);
+  });
+  showView(target);
+}
+
+export function goForward() {
+  const forward = viewForwardStack();
+  const target = forward.at(-1);
+  if (!target) return;
+  batch(() => {
+    viewForwardStack.set(forward.slice(0, -1));
+    viewBackStack.update((b) => [...b, activeView()]);
+  });
+  showView(target);
+}
+
+export function selectView(view: ActiveView) {
+  if (sameView(activeView(), view)) return;
+  batch(() => {
+    viewBackStack.update((b) => [...b.slice(-49), activeView()]);
+    viewForwardStack.set([]);
+  });
+  showView(view);
+}
+
+const ZOOM_KEY = "cairn.zoom";
+export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
+export const appZoom = signal(1);
+
+function applyZoom(scale: number) {
+  appZoom.set(scale);
+  void Storage.setItem(ZOOM_KEY, String(scale)).catch(() => {});
+}
+
+export function stepZoom(direction: 1 | -1) {
+  const steps = ZOOM_STEPS as readonly number[];
+  const at = steps.indexOf(appZoom());
+  const next = steps[Math.min(steps.length - 1, Math.max(0, (at < 0 ? 2 : at) + direction))];
+  if (next !== undefined && next !== appZoom()) applyZoom(next);
+}
+
+export function resetZoom() {
+  if (appZoom() !== 1) applyZoom(1);
+}
+
+export async function loadZoom() {
+  try {
+    const stored = Number(await Storage.getItem(ZOOM_KEY));
+    if ((ZOOM_STEPS as readonly number[]).includes(stored) && stored !== 1) {
+      appZoom.set(stored);
+    }
+  } catch {
+    appZoom.set(1);
+  }
+}
+
+function showView(view: ActiveView) {
+  batch(() => {
+    activeView.set(view);
+    artifactRequest++;
+    artifacts.set([]);
+    artifactStatus.set("ready");
+    messagesError.set(null);
+    oarError.set(null);
+    oarRecords.set([]);
+    liveStreamText.set("");
+    liveStreamThinking.set("");
+    activeRun.set(null);
+    selectionQuote.set(null);
+  });
+  syncFollowedConversation();
+  void loadCurrentMessages();
+  if (activeRightTab() === "outputs") {
+    void loadArtifactsForActiveView();
+  }
+}
+
+export function openSettings(section?: SettingsSectionId) {
+  batch(() => {
+    if (section) settingsSection.set(section);
+    settingsOpen.set(true);
+  });
+  const win = Window.get("settings");
+  if (win) {
+    win.restore();
+    win.focus();
+  }
+  const sec = section ?? settingsSection();
+  if (sec === "account") {
+    void loadDailyUsage();
+  } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
+    void loadSettingsSection(sec);
+  }
+}
+
+const SAVED_HOST_KEY = "cairn.host.v1";
+
+async function loadSavedHost(): Promise<HostConfig | null> {
+  try {
+    const raw = await Storage.getItem(SAVED_HOST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<HostConfig>;
+    if (!parsed.url || !parsed.token) return null;
+    return {
+      id: parsed.id ?? parsed.url,
+      name: parsed.name ?? parsed.url,
+      url: parsed.url.replace(/\/+$/, ""),
+      token: parsed.token,
+      source: parsed.source ?? "paired",
+      deviceId: parsed.deviceId,
+      environmentId: parsed.environmentId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function pairAndConnect(
+  serverUrl: string,
+  code: string,
+  deviceName?: string,
+): Promise<boolean> {
+  pairingBusy.set(true);
+  connectionError.set(null);
+  try {
+    const cfg = await pairWithCode(serverUrl, code, deviceName);
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    needsPairing.set(false);
+    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
+    showToast("设备配对成功");
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    connectionError.set(msg);
+    showToast(msg);
+    return false;
+  } finally {
+    pairingBusy.set(false);
+  }
+}
+
+export async function signOutHost() {
+  stopLiveStream();
+  await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  batch(() => {
+    hostConfig.set(null);
+    setWorkspaceData(null);
+    messages.set([]);
+    oarRecords.set([]);
+    pendingAttachments.set([]);
+    computerScreenSessions.set({});
+    connectionState.set("idle");
+    connectionError.set(null);
+    needsPairing.set(true);
+    settingsOpen.set(false);
+  });
+  showToast("已退出当前服务器");
+}
+
+export function getAppVersionInfo() {
+  try {
+    return shellInfo();
+  } catch {
+    return { version: "0.1.0", build: 1, nshVersion: "0.10.0", packages: false };
+  }
+}
+
+export async function checkAppUpdate(quiet = false) {
+  try {
+    await promptForUpdate({ quiet });
+  } catch (err) {
+    if (!quiet) {
+      showToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+}
+
+export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
+  connectionState.set("loading");
+  connectionError.set(null);
+  try {
+    let cfg: HostConfig | null = null;
+    if (manual?.cfg) {
+      cfg = manual.cfg;
+    } else if (manual && manual.url.trim() && manual.token.trim()) {
+      cfg = {
+        id: "manual",
+        name: manual.url.trim(),
+        url: manual.url.trim().replace(/\/+$/, ""),
+        token: manual.token.trim(),
+        source: "manual",
+      };
+      await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    } else {
+      cfg = (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    }
+    if (!cfg) {
+      batch(() => {
+        connectionState.set("idle");
+        needsPairing.set(true);
+      });
+      return;
+    }
+    needsPairing.set(false);
+    hostConfig.set(cfg);
+    const host = cfg;
+    if (!bootstrapData()) {
+      const cached = await readCachedBootstrap(host.url);
+      if (cached && !bootstrapData()) {
+        setWorkspaceData(cached);
+        void loadCurrentMessages();
+      }
+    }
+    const data = await fetchBootstrap(host);
+    writeCachedBootstrap(host.url, data);
+    batch(() => {
+      setWorkspaceData(data);
+      connectionState.set("connected");
+      if (!selectedMachineId()) {
+        const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
+        if (firstOnline) selectedMachineId.set(firstOnline.id);
+      }
+      if (selectedModelLabel() === "自动路由") {
+        const initial = initialModelChoice(data);
+        if (initial) {
+          selectedModelLabel.set(initial.label);
+          selectedModelChoice.set(initial);
+          selectedThinkingLevel.set(initial.thinkingLevel);
+        }
+      }
+      if (Object.keys(foldedProjects()).length === 0) {
+        const initial: Record<string, boolean> = {};
+        data.projects.forEach((p, idx) => {
+          if (idx > 0) initial[p.id] = true;
+        });
+        foldedProjects.set(initial);
+      }
+    });
+    await loadCurrentMessages();
+    ensureLiveStream(cfg, data.teamId);
+  } catch (err) {
+    connectionState.set("error");
+    connectionError.set(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function loadCurrentMessages() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const v = activeView();
+  if (!host) return;
+
+  if (v.kind === "worker") {
+    const todo = activeTodos().find((t) => t.id === v.todoId);
+    if (todo?.oarSessionId) {
+      messages.set([]);
+      messagesLoading.set(false);
+      oarLoading.set(true);
+      oarError.set(null);
+      try {
+        const res = await fetchOarRecords(host, todo.oarSessionId, 120);
+        oarRecords.set(res.records);
+      } catch (err) {
+        oarRecords.set([]);
+        oarError.set(err instanceof Error ? err.message : String(err));
+      } finally {
+        oarLoading.set(false);
+      }
+      return;
+    }
+    oarRecords.set([]);
+    oarLoading.set(false);
+  } else {
+    oarRecords.set([]);
+  }
+
+  let convId = currentConversationId();
+  if (!convId && v.kind === "project" && teamId) {
+    try {
+      const ch = await ensureProjectChannel(host, teamId, v.projectId);
+      convId = ch.threadId ?? ch.id ?? null;
+      await refreshBootstrapQuiet();
+    } catch {
+    }
+  }
+
+  if (!convId) {
+    messages.set([]);
+    activeRun.set(null);
+    messagesLoading.set(false);
+    return;
+  }
+  const cached = await readCachedMessages(convId);
+  if (!sameView(activeView(), v)) return;
+  if (cached) messages.set(cached);
+  messagesLoading.set(!cached);
+  messagesError.set(null);
+  try {
+    const res = await fetchMessages(host, convId, 40);
+    if (!sameView(activeView(), v)) return;
+    messages.set(res.messages);
+    activeRun.set(res.activeRun ?? null);
+    void writeCachedMessages(convId, res.messages);
+  } catch (err) {
+    if (!cached) messages.set([]);
+    activeRun.set(null);
+    messagesError.set(err instanceof Error ? err.message : String(err));
+  } finally {
+    messagesLoading.set(false);
+  }
+}
+
+export function removePendingAttachment(id: string) {
+  pendingAttachments.update((prev) => prev.filter((a) => a.id !== id));
+}
+
+async function uploadPickedFile(file: File) {
+  const host = hostConfig();
+  if (!host) {
+    showToast("请先连接 Cairn 服务端");
+    return;
+  }
+  const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  pendingAttachments.update((prev) => [
+    ...prev,
+    {
+      id: localId,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      sizeBytes: file.size,
+      uploading: true,
+    },
+  ]);
+  try {
+    const uploaded = await uploadAttachment(host, file, "message");
+    pendingAttachments.update((prev) =>
+      prev.map((a) =>
+        a.id === localId
+          ? {
+              ...a,
+              uploading: false,
+              token: uploaded.token,
+              key: uploaded.key,
+              attachmentId: uploaded.attachmentId,
+            }
+          : a,
+      ),
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    pendingAttachments.update((prev) =>
+      prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
+    );
+    showToast(`附件上传失败：${msg}`);
+  }
+}
+
+export async function pickAndUploadFiles() {
+  try {
+    const picked = await Picker.pickFiles({ multiple: true, maxSize: 32 * 1024 * 1024 });
+    for (const item of picked) {
+      if (item.status === "tooLarge" || !item.file) {
+        showToast(`${item.name} 超过 32MB 上限`);
+        continue;
+      }
+      await uploadPickedFile(item.file);
+    }
+  } catch (err) {
+    showToast(`选择文件失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function pickAndUploadImages() {
+  try {
+    const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
+    for (const item of picked) {
+      await uploadPickedFile(item.file);
+    }
+  } catch (err) {
+    showToast(`选择图片失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function submitMessage(raw: string): Promise<boolean> {
+  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
+  const attTokens = readyAtts.map((a) => a.token!).join("\n");
+  const trimmed = raw.trim();
+  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
+  if (!content) return false;
+  if (pendingAttachments().some((a) => a.uploading)) {
+    showToast("请等待附件上传完成");
+    return false;
+  }
+  const host = hostConfig();
+  if (!host) return false;
+
+  const v = activeView();
+  sendingMessage.set(true);
+  try {
+    if (v.kind === "worker") {
+      const todo = activeTodos().find((t) => t.id === v.todoId);
+      if (todo?.oarSessionId) {
+        const cid = newClientMessageId();
+        await sendOarInput(host, todo.oarSessionId, content, cid);
+        oarRecords.update((prev) => [
+          ...prev,
+          {
+            sessionId: todo.oarSessionId!,
+            runEpoch: 1,
+            oarSeq: prev.length + 1,
+            globalSeq: (prev[prev.length - 1]?.globalSeq ?? 0) + 1,
+            at: Date.now(),
+            kind: "user",
+            payload: { text: content },
+          },
+        ]);
+        pendingAttachments.set([]);
+        showToast("已发送指令到任务");
+        setTimeout(() => void loadCurrentMessages(), 1200);
+        return true;
+      }
+      await sendTodoMessage(host, v.todoId, content);
+      pendingAttachments.set([]);
+      showToast("已发送任务消息");
+      setTimeout(() => void loadCurrentMessages(), 1200);
+      return true;
+    }
+
+    const convId = currentConversationId();
+    if (!convId) {
+      showToast("当前视图尚未关联可发送的会话 ID");
+      return false;
+    }
+    const clientMessageId = newClientMessageId();
+    const localId = `local-${clientMessageId}`;
+    messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
+    try {
+      await sendConversationMessage(host, convId, {
+        content,
+        clientMessageId,
+        projectId: v.kind === "project" ? v.projectId : null,
+      });
+    } catch (err) {
+      messages.update((prev) => prev.filter((m) => m.id !== localId));
+      throw err;
+    }
+    pendingAttachments.set([]);
+    if (!streamConnected()) {
+      setTimeout(() => void loadCurrentMessages(), 900);
+    }
+    return true;
+  } catch (err) {
+    showToast(`发送失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  } finally {
+    sendingMessage.set(false);
+  }
+}
+
+export async function loadMemories() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  memoriesLoading.set(true);
+  memoriesError.set(null);
+  try {
+    const list = await fetchMemories(host, teamId);
+    memories.set(list);
+  } catch (err) {
+    memoriesError.set(err instanceof Error ? err.message : String(err));
+  } finally {
+    memoriesLoading.set(false);
+  }
+}
+
+export async function saveMemoryEdit(
+  memoryId: string,
+  content: string,
+  title?: string,
+): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return false;
+  try {
+    await patchMemory(host, teamId, memoryId, { title, content });
+    showToast("记忆已保存");
+    await loadMemories();
+    return true;
+  } catch (err) {
+    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+export async function removeMemory(memoryId: string): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return false;
+  try {
+    await deleteMemory(host, teamId, memoryId);
+    showToast("记忆已删除");
+    await loadMemories();
+    return true;
+  } catch (err) {
+    showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+export async function loadComputers() {
+  const host = hostConfig();
+  if (!host) return;
+  computersFailed.set(false);
+  computersLoading.set(true);
+  try {
+    computers.set(await fetchComputers(host));
+  } catch {
+    computersFailed.set(true);
+    computers.set([]);
+  } finally {
+    computersLoading.set(false);
+  }
+}
+
+export async function launchComputerScreen(computerId: string, title?: string) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    const info = await openComputerScreen(host, teamId, computerId, "view");
+    const clean = host.url.replace(/\/+$/, "");
+    const wsBase = clean.replace(/^http/i, "ws");
+    const wsUrl = info.path.startsWith("ws")
+      ? info.path
+      : `${wsBase}${info.path.startsWith("/") ? "" : "/"}${info.path}`;
+    const label = title || computers().find((c) => c.id === computerId)?.machine?.name || "远程画面";
+    const existing = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
+    const tabId = existing?.id ?? nextRightTabId("comp");
+    batch(() => {
+      computerScreenSessions.update((prev) => ({
+        ...prev,
+        [computerId]: { info, wsUrl, title: label, leaseId: null, interactive: false },
+      }));
+      if (!existing) {
+        rightTabs.update((prev) => [
+          ...prev,
+          { id: tabId, kind: "computer-live", title: label, computerId },
+        ]);
+      }
+      activeRightTabId.set(tabId);
+      rightOpen.set(true);
+    });
+    showToast("已连接远端画面通道");
+  } catch (err) {
+    showToast(`画面通道打开失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function toggleComputerControl(computerId: string) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const cur = computerScreenSessions()[computerId];
+  if (!host || !teamId || !cur) return;
+  try {
+    if (cur.interactive && cur.leaseId) {
+      await releaseComputerControl(host, teamId, computerId, cur.leaseId);
+      const info = await openComputerScreen(host, teamId, computerId, "view");
+      const wsBase = host.url.replace(/\/+$/, "").replace(/^http/i, "ws");
+      const wsUrl = info.path.startsWith("ws") ? info.path : `${wsBase}${info.path}`;
+      computerScreenSessions.update((prev) => ({
+        ...prev,
+        [computerId]: { ...cur, info, wsUrl, leaseId: null, interactive: false },
+      }));
+      showToast("已释放远端控制权");
+    } else {
+      const lease = await acquireComputerControl(host, teamId, computerId);
+      const info = await openComputerScreen(host, teamId, computerId, "control", lease.leaseId);
+      const wsBase = host.url.replace(/\/+$/, "").replace(/^http/i, "ws");
+      const wsUrl = info.path.startsWith("ws") ? info.path : `${wsBase}${info.path}`;
+      computerScreenSessions.update((prev) => ({
+        ...prev,
+        [computerId]: { ...cur, info, wsUrl, leaseId: lease.leaseId, interactive: true },
+      }));
+      showToast("已接管远端控制");
+    }
+  } catch (err) {
+    showToast(`控制切换失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function loadDailyUsage() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  dailyUsageLoading.set(true);
+  dailyUsageError.set(null);
+  try {
+    dailyUsage.set(await fetchDailyUsage(host, teamId, 14));
+  } catch (err) {
+    dailyUsageError.set(err instanceof Error ? err.message : String(err));
+  } finally {
+    dailyUsageLoading.set(false);
+  }
+}
+
+export async function loadArtifactsForActiveView() {
+  const host = hostConfig();
+  const view = activeView();
+  const request = ++artifactRequest;
+  const id = view.kind === "worker" ? view.todoId : currentConversationId();
+  if (!host || !id) {
+    artifacts.set([]);
+    artifactStatus.set("ready");
+    return;
+  }
+  artifactStatus.set("loading");
+  try {
+    const pages = await fetchDesignPages(host, view.kind === "worker" ? "todos" : "threads", id);
+    if (request !== artifactRequest || hostConfig() !== host) return;
+    artifacts.set(pages);
+    artifactStatus.set("ready");
+  } catch {
+    if (request === artifactRequest) artifactStatus.set("failed");
+  }
+}
+
+export async function loadSettingsSection(section: "apps" | "secrets" | "remote" | "im") {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  settingsCache.update((prev) => ({ ...prev, [section]: { loading: true } }));
+  try {
+    const data = await fetchSettingsSectionData(host, teamId, section);
+    settingsCache.update((prev) => ({ ...prev, [section]: { loading: false, data } }));
+  } catch (err) {
+    settingsCache.update((prev) => ({
+      ...prev,
+      [section]: { loading: false, error: err instanceof Error ? err.message : String(err) },
+    }));
+  }
+}
