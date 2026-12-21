@@ -376,6 +376,74 @@ function SidePanelScrim({
   );
 }
 
+const FALLBACK_COMPOSER_SELECTOR = '[data-testid="chief-composer-input"]';
+
+function isRestorableTarget(el: HTMLElement | null): el is HTMLElement {
+  if (el === null || !el.isConnected || typeof el.focus !== 'function') return false;
+  if (typeof el.hasAttribute === 'function' && el.hasAttribute('disabled')) return false;
+  if (typeof el.getAttribute === 'function' && el.getAttribute('aria-disabled') === 'true') {
+    return false;
+  }
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]') !== null) {
+    return false;
+  }
+  return true;
+}
+
+function restoreSidePanelFocus(opener: HTMLElement | null, aside: HTMLElement | null): void {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement ?? null;
+  const focusDroppedOrInside =
+    active === null ||
+    active === document.body ||
+    active === document.documentElement ||
+    (typeof aside?.contains === 'function' && aside.contains(active));
+  if (!focusDroppedOrInside) return;
+  const target = isRestorableTarget(opener)
+    ? opener
+    : typeof document.querySelector === 'function'
+      ? document.querySelector<HTMLElement>(FALLBACK_COMPOSER_SELECTOR)
+      : null;
+  if (isRestorableTarget(target)) target.focus({ preventScroll: true });
+}
+
+function useSidePanelFocusRestore(
+  visible: boolean,
+  asideRef: { current: HTMLElement | null },
+): void {
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasVisibleRef = useRef(false);
+  if (!wasVisibleRef.current && visible && typeof document !== 'undefined') {
+    const active = document.activeElement;
+    openerRef.current =
+      typeof HTMLElement !== 'undefined' &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      !(typeof asideRef.current?.contains === 'function' && asideRef.current.contains(active))
+        ? active
+        : null;
+  }
+  useLayoutEffect(() => {
+    const justClosed = wasVisibleRef.current && !visible;
+    wasVisibleRef.current = visible;
+    if (!justClosed) return;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    restoreSidePanelFocus(opener, asideRef.current);
+  }, [visible, asideRef]);
+  useLayoutEffect(
+    () => () => {
+      if (!wasVisibleRef.current) return;
+      wasVisibleRef.current = false;
+      const opener = openerRef.current;
+      openerRef.current = null;
+      restoreSidePanelFocus(opener, asideRef.current);
+    },
+    [asideRef],
+  );
+}
+
 export function SidePanel({
   ref,
   label,
@@ -428,6 +496,7 @@ export function SidePanel({
   const width = clampPanelWidth(baseWidth, viewport);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
+  useSidePanelFocusRestore(!hidden, asideRef);
   const dockRow = useDockRow(docked && !column ? node : null);
   const besideWidth =
     dockRow?.resizing === true || besideRestingWidth === undefined
