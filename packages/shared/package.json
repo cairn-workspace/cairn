@@ -46,7 +46,8 @@
     "./plain-folder-path": "./src/node/plain-folder-path.ts",
     "./trash": "./src/node/trash.ts",
     "./posix-fs": "./src/node/posix-fs.ts",
-    "./git": "./src/node/git.ts"
+    "./git": "./src/node/git.ts",
+    "./client-host": "./src/node/client-host/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
