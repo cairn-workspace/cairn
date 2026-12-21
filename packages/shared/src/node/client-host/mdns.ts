@@ -76,8 +76,14 @@ export function parseAvahiBrowseOutput(stdout: string): DiscoveredLanHost[] {
 export function parseDnsSdBrowseNames(stdout: string): string[] {
   const names = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
-    const match = /\sAdd\s+\d+\s+\d+\s+\S+\s+_cairn\._tcp\.?\s+(.+)$/i.exec(line);
-    const name = match?.[1]?.trim();
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 7) continue;
+    if (tokens[1]?.toLowerCase() !== 'add') continue;
+    if (!/^\d+$/.test(tokens[2] ?? '') || !/^\d+$/.test(tokens[3] ?? '')) continue;
+    const svc = tokens[5]?.toLowerCase();
+    if (svc !== '_cairn._tcp' && svc !== '_cairn._tcp.') continue;
+    const svcIdx = line.toLowerCase().indexOf(tokens[5] ?? '_cairn._tcp');
+    const name = svcIdx >= 0 ? line.slice(svcIdx + (tokens[5]?.length ?? 0)).trim() : '';
     if (name) names.add(name);
   }
   return [...names];
@@ -91,11 +97,24 @@ export function parseDnsSdLookupOutput(
   const found: DiscoveredLanHost[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? '';
-    const match = /^\s*\S+\s+(.+?)\s+can be reached at\s+([^:\s]+):(\d+)/i.exec(line);
-    if (!match) continue;
-    const fullname = match[1]?.trim() ?? '';
-    const host = match[2]?.trim() ?? '';
-    const port = Number.parseInt(match[3] ?? '', 10);
+    const marker = ' can be reached at ';
+    const markerIdx = line.toLowerCase().indexOf(marker);
+    if (markerIdx < 0) continue;
+    const left = line.slice(0, markerIdx).trim();
+    const firstSpace = left.search(/\s/);
+    if (firstSpace < 0) continue;
+    const fullname = left.slice(firstSpace).trim();
+    const target =
+      line
+        .slice(markerIdx + marker.length)
+        .trim()
+        .split(/\s+/)[0] ?? '';
+    const colonIdx = target.indexOf(':');
+    if (fullname.length === 0 || colonIdx <= 0) continue;
+    const host = target.slice(0, colonIdx);
+    const portStr = target.slice(colonIdx + 1);
+    if (!/^\d+$/.test(portStr)) continue;
+    const port = Number.parseInt(portStr, 10);
     const nextLine = lines[i + 1] ?? '';
     const txt =
       nextLine.includes('=') && !nextLine.includes('can be reached at')
