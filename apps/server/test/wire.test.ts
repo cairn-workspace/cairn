@@ -192,6 +192,8 @@ const INFERRED_ROUTES = [
   'POST /api/conversations/{id}/stop',
   'POST /api/oar/sessions/{id}/stop',
   'GET /api/teams/{id}/memories',
+  'GET /api/teams/{id}/memories/autodream/snapshots',
+  'POST /api/teams/{id}/memories/autodream/undo',
   'PATCH /api/teams/{id}/memories/{mid}',
   'DELETE /api/teams/{id}/memories/{mid}',
   'POST /api/teams/{id}/memory-edits',
