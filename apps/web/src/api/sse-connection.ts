@@ -379,14 +379,17 @@ export function connect(
         recovery?.abort();
         const attempt = new AbortController();
         recovery = attempt;
-        const finish = () => {
+        const onSettled = (succeeded: boolean) => {
           if (recovery !== attempt) return;
           recovery = undefined;
-          if (es !== source || !isCurrent()) return;
+          if (!succeeded || es !== source || !isCurrent()) return;
           needsRecovery = false;
           setReconnecting(false);
         };
-        void recover(attempt.signal).then(finish, finish);
+        void recover(attempt.signal).then(
+          () => onSettled(true),
+          () => onSettled(false),
+        );
         return true;
       },
       replace: () => replace(typeof path === 'function', false),

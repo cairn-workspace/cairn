@@ -717,6 +717,66 @@ describe('stream ticket reply and WebSocket transport', () => {
     expect(recover).toHaveBeenCalledTimes(1);
     dispose();
   });
+
+  it('keeps needsRecovery and reconnecting=true when recover() rejects so subsequent acknowledge() retries', async () => {
+    type TestSink = {
+      open: () => void;
+      message: (data: string, lastEventId: string) => void;
+      error: (closeCode?: number) => void;
+    };
+    const sinks: TestSink[] = [];
+    const transport = (_url: string, sink: TestSink) => {
+      sinks.push(sink);
+      return { readyState: 1, close: () => {} };
+    };
+    const reconnectingStates: boolean[] = [];
+    const attachments: Parameters<Parameters<typeof connect>[1]>[1][] = [];
+    const dispose = connect(
+      async () => ({ url: URL_STREAM, transport }),
+      (ev, attachment) => {
+        attachments.push(attachment);
+        if (ev.type === 'hello') attachment.establish();
+      },
+      {
+        ...guards,
+        onReconnecting: (value) => reconnectingStates.push(value),
+      },
+    );
+    await settled();
+    const firstSink = sinks[0];
+    expect(firstSink).toBeDefined();
+
+    firstSink?.open();
+    firstSink?.message(JSON.stringify({ type: 'hello', connectionId: 'conn-1' }), '1');
+
+    firstSink?.error();
+    expect(reconnectingStates).toEqual([true]);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settled();
+    const secondSink = sinks[1];
+    expect(secondSink).toBeDefined();
+    secondSink?.open();
+    secondSink?.message(JSON.stringify({ type: 'hello', connectionId: 'conn-2' }), '1');
+
+    const firstRecover = vi.fn(() => Promise.reject(new Error('snapshot 500')));
+    expect(attachments.at(-1)?.acknowledge(() => true, firstRecover)).toBe(true);
+    await settled();
+    expect(firstRecover).toHaveBeenCalledTimes(1);
+    expect(reconnectingStates).toEqual([true]);
+
+    const secondRecover = vi.fn(async () => {});
+    expect(attachments.at(-1)?.acknowledge(() => true, secondRecover)).toBe(true);
+    await settled();
+    expect(secondRecover).toHaveBeenCalledTimes(1);
+    expect(reconnectingStates).toEqual([true, false]);
+
+    const thirdRecover = vi.fn(async () => {});
+    expect(attachments.at(-1)?.acknowledge(() => true, thirdRecover)).toBe(false);
+    expect(thirdRecover).not.toHaveBeenCalled();
+
+    dispose();
+  });
 });
 
 describe("fastReconnectSseTransport cursor preservation and backoff", () => {
