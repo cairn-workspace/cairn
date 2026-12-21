@@ -155,6 +155,13 @@ function reactPropsOf(node: unknown): Record<string, unknown> {
   return key ? (obj[key] as Record<string, unknown>) : {};
 }
 
+function toContainer(node: unknown): Element {
+  if (!(node instanceof Element)) {
+    throw new Error('Expected test host to be an Element');
+  }
+  return node;
+}
+
 describe('ProjectSettingsPage route :id switch resets local state (#5742)', () => {
   it('resets unsaved nameDraft when navigating from project A to project B and does not overwrite B on blur', () => {
     const { host } = installDom();
@@ -167,7 +174,7 @@ describe('ProjectSettingsPage route :id switch resets local state (#5742)', () =
       go = (to: string) => navigate(to);
       return null;
     }
-    const root = createRoot(host);
+    const root = createRoot(toContainer(host));
     activeRoot = root;
     act(() =>
       root.render(
@@ -226,7 +233,7 @@ describe('ProjectSettingsPage route :id switch resets local state (#5742)', () =
       go = (to: string) => navigate(to);
       return null;
     }
-    const root = createRoot(host);
+    const root = createRoot(toContainer(host));
     activeRoot = root;
     act(() =>
       root.render(
