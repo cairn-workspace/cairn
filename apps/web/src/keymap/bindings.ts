@@ -56,7 +56,7 @@ export const KEYMAP = {
   'search.toggle': { keys: ['Mod+K'], when: [], title: '全局搜索与命令面板' },
   'coordinator.open': { keys: ['Mod+J'], when: ['!editable'], title: '聚焦当前对话输入框' },
   'settings.open': { keys: ['Mod+,'], when: ['!layer'], menu: 'settings', title: '打开设置' },
-  'sidebar.toggle': { keys: ['Mod+\\'], when: [], title: '收起或展开侧边栏' },
+  'sidebar.toggle': { keys: ['Mod+\\'], when: ['!layer'], title: '收起或展开侧边栏' },
   'task.new': { keys: ['Mod+N'], when: DESKTOP, menu: 'new-task', title: '新建任务' },
   'search.open': { keys: ['Mod+F'], when: DESKTOP, menu: 'search' },
   'page.reload': { keys: ['Mod+R'], when: DESKTOP, menu: 'shell' },
