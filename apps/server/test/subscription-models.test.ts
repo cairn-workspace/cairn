@@ -212,3 +212,28 @@ describe('a subscription chooses which of its discovered models the pickers offe
     expect(old.checks).toEqual([]);
   });
 });
+
+describe('checkRunner prioritizes online runners over offline runners (#5924)', () => {
+  test('prefers an online current runner in limited state over an offline signed-in runner', async () => {
+    const s = boot();
+    insertMachine(s, { name: 'offline-mac', capabilities: codebuddyRunner(['hy4flash']) });
+    const limitedCaps = codebuddyRunner(['hy4flash']);
+    const cbAccount = limitedCaps.accounts?.codebuddy?.accounts[0];
+    if (cbAccount) cbAccount.state = 'limited';
+    const online = runner(s, 'online-linux', limitedCaps, () => ({
+      status: 'ok',
+      latencyMs: 37,
+    }));
+
+    const res = await s.app.request(path(s, 'codebuddy/test'), {
+      method: 'POST',
+      headers: owner,
+      body: JSON.stringify({ model: 'hy4flash' }),
+    });
+    const body = (await res.json()) as ProviderTestResult;
+    expect(res.status).toBe(200);
+    expect(body.status).toBe('ok');
+    expect(body.latencyMs).toBe(37);
+    expect(online.checks).toHaveLength(1);
+  });
+});
