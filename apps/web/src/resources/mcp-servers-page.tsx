@@ -149,10 +149,10 @@ function initialTarget(
 
 export function McpServersPage() {
   const { t } = useI18n();
+  const active = useEmbeddedShellActive();
   const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
-  const active = useEmbeddedShellActive();
   const mutations = useApiMutations(teamId);
   const connectorsQ = useMcpConnectors(teamId, live);
   const localMcpQ = useLocalMcp(teamId, live);
@@ -460,7 +460,7 @@ export function McpServersPage() {
       </QueryBoundary>
 
       <McpConnectorDialog
-        target={dialog}
+        target={active ? dialog : null}
         live={live}
         teamId={teamId}
         onClose={() => setDialog(null)}
@@ -468,14 +468,14 @@ export function McpServersPage() {
       />
 
       <ComposioKeyDialog
-        open={composioDialog.open}
+        open={composioDialog.open && active}
         live={live}
         teamId={teamId}
         targetApp={composioDialog.targetApp}
         onClose={() => setComposioDialog({ open: false, targetApp: null })}
       />
 
-      {device !== null && (
+      {active && device !== null && (
         <GithubDeviceDialog
           key={device.run}
           live={live}
@@ -490,7 +490,7 @@ export function McpServersPage() {
         />
       )}
 
-      {signIn !== null && (
+      {active && signIn !== null && (
         <McpSignInDialog
           signIn={signIn}
           onLeave={() => signIn.attempt !== undefined && saveAttempt(signIn.attempt)}
