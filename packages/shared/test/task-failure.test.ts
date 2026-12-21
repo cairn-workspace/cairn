@@ -805,6 +805,10 @@ const DAEMON_CODED: readonly { text: string; code: StepFailureCode }[] = [
   { text: 'ACP initialization timed out', code: 'runtime_startup_timeout' },
   { text: 'stream timeout (arm=idle, idle=300000ms)', code: 'stream_timeout' },
   {
+    text: 'session_stalled: session stalled after 120s of silence (last record: thinking)',
+    code: 'stream_timeout',
+  },
+  {
     text: 'agent session ended with zero progress and no terminal outcome (silent no-op round)',
     code: 'silent_no_op',
   },

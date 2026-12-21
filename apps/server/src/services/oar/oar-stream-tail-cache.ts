@@ -36,6 +36,7 @@ interface CachedTailEntry {
 }
 
 type Payload = Record<string, unknown>;
+type FailureRecord = Pick<StreamFileRecord, 'kind' | 'payload'>;
 
 const EMPTY_SUMMARY: OarStreamTailSummary = {
   records: [],
@@ -50,7 +51,7 @@ let cacheHits = 0;
 let cacheMisses = 0;
 let cacheAppendUpdates = 0;
 
-function payloadOf(record: StreamFileRecord): Payload {
+function payloadOf(record: Pick<StreamFileRecord, 'payload'>): Payload {
   return typeof record.payload === 'object' &&
     record.payload !== null &&
     !Array.isArray(record.payload)
@@ -95,33 +96,71 @@ export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSi
   return null;
 }
 
-function oarFailureErrorOf(records: readonly StreamFileRecord[]): OarStructuredError | null {
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record === undefined || record.kind !== 'error') continue;
-    const payload = payloadOf(record);
-    const message =
-      textOf(payload, 'message') ??
-      textOf(payload, 'reason') ??
-      textOf(payload, 'error') ??
-      textOf(payload, 'text');
-    if (message === null || message.trim() === '') continue;
-    const code =
-      textOf(payload, 'code') ??
-      textOf(payload, 'failure') ??
-      textOf(payload, 'event') ??
-      'worker_failed';
-    const detail = textOf(payload, 'detail');
-    return {
-      code: code.trim(),
-      message: message.trim(),
-      ...(detail !== null && detail.trim() !== '' ? { detail: detail.trim() } : {}),
-    };
-  }
-  return null;
+export function formatSessionStalledReason(payload: Payload): string {
+  const silentForMs = payload.silentForMs;
+  const seconds =
+    typeof silentForMs === 'number' && Number.isFinite(silentForMs) && silentForMs > 0
+      ? Math.max(1, Math.round(silentForMs / 1000))
+      : null;
+  const lastRecordKind = textOf(payload, 'lastRecordKind');
+  const base =
+    seconds !== null ? `session stalled after ${seconds}s of silence` : 'session stalled';
+  return lastRecordKind !== null ? `${base} (last record: ${lastRecordKind})` : base;
 }
 
-export function oarFailureReasonOf(records: readonly StreamFileRecord[]): string | null {
+function oarFailureErrorOf(records: readonly FailureRecord[]): OarStructuredError | null {
+  let stalledFallback: OarStructuredError | null = null;
+  let canFallbackToStall = true;
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record === undefined) continue;
+    if (record.kind === 'error') {
+      const payload = payloadOf(record);
+      const message =
+        textOf(payload, 'message') ??
+        textOf(payload, 'reason') ??
+        textOf(payload, 'error') ??
+        textOf(payload, 'text');
+      if (message === null || message.trim() === '') continue;
+      const code =
+        textOf(payload, 'code') ??
+        textOf(payload, 'failure') ??
+        textOf(payload, 'event') ??
+        'worker_failed';
+      const detail = textOf(payload, 'detail');
+      return {
+        code: code.trim(),
+        message: message.trim(),
+        ...(detail !== null && detail.trim() !== '' ? { detail: detail.trim() } : {}),
+      };
+    }
+    if (!canFallbackToStall) continue;
+    if (record.kind === 'user') {
+      canFallbackToStall = false;
+      continue;
+    }
+    if (record.kind === 'lifecycle') {
+      const payload = payloadOf(record);
+      const event = textOf(payload, 'event');
+      if (event === 'turn_ended') {
+        const outcome = textOf(payload, 'outcome') ?? textOf(payload, 'state');
+        if (outcome === 'completed') {
+          canFallbackToStall = false;
+        }
+        continue;
+      }
+      if (event === 'session_stalled' && stalledFallback === null) {
+        stalledFallback = {
+          code: 'session_stalled',
+          message: formatSessionStalledReason(payload),
+        };
+      }
+    }
+  }
+  return stalledFallback;
+}
+
+export function oarFailureReasonOf(records: readonly FailureRecord[]): string | null {
   const err = oarFailureErrorOf(records);
   return err ? err.message : null;
 }

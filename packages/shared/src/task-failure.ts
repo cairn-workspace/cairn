@@ -474,7 +474,7 @@ const MISSING_TOOL_RE =
 const CONFIG_ERROR_RE =
   /\binvalid_request_error\b|\bbad protocol\b|\bdoes not support this protocol\b|\binvalid config(?:uration)?\b|\bmissing environment variable\b|\benv(?:ironment)?\s+var(?:iable)?\s+\S+\s+(?:is\s+)?not set\b|\bunable to verify the first certificate\b|\bself-signed certificate\b|\bcert_has_expired\b|\berr_tls_cert_altname_invalid\b|\bcontext_length_exceeded\b|\bmaximum context length\b|\bcontext length exceeded\b|\bprompt is too long\b/i;
 
-const STREAM_TIMEOUT_RE = /\bstream timeout \(arm=/;
+const STREAM_TIMEOUT_RE = /\bstream timeout \(arm=|\bsession_stalled\b|\bsession stalled\b/i;
 
 const SILENT_NO_OP_RE = /zero progress and no terminal outcome|silent no-op round/;
 
