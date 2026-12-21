@@ -707,4 +707,55 @@ describe('terminalStatusOfRecords', () => {
     expect(terminalStatusOfRecords([done, receipt, delivered])).toBeNull();
     expect(terminalStatusOfRecords([done, receipt, delivered, nextDone])).toBe('completed');
   });
+
+  it('backfills missing records on gap and buffers concurrent live records without a hole', async () => {
+    let resolveBackfill!: (r: OarSessionRecordsResponse) => void;
+    const readWindow = vi.fn()
+      .mockResolvedValueOnce(readResponse([record(1)], 1))
+      .mockReturnValueOnce(new Promise<OarSessionRecordsResponse>((r) => { resolveBackfill = r; }));
+    const cache = createFakeCache();
+    const sub = capturedSubscription();
+    const ctrl = createOarWorkerStreamController({ sessionId: 'session-1', readWindow, subscribeStream: sub.subscribeStream, cache });
+    await settled();
+    const call = sub.calls[0];
+    expect(call?.onGap).toBeTypeOf('function');
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    call?.onRecords([record(3)]);
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1]);
+    expect(ctrl.getState().afterSeq).toBe(1);
+    expect(cache.tails).toEqual([]);
+    resolveBackfill(readResponse([record(2)], 3));
+    await settled();
+    expect(readWindow).toHaveBeenCalledTimes(2);
+    expect(readWindow).toHaveBeenNthCalledWith(2, 'session-1', { viewKind: 'worker', afterSeq: 1 });
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1, 2, 3]);
+    expect(ctrl.getState().afterSeq).toBe(3);
+    expect(cache.tails.map((e) => e.records.map((x) => x.globalSeq))).toEqual([[2, 3]]);
+    ctrl.close();
+  });
+
+  it('withholds buffered records when gap backfill fails and recovers on a subsequent gap', async () => {
+    const readWindow = vi.fn()
+      .mockResolvedValueOnce(readResponse([record(1)], 1))
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce(readResponse([record(2), record(3)], 3));
+    const cache = createFakeCache();
+    const sub = capturedSubscription();
+    const ctrl = createOarWorkerStreamController({ sessionId: 'session-1', readWindow, subscribeStream: sub.subscribeStream, cache });
+    await settled();
+    const call = sub.calls[0];
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    call?.onRecords([record(3)]);
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1]);
+    expect(ctrl.getState().status).toBe('reconnecting');
+    expect(cache.tails).toEqual([]);
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1, 2, 3]);
+    expect(ctrl.getState().afterSeq).toBe(3);
+    expect(cache.tails.map((e) => e.records.map((x) => x.globalSeq))).toEqual([[2, 3]]);
+    ctrl.close();
+  });
 });
