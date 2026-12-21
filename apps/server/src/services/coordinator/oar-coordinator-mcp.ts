@@ -1254,29 +1254,14 @@ function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: 'find_thread',
     alwaysLoad: true,
-    description:
-      'Search historical threads across this team using SQLite FTS5 full-text search and a touched-file inverted index. Pass query (English or CJK keywords), file (workspace file path or basename), and/or projectId. Returns lightweight Top-N thread metadata (threadId, title, projectId, timestamp, snippet, files, messageCount). Follow up with read_thread to inspect specific messages.',
+    description: 'Search historical team threads by keywords, touched file, or projectId.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: {
-          type: 'string',
-          description:
-            'Optional search keywords (English or CJK) matched against thread titles and messages.',
-        },
-        file: {
-          type: 'string',
-          description:
-            'Optional workspace file path or basename to find threads that touched or referenced that file.',
-        },
-        projectId: {
-          type: 'string',
-          description: 'Optional project id to narrow results within the current team.',
-        },
-        limit: {
-          type: 'number',
-          description: 'Maximum matching threads to return, 1 to 25. Default 10.',
-        },
+        query: { type: 'string', description: 'Keywords (EN/CJK).' },
+        file: { type: 'string', description: 'File path or basename.' },
+        projectId: { type: 'string', description: 'Project id filter.' },
+        limit: { type: 'number', description: 'Max results (1-25, default 10).' },
       },
     },
     invoke: async (args) =>
@@ -1295,23 +1280,13 @@ function readThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: 'read_thread',
     alwaysLoad: true,
-    description:
-      'Read paginated messages from a specific historical thread returned by find_thread. Enforces team and project access control. Pass threadId with optional offset (0-based message index, default 0) and limit (1 to 50, default 20).',
+    description: 'Read paginated messages from a historical thread by threadId.',
     inputSchema: {
       type: 'object',
       properties: {
-        threadId: {
-          type: 'string',
-          description: 'Target thread id returned by find_thread.',
-        },
-        offset: {
-          type: 'number',
-          description: 'Optional 0-based message index offset. Default 0.',
-        },
-        limit: {
-          type: 'number',
-          description: 'Optional number of messages per page, 1 to 50. Default 20.',
-        },
+        threadId: { type: 'string', description: 'Thread id.' },
+        offset: { type: 'number', description: '0-based offset (default 0).' },
+        limit: { type: 'number', description: 'Page size (1-50, default 20).' },
       },
       required: ['threadId'],
     },
@@ -2824,6 +2799,7 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
+    toolEconomy: { maxDirectTools: 24 },
     resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 

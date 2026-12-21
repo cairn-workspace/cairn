@@ -20,7 +20,7 @@ import { extractText } from './helpers.js';
 const SNIPPET_CHARS = 240;
 const MAX_HIT_FILES = 20;
 const MAX_MESSAGE_CHARS = 8_000;
-const FILE_KEYS = new Set([
+const FILE_KEYS: readonly string[] = [
   'path',
   'file',
   'filePath',
@@ -28,8 +28,8 @@ const FILE_KEYS = new Set([
   'targetFile',
   'target_file',
   'relPath',
-]);
-const FILE_ARRAY_KEYS = new Set(['paths', 'files', 'filePaths']);
+];
+const FILE_ARRAY_KEYS: readonly string[] = ['paths', 'files', 'filePaths'];
 
 interface MetaRow {
   threadId: string;
@@ -79,10 +79,10 @@ function collectToolFilePaths(value: unknown, out: Set<string>, depth = 0): void
   }
   if (typeof value !== 'object') return;
   for (const [key, entry] of Object.entries(value)) {
-    if (FILE_KEYS.has(key) && typeof entry === 'string') {
+    if (FILE_KEYS.includes(key) && typeof entry === 'string') {
       const norm = normalizeFilePath(entry);
       if (norm !== null) out.add(norm);
-    } else if (FILE_ARRAY_KEYS.has(key) && Array.isArray(entry)) {
+    } else if (FILE_ARRAY_KEYS.includes(key) && Array.isArray(entry)) {
       for (const item of entry) {
         if (typeof item === 'string') {
           const norm = normalizeFilePath(item);
