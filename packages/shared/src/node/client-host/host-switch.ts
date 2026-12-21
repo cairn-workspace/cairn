@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   closeSync,
@@ -60,8 +60,12 @@ export interface KeychainCommandResult {
   stderr: string;
 }
 
+export interface KeychainCommandOptions {
+  stdin?: string;
+}
+
 export interface KeychainCommandRunner {
-  run(args: readonly string[]): Promise<KeychainCommandResult>;
+  run(args: readonly string[], options?: KeychainCommandOptions): Promise<KeychainCommandResult>;
 }
 
 const DEFAULT_KEYCHAIN_SERVICE = 'com.cairn.desktop.device-token';
@@ -102,19 +106,63 @@ function writeAtomicPrivateFile(filePath: string, content: string): void {
   }
 }
 
+function quoteSecurityArg(value: string): string {
+  if (value.includes('\r') || value.includes('\n')) {
+    throw new Error('Keychain argument must not contain newline characters.');
+  }
+  const escaped = value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+  return `"${escaped}"`;
+}
+
+function redactTokenError(text: string, token: string): string {
+  let out = redactDeviceTokens(text);
+  if (token.length > 0) {
+    const escaped = token.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    const variants = [escaped, token].filter(
+      (value, index, list) => value.length > 0 && list.indexOf(value) === index,
+    );
+    variants.sort((a, b) => b.length - a.length);
+    for (const variant of variants) {
+      out = out.replaceAll(variant, '[REDACTED]');
+    }
+  }
+  return out;
+}
+
 function defaultMacOsKeychainRunner(): KeychainCommandRunner {
   return {
-    run(args: readonly string[]): Promise<KeychainCommandResult> {
+    run(args: readonly string[], options?: KeychainCommandOptions): Promise<KeychainCommandResult> {
       return new Promise((resolve) => {
-        execFile('/usr/bin/security', [...args], { encoding: 'utf8' }, (error, stdout, stderr) => {
-          const code =
-            error !== null && typeof error.code === 'number' ? error.code : error !== null ? 1 : 0;
-          resolve({
-            exitCode: code,
-            stdout: typeof stdout === 'string' ? stdout : '',
-            stderr: typeof stderr === 'string' ? stderr : '',
-          });
+        const child = spawn('/usr/bin/security', [...args], {
+          stdio: ['pipe', 'pipe', 'pipe'],
         });
+        let stdout = '';
+        let stderr = '';
+        let settled = false;
+        const finish = (code: number) => {
+          if (settled) return;
+          settled = true;
+          resolve({ exitCode: code, stdout, stderr });
+        };
+        child.stdout.setEncoding('utf8');
+        child.stderr.setEncoding('utf8');
+        child.stdout.on('data', (chunk: string) => {
+          stdout += chunk;
+        });
+        child.stderr.on('data', (chunk: string) => {
+          stderr += chunk;
+        });
+        child.on('error', (error) => {
+          stderr += error.message;
+          finish(1);
+        });
+        child.on('close', (code) => {
+          finish(code ?? 1);
+        });
+        if (options?.stdin !== undefined) {
+          child.stdin.write(options.stdin);
+        }
+        child.stdin.end();
       });
     },
   };
@@ -148,19 +196,14 @@ export function createMacOsKeychainTokenStore(options?: {
   }
 
   async function upsertAccount(account: string, token: string): Promise<void> {
-    const res = await runner.run([
-      'add-generic-password',
-      '-U',
-      '-s',
-      service,
-      '-a',
-      account,
-      '-w',
-      token,
-    ]);
+    const command = `add-generic-password -U -s ${quoteSecurityArg(service)} -a ${quoteSecurityArg(account)} -w ${quoteSecurityArg(token)}\n`;
+    const res = await runner.run(['-i'], { stdin: command });
     if (res.exitCode !== 0) {
       throw new Error(
-        redactDeviceTokens(`Keychain store failed (exit ${res.exitCode}): ${res.stderr.trim()}`),
+        redactTokenError(
+          `Keychain store failed (exit ${res.exitCode}): ${res.stderr.trim()}`,
+          token,
+        ),
       );
     }
   }

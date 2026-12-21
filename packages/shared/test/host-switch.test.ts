@@ -211,22 +211,42 @@ describe('device token stores (atomic 0600 file + injectable macOS Keychain adap
 
   test('macOS Keychain adapter uses injectable runner and redacts tokens from errors', async () => {
     const entries = new Map<string, string>();
-    const calls: string[][] = [];
+    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const parseQuotedArg = (line: string, flag: string): string => {
+      const marker = `${flag} "`;
+      const start = line.indexOf(marker);
+      if (start < 0) return '';
+      let out = '';
+      for (let i = start + marker.length; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === '\\' && i + 1 < line.length) {
+          i += 1;
+          out += line[i];
+          continue;
+        }
+        if (ch === '"') break;
+        out += ch;
+      }
+      return out;
+    };
     const runner: KeychainCommandRunner = {
-      async run(args) {
-        calls.push([...args]);
+      async run(args, options) {
+        calls.push({ args: [...args], stdin: options?.stdin });
+        if (args[0] === '-i' && options?.stdin !== undefined) {
+          const line = options.stdin.trim();
+          if (line.startsWith('add-generic-password ')) {
+            const account = parseQuotedArg(line, '-a');
+            const value = parseQuotedArg(line, '-w');
+            if (account === 'origin:https://fail.example.com') {
+              return { exitCode: 1, stdout: '', stderr: `security failed storing ${value}` };
+            }
+            entries.set(account, value);
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+        }
         const cmd = args[0];
         const aIdx = args.indexOf('-a');
         const account = aIdx >= 0 ? (args[aIdx + 1] ?? '') : '';
-        if (cmd === 'add-generic-password') {
-          const wIdx = args.indexOf('-w');
-          const value = wIdx >= 0 ? (args[wIdx + 1] ?? '') : '';
-          if (account.includes('fail.example.com')) {
-            return { exitCode: 1, stdout: '', stderr: `security failed storing ${value}` };
-          }
-          entries.set(account, value);
-          return { exitCode: 0, stdout: '', stderr: '' };
-        }
         if (cmd === 'find-generic-password') {
           const val = entries.get(account);
           if (val === undefined) {
@@ -270,6 +290,12 @@ describe('device token stores (atomic 0600 file + injectable macOS Keychain adap
       await store.getToken({ origin: 'https://mac.example.com', environmentId: 'env-mac' }),
     ).toBeNull();
     expect(calls.length).toBeGreaterThan(0);
+    const interactiveCalls = calls.filter((call) => call.args[0] === '-i');
+    expect(interactiveCalls.length).toBeGreaterThan(0);
+    for (const call of interactiveCalls) {
+      expect(call.args).toEqual(['-i']);
+      expect(call.args.join(' ')).not.toContain(secret);
+    }
 
     const defaultDarwin = createDefaultDeviceTokenStore({
       filePath: join(makeTempDir(), 'unused.json'),
