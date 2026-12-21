@@ -90,12 +90,30 @@ export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
   500, 2_000, 5_000, 15_000, 30_000,
 ];
 
+export const DEFAULT_TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
+
+const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
+const TRANSIENT_MACHINE_ERROR_RE =
+  /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
+
+function isTransientMachineFetchError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  const msg = error instanceof Error ? error.message : String(error);
+  if (TRANSIENT_MACHINE_ERROR_RE.test(msg)) return true;
+  if (error instanceof Error && error.cause !== undefined) {
+    const causeMsg = error.cause instanceof Error ? error.cause.message : String(error.cause);
+    return TRANSIENT_MACHINE_ERROR_RE.test(causeMsg);
+  }
+  return false;
+}
+
 export interface MachineClientOpts {
   serverUrl: string;
   getToken?: () => string;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => Promise<boolean>;
   unauthorizedRetryDelaysMs?: readonly number[];
+  transientRetryDelaysMs?: readonly number[];
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
@@ -220,9 +238,11 @@ export class MachineClient implements MachineApi {
       headers?: Record<string, string>;
       signal?: AbortSignal;
       parse?: (raw: unknown) => T;
+      retryTransient?: boolean;
     } = {},
   ): Promise<T> {
-    const send = () => {
+    const sleep = this.opts.sleep ?? abortableSleep;
+    const sendOnce = () => {
       const token = opts.bearer ?? this.opts.getToken?.();
       const headers: Record<string, string> = { ...opts.headers };
       if (token) headers.authorization = `Bearer ${token}`;
@@ -234,10 +254,38 @@ export class MachineClient implements MachineApi {
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
     };
+    const send = async (): Promise<Response> => {
+      if (opts.retryTransient !== true) return sendOnce();
+      const delays = this.opts.transientRetryDelaysMs ?? DEFAULT_TRANSIENT_RETRY_DELAYS_MS;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const response = await sendOnce();
+          if (
+            !TRANSIENT_MACHINE_HTTP_STATUSES.includes(response.status) ||
+            attempt >= delays.length ||
+            opts.signal?.aborted
+          ) {
+            return response;
+          }
+          await response.text().catch(() => {});
+        } catch (error) {
+          if (
+            attempt >= delays.length ||
+            opts.signal?.aborted ||
+            !isTransientMachineFetchError(error)
+          ) {
+            throw error;
+          }
+        }
+        await sleep(delays[attempt] ?? 0, opts.signal);
+        if (opts.signal?.aborted) {
+          return sendOnce();
+        }
+      }
+    };
     let res = await send();
     const refresh = opts.bearer === undefined ? this.opts.onUnauthorized : undefined;
     if (res.status === 401 && refresh !== undefined) {
-      const sleep = this.opts.sleep ?? abortableSleep;
       for (const delayMs of this.opts.unauthorizedRetryDelaysMs ??
         DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS) {
         const rejectedBody = await res.text();
@@ -445,6 +493,7 @@ export class MachineClient implements MachineApi {
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/tool/${encodeURIComponent(requestId)}`, {
       body,
+      retryTransient: true,
       ...(signal ? { signal } : {}),
     });
   }
@@ -632,6 +681,7 @@ export class MachineClient implements MachineApi {
       `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/control-result`,
       {
         body,
+        retryTransient: true,
         ...(signal ? { signal } : {}),
         parse: (raw) => raw,
       },
@@ -660,6 +710,7 @@ export class MachineClient implements MachineApi {
   ): Promise<MachineOarWorkerCredentialResponse> {
     return this.request('POST', '/api/machine/oar/credential', {
       body,
+      retryTransient: true,
       ...(signal ? { signal } : {}),
       parse: (raw) => machineOarWorkerCredentialResponseSchema.parse(raw),
     });
