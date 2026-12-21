@@ -48,7 +48,7 @@ export function AccountPage() {
       setFixtureName(next);
       return;
     }
-    mutations.patchUser.mutate(
+    return mutations.patchUser.mutateAsync(
       { displayName: next },
       { onError: (error) => toastError(t('保存失败，请重试。'), error) },
     );
