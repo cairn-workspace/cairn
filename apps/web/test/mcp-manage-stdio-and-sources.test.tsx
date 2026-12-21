@@ -388,6 +388,7 @@ describe('ManageConnectorDialog stdio management', () => {
         command: 'uvx',
         args: ['cua-driver', '--stdio'],
         env: { API_KEY: 'sk-new-secret' },
+        keepEnvKeys: ['LOG_LEVEL'],
       },
     });
     expect(mockCheckMutate).not.toHaveBeenCalled();
@@ -429,6 +430,50 @@ describe('ManageConnectorDialog stdio management', () => {
       { id: 'mcp-http', body: { url: 'http://127.0.0.1:8080/mcp' } },
       expect.any(Object),
     );
+  });
+
+  it('marks form dirty when deleting a single env row and preserves remaining untouched keys via keepEnvKeys', () => {
+    const { container } = mountManageDialog(
+      makeConnector({ envKeys: ['API_KEY', 'SECOND_KEY'] }),
+    );
+    expect(findButtonByText(container, '保存')).toBeUndefined();
+    const removeButtons = descendants(container).filter(
+      (node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '删除这个环境变量',
+    );
+    expect(removeButtons.length).toBe(2);
+    clickEl(removeButtons[0]);
+
+    const saveBtn = findButtonByText(container, '保存');
+    expect(saveBtn).toBeDefined();
+    clickEl(saveBtn);
+
+    expect(mockPatchMutate).toHaveBeenCalledTimes(1);
+    expect(mockPatchMutate.mock.calls[0]?.[0]).toEqual({
+      id: 'mcp-cua',
+      body: {
+        keepEnvKeys: ['SECOND_KEY'],
+      },
+    });
+  });
+
+  it('preserves untouched blank env keys via keepEnvKeys when updating another env key', () => {
+    const { container } = mountManageDialog(
+      makeConnector({ envKeys: ['API_KEY', 'SECOND_KEY'] }),
+    );
+    setInputValue(findByTestId(container, 'mcp-manage-env-value-1'), 'updated-beta-value');
+
+    const saveBtn = findButtonByText(container, '保存');
+    expect(saveBtn).toBeDefined();
+    clickEl(saveBtn);
+
+    expect(mockPatchMutate).toHaveBeenCalledTimes(1);
+    expect(mockPatchMutate.mock.calls[0]?.[0]).toEqual({
+      id: 'mcp-cua',
+      body: {
+        env: { SECOND_KEY: 'updated-beta-value' },
+        keepEnvKeys: ['API_KEY'],
+      },
+    });
   });
 
   it('keeps OAuth reconnect flow intact', () => {

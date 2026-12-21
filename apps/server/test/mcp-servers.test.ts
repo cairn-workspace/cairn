@@ -666,4 +666,60 @@ describe('MCP connector stdio/http CRUD and secret isolation', () => {
       s.dispose();
     }
   });
+
+  test('preserves untouched stdio env secrets via keepEnvKeys on partial update and single-key removal (#5759)', () => {
+    const s = bootServer();
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const created = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-keep-env',
+        label: 'Stdio Keep Env',
+        command: 'npx',
+        args: ['-y', '@acme/v1'],
+        env: { API_KEY: 'secret-alpha', SECOND_KEY: 'secret-beta' },
+      });
+
+      const { record: afterPartial } = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { SECOND_KEY: 'updated-beta' },
+        keepEnvKeys: ['API_KEY'],
+      });
+      expect(afterPartial.envKeys).toEqual(['API_KEY', 'SECOND_KEY']);
+      const rowAfterPartial = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterPartial).toBeDefined();
+      if (!rowAfterPartial) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterPartial)).toEqual({
+        API_KEY: 'secret-alpha',
+        SECOND_KEY: 'updated-beta',
+      });
+
+      const { record: afterSingleDelete } = updateMcpConnector(deps, s.team.id, created.id, {
+        keepEnvKeys: ['SECOND_KEY'],
+      });
+      expect(afterSingleDelete.envKeys).toEqual(['SECOND_KEY']);
+      const rowAfterDelete = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterDelete).toBeDefined();
+      if (!rowAfterDelete) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterDelete)).toEqual({
+        SECOND_KEY: 'updated-beta',
+      });
+    } finally {
+      s.dispose();
+    }
+  });
 });
