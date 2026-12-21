@@ -23,8 +23,10 @@ import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
   build,
+  chief,
   machine,
   memoryCorrection,
+  message,
   schedule,
   todo,
   todoGithubLabel,
@@ -638,6 +640,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
       .all()
       .map((r) => r.id);
     if (buildIds.length > 0) {
+      db.delete(message).where(inArray(message.conversationId, buildIds)).run();
       db.delete(memoryCorrection).where(inArray(memoryCorrection.buildId, buildIds)).run();
     }
     db.delete(schedule).where(eq(schedule.todoId, id)).run();
@@ -645,6 +648,12 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
+    for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, existing.teamId)).all()) {
+      const next = chiefRow.watches.filter((w) => w.todoId !== id);
+      if (next.length !== chiefRow.watches.length) {
+        db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+      }
+    }
   });
   deps.hub.publish(existing.teamId, () => ({ type: 'todo.deleted', todoId: id }));
   return true;
